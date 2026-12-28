@@ -1,6 +1,7 @@
 import type {
   ApprovalDecision,
   AutomationRef,
+  DraftFact,
   EarlierCopy,
   Effect,
   ErrorCode,
@@ -101,6 +102,8 @@ export interface OrderRead {
   receivers: string[];
   content: string[];
   time: 'now' | 'not_now';
+  /** Set by the code alone, where the order names several things: which of them this act is. */
+  part?: string;
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */
@@ -131,10 +134,17 @@ export interface StoredFacts extends EffectFacts {
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
   /**
+   * Of a drafted message: the voice in which it is written, where its text says nothing that a sample of that voice says.
+   * How the owner writes is then nothing private to whoever gets it.
+   */
+  ownVoice?: string;
+  /**
    * Of a drafted message: the digest of its text without the block below it, by which another copy of it is found where that
    * block was another one. It only ever names more copies.
    */
   bare?: string;
+  /** Of a drafted message: what code stated of it to whoever says yes. When it goes, the same must still be so. */
+  shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
@@ -258,7 +268,9 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
+    ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
+    ...(p.shown === undefined ? {} : { shown: p.shown }),
   };
 }
 

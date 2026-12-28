@@ -3,7 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { countFetch, currentOf } from '../../src/mcp/extensions/rows.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { newMac } from '../support/new-mac.ts';
@@ -13,7 +15,7 @@ import { gitIn } from '../support/real-git.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { pairAgain, rested, resume } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { serveGit } from './git-web.ts';
+import { HELLO, answer, behindEmptyBlocks, greeting, packOf, packed, serveGit } from './git-web.ts';
 import {
   type Lab,
   TWO,
@@ -282,6 +284,52 @@ async function startAgain(t: TestContext, x: Lab, web: FixtureWeb): Promise<Lab>
   return { ...x, d };
 }
 
+test('restore.import_again: a catalogue archive is gone but the owner can review its saved commit', async (t) => {
+  const web = await startFixtureWeb(t);
+  const dir = newFolder(t);
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  serveGit(web, GARDEN, dir);
+  const url = `https://${GARDEN}`;
+  const subdir = 'more/beds';
+  put(dir, { [`${subdir}/SKILL.md`]: skill('beds') });
+  gitIn(dir, 'add', subdir);
+  gitIn(dir, 'commit', '-qm', 'beds');
+  const commit = gitIn(dir, 'rev-parse', 'HEAD');
+  const plugins = [{ name: 'beds', source: { source: 'git-subdir', url, path: subdir, sha: commit } }];
+  const archive = zipOf([{ name: 'marketplace.json', data: JSON.stringify({ name: 'List', plugins }) }]);
+  const { d } = await onNewMac(
+    t,
+    async ({ d }) => {
+      const file = { kind: 'archive', blob: await upload(d, archive) };
+      const { report } = await readImport(d, { kind: 'catalogue', in: file, entry: 'beds' });
+      await accept(d, report.proposalId);
+      web.asked.length = 0;
+    },
+    web,
+  );
+  // Leave the same two unfinished fetches as git.crash, before the restored daemon resumes.
+  d.store.tx((x) => {
+    const part = currentOf(x, 'beds') ?? assert.fail('no restored plug-in');
+    assert.equal(part.state, 'files_changed');
+    assert.ok(countFetch(x, part, 1));
+    assert.ok(countFetch(x, part, 1));
+  });
+  await resume(d.phone);
+  await until('automatic recovery stopped', () => d.lines.some((l) => l.includes('ended_twice')));
+  const [one] = await shown(d);
+  assert.ok(one);
+  assert.equal(one.off?.found, 'import_again');
+  assert.deepEqual([web.asked.length, await waiting(d)], [0, []]);
+  assert.deepEqual(one.source, { kind: 'git', url, commit, subdir });
+  const { state, report } = await readImport(d, one.source as unknown as JsonObject);
+  assert.equal(state, 'ready', JSON.stringify(report));
+  assert.equal(report.digest, one.digest);
+  assert.deepEqual(await states(d), ['beds files_changed asked']);
+  const review = await accept(d, report.proposalId);
+  assert.ok(review.includes(`${url}, commit ${commit}, the folder ${subdir}`));
+  assert.deepEqual(await states(d), ['beds installed']);
+});
+
 test('restore.tried_later: a source that was away is looked at again after an hour, after six and then daily, without a word', async (t) => {
   const HOUR = 60 * 60_000;
   const MINUTE = 60_000;
@@ -337,3 +385,63 @@ test('restore.owners_question: what is offered by itself never takes away a ques
   const again = (await waiting(d)).find((p) => p.diff.includes('Its name here: beds'));
   assert.match(again?.diff ?? '', /^Install the plug-in "beds" again/);
 });
+
+test('restore.owners_question: a question of the owner outlives a start at which the version before is found changed', async (t) => {
+  const x = await lab(t);
+  const first = await installed(x, 'one', named('one'));
+  const newer = await importFolder(x, 'one', named('one', { 'new.md': 'New.' }));
+  assert.equal(newer.state, 'ready', JSON.stringify(newer.report));
+  const asked = (await waiting(x.d)).map((p) => p.id);
+  assert.deepEqual(asked, [newer.report.proposalId]);
+  await x.d.stop();
+  touch(x.d, first, 'plugin.json');
+
+  const d = await wholeDaemon(t, [], { root: x.d.root, swap: onOneDisk });
+  assert.equal(await d.host.need('extensions'), 'ready', d.lines.slice(-8).join(''));
+  // What has changed is told beside it, and the copy that it is about is whole.
+  assert.deepEqual(
+    (await waiting(d)).map((p) => p.id),
+    asked,
+  );
+  assert.deepEqual(copies(d), [`one/${newer.report.digest}`]);
+  const [told = '', ...more] = openNotices(d);
+  assert.ok(told.includes('The plug-in "one" is off') && more.length === 0, told);
+  const [page] = await shown(d);
+  assert.deepEqual(
+    [page?.state, page?.digest, page?.update?.digest],
+    [...['files_changed', first.digest, newer.report.digest]],
+  );
+  await accept(d, newer.report.proposalId);
+  assert.deepEqual([await states(d), openNotices(d)], [['one installed'], []]);
+  assert.equal((await shown(d))[0]?.digest, newer.report.digest);
+});
+
+test('restore.damaged: what a repository gives out damaged is fetched once, and not with every answer of the owner', async (t) => {
+  await damaged(t, packed(packOf([behindEmptyBlocks(5_000)])));
+});
+
+test('restore.damaged: a complete answer with broken packet framing waits for the timer too', async (t) => {
+  await damaged(t, Buffer.from('000dpackfile\n0006\x01x0003'));
+});
+
+async function damaged(t: TestContext, body: Buffer): Promise<void> {
+  const { x, web } = await spoiled(t, [named('beds')]);
+  web.set(`${GARDEN}/info/refs`, greeting(HELLO));
+  web.set(`${GARDEN}/git-upload-pack`, answer(body));
+  const files = `${GARDEN}/git-upload-pack`;
+  const before = web.hits(files);
+  const y = await startAgain(t, x, web);
+  const { d } = y;
+  const looked = (): number => d.lines.filter((l) => l.includes('plug_ins.not_fetched')).length;
+  await until('it was judged', () => looked() === 1);
+  for (const name of ['one', 'two']) {
+    const { report } = await importFolder(y, name, named(name));
+    await d.phone.change('POST', `/proposals/${report.proposalId ?? ''}/resolve`, { decision: 'reject' });
+  }
+  // Each import comes behind the look that the answer before it has asked for.
+  await importFolder(y, 'three', named('three'));
+  assert.deepEqual([web.hits(files) - before, looked()], [1, 1]);
+  // One day the server may give it out whole.
+  await d.waited(61 * 60_000);
+  await until('the timer looks', () => looked() === 2);
+}

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname } from 'node:path';
 import { accessModule } from '../access/module.ts';
 import { attentionModule } from '../attention/module.ts';
 import { delegationModule } from '../bots/delegation/module.ts';
@@ -30,6 +30,7 @@ import { skillsModule } from '../skills/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { storeModule } from '../store/module.ts';
 import { tasksModule } from '../tasks/module.ts';
+import { taskRulesModule } from '../tasks/rules/module.ts';
 import { coreToolsModule } from '../tools/core-tools.ts';
 import { trackersModule } from '../trackers/module.ts';
 import { vaultModule } from '../vault/module.ts';
@@ -70,6 +71,7 @@ export const tryModules = (o: {
     { module: trackersModule() },
     { module: moneyModule() },
     { module: captureModule() },
+    { module: taskRulesModule() },
     { module: tasksModule() },
     { module: voicesModule() },
     { module: policyModule({ dir }), ...always },
@@ -81,8 +83,8 @@ export const tryModules = (o: {
     { module: memoryModule({ dir }) },
     { module: delegationModule({ dir }) },
     { module: schedulerModule({ dir }) },
-    // The way in for other programs is that of the real one.
-    { module: triggersModule({ dir, hookPort: null }) },
+    // The way in for other programs is that of the real one. There is no network, and none that could be looked at.
+    { module: triggersModule({ dir, hookPort: null, isOffline: () => true }) },
     { module: attentionModule() },
     { module: vaultModule({}), ...always },
     { module: viewsModule(), ...always },
@@ -90,7 +92,8 @@ export const tryModules = (o: {
     { module: featuresModule({ root: folder }), ...always },
     {
       module: gatewayModule({
-        listener: waysIn({ run: join(folder, 'run'), address: null }),
+        // Its socket is beside the door (`wayIn`). One for a code cannot be opened there, and no device is paired here.
+        listener: waysIn({ run: dirname(o.door), address: null }),
         release: BUILD_KIND === 'release',
       }),
       ...always,

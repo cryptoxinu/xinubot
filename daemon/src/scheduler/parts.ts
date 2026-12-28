@@ -6,6 +6,7 @@ import type { ModelChoice } from '../model-control/module.ts';
 import type { ModelControl } from '../models/types.ts';
 import type { Mandates } from '../policy/mandates/index.ts';
 import type { Clock } from '../ports.ts';
+import type { PlanLeaves } from '../runtime/plan-leaves.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import type { AutomationFiles } from './digest.ts';
 import type { TaskForm } from './forms.ts';
@@ -24,6 +25,8 @@ export interface Parts {
   blobs: () => BlobStore;
   modelControl: () => Pick<ModelControl, 'profiles' | 'choices'> | null;
   modelChoice: () => Pick<ModelChoice, 'resolve' | 'nameOf'> | null;
+  /** What the owner's signed leave lets such work draw on (R-637). */
+  planLeaves: () => Pick<PlanLeaves, 'coversWork'>;
   /** L89c. */
   taskForm: () => TaskForm | null;
 }

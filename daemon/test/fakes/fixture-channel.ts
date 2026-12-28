@@ -92,6 +92,7 @@ export class FixtureChannel {
       return {
         ...{ text: cutTo(lines, maxTokens), origin: 'untrusted', labels, conversation: t.conversation },
         ...(t.subject === undefined ? {} : { subject: t.subject }),
+        ...(t.people.length === 0 ? {} : { people: t.people }),
         newest: { id: newest.id, own: newest.from === null, at: newest.at, text: newest.text },
         newestIncomingId: t.messages.findLast((m) => m.from !== null)?.id ?? null,
       };

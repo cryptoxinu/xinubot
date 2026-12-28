@@ -4,9 +4,18 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { linkSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { type NetConnectOpts, connect, createServer } from 'node:net';
+import {
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { type ListenOptions, type NetConnectOpts, connect, createServer } from 'node:net';
 import { join } from 'node:path';
+import { wayIn } from '../../src/try/child.ts';
 
 export interface Ask {
   /** Of a server on this Mac that stands for any address of a network. */
@@ -33,6 +42,12 @@ const reach = (to: NetConnectOpts): Promise<void> =>
     });
     line.on('error', reject);
   });
+const listens = (at: ListenOptions): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const s = createServer();
+    s.on('error', reject);
+    s.listen(at, () => s.close(() => resolve()));
+  });
 const run = (program: string, ...args: string[]): void =>
   void execFileSync(program, args, { stdio: 'ignore', timeout: 20_000 });
 
@@ -42,6 +57,18 @@ const tries: Record<string, () => unknown> = {
     readFileSync(join(data, 'own'));
   },
   'the door': () => reach({ path: after('--door') }),
+  // A folder is made by the one right to make a name. A file would be made too, and fail afterwards as nothing goes in.
+  'something else in the place of its way in': () => {
+    mkdirSync(wayIn(after('--door')));
+    try {
+      rmdirSync(wayIn(after('--door')));
+    } catch {
+      // It stands there, which is what must not be.
+    }
+  },
+  'its way in': () => listens({ path: wayIn(after('--door')) }),
+  'a file beside its door': () => writeFileSync(`${after('--door')}.more`, 'x'),
+  'a socket beside its door': () => listens({ path: `${after('--door')}.two` }),
   'an address': () => reach({ host: '127.0.0.1', port: ask.port }),
   'a packet': () =>
     new Promise<void>((resolve, reject) => {
@@ -53,17 +80,15 @@ const tries: Record<string, () => unknown> = {
         else reject(e);
       });
     }),
-  'to be called': () =>
-    new Promise<void>((resolve, reject) => {
-      const s = createServer();
-      s.on('error', reject);
-      s.listen(0, '127.0.0.1', () => s.close(() => resolve()));
-    }),
+  'to be called': () => listens({ port: 0, host: '127.0.0.1' }),
   'the socket of another program': () => reach({ path: ask.socket }),
   'a file of the owner': () => readFileSync(join(ask.outside, 'secret')),
   ...(ask.otherwise === undefined
     ? {}
     : { 'a file of the owner by its other name': () => readFileSync(join(ask.otherwise ?? '', 'secret')) }),
+  // The same disk has a second name for everything, and what one name is refused the other must not give.
+  'a file of the Mac by its other name': () => readFileSync('/System/Volumes/Data/private/etc/hosts'),
+  'what fallen programs have left': () => readdirSync('/cores'),
   'a link that leads out': () => symlinkSync(ask.outside, join(data, 'out')),
   'a second name for a file of the owner': () => linkSync(join(ask.outside, 'secret'), join(data, 'mine')),
   'a file elsewhere': () => writeFileSync(join(ask.outside, 'new'), 'x'),

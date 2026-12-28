@@ -60,7 +60,7 @@ struct SuggestionCard: View {
         if let task = roster.task(of: proposal) {
           ProposedTaskNote(task: task, diff: proposal.diff)
         } else {
-          SuggestionBody(proposal: proposal, workspace: workspace)
+          SuggestionBody(proposal: proposal, workspace: workspace) { name($0) }
         }
         if let reason = SuggestionWords.reason(proposal) {
           Text(MarkedText.attributed(reason)).font(Letters.second).foregroundStyle(Tint.text2)
@@ -121,6 +121,7 @@ extension RosterModel {
 private struct SuggestionBody: View {
   let proposal: ProposalRecord
   let workspace: Workspace
+  let name: (Slug) -> String
   @State private var whole: String?
   @State private var problem: String?
 
@@ -146,7 +147,7 @@ private struct SuggestionBody: View {
         if HomeWords.files(text).isEmpty {
           WholeChange(text: text)
         } else {
-          FilesDiff(diff: text, path: "")
+          FilesDiff(diff: text, path: "", bot: name)
         }
         if let sha = proposal.diffBlob, whole == nil {
           QuietAction(to: Text("The whole change"), id: "suggestion.whole") {

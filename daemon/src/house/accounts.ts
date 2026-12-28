@@ -392,8 +392,8 @@ export class Accounts {
       const things = await connections().use(id, HOME_SPACE, (c, signal) =>
         this.#list(d, c, { signal, home: () => home }),
       );
-      this.#took(id, d, things, began);
-      connections().noteSync(id);
+      // An answer that a newer one has overtaken, or of an account that was paused meanwhile, was no sync.
+      if (this.#took(id, d, things, began)) connections().noteSync(id);
     } catch (e) {
       if (!this.#isNewest(id, began)) return;
       this.#failed(id, d, e, began);
@@ -409,8 +409,9 @@ export class Accounts {
   #begins = (): Began => ({ n: ++this.#questions, at: this.#o.clock.now() });
   /** Answers may overtake each other. Only a question counts that began after the newest one that has ended. */
   #isNewest = (id: string, { n }: Began): boolean => n > (this.#standing.get(id)?.n ?? 0);
-  #took(id: string, d: Description, things: readonly Thing[], began: Began): void {
-    if (!this.#isNewest(id, began)) return;
+  /** Whether it counted. */
+  #took(id: string, d: Description, things: readonly Thing[], began: Began): boolean {
+    if (!this.#isNewest(id, began)) return false;
     const counts = this.#o.store().tx((t) => {
       const a = findRow(t, id);
       // It was paused or taken away while the maker answered. Then nobody wants to know.
@@ -419,6 +420,7 @@ export class Accounts {
       return true;
     });
     if (counts) this.#standing.set(id, { n: began.n, met: null });
+    return counts;
   }
   #descriptionOf(a: Pick<Account, 'connection'>): Description | undefined {
     const slug = slugOf(a);

@@ -76,12 +76,22 @@ private struct SecretFormFields: View {
   @State private var isSaving = false
   @State private var problem: String?
   @Environment(VaultDesk.self) private var desk: VaultDesk?
+  @Environment(\.isTryOut) private var isTryOut
 
   private var fields: [VaultWords.FieldRow] {
     form.fields.map { VaultWords.FieldRow(name: $0.name, isSecret: $0.secret) }
   }
 
   var body: some View {
+    if isTryOut {
+      Text(verbatim: VaultWords.notInTryOut).font(Letters.second).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("form.try_out")
+    } else {
+      entry
+    }
+  }
+
+  @ViewBuilder private var entry: some View {
     MaskedFields(fields: fields, id: "form", typed: $typed)
     Text(verbatim: VaultWords.whatBotsSee(form.itemKind, fields))
       .font(Letters.small).foregroundStyle(Tint.text2)

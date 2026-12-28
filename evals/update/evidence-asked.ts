@@ -18,8 +18,11 @@ import { withWayOut } from '../../tools/directory/way-out.ts';
 import { ROOT, isMain } from '../../tools/src/lib.ts';
 import { textMatches } from '../../tools/src/leak-rules.ts';
 import { relaysAdvisories } from '../../tools/src/vulns.ts';
-import { LOGS, ON_THE_RUNNER } from './evidence-lists.ts';
+import { parsed } from '../../tools/src/workflows.ts';
+import { logsOf } from './evidence-flows.ts';
+import { ON_THE_RUNNER } from './evidence-lists.ts';
 import { type Fields, fieldsOf, listOf } from './evidence-record.ts';
+import { ourTree } from './evidence-tree.ts';
 import { aboutOf, writeAll } from './evidence-write.ts';
 import { GATES } from './release-check.ts';
 
@@ -68,13 +71,13 @@ export function logSeen(text: string): Fields {
   return { steps, ended: lines.indexOf(END, last + 1) > last, findings };
 }
 
-/** The log of each job that ran before the check, in the run that has signed. */
-export async function logsSeen(ask: Ask, run: string): Promise<Fields> {
+/** The logs of these jobs, in the run that has signed. */
+export async function logsSeen(ask: Ask, run: string, names: readonly string[]): Promise<Fields> {
   const jobs = listOf(
     fieldsOf(JSON.parse(await ask(`actions/runs/${run}/jobs?filter=latest&per_page=100`)))['jobs'],
   );
   const logs: Record<string, Fields> = {};
-  for (const name of LOGS) {
+  for (const name of names) {
     const job = jobs.map(fieldsOf).find((j) => j['name'] === name);
     if (job === undefined) throw new Error(`the run has no job ${name}`);
     logs[name] = logSeen(await ask(`actions/jobs/${String(job['id'])}/logs`));
@@ -127,7 +130,7 @@ if (isMain(import.meta.url)) {
       ),
     }),
     faults: async () => ({ audit: audited(), relay: listOf(JSON.parse(await relaysAdvisories())) }),
-    logs: () => logsSeen(ask, run),
+    logs: () => logsSeen(ask, run, logsOf(fieldsOf(parsed(ourTree.workflow('release-mac.yml'))))),
     directory: directorySeen,
     'client-document': documentSeen,
   });

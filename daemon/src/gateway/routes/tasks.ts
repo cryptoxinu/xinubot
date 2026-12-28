@@ -39,8 +39,10 @@ export function mountTasks(o: TaskRoutes): void {
       const task = o.find(t, params['id'] ?? '');
       if (task === null || !new Visibility(t, c.deviceId).object({ task: task as unknown as Json }))
         return hidden('task');
-      // A task that went to another bot meanwhile keeps its id, and the owner has not said that this one is to stop.
-      requireSeen(body.seen, { toBot: task.toBot, state: task.state });
+      // A task that went to another bot meanwhile keeps its id, and so does one that the same bot has taken once more. The
+      // owner has not said that this one is to stop. An app that names no claim is held to what it does name.
+      const claim = body.seen?.claimedBy === undefined ? {} : { claimedBy: task.claimedBy };
+      requireSeen(body.seen, { toBot: task.toBot, state: task.state, ...claim });
       o.cancel(t, task.id, c.deviceId);
       return { status: 200, response: { id: task.id } };
     },

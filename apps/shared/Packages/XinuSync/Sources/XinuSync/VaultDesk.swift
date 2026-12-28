@@ -5,6 +5,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuStore
 import XinuVaultBox
+import XinuVerify
 
 /// Whether the app sets up the vault. Before that the Mac can open every item; after it only this device's face can, and
 /// a new face or a lost phone would close them all for good. So it stays off until the recovery key opens them too (L81b).
@@ -18,6 +19,8 @@ public enum VaultProblem: Error, Equatable {
   case notYet
   /// This device holds no key of the vault: it cannot approve, or another device has not let it in yet.
   case cannotOpen
+  /// Nothing opens it any more: no device, and no recovery key.
+  case closed
   /// The Mac is still closing this item for the owner, or Xinu Host does not answer.
   case notReady
   case needsLink
@@ -88,7 +91,11 @@ extension CardLimit? {
     guard let other else { return true }
     guard let self, self.currency == other.currency else { return false }
     func holds(_ new: Int?, _ old: Int?) -> Bool { old.map { (new ?? .max) <= $0 } ?? true }
+    let isInTheShops = other.shops.map { old in
+      self.shops.map { Set($0).isSubset(of: old) } ?? false
+    }
     return holds(self.perPurchase, other.perPurchase) && holds(self.perMonth, other.perMonth)
+      && isInTheShops ?? true
   }
 }
 
@@ -108,6 +115,14 @@ public struct ShownItem: Sendable, Identifiable {
   /// From then on it is gone from the screen.
   public let until: Date
   public let seconds: Int
+  /// Set when this is not the present value, which only the Mac has.
+  public var earlier: Earlier?
+
+  public struct Earlier: Sendable, Equatable {
+    /// When this one came into the vault, as far as it is known.
+    public let since: Date?
+    public init(since: Date?) { self.since = since }
+  }
 
   public func text(_ name: String) -> String? {
     fields.first { $0.name == name }.flatMap { try? $0.value.text() }
@@ -212,8 +227,9 @@ public final class VaultDesk {
       // Before the store tells of the new list: whoever watches it would else ask for the same list again.
       (readUpTo, hasFailed) = (changes, false)
       try await store.replaceVault(answer)
-      for item in try await store.outdated() { try? await keep(item) }
-      if answer.asks != nil { try? await readDevices() }
+      try await renewKept()
+      // Whoever has looked at the devices once sees there who opens the vault.
+      if answer.asks != nil || !devices.isEmpty { try? await readDevices() }
       if try await askToBeLetIn(answer) { try await store.replaceVault(get("/vault/items")) }
     } catch {
       // Without a link the screen says so by itself, and the next one reads again.
@@ -247,17 +263,22 @@ public final class VaultDesk {
 
   // MARK: Showing
 
-  /// Asks for the face once and shows the item for a while. Nothing of it goes back to the Mac.
+  /// Asks for the face once and shows the item for a while. Nothing of it goes back to the Mac. Without a connection it is
+  /// what is kept here, and what is older than the item in the list says so.
   public func show(_ item: VaultItem, for seconds: Int = usualTime) async throws {
     hide()
     let before = leaves
-    let fields = try await opened(item, .open, reason: "Show \(item.title)") { owner, sealed, _ in
-      try owner.open(sealed.envelope)
+    let (fields, version, at) = try await opened(
+      item, .open, takesEarlier: true, reason: "Show \(item.title)"
+    ) { owner, sealed, _ in
+      (try owner.open(sealed.envelope), sealed.envelope.version, sealed.at)
     }
     // The app went away while the face was asked for. A value never waits for its return.
     guard leaves == before, let workspace else { return }
     let until = workspace.now().addingTimeInterval(Double(seconds))
-    shown = ShownItem(id: item.id, fields: fields, until: until, seconds: seconds)
+    shown = ShownItem(
+      id: item.id, fields: fields, until: until, seconds: seconds,
+      earlier: version < item.version ? ShownItem.Earlier(since: at.map { Date(millis: $0) }) : nil)
     hiding = Task { [weak self, clock] in
       try? await clock.sleep(for: .seconds(seconds))
       if !Task.isCancelled { self?.hide() }
@@ -272,7 +293,8 @@ public final class VaultDesk {
 
   /// Opens an item under one gesture. Before the vault is set up the same gesture signs that first.
   private func opened<T: Sendable>(
-    _ item: VaultItem, _ use: GestureUse, former: String? = nil, reason: String,
+    _ item: VaultItem, _ use: GestureUse, takesEarlier: Bool = false, former: String? = nil,
+    reason: String,
     _ work: @escaping @Sendable (OwnerKey, VaultEnvelopeAnswer, any OwnerGesture) throws -> T
   ) async throws -> T {
     guard let workspace else { throw VaultProblem.needsLink }
@@ -283,9 +305,9 @@ public final class VaultDesk {
       if use == .openAndSign { try Self.compare(sealed.envelope, with: item, former: former) }
       return try await Self.apart { try work(owner, $0, $1) }(sealed, gesture)
     }
-    guard content.opens else { throw VaultProblem.cannotOpen }
+    try mustOpen()
     // First what is opened, then the face: nobody is asked for one in vain.
-    let sealed = try await sealed(item)
+    let sealed = try await sealed(item, takesEarlier: takesEarlier)
     if use == .openAndSign { try Self.compare(sealed.envelope, with: item, former: former) }
     let owed = await owed()
     let gesture = try await workspace.gesture(
@@ -296,6 +318,10 @@ public final class VaultDesk {
     }(sealed, gesture)
     if !bodies.isEmpty { Task { try? await self.give(bodies, with: gesture) } }
     return result
+  }
+
+  func mustOpen() throws {
+    guard content.opens else { throw content.isClosed ? VaultProblem.closed : .cannotOpen }
   }
 
   /// What the owner signs for is what they see: the list comes from the daemon, and the words of the seal do not open when
@@ -337,17 +363,13 @@ public final class VaultDesk {
     }
   }
 
-  func sealed(_ item: VaultItem) async throws -> VaultEnvelopeAnswer {
-    let sealed: VaultEnvelopeAnswer
-    if workspace?.link.isLive == true {
-      sealed = try await get("/vault/items/\(item.id)/envelope")
-    } else if let kept = try await store.kept(item.id) {
-      sealed = kept
-    } else {
-      throw VaultProblem.needsLink
-    }
-    guard sealed.envelope.item == item.id else { throw VaultProblem.broken }
-    return sealed
+  /// What is kept here counts for its own version alone. `takesEarlier`: whoever asks says that it is another one.
+  func sealed(_ item: VaultItem, takesEarlier: Bool = false) async throws -> VaultEnvelopeAnswer {
+    if workspace?.link.isLive == true { return try await envelope(item.id) }
+    guard let kept = try await store.kept(item.id),
+      takesEarlier || kept.envelope.version == item.version
+    else { throw VaultProblem.needsLink }
+    return kept
   }
 
   /// Right after the set-up the Mac still seals what it held for itself.
@@ -361,6 +383,21 @@ public final class VaultDesk {
   }
 
   // MARK: The choice
+
+  /// Confirming a reminder signs the choice as it stands. Never try an unsigned change first:
+  /// a newer choice may have reached the Mac while the reminder was on screen.
+  public func keepAsking(_ item: VaultItem) async throws {
+    guard let workspace else { throw VaultProblem.needsLink }
+    func stillWaiting() -> Bool {
+      item.choice == .ask && content.wereAlways.contains(item.id) && self.item(item.id) == item
+    }
+    guard stillWaiting() else { throw VaultProblem.changed }
+    let signed = try await workspace.sign(
+      body(VaultWish(of: item), item, hostWrap: nil),
+      reason: "Keep “Ask me” for \(item.title) and clear its reminder.")
+    guard stillWaiting() else { throw VaultProblem.changed }
+    try await sendChoice(item, ["authority": workspace.json(signed)])
+  }
 
   /// What lets bots do more is signed, and holds at the Mac before it returns. The rest needs no face, and while Xinu
   /// Host does not answer the item is `closing`. `former`: the other name of the item that the owner was shown.
@@ -416,7 +453,7 @@ public final class VaultDesk {
     let answer = try await post("/vault/items/\(item.id)/choice", body, as: VaultItemAnswer.self)
     try await store.put(answer.item)
     // An item that left "Always" has a new key, so the sealed form that is kept here opens no more.
-    for id in try await store.outdated() { try? await keep(id) }
+    try await renewKept()
   }
 
   func post<A: Decodable>(_ path: String, _ body: JSONObject = [:], as: A.Type)
@@ -435,9 +472,20 @@ public final class VaultDesk {
 
   /// "Available offline": the sealed item lies on this device too, and only its own key opens it.
   public func keep(_ item: ItemId) async throws {
+    // It can be removed while its sealed form is on the way here.
+    guard try await store.keepOffline(envelope(item)) else { throw VaultProblem.changed }
+  }
+  /// Brings what is kept here up to the version in the list. What the owner gave up or removed meanwhile stays away.
+  private func renewKept() async throws {
+    for id in try await store.outdated() {
+      guard let sealed = try? await envelope(id) else { continue }
+      try await store.keepOffline(sealed, ifStillKept: true)
+    }
+  }
+  private func envelope(_ item: ItemId) async throws -> VaultEnvelopeAnswer {
     let sealed: VaultEnvelopeAnswer = try await get("/vault/items/\(item)/envelope")
     guard sealed.envelope.item == item else { throw VaultProblem.broken }
-    try await store.keepOffline(sealed)
+    return sealed
   }
   public func dropKept(_ item: ItemId) async throws { try await store.dropKept(item) }
 
@@ -456,9 +504,40 @@ public final class VaultDesk {
   /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here.
   @discardableResult
   public func save(_ given: VaultGivenItem) async throws -> VaultChip {
+    try await saveForm(given).chip
+  }
+
+  private func saveForm(_ given: VaultGivenItem) async throws -> VaultAddAnswer {
     let answer = try await add(["item": try json(given)])
     leftOut[answer.chip.item] = answer.leftOut
-    return answer.chip
+    return answer
+  }
+
+  /// What was typed into "Add to the vault". Where it is the new value of an item that was on "Always", the owner signs that
+  /// choice again in the same act, for the same places and bots. Without that signature it is on "Ask me", as every new
+  /// value is (L18, rule 32), and the list says so.
+  @discardableResult
+  public func add(
+    _ given: VaultGivenItem, reason: (VaultItem) -> String
+  ) async throws -> VaultChip {
+    let before = content.opens ? content.items.filter { $0.choice == .always } : []
+    let saved = try await saveForm(given)
+    if let version = saved.version, let old = before.first(where: { $0.id == saved.chip.item }),
+      version > old.version
+    {
+      // Saving already succeeded. Without a fresh signature the item stays on “Ask me”.
+      try? await chooseAgain(old, version: version, reason: reason(old))
+    }
+    return saved.chip
+  }
+  private func chooseAgain(_ old: VaultItem, version: Int, reason: String) async throws {
+    let new = (try await get("/vault/items/\(old.id)") as VaultItemAnswer).item
+    var expected = VaultWish(of: old)
+    expected.choice = .ask
+    guard new.id == old.id, new.version == version, new.count == old.count + 1,
+      new.kind == old.kind, new.space == old.space, VaultWish(of: new) == expected
+    else { return }
+    try await choose(VaultWish(of: old), for: new, reason: reason)
   }
 
   /// A message with something that was typed under the lock. The thread gets its stand-in.

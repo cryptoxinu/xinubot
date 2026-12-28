@@ -501,8 +501,14 @@ import XinuSync
             .dynamicTypeSize(.accessibility5))
         return try #require(renderer.cgImage).height
       }
-      let expected = try height(ordinary)
-      #expect(try height(verified) == expected)
+      // While the picture is still on its way nothing stands beside the avatar.
+      let onItsWay = AvatarPictures(isLive: true) { _ in
+        try? await Task.sleep(for: .seconds(3600))
+        return nil
+      }
+      let expected = try height(ordinary.environment(\.avatarPictures, onItsWay))
+      let shown = try height(verified)
+      #expect(shown == expected)
     #endif
   }
 

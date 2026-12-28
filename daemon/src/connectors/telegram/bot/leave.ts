@@ -6,7 +6,8 @@ import type { MaskSecrets } from '../../shared/mask.ts';
 import { isSigned } from '../account.ts';
 import { note, noteOf, tell } from '../notices.ts';
 import { leftGroup } from '../words.ts';
-import { type BotClient, BotRefused } from './client.ts';
+import { type BotClient, BotRefused, ToldToWait } from './client.ts';
+import { insideQuotes } from '../../../policy/outside-name.ts';
 
 const LEFT = 'telegram.left';
 const DAY = 24 * 60 * 60_000;
@@ -42,8 +43,8 @@ export const leaving =
     try {
       await p.client.leave(token, chat.id, signal);
     } catch (e) {
-      // It is out already, or was never let in.
-      if (!(e instanceof BotRefused)) throw e;
+      // Told to wait it is still in there, and whoever asked does it again. After any other no it is out already.
+      if (!(e instanceof BotRefused) || e instanceof ToldToWait) throw e;
     }
     p.store().tx((t) => {
       const a = findRow(t, account);
@@ -53,7 +54,7 @@ export const leaving =
       const lately = known.filter(([, at]) => at > now - DAY);
       if (known.some(([id]) => id === chat.id) || lately.length >= MOST_TOLD_A_DAY) return;
       const title = p.mask(chat.title).text.replace(/\s+/g, ' ').trim().slice(0, MOST_TITLE);
-      tell(t, a, leftGroup(title === '' ? 'a group' : `“${title}”`), { isFromOutside: true });
+      tell(t, a, leftGroup(title === '' ? 'a group' : `“${insideQuotes(title)}”`), { isFromOutside: true });
       const all = [...known, [chat.id, now] as const].slice(-MOST_KNOWN);
       note(t, account, LEFT, Object.fromEntries(all), now);
     });

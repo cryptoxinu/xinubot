@@ -1,4 +1,4 @@
-import type { SendTarget } from '@xinu/proto';
+import type { Labels, SendTarget } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { TargetBuilder, ThreadSource } from '../../voices/ports.ts';
 import type {
@@ -77,11 +77,25 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       throw e;
     }
   },
+  // Anybody can write to the bot under the name of the owner's account, and what stands there came from outside (rule 4).
+  ownLabels: (account: VoiceAccount, to: string[]): Labels => ({
+    ...{ spaces: [], private: true, untrusted: true },
+    privateSources: to.map((chat) => sourceRef(account.id, chat)),
+  }),
 });
 
-export const telegramTargets = ({ telegram }: VoiceParts): TargetBuilder => ({
+export const telegramTargets = ({ telegram, mask }: VoiceParts): TargetBuilder => ({
   channel: 'text',
   fits: (handle) => CHAT.test(handle),
+  async nameOf(account: VoiceAccount, chat: string): Promise<string | null> {
+    try {
+      const { facts } = await telegram.chat(telegram.row(account.id), chat);
+      return mask(facts.title).text;
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return null;
+      throw e;
+    }
+  },
   async build(
     account: VoiceAccount,
     to: Recipient[],

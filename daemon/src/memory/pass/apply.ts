@@ -5,7 +5,7 @@ import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf, thingsOf } from './pointed.ts';
-import { type Ledger, NONE_VALUE } from '../ledger.ts';
+import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE } from '../ledger.ts';
 import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
@@ -164,7 +164,7 @@ export function finish(t: Tx, ledger: Ledger, row: Fact, m: Pick<Said, 'id' | 'r
 }
 /**
  * An end about health is told in one line under the talk, with an undo. `fact`: what the owner was asked about, for when
- * they take their answer back, and `said`: how it stood until then, without what it got from the row whose place it took.
+ * they take their answer back, and `stood`: the row that held it until then, whatever that was about.
  */
 export function settled(
   t: Tx,
@@ -173,7 +173,7 @@ export function settled(
   row: Fact,
   by: string,
   fact?: NewFact,
-  said?: Fact,
+  stood?: Fact,
 ): void {
   const now = ledger.read(t, by);
   if (!isCared(row.predicate) || now === null || now.id === row.id || g.threadId === '') return;
@@ -181,15 +181,11 @@ export function settled(
     ...{ code: SETTLED, threadId: g.threadId, actions: ['undo', 'ack'], labels: row.labels },
     text: lineOfHealth(row, now, g.bot),
   });
-  const stood =
-    said === undefined || said.subject !== now.subject
-      ? {}
-      : { said: { predicate: said.predicate, value: said.value } };
   const after = JSON.stringify({
     was: row.id,
     now: now.id,
     ...(fact === undefined ? {} : { fact }),
-    ...stood,
+    ...(stood === undefined || stood.id === now.id ? {} : { stood: stood.id }),
   });
   ledger.audit(t, { op: 'settled', target: card ?? '', after, origin: 'system' });
 }
@@ -207,13 +203,13 @@ export const SETTLED = 'memory_settled';
 export function unsettle(t: Tx, ledger: Ledger, cardId: string): void {
   const row = t.prepare("SELECT after FROM memory_audit WHERE op = 'settled' AND target = ?").get([cardId]);
   if (row === undefined) throw new XinuError('not_found', 'this card takes nothing back');
-  const { was, now, fact, said } = JSON.parse(String(row['after'])) as {
+  const { was, now, fact, stood } = JSON.parse(String(row['after'])) as {
     was: string;
     now: string;
     fact?: NewFact;
-    said?: Valued;
+    stood?: string;
   };
-  const { back, beside } = ledger.restore(t, was, now, said);
+  const { back, beside } = ledger.restore(t, was, now, stood);
   if (beside !== null) ledger.tie(t, back, beside);
   const [old, news] = [ledger.read(t, back), beside === null ? null : ledger.read(t, beside)];
   const card = t.prepare('SELECT thread_id FROM cards WHERE id = ?').get([cardId]);
@@ -277,6 +273,10 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   const instead = s.isEnd === true ? undefined : over[0];
   const kept = ledger.write(t, instead === undefined ? fact : { ...fact, instead: instead.id });
   for (const f of over) if (ledger.read(t, f.id)?.validTo === null) finish(t, ledger, f, m);
+  // For when the owner has what they said here forgotten: then it was no end of these.
+  for (const { id } of over)
+    if (id !== kept.id)
+      ledger.audit(t, { op: ENDED_BY_ANSWER, target: id, after: kept.id, origin: 'system' });
   const isClosed = s.isEnd === true && over.length > 0;
   const status = { applied: 'saved', duplicate: 'known', queued: 'waiting' } as const;
   return { messageId: m.id, id: kept.id, status: isClosed ? 'closed' : status[kept.status] };

@@ -37,6 +37,7 @@ import {
   wordsOf,
 } from './rows.ts';
 import { type OfferedTool, RESOURCES, isSummary } from './tools.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const wrong = (why: string): never => {
@@ -98,6 +99,12 @@ export function registerSettings(o: {
       if (at === null || at.tool === null || s === null || !isInForce(r, s)) return null;
       // What a server publishes changes at any time. Signed is that the server may be read.
       return at.tool === RESOURCES ? s.digest : (openTool(r, s, at.tool)?.offered.digest ?? null);
+    },
+    schemaOf(r, name) {
+      const at = partsOfKey(name);
+      const s = at === null ? null : findServer(r, at.server);
+      if (at === null || at.tool === null || s === null) return null;
+      return openTool(r, s, at.tool)?.offered.schema ?? null;
     },
     sourceOf(r, name) {
       const at = partsOfKey(name);
@@ -311,7 +318,9 @@ export function toolWords(tool: OfferedTool): string[] {
   const heads = new Set(old.map(headOfLine));
   const was = [
     ...old.filter((x) => !lines.includes(x)).map((x) => `Before: ${x}`),
-    ...lines.flatMap((x) => (heads.has(headOfLine(x)) ? [] : [`Before: nothing of "${headOfLine(x)}"`])),
+    ...lines.flatMap((x) =>
+      heads.has(headOfLine(x)) ? [] : [`Before: nothing of "${insideQuotes(headOfLine(x))}"`],
+    ),
   ];
   const isShown = was.length > 0 || now.description !== before.description;
   return [...lines, ...was, ...(isShown ? [] : ['Something changed that cannot be shown here.'])];

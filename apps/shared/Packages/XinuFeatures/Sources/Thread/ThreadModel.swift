@@ -27,6 +27,13 @@ public final class ThreadModel {
   var models: ModelPickerAnswer?
   var changingStrong = false
   private(set) var latestOffer: MessageId?
+  /// Start scrolling only once the page with the requested row has arrived.
+  var sought: TalkFind.Hit? {
+    guard let destination, stored.contains(destination.message) else { return nil }
+    return destination.hit
+  }
+  private var destination: (message: MessageId, hit: TalkFind.Hit)?
+  @ObservationIgnored private var soughtBefore = 0
   private(set) var isLoaded = false
   var hasSecondOpinion = false
   private(set) var askingOpinion = false
@@ -162,6 +169,35 @@ public final class ThreadModel {
 
   /// Shows at least so many of the last messages, all of which this device has.
   func reach(back count: Int) { if count > limit { limit = count + Self.page } }
+
+  /// Goes to the message that ordered an act.
+  func seek(_ order: OwnersOrder) {
+    guard let message = order.message, message.threadId == id else { return }
+    endSeeking()
+    let step = soughtBefore
+    func go(_ back: Int) {
+      guard step == soughtBefore, back > 0 else { return }
+      reach(back: back)
+      let hit = TalkFind.Hit(row: TimelineRow.message(message).id, back: back, step: step)
+      destination = (message.id, hit)
+    }
+    if let back = order.back {
+      go(back)
+    } else {
+      Task {
+        do {
+          go(try await workspace.store.messagesBack(to: message.id, in: id))
+        } catch {
+          if step == soughtBefore { composer.problem = Words.problem(error) }
+        }
+      }
+    }
+  }
+
+  func endSeeking() {
+    soughtBefore += 1
+    destination = nil
+  }
 
   private func fetchOlder() async -> Bool {
     guard workspace.link.isLive else { return false }
@@ -342,7 +378,7 @@ public final class ThreadModel {
   /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
   /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
   func askInNewThread(confirming warning: PhotoWarning? = nil) async -> ThreadId? {
-    guard !isAsking, let thread = content.thread,
+    guard !isAsking, !composer.isLocked, let thread = content.thread,
       maySendPhotos(newThread: true, confirming: warning)
     else { return nil }
     isAsking = true

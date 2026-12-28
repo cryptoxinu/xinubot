@@ -27,7 +27,7 @@ enum ImportSurface: Surface {
   @ViewBuilder static func screen(_ parameters: [String: String], _ context: SurfaceContext)
     -> some View
   {
-    if let workspace = context.stage.host as? Workspace, workspace.canImportAssistant {
+    if let workspace = context.stage.host as? Workspace, workspace.takesAssistants {
       ImportPage(
         model: ImportModel(
           workspace, context.stage, space: parameters["space"] ?? "personal",

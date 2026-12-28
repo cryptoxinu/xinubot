@@ -35,7 +35,9 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm codegen:check
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: pnpm check:released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm check:released --published
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:guide
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

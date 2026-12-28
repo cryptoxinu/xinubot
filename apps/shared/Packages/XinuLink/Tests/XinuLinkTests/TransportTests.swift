@@ -72,7 +72,8 @@ struct TransportTests {
       var got = Data()
       while got.range(of: Data("\r\n\r\n".utf8)) == nil { got += try await stream.read() }
       try await stream.write(Data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".utf8))
-      try await stream.finish()
+      // Whoever has the whole answer may hang up first, and then there is nobody to say the end to.
+      try? await stream.finish()
       let line = String(decoding: got, as: UTF8.self).components(separatedBy: "\r\n")[0]
       return (line, await connection.ended())
     }
@@ -502,7 +503,7 @@ struct TransportTests {
     }
   }
 
-  @Test("a request that hears nothing for its time ends alone, and a dead connection with it")
+  @Test("a request that hears nothing for its time ends alone")
   func silence() async throws {
     let host = try await host()
     defer { host.end() }
@@ -512,6 +513,16 @@ struct TransportTests {
     }
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
     #expect(net.dials.count == 1 && way.state == .free, "it answers others")
+  }
+
+  /// On a line of its own: after a silent request the transport still asks whether its connection lives, and one that
+  /// dies meanwhile is replaced before anything goes over it.
+  @Test("a dead connection ends with the request that hears nothing on it")
+  func deadLine() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone, clock: FastClock())
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
     net.deaden()
     await #expect(throws: TransportError.hostSilent) {
       try await way.send(request("POST", "/sum", Server.bytes(1_000_000)))

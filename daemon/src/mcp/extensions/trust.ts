@@ -19,6 +19,7 @@ import {
   pathLine,
   told,
 } from './types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 /** Never unpacked, however deep they lie. */
 const ARCHIVE = /\.(?:zip|tar|tgz|tbz2?|txz|gz|bz2|xz|zst|7z|rar|jar|skill|plugin|mcpb|dxt|dmg|pkg|xip)$/i;
@@ -154,7 +155,7 @@ function scriptItems({ skill, at }: FoundSkill, files: readonly PinnedFile[], cl
     .map(({ path, sha256 }) => ({
       ...{ id: `script:${sha256.slice(0, 12)}:${pathLine(clean, path)}`, kind: 'script' },
       ...{ state: 'needs_container', path: pathLine(clean, path), sha256 },
-      text: `A program of the skill ${skill.name}. ${NOT_YET}`,
+      text: `A program of the skill ${outsideName(skill.name)}. ${NOT_YET}`,
     }));
 }
 

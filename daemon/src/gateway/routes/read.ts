@@ -142,7 +142,10 @@ export function mountReads(p: Parts): void {
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
         ...{ counts, badge, items: h().optional('inboxItems')?.(t, seen) ?? [] },
-        cards: cards.map(cardRecord).filter((x) => cardWaits(x) && seen.card(x)),
+        cards: cards
+          .map(cardRecord)
+          .filter((x) => cardWaits(x) && seen.card(x))
+          .map((x) => seen.cardForDevice(x)),
       });
     },
   });

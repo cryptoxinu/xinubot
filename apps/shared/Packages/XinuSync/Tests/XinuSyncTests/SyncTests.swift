@@ -1311,9 +1311,11 @@ extension SyncEngine {
   func opens(within time: Duration) { opensWithin = time }
 }
 
-func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {
+func botMessage(
+  _ text: String, _ daemon: FakeDaemon, in talk: ThreadId = thread
+) async -> MessageRecord {
   MessageRecord(
-    id: await daemon.id("msg"), threadId: thread, role: .bot, source: .bot,
+    id: await daemon.id("msg"), threadId: talk, role: .bot, source: .bot,
     blocks: [.text(TextBlock(text: text))], origin: .agent, createdAt: Date().millis)
 }
 

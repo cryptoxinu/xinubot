@@ -36,7 +36,6 @@ import type { ToTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { mandateTool } from './mandate/mandate.ts';
 import { FileGuard, type PathGuard, isIn } from './paths/guard.ts';
-import { notesTool } from './notes/index.ts';
 import { wishTool } from './wish/index.ts';
 import { wishesIn } from './wish/rows.ts';
 
@@ -151,7 +150,6 @@ export function coreToolsModule(o: {
         mandateTool({
           ...{ store: () => h.store, mandates: () => h.port('mandates'), labels: () => h.port('labels') },
         }),
-        notesTool(),
       ];
       mountWishes((t, isShown) => wishesIn(t, h.port('toolRegistry').all(), isShown));
       registerOwnKinds(parts);

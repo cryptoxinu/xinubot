@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { askToGoOn, lastAtWork } from '../../src/engine/after-break.ts';
-import type { RunOutcome } from '../../src/engine/types.ts';
+import { askToGoOn, lastAtWork, laneAfterBreak } from '../../src/engine/after-break.ts';
+import type { Run, RunOutcome } from '../../src/engine/types.ts';
 import { type EngineTest, atWork, engineStart, rest } from '../support/engine-start.ts';
 import { enrol, newSigner } from '../support/signer.ts';
 import { readAndEnd, untilStopped } from '../support/scripted-worker.ts';
@@ -73,6 +73,17 @@ test('after_break.unread: a message that lay unread for hours does not go to a p
     await off(x, ms);
     assert.deepEqual(lanes(x), [lane]);
   }
+});
+
+test('after_break.unattended: work that nobody attends has no break of the owner, for it has a plan by their leave alone', async (t) => {
+  const x = await planned(t);
+  const { run } = await atWork(x);
+  const lane = (of: Partial<Run>): string =>
+    x.store.readTx((r) =>
+      laneAfterBreak(r, { ...run, ...of }, { lane: 'runtime', now: x.clock.now() + 3 * HOUR }),
+    );
+  assert.equal(lane({}), 'native');
+  assert.equal(lane({ source: 'automation', attended: false, automation: 'shop' }), 'runtime');
 });
 
 test('after_break.wait: only the owner brings a plan back after a long wait', async (t) => {

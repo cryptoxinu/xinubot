@@ -13,6 +13,7 @@ let package = Package(
     .target(
       name: "XinuPlatform",
       dependencies: [
+        .product(name: "XinuProtocol", package: "XinuProtocol"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuVaultBox", package: "XinuProtocol"),
       ]),
