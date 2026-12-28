@@ -55,6 +55,17 @@ import XinuSync
     #expect(!choices.canGoOn && choices.isTooMuch)
   }
 
+  @Test func slackLoadsChoicesOnlyWhenConversationsOpens() async throws {
+    let scene = try await ConnectionsScene(in: .scene("connections_chat"))
+    let flow = scene.flow(.detail, id: DemoConnections.chat)
+    let path = "/accounts?choices=\(DemoConnections.chat)"
+    await flow.readChats()
+    #expect(await scene.demo.daemon.seen.filter { $0.path == path }.isEmpty)
+    await flow.lookAtConversations()
+    #expect(await scene.demo.daemon.seen.filter { $0.path == path }.count == 1)
+    #expect(flow.conversations?.places.count == 9)
+  }
+
   @Test func whatIsChosenCountsOnceItIsSigned() async throws {
     let scene = try await ConnectionsScene(in: .scene("connections_chat"))
     let flow = scene.flow(.detail, id: DemoConnections.chat)

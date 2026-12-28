@@ -67,7 +67,14 @@ import XinuSync
     model.end(of: model.reading, isVisible: true)
     await model.sign()
     #expect(model.isDone)
-    return try await comesBack(scene, flow)
+    let id = try #require(flow.id)
+    let signed = scene.demo.connections.turn { $0.rows.first { $0.id == id } }
+    #expect(signed?.step?.n == 6 && signed?.next == .signature && signed?.pendingId == nil)
+    let checks = await scene.asked("/reauth").count
+    let back = try await comesBack(scene, flow)
+    #expect(await scene.asked("/reauth").count == checks + 1)
+    #expect(back.row?.step?.n == 7 && back.ownPage != nil)
+    return back
   }
 
   private func comesBack(_ scene: ConnectionsScene, _ flow: ConnectionFlow) async throws
@@ -185,7 +192,9 @@ import XinuSync
     await flow.signStep(nil)
     flow.closed()
     try await eventually("the sheet") { scene.stage.signing != nil }
+    let checks = await scene.asked("/reauth").count
     let back = try await comesBack(scene, flow)
+    #expect(await scene.asked("/reauth").count == checks)
     #expect(back.page == .guide && back.row?.step?.n == 6 && back.ownPage == nil)
     #expect(back.row?.pendingId != nil)
   }
