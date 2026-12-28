@@ -38,7 +38,6 @@ import type { Places } from './teach/proposal.ts';
 import { isInQuestion } from './teach/said.ts';
 import { type Doubted, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
-import { clausesOf } from '../memory/pass/own-words.ts';
 import { holds, plain } from '../memory/tombstones.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownText } from '../engine/stop-words.ts';
@@ -379,14 +378,16 @@ export function tasksModule(): DaemonModule {
         const found = new Map<string, string>();
         const missing = task.inputs.filter((i) => run.missing.includes(i.name));
         const openInputs = task.inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
-        const parts = clausesOf(answer).map(({ start, end }) => answer.slice(start, end));
+        const parts = answer.split(/[,;]\s+|\s+(?:and|und)\s+/iu);
         const remaining = parts.filter((part) => {
           const named = openInputs.filter((i) => holds(plain(part), plain(i.name)));
           if (named.length === 0) return true;
           const [only] = named;
           if (named.length === 1 && only !== undefined) {
-            const value = valueIn(only, part, today);
-            if (value !== null) found.set(only.name, value);
+            const label = new RegExp(RegExp.escape(only.name), 'iu');
+            const words = part.replace(label, '').replace(/^[:\s-]+/u, '');
+            const value = valueIn(only, words, today) ?? (only.type === 'text' ? words.trim() : null);
+            if (value !== null && value !== '') found.set(only.name, value.slice(0, 200));
           }
           return false;
         });
