@@ -29,6 +29,8 @@ import { LEAVE } from '../../tools/mail/leave.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { registerSentReader } from '../shared/sent.ts';
+import { mailSent } from './sent.ts';
 import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
 import { MailChanges, imapChanger } from './change/index.ts';
@@ -193,6 +195,7 @@ export function mailModule(o: {
       const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
       const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
       registerThreadSource('mail', threads);
+      registerSentReader('mail', mailSent({ mail: connector, store }));
       registerTargetBuilder('mail', targets);
       registerPeopleSource('mail', people);
       registerSampleSource('mail', samples);

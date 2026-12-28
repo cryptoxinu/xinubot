@@ -10914,21 +10914,34 @@ public struct VaultGivenScan: Codable, Sendable, Equatable {
   }
 }
 
+/// A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b).
+public struct VaultGivenSent: Codable, Sendable, Equatable {
+  public var account: String
+  public var message: String
+
+  public init(account: String, message: String) {
+    self.account = account
+    self.message = message
+  }
+}
+
 public struct VaultAddRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var item: VaultGivenItem?
   public var words: VaultGivenWords?
   public var scan: VaultGivenScan?
+  public var sent: VaultGivenSent?
 
-  public init(clientOpId: ClientOpId, item: VaultGivenItem? = nil, words: VaultGivenWords? = nil, scan: VaultGivenScan? = nil) {
+  public init(clientOpId: ClientOpId, item: VaultGivenItem? = nil, words: VaultGivenWords? = nil, scan: VaultGivenScan? = nil, sent: VaultGivenSent? = nil) {
     self.clientOpId = clientOpId
     self.item = item
     self.words = words
     self.scan = scan
+    self.sent = sent
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, item, words, scan
+    case clientOpId, item, words, scan, sent
   }
 
   public init(from decoder: any Decoder) throws {
@@ -10937,7 +10950,8 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
     self.item = try values.decodeIfPresent(VaultGivenItem.self, forKey: .item)
     self.words = try values.decodeIfPresent(VaultGivenWords.self, forKey: .words)
     self.scan = try values.decodeIfPresent(VaultGivenScan.self, forKey: .scan)
-    try decoder.require([self.item != nil, self.words != nil, self.scan != nil].count { $0 } == 1, "not exactly one of item, words, scan")
+    self.sent = try values.decodeIfPresent(VaultGivenSent.self, forKey: .sent)
+    try decoder.require([self.item != nil, self.words != nil, self.scan != nil, self.sent != nil].count { $0 } == 1, "not exactly one of item, words, scan, sent")
   }
 }
 

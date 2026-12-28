@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
+import type { JsonObject, MessageBlock, NoticeCard } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { VAULT_SCAN } from '../../src/vault/scan-switch.ts';
 import { type PictureTest, answers, pictureDaemon } from '../pictures/support/whole.ts';
@@ -33,13 +33,16 @@ async function withVault(d: PictureTest) {
 }
 const scan = (d: PictureTest, body: JsonObject): Promise<JsonObject> =>
   d.phone.change('POST', '/secrets/vault', { scan: body });
-const notices = (d: PictureTest): { state: string; body: JsonObject }[] =>
+const notices = (d: PictureTest): { state: string; body: NoticeCard }[] =>
   d
     .rows("SELECT state, body FROM cards WHERE kind = 'notice' AND body LIKE '%picture_secret%'")
-    .map((c) => ({ state: String(c['state']), body: JSON.parse(String(c['body'])) as JsonObject }));
+    .map((c) => ({ state: String(c['state']), body: JSON.parse(String(c['body'])) as NoticeCard }));
 const messageWith = (d: PictureTest, blob: string): { id: string; blocks: MessageBlock[] } => {
   const [m] = d.rows("SELECT id, blocks FROM messages WHERE role = 'owner' AND instr(blocks, ?) > 0", blob);
-  return { id: String(m?.['id']), blocks: JSON.parse(String(m?.['blocks'] ?? '[]')) as MessageBlock[] };
+  return {
+    id: String(m?.['id']),
+    blocks: JSON.parse(typeof m?.['blocks'] === 'string' ? m['blocks'] : '[]') as MessageBlock[],
+  };
 };
 const lies = (d: PictureTest, blob: string): boolean => existsSync(join(dataDir(d.root).blobs, blob));
 
@@ -53,8 +56,8 @@ test('daemon.vault_ways: a photo of a card in a chat is offered to the vault, an
   assert.deepEqual(d.pixels().flat(), [], 'no model has seen it');
   const { id, blocks } = messageWith(d, blob);
   const [notice] = notices(d);
-  assert.deepEqual(notice?.body['opens'], { place: 'vault_photo', values: { message: id, blob } });
-  assert.deepEqual(notice.body['actions'], ['open', 'ack']);
+  assert.deepEqual(notice?.body.opens, { place: 'vault_photo', values: { message: id, blob } });
+  assert.deepEqual(notice.body.actions, ['open', 'ack']);
   assert.equal(lies(d, blob), true);
 
   const done = await scan(d, { text: CARD, photo: { messageId: id, blob, takeOut: true } });
@@ -154,9 +157,9 @@ test('scan.off: in what ships the vault takes no photo, and the line about one s
   const { bytes, blob } = d.eyes.picture({ text: CARD });
   await d.shows(await d.thread(), 'Look', { bytes, name: 'IMG_7.png' });
   const [notice] = notices(d);
-  assert.equal(notice?.body['opens'], undefined);
-  assert.match(String(notice?.body['text']), /stays in the conversation until you delete it/);
+  assert.equal(notice?.body.opens, undefined);
+  assert.match(notice?.body.text ?? '', /stays in the conversation until you delete it/);
   const photo = { messageId: messageWith(d, blob).id, blob, takeOut: true };
-  await assert.rejects(scan(d, { text: CARD, photo: photo as unknown as Json }), { code: 'unsupported' });
+  await assert.rejects(scan(d, { text: CARD, photo }), { code: 'unsupported' });
   assert.equal(lies(d, blob), true);
 });

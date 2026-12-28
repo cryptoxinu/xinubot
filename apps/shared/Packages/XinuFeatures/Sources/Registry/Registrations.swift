@@ -28,6 +28,7 @@ public let registrations: [Registration] = [
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),
   .surface(VaultPhoto.self),
+  .surface(VaultSent.self),
   .surface(VaultCopy.self),
   .card(MandateModule.self),
   .card(ReminderModule.self),

@@ -26,6 +26,7 @@ import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { sourceRef } from '../shared/handles.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { registerSentReader } from '../shared/sent.ts';
 import { accessOf, registerSlackSettings, setAccess } from './access.ts';
 import { SlackApi } from './api.ts';
 import { READ_SCOPES, WRITE_SCOPES, slackDescriptor } from './descriptor.ts';
@@ -34,6 +35,7 @@ import { SlackConnector, slackRow } from './index.ts';
 import { linksIn } from './links.ts';
 import { readingHealth } from './oldest.ts';
 import { SlackSender } from './send.ts';
+import { slackSent } from './sent.ts';
 import { SlackSource } from './source.ts';
 import { slackStated } from './stated.ts';
 import { broadcastsIn } from './text.ts';
@@ -115,6 +117,7 @@ export function slackModule(o: {
       // An address in a message is one that somebody else chose, so no page is opened by itself to show it.
       registerLinks(SLACK_TOOL, linksIn, { opens: false });
       registerAccountTool('slack', SLACK_TOOL);
+      registerSentReader('slack', slackSent({ store, slack }));
 
       const record = { clock, store, grants: () => h.port('grants') };
       sender = new SlackSender({ ...record, slack, connections });

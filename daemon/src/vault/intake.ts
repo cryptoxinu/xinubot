@@ -301,6 +301,26 @@ export class Intake {
     };
   }
 
+  /**
+   * What somebody else sent, once the owner keeps it (R-705). Nothing in it is compared with what the vault holds: their
+   * words change no item of the owner. The text is of no message here, so nothing is rewritten.
+   */
+  async takeSent(
+    input: Omit<TakeInput, 'blocks'>,
+    { text, things }: { text: string; things: readonly Gathered[] },
+  ): Promise<Taken> {
+    // Without a thread, whose last site it could else be taken for.
+    const { sealed, stamp } = await this.#sealing.seal({ ...input, thread: '' }, [], [text], things, {
+      isFile: true,
+    });
+    const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
+    return {
+      threadId: input.thread,
+      ...{ blocks: [], items: sealed.map((s) => ({ ...s, at })) },
+      ...{ codes: 0, renamed: false, net: false, stamp, ...NOWHERE, isStill: () => true },
+    };
+  }
+
   /** What was said just before: in the thread, or on the card that is answered. */
   #said({ asked, thread }: TakeInput): Turn[] {
     const now = this.#o.clock.now();

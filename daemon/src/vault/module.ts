@@ -6,6 +6,7 @@ import type {
   VaultKeysResult,
   VaultWord,
 } from '@xinu/proto';
+import { registerOfferToKeep } from '../connectors/shared/sent.ts';
 import { XinuError } from '../errors.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { onBotRemoved } from '../bots/ends.ts';
@@ -36,6 +37,7 @@ import type { ReaderFault, VaultReader } from './reader/child.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
 import { reconcileReminders } from './restore.ts';
 import { inParts } from './sealing.ts';
+import { offerToKeep } from './sent.ts';
 import {
   dropDevice,
   dropSetup,
@@ -555,6 +557,7 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
         ),
       );
       registerFacts(CATCH_TOOL, '*', []);
+      registerOfferToKeep(offerToKeep(() => h.store));
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
           entries: forgottenIn,

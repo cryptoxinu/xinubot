@@ -555,6 +555,13 @@ public final class VaultDesk {
     return saved
   }
 
+  /// What somebody else sent. The Mac reads that message again by itself, so no word of it is here (L84b).
+  public func add(_ sent: VaultGivenSent) async throws -> VaultAddAnswer {
+    let saved = try await add(["sent": try json(sent)])
+    refresh()
+    return saved
+  }
+
   private func add(_ body: JSONObject) async throws -> VaultAddAnswer {
     try await post("/secrets/vault", body, as: VaultAddAnswer.self)
   }

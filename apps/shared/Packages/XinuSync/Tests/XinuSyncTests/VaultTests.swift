@@ -625,6 +625,17 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// What somebody else sent is named by its place alone, and what comes back is a name.
+  @Test func whatWasSentIsKeptByItsPlace() async throws {
+    let (_, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let saved = try await desk.add(VaultGivenSent(account: "acc_1", message: "m-1"))
+    #expect(saved.chip.title == "Sign-in from dana@firm.example")
+    let asked = try #require(await daemon.seen.last { $0.path == "/secrets/vault" })
+    #expect(String(decoding: asked.body, as: UTF8.self).contains(#""message":"m-1""#))
+    await workspace.close()
+  }
+
   /// A device that was not let in sees the list and opens nothing.
   @Test func anotherDeviceHasToBeLetIn() async throws {
     let first = try await Device(daemon, id: "dev_1")

@@ -163,17 +163,7 @@ struct ScanView: View {
 
   private func kept(_ chip: VaultChip, _ isChecked: Bool) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      HStack(spacing: Space.m) {
-        VaultFace(VaultWords.face(chip.kind, chip.title), .small)
-        VStack(alignment: .leading, spacing: Space.hair) {
-          Text(verbatim: chip.title).exactly().font(Letters.message.medium)
-            .foregroundStyle(Tint.ink)
-          if let ending = chip.hint.ending {
-            Text(verbatim: "ending \(ending)").font(Letters.second).foregroundStyle(Tint.text2)
-          }
-        }
-      }
-      .accessibilityElement(children: .combine)
+      KeptRow(chip: chip)
       Label {
         Text(verbatim: Self.sure(chip.kind, isChecked))
       } icon: {
@@ -189,6 +179,25 @@ struct ScanView: View {
     return kind == .note
       ? "It was kept as a note with all its words. Look at it once in the vault."
       : "A photo can be misread. Look at it once in the vault."
+  }
+}
+
+/// What has just gone into the vault, by its name.
+struct KeptRow: View {
+  let chip: VaultChip
+
+  var body: some View {
+    HStack(spacing: Space.m) {
+      VaultFace(VaultWords.face(chip.kind, chip.title), .small)
+      VStack(alignment: .leading, spacing: Space.hair) {
+        Text(verbatim: chip.title).exactly().font(Letters.message.medium)
+          .foregroundStyle(Tint.ink)
+        if let ending = chip.hint.ending {
+          Text(verbatim: "ending \(ending)").font(Letters.second).foregroundStyle(Tint.text2)
+        }
+      }
+    }
+    .accessibilityElement(children: .combine)
   }
 }
 

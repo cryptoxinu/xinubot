@@ -470,6 +470,13 @@ public enum NoticeModule: CardModule {
         case .string(let message)? = place.values?["message"]
       else { return nil }
       return open(VaultPhoto.route(blob, in: message))
+    case .vaultSent:
+      guard VaultSent.isOn, case .string(let account)? = place.values?["account"],
+        case .string(let message)? = place.values?["message"]
+      else { return nil }
+      var from = ""
+      if case .string(let sender)? = place.values?["from"] { from = sender }
+      return open(VaultSent.route(VaultGivenSent(account: account, message: message), from: from))
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .unknown: return nil
     }

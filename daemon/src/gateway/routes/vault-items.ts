@@ -11,6 +11,7 @@ import type {
   VaultGivenItem,
   VaultGivenPhoto,
   VaultGivenScan,
+  VaultGivenSent,
   VaultItemAnswer,
   VaultItemsAnswer,
   VaultKeysAnswer,
@@ -34,6 +35,7 @@ import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
 import type { Chosen } from '../../vault/choices.ts';
 import { chip } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
+import { sentReader } from '../../connectors/shared/sent.ts';
 import { mustShow, readTake, sourceOf } from '../../vault/items.ts';
 import { KINDS } from '../../vault/kinds.ts';
 import { withoutSecrets } from '../../vault/left-out.ts';
@@ -43,6 +45,8 @@ import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { VAULT_SCAN } from '../../vault/scan-switch.ts';
 import { sortScan } from '../../vault/scan.ts';
+import { VAULT_SENT } from '../../vault/sent-switch.ts';
+import { endOffer, openOffer } from '../../vault/sent.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
 import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
@@ -318,9 +322,28 @@ export function mountVaultItems(p: Parts): void {
     requireSpace(space);
     return words.takeTyped({ space, threadId, op }, typed);
   };
+  /** The line that offers it, as this device sees it while it is open. */
+  const offerOf = (r: Reader, sent: VaultGivenSent, c: CallContext) => {
+    const offer = openOffer(r, sent);
+    if (offer === null || !new Visibility(r, c.deviceId).thread(offer.threadId))
+      throw new XinuError('conflict', 'This is no longer offered.');
+    return { ...offer, space: spaceOf(r, offer.threadId, c.deviceId) };
+  };
+  const takeSent = async (sent: VaultGivenSent, op: string, c: CallContext): Promise<Taken> => {
+    if (!VAULT_SENT.open)
+      throw new XinuError('unsupported', 'The vault keeps nothing that others sent in this build yet.');
+    const { place, space, threadId } = h().store.readTx((r) => offerOf(r, sent, c));
+    const read = await sentReader(place.channel)?.read({ ...place, space });
+    if (read === undefined || read === null)
+      throw new XinuError('not_found', 'This message is gone, or its account cannot be read now.');
+    const taken = await words.takeSent({ space, threadId, op }, read);
+    if (taken === null) throw new XinuError('not_found', 'There is no password in this message any more.');
+    return taken;
+  };
   /** `last`: what the try before this one took. */
   const take = (body: VaultAddRequest, c: CallContext, how: object = {}, last?: Taken): Promise<Taken> => {
     if (body.scan !== undefined) return takeScan(body.scan, body.clientOpId, c);
+    if (body.sent !== undefined) return takeSent(body.sent, body.clientOpId, c);
     if (body.words !== undefined) {
       const { threadId, before, secret, after } = body.words;
       if (secret.trim() === '') throw new XinuError('invalid_argument', 'There is nothing to keep.');
@@ -356,6 +379,17 @@ export function mountVaultItems(p: Parts): void {
     vaultChanged(t, its, saved.version);
     return { item: its.item, version: saved.version, isChecked: sortScan(scan.text).isChecked };
   };
+  /** Keeps what somebody else sent, and ends the line that offered it, in one step. */
+  const keepSent = (t: Tx, sent: VaultGivenSent, taken: Taken, c: CallContext): Omit<Added, 'leftOut'> => {
+    const offer = offerOf(t, sent, c);
+    const chips = words.write(t, c, offer.space, taken);
+    const [its] = chips;
+    const saved = taken.items[0];
+    if (its === undefined || saved === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+    endOffer(t, offer, chips, c.deviceId);
+    chips.forEach((x, i) => vaultChanged(t, x, taken.items[i]?.version ?? 1));
+    return { item: its.item, version: saved.version };
+  };
   mount<RouteInput<VaultAddRequest>, Added>('POST /secrets/vault', {
     prepare: async ({ body }, c) => take(body, c),
     undo: (prepared, _, again) => words.undo(prepared as Taken | undefined, again),
@@ -369,6 +403,11 @@ export function mountVaultItems(p: Parts): void {
       const blind = isBlind(taken);
       if (body.scan !== undefined) {
         const response = keepScan(t, body.scan, taken, c);
+        p.devices.ownerActed(t, c.deviceId);
+        return { status: 200, response, blind };
+      }
+      if (body.sent !== undefined) {
+        const response = keepSent(t, body.sent, taken, c);
         p.devices.ownerActed(t, c.deviceId);
         return { status: 200, response, blind };
       }

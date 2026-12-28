@@ -963,6 +963,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "VaultGivenWords": VaultGivenWords.self,
   "VaultGivenPhoto": VaultGivenPhoto.self,
   "VaultGivenScan": VaultGivenScan.self,
+  "VaultGivenSent": VaultGivenSent.self,
   "VaultAddRequest": VaultAddRequest.self,
   "VaultAddAnswer": VaultAddAnswer.self,
   "SecretRequest": SecretRequest.self,

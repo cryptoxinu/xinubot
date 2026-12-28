@@ -12,6 +12,7 @@ import {
 } from '../shared/account-work.ts';
 import { eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import type { SentWords } from '../shared/sent.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
 import { type ReadOptions, type SlackApi, SlackBusy, SlackRefused, SlackRoomGone, cursorIn } from './api.ts';
 import { Membership } from './membership.ts';
@@ -488,6 +489,24 @@ export class SlackConnector {
     ts: string,
     check?: MembershipOptions,
   ): Promise<Read | null> {
+    const raw = await this.#one(c, a, of, ts, check);
+    return raw === null ? null : ((await this.read(c, a, of, [raw]))[0] ?? null);
+  }
+  /** One message with its secrets, for the vault alone (L84b). Null when it is not there. */
+  async unmasked(c: Credentials, a: Account, of: Conversation, ts: string): Promise<SentWords | null> {
+    const raw = await this.#one(c, a, of, ts);
+    if (raw === null) return null;
+    const names = await this.people(c, a, [textIn(raw, 'user')].filter(Boolean));
+    const { text } = readable(rawText(raw), { user: () => undefined, channel: () => undefined });
+    return { text, sender: this.#messageOf(a, of, raw, names).authorName };
+  }
+  async #one(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    ts: string,
+    check?: MembershipOptions,
+  ): Promise<RawMessage | null> {
     mustBeTs(ts);
     const rooms = this.#membership(a);
     const request = rooms.request();
@@ -502,7 +521,7 @@ export class SlackConnector {
       const more = page['has_more'];
       if (raw.length === 0 && (cursorIn(page) !== '' || (more !== undefined && more !== false)))
         throw new MessageUncertain();
-      return (await this.read(c, a, of, raw))[0] ?? null;
+      return raw[0] ?? null;
     } catch (e) {
       if (e instanceof SlackRoomGone && check !== undefined) {
         if (!this.#left(a, of.id, check, rooms, request.order)) throw new MessageUncertain();

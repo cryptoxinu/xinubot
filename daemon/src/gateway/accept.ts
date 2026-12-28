@@ -8,6 +8,7 @@ import { KINDS, isSecretField } from '../vault/kinds.ts';
 import type { Typed } from '../vault/left-out.ts';
 import { type Source, asTold, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
 import { tellReplaced } from '../vault/replaced.ts';
+import { sentThings } from '../vault/sent.ts';
 import { chipFits } from '../vault/visibility.ts';
 import { type Looked, type Plan, isLate } from '../vault/withdraw.ts';
 import type { Devices } from './devices.ts';
@@ -96,6 +97,16 @@ export class OwnerWords {
   /** The same for the fields of a form, which stood in no message. */
   takeTyped(o: { space: string; threadId: string; op: string }, typed: Typed): Promise<Taken> {
     return this.#intake.takeTyped({ space: o.space, thread: o.threadId, op: o.op }, typed);
+  }
+
+  /** The same for what somebody else sent. Null: nothing in it is a secret that lasts. */
+  async takeSent(
+    o: { space: string; threadId: string; op: string },
+    { text, sender }: { text: string; sender: string },
+  ): Promise<Taken | null> {
+    const found = sentThings(text, sender);
+    if (found.things.length === 0) return null;
+    return this.#intake.takeSent({ space: o.space, thread: o.threadId, op: o.op }, found);
   }
 
   /**

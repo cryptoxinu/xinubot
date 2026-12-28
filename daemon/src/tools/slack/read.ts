@@ -13,6 +13,7 @@ import {
   tsAt,
 } from '../../connectors/slack/index.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
+import { wasShown } from '../../connectors/shared/sent.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import {
@@ -239,6 +240,16 @@ function messagesAnswer(
     const m = all[n];
     return m === undefined ? [] : [{ m, text }];
   });
+  // What somebody else sent with a secret in it can be kept by the owner (L84b).
+  wasShown(
+    ctx,
+    kept
+      .filter(({ m }) => !m.isOwn)
+      .map(({ m, text }) => ({
+        ...{ channel: 'slack', account: m.ref.account, thread: m.channelId, message: m.ts },
+        ...{ sender: m.authorName, text },
+      })),
+  );
   const leftOut = leftOutWords(of, all.length - kept.length);
   return answer(
     {

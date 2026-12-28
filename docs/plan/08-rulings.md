@@ -10527,4 +10527,13 @@ What a run was given is searched for in all that it reads until it ends. When th
 4. **The owner begins it.** The notice about a photo with a secret (L48) opens the sheet, and so do the menu of a picture and
    "Add to the vault". No bot can ask for it.
 
-*Tests:* `scan.fields`, `daemon.vault_ways`, `scan.words`, `scan.keep_photo`, `scan.one_way`, `scan.off`.
+5. **What somebody else sent is kept the same way (L84b).** Off with `VAULT_SENT.open` and `VaultSent.isOn`. A mail or a
+   Slack message whose password, key or card number was masked for a bot gets one line below that talk, three in one run at
+   most, and never for a code of a sign-in or for a link. The line holds the place of the message and its sender, and no
+   word of it. With the owner's tap the host reads that one message again and seals what the mask had taken out. The item is
+   named after its kind and its sender, has no site, asks each time, and changes no item that is there.
+6. **Telegram offers nothing.** Its messages are kept masked, and that service gives a bot no old message again, so the
+   line would promise what nobody can do.
+
+*Tests:* `scan.fields`, `daemon.vault_ways`, `scan.words`, `scan.keep_photo`, `scan.one_way`, `scan.off`,
+`daemon.received`, `received.gone`, `received.flood`, `received.slack`, `received.off`, `received.things`.

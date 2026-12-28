@@ -5651,16 +5651,27 @@
         "space": { "$ref": "common.json#/$defs/Slug" }
       }
     },
+    "VaultGivenSent": {
+      "description": "A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "message"],
+      "properties": {
+        "account": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 1024 }
+      }
+    },
     "VaultAddRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
-      "x-exactlyOne": ["item", "words", "scan"],
+      "x-exactlyOne": ["item", "words", "scan", "sent"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "item": { "$ref": "#/$defs/VaultGivenItem" },
         "words": { "$ref": "#/$defs/VaultGivenWords" },
-        "scan": { "$ref": "#/$defs/VaultGivenScan" }
+        "scan": { "$ref": "#/$defs/VaultGivenScan" },
+        "sent": { "$ref": "#/$defs/VaultGivenSent" }
       }
     },
     "VaultAddAnswer": {

@@ -506,6 +506,14 @@
     /// `POST /secrets/vault`. The title is made from the kind, as the real one does without a better one.
     func add(_ request: VaultAddRequest) throws -> VaultAddAnswer {
       if let scan = request.scan { return try add(scan) }
+      // The real one reads the message again. Here each has the same made-up password.
+      if request.sent != nil {
+        let password = VaultGivenField(name: "password", value: "Kestrel-lamp-4471")
+        let item = VaultGivenItem(
+          kind: .login, title: "Sign-in from dana@firm.example", fields: [password],
+          space: "personal")
+        return try add(VaultAddRequest(clientOpId: "sent", item: item))
+      }
       let kind = request.item?.kind ?? .login
       let known = ["user", "expiry", "routing", "network"]
       let values =
