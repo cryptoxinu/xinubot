@@ -112,7 +112,10 @@ function linkBetween(
   const link = LINK.exec(gap);
   if (!link) return null;
   // Find the connective first. A count noun or a whole phrase can qualify the first amount.
-  const left = gap.slice(0, link.index).replace(/^-|, *$/gu, '').trim();
+  const left = gap
+    .slice(0, link.index)
+    .replace(/^-|, *$/gu, '')
+    .trim();
   if (left && !left.split(' ').every((word) => WORD.test(word))) return null;
   const qualifier = gap.slice(link.index + link[0].length);
   const words = qualifier.split(/[ ,()]+/u).filter(Boolean);

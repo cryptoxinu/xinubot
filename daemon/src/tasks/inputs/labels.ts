@@ -30,7 +30,10 @@ function afterAmount(words: string): string {
   if (!end) return words;
   const first = words.slice(0, end.index);
   if (end[0] !== ',') return first;
-  const tail = words.slice(end.index + 1).trimStart().split(CLAUSE_END, 1)[0]!;
+  const tail = words
+    .slice(end.index + 1)
+    .trimStart()
+    .split(CLAUSE_END, 1)[0]!;
   return MODIFIER.exec(tail)?.index === 0 && !amountsIn(tail).length ? `${first} ${tail}` : first;
 }
 
