@@ -105,6 +105,42 @@ test('ways.why: the reason is what the run before was given, and never one from 
   for (const w of ['Tell Ilse why we moved', 'Find out why the build fails']) assert.ok(!asksWhy(w), w);
 });
 
+test('ways.why: a bot names neither what another bot was given nor a fact that is kept from it', async (t) => {
+  const s = waysLab(t);
+  const fact = (n: number, predicate: string, value: string, knownTo: string[] | null): string => {
+    const id = s.newId('fct');
+    s.put('facts', {
+      ...{ id, n, kind: 'preference', scope: 'space:work', space: 'work', subject: 'owner', origin: 'owner' },
+      ...{ predicate, value, valid_from: s.clock.now(), sensitivity: 'normal', known_by: 'owner' },
+      known_to: knownTo,
+    });
+    return id;
+  };
+  const open = fact(1, 'way/start', 'I take no meetings before 11:00', null);
+  const kept = fact(2, 'way/end', 'I take no meetings after 17:00', ['research']);
+  const { threadId, runId } = s.chat();
+  s.store.tx((tx) => {
+    const used = [
+      { k: 'start', f: open },
+      { k: 'end', f: kept },
+    ];
+    keepUsed(tx, runId, 'work', used, s.clock.now());
+  });
+  const why = async (bot: string): Promise<string> => {
+    await s.clock.advance(1000);
+    const id = s.newId('run');
+    s.put('runs', {
+      ...{ id, root_id: id, thread_id: threadId, bot, space: 'work', source: 'chat', origin: 'owner' },
+      ...{ mode: 'ask', attended: 1, state: 'succeeded', model: 'm', lane: 'native', inputs: [] },
+    });
+    return s.look((r, _, nameOf) => whyOf(r, id, nameOf, dayOf).text);
+  };
+  assert.equal(await why('research'), '', 'that was given to another bot');
+  const mine = await why('main');
+  assert.match(mine, /They said: “I take no meetings before 11:00”/);
+  assert.doesNotMatch(mine, /17:00/);
+});
+
 test('ways.measure: drafts, suggestions and questions of each week, counted once', (t) => {
   const s = waysLab(t);
   const q = { prompt: 'Which seat do you want on the train?', answer: 'Aisle' };

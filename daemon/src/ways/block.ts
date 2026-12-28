@@ -97,8 +97,9 @@ export function forgetOld(t: Tx, now: number, learnsFor: number): void {
 }
 
 /**
- * What the run before in this chat was given, for "why did you do it this way?". It is read from what was written down
- * then, so nobody has to remember a reason or make one up. A line whose person, words or fact are gone is gone too.
+ * What this bot was given for its run before in this chat, for "why did you do it this way?". It is read from what was
+ * written down then, so nobody has to remember a reason or make one up. A line whose person, words or fact are gone is
+ * gone too, and so is a fact that the bot may no longer know.
  */
 export function whyOf(
   r: Reader,
@@ -108,15 +109,15 @@ export function whyOf(
 ): { text: string; used: Used[] } {
   const row = r
     .prepare(
-      `SELECT b.id, u.ways FROM runs x JOIN runs b ON b.thread_id = x.thread_id AND b.id <> x.id
-         AND b.created_at <= x.created_at AND b.space = x.space LEFT JOIN way_uses u ON u.run_id = b.id
+      `SELECT b.id, b.bot, u.ways FROM runs x JOIN runs b ON b.thread_id = x.thread_id AND b.id <> x.id
+         AND b.bot = x.bot AND b.created_at <= x.created_at AND b.space = x.space LEFT JOIN way_uses u ON u.run_id = b.id
        WHERE x.id = ? ORDER BY b.created_at DESC, b.id DESC LIMIT 1`,
     )
     .get([runId]);
   if (row === undefined) return { text: '', used: [] };
   const used = JSON.parse(String(row['ways'] ?? '[]')) as Used[];
   const kept = used.flatMap((u) => {
-    const line = lineOf(r, u, nameOf, dayOf);
+    const line = lineOf(r, u, String(row['bot']), nameOf, dayOf);
     return line === null ? [] : [{ line, used: u }];
   });
   if (kept.length === 0)
@@ -132,7 +133,7 @@ export function whyOf(
     used: kept.map((k) => k.used),
   };
 }
-function lineOf(r: Reader, u: Used, nameOf: NameOf, dayOf: DayOf): string | null {
+function lineOf(r: Reader, u: Used, bot: string, nameOf: NameOf, dayOf: DayOf): string | null {
   if ('q' in u) {
     const c = r.prepare('SELECT body FROM cards WHERE id = ?').get([u.q]);
     const { prompt, answer } = JSON.parse(String(c?.['body'] ?? '{}')) as {
@@ -148,8 +149,11 @@ function lineOf(r: Reader, u: Used, nameOf: NameOf, dayOf: DayOf): string | null
       : '- Something that they put right before';
   if ('f' in u) {
     const f = r
-      .prepare(`SELECT value, valid_from FROM facts WHERE id = ? AND id NOT IN (${HIDDEN})`)
-      .get([u.f]);
+      .prepare(
+        `SELECT value, valid_from FROM facts WHERE id = ?1 AND id NOT IN (${HIDDEN})
+           AND (known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(known_to) WHERE value = ?2))`,
+      )
+      .get([u.f, bot]);
     return f === undefined
       ? null
       : `- They said: “${flat(String(f['value']), 200)}” (${dayOf(Number(f['valid_from']))})`;
