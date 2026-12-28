@@ -56,7 +56,7 @@ async function staysHome(x: XDesk, text: string): Promise<Shown> {
   assert.deepEqual([s.state, s.grantMaySend, s.noGrant], ['open', false, 'public']);
   learnt(x, s);
   const [d] = x.d.rows('SELECT run_id FROM drafts WHERE id = ?', s.draftId);
-  const by = { runId: String(d?.['run_id']), stepId: '', signal: new AbortController().signal };
+  const by = { runId: String(d?.['run_id']), stepId: '', rev: s.rev, signal: new AbortController().signal };
   assert.deepEqual(await sendIfAllowed()?.(s.draftId, by), {
     notSent: { code: 'needs_approval', why: 'public' },
   });
