@@ -68,7 +68,7 @@ async function lab(t: TestContext, freeGb: number): Promise<Lab> {
   const x = await engineStart(t, {
     wire: (h) =>
       h.extend('bigPieces', (p) => {
-        for (const piece of ['embedder', 'reader', 'browser', 'machine'] satisfies Piece[])
+        for (const piece of ['embedder', 'reader', 'browser', 'machine', 'try'] satisfies Piece[])
           p.onShort(piece, (level) => {
             gone.push(`${piece} ${level}`);
             if (piece === 'browser') throw new Error('it does not close');
@@ -295,7 +295,7 @@ void test('memory.give_up: the parts go in their order, the owner is answered, a
   x.host.memory = memory(6.5);
   // With a large part up the host is asked every ten seconds, so that it is known in little more than a minute.
   await x.clock.advance(MINUTE + 20_000);
-  assert.deepEqual([x.e.pieces.level, x.gone], ['tight', ['machine tight']]);
+  assert.deepEqual([x.e.pieces.level, x.gone], ['tight', ['try tight', 'machine tight']]);
   release();
 
   const background = queueRun(x, { thread: x.thread(), source: 'webhook' });
@@ -306,7 +306,7 @@ void test('memory.give_up: the parts go in their order, the owner is answered, a
   x.host.memory = memory(4);
   await x.clock.advance(3 * MINUTE);
   // One that fails to close holds up no other.
-  assert.deepEqual(x.gone.slice(1), ['machine short', 'browser short', 'reader short', 'embedder short']);
+  assert.deepEqual(x.gone.slice(2), ['machine short', 'browser short', 'reader short', 'embedder short']);
   const asked = x.say(x.thread(), 'And tomorrow?');
   await rest();
   assert.equal(x.run(asked).state, 'succeeded');
@@ -314,7 +314,7 @@ void test('memory.give_up: the parts go in their order, the owner is answered, a
   x.host.memory = memory(16);
   await x.clock.advance(12 * MINUTE);
   assert.equal(x.run(background).state, 'succeeded');
-  assert.equal(x.gone.length, 5);
+  assert.equal(x.gone.length, 6);
   assert.deepEqual(
     x.events('health.changed').map((e) => [e['component'], e['state']]),
     [

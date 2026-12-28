@@ -1,5 +1,5 @@
 {
-  "about": "One list for the stand-in of the lab and for the real helper: whose word puts a build in place. Every case begins with version 1.0.0 in place, no build kept, epoch 7, macOS 27.1, a login item that is allowed, one phone, and the image of `release` in the folder of the daemon. A word is right as it is, but for what `word` names; `change` is laid over its body and `release` over the entry that the daemon hands on. `key`: the other key of the phone signs under the name of the approval key. `wait`: so many seconds pass. `login`: whether macOS starts Xinu Host at login from now on. `reason` null: it is done.",
+  "about": "One list for the stand-in of the lab and for the real helper: whose word puts a build in place. Every case begins with version 1.0.0 in place, no build kept, epoch 7, macOS 27.1, a login item that is allowed, one phone, and the image of `release` in the folder of the daemon. A word is right as it is, but for what `word` names; `change` is laid over its body and `release` over the entry that the daemon hands on. `key`: the other key of the phone signs under the name of the approval key. `night`: the order is for a night that ends in so many seconds. `wait`: so many seconds pass. `login`: whether macOS starts Xinu Host at login from now on. `reason` null: it is done.",
   "release": {
     "bundleId": "org.example.host",
     "version": "1.1.0",
@@ -14,7 +14,8 @@
     "macos_old": "unsupported",
     "no_previous": "not_found",
     "signature_late": "bad_signature",
-    "no_login_item": "unsupported"
+    "no_login_item": "unsupported",
+    "no_quiet": "conflict"
   },
   "cases": [
     {
@@ -621,6 +622,101 @@
               "dataFrom": 5
             }
           },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "name": "the night is over before the install",
+      "steps": [
+        {
+          "call": "order",
+          "night": 3600,
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "wait",
+          "seconds": 3600
+        },
+        {
+          "call": "install",
+          "reason": "no_quiet"
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
+      ]
+    },
+    {
+      "name": "the last moment of the night",
+      "steps": [
+        {
+          "call": "order",
+          "night": 3600,
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "wait",
+          "seconds": 3599
+        },
+        {
+          "call": "install",
+          "reason": null
+        }
+      ]
+    },
+    {
+      "name": "the same word without a night",
+      "steps": [
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "wait",
+          "seconds": 72000
+        },
+        {
+          "call": "install",
+          "reason": null
+        }
+      ]
+    },
+    {
+      "name": "signed for now after it was signed for a night",
+      "steps": [
+        {
+          "call": "order",
+          "night": 60,
+          "reason": null
+        },
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "wait",
+          "seconds": 3600
+        },
+        {
+          "call": "install",
           "reason": null
         }
       ]

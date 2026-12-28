@@ -551,6 +551,51 @@
       "lane": "L37a"
     },
     {
+      "rowId": "notes.find",
+      "kind": "operation",
+      "tool": "notes",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "notes.get",
+      "kind": "operation",
+      "tool": "notes",
+      "operation": "get",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "notes.folders",
+      "kind": "operation",
+      "tool": "notes",
+      "operation": "folders",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "notes.choose",
+      "kind": "operation",
+      "tool": "notes",
+      "operation": "choose",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "notes.hand_over",
+      "kind": "operation",
+      "tool": "notes",
+      "operation": "hand_over",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L91b"
+    },
+    {
       "rowId": "slack.channels",
       "kind": "operation",
       "tool": "slack",

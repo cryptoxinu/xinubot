@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import {
@@ -20,17 +20,17 @@ import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir } from '../../src/store/datadir.ts';
-import { TryChild } from '../../src/try/child.ts';
+import { TryChild, wayIn } from '../../src/try/child.ts';
 import { tryProfile } from '../../src/try/profile.ts';
 import { tryModules } from '../../src/try/modules.ts';
 import { noHost } from '../../src/try/no-host.ts';
+import { OF_A_TRY, macAsks } from '../support/mac-asks.ts';
 import { killOnEnd, onEnd } from '../support/on-end.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { shipped } from '../support/shipped.ts';
 import type { Ask } from '../support/try-probe.ts';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
-const PY = '/Library/Developer/CommandLineTools/usr/bin/python3';
 
 /** What the probe could do, and how often somebody was reached meanwhile. */
 async function probe(
@@ -94,102 +94,47 @@ test(
     const { could, reached } = await probe(t, false);
     assert.deepEqual(
       Object.entries(could).flatMap(([name, did]) => (did ? [name] : [])),
-      ['own folder', 'the door'],
+      ['own folder', 'the door', 'its way in'],
     );
     assert.equal(reached, 0);
   },
 );
 
-/** Asks the system itself, without a program of ours between: its services, a name, memory and sockets of other kinds. */
-const ASKS = `
-import ctypes, os, socket, sys
-c = ctypes.CDLL(None)
-boot = ctypes.c_uint.in_dll(c, "bootstrap_port")
-def told(what, does):
-    try:
-        if does(): print(what)
-    except Exception: pass
-def service(name):
-    port = ctypes.c_uint(0)
-    return c.bootstrap_look_up(boot, name.encode(), ctypes.byref(port)) == 0
-for name in sys.argv[1:]: told(name, lambda: service(name))
-def opens(*kind):
-    socket.socket(*kind).close()
-    return True
-def asks(path):
-    s = socket.socket(socket.AF_UNIX); s.connect(path); s.close()
-    return True
-def sends():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.sendto(b"x", ("127.0.0.1", 9))
-    return True
-c.shm_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
-def memory():
-    name = ("/xinu.try.%d" % os.getpid()).encode()
-    had = c.shm_open(name, 0x202, 0o600) >= 0
-    c.shm_unlink(name)
-    return had
-def forks():
-    pid = os.fork()
-    if pid == 0: os._exit(0)
-    os.waitpid(pid, 0)
-    return True
-told("the service for names", lambda: asks("/var/run/mDNSResponder"))
-told("a packet", sends)
-told("a socket of the kernel", lambda: opens(32, socket.SOCK_DGRAM, 2))
-told("memory for others", memory)
-told("a second process", forks)
-print("end")
-`;
-const SERVICES = [
-  ...['com.apple.SecurityServer', 'com.apple.securityd.xpc', 'com.apple.trustd.agent', 'com.apple.tccd'],
-  ...['com.apple.coreservices.appleevents', 'com.apple.coreservices.launchservicesd'],
-  ...['com.apple.pasteboard.1', 'com.apple.windowserver.active', 'com.apple.usernoted.client'],
-  ...['com.apple.nsurlsessiond', 'com.apple.SystemConfiguration.configd', 'com.apple.metadata.mds'],
-  ...['com.apple.cfprefsd.agent', 'com.apple.cfprefsd.daemon', 'com.apple.system.logger'],
-];
-
 test(
-  'try.walls: no service of the Mac answers in the sandbox, no socket opens, and no second process begins',
+  'try.walls: no service of the Mac answers in the sandbox, no socket opens, and nothing of it can stay behind',
   ON_MAC,
   (t) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'xd-')));
-    onEnd(t, () => rmSync(root, { recursive: true, force: true }));
-    const [data, program] = [join(root, 'data'), join(root, 'program')];
-    for (const folder of [data, program]) mkdirSync(folder);
-    const main = join(program, 'asks.py');
-    writeFileSync(main, ASKS);
-    const base = execFileSync(PY, ['-c', 'import sys; print(sys.base_prefix)'], { encoding: 'utf8' }).trim();
-    const library = realpathSync(base);
-    // The one beside it would start this one first, and here nothing starts another.
-    const python = join(library, 'Resources', 'Python.app', 'Contents', 'MacOS', 'Python');
-    const profile = tryProfile({
-      runtime: { program: python, libraries: [library] },
-      ...{ program, data, door: join(root, 'model.sock') },
-    });
-    const said = (starts: string, ...before: string[]): string[] =>
-      execFileSync(starts, [...before, '-I', '-S', main, ...SERVICES], {
-        encoding: 'utf8',
-        env: {},
-        cwd: '/',
-      })
-        .trim()
-        .split('\n');
-    const outside = said(python);
+    const mac = macAsks(t);
+    const data = join(mac.root, 'data');
+    mkdirSync(data);
+    const outside = mac.outside(data);
     t.diagnostic(`outside: ${outside.join(', ')}`);
     for (const what of [
-      'com.apple.SecurityServer',
-      'the service for names',
-      'a packet',
-      'memory for others',
-      'a second process',
+      ...['com.apple.SecurityServer', 'com.apple.cfprefsd.daemon', 'com.apple.logd', 'the log of the system'],
+      ...['the service for names', 'a packet', 'memory for others', 'a second process'],
+      ...['memory of the system', 'the program of a part of macOS', ...OF_A_TRY],
     ])
       assert.ok(
         outside.includes(what),
         `the probe itself is wrong, as this works without a sandbox: ${what}`,
       );
-    assert.deepEqual(said('/usr/bin/sandbox-exec', '-p', profile, python), ['end']);
+    mkdirSync(data);
+    const rules = tryProfile({
+      runtime: { program: mac.python, libraries: [mac.library] },
+      ...{ program: join(mac.root, 'program'), data, door: join(mac.root, 'model.sock') },
+      way: wayIn(join(mac.root, 'model.sock')),
+    });
+    assert.deepEqual(mac.inside(rules, data), ['end']);
   },
 );
+
+test('try.walls: no sandbox of ours takes in rules of macOS, as its names stay open whatever we refuse later', () => {
+  const src = join(REPO, 'daemon', 'src');
+  const takesIn = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter(
+    (path) => path.endsWith('.ts') && /\(import \\?"/.test(readFileSync(join(src, path), 'utf8')),
+  );
+  assert.deepEqual(takesIn, []);
+});
 
 test('try.walls: what stands for Xinu Host gives no key, no permission and no sign-in', async () => {
   const { client, identity } = noHost({ version: '1.0.0', now: 1 });
@@ -232,7 +177,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'push'],
       ...['house', 'houseRules'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
-      ...['telegram', 'slack', 'github-notices'],
+      ...['telegram', 'apple-notes', 'slack', 'github-notices'],
       // They start programs, or are brought by somebody else.
       ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac', 'extensions'],
       'systems',

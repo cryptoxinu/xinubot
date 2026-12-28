@@ -6,9 +6,11 @@ import { Files } from '../../gateway/files.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { MAX_ARCHIVE, openArchive } from './archive.ts';
-import { forgetInput, settleArchives, withPickAgain } from './archives.ts';
+import { settleArchives, withPickAgain } from './archives.ts';
 import { type Counted, asCounted, countedIn, keysIn } from './chats/counted.ts';
 import { wasRemovedSince } from './chats/gone.ts';
+import { forgetNames, withoutGone } from './chats/names.ts';
+import { forgetInput } from './handed.ts';
 import { PASTED, type PastedLine, asMore, linesIn, takeApart } from './pasted.ts';
 import {
   CLOSING,
@@ -204,8 +206,10 @@ export const folderImporter = (o: FolderParts): Importer => ({
         also(t) {
           if (isTold) putReport(t, o.blobs(), report);
           if (conversations && !rest.partial) forgetFolder(t, o.blobs(), importId);
+          // One of them may have been removed while this was read.
+          if (conversations) forgetNames(t, o.blobs());
         },
-        ...(comesAgain ? { keepsInput: asCounted(counted) } : {}),
+        ...(comesAgain ? { keepsInput: (t: Tx) => asCounted(withoutGone(t, counted)) } : {}),
       });
     else
       o.store().tx((t) => {
@@ -260,13 +264,16 @@ const NOTHING: Source = {
 };
 
 async function sourceOf(o: FolderParts, { root, archive }: FolderInput): Promise<Source> {
-  if (root !== undefined) return await scanFolder(await rootOf(root, o.own), o.own);
+  if (root !== undefined) {
+    const at = await rootOf(root, o.own);
+    return { ...(await scanFolder(at, o.own)), at };
+  }
   if (archive !== undefined) {
     const isThere = o
       .store()
       .readTx((r) => r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([archive]) !== undefined);
     if (!isThere) throw folderGone();
-    return openArchive(await bytesOf(o.blobs(), archive), 'archive');
+    return { ...openArchive(await bytesOf(o.blobs(), archive), 'archive'), at: archive };
   }
   return NOTHING;
 }

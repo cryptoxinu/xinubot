@@ -1,4 +1,4 @@
-import type { DigestCard, JsonObject, Labels } from '@xinu/proto';
+import type { DigestCard, DigestItem, Json, JsonObject, Labels } from '@xinu/proto';
 import { findRow } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
@@ -9,6 +9,7 @@ import type { GateInput, GateOutput } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import { pendingOf } from '../../scheduler/runs.ts';
 import type { Store } from '../../store/index.ts';
+import type { DigestGap } from '../../tools/cards/digest.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
 import { type MailConnector, configOf, ownOf } from './index.ts';
@@ -29,8 +30,6 @@ const MOST_THREADS = 30;
 const MOST_CHARS = 8000;
 const MOST_OF_ONE = 1500;
 const MOST_SENDER = 160;
-/** So many waiting mails are remembered as told. */
-const MOST_TOLD = 200;
 
 export interface WaitingParts {
   clock: Clock;
@@ -49,8 +48,14 @@ type State = {
   from: number;
   /** Mails that had waited for days when the owner was told of them. That is said once. */
   told: string[];
+  /** Older cursors stored provider ids alone. Only a listed mail identifies its account in those. */
+  scoped?: true;
   listed: Listed[];
   omitted: number;
+  /** By account that could not be read: since when it is still to be looked at. A state from before this was kept has none. */
+  unread?: Record<string, number>;
+  /** In so many accounts there was more mail than is looked at. */
+  cut?: number;
 };
 interface Found {
   a: Account;
@@ -91,10 +96,11 @@ export class WaitingMail {
       });
     return [a];
   }
-  async #heads(a: Account, since: number): Promise<Map<string, Head>> {
+  async #heads(a: Account, since: number): Promise<{ threads: Map<string, Head>; isCut: boolean }> {
     // The day before as well: a provider counts days in a zone of its own.
     const q = { after: dayOf(since - DAY) };
-    return newestOf(await this.#p.mail.at(a, (b, c) => b.search(c, q, MOST_HEADS)));
+    const heads = await this.#p.mail.at(a, (b, c) => b.search(c, q, MOST_HEADS));
+    return { threads: newestOf(heads), isCut: heads.length >= MOST_HEADS };
   }
 
   /** The check before the gather. */
@@ -105,27 +111,36 @@ export class WaitingMail {
       return { space: own, accounts: this.#accountsFor(r, own, params['account']) };
     });
     const before = i.state as State | null;
-    const since = before?.at ?? i.now - DAY;
-    const told = new Set(before?.told ?? []);
+    // What came while an account could not be read is new when it can be.
+    const sinceOf = (a: Account): number => before?.unread?.[a.id] ?? before?.at ?? i.now - DAY;
+    const told = new Set(
+      before?.scoped
+        ? before.told
+        : (before?.listed ?? []).flatMap(({ account, messageId }) =>
+            before?.told.includes(messageId) ? [sourceRef(account, messageId)] : [],
+          ),
+    );
     const found: Found[] = [];
-    const unread: string[] = [];
+    const unread: Account[] = [];
+    let cut = 0;
     for (const a of accounts) {
       if (!isReadable(a)) {
-        unread.push(a.label);
+        unread.push(a);
         continue;
       }
+      const since = sinceOf(a);
       try {
-        found.push(
-          ...this.#waitingIn(a, await this.#heads(a, Math.min(since, i.now - MOST_DAYS * DAY)), {
-            since,
-            told,
-            now: i.now,
-            days,
-          }),
-        );
+        const { threads, isCut } = await this.#heads(a, Math.min(since, i.now - MOST_DAYS * DAY));
+        found.push(...this.#waitingIn(a, threads, { since, told, now: i.now, days }));
+        // Keep every previously shown head still in this account's window ahead of ones that fell out.
+        for (const h of threads.values()) {
+          const ref = sourceRef(a.id, h.id);
+          if (told.delete(ref)) told.add(ref);
+        }
+        if (isCut) cut += 1;
       } catch (e) {
         this.#p.log().error('mail.waiting', e, { account: a.id });
-        unread.push(a.label);
+        unread.push(a);
       }
     }
     // None of it could be read: that is a gather that failed, and the morning card names it.
@@ -135,22 +150,56 @@ export class WaitingMail {
       });
     found.sort((x, y) => y.h.date - x.h.date);
     const some = found.slice(0, MOST_THREADS);
+    for (const { a, h, isOld } of some) if (isOld) told.add(sourceRef(a.id, h.id));
+    const remembered = [...told];
     const state: State = {
-      ...{ at: i.now, from: since },
-      told: [...told, ...found.filter((x) => x.isOld).map((x) => x.h.id)].slice(-MOST_TOLD),
+      ...{ at: i.now, from: Math.min(i.now, ...accounts.map(sinceOf)) },
+      scoped: true,
+      // Each account can contribute a full search window, even when another is temporarily unreadable.
+      told: accounts.flatMap((a) => {
+        const prefix = sourceRef(a.id, '');
+        return remembered.filter((ref) => ref.startsWith(prefix)).slice(-MOST_HEADS);
+      }),
       listed: some.map(({ a, h }, n) => ({
         ...{ no: `mail-${n + 1}`, account: a.id, threadId: h.threadId, messageId: h.id },
       })),
       omitted: found.length - some.length,
+      ...(unread.length === 0 ? {} : { unread: Object.fromEntries(unread.map((a) => [a.id, sinceOf(a)])) }),
+      ...(cut === 0 ? {} : { cut }),
     };
-    if (some.length === 0) return { wake: false, state: { ...state, listed: [] } };
+    if (some.length === 0) {
+      const quiet = { wake: false, state: { ...state, listed: [] } };
+      const limits = limitsOf(state);
+      if (limits.length === 0) return quiet;
+      const gaps = unread.map((a) => ({ from: sinceOf(a), to: i.now }));
+      const body = {
+        title: 'Mail could only be checked in part',
+        range: { from: state.from, to: state.at, gaps },
+        leftOut: 0,
+        items: restOf(i.occurrenceId, limits),
+      };
+      return {
+        ...quiet,
+        card: { kind: 'digest', body },
+        labels: {
+          spaces: [space],
+          private: true,
+          untrusted: true,
+          privateSources: accounts.map((a) => a.id),
+        },
+      };
+    }
     const labels: Labels = {
       ...{ spaces: [space], private: true, untrusted: true },
       privateSources: some.map(({ a, h }) => sourceRef(a.id, h.threadId)),
     };
     return {
       ...{ wake: true, labels, state: { ...state, listed: state.listed.map((l) => ({ ...l })) } },
-      context: await this.#context(some, unread, i.now),
+      context: await this.#context(
+        some,
+        unread.map((a) => a.label),
+        i.now,
+      ),
     };
   };
   /** From somebody else, to the owner, by a person, with no answer yet; and new, or waiting for days and not told of. */
@@ -164,7 +213,7 @@ export class WaitingMail {
       const isTheirs = !h.sent && h.from !== null && !own.includes(h.from.handle.value);
       if (!isTheirs || h.automatic || !h.to.some((p) => own.includes(p.handle.value))) return [];
       const isOld = h.date <= o.now - o.days * DAY;
-      if (isOld ? o.told.has(h.id) : h.date <= o.since) return [];
+      if (isOld ? o.told.has(sourceRef(a.id, h.id)) : h.date <= o.since) return [];
       return [{ a, h, isOld }];
     });
   }
@@ -204,6 +253,29 @@ export class WaitingMail {
   }
 
   /**
+   * Whether a card of this run has told what this check has found. Every digest card of such a run went through `checked`,
+   * which counts on it whatever the model said nothing of.
+   */
+  isTold = (r: Reader, runId: string, saved: Json): boolean => {
+    const { listed } = saved as unknown as State;
+    if (!Array.isArray(listed) || listed.length === 0) return true;
+    const card = r
+      .prepare(
+        `SELECT 1 FROM cards c JOIN runs x ON x.id = c.run_id
+         WHERE x.root_id = ? AND c.kind = 'digest' AND c.state <> 'superseded' LIMIT 1`,
+      )
+      .get([runId]);
+    return card !== undefined;
+  };
+  /** The times of which a digest of this run cannot speak, as an account could not be read. */
+  gaps = (runId: string, from: number, to: number): DigestGap[] => {
+    const state = this.#p.store().readTx((r) => pendingOf(r, readRun(r, runId)) as State | null);
+    return Object.values(state?.unread ?? {})
+      .map((since) => ({ source: 'mail', from: since, to: state?.at ?? to }))
+      .filter((g) => g.from < to && from < g.to);
+  };
+
+  /**
    * What the model said of these mails, held against the mailbox as it is now (rule 34). Null for a run that no gather
    * began. An item of something else stays as it is, for whoever knows it.
    */
@@ -220,7 +292,10 @@ export class WaitingMail {
       .map((i) => ({ ...i, source: { kind: 'mail', ref: refs.get(i.source.ref) ?? '' } }));
     const range = { from: state?.from ?? card.range.from, to: state?.at ?? card.range.to, gaps: [] };
     const put = checkDigest({ ...card, range, items }, input);
-    return { ...put, items: [...put.items, ...card.items.filter((i) => !isMail(i))] };
+    return {
+      ...put,
+      items: [...put.items, ...card.items.filter((i) => !isMail(i)), ...restOf(runId, limitsOf(state))],
+    };
   };
   async #inputOf(id: string, listed: readonly Listed[], omitted: number): Promise<DigestInput> {
     const items: DigestInput['items'] = [];
@@ -257,6 +332,27 @@ export class WaitingMail {
     }
   }
 }
+const accountsText = (n: number): string => `${n} mail ${n === 1 ? 'account' : 'accounts'}`;
+/** What this look did not reach, in words of ours. */
+export const limitsOf = (state: Pick<State, 'unread' | 'cut'> | null): string[] => {
+  const unread = Object.keys(state?.unread ?? {}).length;
+  const cut = state?.cut ?? 0;
+  return [
+    ...(unread === 0 ? [] : [`${accountsText(unread)} could not be read.`]),
+    ...(cut === 0 ? [] : [`Only the newest ${MOST_HEADS} mails of ${accountsText(cut)} were looked at.`]),
+  ];
+};
+/** The last item of the card, written by code alone. */
+const restOf = (runId: string, limits: readonly string[]): DigestItem[] =>
+  limits.length === 0
+    ? []
+    : [
+        {
+          ...{ id: `${runId}:rest`, title: 'What this does not cover', section: 'for information' },
+          ...{ summary: limits.join('\n'), source: { kind: 'mail', ref: `${runId}/rest` } },
+          ...{ asksOwner: false, actions: ['dismiss'] },
+        },
+      ];
 const refOnly = ({ account, threadId, messageId }: MailRef): MailRef => ({ account, threadId, messageId });
 /** An id of a provider may hold the sign that stands between two of them. */
 const plain = (id: string): string => id.replaceAll(/[%/]/g, encodeURIComponent);

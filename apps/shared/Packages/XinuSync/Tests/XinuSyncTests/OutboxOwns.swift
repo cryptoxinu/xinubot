@@ -47,11 +47,9 @@ private final class SlowEnd: Transport {
 
 /// After Send the outbox owns the files: whatever happens then ends in one message with all of them, or in none and a
 /// plain word about it (L48, rules 2, 5 and 6).
-@MainActor @Suite struct OutboxOwns {
+@MainActor @Suite(.closesFirst) struct OutboxOwns {
   let daemon = FakeDaemon()
-  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-
-  private func clean() { try? FileManager.default.removeItem(at: folder) }
+  let folder = Opened.folder()
 
   private func device(_ clock: any Clock<Duration> = QuickClock()) async throws -> Device {
     await daemon.add(thread: plainThread())
@@ -74,7 +72,6 @@ private final class SlowEnd: Transport {
   }
 
   @Test func twelveGoAFewAtATimeAndMakeOneMessage() async throws {
-    defer { clean() }
     let workspace = try await device().open()
     await daemon.turn { $0.line.isHeld = true }
     let blocks = try await files(12, workspace)
@@ -95,7 +92,6 @@ private final class SlowEnd: Transport {
   }
 
   @Test func theSameBytesTwiceAreTwoItemsAndOneUpload() async throws {
-    defer { clean() }
     let workspace = try await device().open()
     let data = Data("one picture".utf8)
     let first = try await workspace.attach(data, name: "a.jpg", mediaType: "image/jpeg")
@@ -109,7 +105,6 @@ private final class SlowEnd: Transport {
 
   /// A film on a slow line holds up its own talk and nothing else.
   @Test func aLargeFileHoldsUpOnlyItsOwnTalk() async throws {
-    defer { clean() }
     let other = "thr_01JZ0000000000000000000002"
     let workspace = try await device().open()
     await daemon.add(thread: plainThread(other))
@@ -135,7 +130,6 @@ private final class SlowEnd: Transport {
 
   @Test(arguments: Trouble.allCases)
   func whateverHappensItIsOneMessageOrNone(_ trouble: Trouble) async throws {
-    defer { clean() }
     let device = try await device()
     var workspace = try await device.open()
     await daemon.turn { $0.line.isHeld = true }
@@ -198,7 +192,6 @@ private final class SlowEnd: Transport {
   /// The last file is up, and before its own task says so to the outbox something else looks at what the messages need.
   /// That look finds nothing to carry any more. The message goes all the same.
   @Test func aLookAtTheRightMomentHoldsNoMessageBack() async throws {
-    defer { clean() }
     await daemon.add(thread: plainThread())
     let way = SlowEnd(daemon.transport)
     let workspace = try await Device(
@@ -222,7 +215,6 @@ private final class SlowEnd: Transport {
   }
 
   @Test func afterADayItIsNotSentAndCanBeTriedAgain() async throws {
-    defer { clean() }
     let workspace = try await device().open()
     await workspace.pauseSync()
     try await workspace.send(try await files(1, workspace), in: thread)
@@ -240,7 +232,6 @@ private final class SlowEnd: Transport {
 
   /// The app leaves the screen with a message on its way. That still goes out, and then the app stands still.
   @Test func leavingTheAppFinishesTheMessage() async throws {
-    defer { clean() }
     // The time that the app gives itself is not shortened here.
     let device = try await device(ContinuousClock())
     let workspace = try await device.open()
@@ -264,7 +255,6 @@ private final class SlowEnd: Transport {
   /// leaves the line to the other (BR8-23).
   @Test(arguments: Ending.allCases)
   func aFileAndTheAnswerOfANoticeLeaveEachOtherTheLine(_ ending: Ending) async throws {
-    defer { clean() }
     let device = try await device(ContinuousClock())
     let workspace = try await device.open()
     await daemon.turn {
@@ -316,7 +306,6 @@ private final class SlowEnd: Transport {
   }
 
   @Test func whatTheHostDoesNotTakeIsSaid() async throws {
-    defer { clean() }
     let workspace = try await device().open()
     await daemon.turn {
       $0.refusals["/blobs"] = ErrorBody(code: .diskLow, message: "full", retryable: false)

@@ -24,8 +24,8 @@ import { askForFigure } from './figures.ts';
 import { samplesIn } from './from-samples.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
-import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
-import { isBuilt, targetBuilder, threadSource } from './ports.ts';
+import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
+import { type TargetBuilder, type ThreadSource, isBuilt, targetBuilder, threadSource } from './ports.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
@@ -134,11 +134,12 @@ export class Pipeline {
     this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
+    const recipients = await withNames(builder, account, place.recipients);
+    const isNamedThere = recipients.some((p, n) => p.name !== place.recipients[n]?.name);
     const labels = around(
       unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }),
       excerpt,
-      ownLast,
-      account,
+      ownLast.length > 0 || isNamedThere ? ownLabels(source, account, handles) : NONE,
     );
 
     const ask = {
@@ -151,7 +152,7 @@ export class Pipeline {
         {
           ...{ ...by, key: by.stepId, channel: builder.channel, ask, excerpt, labels },
           ...{
-            recipients: place.recipients,
+            recipients,
             resolved: place.resolved,
             ownLast: ownLast.slice(0, MOST_OWN_LAST),
             ...{ isAskedAgain: place.isAskedAgain, remark: place.remark },
@@ -167,7 +168,18 @@ export class Pipeline {
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
       this.#store(t, {
-        ...{ a, by, account, excerpt, place, written, target, ask, wrote, answersTo },
+        ...{
+          a,
+          by,
+          account,
+          excerpt,
+          place: { ...place, recipients },
+          written,
+          target,
+          ask,
+          wrote,
+          answersTo,
+        },
         ...{ channel: builder.channel, subject, block },
       }),
     );
@@ -392,7 +404,9 @@ export class Pipeline {
     const { labels } = w;
     const { drafts, styles, book } = this.#p;
     const target = q.target as unknown as Json;
-    const outside = labels.untrusted ? this.#fromOutside(t, place, q.wrote, by) : [];
+    // An answer that stays in the room where it was asked goes to nobody whom a text has named.
+    const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
+    const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
@@ -559,12 +573,8 @@ export class Pipeline {
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
     const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
-    const ownLast =
-      (await source?.ownLast(
-        account,
-        recipients.map((x) => x.handle),
-        thread,
-      )) ?? [];
+    const handles = recipients.map((x) => x.handle);
+    const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const w = await compose(
       this.#p,
       {
@@ -577,7 +587,7 @@ export class Pipeline {
           quiet: true,
         },
         ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
-        labels: around(labels, excerpt, ownLast, account),
+        labels: around(labels, excerpt, ownLast.length > 0 ? ownLabels(source, account, handles) : NONE),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
       signal,
@@ -678,13 +688,19 @@ function chosenBefore(r: Reader, account: string, conversation: string | null): 
   return { audience: String(row['thread_audience']), recipients };
 }
 /** The labels of a chat, with those of the thread and of the owner's own messages that are read for a draft. */
-const around = (
-  chat: Labels,
-  excerpt: Excerpt | null,
-  ownLast: readonly string[],
+const around = (chat: Labels, excerpt: Excerpt | null, own: Labels): Labels =>
+  [excerpt?.labels ?? NONE, own].reduce(unionLabels, chat);
+const ownLabels = (source: ThreadSource | null, account: Account, to: string[]): Labels =>
+  source?.ownLabels?.(account, to) ?? { ...NONE, private: true, privateSources: [sourceRef(account.id)] };
+/** The people, and what the channel calls each of them that nobody here has a name for. */
+const withNames = (
+  builder: TargetBuilder,
   account: Account,
-): Labels =>
-  [
-    excerpt?.labels ?? NONE,
-    ownLast.length === 0 ? NONE : { ...NONE, private: true, privateSources: [sourceRef(account.id)] },
-  ].reduce(unionLabels, chat);
+  to: readonly Recipient[],
+): Promise<Recipient[]> =>
+  Promise.all(
+    to.map(async (p) => {
+      const name = p.name === undefined ? await builder.nameOf?.(account, p.handle) : undefined;
+      return name ? { ...p, name } : p;
+    }),
+  );

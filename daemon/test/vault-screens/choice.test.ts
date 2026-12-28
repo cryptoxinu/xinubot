@@ -123,6 +123,81 @@ test('choice.back_at_once: after "Ask me" Xinu Host holds no way in and the item
   assert.ok(x.g.rows("SELECT body FROM audit_log WHERE kind = 'vault'").length > 2);
 });
 
+test('choice.new_value: "Always" ends with the value that it was signed for, the list says so, and a new signature brings it back', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  // The site and the user name the item, so another password for them is its new value.
+  const login = (password: string): string => `netflix.com sam@example.com / ${password}`;
+  await x.say(x.g.thread(), login('Trout77!x'));
+  const id = x.items()[0]?.id ?? '';
+  const bots = { everyBot: false, bots: ['primary'] };
+  await x.choose(id, 'always', bots);
+  const old = JSON.parse(String(wrapIn(x))) as VaultWrap;
+  const card = (): Record<string, unknown>[] =>
+    x.g.rows("SELECT state, body FROM cards WHERE json_extract(body, '$.code') = 'vault_new_value'");
+  // The same value again is no new one.
+  await x.say(x.g.thread(), login('Trout77!x'));
+  assert.deepEqual([(await itemOf(x, id))?.choice, card()], ['always', []]);
+
+  await x.say(x.g.thread(), login('Salmon88!y'));
+  const item = await itemOf(x, id);
+  assert.deepEqual([item?.version, item?.choice, item?.everyBot, item?.bots], [2, 'ask', false, ['primary']]);
+  const list = await x.phone.call('GET', '/vault/items');
+  assert.deepEqual([list['wereAlways'], list['renewed']], [[id], [id]]);
+  assert.deepEqual(
+    card().map((c) => c['state']),
+    ['open'],
+  );
+  // Xinu Host hears it by itself, and has a way into neither value.
+  await x.g.clock.advance(3000);
+  await until(() => x.mac.vault.chosen.get(id)?.choice === 'ask', '"Ask me" at Xinu Host');
+  await until(
+    () => x.g.rows('SELECT 1 FROM vault_versions WHERE host_wrap IS NOT NULL').length === 0,
+    'no way in',
+  );
+  for (const v of x.g.rows('SELECT envelope FROM vault_versions'))
+    assert.throws(() => x.mac.vault.read(JSON.parse(String(v['envelope'])) as VaultEnvelope, old));
+
+  await x.choose(id, 'always', bots);
+  const now = await x.phone.call('GET', '/vault/items');
+  assert.deepEqual([now['wereAlways'], now['renewed']], [undefined, undefined]);
+  assert.equal((await itemOf(x, id))?.choice, 'always');
+  assert.deepEqual(
+    card().map((c) => c['state']),
+    ['resolved'],
+  );
+});
+
+test('choice.new_value: a form ends "Always" as well, and one signature after it holds for the new value', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  const add = async (value: string): Promise<string> => {
+    const answer = await x.phone.change('POST', '/secrets/vault', {
+      item: {
+        ...{ kind: 'login', space: 'personal', title: 'Shop', site: 'https://shop.example' },
+        fields: [
+          { name: 'user', value: 'sam' },
+          { name: 'password', value },
+        ],
+      },
+    });
+    return (answer['chip'] as unknown as { item: string }).item;
+  };
+  const id = await add('made up 4417');
+  await x.choose(id, 'always');
+  assert.equal(await add('made up 4418'), id);
+  assert.equal((await itemOf(x, id))?.choice, 'ask');
+  // At once, before Xinu Host has heard of it.
+  await x.choose(id, 'always');
+  assert.equal((await itemOf(x, id))?.choice, 'always');
+  await x.g.clock.advance(3000);
+  await x.g.host.port('vault').settle();
+  assert.equal((await itemOf(x, id))?.choice, 'always');
+  assert.equal(x.mac.vault.chosen.get(id)?.choice, 'always');
+  const open = x.g.rows('SELECT version FROM vault_versions WHERE host_wrap IS NOT NULL');
+  assert.ok(open.some((v) => v['version'] === 2));
+});
+
 test('choice.back_at_once: what is asked about or shut can be made narrower or wider in its places at once', async (t) => {
   const { x, id } = await ready(t);
   const change = (body: JsonObject): Promise<JsonObject> =>

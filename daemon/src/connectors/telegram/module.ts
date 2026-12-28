@@ -5,6 +5,7 @@ import type { DaemonModule } from '../../host.ts';
 import { registerSendFacts } from '../../outbound/facts.ts';
 import { registerSender } from '../../outbound/senders.ts';
 import { registerFacts, registerFloor, registerSubjectRule, signature } from '../../policy/index.ts';
+import { itemsInForce } from '../../policy/signed-items.ts';
 import { TELEGRAM_KEYS, setupIn } from '../../policy/telegram-items.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -13,17 +14,19 @@ import { registerTargetBuilder, registerThreadSource } from '../../voices/ports.
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
-import { findRow } from '../../connections/rows.ts';
+import { changeRow, findRow } from '../../connections/rows.ts';
 import { AccountWork } from '../shared/account-work.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { TELEGRAM, botOf } from './account.ts';
+import { expire } from './bot/age.ts';
 import { BotBackend } from './bot/backend.ts';
 import { BotClient } from './bot/client.ts';
 import { telegramGaps } from './bot/gaps.ts';
 import { leaving } from './bot/leave.ts';
 import { Linker } from './bot/link.ts';
 import { Poller } from './bot/poller.ts';
-import { dropDeleted, expire, shrink } from './bot/store.ts';
+import { telegramPlace } from './bot/purge.ts';
+import { shrink } from './bot/store.ts';
 import { TelegramConnector } from './connector.ts';
 import { forgetAccount, telegramDescriptor } from './descriptor.ts';
 import { telegramGuide } from './guide.ts';
@@ -71,9 +74,14 @@ export function telegramModule(o: {
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
-      const client = new BotClient(http);
+      const client = new BotClient(http, clock);
       const leave = leaving({ clock, store, client, mask, audit: () => h.port('audit') });
-      const links = new Linker({ clock, store, client, leave, log });
+      const links = new Linker({
+        ...{ clock, store, client, leave, log },
+        // The list tells the sheet, which looks how far it is.
+        moved: (account) =>
+          void store().tx((t) => (findRow(t, account) === null ? null : changeRow(t, clock, account, {}))),
+      });
       const polls = new Poller({
         ...{ clock, store, client, connections, leave, mask, log },
         ledger: () => h.port('revocationLedger'),
@@ -99,7 +107,7 @@ export function telegramModule(o: {
       const work = new AccountWork({ clock, store, connections });
       const telegram = new TelegramConnector({
         store,
-        backends: { bot: new BotBackend({ clock, store, client, work }) },
+        backends: { bot: new BotBackend({ clock, store, client, work, log }) },
       });
       const tool = telegramTool({
         ...{ store, telegram, mask },
@@ -122,16 +130,8 @@ export function telegramModule(o: {
       registerThreadSource(TELEGRAM, telegramThreads({ telegram, mask }));
       registerTargetBuilder(TELEGRAM, telegramTargets({ telegram, mask }));
 
-      h.extend('purger', (p) =>
-        // The words themselves have their place already. This one only knows what was deleted at the service (rule 19).
-        p.place({
-          name: 'telegram_messages/deleted',
-          find: () => Promise.resolve([]),
-          remove: () => Promise.resolve(),
-          dropDeleted: (e) => Promise.resolve(store().tx((t) => dropDeleted(t, e))),
-        }),
-      );
-      registerSystemJob('telegram.expire', 'every@15m', () =>
+      h.extend('purger', (p) => p.place(telegramPlace(store)));
+      registerSystemJob('telegram.expire', 'every@1m', () =>
         Promise.resolve(
           store().tx((t) => {
             const ids = t.prepare('SELECT id FROM accounts WHERE kind = ?').all([TELEGRAM]);
@@ -146,15 +146,12 @@ export function telegramModule(o: {
       registerSystemJob('telegram.tidy', 'daily@04:35', () =>
         Promise.resolve(
           store().tx((t) => {
-            shrink(t);
-            // One that never worked is taken away without a word to anybody.
-            const left = t
-              .prepare(
-                `SELECT DISTINCT key FROM policy_items WHERE kind = 'thing_setting' AND state = 'in_force'
-                   AND substr(key, 1, ?) = ?`,
-              )
-              .all([TELEGRAM_KEYS.length, TELEGRAM_KEYS])
-              .flatMap((x) => setupIn(String(x['key'])) ?? []);
+            shrink(t, clock.now());
+            // One that never worked is taken away without a word to anybody. What only Xinu Host still knows of has no time:
+            // it was cleared here before, and is not told again each day.
+            const left = itemsInForce(t, 'thing_setting')
+              .filter((i) => i.since > 0 && i.key.startsWith(TELEGRAM_KEYS))
+              .flatMap((i) => setupIn(i.key) ?? []);
             for (const id of left) if (findRow(t, id) === null) forgetAccount(t, { changes }, id);
           }),
         ),

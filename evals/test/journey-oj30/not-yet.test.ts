@@ -88,9 +88,23 @@ test('OJ30: the daemon as it ships offers a job for what a job can do and a syst
     const since = text.slice(text.lastIndexOf('Please: '));
     const said = /unsupported \(\w+\): [^"]*/.exec(since)?.[0];
     if (said !== undefined) return { events: [{ text: said.replaceAll('\\n', ' ') }, { stop: 'end' }] };
-    return since.startsWith('Please: rule') ? call('house', { op: 'rule' }) : call('desk', { op: 'go' });
+    return call('desk', { op: since.startsWith('Please: watch') ? 'watch' : 'go' });
   };
-  const desk = fakeTool('desk', { go: { does: () => words('', { notYet: 'trips' }) } }, { notYet });
+  // House rules now ship. Keep two distinct unsupported operations and the real builders behind both offers.
+  const watch = {
+    kind: 'not_built',
+    what: 'There are no fare alerts yet.',
+    lane: 'L24',
+    build: 'job',
+  } as const;
+  const desk = fakeTool(
+    'desk',
+    {
+      watch: { does: () => words('', { notYet: 'watch' }) },
+      go: { does: () => words('', { notYet: 'trips' }) },
+    },
+    { notYet: { ...notYet, watch } },
+  );
   const d = await wholeDaemon(t, asks, { tools: [desk] });
   for (const part of ['scheduler', 'skills', 'systems', 'house'])
     assert.equal(await d.host.need(part), 'ready');
@@ -102,10 +116,10 @@ test('OJ30: the daemon as it ships offers a job for what a job can do and a syst
     const [said] = d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", runId as string);
     return (JSON.parse(String(said?.['blocks'])) as { text: string }[]).map((b) => b.text).join(' ');
   };
-  const rule = await ask('rule');
-  assert.match(rule, /^unsupported \(not_built\): Rules for the home are not built yet\./);
-  assert.match(rule, /Offer once to build a job that does it\./);
-  assert.ok(!(await ask('rule')).includes('Offer'), 'the offer comes once');
+  const alert = await ask('watch');
+  assert.ok(alert.startsWith(`unsupported (not_built): ${watch.what}`), alert);
+  assert.match(alert, /Offer once to build a job that does it\./);
+  assert.ok(!(await ask('watch')).includes('Offer'), 'the offer comes once');
   const trips = await ask('trips');
   assert.ok(trips.includes(notYet.trips.what) && trips.includes(notYet.trips.nearest), trips);
   assert.match(trips, /Offer once to build a system that does it\./);

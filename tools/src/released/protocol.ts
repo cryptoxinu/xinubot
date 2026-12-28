@@ -27,6 +27,7 @@ export function checkProtocol(
   now: KeptProtocol,
   releases: readonly Released<KeptProtocol>[],
   rows: readonly BreakRow[],
+  mode: 'published' | 'offline' = 'published',
 ): Finding[] {
   const found: Finding[] = [];
   const say = (rule: string, note: string, file = SCHEMA): number => found.push({ rule, file, note });
@@ -47,7 +48,9 @@ export function checkProtocol(
       BREAKS,
     );
 
-  for (const { version, kept } of releases.slice(0, SPOKEN_WITH)) {
+  // Without the publication list any kept version could be one of the two installed apps.
+  const compared = mode === 'offline' ? releases : releases.slice(0, SPOKEN_WITH);
+  for (const { version, kept } of compared) {
     const { breaks, added } = compareProtocols(kept.files, now.files);
     const isCut = kept.protocol.max < min;
     for (const { at, why } of breaks) {

@@ -28,3 +28,25 @@ test('purge.private: a device can neither search for nor purge what a talk of an
   await purge(d.phone, mine);
   await until('and then its own', isGone(own));
 });
+
+test('purge.private: a thing in the vault is purged by the devices that have it on their list', async (t) => {
+  const replies = Array.from({ length: 3 }, () => says('Noted.'));
+  const { d, other, open, own, says: ask, log } = await privateDaemon(t, replies);
+  assert.equal(await ask(open, 'my netflix login is sam@example.com / Trout77!x'), 'succeeded', log());
+  const item = String(d.rows('SELECT id FROM vault_items')[0]?.['id']);
+  const listed = async (by: typeof other): Promise<boolean> =>
+    JSON.stringify(await by.call('GET', '/vault/items')).includes(item);
+  const purge = (by: typeof other, ref: string): Promise<unknown> =>
+    by.change('POST', '/memory/purge', {
+      refs: [ref],
+      authority: by.own({ kind: 'purge', refs: [ref] }) as unknown as JsonObject,
+    });
+  assert.ok(await listed(other));
+  // The newer one is from the private talk, so the item and what it says are for that device alone from here on.
+  assert.equal(await ask(own, 'my netflix login is sam@example.com / Heron88!y'), 'succeeded', log());
+  assert.equal(d.rows('SELECT version FROM vault_items WHERE id = ?', item)[0]?.['version'], 2);
+  assert.deepEqual([await listed(other), await listed(d.phone)], [false, true]);
+  for (const ref of [item, `vlv:${item}:2`]) await assert.rejects(purge(other, ref), { code: 'not_found' });
+  await purge(d.phone, item);
+  await until('it is gone', () => d.rows("SELECT 1 FROM vault_items WHERE state <> 'removed'").length === 0);
+});

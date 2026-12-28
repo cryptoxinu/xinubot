@@ -1,11 +1,11 @@
 import Foundation
 import Synchronization
 import Testing
-import XinuCards
 import XinuDemo
 import XinuProtocol
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// Sheets that no card watches over: a page opened them, and their words came from the Mac or from that page. They let go

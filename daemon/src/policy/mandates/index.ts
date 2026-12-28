@@ -47,10 +47,10 @@ import {
   termRows,
   whyNot,
 } from './rows.ts';
-import { visible } from '../odd-characters.ts';
 import { shrink } from './shrink.ts';
 import { type StagedFrom, draw, stage } from './stage.ts';
 import { type OnStop, stop } from './stop.ts';
+import { insideQuotes } from '../outside-name.ts';
 
 export type { Work } from './binding.ts';
 export type { Proposer } from './propose.ts';
@@ -128,7 +128,7 @@ const nameOf = (m: Mandate): string =>
     ? 'a mandate of a talk that is only on one device'
     : m.everyday
       ? `what “${m.bot}” may do from now on`
-      : `the mandate “${visible(m.purpose)}”`;
+      : `the mandate “${insideQuotes(m.purpose)}”`;
 
 export class StoredMandates implements Mandates, OfMandates {
   readonly #p: MandateParts;
@@ -331,7 +331,7 @@ export class StoredMandates implements Mandates, OfMandates {
     if (threadId === null) return;
     const what = everyday
       ? 'What you allowed from now on has reached its end, so the bot asks again'
-      : `“${visible(purpose)}” has reached its end, so ${standing(work)}`;
+      : `“${insideQuotes(purpose)}” has reached its end, so ${standing(work)}`;
     putNotice(t, { code: OVER, text: `${what}. Sign it again and it goes on.`, threadId });
   }
   refresh(t: Tx): void {
@@ -458,7 +458,7 @@ const SIGNER_GONE = 'signer_revoked';
 const NAMED = 5;
 function standing(work: readonly string[]): string {
   if (work.length === 0) return 'its work has stopped';
-  const names = work.slice(0, NAMED).map((x) => `“${visible(x)}”`);
+  const names = work.slice(0, NAMED).map((x) => `“${insideQuotes(x)}”`);
   return `this work has stopped: ${names.join(', ')}${work.length > NAMED ? ` and ${work.length - NAMED} more` : ''}`;
 }
 const openIds = (t: Tx, where: string, p: (string | number)[]): string[] =>

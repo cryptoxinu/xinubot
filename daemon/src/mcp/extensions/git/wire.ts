@@ -1,4 +1,5 @@
 import { XinuError } from '../../../errors.ts';
+import { PACK_LIMITS } from './pack.ts';
 
 /** How git writes to a server: lines that begin with their length, and three marks without a line. */
 export const FLUSH = '0000';
@@ -64,14 +65,21 @@ const PACK = 1;
 const PROGRESS = 2;
 /** Git sends a piece without a byte every few seconds while it makes a pack, so that nobody takes the line for dead. */
 export const MOST_EMPTY = 100;
-/** The pack in the answer to a `fetch`: behind the line `packfile`, in pieces of which each names its stream. */
+/**
+ * The pack in the answer to a `fetch`: behind the line `packfile`, in pieces of which each names its stream. They are moved
+ * together where they lie, so that it does not stand in the memory twice: `body` is used up by this.
+ */
 export function packIn(body: Buffer): Buffer {
   let length = 0;
-  for (const piece of piecesIn(body)) length += piece.length;
-  const pack = Buffer.allocUnsafeSlow(length);
-  let at = 0;
-  for (const piece of piecesIn(body)) at += piece.copy(pack, at);
-  return pack;
+  for (const piece of piecesIn(body)) {
+    // Each has a head before it, so nothing is written over that was not read yet.
+    const from = piece.byteOffset - body.byteOffset;
+    body.copyWithin(length, from, from + piece.length);
+    length += piece.length;
+  }
+  if (length > PACK_LIMITS.bytes)
+    throw new XinuError('invalid_argument', 'the repository pack is larger than 50 MB', { field: 'url' });
+  return body.subarray(0, length);
 }
 function* piecesIn(body: Buffer): Generator<Buffer> {
   let empty = 0;

@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { ConnectionChoice, Json, JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { TokenAddress } from './oauth.ts';
@@ -217,14 +217,24 @@ export interface ConnectionDescriptor {
    * owner has allowed for it alone ends.
    */
   otherPerson?(t: Tx, a: Account): void;
-  ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
+  removing?(t: Tx, a: Account): void;
+  /**
+   * With neither `missing` nor `found` the step is done. `found`: it is not, and nothing is wrong: this is what is known so
+   * far. `at`: the step that has to be done again first.
+   */
+  ownStep?(a: Account, c: Credentials, step: number): Promise<OwnStep>;
   /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
-  choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
+  choices?(
+    a: Account,
+    conversation?: string,
+  ): Promise<ConnectionChoice[] | { choices: ConnectionChoice[]; incomplete: boolean }>;
+  /** Its choices are conversations, and the owner signs for each what bots may do there. */
+  hasConversations?: true;
   removeBy?: string;
   /**
    * A thing at home, which may be without power for days. However long it is silent, no sign-in would help, so it goes on
@@ -295,10 +305,19 @@ export type SetupStep = { say: string } &
     | { kind: 'open'; run: 'own'; url?: never }
     | { kind: 'copy'; value: string }
     | { kind: 'enter'; entry: string; secret: boolean; fromFile?: 'google_client_json' }
-    | { kind: 'check'; run: 'registration' | 'reachable' | 'own' }
-    | { kind: 'sign'; key: string }
+    /** `url`: where the owner puts right what is missing. */
+    | { kind: 'check'; run: 'registration' | 'reachable' | 'own'; url?: string }
+    | { kind: 'sign'; key: string; run?: never }
+    /** What is signed names the account, so `waits` of the descriptor says what it is, and `ownStep` whether it is. */
+    | { kind: 'sign'; run: 'own'; key?: never }
     | { kind: 'admin'; request: string }
   );
+export interface OwnStep {
+  url?: string;
+  missing?: string;
+  found?: string;
+  at?: number;
+}
 export interface SetupGuide {
   id: string;
   name: string;
@@ -332,7 +351,13 @@ export type SignInAnswer =
     };
 /** A check while a guide is open: the step where it stands now, counted from 1, and what is missing. */
 export type GuideAnswer =
-  | { status: 'step'; step: { guide: string; n: number; of: number }; missing?: string; url?: string }
+  | {
+      status: 'step';
+      step: { guide: string; n: number; of: number };
+      missing?: string;
+      found?: string;
+      url?: string;
+    }
   | { status: 'ready' };
 
 export type ConnectGuard = (space: string, d: { id: string; group: Group }) => ConnectionReason | null;

@@ -289,26 +289,33 @@ export function composeBrief(
   const now = p.clock.now();
   const from = morning === null ? now - DAY_MS : lastOf(r, morning.s, now);
   const items: DigestItem[] = [];
+  const gaps: DigestCard['range']['gaps'] = [];
   const takes: string[] = [];
   // One in a private talk takes nothing away from the other devices.
   const isForAll = morning === null || isShared(r, morning.s);
   let labels = NONE;
   let leftOut = 0;
-  const add = (found: readonly DigestItem[], of: Labels, card?: string): void => {
+  const add = (found: readonly DigestItem[], of: Labels, card?: Gathered['card']): void => {
     const fits = found.slice(0, Math.max(0, MOST_ITEMS - items.length));
     leftOut += found.length - fits.length;
-    if (fits.length > 0) labels = unionLabels(labels, of);
+    const source = card?.kind === 'digest' ? (card.body as unknown as DigestCard) : null;
+    if (source !== null) {
+      leftOut += source.leftOut;
+      gaps.push(...source.range.gaps);
+    }
+    if (fits.length > 0 || (source !== null && (source.leftOut > 0 || source.range.gaps.length > 0)))
+      labels = unionLabels(labels, of);
     items.push(...fits);
     // One that did not fit whole stays where it is.
-    if (card !== undefined && fits.length === found.length && isForAll) takes.push(card);
+    if (card !== undefined && fits.length === found.length && isForAll) takes.push(card.id);
   };
   if (morning !== null)
     for (const card of cardsBy(r, own))
-      add(itemsOf(r, { ...morning, card }, heading(morning.s.space, morning.a.name)), card.labels, card.id);
+      add(itemsOf(r, { ...morning, card }, heading(morning.s.space, morning.a.name)), card.labels, card);
   const gathered = gatheredIn(p, r);
   for (const space of SPACES) {
     for (const g of gathered.filter((x) => x.s.space === space))
-      add(itemsOf(r, g, heading(space, g.a.name)), g.card.labels, g.card.id);
+      add(itemsOf(r, g, heading(space, g.a.name)), g.card.labels, g.card);
     for (const x of sections.found.filter((y) => y.space === space))
       add(
         x.items.map((i) => ({ ...i, section: heading(space, x.name) })),
@@ -326,12 +333,13 @@ export function composeBrief(
       ],
       missing.labels,
     );
-  const isQuiet = items.length === 0;
+  const isQuiet = items.length === 0 && leftOut === 0 && gaps.length === 0;
   const away = awayItem(r);
   if (away !== null) add([away.item], away.labels);
   add(morningItems(r), NONE);
   const title = isQuiet ? 'Nothing needs you' : dayWords(now, ownerZone(r));
-  return { card: { title, range: { from, to: now, gaps: [] }, leftOut, items }, labels, takes };
+  const range = { from: gaps.reduce((at, g) => Math.min(at, g.from), from), to: now, gaps };
+  return { card: { title, range, leftOut, items }, labels, takes };
 }
 const dayWords = (at: number, zone: string): string =>
   new Intl.DateTimeFormat('en-GB', {

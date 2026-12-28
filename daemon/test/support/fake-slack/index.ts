@@ -128,6 +128,19 @@ export class FakeSlack {
   refuse(as: Refusal, { times = 1, when = /./ }: { times?: number; when?: RegExp } = {}): void {
     this.refusals.push({ when, times, as });
   }
+  /** One of the next questions finds the line cut, and so do some after it: for a moment, or longer than anybody asks again. */
+  breaks(random: (below: number) => number): void {
+    let left = random(8);
+    const times = [1, 2, 12][random(3)] ?? 1;
+    this.before = () => {
+      if (left-- === 0) this.refuse({ stall: 'cut' }, { times });
+    };
+  }
+  /** The line holds again. */
+  mends(): void {
+    this.before = () => undefined;
+    this.refusals.length = 0;
+  }
   /** Whatever changed something, or tried to. */
   writes(): string[] {
     return this.asked.filter((a) => a.verb !== 'GET').map((a) => a.method);

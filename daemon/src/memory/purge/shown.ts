@@ -165,16 +165,13 @@ const byView: Told = {
 const byVersion = (table: string, key: string): Told =>
   byThread(`SELECT v.thread_id AS id FROM ${table} x JOIN system_versions v
               ON v.bot = x.bot AND v.slug = x.slug AND v.digest = x.digest WHERE CAST(x.${key} AS TEXT) = ?`);
-/** As the list of the vault has it: what was given in several talks is kept from nobody who sees one of them. */
+/** As the list of the vault has it: by the talk of the version in force, and a version by its own. */
 const byItem: Told = {
   rule(x, _, ref) {
-    const talks = x.id(
-      `SELECT json_group_array(ifnull(m.thread_id, c.thread_id)) AS id FROM vault_takes t
-         LEFT JOIN messages m ON m.id = t.source LEFT JOIN cards c ON c.id = t.source WHERE t.item_id = ?`,
-      /itm_[0-9A-Z]+/.exec(ref)?.[0] ?? '',
-    );
-    const all = JSON.parse(talks ?? '[]') as unknown[];
-    return all.length === 0 || all.some((id) => x.thread(id));
+    const [, item = '', version] = /(itm_[0-9A-Z]+)(?::(\d+))?/.exec(ref) ?? [];
+    const isThere =
+      x.row("SELECT 1 FROM vault_items WHERE id = ? AND state <> 'removed'", item) !== undefined;
+    return !isThere || x.seen.vault(item, version === undefined ? undefined : Number(version));
   },
 };
 /** `<message or card>:<item>`: the words around a value, in the talk where they stand. */

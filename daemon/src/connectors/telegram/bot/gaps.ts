@@ -51,6 +51,12 @@ function missedSince(r: Reader, account: string, now: number): number | null {
   return row === undefined || row['at'] === null ? null : Number(row['at']);
 }
 /**
+ * Whether what is kept may tell more than the owner allows by now: updates may be missing, and nobody has got an answer of
+ * the service since. It holds from the moment a daemon starts, until `closeGap` has set aside what there was.
+ */
+export const isAway = (r: Reader, account: string, now: number): boolean =>
+  missedSince(r, account, now) !== null;
+/**
  * Before the first new update is kept: when some were lost, deletions and what the owner has taken away from the bot may be
  * among them, so that nothing of before is read until its chat writes again (rule 21). True: there was a gap.
  */
