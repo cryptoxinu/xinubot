@@ -172,6 +172,11 @@ export class FakeX {
       return json({ data: (data as JsonObject[])[0] ?? {}, ...more });
     }
     if (url.pathname === '/2/media/upload') {
+      if (
+        Object.keys(r.body).some((k) => !['media', 'media_category', 'additional_owners'].includes(k)) ||
+        typeof r.body['media'] !== 'string' ||
+        r.body['media_category'] !== 'tweet_image'
+      ) return json(problem(400, 'Invalid Request', 'Invalid media upload'), 400);
       this.#ids += 1;
       return json({ data: { id: String(this.#ids) } });
     }
