@@ -293,6 +293,8 @@ export interface DraftContext {
   touched?: true;
   /** The number of the last event when the owner did something with it, or stopped the run that wrote it (rule 32). */
   acted?: number;
+  /** For an old discard, only requests after the upgrade count, even when the discard event survives. */
+  heldThrough?: number;
   /** The same of when it was written to be looked at: the call said so, or the owner had. */
   shown?: number;
   /** The newest message there was the owner's own already, so this would be a second one. */

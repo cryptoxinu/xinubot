@@ -273,8 +273,8 @@ test('migrate.sheets_online: a tracker that followed a file in a folder follows 
 
 test('migrate.drafts_know_more: a filled database keeps its drafts, and what is new begins empty', (t) => {
   const shipped = shippedMigrations();
-  // 0035 adds drafts.context. The index and backfill of 0177 need that column too.
-  const s = tempStore(t, { migrations: shipped.filter((m) => m.version !== 35 && m.version !== 177) });
+  // The draft decision migrations need the context column added by 0035.
+  const s = tempStore(t, { migrations: shipped.filter((m) => ![35, 177, 192].includes(m.version)) });
   s.close();
   const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
   const states = ['open', 'prepared', 'sent'];

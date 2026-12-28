@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import { migrate, shippedMigrations } from '../../src/store/migrate.ts';
 import { actsOn, lastEvent } from '../../src/voices/owner-acts.ts';
-import { outboundStart } from '../support/outbound-start.ts';
+import { UNDO_MS, outboundStart } from '../support/outbound-start.ts';
 
 test('owner.history: decisions from before the upgrade come after all the old requests', () => {
   const sql = shippedMigrations().find((m) => m.version === 177)?.sql;
@@ -37,7 +37,7 @@ test('owner.history: decisions from before the upgrade come after all the old re
 // The published build at f1f8e9b32f ended at 0072. Six lower numbers joined after it.
 const later = [26, 49, 55, 56, 64, 66];
 
-for (const last of ['discard', 'approval', 'unchanged', 'unknown'] as const)
+for (const last of ['discard', 'approval', 'unchanged', 'unknown', 'undo', 'missing discard'] as const)
   test(`owner.upgrade: the last decision counts across 0177 (${last})`, async (t) => {
     const x = await outboundStart(t);
     x.hasVoice();
@@ -49,8 +49,15 @@ for (const last of ['discard', 'approval', 'unchanged', 'unknown'] as const)
     const [sent, discarded] = yes ? [first, second] : [second, first];
     const discard = () => x.tap(discarded, { action: 'discard', rev: discarded.rev });
     if (yes) await discard();
-    await x.send(sent, last === 'unchanged' ? {} : { text: 'The plan will be ready tomorrow.' });
-    if (!yes) await discard();
+    const edit = { text: 'The plan will be ready tomorrow.' };
+    if (last === 'undo') {
+      x.sign(await x.prepare(sent, edit));
+      await discard();
+      await x.wait(UNDO_MS);
+    } else {
+      await x.send(sent, last === 'unchanged' ? {} : edit);
+      if (!yes) await discard();
+    }
     assert.deepEqual([x.now(sent).state, x.now(discarded).state], ['sent', 'discarded']);
     const next = await x.mail();
     await x.f.stop();
@@ -58,7 +65,11 @@ for (const last of ['discard', 'approval', 'unchanged', 'unknown'] as const)
     const db = openDatabase(':memory:', { waitMs: 0 });
     try {
       const all = shippedMigrations();
-      migrate(db, all.filter((m) => m.version <= 72 && !later.includes(m.version)), 0);
+      migrate(
+        db,
+        all.filter((m) => m.version <= 72 && !later.includes(m.version)),
+        0,
+      );
       // Use the actual approval and discard events. The old editor had untouched, but no touched or acted.
       db.prepare('ATTACH ? AS sample').run([x.dir.database]);
       db.exec(`
@@ -70,10 +81,22 @@ for (const last of ['discard', 'approval', 'unchanged', 'unknown'] as const)
         UPDATE drafts SET context = json_remove(context, '$.touched', '$.acted', '$.shown');
       `);
       if (last === 'unknown')
-        db.exec("UPDATE events SET payload = '{}' WHERE type = 'action.state' AND payload ->> 'state' = 'approved'");
+        db.exec(
+          "UPDATE events SET payload = '{}' WHERE type = 'action.state' AND payload ->> 'state' = 'approved'",
+        );
+      if (last === 'missing discard')
+        db.exec(
+          "UPDATE events SET payload = '{}' WHERE type = 'draft.changed' AND payload ->> 'state' = 'discarded'",
+        );
       const boundary = lastEvent(db);
-      migrate(db, all.filter((m) => m.version <= 177), 1);
-      const tied = db.prepare("SELECT count(*) AS n FROM drafts WHERE context ->> 'acted' = ?").get([boundary]);
+      migrate(
+        db,
+        all.filter((m) => m.version <= 177),
+        1,
+      );
+      const tied = db
+        .prepare("SELECT count(*) AS n FROM drafts WHERE context ->> 'acted' = ?")
+        .get([boundary]);
       assert.equal(tied?.['n'], last === 'unchanged' ? 1 : 2);
       migrate(db, all, 2);
       assert.deepEqual(

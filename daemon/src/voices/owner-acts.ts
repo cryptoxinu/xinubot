@@ -48,13 +48,16 @@ export function actsOn(r: Reader, d: Draft): Act[] {
   const { recipients } = d.context;
   const slack = d.channel === 'slack';
   const conversation = slack ? (d.target as { conversation: string }).conversation : d.context.conversation;
+  // When the history cannot put a Send strictly after a hold, the owner still has to decide.
   const acts = r
     .prepare(
       `SELECT id, thread_id, intent_id, account_id, state, channel,
          CASE WHEN channel = 'slack' THEN coalesce(target ->> '$.conversation', context ->> '$.conversation')
               ELSE context ->> '$.conversation' END AS conversation,
-         context ->> '$.acted' AS n, context ->> '$.recipients' AS people
-       FROM drafts WHERE context ->> '$.acted' IS NOT NULL ORDER BY context ->> '$.acted' DESC, id DESC`,
+         coalesce(context ->> '$.heldThrough', context ->> '$.acted') AS n,
+         context ->> '$.recipients' AS people
+       FROM drafts WHERE context ->> '$.acted' IS NOT NULL
+       ORDER BY context ->> '$.acted' DESC, state IN ('sent', 'sending')`,
     )
     .all([])
     .map((row) => ({
