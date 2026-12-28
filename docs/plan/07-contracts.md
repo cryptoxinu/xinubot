@@ -1573,7 +1573,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Approvals before a run pauses with one summary | 10 a run, 30 an hour |
 | Bulk delete | above 20 items |
 | Shell job | 120 seconds, 10 MB of output, 1 GB of memory, 64 processes, 1 GB written |
-| A question with no answer | expires after 24 hours |
+| A question with no answer | expires after 7 days where the work began by itself (R-707); in work that the owner began it has no end while the work waits |
 | Connecting a service | 3 taps on our own controls and 60 seconds, the service's page not counted; loopback ports 49391, 51873 and 60217; a `pending_identity` choice stays open 10 minutes |
 | Directory of connectors | an entry recorded 180 days ago or more, with a date in the future or without one, needs both signatures; the weekly look tells the owner after three failures in a row; `clientMetadataUrl` is `DOCUMENT_ADDRESS` in `connections/client-metadata.ts` and null until the owner names an address (CHANGES 810) |
 | Telegram | text kept 90 days; 20 sends a day, 3 seconds apart |
@@ -1610,10 +1610,12 @@ default that one lane alone uses is stated in that lane's brief.
 | Memory proposals | one that no recall wanted for 30 days lapses; no weekly list and no notice (R-305) |
 | Wiki (R-145) | for each owner-local date at most 20 attempts at a provider and 0.10 dollars, both spaces, fail-overs and retries together; a call at most 8,000 tokens in and 1,500 out; a page at most 24 lines of 200 characters; the first scan goes back 30 days |
 | Quiet hours; daily notification cap | 22:00 to 07:00; 8 |
-| Auto-pause | 3 unread results |
+| Results in a row that nobody opened (R-707) | nothing stops; at 10 it is asked once whether the routine is still wanted |
+| A routine that fails (R-707) | after 10 failures in a row it rests for 1 hour, then twice as long each time, a day at most; it is never switched off for them |
+| No model answers (R-707) | work that began by itself waits a day for one and then ends, and is told; what the owner ordered waits on |
 | Automation priority | `normal`, which pauses at 90 percent of a limit; `low` pauses at 80; `high` runs to the limit |
 | Group window | 60 seconds |
-| Silence limit for unattended effects | 72 hours since the owner's last message, card answer, `seen` report or decision from a paired device |
+| Silence limit for unattended effects that no order and no signed routine of the owner stands behind (R-707) | 72 hours since the owner's last message, card answer, `seen` report or decision from a paired device |
 | Quiet-host notice on the phone; notice of a date in `dates[]` | the earlier of 26 hours and 30 minutes after `nextExpectedAt`; 14 days before |
 | Start; one module's `work`; its new tries; stop | 3 seconds to `serve`; 10 seconds; after 1, 5 and 30 minutes; 10 seconds |
 | Storage quotas | blobs 20 GB, each browser profile 6 GB, logs 2 GB |
@@ -1730,7 +1732,7 @@ L19a is merged: the card `reminder`, the routes `/reminders`, the operations of 
 
 | Default | Value | From |
 |---|---|---|
-| A mandate | ends after 90 days, 365 at most; a term the helper checks, 30 days; renewal card 7 days before; `awayDays` 3, from 1 to 365; 1 to 40 terms; a term that sends to people 20 a day, any other any number; a wish that the owner put away is not asked again for 7 days, unless they speak of it; a clock is wrong when it shows a time more than an hour before the latest one; purpose 200 characters; 64 entries in a list of reach; 200 people in a list | L42c. It replaces "Length of a standing grant" |
+| A mandate | ends after 90 days, 365 at most; a term the helper checks, 30 days; renewal card 7 days before; `awayDays` 90, from 1 to 365 (R-707); 1 to 40 terms; a term that sends to people 20 a day, any other any number; a wish that the owner put away is not asked again for 7 days, unless they speak of it; a clock is wrong when it shows a time more than an hour before the latest one; purpose 200 characters; 64 entries in a list of reach; 200 people in a list | L42c. It replaces "Length of a standing grant" |
 | Free things a bot may make by itself | 20 new reminders, automations and systems for each bot in the owner's day | L19a |
 | Full access | recommended at set-up; "send" for people the owner has written to, "show me first" for the other five kinds; a package pinned by digest and proved 7 days old; Sent history read for 12 months and 2,000 addresses an account; a move to the Trash of at most 20 items, 100 in the owner's day; an earlier version of a changed file kept 30 days | L42a, L42b |
 | Replies inside their thread | `send.replies_per_day` 20, for the owner; the undo time of every send, 10 seconds | L42d |
