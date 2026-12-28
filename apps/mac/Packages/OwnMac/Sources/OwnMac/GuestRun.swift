@@ -1,5 +1,5 @@
 import Foundation
-import HelperCore
+import HostLine
 import MacCore
 
 /// The machine of the framework, or one that a test plays.

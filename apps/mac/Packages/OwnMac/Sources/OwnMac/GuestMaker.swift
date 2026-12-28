@@ -1,5 +1,5 @@
 import Foundation
-import HelperCore
+import HostLine
 import MacCore
 
 /// A macOS that Apple offers for a guest.

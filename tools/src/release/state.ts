@@ -7,15 +7,13 @@ import { checkHistory } from '../released/history.ts';
 import type { KeptProtocol } from '../released/proto-diff.ts';
 import { type Checks, type Facts, NEEDED, type Run, type UnderWay } from './facts.ts';
 import { checkNotes, waiting, wasTold } from './notes.ts';
-import { type Remote, type Seen, type Wanted, secretsNeeded, versionOf } from './remote.ts';
-import { branchOf, canLeave, repairs, tagOf } from './steps.ts';
+import { OFFER, type Remote, type Seen, type Wanted, secretsNeeded, versionOf } from './remote.ts';
+import { branchOf, isStuck, repairs, tagOf } from './steps.ts';
 import { has, inTree, lines, silent } from './tree.ts';
 
 export const MAIN = 'refs/remotes/origin/main';
 const WORKFLOWS = { ci: 'ci.yml', mac: 'mac.yml', prove: 'prove.yml' } as const;
 export const BUILD = 'release-mac.yml';
-/** The owner starts it after the trials by hand. It makes the draft public. */
-export const OFFER = 'release-offer.yml';
 export const PHONE = 'testflight.yml';
 /** The runs that count, each by what starts it. */
 export const wanted = {
@@ -24,6 +22,11 @@ export const wanted = {
   proof: (branch: string, commit: string): Wanted => ({ by: ['push', 'workflow_dispatch'], branch, commit }),
   build: (version: string, commit: string): Wanted => ({
     ...{ by: ['workflow_dispatch'], branch: tagOf(version), commit },
+  }),
+  /** One that has read the published version back as a Mac does. A later one that failed takes nothing from it. */
+  proven: (version: string, commit: string): Wanted => ({
+    ...wanted.build(version, commit),
+    hasPassed: true,
   }),
   /** It is started on `main`, and its `run-name` says for which version. */
   phone: (version: string): Wanted => ({
@@ -46,14 +49,31 @@ const tagged = (repo: string): Map<string, string> =>
     }),
   );
 
+/** After read has fetched the tags, only the offer of the very same commit counts. */
+export function previous(repo: string, remote: Remote, version: string): string | undefined {
+  const tags = tagged(repo);
+  return remote
+    .releases()
+    .filter((r) => !r.isDraft && !r.isWithdrawn && byVersion(r.version, version) > 0)
+    .map((r) => r.version)
+    .sort(byVersion)
+    .find((v) => {
+      const commit = tags.get(v);
+      return commit !== undefined && remote.run(OFFER, wanted.proven(v, commit))?.state === 'green';
+    });
+}
+
 /** Asks git and GitHub how far everything is. It changes nothing but what the clone knows of GitHub. */
-export function read(repo: string, remote: Remote): Facts {
+export function read(repo: string, remote: Remote): Facts | { withdrawal: string } {
   // The tags of versions are those of GitHub alone: one that somebody has deleted there is gone here too.
   const same = ['+refs/heads/*:refs/remotes/origin/*', '+refs/tags/mac-v*:refs/tags/mac-v*'];
   git(repo, ['fetch', '--quiet', '--prune', '--no-tags', 'origin', ...same]);
   const main = commitOf(repo, MAIN);
   const releases = remote.releases();
   const offered = remote.offered();
+  // The rename and the switch of latest are separate writes. Only a retry can finish the second one.
+  if (offered !== undefined && releases.some((r) => r.version === offered && r.isWithdrawn))
+    return { withdrawal: offered };
   const tags = tagged(repo);
   return inTree(repo, main, (root) => {
     const kept = releasesIn(root);
@@ -66,6 +86,7 @@ export function read(repo: string, remote: Remote): Facts {
       ...{ repo, remote, main, releases, tags, kept, begun },
       ...(offered === undefined ? {} : { offered }),
     });
+    const unproven = unprovenOf({ remote, releases, tags }, offered);
     return {
       ...{ main, checks: runsOf(remote, wanted.pushed('main', main)) },
       used: [
@@ -77,6 +98,7 @@ export function read(repo: string, remote: Remote): Facts {
         ]),
       ],
       ...(offered === undefined ? {} : { offered }),
+      ...(unproven === undefined ? {} : { unproven }),
       ...(underWay === undefined ? {} : { underWay }),
       against: against({ repo, root, remote, main, tags, releases }),
       phoneFirst: isPhoneFirst(root, offered),
@@ -95,6 +117,27 @@ function runsOf(remote: Remote, of: Wanted): Checks {
   return found;
 }
 
+/**
+ * What is public and was never read back. The run that offers a version makes it public first, so a red one may have done
+ * that already. One that a Mac is not offered counts only while its run goes on, since a version that was withdrawn stays.
+ */
+function unprovenOf(
+  { remote, releases, tags }: Pick<Place, 'remote' | 'releases' | 'tags'>,
+  offered: string | undefined,
+): Facts['unproven'] {
+  const shown = newest(releases.filter((r) => !r.isDraft).map((r) => r.version));
+  for (const version of new Set([offered, shown])) {
+    if (version === undefined) continue;
+    const tag = tags.get(version) ?? '';
+    if (remote.run(OFFER, wanted.proven(version, tag)) !== undefined) continue;
+    const offer = remote.run(OFFER, wanted.build(version, tag));
+    const goesOn = offer?.state === 'running' || offer?.state === 'waits';
+    if (version === offered || offered === undefined || goesOn)
+      return { version, ...(offer === undefined ? {} : { offer }) };
+  }
+  return undefined;
+}
+
 interface Place {
   repo: string;
   remote: Remote;
@@ -106,9 +149,13 @@ interface Place {
   offered?: string;
 }
 
+const endedOf = (releases: readonly Seen[]): Set<string> =>
+  new Set(releases.flatMap((r) => (r.isEnded === true ? [r.version] : [])));
+
 /**
  * What goes on now of all that has begun and that nobody was offered. A repair of what is offered comes first, also when a
- * newer version was withdrawn or can never be built. Else it is the newest, and one that is older was let go.
+ * newer version was withdrawn or can never be built. Else it is the newest, and one that is older was let go. So was one whose
+ * draft says so, and what is older than that does not come back.
  */
 function beginning(p: Place): UnderWay | undefined {
   const { offered } = p;
@@ -118,10 +165,11 @@ function beginning(p: Place): UnderWay | undefined {
     offered === undefined
       ? undefined
       : newest(all.filter((v) => repairs(v, offered) && !published.includes(v)));
-  const its = repair === undefined ? undefined : look(p, repair);
-  if (its !== undefined && !canLeave(its)) return its;
+  const ended = endedOf(p.releases);
+  const its = repair === undefined || ended.has(repair) ? undefined : look(p, repair);
+  if (its !== undefined && !isStuck(its)) return its;
   const [version, last] = [newest(all), newest(published)];
-  if (version === undefined || version === repair) return its;
+  if (version === undefined || version === repair || ended.has(version)) return its;
   return last !== undefined && byVersion(version, last) >= 0 ? its : look(p, version);
 }
 
@@ -176,6 +224,7 @@ function look(p: Place, version: string): UnderWay {
   };
   return {
     ...{ ...its, tag, isTagRight },
+    hasDraft: p.releases.some((r) => r.version === version && r.isDraft && r.isEnded !== true),
     ...(parts.build === undefined ? {} : { build: parts.build }),
     ...(parts.offer === undefined ? {} : { offer: parts.offer }),
     ...(parts.phone === undefined ? {} : { phone: parts.phone }),
@@ -209,14 +258,18 @@ function against(p: {
   }
   reasons.push(...overdue(root, dayOf(new Date())));
   for (const { rule, file } of checkHistory(root)) reasons.push(`${file}: ${rule}`);
+  // Nobody was or will be offered one that was let go of.
+  const ended = endedOf(releases);
   for (const version of tags.keys())
     if (
+      !ended.has(version) &&
       !existsSync(join(root, 'releases', version, MADE_FROM)) &&
       releases.some((r) => r.version === version)
     )
       reasons.push(`releases/${version} is not on main, so nothing would be tried on that release.`);
   for (const { version, isDraft } of releases)
-    if (isDraft) reasons.push(`${version} is still a draft. Offer it, or delete the draft.`);
+    if (isDraft && !ended.has(version))
+      reasons.push(`${version} is still a draft. Offer it, or delete the draft.`);
   const files = [BUILD, OFFER, PHONE].map((name) =>
     readFileSync(join(root, '.github/workflows', name), 'utf8'),
   );

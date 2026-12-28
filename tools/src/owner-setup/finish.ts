@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GitHub } from './github.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { GitHub, endedName } from './github.ts';
 import type { Outside } from './outside.ts';
 
 /**
@@ -22,6 +23,8 @@ export const ROUNDS = {
 export const ROOMS = ['release', 'offer', 'testflight'] as const;
 /** GitHub takes no more than this with one start. */
 const MOST = 60_000;
+/** How old the trials may be, as the check of the release has it too. */
+const WEEK = 7 * 24 * 60 * 60_000;
 
 interface Head {
   v: 1;
@@ -44,43 +47,72 @@ interface Trials extends Head {
   runs: Round[];
 }
 
-/** Which build it is about, from the list that lies at the draft. */
-function headOf(o: Outside, repository: string, tag: string): Head {
+/** Which build it is about and how its two apps are called, from the list that lies at the draft. */
+function draftOf(o: Outside, repository: string, tag: string): { head: Head; ids: string[] } {
+  const names = JSON.parse(
+    o.gh(['release', 'list', '--repo', repository, '--limit', '1000', '--json', 'tagName,name']),
+  ) as { tagName: string; name: string }[];
+  const ended = endedName(tag.slice('mac-v'.length));
+  if (names.some((r) => r.tagName === tag && r.name === ended))
+    throw new Error(`You have let go of ${tag}, so it is offered to nobody. The next one: pnpm release`);
   const said = o.gh([
     ...['release', 'download', tag, '--repo', repository, '--pattern', 'release.json', '--output', '-'],
   ]);
-  const list = JSON.parse(said) as Record<string, { commit?: string; sha256?: string } | undefined>;
+  const list = JSON.parse(said) as Record<
+    string,
+    Partial<Record<'commit' | 'sha256' | 'bundleId', string>> | undefined
+  >;
   const [host, client] = [list['host'], list['clientMac']];
-  if (!host?.commit || !host.sha256 || !client?.sha256)
+  if (!host?.commit || !host.sha256 || !host.bundleId || !client?.sha256 || !client.bundleId)
     throw new Error(`The draft of ${tag} does not name both apps`);
-  return { v: 1, tag, commit: host.commit, images: { host: host.sha256, client: client.sha256 } };
+  return {
+    head: { v: 1, tag, commit: host.commit, images: { host: host.sha256, client: client.sha256 } },
+    ids: [host.bundleId, client.bundleId],
+  };
 }
 
+/** The twelve rounds: each app at each place with each build. */
+const TWELVE = ROUNDS.apps.flatMap((app) =>
+  ROUNDS.places.flatMap((place) => ROUNDS.builds.map((build) => ({ app, place, build }))),
+);
 const blank = (head: Head): Trials => ({
   ...head,
   made: new Date().toISOString(),
   refused: [],
-  runs: ROUNDS.apps.flatMap((app) =>
-    ROUNDS.places.flatMap((place) =>
-      ROUNDS.builds.map((build) => ({
-        app,
-        place,
-        build,
-        tries: [],
-        posted: null,
-        seen: null,
-        signed: null,
-      })),
-    ),
-  ),
+  runs: TWELVE.map((round) => ({ ...round, tries: [], posted: null, seen: null, signed: null })),
 });
 
-/** The rounds that nobody has written down as a whole. What the numbers say is for the check of the release. */
-function openIn(trials: Trials): string[] {
+const nameOf = (r: Pick<Round, 'app' | 'place' | 'build'>): string => `${r.app}, ${r.place}, ${r.build}`;
+
+/** All that is missing on the sheet or too much, at once. What the numbers say is for the check of the release. */
+function faultsOf(trials: Trials, ids: readonly string[]): string[] {
   const isWhole = (r: Round): boolean =>
+    Array.isArray(r.tries) &&
     ROUNDS.tries.every((t) => r.tries.includes(t)) &&
     [r.posted, r.seen, r.signed].every((n) => typeof n === 'number');
-  return trials.runs.filter((r) => !isWhole(r)).map((r) => `${r.app}, ${r.place}, ${r.build}`);
+  const [wanted, there] = [TWELVE.map(nameOf), trials.runs.map(nameOf)];
+  const { refused } = trials;
+  // A date that cannot be read is no number, and no number is smaller.
+  const isYoung = Date.now() - Date.parse(trials.made) < WEEK;
+  const parts: [string, string[]][] = [
+    [
+      'Not written down yet',
+      trials.runs
+        .filter((r) => !isWhole(r))
+        .map(nameOf)
+        .filter((name) => wanted.includes(name)),
+    ],
+    ['Taken out', wanted.filter((name) => !there.includes(name))],
+    ['There twice', wanted.filter((name) => there.filter((t) => t === name).length > 1)],
+    ['No round of the drill', there.filter((name) => !wanted.includes(name))],
+    ['Missing in "refused"', ids.filter((id) => !refused.includes(id))],
+    ['There twice in "refused"', refused.filter((id, i) => refused.indexOf(id) !== i)],
+    ['Not of this release, in "refused"', refused.filter((id) => !ids.includes(id))],
+  ];
+  return [
+    ...parts.filter(([, names]) => names.length > 0).map(([what, names]) => `${what}: ${names.join('; ')}`),
+    ...(isYoung ? [] : ['The sheet is older than seven days. Take it away, and do the rounds again']),
+  ];
 }
 
 function read(file: string): Trials {
@@ -96,7 +128,7 @@ function read(file: string): Trials {
 export function finish(o: Outside, tag: string): void {
   if (!/^mac-v\d+\.\d+\.\d+$/.test(tag)) throw new Error(`"${tag}" is no release, such as mac-v0.2.0`);
   const github = new GitHub(o.gh, o.repository);
-  const head = headOf(o, github.repository, tag);
+  const { head, ids } = draftOf(o, github.repository, tag);
 
   o.say(`1 of 2  The trials by hand on ${tag}: docs/operations/drills.md, drill 5`);
   const file = join(o.downloads, TRIALS);
@@ -111,14 +143,12 @@ export function finish(o: Outside, tag: string): void {
     return;
   }
   const trials = read(file);
-  const isOurs =
-    trials.tag === head.tag &&
-    trials.commit === head.commit &&
-    trials.images.host === head.images.host &&
-    trials.images.client === head.images.client;
-  if (!isOurs) throw new Error(`${TRIALS} in Downloads is about another build. Take it away and start again`);
-  const open = openIn(trials);
-  if (open.length > 0) throw new Error(`Not written down yet in ${TRIALS}: ${open.join('; ')}`);
+  const buildOf = ({ tag: of, commit, images }: Head): unknown[] => [of, commit, images];
+  if (!isDeepStrictEqual(buildOf(trials), buildOf(head)))
+    throw new Error(`${TRIALS} in Downloads is about another build. Take it away and start again`);
+  const faults = faultsOf(trials, ids);
+  if (faults.length > 0)
+    throw new Error(`${TRIALS} is not whole, and nothing was sent.\n${faults.join('\n')}`);
 
   o.say(`2 of 2  How ${github.repository} is locked`);
   const rooms = { ...head, made: new Date().toISOString(), ...github.seen(ROOMS) };
