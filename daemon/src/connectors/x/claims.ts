@@ -82,15 +82,38 @@ export class Claims {
   /** Every read can reveal an edit, even when no draft or claim exists yet. X ids are global. */
   remember(t: Tx, histories: readonly string[][]): void {
     const put = t.prepare(
-      'INSERT OR IGNORE INTO x_post_versions (post_id, original_id, revision, created_at) VALUES (?, ?, ?, ?)',
+      `INSERT INTO x_post_versions (post_id, original_id, revision, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(post_id) DO UPDATE SET original_id = excluded.original_id, revision = excluded.revision
+       WHERE original_id <> excluded.original_id OR revision <> excluded.revision`,
     );
     const now = this.#clock.now();
-    for (const ids of histories) {
+    for (const history of histories) {
+      const ids = this.#joined(t, history);
       const first = ids[0];
       if (first === undefined) continue;
       for (const [revision, id] of ids.entries()) put.run([id, first, revision, now]);
     }
   }
+
+  /** A read may begin before a recovered correction, end early or omit a version in between.
+   * Fit each known history around its first shared id, keeping the gaps and tails of both. */
+  #joined(r: Reader, ids: string[], recovering?: Map<string, string[]>): string[] {
+    const joined = [...new Set(ids)];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      const known = recovering?.get(id) ?? this.#stored(r, id);
+      let at = joined.indexOf(id);
+      for (const version of known) {
+        seen.add(version);
+        const shared = joined.indexOf(version);
+        if (shared < 0) joined.splice(at++, 0, version);
+        else at = shared + 1;
+      }
+    }
+    return joined;
+  }
+
   /** Oldest first. A shorter history read later cannot hide a newer id. */
   versionsOf(r: Reader, id: string): string[] {
     // The browser and a phone can reach us before this module's first turn at startup.
@@ -116,15 +139,16 @@ export class Claims {
       .prepare(
         `SELECT edits, post_id FROM x_holds h
          WHERE "from" = 'action' AND ended = 'posted' AND edits IS NOT NULL AND post_id IS NOT NULL
-           AND NOT EXISTS (SELECT 1 FROM x_post_versions v WHERE v.post_id = h.post_id)
+           AND NOT EXISTS (
+             SELECT 1 FROM x_post_versions v JOIN x_post_versions p ON p.original_id = v.original_id
+             WHERE v.post_id = h.post_id AND p.post_id = h.edits
+           )
          ORDER BY h.rowid`,
       )
       .all([]);
     const histories = new Map<string, string[]>();
     for (const row of rows) {
-      const previous = String(row['edits']);
-      const ids = histories.get(previous) ?? this.#stored(r, previous);
-      ids.push(String(row['post_id']));
+      const ids = this.#joined(r, [String(row['edits']), String(row['post_id'])], histories);
       for (const id of ids) histories.set(id, ids);
     }
     return histories;
