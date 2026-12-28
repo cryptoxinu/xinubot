@@ -299,3 +299,64 @@ test('settled.asked_for: the one that the question names is among those that are
   const s = await lab(t, NOT_SAID, ...moves([...cities, 'Rome', 'Oslo', 'Faro', 'Turin']));
   assert.match(await blockFor(s, 'Do I live in Porto?'), /not settled: [^|]*"Porto" said on /);
 });
+
+test('settled.old_clause: the quote may name the old value in the sentence of the new one', async (t) => {
+  for (const [words, quote, ends] of [
+    ['I left Halden and joined Birch', 'I left Halden', true],
+    ['Ich verließ Halden und arbeite bei Birch', 'Ich verließ Halden', true],
+    ['I had lunch at Halden. My sister joined Birch.', 'I had lunch at Halden', false],
+    ['I left Halden and joined Birch', 'left Halden', false],
+  ] as const) {
+    const s = await lab(
+      t,
+      () => isOver(quote),
+      ['I work at Halden', fact('works_at', 'Halden')],
+      [words, fact('works_at', 'Birch', { updates: row('Halden') })],
+    );
+    assert.equal(one(s, 'Halden').validTo !== null, ends, quote);
+  }
+});
+
+test('settled.local_day: a date in another sentence cannot postpone this change', async (t) => {
+  for (const quote of ['My salary is €4200 now', 'My salary is €4200 now. I fly on 1 May 2027.']) {
+    const s = await lab(
+      t,
+      () => ({ answer: 'later', from: '2027-05-01', quote }),
+      ['My salary is €3000', grave('salary', '€3000')],
+      ['My salary is €4200 now. I fly on 1 May 2027.', grave('salary', '€4200', { updates: row('€3000') })],
+    );
+    const block = await blockFor(s, 'What is my salary?');
+    assert.doesNotMatch(block, /from 2027-05-01 on/);
+    assert.match(block, /not settled: "€4200"/);
+  }
+});
+
+test('settled.protected: an unknown protected kind cannot be dated by a model answer', async (t) => {
+  const s = await lab(t, NOT_SAID, ['My reserve is amber', grave('reserve_kind', 'amber')]);
+  const old = one(s, 'amber');
+  const words = 'My reserve is blue from 1 May 2027';
+  const d = {
+    ...{ do: 'keep', kind: 'fact', subject: 'owner', predicate: old.predicate, value: 'blue' },
+    ...{ quote: words, sensitive: true, unsure: false, past: false, byBot: false, of: [old] },
+  } as unknown as Decision;
+  assert.deepEqual(toSettle([d], [old]), []);
+  for (const answer of ['settled', 'later'] as const) {
+    const verdict = { answer, from: '2027-05-01', quote: words };
+    const turn = { words, today: '2026-12-27' };
+    assert.deepEqual(settledBy([d], new Map([[old.id, verdict]]), turn), [d]);
+  }
+});
+
+test('now.replace: a question after outside text names the newest side', async (t) => {
+  const s = await lab(t, NOT_SAID, FIRST, THEN);
+  await tell(s, s.chat({ labels: { untrusted: true } }), [
+    'My home airport is Faro',
+    fact('home_airport', 'Faro'),
+  ]);
+  const [card] = s.cards();
+  assert.match(JSON.stringify(card?.body), /Lisbon.*Faro/);
+  await s.tap(card?.id ?? '', 'Replace');
+  assert.notEqual(one(s, 'Lisbon').validTo, null);
+  assert.equal(one(s, 'Porto').validTo, null);
+  assert.deepEqual(airport(s), taken('Faro', { isOpen: true }));
+});
