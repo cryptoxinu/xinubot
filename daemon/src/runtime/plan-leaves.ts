@@ -193,6 +193,15 @@ export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: numbe
   // The rows stay for the count and the record, but name the account no more.
   t.prepare(`UPDATE plan_turns SET account_id = '' WHERE ${inAccounts}`).run([ids]);
   t.prepare(`UPDATE plan_leaves SET account_id = '' WHERE ${inAccounts}`).run([ids]);
+  // A wait names the sign-in it waits for and nothing else; with the sign-in gone the wait is void, so it goes whole. The
+  // run that waited no longer has a wait row, so the plan-busy check ends its wait with `limit` and it falls to its chain
+  // (R-637 point 5).
+  t.prepare(`DELETE FROM plan_waits WHERE ${inAccounts}`).run([ids]);
+  // The sign-in a run's lane choice resolved to is the purged account's name; it is moot once the sign-in is gone and must
+  // not survive, so it is blanked (as a native-lane run's is), by the column `runs.plan_account`.
+  t.prepare(`UPDATE runs SET plan_account = NULL WHERE plan_account IN (SELECT value FROM json_each(?))`).run([
+    ids,
+  ]);
 }
 
 export class PlanLeaves {
