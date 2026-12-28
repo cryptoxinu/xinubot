@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { PackageFetcher } from '../../../src/tools/packages/fetcher.ts';
 import { pipRequirements } from '../../../src/tools/packages/pip.ts';
 import type { ApprovedPackage, Coming, Family } from '../../../src/tools/packages/types.ts';
-import { installsOf } from '../../../src/tools/shell/installs.ts';
+import { lineOf, newIn } from '../../../src/tools/shell/installs.ts';
 import { Dialer } from '../../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../../src/web/egress/log.ts';
 import { Http } from '../../../src/web/http.ts';
@@ -119,7 +119,7 @@ test('packages.npm: which version comes', async (t) => {
     'node_modules/short': '1.1.0',
   });
   assert.deepEqual(
-    installsOf((await comes('npm', ['app', 'other@npm:left@1.0.0'])).packages),
+    newIn((await comes('npm', ['app', 'other@npm:left@1.0.0'])).packages).map(lineOf),
     ['npm app 1.0.0 with left 1.1.0, gone 1.0.0', 'npm left 1.0.0'],
     'by their own names, each with what comes along',
   );
@@ -156,7 +156,7 @@ test('packages.pip: one version of each name that everybody can live with', asyn
   from.pip('sock', { '1.0': {}, '1.1rc1': {} });
   const all = await comes('pip', ['app']);
   assert.deepEqual(versions(all), ['app 1.0', 'low 1.5', 'mid-one 2.0']);
-  const [line, ...others] = installsOf(all.packages);
+  const [line, ...others] = newIn(all.packages).map(lineOf);
   assert.match(line ?? '', /^pip app 1\.0 with (?:low 1\.5, mid-one 2\.0|mid-one 2\.0, low 1\.5)$/);
   assert.deepEqual(others, []);
   assert.deepEqual(versions(await comes('pip', ['app[net]', 'mid-one<2'])), [

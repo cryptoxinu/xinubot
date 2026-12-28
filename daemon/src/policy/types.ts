@@ -149,8 +149,8 @@ export interface StoredFacts extends EffectFacts {
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
-  /** The whole names of what it installs, where code knows all of them. */
-  installs?: string[];
+  /** The packages that it is told to install, where code knows all of them. What those bring along belongs to them. */
+  installs?: Installed[];
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -171,6 +171,15 @@ export interface ProposedAction extends StoredFacts {
   labels?: Labels;
   /** Set by the policy engine, never by a caller. */
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
+}
+
+/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+export interface Installed {
+  /** `npm`, `pip`. */
+  manager: string;
+  name: string;
+  /** The one that would come. */
+  version: string;
 }
 
 export interface Decision {

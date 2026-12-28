@@ -60,7 +60,12 @@ export function isAskedFor(x: PackageLab, c: Called, installs: readonly string[]
   assert.equal(c.wait?.needs, 'approval', words(c));
   const a = x.actionOf(c);
   assert.ok(ruleIds(a.decision).includes('floor.install'), JSON.stringify(ruleIds(a.decision)));
-  assert.deepEqual([a.facts.installs, a.target['installs']], [installs, installs]);
+  // The policy reads the packages that were asked for by their own names, and the card says what they bring along.
+  const asked = installs.map((line) => {
+    const [manager = '', name = '', version = ''] = line.split(' ');
+    return { manager, name, version };
+  });
+  assert.deepEqual([a.facts.installs, a.target['installs']], [asked, installs]);
   const { body } = x.p.card(a.id);
   assert.deepEqual(body.choices, ['once', 'deny'], 'nothing stands for the next');
   for (const line of installs) assert.ok(JSON.stringify(body).includes(line), `the card says ${line}`);

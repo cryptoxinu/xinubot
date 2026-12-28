@@ -15,7 +15,7 @@ import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
 import { takeOutput } from './output.ts';
 import type { Coming } from '../packages/types.ts';
-import { type Installing, approvedIn, bring, comingWith, hadBefore, installsOf } from './installs.ts';
+import { type Installing, approvedIn, bring, comingWith, hadBefore, lineOf, newIn } from './installs.ts';
 import type { ShellParser } from './parse.ts';
 import { type JobPlan, type RunArgs, planJob } from './plan.ts';
 import { JOB_LIMITS, type JobResult, type SandboxRunner, type StoppedBy, unavailable } from './runner.ts';
@@ -105,9 +105,9 @@ export function shellTool(p: ShellParts): Tool {
     });
     // Without a look at the source nobody knows what would come, so it counts as new.
     const isNew = packages.length > 0 && (fresh === null ? !isKnown : fresh.length > 0);
-    const installs = isNew && fresh !== null ? installsOf(fresh) : undefined;
+    const installs = isNew && fresh !== null ? newIn(fresh) : undefined;
     const target = {
-      ...(installs === undefined ? {} : { installs }),
+      ...(installs === undefined ? {} : { installs: installs.map(lineOf) }),
       ...targetOf(plan),
       ...(coming === null ? {} : { downloads: coming.packages as unknown as Json }),
       ...noteOn(plan, coming),
@@ -120,7 +120,9 @@ export function shellTool(p: ShellParts): Tool {
       // What is new comes in by the owner's order or by their yes to this very list, and by no permission (R-700). Whether
       // they have ordered it is no question for a tool: it says what would really come, and the policy judges.
       ...(isNew ? { risks: ['install' as const] } : {}),
-      ...(installs === undefined ? {} : { installs }),
+      ...(installs === undefined
+        ? {}
+        : { installs: installs.map(({ manager, name, version }) => ({ manager, name, version })) }),
       // Pinned by digest and out for seven days: it stays in the workspace of the bot, so full access answers it (R-163).
       ...(coming !== null && coming.young.length === 0 ? { reach: 'own' as const } : {}),
     };

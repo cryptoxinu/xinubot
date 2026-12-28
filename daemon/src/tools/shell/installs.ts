@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import type { Reader } from '../../engine/rows.ts';
+import type { Installed } from '../../policy/types.ts';
 import { readWhole } from '../files/hash.ts';
 import type { FileParts } from '../files/parts.ts';
 import type { PackageFetcher } from '../packages/fetcher.ts';
@@ -100,21 +101,32 @@ export const hadBefore = (
     )
     .get([bot, p.manager, p.name, p.integrity]) !== undefined;
 
-/**
- * What would really be put in and was not here before: a line for each package that the command or a list asks for, with
- * its manager, its own name and its version, and with whatever comes along. `npm left 1.0.0 with low 1.1.0`. So a package
- * that is here already stands there too when it brings something new.
- */
-export function installsOf(packages: readonly ApprovedPackage[]): string[] {
-  const lines = new Map<string, string[]>();
-  for (const { manager, name, version, along } of packages) {
-    const line = `${manager} ${along ?? `${name} ${version}`}`;
-    const more = lines.get(line) ?? [];
-    if (along !== undefined) more.push(`${name} ${version}`);
-    lines.set(line, more);
-  }
-  return [...lines].map(([line, more]) => (more.length === 0 ? line : `${line} with ${more.join(', ')}`));
+/** A package that a command or a list asks for, and what comes along with it. */
+interface New extends Installed {
+  more: string[];
 }
+/**
+ * What would really be put in and was not here before, by the packages that the command or a list asks for: each with its
+ * manager, its own name and its version. What comes along belongs to the one that brings it, so a package that is here
+ * already stands there too when it brings something new.
+ */
+export function newIn(packages: readonly ApprovedPackage[]): New[] {
+  const all = new Map<string, New>();
+  for (const { manager, name, version, along } of packages) {
+    const own = `${name} ${version}`;
+    const asked = along ?? own;
+    const cut = asked.lastIndexOf(' ');
+    const one = all.get(`${manager} ${asked}`) ?? {
+      ...{ manager, name: asked.slice(0, cut), version: asked.slice(cut + 1), more: [] },
+    };
+    if (along !== undefined) one.more.push(own);
+    all.set(`${manager} ${asked}`, one);
+  }
+  return [...all.values()];
+}
+/** The same for the card: `npm left 1.0.0 with low 1.1.0`. */
+export const lineOf = ({ manager, name, version, more }: New): string =>
+  `${manager} ${name} ${version}${more.length === 0 ? '' : ` with ${more.join(', ')}`}`;
 
 /** What this command would bring, frozen for the card: every package with its version, its digest and its day. */
 export async function comingWith(
