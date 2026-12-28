@@ -959,6 +959,255 @@ public struct UpdateOrderParams: Codable, Sendable, Equatable {
   }
 }
 
+/// What an installation may take of a host that it shares.
+public struct HostedLimits: Codable, Sendable, Equatable {
+  public var diskGB: Int
+  public var peakMB: Int
+  public var runs: Int
+
+  public init(diskGB: Int, peakMB: Int, runs: Int) {
+    self.diskGB = diskGB
+    self.peakMB = peakMB
+    self.runs = runs
+  }
+}
+
+/// What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves.
+public struct HostedSeen: Codable, Sendable, Equatable {
+  public var generation: Int
+  public var operatorName: String
+  public var limits: HostedLimits
+  public var nightlyHour: Int
+
+  public init(generation: Int, operatorName: String, limits: HostedLimits, nightlyHour: Int) {
+    self.generation = generation
+    self.operatorName = operatorName
+    self.limits = limits
+    self.nightlyHour = nightlyHour
+  }
+}
+
+/// Without a record it is the operator's own installation, or that of a Mac with one owner (R-242).
+public struct RecordAnswer: Codable, Sendable, Equatable {
+  public var record: HostedSeen?
+
+  public init(record: HostedSeen? = nil) {
+    self.record = record
+  }
+}
+
+/// How short the host is (R-246).
+public enum HostLevel: OpenEnum {
+  case green
+  case amber
+  case red
+  case unknown(String)
+
+  public static let known: [Self] = [.green, .amber, .red]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "green": self = .green
+    case "amber": self = .amber
+    case "red": self = .red
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .green: "green"
+    case .amber: "amber"
+    case .red: "red"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct LevelAnswer: Codable, Sendable, Equatable {
+  public var level: HostLevel
+
+  public init(level: HostLevel) {
+    self.level = level
+  }
+}
+
+public struct OperatorActsAsked: Codable, Sendable, Equatable {
+  public var after: Int
+
+  public init(after: Int) {
+    self.after = after
+  }
+}
+
+public enum OperatorAct: OpenEnum {
+  case stopped
+  case started
+  case limits
+  case placed
+  case removing
+  case unknown(String)
+
+  public static let known: [Self] = [.stopped, .started, .limits, .placed, .removing]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "stopped": self = .stopped
+    case "started": self = .started
+    case "limits": self = .limits
+    case "placed": self = .placed
+    case "removing": self = .removing
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .stopped: "stopped"
+    case .started: "started"
+    case .limits: "limits"
+    case .placed: "placed"
+    case .removing: "removing"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// One act of the operator on this installation, numbered in their order.
+public struct OperatorActLine: Codable, Sendable, Equatable {
+  public var n: Int
+  public var kind: OperatorAct
+  public var askedAt: Millis
+  public var appliedAt: Millis?
+
+  public init(n: Int, kind: OperatorAct, askedAt: Millis, appliedAt: Millis? = nil) {
+    self.n = n
+    self.kind = kind
+    self.askedAt = askedAt
+    self.appliedAt = appliedAt
+  }
+}
+
+public struct OperatorActs: Codable, Sendable, Equatable {
+  public var acts: [OperatorActLine]
+
+  public init(acts: [OperatorActLine]) {
+    self.acts = acts
+  }
+}
+
+/// The one turn for heavy jobs on a host that is shared. on false lets go of it.
+public struct HeavyAsked: Codable, Sendable, Equatable {
+  public var on: Bool
+
+  public init(on: Bool) {
+    self.on = on
+  }
+}
+
+/// free: it is let go of, or there is nobody to wait for.
+public struct HeavyAnswer: Codable, Sendable, Equatable {
+  public var state: State
+
+  public init(state: State) {
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case held
+    case taken
+    case free
+    case unknown(String)
+
+    public static let known: [Self] = [.held, .taken, .free]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "held": self = .held
+      case "taken": self = .taken
+      case "free": self = .free
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .held: "held"
+      case .taken: "taken"
+      case .free: "free"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What the person signed when they left. set: the copy that they carry and have checked.
+public struct HostedRetire: Codable, Sendable, Equatable {
+  public var choice: Choice
+  public var set: String?
+
+  public init(choice: Choice, set: String? = nil) {
+    self.choice = choice
+    self.set = set
+  }
+
+  public enum Choice: OpenEnum {
+    case copy
+    case discard
+    case unknown(String)
+
+    public static let known: [Self] = [.copy, .discard]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "copy": self = .copy
+      case "discard": self = .discard
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .copy: "copy"
+      case .discard: "discard"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for.
+public struct InstallationReport: Codable, Sendable, Equatable {
+  public var installId: String
+  public var daemonKeyHash: String
+  public var fresh: Bool
+  public var actsWritten: Int
+  public var carriedAt: Millis?
+  public var ready: String?
+  public var retire: HostedRetire?
+  public var restoredFrom: String?
+
+  public init(installId: String, daemonKeyHash: String, fresh: Bool, actsWritten: Int, carriedAt: Millis? = nil, ready: String? = nil, retire: HostedRetire? = nil, restoredFrom: String? = nil) {
+    self.installId = installId
+    self.daemonKeyHash = daemonKeyHash
+    self.fresh = fresh
+    self.actsWritten = actsWritten
+    self.carriedAt = carriedAt
+    self.ready = ready
+    self.retire = retire
+    self.restoredFrom = restoredFrom
+  }
+}
+
+/// The owner's word for a build that the operator puts in place (R-254). Xinu Host checks it and keeps the version and the digest.
+public struct UpdateAgreeParams: Codable, Sendable, Equatable {
+  public var authority: OwnerSigned
+
+  public init(authority: OwnerSigned) {
+    self.authority = authority
+  }
+}
+
 /// The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest.
 public struct UpdateBuildParams: Codable, Sendable, Equatable {
   public var digest: String
@@ -4011,5 +4260,12 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonMacFrame = "daemon.mac_frame"
   case daemonSecretTyped = "daemon.secret_typed"
   case daemonSecretLabels = "daemon.secret_labels"
+  case systemRecord = "system.record"
+  case systemLevel = "system.level"
+  case systemOperatorActs = "system.operator_acts"
+  case systemHeavyLock = "system.heavy_lock"
+  case systemInstallationReport = "system.installation_report"
+  case systemUpdateAgree = "system.update.agree"
+  case daemonInstallationChanged = "daemon.installation_changed"
   case daemonShutdown = "daemon.shutdown"
 }
