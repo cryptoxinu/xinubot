@@ -481,9 +481,9 @@ for (const method of ['users.conversations', 'conversations.info']) {
     const { x, account } = await ready(t);
     x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
     x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
-    const config = x.account(account).config;
     const channels = ['C0TEAM'];
     const before = await unread(x, account, null, { channels });
+    const config = x.account(account).config;
     const input = startGate(x, before.state);
     const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
     room.members = [DANA];
@@ -494,14 +494,17 @@ for (const method of ['users.conversations', 'conversations.info']) {
       });
     x.there.before = (asked) => {
       if (asked === method)
-        x.tx((tx) => tx.prepare("UPDATE occurrences SET state = 'skipped' WHERE id = ?").run([input.occurrenceId]));
+        x.tx((tx) =>
+          tx.prepare("UPDATE occurrences SET state = 'skipped' WHERE id = ?").run([input.occurrenceId]),
+        );
     };
     const check = x.slackPort.unread.gate(input, { account, channels });
-    const [result] = await Promise.allSettled([x.soon(check)]);
+    await assert.rejects(x.soon(check), { code: 'superseded' });
     assert.deepEqual(x.account(account).config, config);
-    assert.deepEqual(x.read((r) => stateOf(r, { bot: 'primary', slug: 'missed' })), before.state);
-    assert.equal(result.status, 'rejected');
-    assert.equal((result.reason as { code: string }).code, 'superseded');
+    assert.deepEqual(
+      x.read((r) => stateOf(r, { bot: 'primary', slug: 'missed' })),
+      before.state,
+    );
   });
 }
 
