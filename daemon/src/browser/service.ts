@@ -735,6 +735,10 @@ export class Browser implements BrowserService {
       .finally(() => signal.removeEventListener('abort', end));
     signal.throwIfAborted();
   }
+  /** For whoever asks once more, while the browser may still be starting. */
+  async doorNow(account: string): Promise<OnPage | null> {
+    return (await this.#opening.get(account)) ?? this.atDoor(account);
+  }
   /** What waits there for the owner now. */
   atDoor(account: string): OnPage | null {
     const w = this.challenges.atAccount(account);

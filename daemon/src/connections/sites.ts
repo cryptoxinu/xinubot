@@ -107,6 +107,8 @@ export class SiteAccounts implements SiteConnections {
     if (isUnsure) {
       this.#p.signals()?.bindingChanged(t, a.id);
       this.#p.grants()?.suspendAccount(t, a.id);
+      // The login that is noted for it may be of the person before. Who signs in with a kept one notes it anew after this.
+      t.prepare("UPDATE accounts SET config = json_remove(config, '$.kept') WHERE id = ?").run([a.id]);
     }
     this.#p.holds()?.release(t, a.id);
     this.#p.audit()?.append(t, { kind: 'sign_in', body: { account: a.id, service: SITE } });
@@ -161,7 +163,8 @@ export interface SitePages {
   endAccount(account: string): Promise<void>;
   forgetAccount(account: string, space: string): Promise<void>;
   openDoor(account: string, space: string): Promise<PageOpened>;
-  atDoor(account: string): PageOpened | null;
+  /** The page that waits, or the one that opens just now. */
+  doorNow(account: string): Promise<PageOpened | null>;
 }
 
 const common: Omit<ConnectionDescriptor, 'id' | 'name'> = {
@@ -215,7 +218,10 @@ function onPages(pages: () => SitePages | null): Partial<ConnectionDescriptor> {
   return {
     stop: async (a) => pages()?.endAccount(a.id),
     forget: async (a) => need().forgetAccount(a.id, a.space),
-    page: { open: async (a) => need().openDoor(a.id, a.space), now: (a) => pages()?.atDoor(a.id) ?? null },
+    page: {
+      open: async (a) => need().openDoor(a.id, a.space),
+      now: async (a) => (await pages()?.doorNow(a.id)) ?? null,
+    },
   };
 }
 

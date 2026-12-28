@@ -237,6 +237,29 @@ test('sites.failure: a sign-in that is over or wrong waits for its owner, once',
   assert.equal(x.signIn(FIRST, who('alex')), null);
 });
 
+test('sites.known_login: the login that is noted for an account goes when it may be another person', (t) => {
+  const x = lab(t);
+  x.put(FIRST);
+  const note = (): void =>
+    x.s.store.tx(
+      (tx) =>
+        void tx
+          .prepare("UPDATE accounts SET config = json_set(config, '$.kept', json(?)) WHERE id = ?")
+          .run(['{"item":"itm_1","version":1}', FIRST]),
+    );
+  const isNoted = (): boolean => x.row(FIRST).config['kept'] !== undefined;
+  x.signIn(FIRST, null);
+  note();
+  x.signIn(FIRST, null, undefined, { same: true });
+  assert.equal(isNoted(), true, 'the owner says that it is the same person');
+  x.signIn(FIRST, null);
+  assert.equal(isNoted(), false, 'nobody says so');
+  x.signIn(FIRST, who('alex'));
+  note();
+  x.signIn(FIRST, who('alex'));
+  assert.equal(isNoted(), true, 'the site says who it is');
+});
+
 test('sites.alone: when an account of a site goes, not one word of the others changes', (t) => {
   const x = lab(t);
   const gone = (account: string): void =>
