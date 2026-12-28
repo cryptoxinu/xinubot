@@ -3,6 +3,7 @@ import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
 import { spacesOf } from '../policy/settings.ts';
 import { Tools } from '../tools/registry.ts';
+import { isAutomationToRest } from '../update/to-rest.ts';
 import {
   type Automation,
   type Job,
@@ -80,6 +81,7 @@ export type Refusal =
   | 'unsigned'
   | 'disabled'
   | 'held'
+  | 'device'
   | 'archived'
   | 'digest'
   | TemplateRefusal
@@ -95,6 +97,17 @@ const no = (why: Refusal, digest?: string): Judged => ({
   ...(digest === undefined ? {} : { digest }),
 });
 
+/** Its signature is one of a device that was never the owner's, so it gives no right, whatever stands or waits (R-665). */
+export const isStrangers = (r: Reader, { authority }: Pick<Stored, 'authority'>): boolean =>
+  authority?.by === 'signed' &&
+  authority.keyId !== undefined &&
+  r
+    .prepare(
+      `SELECT 1 AS n FROM approval_keys k JOIN devices d ON d.id = k.device_id
+       WHERE k.key_id = ? AND d.disowned_at IS NOT NULL`,
+    )
+    .get([authority.keyId]) !== undefined;
+
 /** Whether its bot works in that space now. */
 export const isBotThere = (p: Pick<Parts, 'roster'>, r: Reader, s: Pick<Stored, 'bot' | 'space'>): boolean =>
   p.roster().find(r, s.bot)?.state === 'active' && spacesOf(r, s.bot).includes(s.space);
@@ -106,7 +119,8 @@ export const isBotThere = (p: Pick<Parts, 'roster'>, r: Reader, s: Pick<Stored, 
 export function judge(p: Parts, r: Reader, s: Stored, { isExtra = false } = {}): Judged {
   if (s.approvedDigest === null || s.authority === null) return no('unsigned');
   if (!s.enabled) return no('disabled');
-  if (s.holds.length > 0) return no('held');
+  if (s.holds.length > 0 || isAutomationToRest(r, s)) return no('held');
+  if (isStrangers(r, s)) return no('device');
   if (!isBotThere(p, r, s)) return no('archived');
   const a = p.files.read(s);
   if (a === null) return no('digest', 'unreadable');
@@ -143,6 +157,7 @@ export const REFUSED: Readonly<Record<Refusal, string>> = {
   unsigned: 'You have not switched it on yet.',
   disabled: 'It is switched off.',
   held: 'It stands still.',
+  device: 'A device that was never yours switched it on. Start it again only if you want it.',
   archived: 'Its bot is put away, or does not work in this space any more.',
   digest: 'It is not as you allowed it: its file, the tools or mode of its bot, or a connection has changed.',
   receipt_access: 'This bot needs access to mail and permission to save receipts in this space.',

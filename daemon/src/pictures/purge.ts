@@ -1,4 +1,4 @@
-import { DROP_ENTRIES, thatGoFrom } from '../documents/purge.ts';
+import { DROP_ENTRIES, ofRunsThatGo, thatGoFrom } from '../documents/purge.ts';
 import type { RowPlace } from '../memory/purge/rows.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -33,5 +33,12 @@ export const pictureRows: RowPlace[] = [
              WHERE EXISTS (SELECT 1 FROM picture_refs p WHERE p.blob = n.blob AND p.id IN ${REFS})
                AND NOT EXISTS (SELECT 1 FROM picture_refs p WHERE p.blob = n.blob AND p.id NOT IN ${REFS})`,
     remove: "DELETE FROM blob_notes WHERE blob || ':' || page || ':' || copy_version = :key",
+  },
+  {
+    // The words that a picture was made with go with it, and with the talk in which they were said.
+    ...{ name: 'made_pictures.prompt', table: 'made_pictures', kind: 'picture', ids: 'mpc_' },
+    ...{ key: 'x.id', at: 'x.created_at' },
+    goes: `${ofRunsThatGo('made_pictures')} UNION SELECT id FROM made_pictures WHERE card_id IN ${REFS}`,
+    remove: 'DELETE FROM made_pictures WHERE id = :key',
   },
 ];

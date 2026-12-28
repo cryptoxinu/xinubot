@@ -8,6 +8,7 @@ import type {
   VaultPutBackRequest,
   VaultSaveAnswer,
   VaultSaveRequest,
+  VaultThrowAwayRequest,
   VaultUseRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -36,6 +37,7 @@ import {
   useOffered,
 } from '../../vault/items.ts';
 import { standsIn, textsOf } from '../../vault/source.ts';
+import { strangeItems, tellUnseen } from '../../vault/unseen.ts';
 import {
   inFile,
   keptInFile,
@@ -225,23 +227,26 @@ export function mountVault(p: Parts): void {
     present: () => ({}),
   });
 
+  /** The item goes, and what stood for it in the files. Gives the id of the purge. */
+  const forgetItem = (t: Tx, item: string, c: CallContext): string => {
+    for (const { path, standIn } of leaveFiles(t, item))
+      h()
+        .port('homeWords')
+        .reword(t, path, c.deviceId, (text) => (text.includes(standIn) ? withoutItem(text, standIn) : null));
+    return forget(t, item, {
+      ...{ audit: h().port('audit'), clock: h().clock },
+      // Before the ledger of L34 there is no line, and the event names line 0.
+      line: (id, refs) => h().optional('ledgerPort')?.purged(t, id, refs) ?? { n: 0 },
+    });
+  };
+
   mount<RouteInput<Operation>, VaultForgetAnswer & { item: string }>('POST /vault/items/{id}/forget', {
     handle(t, { params }, c) {
       const item = params['id'] ?? '';
       const seen = new Visibility(t, c.deviceId);
       mustShow(t, item, (id) => seen.thread(id));
-      for (const { path, standIn } of leaveFiles(t, item))
-        h()
-          .port('homeWords')
-          .reword(t, path, c.deviceId, (text) =>
-            text.includes(standIn) ? withoutItem(text, standIn) : null,
-          );
       const backups = h().optional('backupService')?.holding(sinceOf(t, item)) ?? undefined;
-      const tombstoneId = forget(t, item, {
-        ...{ audit: h().port('audit'), clock: h().clock },
-        // Before the ledger of L34 there is no line, and the event names line 0.
-        line: (id, refs) => h().optional('ledgerPort')?.purged(t, id, refs) ?? { n: 0 },
-      });
+      const tombstoneId = forgetItem(t, item, c);
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { tombstoneId, item, ...(backups === undefined ? {} : { backups }) } };
     },
@@ -253,6 +258,23 @@ export function mountVault(p: Parts): void {
       tombstoneId,
       ...(backups === undefined ? {} : { backups: { ...backups } }),
     }),
+  });
+
+  mount<RouteInput<VaultThrowAwayRequest>, { items: string[] }>('POST /vault/throw-away', {
+    handle(t, { body }, c) {
+      const items = strangeItems(t, body);
+      for (const item of items) forgetItem(t, item, c);
+      tellUnseen(t, h().clock.now());
+      p.devices.ownerActed(t, c.deviceId);
+      return { status: 200, response: { items } };
+    },
+    async after({ items }) {
+      for (const item of items) {
+        intake.countForgotten();
+        await h().port('vault').removed(item);
+      }
+    },
+    present: () => ({}),
   });
 
   type Saved = VaultSaveAnswer & { threadId: string };

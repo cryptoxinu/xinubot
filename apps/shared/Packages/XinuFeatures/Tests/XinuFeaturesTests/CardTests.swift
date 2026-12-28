@@ -44,6 +44,7 @@ import XinuSync
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
   @Test func errand() { #expect(check(ErrandModule.self) == []) }
+  @Test func call() { #expect(check(CallModule.self) == []) }
   @Test func files() { #expect(check(FilesModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
@@ -64,7 +65,7 @@ import XinuSync
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
     for kind in [
       CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
-      .reminder, .errand, .modelPicker,
+      .reminder, .errand, .call, .modelPicker,
     ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
@@ -314,6 +315,26 @@ private let makers: [String: [String]] = {
     #expect(catalog.actions(samples.card(card.body, by: .bot), CardStatus()).isEmpty)
   }
 
+  /// When two limits stand in the way of the same work, one tap signs both, and the sheet names each.
+  @Test func oneTapRaisesAllThatIsNarrow() throws {
+    let card = samples.card(
+      .notice(
+        NoticeCard(
+          code: "long_work_waits", text: "“Sort all my photos” waits for you.",
+          actions: [.raise, .stopHere],
+          raise: NoticeRaise(
+            limit: .day, ceilingMicro: 6_000_000,
+            also: [NoticeRaisePart(limit: .month, ceilingMicro: 60_000_000)]))))
+    let raise = try #require(catalog.actions(card, CardStatus()).first)
+    #expect(String(localized: raise.title) == "Raise both")
+    guard case .sign(.limits(let limits)) = raise.effect else {
+      Issue.record("it does not ask for both")
+      return
+    }
+    #expect(limits.map(\.limit) == ["day", "month"])
+    #expect(limits.map(\.ceilingMicro) == [6_000_000, 60_000_000])
+  }
+
   /// An OK that the daemon would refuse is grey and says why. "This was not me" is always taken.
   @Test func anOKThatWouldBeRefusedIsGrey() throws {
     let body = Samples.notice("A device was added.", code: "device_enrolled", [.ack, .notMe])
@@ -324,6 +345,14 @@ private let makers: [String: [String]] = {
     #expect(Words.disabled(ok, status) == "Say on another one that this was you")
     #expect(Words.disabled(no, status) == nil && Words.disabled(ok, CardStatus()) == nil)
     #expect(Words.disabled(ok, CardStatus(noOK: "Say\u{202E} so")) == "Say this on another device")
+  }
+
+  /// A limit that is nearly used up is told in the daemon's own words, and an OK is all that it asks.
+  @Test func aLimitThatIsNearlyUsedUpSaysSo() throws {
+    let words = "The monthly spending limit of January is nearly used up: $8.70 of $10.00."
+    let card = samples.card(Samples.notice(words, code: "budget_warning", [.ack]))
+    #expect(try NoticeModule.model(card).text == words)
+    #expect(catalog.actions(card, CardStatus()).map(\.id) == ["ack"])
   }
 
   @Test func undoOfFilesStaysAfterTheOK() {
@@ -626,6 +655,18 @@ private let makers: [String: [String]] = {
     let file = ShownFile(FileCard(blob: "aa", name: "Harbour plans.pdf", preview: "3 pages"))
     #expect(file.facts == "PDF · 3 pages")
     #expect(file.waiting(31_000_000).facts == "PDF · 31 MB")
+  }
+
+  /// A picture is drawn without its name, so who made it and what it cost stands below.
+  @Test func aPictureSaysWhoMadeIt() {
+    func file(_ name: String, _ line: String?) -> ShownFile {
+      ShownFile(FileCard(blob: name, name: name + ".png", preview: line))
+    }
+    let line = "Made by GPT Image 2.6 Flare · $0.04"
+    #expect(PictureStrip.lines([file("a", line)]) == [line])
+    #expect(PictureStrip.lines([file("a", nil), file("b", "")]).isEmpty)
+    let several = [file("a", line), file("b", "3 of 4"), file("c", line)]
+    #expect(PictureStrip.lines(several) == [line, "3 of 4"])
   }
 
   @Test func timesOfATripAreThoseOfThePlace() {

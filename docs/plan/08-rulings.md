@@ -2334,7 +2334,8 @@ system's viewer; nothing with a script is drawn.
 and no second request is made for it. From then on the history holds the note, so tool steps and later turns send
 no pixels, any model can go on, and the prefix does not change. A model gets a copy of at most 1,568 pixels, never
 the original, and only at a provider the space allows for those labels; a space set to "this Mac only" sends no
-picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100.
+picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100. The change of a picture by
+a model (L48 rules 30 to 37) is a request of its own, with that same copy and by the same rules of the space.
 
 ## 19. Ninth round: files and documents, the owner's logins, everything on, and the view of a bot's computer
 
@@ -3061,7 +3062,8 @@ the way "always ready", with a second size.
    only a person may click inside the guest. It serves the one space the owner names.
 3. **One size:** under 24 GB of memory in the host no guest is offered; from there on 4 GB and 2 cores. 3 GB is under the
    minimum that Apple states for the image, and 8 GB finds no room beside other work (E11). One guest for an installation. The
-   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills.
+   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills; longer where its volume has more room
+   (CHANGES 1387).
 4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a
    lease on it, or when the owner opens it. It asks for
    4.5 GB, which is what E11 measured with `xinu-vm` and some room; with the 8 GB beside it (R-560, point 2) it starts from
@@ -3139,7 +3141,8 @@ reach of another's.
 6. **macOS inside the guest is not updated in this version;** its own download is off. Health says when it is 60 days behind,
    counted from the day on which it was first seen to be older than the host's, as nobody tells when Apple brought out a version.
    The way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
-   room for two. A guest newer than its host does not start. Before the owner signs in to anything inside a guest, an update
+   room for two. A guest whose macOS updated itself past the host's and past the one it was made with does not start
+   (CHANGES 1385). Before the owner signs in to anything inside a guest, an update
    inside it has to be proven.
 
 **R-226. Order of building.**
@@ -8747,8 +8750,8 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    changes it never. So the data gets its whole share at once: 40 GB, which hold the quotas of section 11 (28) and 12 for the
    database, working files, staging and the snapshot before an update. 20 of them are kept free for it, so that a disk that
    others fill does not stop the daemon. The setup needs 140 GB free for that and stops with less,
-   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, and only where 100 GB stay free after both
-   are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
+   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, all of them kept free for it (CHANGES 1387),
+   and only where 100 GB stay free after both are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
    it. That needs an administrator again, because nobody else can make a volume.
 4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when
    `XinuHome/<account>` exists. Only root can write above it: root never works by a path that the account could turn elsewhere.
@@ -10418,10 +10421,10 @@ dear voice stays under the signed amount; the look-ups before the sheet stand on
 **R-664. The daemon comes up without a part that is broken or off (CHANGES 1361).** Adds to R-101, which says it of
 step 8 alone.
 
-1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `task-rules`, `policy`,
-   `access`, `silence`, `engine`, `ledger`, `purge`, `vault`, `update`, `features` and `gateway`. The start ends where one of
-   them fails. `bots` is one of them, as every answer needs to know which bot gives it, and `task-rules` holds what the
-   owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
+1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `policy`, `access`,
+   `silence`, `attention-rules`, `engine`, `ledger`, `purge`, `vault`, `update` and `gateway`. The start ends where one of
+   them fails. `bots` is one of them, as every answer needs to know which bot gives it. A rescue start (R-542) has `store`,
+   `helper`, its own `update` and `gateway` alone. (`task-rules` and `features` were core until R-665.)
 2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
    ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
    tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
@@ -10432,6 +10435,32 @@ step 8 alone.
    stays shut: a routine and a task that was handed on wait, a proposal stays open, a task is not begun as an ordinary
    skill, and nothing is purged before each part that may keep some of it has been there. What would hold or free a routine
    meanwhile is written down and counts before the first routine begins again.
+
+**R-665. What limits a bot holds in every start, whichever part is missing (CHANGES 1418).** Adds to R-664, point 4.
+
+1. **What is taken back is owed.** "This was not me" reaches each part that has something of that device. For one that is
+   missing it is written down (`take_back_owed`) and done at the next start that has the part, before it works. The card
+   names what is not looked at yet, and is completed then. `TAKES_BACK` in `daemon/src/parts.ts` is the list of these parts,
+   and a test finds one that is not in it. Whatever stands in the rows, an automation that a key of such a device signed
+   does not start.
+2. **Quiet hours, the most that a day may ring, and "less" and "never" are core** (`attention-rules`). Until they stand
+   only what the owner waits for or has to know at once goes out. Work whose routine nobody can look up makes no sound.
+3. **`features` may be missing: then all that is on trial is off.** What a rescue switches off is switched off by `update`.
+4. **`task-rules` may be missing: then the strictest holds.** Nothing is done for a work that was taught, nor in its chat for
+   a day after it, and what the owner sends by their own hand asks. An action of such a work that ends meanwhile is written
+   down (`work_owed`) and told to its steps before anything goes on, so that no step is done twice.
+5. **What a way back has still to put to rest counts at once,** whether or not the part is there that does it.
+6. **Signed anew or stopped without the scheduler:** at each of its starts it compares every routine with its mandate, and
+   frees or holds it.
+7. **A restart is let go by its own return alone:** another start of the daemon on the same run of the Mac ends no hold. No
+   change of the build begins while a restart holds, as neither does the other way round.
+8. **The hold of an empty battery ends** above 15 percent, or after 30 minutes on mains in which the level did not fall,
+   also when it cannot be read; and on mains by the owner's "Resume" at once. While it holds and the Mac is not plugged in,
+   the Mac may fall asleep. A UPS of a Mac without a battery has the same steps and its own words.
+9. **The clock** is compared with the time in every answer over TLS that the daemon gets anyway. "Wrong" needs two companies
+   that agree. "Right" needs one that agrees with this Mac while none contradicts: a wrong clock that a foreign answer
+   confirms by chance is not to be feared, and with one company alone the row would never say anything. Until then the row
+   says what it waits for.
 
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.
@@ -10485,9 +10514,13 @@ either rounding in the database, the files, the logs, a backup set or a model re
 **R-663. GitHub may start work, and only code speaks to GitHub (W50).** Off in what ships (`connectors/github/open.ts`),
 until the desk has seen it work with a real account.
 
-1. **What counts.** A failed check of the owner's own, or one on the default branch, and a review that somebody inside asks
-   the owner for. With one more signed choice the checks of everybody inside count too. A fork is always outside, and so is
-   a pull request from a branch of one, whoever wrote it. A review from outside starts nothing; it is told once a day.
+1. **What counts.** A failed check of the owner's own, or one on the default branch that only somebody who may write there
+   can cause: a push, the timetable, the merge queue or a start by hand. With one more signed choice the checks of
+   everybody inside count too, which adds a pull request from a branch of the repository. Anything else that others cause,
+   such as a comment, an issue, a review or the end of another run, is outside on every branch, and so is an event that is
+   not known here. It starts nothing, takes nothing of the day, and its green run takes back no failure. A fork is always
+   outside, and so is a pull request from a branch of one, whoever wrote it. Of reviews, one that somebody inside asks the
+   owner for counts. One from outside starts nothing; it is told once a day.
 2. **The signature is over repositories, not over names.** The sheet shows the names, and the id that GitHub gave for each
    is signed with them. Every answer about a run or a pull request says of which repository it is, and one of another
    repository is not used, also when it has the name now.
@@ -10503,6 +10536,9 @@ until the desk has seen it work with a real account.
    run that was at work begins again then, unless it has shown or done something already: that one is finished. This holds
    for every source: missing is never the same as confirmed.
 7. **Nothing is lost in silence.** What cannot be confirmed for a day ends, and the owner is told once, with where to look.
+   Only time in which it was asked again and again counts: not what the Mac slept, was off or had no network, and not what
+   lies before a restore. It takes three failed tries in a row since then. Each firing of a group is judged by its own
+   source, so one whose source is away does not end with another.
    A request that waits keeps its place, however full the memory is; new ones then wait on the list at GitHub. A withdrawal
    seen at the confirmation counts, so the next request is a new one. A list not seen whole for a day by the clock is told.
 8. **Limits.** One to twenty runs a day, five without a choice. The limit is looked at before anything is read. A
@@ -10511,7 +10547,7 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
-`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-673. The house outside the app: what may be shown and done there (L92e).** Adds to R-474, point 8, and to SEC-447.
 
@@ -10584,3 +10620,35 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 
 *Tests:* `house.order`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`, `house.tool`, `house.talk`,
 `house.media.talk`, `house.rules.check`.
+
+**R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
+thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
+is removed opens nothing to another. But nobody loses sight of such a thing without being told.
+
+1. **Another device learns a number and no more:** no title, no talk, not which device. `elsewhere` counts what a device
+   that is there can see, `unseen` what none can any more, because that device is removed or the talk is not known. The
+   audit log keeps its rows about such a thing from the others too, also once it is removed.
+2. **Before a device is removed** the app says how many things only that one can see, where the owner chooses it. It says
+   the same before a device unpairs itself. When the number does not come it says that it is not known, and the device can
+   go all the same: a lost one does not wait. A command line and a device in question are not told it.
+3. **Afterwards** one notice, `vault_unseen`, says how many no device sees. It is said once for the same things, and again
+   when there is another one. The list of the vault says it for as long as it is so.
+4. **Only the owner's Face ID or Touch ID shows them,** as `vault_show`: so many, which a digest names. When they are not
+   the same ones any more nothing is shown, and the owner looks again. While its device is there nothing of it can be shown
+   this way. The talk stays closed, and so does every stand-in in it.
+5. **A save is never answered as if it had failed.** What is saved to a thing that this device may not see is answered as
+   saved, without its chip. The answer tells a thing that another device shows from one that none does (`unseen`), so that
+   nobody is sent to a device that is gone.
+6. **An event that does not say for whom its chip was is shown to nobody.** Nothing is concluded from older ones.
+7. **"Always" ends with the key that signed it, and the owner is told once** (`vault_device_gone`). A key that may count
+   again, as while Xinu Host is silent, ends nothing. What a device signed that was never the owner's is not offered to
+   them as what they chose before. Xinu Host can still open such a thing, so when no device opens the vault and a new key
+   begins it again, that key opens it.
+8. **What a device left that was never the owner's is counted apart** (`notYours`), and the notice says where it came from.
+   Throwing it away comes first, unseen and without a signature. Showing it stays possible, by signature. What the owner
+   gave as well, on any device of theirs, is theirs and never among these.
+9. **All of this holds before the vault is set up,** as the vault keeps things from the first start.
+
+*Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
+`vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
+(three), `migration.vault_device_gone`.

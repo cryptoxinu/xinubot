@@ -288,7 +288,7 @@ private struct HeardList: View {
       Button {
         model.show(app)
       } label: {
-        ListRow(Text(verbatim: app.name)) {
+        ListRow(Text(verbatim: app.name), isBeside: true) {
           Tile(app.symbol)
         } end: {
           Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)

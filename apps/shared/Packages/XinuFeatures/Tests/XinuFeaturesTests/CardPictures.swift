@@ -104,6 +104,20 @@ import XinuProtocol
       ])
   }
 
+  /// Without the time and the price of a call, which each region writes its own way.
+  @Test(arguments: Self.sizes) func whoIsCalled(size: DynamicTypeSize) {
+    expectAlike(
+      "call", size,
+      [
+        Shown(body: samples.call(.number), example: "Before a sheet"),
+        Shown(body: samples.callToSign(), example: "To be signed"),
+        Shown(
+          body: samples.call(.over) {
+            ($0.outcome, $0.said) = (.done, "They answered. They have a table at 19:30.")
+          }, example: "Afterwards"),
+      ])
+  }
+
   /// A better way that a bot proposes: one that changes, one with a program from elsewhere, and one that ends.
   @Test(arguments: Self.sizes) func whatABotWouldDoBetter(size: DynamicTypeSize) {
     let program = ProposedProgram(path: "scripts/sort.sh", trial: .ended, exitCode: 0)

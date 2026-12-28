@@ -16,6 +16,7 @@ import {
   hold,
   isOverdue,
   limitReason,
+  lookAgain,
   takeOrder,
   takeSaid,
   tellLeg,
@@ -126,7 +127,7 @@ export class Workers {
     FAULT: fault('before_lease_commit');
     const run = e.store.tx((t) => {
       const queued = readRun(t, runId);
-      if (queued.state !== 'queued' || isPaused(t)) return null;
+      if (queued.state !== 'queued' || e.pauseSwitch.isHeld || isPaused(t)) return null;
       const now = e.clock.now();
       if (queued.deadlineAt !== undefined && queued.deadlineAt <= now) {
         endRun(e, t, queued, timeUp(queued));
@@ -193,7 +194,7 @@ export class Workers {
     FAULT: fault('before_lease_commit');
     const next = e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state !== 'needs_owner' || isPaused(t)) return null;
+      if (waiting.state !== 'needs_owner' || e.pauseSwitch.isHeld || isPaused(t)) return null;
       const wait = {
         needs: waiting.needs ?? 'question',
         ref: waiting.waitRef ?? '',
@@ -237,6 +238,15 @@ export class Workers {
     }
     this.#start(next.run, lowDisk, next.resumed);
     return true;
+  }
+
+  /** Of a waiting run that finds no place: what the owner reads of it stays true. */
+  lookAgain(runId: string): void {
+    const e = this.#e;
+    e.store.tx((t) => {
+      const waiting = readRun(t, runId);
+      if (waiting.state === 'needs_owner' && !isPaused(t)) lookAgain(e, t, waiting);
+    });
   }
 
   /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
@@ -508,6 +518,11 @@ export class Workers {
       this.#e.wakes.set(`grace:${runId}`, this.#e.clock.now() + GRACE_MS, () => this.#force(h));
     }
     return h.ended.promise;
+  }
+
+  /** The same for every run at work, without a word in the store: each end is written once the disk takes it. */
+  stopAll(verdict: End): Promise<unknown> {
+    return Promise.all(this.ids().map((id) => this.stop(id, verdict)));
   }
 
   /** Whether what it has on its way may take the longer time. */

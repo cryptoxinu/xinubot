@@ -21,6 +21,19 @@ public struct SignedOperation: Codable, Sendable, Equatable {
   }
 }
 
+/// A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.
+public struct LimitRaise: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var authority: OwnerSigned
+  public var card: CardId?
+
+  public init(clientOpId: ClientOpId, authority: OwnerSigned, card: CardId? = nil) {
+    self.clientOpId = clientOpId
+    self.authority = authority
+    self.card = card
+  }
+}
+
 /// rev is the one that the owner saw.
 public struct LinkChoiceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -8228,6 +8241,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var checkedLongAgo: Bool?
   public var own: ServiceView?
   public var settings: String?
+  public var botsKey: String?
   public var deadlines: [ConnectionDeadline]
   public var lastSync: Millis?
   public var bots: [String]
@@ -8240,7 +8254,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var noteWhere: String?
   public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, botsKey: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -8257,6 +8271,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.checkedLongAgo = checkedLongAgo
     self.own = own
     self.settings = settings
+    self.botsKey = botsKey
     self.deadlines = deadlines
     self.lastSync = lastSync
     self.bots = bots
@@ -8912,7 +8927,7 @@ public struct SignInProof: Codable, Sendable, Equatable {
   }
 }
 
-/// proof comes with connected, the rest with pending_identity.
+/// proof comes with connected, card and site with on_page, the rest with pending_identity. on_page: a page of that site waits for the owner, and card is its sign-in card, which POST /accounts/{id}/stage takes.
 public struct SignInAnswer: Codable, Sendable, Equatable {
   public var status: Status
   public var proof: SignInProof?
@@ -8922,8 +8937,10 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
   public var takenIn: Slug?
   public var until: Millis?
   public var choices: [SignInChoice]?
+  public var card: CardId?
+  public var site: SitePage?
 
-  public init(status: Status, proof: SignInProof? = nil, choiceId: String? = nil, why: Why? = nil, shown: String? = nil, takenIn: Slug? = nil, until: Millis? = nil, choices: [SignInChoice]? = nil) {
+  public init(status: Status, proof: SignInProof? = nil, choiceId: String? = nil, why: Why? = nil, shown: String? = nil, takenIn: Slug? = nil, until: Millis? = nil, choices: [SignInChoice]? = nil, card: CardId? = nil, site: SitePage? = nil) {
     self.status = status
     self.proof = proof
     self.choiceId = choiceId
@@ -8932,19 +8949,23 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
     self.takenIn = takenIn
     self.until = until
     self.choices = choices
+    self.card = card
+    self.site = site
   }
 
   public enum Status: OpenEnum {
     case connected
     case pendingIdentity
+    case onPage
     case unknown(String)
 
-    public static let known: [Self] = [.connected, .pendingIdentity]
+    public static let known: [Self] = [.connected, .pendingIdentity, .onPage]
 
     public init(rawValue: String) {
       switch rawValue {
       case "connected": self = .connected
       case "pending_identity": self = .pendingIdentity
+      case "on_page": self = .onPage
       default: self = .unknown(rawValue)
       }
     }
@@ -8953,6 +8974,7 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
       switch self {
       case .connected: "connected"
       case .pendingIdentity: "pending_identity"
+      case .onPage: "on_page"
       case .unknown(let value): value
       }
     }
@@ -8983,6 +9005,7 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// sign_in of a site needs no redirect: it opens the page for the owner, also where no bot asked for it.
 public struct ReauthRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var mode: Mode
@@ -10449,14 +10472,16 @@ public struct StageAnswer: Codable, Sendable, Equatable {
   public var isNew: Bool
   public var fields: [String]
   public var until: Millis
+  public var canKeep: Bool?
 
-  public init(stageId: String, attempt: String, address: String, isNew: Bool, fields: [String], until: Millis) {
+  public init(stageId: String, attempt: String, address: String, isNew: Bool, fields: [String], until: Millis, canKeep: Bool? = nil) {
     self.stageId = stageId
     self.attempt = attempt
     self.address = address
     self.isNew = isNew
     self.fields = fields
     self.until = until
+    self.canKeep = canKeep
   }
 }
 
@@ -10485,19 +10510,21 @@ public struct StageFieldAnswer: Codable, Sendable, Equatable {
 /// What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner.
 public struct FillAnswer: Codable, Sendable, Equatable {
   public var ok: Bool
-  public var why: String?
+  public var why: SignInWhy?
   public var words: String
+  public var next: SignInNext?
   public var kept: Bool?
 
-  public init(ok: Bool, why: String? = nil, words: String, kept: Bool? = nil) {
+  public init(ok: Bool, why: SignInWhy? = nil, words: String, next: SignInNext? = nil, kept: Bool? = nil) {
     self.ok = ok
     self.why = why
     self.words = words
+    self.next = next
     self.kept = kept
   }
 }
 
-/// `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them.
+/// `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, since a new value came that the owner did not sign for (`renewed` names those among them), or since the device that signed it was removed or set up again (`deviceGone`). `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. `notYours`: the same of what came only from a device that the owner said was not theirs, for `POST /vault/throw-away` or `POST /vault/show`. Of none of these is more said here than the number (R-691).
 public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var items: [VaultItem]
   public var setUp: Bool
@@ -10510,8 +10537,12 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var asks: [DeviceId]?
   public var wereAlways: [ItemId]?
   public var renewed: [ItemId]?
+  public var deviceGone: [ItemId]?
+  public var elsewhere: Int?
+  public var unseen: VaultUnseen?
+  public var notYours: VaultUnseen?
 
-  public init(items: [VaultItem], setUp: Bool, closed: Bool? = nil, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil, renewed: [ItemId]? = nil) {
+  public init(items: [VaultItem], setUp: Bool, closed: Bool? = nil, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil, renewed: [ItemId]? = nil, deviceGone: [ItemId]? = nil, elsewhere: Int? = nil, unseen: VaultUnseen? = nil, notYours: VaultUnseen? = nil) {
     self.items = items
     self.setUp = setUp
     self.closed = closed
@@ -10523,6 +10554,10 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
     self.asks = asks
     self.wereAlways = wereAlways
     self.renewed = renewed
+    self.deviceGone = deviceGone
+    self.elsewhere = elsewhere
+    self.unseen = unseen
+    self.notYours = notYours
   }
 
   public enum Paper: OpenEnum {
@@ -10577,6 +10612,29 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// Just the things that `notYours` of the list counted. Nobody has seen them, so no name of them stands here.
+public struct VaultThrowAwayRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var items: Int
+  public var digest: String
+
+  public init(clientOpId: ClientOpId, items: Int, digest: String) {
+    self.clientOpId = clientOpId
+    self.items = items
+    self.digest = digest
+  }
+}
+
+public struct VaultUnseen: Codable, Sendable, Equatable {
+  public var items: Int
+  public var digest: String
+
+  public init(items: Int, digest: String) {
+    self.items = items
+    self.digest = digest
   }
 }
 
@@ -10887,20 +10945,135 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
+/// Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
 public struct VaultAddAnswer: Codable, Sendable, Equatable {
-  public var chip: VaultChip
+  public var chip: VaultChip?
+  public var unseen: Bool?
   public var version: Int?
   public var messageId: MessageId?
   public var runId: RunId?
   public var leftOut: [String]?
 
-  public init(chip: VaultChip, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
+  public init(chip: VaultChip? = nil, unseen: Bool? = nil, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
     self.chip = chip
+    self.unseen = unseen
     self.version = version
     self.messageId = messageId
     self.runId = runId
     self.leftOut = leftOut
+  }
+}
+
+/// Why a login did not sign the owner in. An error of the routes of a stage has it in details.reason, with details.next, and its message is the sentence.
+public enum SignInWhy: OpenEnum {
+  case denied
+  case expired
+  case needsOwner
+  case challengeLost
+  case wrongPage
+  case unsafePage
+  case noForm
+  case rejected
+  case unconfirmed
+  case flowChanged
+  case needsCode
+  case hostLocked
+  case cancelled
+  case replaced
+  case pageChanged
+  case accountChanged
+  case newAccount
+  case toConfirm
+  case notKeptYet
+  case unknown(String)
+
+  public static let known: [Self] = [.denied, .expired, .needsOwner, .challengeLost, .wrongPage, .unsafePage, .noForm, .rejected, .unconfirmed, .flowChanged, .needsCode, .hostLocked, .cancelled, .replaced, .pageChanged, .accountChanged, .newAccount, .toConfirm, .notKeptYet]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "denied": self = .denied
+    case "expired": self = .expired
+    case "needs_owner": self = .needsOwner
+    case "challenge_lost": self = .challengeLost
+    case "wrong_page": self = .wrongPage
+    case "unsafe_page": self = .unsafePage
+    case "no_form": self = .noForm
+    case "rejected": self = .rejected
+    case "unconfirmed": self = .unconfirmed
+    case "flow_changed": self = .flowChanged
+    case "needs_code": self = .needsCode
+    case "host_locked": self = .hostLocked
+    case "cancelled": self = .cancelled
+    case "replaced": self = .replaced
+    case "page_changed": self = .pageChanged
+    case "account_changed": self = .accountChanged
+    case "new_account": self = .newAccount
+    case "to_confirm": self = .toConfirm
+    case "not_kept_yet": self = .notKeptYet
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .denied: "denied"
+    case .expired: "expired"
+    case .needsOwner: "needs_owner"
+    case .challengeLost: "challenge_lost"
+    case .wrongPage: "wrong_page"
+    case .unsafePage: "unsafe_page"
+    case .noForm: "no_form"
+    case .rejected: "rejected"
+    case .unconfirmed: "unconfirmed"
+    case .flowChanged: "flow_changed"
+    case .needsCode: "needs_code"
+    case .hostLocked: "host_locked"
+    case .cancelled: "cancelled"
+    case .replaced: "replaced"
+    case .pageChanged: "page_changed"
+    case .accountChanged: "account_changed"
+    case .newAccount: "new_account"
+    case .toConfirm: "to_confirm"
+    case .notKeptYet: "not_kept_yet"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What the sheet offers after it. code: one field for the code. done: the page, and Done on the card. again: the fields once more, for a new stage on the same card. page: the page itself, where the owner signs in by hand. anew: this card is over, and a new sign-in begins from the chat or from Connections. leave: nothing here.
+public enum SignInNext: OpenEnum {
+  case code
+  case done
+  case again
+  case page
+  case anew
+  case leave
+  case unknown(String)
+
+  public static let known: [Self] = [.code, .done, .again, .page, .anew, .leave]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "code": self = .code
+    case "done": self = .done
+    case "again": self = .again
+    case "page": self = .page
+    case "anew": self = .anew
+    case "leave": self = .leave
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .code: "code"
+    case .done: "done"
+    case .again: "again"
+    case .page: "page"
+    case .anew: "anew"
+    case .leave: "leave"
+    case .unknown(let value): value
+    }
   }
 }
 
@@ -11319,11 +11492,14 @@ public struct RevokeRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// `vault`: so many things in the vault can be seen on this device alone. Without it the device that asks is not told: it is a command line, or the owner is still asked about it.
 public struct DeviceWorkAnswer: Codable, Sendable, Equatable {
   public var work: [DeviceWork]
+  public var vault: Int?
 
-  public init(work: [DeviceWork]) {
+  public init(work: [DeviceWork], vault: Int? = nil) {
     self.work = work
+    self.vault = vault
   }
 }
 
@@ -11942,6 +12118,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
     Route(method: "POST", path: "/grants/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/errands", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/calls/{id}/sign", auth: .device, approvalKey: ["call"], mutation: true, transient: false),
     Route(method: "GET", path: "/mandates", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/mandates/pending", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/confirm", auth: .device, approvalKey: ["mandate", "grant"], mutation: true, transient: false),
@@ -12118,6 +12295,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/vault/locks", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/locks", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/rekey", auth: .device, approvalKey: ["vault_rekey"], mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/throw-away", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/show", auth: .device, approvalKey: ["vault_show"], mutation: true, transient: false),
     Route(method: "POST", path: "/vault/device", auth: .device, approvalKey: ["vault_device"], mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/vault", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),

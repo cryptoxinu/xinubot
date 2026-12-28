@@ -149,6 +149,7 @@ export class FakeRoom implements MacAdmission {
   readonly needs: {
     memoryBytes: number;
     diskBytes: number;
+    keptBytes: number;
     besideBytes: number;
     volumeFreeBytes?: number;
     isKept?: boolean;

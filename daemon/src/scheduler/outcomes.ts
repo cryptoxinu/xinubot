@@ -15,7 +15,9 @@ import { count, deliver, deliveredBy, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
+  type Tried,
   foldedIn,
+  isUnknownTooLong,
   labelsOfAll,
   markKnown,
   markUnknown,
@@ -48,8 +50,6 @@ import type { Found } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
-/** For so long it is asked again whether a firing still holds. */
-const KNOWN_WITHIN_MS = 24 * 60 * 60_000;
 const MOST_NAMES = 3;
 const LONGEST_ANSWER = 20_000;
 const BUDGET_HITS = 2;
@@ -92,17 +92,17 @@ export class Outcomes {
   }
 
   /** The deferred keys wait by themselves even when the work on the others failed. */
-  #split(t: Tx, asked: Fired, later: readonly string[] = []): Fired {
+  #split(t: Tx, asked: Fired, tried: Tried, later: readonly string[] = []): Fired {
     const [key] = later;
     if (key === undefined) return asked;
     const all = splitOff(t, asked.all, later);
-    this.notKnown(t, { ...asked, all: withKey(t, asked.s, key) });
+    this.notKnown(t, { ...asked, all: withKey(t, asked.s, key) }, tried);
     return { ...asked, all };
   }
 
   /** The code of a firing has answered. A run that is wanted is given by its id. */
-  found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
-    const given = this.#split(t, asked, found.later);
+  found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>, tried: Tried): string | null {
+    const given = this.#split(t, asked, tried, found.later);
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
@@ -185,12 +185,15 @@ export class Outcomes {
 
   /**
    * Nobody can say whether these still hold. They are asked about again, each for a day since the first time that nobody
-   * could say it. False: that is over for all of them, and the owner has been told.
+   * could say it. One whose source is away was not asked about, so its day has not begun. False: that is over for all of
+   * them, and the owner has been told.
    */
-  notKnown(t: Tx, f: Fired): boolean {
-    const now = this.#p.clock.now();
-    const all = markUnknown(t, f.all, now);
-    const over = all.filter((o) => now - (o.unknownSince ?? now) >= KNOWN_WITHIN_MS);
+  notKnown(t: Tx, f: Fired, tried: Tried): boolean {
+    const { all } = f;
+    const away = all.filter((o) => awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all');
+    markKnown(t, away);
+    const asked = all.filter((o) => !away.includes(o));
+    const over = markUnknown(t, asked, tried).filter((o) => isUnknownTooLong(o, tried.now));
     if (over.length < all.length) {
       if (over.length === 0) return true;
       const keys = over.map((o) => o.key);
@@ -198,7 +201,7 @@ export class Outcomes {
       this.#unconfirmed(t, { ...f, all: withKey(t, f.s, keys[0] ?? '') });
       return true;
     }
-    this.#unconfirmed(t, { ...f, all });
+    this.#unconfirmed(t, { ...f, all: over });
     return false;
   }
   #unconfirmed(t: Tx, f: Fired): void {
@@ -250,8 +253,8 @@ export class Outcomes {
   }
 
   /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
-  failed(t: Tx, asked: Fired, reason: string, later?: readonly string[]): string | null {
-    const f = this.#split(t, asked, later);
+  failed(t: Tx, asked: Fired, reason: string, tried: Tried, later?: readonly string[]): string | null {
+    const f = this.#split(t, asked, tried, later);
     const [o] = f.all;
     if (o === undefined) return null;
     const { a, s } = f;

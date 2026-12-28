@@ -196,7 +196,7 @@ public actor HouseKeeper: NamespaceHandling {
     guard let process = try? parts.launcher.launch(plan, daemon: daemon) else {
       throw HelperFailure(.toolFailed, "the house could not be started")
     }
-    let record = parts.run.add(.house, process, parts.table)
+    let record = try? parts.run.add(.house, process, parts.table)
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     self.process = process

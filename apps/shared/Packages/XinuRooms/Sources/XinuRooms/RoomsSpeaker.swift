@@ -46,7 +46,7 @@ struct SpeakerControls: View {
     if Compat.isPhone {
       Sentence(gap: Space.m, between: Space.m, alignment: .center)
     } else {
-      Sentence(gap: Space.s, alignment: .center)
+      Sentence(gap: Space.s, between: Space.s, alignment: .center)
     }
   }
 

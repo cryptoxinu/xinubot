@@ -193,7 +193,7 @@ extension Store {
       try put(change.card, seq: event.seq, db)
       // An acknowledgement changes the vault list without changing the item.
       if case .notice(let notice) = change.card.body,
-        notice.code == "vault_were_always" || notice.code == "vault_new_value"
+        ["vault_were_always", "vault_new_value", "vault_device_gone"].contains(notice.code)
       {
         try vaultChanged(db)
       }

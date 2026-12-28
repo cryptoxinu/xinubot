@@ -15,7 +15,7 @@
     /// The run that asks for the approvals.
     public static let run: RunId = "run_01JZ0000000000000000000001"
 
-    public init(now: Date = Date()) { self.now = now }
+    public init(now: Date = SampleTime.now()) { self.now = now }
 
     public func at(minutes: Double) -> Millis { (now + minutes * 60).millis }
 
@@ -519,6 +519,18 @@
 
     public static let lostConnection = CardRecord.Body.signIn(
       SignInCard(accountId: "acc_google", reason: "expired", name: "Google"))
+    /// A page of a site that waits for the owner to sign in.
+    public static func site(
+      _ address: String = "https://shop.example", label: String = "Olive shop",
+      reason: String = "expired", asksSame: Bool? = nil
+    ) -> CardRecord.Body {
+      .signIn(
+        SignInCard(
+          accountId: "acc_01JZ00000000000000000SH0P1", reason: reason, name: label, of: .site,
+          site: SitePage(
+            label: label, address: address, computer: "cmp_browser_personal",
+            tab: "lse_01JZ0000000000000000000001", until: 4_000_000_000_000, asksSame: asksSame)))
+    }
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "acc_openai", reason: "expired"))
 
@@ -563,7 +575,7 @@
         words: "Poppy needs your OK each time to delete events in your personal calendar"),
       Rules.Item(
         kind: "thing_setting", key: "*/work/shell.run", value: .string("block"),
-        words: "Every bot may never run commands on your Mac in Work"),
+        words: "No bot may run commands on your Mac in Work"),
       Rules.Item(
         kind: "text_rule", key: "txt_1", value: .string("Never book a flight before eight."),
         words: "Never book a flight before eight."),
@@ -1277,6 +1289,8 @@
           .signIn(SignInCard(accountId: "acc_1", reason: "expired", name: "", ahead: 0)),
           .signIn(SignInCard(accountId: "", reason: "")),
           .signIn(SignInCard(accountId: trick, reason: Self.lookAlike)),
+          Self.site(), Self.site(label: long, asksSame: true),
+          Self.site("https://xn--pple-43d.example", label: trick), Self.site(word, label: ""),
         ]
       case .proposal:
         return [
@@ -1294,6 +1308,7 @@
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates
       case .errand: return errands
+      case .call: return calls
       case .house:
         let strange = HouseCardPart(
           id: Self.housePart(1), name: trick, kind: HouseKind(rawValue: "hologram"), icon: word,
