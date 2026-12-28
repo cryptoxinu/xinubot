@@ -532,3 +532,97 @@ test('chats.branches: a sibling must cover every blank it crosses', async (t) =>
   await bringAgain(x, { root });
   assert.deepEqual(history(x), saved);
 });
+
+test('chats.branches: whole removal keeps the earlier protected opening after restart', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [path]: file(full) });
+  await bringAgain(before, { root });
+  await eraseNoon(before);
+  const eight = [...full, 'Thanks.', 'Welcome.', 'Tomorrow?', 'Later.'];
+  writeFileSync(join(root, path), file(eight));
+  await bringAgain(before, { root });
+  const key = chatOf(before, 'Later.');
+  assert.equal(key, ordinal(before, 0));
+  await purge(before, 'och:' + key);
+  assert.deepEqual(history(before), []);
+  await before.d.stop();
+  const x = await importStart(t, { root: before.d.root });
+  const other = [...full, 'Next week?', 'Yes.', 'Same time?', 'Earlier.'];
+  for (const answers of [[other], [eight, other], [other, eight]]) {
+    writeFileSync(join(root, path), file(...answers));
+    const { id } = await x.bring({ root });
+    const offered = (await x.list(id)).conversations;
+    if (offered?.state === 'open') await x.keepChats(id);
+    assert.deepEqual({ offered, rows: history(x) }, { offered: undefined, rows: [] });
+  }
+});
+
+test('chats.branches: an indexed sibling across a sorted gap outranks a wildcard', async (t) => {
+  const before = await importStart(t);
+  const dated = (...answers: string[][]) =>
+    file(...answers).replace('"Dusk."', '"Dusk.","timestamp":"2026-05-03"');
+  const root = oldFolder(t, { [path]: file(full) });
+  await bringAgain(before, { root });
+  writeFileSync(join(root, path), dated(full, ['Later.'], sibling));
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  await bringAgain(before, { root });
+  Object.assign(LIMITS, { chatCount });
+  const kept = chatOf(before, 'Dusk.');
+  assert.equal(kept, ordinal(before, 2));
+  assert.equal(before.count('SELECT count(*) FROM import_items WHERE key = ?', ordinal(before, 1)), 0);
+  await eraseNoon(before);
+  await before.d.stop();
+  const x = await importStart(t, { root: before.d.root });
+  writeFileSync(join(root, path), dated([...sibling, 'Which pier?']));
+  const { id } = await x.bring({ root });
+  assert.equal((await x.list(id)).conversations?.count, 1);
+  await x.keepChats(id);
+  assert.deepEqual(
+    x.d
+      .rows('SELECT text, said_at FROM imported_chats WHERE chat = ? ORDER BY position', kept)
+      .map((r) => [r['text'], r['said_at']]),
+    [
+      [question, Date.parse(time)],
+      ['Dusk.', Date.parse('2026-05-03')],
+      ['Which pier?', null],
+    ],
+  );
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+});
+
+for (const indexed of [true, false]) {
+  test(`chats.branches: twelve unrelated ids beside ${indexed ? 'an indexed' : 'an unresolved'} removal`, async (t) => {
+    const x = await importStart(t);
+    const root = oldFolder(t, { [path]: file(full) });
+    if (indexed) {
+      await bringAgain(x, { root });
+      await purge(x, 'och:' + chatOf(x, 'Noon.'));
+    } else {
+      const removed = ordinal(x, 2);
+      await replay(x, 'och:' + removed, [removed]);
+    }
+    const { chatsCounted } = LIMITS;
+    t.after(() => void Object.assign(LIMITS, { chatsCounted }));
+    // Plenty of room for the file, but only 1,000 probes for legacy keys.
+    Object.assign(LIMITS, { chatsCounted: 64_000 });
+    const conversations = Array.from({ length: 12 }, (_, id) => ({
+      id,
+      messages: [{ role: 'user', content: 'Q' }],
+    }));
+    const other = oldFolder(t, { 'sessions/2026-05-02.json': JSON.stringify({ conversations }) });
+    const { id, report } = await x.bring({ root: other });
+    const offered = (await x.list(id)).conversations;
+    if (indexed) {
+      assert.equal(offered?.count, 12);
+      await x.keepChats(id);
+      assert.equal(history(x).length, 12);
+    } else {
+      assert.equal(offered, undefined);
+      assert.equal(report.chats?.leftOut, 12);
+      assert.match(report.items[0]!.notes.join(' '), /earlier deletions/);
+      assert.deepEqual(history(x), []);
+    }
+  });
+}
