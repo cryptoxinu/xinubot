@@ -62,7 +62,41 @@ interface Branch {
 }
 
 type Keys = Pick<Branch, 'byId' | 'byPath'>;
-type Slot = Keys & { ids: string[]; marks: Pick<SeenChat, 'count' | 'digest'>[] };
+type Slot = Keys & { ids: string[]; marks: Pick<SeenChat, 'key' | 'count' | 'digest'>[] };
+
+/** A full digest cannot identify a shorter export. Only after the full matches, compare with the
+ * surviving messages, never a count alone or just the last checkpoint before the file ends. */
+function matchShorter(r: Reader, group: Branch[], free: Set<Slot>, assigned: Map<Branch, Slot>): void {
+  const pending = group.filter((b) => !assigned.has(b)).sort((a, b) => b.said.length - a.said.length);
+  if (pending.length === 0) return;
+  const rows = r.prepare(
+    'SELECT position, speaker, text, said_at FROM imported_chats WHERE chat = ? AND position < ? ORDER BY position',
+  );
+  for (const slot of free) {
+    for (const { key, count } of slot.marks) {
+      const shorter = (b: Branch): boolean => !assigned.has(b) && b.said.length < count;
+      const longest = pending.find(shorter);
+      if (longest === undefined) continue;
+      const kept = rows.all([key, longest.said.length]);
+      const match = pending.find((b) => {
+        if (!shorter(b)) return false;
+        return b.said.every((m, n) => {
+          const row = kept[n];
+          return (
+            row?.['position'] === n &&
+            row['speaker'] === m.who &&
+            row['text'] === m.text &&
+            (m.at === null || row['said_at'] === m.at)
+          );
+        });
+      });
+      if (match === undefined) continue;
+      assigned.set(match, slot);
+      free.delete(slot);
+      break;
+    }
+  }
+}
 
 /** A new answer may now stand where a surviving one used to be. Reserve the surviving keys before
  * handing out the remaining positions. Match the longest saved prefix, also when the answer went on. */
@@ -111,11 +145,12 @@ export function matchBranches(
     removed.all([JSON.stringify(names)]).map((row) => String(row['tombstone_id']));
   const seen = new Map(counted.map((c) => [c.key, c]));
   const kept = r.prepare(
-    'SELECT said_count, said_digest FROM import_items WHERE key IN (?, ?) AND said_digest IS NOT NULL',
+    'SELECT key, said_count, said_digest FROM import_items WHERE key IN (?, ?) AND said_digest IS NOT NULL',
   );
   const slotOf = ({ byId, byPath }: Keys): Slot => {
     const keys = byId === null ? [byPath] : [byId, byPath];
     const marks = kept.all([byId, byPath]).map((row) => ({
+      key: String(row['key']),
       count: Number(row['said_count']),
       digest: String(row['said_digest']),
     }));
@@ -172,6 +207,7 @@ export function matchBranches(
     // Absence from this file does not vacate a removed or surviving answer's place.
     for (const slot of free) if (slot.ids.length > 0) free.delete(slot);
     matchKept(r, group, free, assigned);
+    matchShorter(r, group, free, assigned);
     for (const slot of free) if (slot.marks.length > 0) free.delete(slot);
     for (const [index, branch] of group.entries()) {
       const own = slots[index];
