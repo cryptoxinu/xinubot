@@ -51,7 +51,7 @@ async function rooms(t: TestContext, original: 'alone' | 'study' | 'hall' = 'hal
 }
 
 for (const playback of ['unavailable', 'changing'])
-  test(`daemon.speaker_dispatch: refresh keeps each room's sound while playback is ${playback}`, async (t) => {
+  test(`daemon.speaker_dispatch: refresh keeps each room's sound when play is ${playback}`, async (t) => {
     const { d, speakers, kitchen, hall, id } = await rooms(t);
     kitchen.volume = 13;
     hall.volume = 27;
@@ -246,7 +246,7 @@ test('daemon.speaker_dispatch: Study changes its source alone before the queued 
 
 for (const kind of ['Undo', 'manual'])
   test(`daemon.speaker_dispatch: outside volume change before ${kind} unmute`, async (t) => {
-    const h = kind === 'Undo' ? await nightJoin(t, 'study') : await rooms(t);
+    const h = kind === 'Undo' ? await nightJoin(t, 'study') : { ...(await rooms(t)), undo: undefined };
     const { kitchen, gate } = h;
     const before = kitchen.asked.length;
     kitchen.muted = true;
@@ -255,7 +255,7 @@ for (const kind of ['Undo', 'manual'])
       assert.equal(kitchen.volume, 40);
       kitchen.volume = 80;
     };
-    const result = 'undo' in h ? await h.undo() : (await h.tap({ volume: 40 }))?.result;
+    const result = h.undo === undefined ? (await h.tap({ volume: 40 }))?.result : await h.undo();
     assert.equal(kitchen.volume, 80);
     assert.deepEqual(
       kitchen.asked.slice(before).filter((a) => /^Set(Volume|Mute)/.test(a)),

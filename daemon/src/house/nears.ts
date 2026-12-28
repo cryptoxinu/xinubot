@@ -34,7 +34,7 @@ export interface Aim {
   /** Asked right before the line is written, in the same breath. After a `go` it is written. */
   last: () => Last;
   /** Reads on this very channel, with the same address and end time. */
-  checks?: readonly { question: Asked; accept: (answer: Answer) => void }[];
+  checks?: readonly { question: Asked; accept: (answer: Answer) => void | Promise<void> }[];
 }
 export interface NearsOptions {
   host: NearSide;
@@ -321,7 +321,7 @@ class Near {
       for (const check of checks) {
         const answer = await this.#ask(check.question, until, may);
         if (typeof answer === 'string') return answer;
-        check.accept(answer);
+        await check.accept(answer);
       }
       return this.#ask(q, until, may);
     });

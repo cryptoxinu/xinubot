@@ -3,6 +3,7 @@ import { pause, withDeadline } from '../../../clock.ts';
 import { ConnectionError, reasonOf } from '../../../connections/oauth.ts';
 import { XinuError } from '../../../errors.ts';
 import type { Clock } from '../../../ports.ts';
+import type { NearCheck } from '../../accounts.ts';
 import type { Description, Said } from '../../describe/check.ts';
 import type { Done, Thing } from '../../describe/run.ts';
 import { type Value, shownText } from '../../model.ts';
@@ -21,6 +22,7 @@ import {
   isRadio,
   isRef,
   sourceCheck,
+  volumeCheck,
 } from './player.ts';
 
 /** The key under which the house hears one speaker, in front of its id. */
@@ -246,13 +248,13 @@ export class Sonos {
           // A refresh can settle a pending join. Topology alone cannot say what a follower plays.
           const value =
             play === undefined ||
+            play === null ||
+            sound === null ||
             groupFor(all, ref) !== g ||
             groupFor(all, g.lead) !== g ||
             (ref !== g.lead && !following.has(ref))
               ? sound
-              : play === null || sound === null
-                ? null
-                : { ...play, ...sound, ...together };
+              : { ...play, ...sound, ...together };
           return {
             ...{ ref, name: room === '' ? 'Sonos speaker' : `${room} speaker`, abilities: ['media'] },
             ...(room === '' ? {} : { room }),
@@ -284,7 +286,7 @@ export class Sonos {
   }
   async #act(send: AskPlayer, wish: SonosWish): Promise<SonosDone> {
     const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() }, volumes: new Map() };
-    const ask: AskPlayer = (ref, { volume, ...q }, what, affected) => {
+    const ask: AskPlayer = (ref, { volume, unmute, ...q }, what, affected) => {
       if (what === 'question') return send(ref, q, what);
       const { requireGroup } = w;
       let refs = affected === undefined ? [ref] : involved(affected);
@@ -299,32 +301,47 @@ export class Sonos {
           throw new CannotDo('The volume would exceed the current speaker limit.');
       };
       beforeSend();
-      if (requireGroup === undefined) {
-        if (affected === undefined) return send(ref, { ...q, beforeSend }, what);
-        const checks = [groupCheck((groups) => this.#stillTogether(groups, affected))];
-        return send(ref, { ...q, beforeSend, checks }, what);
+      const checks: NearCheck[] = [];
+      if (requireGroup !== undefined) {
+        let lead: string | null = null;
+        checks.push(
+          sourceCheck(ref, async (source) => {
+            if (source === null || (requireGroup === null && source !== ref))
+              throw new CannotDo('I could not confirm the speaker group.');
+            if (requireGroup !== null) {
+              this.#ours([requireGroup]);
+              const other = new Player(requireGroup, send);
+              if (requireGroup === ref || (await other.leader().catch(silently)) !== source)
+                throw new CannotDo('The speaker group changed.');
+            }
+            lead = source;
+          }),
+          groupCheck((groups) => {
+            const group = groupFor(groups, ref);
+            if (
+              !group ||
+              group.lead !== lead ||
+              groupFor(groups, group.lead) !== group ||
+              (requireGroup === null ? group.members.length !== 1 : groupFor(groups, requireGroup) !== group)
+            )
+              throw new CannotDo('The speaker group changed.');
+            refs = refsOf([group]);
+          }),
+        );
+      } else if (affected !== undefined) {
+        checks.push(groupCheck((groups) => this.#stillTogether(groups, affected)));
       }
-      // Each volume and unmute gets both reads in its own turn, after any wait for the channel.
-      let lead: string | null = null;
-      const checks = [
-        sourceCheck(ref, (source) => {
-          if (source === null || (requireGroup === null && source !== ref))
-            throw new CannotDo('I could not confirm the speaker group.');
-          lead = source;
-        }),
-        groupCheck((groups) => {
-          const group = groupFor(groups, ref);
-          if (
-            !group ||
-            group.lead !== lead ||
-            groupFor(groups, group.lead) !== group ||
-            (requireGroup === null ? group.members.length !== 1 : groupFor(groups, requireGroup) !== group)
-          )
-            throw new CannotDo('The speaker group changed.');
-          refs = refsOf([group]);
-        }),
-      ];
-      return send(ref, { ...q, beforeSend, checks }, what);
+      // The last read before unmuting must still match the volume checked against the current limit.
+      if (unmute)
+        checks.push(
+          volumeCheck((now) => {
+            if (now !== volume) throw new CannotDo('I could not confirm the speaker volume.');
+          }),
+        );
+      if (checks.length === 0) return send(ref, { ...q, beforeSend }, what);
+      const dispatch = () => send(ref, { ...q, beforeSend, checks }, what);
+      // Only one restore may hold its own channel while asking another room, even for opposite joins.
+      return typeof requireGroup === 'string' ? this.#inTurn('restore', dispatch) : dispatch();
     };
     const p = new Player(w.ref, ask);
     const partial = (words = partialStart(w)): SonosDone => ({
