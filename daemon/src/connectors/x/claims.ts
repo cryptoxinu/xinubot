@@ -136,10 +136,11 @@ export class Claims {
   /** Moving one correction can separate it from an already indexed successor. Keep each chain
    * at its first post, in the order of the receipts, leaving unrelated edits in place. */
   #ordered(r: Reader, ids: string[], live?: { before: string; after: string }): string[] {
+    // Otherwise SQLite can visit every action hold for each split history.
     const rows = r
       .prepare(
-        `SELECT edits, post_id FROM x_holds
-         WHERE "from" = 'action' AND ended = 'posted' AND edits IS NOT NULL
+        `SELECT edits, post_id FROM x_holds INDEXED BY x_holds_by_post
+         WHERE "from" = 'action' AND ended = 'posted' AND edits IS NOT NULL AND post_id IS NOT NULL
            AND post_id IN (SELECT value FROM json_each(?))`,
       )
       .all([JSON.stringify(ids)]);
