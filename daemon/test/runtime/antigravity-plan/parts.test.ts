@@ -21,30 +21,9 @@ import {
 } from '../../../src/runtime/antigravity-plan/settings.ts';
 import { ToolDoor, type UseTool } from '../../../src/runtime/antigravity-plan/tool-door.ts';
 import { openDatabase } from '../../../src/store/driver-node-sqlite.ts';
+import { TALK, field, noteOf } from '../../support/fake-antigravity.ts';
 import { tempRoot } from '../../support/temp-store.ts';
 
-/** One field of the wire format of protocol buffers that holds bytes. */
-function field(n: number, bytes: Buffer | string): Buffer {
-  const body = Buffer.from(bytes);
-  const size: number[] = [];
-  for (let left = body.length; ; left = Math.floor(left / 128)) {
-    if (left < 128) {
-      size.push(left);
-      break;
-    }
-    size.push((left % 128) + 128);
-  }
-  return Buffer.concat([Buffer.from([n * 8 + 2, ...size]), body]);
-}
-const noteOf = (names: readonly string[]): Buffer =>
-  field(
-    1,
-    Buffer.concat([
-      field(2, 'gemini'),
-      ...names.map((name) => field(8, Buffer.concat([field(1, name), field(2, 'x'.repeat(300))]))),
-    ]),
-  );
-const TALK = '055a398f-db14-4c5f-abbb-1bf03f8120a7';
 const OURS = ['desk', 'lamp'].map(offeredName);
 
 test('antigravity.lock: what was offered is read from the newest note alone', (t) => {
