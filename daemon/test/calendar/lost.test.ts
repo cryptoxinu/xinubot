@@ -195,6 +195,23 @@ both('calendar.late_change, what has not come for ten minutes is still not known
   assert.deepEqual([live(x).length, live(x, 'Dentist').length], [0, 1]);
 });
 
+both('calendar.taken, a later update needs the requested change and a new version', async (x) => {
+  const book = x.book(sam);
+  const e = book.put({ title: 'Dentist', start: at('08:00') });
+  const w = await x.atWork();
+  const target = await named(x, w, 'Dentist');
+  x.calendars.acceptsNext = 'later';
+  const c = await soon(x, x.begin(w, 'update', { ...target, changes: { title: 'Doctor' } }));
+  const { id } = x.actionOf(c);
+  assert.deepEqual([x.action(id).state, e.title, open(x)], ['unconfirmed', 'Dentist', 1], textOf(c));
+  assert.equal(x.changes().length, 0);
+  await w.end();
+  x.calendars.release();
+  await tooLate(x);
+  assert.deepEqual([x.action(id).state, e.title, open(x)], ['confirmed', 'Doctor', 0]);
+  assert.equal(x.calendars.writes().length, 1);
+});
+
 both('calendar.taken, a deletion that is only taken is not done while the event is there', async (x) => {
   x.book(sam).put({ title: 'Dentist', start: at('08:00') });
   const before = await x.atWork();
