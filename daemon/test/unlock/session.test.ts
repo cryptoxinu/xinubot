@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
+import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp, isMine, typed } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -18,7 +19,7 @@ interface Lab extends Paired {
   proof: () => unknown;
 }
 async function lab(t: TestContext): Promise<Lab> {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   return {
     ...p,
     thread: p.g.thread(),

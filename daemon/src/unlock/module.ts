@@ -1,11 +1,10 @@
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { Attempts } from './attempts.ts';
 import { LOCK } from './open.ts';
 import { ownTalk } from './own-talk.ts';
 import { isPaused, tellPaused } from './paused.ts';
 import { Pin } from './pin.ts';
-import type { GivenOrder, Tried } from './ports.ts';
+import type { GivenOrder } from './ports.ts';
 import { Requests } from './requests.ts';
 import { mountLock } from './routes.ts';
 import { Sessions } from './sessions.ts';
@@ -20,7 +19,7 @@ const TELLS: ReadonlySet<string> = new Set(['card.created', 'card.updated', 'run
 
 /**
  * R-703, R-704: the owner opens their app with face, finger or PIN, and what they order in it is authorised. What comes by
- * another way waits for them, and they are told who tried.
+ * another way waits for them.
  *
  * Nothing depends on it. Where it is off, or a part of it fails, an order is one without a proof, so each act asks for the
  * owner's signature as it did before there was a lock.
@@ -63,10 +62,9 @@ export function unlockModule(): DaemonModule {
       host = given;
       const { clock } = given;
       const sessions = new Sessions(clock);
-      const attempts = new Attempts(clock);
       const pin = new Pin({ clock, identity: () => h().port('identity') });
-      requests = new Requests({ host: h, sessions, attempts });
-      mountLock({ host: h, sessions, pin, attempts, requests });
+      requests = new Requests({ host: h, sessions });
+      mountLock({ host: h, sessions, pin, requests });
       if (!LOCK.open) return;
 
       const noteForged = (o: GivenOrder): void => {
@@ -74,10 +72,12 @@ export function unlockModule(): DaemonModule {
         h().store.tx((t) => {
           const name = t.prepare('SELECT name FROM devices WHERE id = ?').get([o.deviceId])?.['name'];
           const who = String(name ?? 'A device');
-          attempts.note(t, {
-            ...{ kind: 'imitator', way: o.way ?? 'app', who, deviceId: o.deviceId },
-            ...{ done: 'The order was refused: its proof was false.', isUrgent: true },
-          });
+          h()
+            .optional('ownerAttempts')
+            ?.note(t, {
+              ...{ kind: 'imitator', way: o.way ?? 'app', who, deviceId: o.deviceId },
+              ...{ done: 'The order was refused: its proof was false.', isUrgent: true },
+            });
         });
       };
       given.provide('ownerSessions', {
@@ -93,10 +93,6 @@ export function unlockModule(): DaemonModule {
         proofOf: (t, o) => orElse('proof', null, () => (isLockOn(t) ? sessions.proofOf(t, o) : null)),
         ownTalk: (t, q) =>
           orElse('own_talk', null, () => (isLockOn(t) ? t.savepoint(() => ownTalk(t, h(), q)) : null)),
-      });
-      given.provide('ownerAttempts', {
-        note: (t, tried: Tried) => orElse('attempts', '', () => t.savepoint(() => attempts.note(t, tried))),
-        isBlocked: (r, way, address) => orElse('blocked', false, () => attempts.isBlocked(r, way, address)),
       });
       // In the transaction that takes the trust away, so a lost phone orders nothing from that moment on.
       given.extend('devices', (d) => {

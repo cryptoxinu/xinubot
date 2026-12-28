@@ -3986,7 +3986,7 @@ export interface Attempt {
   id: string;
   at: Millis;
   way: RequestWay;
-  kind: "while_closed" | "wrong_pin" | "face_failed" | "new_device" | "imitator" | "harmful" | "blocked" | "unknown";
+  kind: "while_closed" | "wrong_pin" | "face_failed" | "new_device" | "imitator" | "look_alike" | "harmful" | "blocked" | "unknown";
   who: string;
   asked?: string;
   deviceId?: DeviceId;

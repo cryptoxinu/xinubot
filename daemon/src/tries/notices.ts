@@ -7,6 +7,9 @@ import type { Tx } from '../store/index.ts';
 export type NoticeCode = 'while_closed' | 'who_tried';
 const PLACE = { while_closed: 'closed_requests', who_tried: 'attempts' } as const;
 
+/** On the button of a notice about somebody who can be blocked, and on it once they are. */
+export const [BLOCK, UNBLOCK] = ['Block sender', 'Unblock'] as const;
+
 const openCard = (r: Reader, code: NoticeCode): { id: string; at: number; body: string } | null => {
   const row = r
     .prepare(
@@ -23,21 +26,30 @@ const openCard = (r: Reader, code: NoticeCode): { id: string; at: number; body: 
 const LABELS = { spaces: [], private: true, untrusted: true, privateSources: [] };
 
 /** Null: nothing is left to tell, and the notice goes. `since`: one that is older makes way for a new one, which is heard. */
-export function tell(t: Tx, code: NoticeCode, text: string | null, id?: string, since = 0): void {
+export function tell(
+  t: Tx,
+  code: NoticeCode,
+  text: string | null,
+  { id, button, since = 0 }: { id?: string; button?: string; since?: number } = {},
+): void {
   const there = openCard(t, code);
   if (text === null) {
     if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
     return;
   }
   const opens: NoticeCard['opens'] = { place: PLACE[code], ...(id === undefined ? {} : { id }) };
-  const actions: NoticeCard['actions'] = ['open', 'ack'];
+  const said: Pick<NoticeCard, 'actions' | 'opens' | 'other'> = {
+    actions: button === undefined ? ['open', 'ack'] : ['open', 'other', 'ack'],
+    opens,
+    ...(button === undefined ? {} : { other: { label: button } }),
+  };
   if (there !== null && there.at >= since) {
     const { text: was } = JSON.parse(there.body) as NoticeCard;
-    if (was !== text) t.updateCard(there.id, { body: { code, text, actions, opens } });
+    if (was !== text) t.updateCard(there.id, { body: { code, text, ...said } });
     return;
   }
   if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
-  putNotice(t, { code, text, actions, opens, labels: LABELS });
+  putNotice(t, { code, text, ...said, labels: LABELS });
 }
 
 const MOST = 200;

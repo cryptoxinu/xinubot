@@ -104124,7 +104124,7 @@ return errors === 0;
 }
 
 const checkAttempt = validate2457;
-const schema828 = {"type":"object","additionalProperties":false,"required":["id","at","way","kind","who","done","count","next"],"properties":{"id":{"type":"string","maxLength":64},"at":{"$ref":"#/$defs/Millis"},"way":{"$ref":"#/$defs/RequestWay"},"kind":{"type":"string","enum":["while_closed","wrong_pin","face_failed","new_device","imitator","harmful","blocked"]},"who":{"type":"string","maxLength":200},"asked":{"type":"string","maxLength":4000},"deviceId":{"$ref":"#/$defs/DeviceId"},"done":{"type":"string","maxLength":400},"count":{"type":"integer","minimum":1,"maximum":9007199254740991},"next":{"type":"array","items":{"type":"string","enum":["block","unblock","revoke","change_pin","stop"]},"maxItems":8}}};
+const schema828 = {"type":"object","additionalProperties":false,"required":["id","at","way","kind","who","done","count","next"],"properties":{"id":{"type":"string","maxLength":64},"at":{"$ref":"#/$defs/Millis"},"way":{"$ref":"#/$defs/RequestWay"},"kind":{"type":"string","enum":["while_closed","wrong_pin","face_failed","new_device","imitator","look_alike","harmful","blocked"]},"who":{"type":"string","maxLength":200},"asked":{"type":"string","maxLength":4000},"deviceId":{"$ref":"#/$defs/DeviceId"},"done":{"type":"string","maxLength":400},"count":{"type":"integer","minimum":1,"maximum":9007199254740991},"next":{"type":"array","items":{"type":"string","enum":["block","unblock","revoke","change_pin","stop"]},"maxItems":8}}};
 
 function validate2457(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -104198,7 +104198,7 @@ if(typeof data3 !== "string"){
 validate2457.errors = [{instancePath:instancePath+"/kind",schemaPath:"#/properties/kind/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((data3 === "while_closed") || (data3 === "wrong_pin")) || (data3 === "face_failed")) || (data3 === "new_device")) || (data3 === "imitator")) || (data3 === "harmful")) || (data3 === "blocked"))){
+if(!((((((((data3 === "while_closed") || (data3 === "wrong_pin")) || (data3 === "face_failed")) || (data3 === "new_device")) || (data3 === "imitator")) || (data3 === "look_alike")) || (data3 === "harmful")) || (data3 === "blocked"))){
 validate2457.errors = [{instancePath:instancePath+"/kind",schemaPath:"#/properties/kind/enum",keyword:"enum",params:{allowedValues: schema828.properties.kind.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

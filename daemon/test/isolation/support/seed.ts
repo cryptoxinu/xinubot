@@ -63,7 +63,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   call_lines: { call_id: 'act_00000000000000000000000CLL', who: 'them', state: 'said' },
   // Whatever stood there at the end of a process goes at the start.
   call_lines_now: { call_id: 'act_00000000000000000000000CLM', who: 'them', state: 'said' },
-  call_ins: { call_id: 'act_00000000000000000000000CLN', state: 'done' },
+  call_ins: { call_id: 'act_00000000000000000000000CLN', state: 'done', is_cut: '0' },
   call_promises: { call_id: 'act_00000000000000000000000CLN', kind: 'message', state: 'open' },
   // One online: a link has a folder or an account with a file there, and never both.
   sheet_links: { account_id: 'acc_none' },

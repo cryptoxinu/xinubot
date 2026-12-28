@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
+import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -13,7 +14,7 @@ import { type Paired, paired } from '../support/paired.ts';
 const proofs = ({ g }: Paired): unknown[] =>
   g.rows("SELECT proof FROM messages WHERE role = 'owner' ORDER BY n").map((r) => r['proof']);
 async function opened(t: TestContext): Promise<{ p: Paired; app: OpenApp; thread: string }> {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   const app = new OpenApp(p.phone, () => p.g.clock.now());
   await app.open();
   return { p, app, thread: p.g.thread() };
@@ -26,7 +27,7 @@ test('unlock.fault: a lock that cannot be wired stops no daemon', async (t) => {
       throw new Error('no key');
     },
   };
-  const p = await paired(t, { modules: [broken], mayBeShort: true });
+  const p = await paired(t, { modules: [triesModule(), broken], mayBeShort: true });
   assert.equal(p.g.host.optional('ownerSessions'), null);
   const thread = p.g.thread();
   await p.phone.send(thread, 'hello');
