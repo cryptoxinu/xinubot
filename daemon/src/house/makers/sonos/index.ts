@@ -287,11 +287,17 @@ export class Sonos {
         throw e;
       });
       if (result !== 'confirmed' && changed(w.changes)) return partial();
-      return result === 'refused' || result === 'no_answer'
-        ? { result, also: [] }
-        : { result, ...(await this.#after(p, ask, w)), ...(changed(w.changes) ? { others: true } : {}) };
+      if (result === 'refused' || result === 'no_answer') return { result, also: [] };
+      const done = await this.#after(p, ask, w, result);
+      return changed(w.changes) ? { ...done, others: true } : done;
     } catch (e) {
-      if (e instanceof PartialStart) return partial(e.message);
+      if (e instanceof PartialStart) {
+        if (isObject(w.value) && !('with' in w.value)) {
+          const { also } = await this.#after(p, ask, w, 'sent');
+          if (also.length > 0) return { result: 'failed', also, words: e.message };
+        }
+        return partial(e.message);
+      }
       if (changed(w.changes) && (e instanceof CannotDo || isItsOwn(e))) {
         const why =
           e instanceof CannotDo
@@ -307,25 +313,50 @@ export class Sonos {
       throw e;
     }
   }
-  /** What it is now. That this could not be read says nothing of whether the wish was done. */
-  async #after(p: Player, ask: AskPlayer, { value }: SonosWish): Promise<Pick<SonosDone, 'also' | 'others'>> {
+  /** A separation can release the old volume. The source and the latest group must agree before that. */
+  async #after(
+    p: Player,
+    ask: AskPlayer,
+    { value }: SonosWish,
+    result: 'sent' | 'confirmed',
+  ): Promise<SonosDone> {
+    const heard: SonosDone['also'] = [];
     try {
       const isOwn = isObject(value) && !('with' in value);
       const sound = await soundOf(p);
+      if (isOwn || value === 'alone') heard.push({ ability: 'media', value: sound });
+      const volume = isOwn ? value['volume'] : undefined;
+      if (typeof volume === 'number' && volume > 0 && sound['muted'] === true && result === 'confirmed')
+        return { result: 'failed', also: heard, words: 'I set the volume, but the speaker is still muted.' };
       const { follows } = await p.source();
+      if (value === 'alone') {
+        const play = follows === undefined ? await p.transport().catch(silently) : null;
+        const group = groupFor(await p.groups(), p.ref);
+        const single = group?.lead === p.ref && group.members.length === 1;
+        if (single && follows === undefined) {
+          const also: SonosDone['also'] = [];
+          if (play !== null && play !== 'changing')
+            also.push({ ability: 'media', value: { play, ...sound, with: [] } });
+          return { result: 'confirmed', also, others: true };
+        }
+        // A group that has not yet parted can still answer later. A contradictory singleton cannot.
+        if (single || result === 'confirmed') return { result: 'no_answer', also: heard };
+        return { result, also: heard, others: true };
+      }
       const lead = follows === undefined ? p : new Player(follows, ask);
       // A follower can confirm its own volume and mute without asking an excluded leader what plays.
       const plays = this.#notMine().includes(lead.ref) ? null : await playsOf(lead).catch(silently);
-      if (isOwn && plays === null) return { also: [{ ability: 'media', value: sound }] };
+      if (isOwn && plays === null) return { result, also: heard };
       const group = isOwn ? undefined : groupFor(await p.groups(), p.ref);
       const together = group === undefined ? {} : { with: withOf(group, p.ref) };
-      const isMoved = value === 'alone' || (isObject(value) && 'with' in value);
+      const isMoved = isObject(value) && 'with' in value;
       return {
+        result,
         also: plays === null ? [] : [{ ability: 'media', value: { ...plays, ...sound, ...together } }],
         ...(isMoved || (group?.members.length ?? 0) > 1 ? { others: true as const } : {}),
       };
     } catch (e) {
-      if (isItsOwn(e)) return { also: [] };
+      if (isItsOwn(e)) return { result: value === 'alone' ? 'no_answer' : result, also: heard };
       throw e;
     }
   }
@@ -454,8 +485,15 @@ export class Sonos {
   /** One that was put on mute and is asked for a volume is meant to be heard, but never before it is as loud as that. */
   async #loud(p: Player, n: number): Promise<Said> {
     const result = await this.#setTo(p, n);
-    if (result !== 'confirmed' || n === 0 || !(await p.isMuted())) return result;
-    return this.#sure(p.unmute, async () => !(await p.isMuted()));
+    if (result !== 'confirmed' || n === 0) return result;
+    try {
+      if (!(await p.isMuted())) return result;
+      const unmuted = await this.#sure(p.unmute, async () => !(await p.isMuted()));
+      if (unmuted === 'confirmed') return unmuted;
+    } catch (e) {
+      if (!(e instanceof CannotDo || isItsOwn(e))) throw e;
+    }
+    throw new PartialStart(`I set the volume to ${n}, but couldn't confirm that the speaker came off mute.`);
   }
   #setTo = (p: Player, n: number): Promise<Said> =>
     this.#sure(

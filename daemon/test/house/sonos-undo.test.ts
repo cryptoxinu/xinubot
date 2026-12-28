@@ -14,6 +14,8 @@ const reports = [
   'standalone first',
   'standalone last',
   'contradictory refresh',
+  'singleton then follower source',
+  'singleton then grouped',
   'overlapping volume',
   'standalone',
 ];
@@ -23,6 +25,7 @@ for (const report of reports) {
     const sonos = new FakeHousehold();
     t.after(sonos.close);
     const kitchen = sonos.speaker('Kitchen');
+    const own = kitchen.uri;
     const hall = sonos.speaker('Hall');
     for (const speaker of [kitchen, hall]) home.others.add(await sonos.on(speaker));
     const house = d.host.port('house');
@@ -59,9 +62,23 @@ for (const report of reports) {
     let checked = false;
     sonos.answer = (ref, action, body) => {
       kitchen.lies = action === separate && report !== 'standalone';
+      if (ref === kitchen.ref && kitchen.asked.includes(separate) && report.startsWith('singleton')) {
+        if (action === 'GetZoneGroupState' && (!checked || report === 'singleton then follower source')) {
+          checked = true;
+          kitchen.lead = kitchen.ref;
+          const solo = answer(ref, action, body);
+          kitchen.lead = hall.ref;
+          return solo;
+        }
+        if (action === 'GetMediaInfo' && report === 'singleton then grouped') {
+          const source = answer(ref, action, body);
+          return { ...source, body: source.body.replace(kitchen.uri, own) };
+        }
+      }
       const told = answer(ref, action, body);
       if (action !== 'GetZoneGroupState' || !kitchen.asked.includes(separate)) return told;
-      if (report === 'standalone' || report === 'overlapping volume') return told;
+      if (report === 'standalone' || report === 'overlapping volume' || report.startsWith('singleton'))
+        return told;
       if (report === 'missing coordinator')
         return { ...told, body: told.body.replace(`UUID=&quot;${hall.ref}&quot;`, '') };
       if (report === 'contradictory refresh' && !checked) {
@@ -103,6 +120,7 @@ for (const report of reports) {
     }
     await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
     assert.ok(kitchen.asked.includes(separate));
+    if (report.startsWith('singleton')) assert.ok(checked);
     const writes = kitchen.asked.slice(beforeJoin).filter((a) => a.startsWith('SetVolume '));
     if (report === 'standalone') {
       assert.deepEqual(writes, ['SetVolume 25', 'SetVolume 40']);
@@ -118,3 +136,45 @@ for (const report of reports) {
     }
   });
 }
+
+test('daemon.house_speakers: a muted follower cannot confirm an audible volume', async (t) => {
+  const { d, home } = await withHouse(t, [], nearHere());
+  const sonos = new FakeHousehold();
+  t.after(sonos.close);
+  const kitchen = sonos.speaker('Kitchen', { muted: true, volume: 17 });
+  const hall = sonos.speaker('Hall');
+  sonos.joins(kitchen, hall);
+  for (const speaker of [kitchen, hall]) home.others.add(await sonos.on(speaker));
+  await d.host.port('house').find();
+  await until(
+    'both speakers are heard',
+    () => now(d).candidates.filter((c) => c.driver === 'sonos').length === 2,
+  );
+  const excluded = encodeURIComponent(`sonos:${hall.ref}`);
+  await d.phone.change('PATCH', `/house/candidates/${excluded}`, { notMine: true });
+  await d.phone.change('POST', '/house/pair', { candidate: `sonos:${kitchen.ref}`, proof: {} });
+  await until('only the follower is in Rooms', () => now(d).parts.length === 1);
+  const [part] = now(d).parts;
+  assert.ok(part);
+  const tap = async (volume: number) => {
+    const request = { part: part.id, ability: 'media', value: { volume }, tTap: d.host.clock.now() };
+    return (await act<HouseActAnswer>(d, request)).outcomes[0];
+  };
+  const answer = sonos.answer.bind(sonos);
+  sonos.answer = (ref, action, body) => {
+    kitchen.lies = action === 'SetMute';
+    return answer(ref, action, body);
+  };
+  assert.equal((await tap(0))?.result, 'confirmed');
+  assert.equal(kitchen.asked.includes('SetMute 0'), false);
+  const result = await tap(12);
+  assert.deepEqual([kitchen.volume, kitchen.muted], [12, true]);
+  assert.equal(kitchen.asked.filter((a) => a === 'SetMute 0').length, 1);
+  assert.equal(result?.result, 'failed');
+  assert.match(result.words ?? '', /mute/);
+  const sound = now(d).parts[0]?.state.find((s) => s.ability === 'media');
+  assert.deepEqual(sound?.value, { volume: 12, muted: true });
+  await d.phone.change('POST', '/house/read', { part: part.id });
+  assert.equal(now(d).parts[0]?.reach, 'ok');
+  assert.deepEqual(hall.asked, []);
+});

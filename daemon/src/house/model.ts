@@ -184,10 +184,11 @@ function isMediaAsAsked(asked: Value, told: JsonObject): boolean {
   const others = Array.isArray(told['with']) ? told['with'] : [];
   if (asked === 'next') return false;
   if (asked === 'radio') return told['play'] === 'playing' && told['radio'] === true;
-  if (asked === 'alone') return told['with'] !== undefined && others.length === 0;
+  if (asked === 'alone') return Array.isArray(told['with']) && others.length === 0;
   if (!isObject(asked)) return told['play'] === asked;
   if (asked['with'] !== undefined) return others.includes(asked['with']);
-  return asked['step'] === undefined && near(asked['volume'], told['volume'], 1);
+  if (asked['step'] !== undefined || (asked['volume'] !== 0 && told['muted'] === true)) return false;
+  return near(asked['volume'], told['volume'], 1);
 }
 
 /** Whether a device says that it tried and did not get there. Every other word may still be on the way to it. */
