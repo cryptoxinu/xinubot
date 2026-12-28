@@ -23,7 +23,7 @@ import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
 import { chosenSince, tellRenewed } from './restore.ts';
-import { chipFits, showsVault, vaultChanged, vaultTalk } from './visibility.ts';
+import { asRemoved, chipFits, showsVault, vaultChanged, vaultTalk } from './visibility.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
 
@@ -669,6 +669,7 @@ export function putBack(
     .prepare('SELECT version, how FROM vault_takes WHERE source = ? AND item_id = ?')
     .get([sourceId(source), item]);
   if (its === undefined || take === undefined) throw nothingThere();
+  const talk = vaultTalk(t, item);
   const version = Number(take['version']);
   t.prepare('DELETE FROM vault_takes WHERE source = ? AND item_id = ?').run([sourceId(source), item]);
   if (take['how'] !== 'same') {
@@ -707,8 +708,9 @@ export function putBack(
     drop(t, item);
   }
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
-  o.audit.append(t, { kind: 'vault', body: { item, kind, by: o.by ?? 'owner', what: 'put_back', version } });
   const shown = chip(t, item);
+  const body = { item, kind, by: o.by ?? 'owner', what: 'put_back', version };
+  o.audit.append(t, { kind: 'vault', body: { ...body, ...(shown === null ? asRemoved(talk) : {}) } });
   if (shown === null) t.append({ type: 'vault.removed', payload: { item, why: 'put_back' } });
   else vaultChanged(t, shown, Number(row(t, item)?.['version']));
 }
@@ -895,6 +897,7 @@ export function forget(
   const at = o.clock.now();
   const tombstoneId = o.tombstoneId ?? idMaker(o.clock)('tmb');
   noteForgotten(t, tombstoneId, item, at);
+  const talk = vaultTalk(t, item);
   drop(t, item);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([at, item]);
   // The events first, so that those which follow are no part of the purge.
@@ -908,7 +911,8 @@ export function forget(
   const refs = [item];
   t.append({ type: 'purge.applied', payload: { ...o.line(tombstoneId, refs), tombstoneId, refs, seqs } });
   t.append({ type: 'vault.removed', payload: { item, why: 'forgotten' } });
-  o.audit.append(t, { kind: 'purge', body: { item, kind: String(its['kind']), by: 'owner', tombstoneId } });
+  const body = { item, kind: String(its['kind']), by: 'owner', tombstoneId, ...asRemoved(talk) };
+  o.audit.append(t, { kind: 'purge', body });
   return tombstoneId;
 }
 

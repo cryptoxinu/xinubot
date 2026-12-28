@@ -126,7 +126,7 @@ struct PlugInCatalogue: Codable, Equatable, Sendable {
     /// Of a list on the web: what to ask for to get just this one.
     var source: JSONValue?
 
-    var canImport: Bool { state == "can_import" }
+    var isImportable: Bool { state == "can_import" }
   }
   let name: String
   let entries: [Entry]

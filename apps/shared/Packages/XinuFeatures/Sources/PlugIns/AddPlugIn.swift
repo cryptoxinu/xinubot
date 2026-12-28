@@ -125,14 +125,14 @@ struct AddPlugInView: View {
           ListRow(
             Text(MarkedText.attributed(entry.name)).exactly(),
             line: Text(
-              MarkedText.attributed(entry.canImport ? entry.description : entry.text)
+              MarkedText.attributed(entry.isImportable ? entry.description : entry.text)
             ).exactly(), isWhole: true
           ) {
             VaultFace(service: entry.name)
           }
           .multilineTextAlignment(.leading)
         }
-        .buttonStyle(RowStyle()).disabled(!entry.canImport)
+        .buttonStyle(RowStyle()).disabled(!entry.isImportable)
         .accessibilityIdentifier("plug_in_add.entry.\(entry.name)")
       }
     }

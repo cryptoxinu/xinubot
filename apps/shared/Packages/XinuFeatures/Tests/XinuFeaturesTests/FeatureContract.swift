@@ -40,8 +40,11 @@ import XinuProtocol
   }
 
   /// Rule 30 of L35: what is drawn anew by the clock is drawn at most twice a minute. Seconds count only where the owner
-  /// waits for an end: a draft that goes in a moment, and the time that is left before a signature.
-  private static let countsSeconds = ["AfterSend.swift": 1, "SignedParts.swift": 1]
+  /// waits for an end: a draft that goes in a moment, the time that is left before a signature, and a secret that is open
+  /// for less than a minute, with the code of six digits that changes meanwhile.
+  private static let countsSeconds = [
+    "AfterSend.swift": 1, "Show.swift": 1, "SignedParts.swift": 1,
+  ]
 
   @Test func noPageIsDrawnAnewAllTheTime() throws {
     var found = 0

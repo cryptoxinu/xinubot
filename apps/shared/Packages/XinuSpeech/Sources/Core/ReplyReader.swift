@@ -1,25 +1,6 @@
 import Foundation
 import XinuProtocol
 
-/// The sentences of one message, each once, however often its text comes anew.
-struct SentenceStream {
-  private var said: [String] = []
-
-  mutating func take(_ markdown: String, isWhole: Bool) -> [String] {
-    let all = PlainSpeech.sentences(markdown, isWhole: isWhole)
-    let new: ArraySlice<String>
-    if all.starts(with: said) {
-      new = all.dropFirst(said.count)
-    } else {
-      // The whole text differs from the words that came before it. It goes on after the last one that was heard.
-      let known = Set(said)
-      new = all.lastIndex(where: known.contains).map { all[($0 + 1)...] } ?? all[...]
-    }
-    said += new
-    return Array(new)
-  }
-}
-
 /// Says that there is a card, and nothing of what is on it.
 public enum CardLine {
   public static func words(_ card: CardRecord) -> [String] {
@@ -29,7 +10,7 @@ public enum CardLine {
     case .digest: ["There is a digest."]
     case .grantRenewal: ["Permissions need renewing."]
     case .question(let question):
-      ["There is a question."] + PlainSpeech.sentences(question.prompt, isWhole: true)
+      ["There is a question."] + PlainSpeech.sentences(question.prompt)
     // It only shows how far the work is.
     case .progress: []
     default: ["There is something to check."]
@@ -38,6 +19,7 @@ public enum CardLine {
 }
 
 /// Decides what of a talk is read aloud: the reply to what the owner said to this very device since the talk was opened.
+/// It reads what the daemon has stored, which has looked through it for secrets, and never the words as they are written.
 public struct ReplyReader {
   public struct Line: Sendable, Equatable {
     public let text: String
@@ -52,17 +34,21 @@ public struct ReplyReader {
   public struct Now {
     var messages: [MessageRecord]
     var cards: [CardRecord]
-    var live: (id: MessageId, text: String)?
+    /// The run that came of each message that was sent from here.
+    var runs: [ClientOpId: RunId]
+    /// When each message was written that still waits to be sent.
+    var waiting: [ClientOpId: Date]
     var isLive: Bool
     var at: Date
 
     public init(
-      messages: [MessageRecord], cards: [CardRecord], live: (id: MessageId, text: String)?,
-      isLive: Bool, at: Date
+      messages: [MessageRecord], cards: [CardRecord], runs: [ClientOpId: RunId],
+      waiting: [ClientOpId: Date] = [:], isLive: Bool, at: Date
     ) {
       self.messages = messages
       self.cards = cards
-      self.live = live
+      self.runs = runs
+      self.waiting = waiting
       self.isLive = isLive
       self.at = at
     }
@@ -74,8 +60,12 @@ public struct ReplyReader {
   private let device: DeviceId
   private var known: Set<String>?
   private var newest: Millis = 0
-  private var streams: [MessageId: SentenceStream] = [:]
+  /// How many blocks of a message were read.
+  private var blocks: [MessageId: Int] = [:]
   private var question: MessageId?
+  private var writtenAt: [ClientOpId: Date] = [:]
+  /// What is named and not read, as far as this reply has named it.
+  private var named: Set<String> = []
   /// When the line went away while a reply was awaited.
   private var lostAt: Date?
   /// The reply came too late, so nothing of it is read.
@@ -83,55 +73,59 @@ public struct ReplyReader {
 
   public init(device: DeviceId) { self.device = device }
 
-  /// The owner spoke to this device since the talk was opened. The question about reading aloud comes after that.
-  public private(set) var hasSpoken = false
-
   public mutating func take(_ now: Now) -> [Line] {
+    writtenAt.merge(now.waiting) { first, _ in first }
     guard var known = self.known else {
       // What is here when the talk opens was said before.
-      self.known = Set(
-        now.messages.map(\.id) + now.cards.map(\.id) + [now.live?.id].compactMap(\.self))
+      self.known = Set(now.messages.map(\.id) + now.cards.map(\.id))
       newest = now.messages.map(\.createdAt).max() ?? 0
       return []
     }
     defer { self.known = known }
     let asked = now.messages.last { $0.role == .owner && $0.beside != true }
     if asked?.id != question {
-      (question, lostAt, isLate) = (asked?.id, nil, false)
+      (question, lostAt, isLate, named) = (asked?.id, nil, false, [])
+      // It waited for a connection, and the owner has long gone on to something else.
+      if let op = asked?.clientOpId, let written = writtenAt.removeValue(forKey: op) {
+        isLate = now.at.timeIntervalSince(written) > Self.longestGap
+      }
     }
     guard let asked, !known.contains(asked.id), asked.createdAt >= newest, isSpokenHere(asked)
     else {
       // Nobody here waits for it, now or later.
       known.formUnion(now.messages.filter { $0.role != .owner }.map(\.id))
       known.formUnion(now.cards.map(\.id))
-      if let live = now.live { known.insert(live.id) }
       return []
     }
-    hasSpoken = true
-    if !now.isLive { lostAt = lostAt ?? now.at }
+    look(at: now)
+    guard let run = asked.runId ?? asked.clientOpId.flatMap({ now.runs[$0] }) else { return [] }
 
     var lines: [Line] = []
     let start = now.messages.lastIndex { $0.id == asked.id } ?? 0
-    for message in now.messages[start...] where isReply(message) && !known.contains(message.id) {
-      lines += read(message.id, Self.text(message), isWhole: true)
-      known.insert(message.id)
+    for message in now.messages[start...] where isReply(message, of: run) {
+      let done = blocks[message.id, default: 0]
+      blocks[message.id] = max(done, message.blocks.count)
+      for case .text(let block) in message.blocks.dropFirst(done) {
+        lines += new(PlainSpeech.sentences(block.text), of: message.id)
+      }
     }
-    if let live = now.live, !known.contains(live.id) {
-      lines += read(live.id, live.text, isWhole: false)
-    }
-    for card in now.cards where !known.contains(card.id) {
+    for card in now.cards where card.runId == run && !known.contains(card.id) {
       known.insert(card.id)
-      guard card.state == .open, card.runId != nil else { continue }
-      lines += CardLine.words(card).map { Line($0, of: card.id) }
+      if card.state == .open { lines += new(CardLine.words(card), of: card.id) }
     }
-    guard !lines.isEmpty else { return [] }
-    if let lostAt, now.at.timeIntervalSince(lostAt) > Self.longestGap { isLate = true }
-    lostAt = nil
     return isLate ? [] : lines
   }
 
-  private mutating func read(_ id: MessageId, _ text: String, isWhole: Bool) -> [Line] {
-    streams[id, default: SentenceStream()].take(text, isWhole: isWhole).map { Line($0, of: id) }
+  /// The clock runs from the moment when the line went away, whether anything changes in the talk or not.
+  private mutating func look(at now: Now) {
+    if !now.isLive { lostAt = lostAt ?? now.at }
+    if let lostAt, now.at.timeIntervalSince(lostAt) > Self.longestGap { isLate = true }
+    if now.isLive { lostAt = nil }
+  }
+
+  private mutating func new(_ sentences: [String], of id: String) -> [Line] {
+    sentences.filter { !PlainSpeech.notices.contains($0) || named.insert($0).inserted }
+      .map { Line($0, of: id) }
   }
 
   private func isSpokenHere(_ message: MessageRecord) -> Bool {
@@ -141,14 +135,10 @@ public struct ReplyReader {
       }
   }
 
-  /// Not of work that began by itself, and not of an answer beside the work.
-  private func isReply(_ message: MessageRecord) -> Bool {
-    message.role == .bot && message.beside != true && message.source != .automation
-      && message.source != .system
-  }
-
-  private static func text(_ message: MessageRecord) -> String {
-    message.blocks.compactMap { if case .text(let text) = $0 { text.text } else { nil } }
-      .joined(separator: "\n\n")
+  /// Not of work that began by itself, and not of an answer beside the work. A message whose record is still on its way
+  /// names no run and waits.
+  private func isReply(_ message: MessageRecord, of run: RunId) -> Bool {
+    message.runId == run && message.role == .bot && message.beside != true
+      && message.source != .automation && message.source != .system
   }
 }

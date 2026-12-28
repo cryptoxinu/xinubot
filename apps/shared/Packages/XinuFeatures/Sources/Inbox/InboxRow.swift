@@ -17,7 +17,7 @@ extension Suggestions {
     let rest = alone(beside: cards)
     let before = cards.prefix { card in
       switch card.body {
-      case .proposal, .mandate, .errand, .grantRenewal, .notice: false
+      case .proposal, .mandate, .errand, .call, .grantRenewal, .notice: false
       default: true
       }
     }

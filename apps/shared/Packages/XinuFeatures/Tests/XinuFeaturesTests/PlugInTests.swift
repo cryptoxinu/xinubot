@@ -175,7 +175,7 @@ import XinuSync
       Issue.record("\(model.step)")
       return
     }
-    #expect(list.entries.map(\.canImport) == [true, false])
+    #expect(list.entries.map(\.isImportable) == [true, false])
     await model.take(entry: list.entries[0])
     #expect(model.step == .done("garden-helper"))
     let asked = await scene.fake.asked
