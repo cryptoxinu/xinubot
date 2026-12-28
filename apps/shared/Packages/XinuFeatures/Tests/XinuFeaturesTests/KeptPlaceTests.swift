@@ -262,6 +262,31 @@ import XinuProtocol
     #expect(place.endCoasting(atRest: true) == nil)
   }
 
+  /// Geometry can report a step on its own, and the first destination after the second request.
+  @Test(arguments: [true, false])
+  func aCoastingStepPaysOnlyItsPartOfTheTwoPages(separate: Bool) {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    _ = place.move(Self.before, first, oldest: "m2", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    let part = KeptPlace.Look(y: 756, length: 7900)
+    if separate {
+      #expect(place.move(first, part, oldest: "m2", isAtEnd: false, isRunning: true) == 4600)
+    }
+    let second = KeptPlace.Look(y: 756, length: 10_900)
+    let next = place.move(
+      separate ? part : first, second, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(next == 7600)
+    let earlier = KeptPlace.Look(y: 4600, length: 10_900)
+    #expect(place.move(second, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == 7600)
+    #expect(place.owed == 3000)
+    let landed = KeptPlace.Look(y: 7600, length: 10_900)
+    #expect(place.move(earlier, landed, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(.init(id: "read", at: 7734), isCoasting: true) == 34)
+  }
+
   /// A second page before the scroll has made up for the first one: the row is still the one that was read.
   @Test func twoPagesAreCorrectedTogether() {
     var place = KeptPlace()
