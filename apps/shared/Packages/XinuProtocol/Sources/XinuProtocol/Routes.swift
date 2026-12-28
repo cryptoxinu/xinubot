@@ -2502,12 +2502,18 @@ public struct XOpenDraft: Codable, Sendable, Equatable {
   public var rev: Int?
   public var text: String
   public var at: Millis
+  public var replyTo: XReplyTo?
+  public var edits: String?
+  public var newPost: Bool?
 
-  public init(draftId: DraftId, rev: Int? = nil, text: String, at: Millis) {
+  public init(draftId: DraftId, rev: Int? = nil, text: String, at: Millis, replyTo: XReplyTo? = nil, edits: String? = nil, newPost: Bool? = nil) {
     self.draftId = draftId
     self.rev = rev
     self.text = text
     self.at = at
+    self.replyTo = replyTo
+    self.edits = edits
+    self.newPost = newPost
   }
 }
 

@@ -3778,6 +3778,9 @@ export interface XOpenDraft {
   rev?: number;
   text: string;
   at: Millis;
+  replyTo?: XReplyTo;
+  edits?: string;
+  newPost?: boolean;
 }
 
 /** `posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`. */

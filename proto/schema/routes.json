@@ -1394,7 +1394,10 @@
         "draftId": { "$ref": "common.json#/$defs/DraftId" },
         "rev": { "type": "integer", "minimum": 0 },
         "text": { "type": "string" },
-        "at": { "$ref": "common.json#/$defs/Millis" }
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "replyTo": { "$ref": "signing.json#/$defs/XReplyTo" },
+        "edits": { "type": "string", "maxLength": 20 },
+        "newPost": { "description": "Explicit for a new post. Older pages omit all three destination fields.", "type": "boolean" }
       }
     },
     "XLookedAnswer": {
