@@ -37,12 +37,10 @@ export interface PresenceRow {
   /** The host cannot act on a report before it arrives. */
   receivedAt: number;
 }
-// Cleanup inserts an unknown marker for the expired history, not a report received at cleanup.
-const RECEIVED = "CASE WHEN state = 'unknown' THEN at ELSE created_at END";
 const rowOf = (row: Record<string, unknown>): PresenceRow => ({
   ...{ id: Number(row['id']), device: String(row['device_id']) },
   ...{ state: row['state'] as Known, at: Number(row['at']) },
-  receivedAt: Number(row['received_at'] ?? row['created_at']),
+  receivedAt: Number(row['created_at']),
 });
 /** Only of phones that are the owner's now: one that was sent away keeps nobody at home. */
 const THEIRS = `EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.state = 'enrolled' AND d.is_owners = 1)`;
@@ -57,14 +55,14 @@ export function readPhones(r: Reader, now: number): Phones {
   const rows = r.prepare(sql).all([]);
   return knownAt(rows.map(rowOf), now);
 }
-const HISTORY = `SELECT p.*, ${RECEIVED} AS received_at FROM house_presence p WHERE ${THEIRS}`;
+const HISTORY = `SELECT p.* FROM house_presence p WHERE ${THEIRS}`;
 export const presenceSince = (r: Reader, from: number): PresenceRow[] =>
-  r.prepare(`${HISTORY} AND ${RECEIVED} >= ? ORDER BY received_at, p.id`).all([from]).map(rowOf);
+  r.prepare(`${HISTORY} AND p.created_at >= ? ORDER BY p.created_at, p.id`).all([from]).map(rowOf);
 /** What each phone had said before that. */
 export const reportsBefore = (r: Reader, at: number): ReadonlyMap<string, PresenceRow> =>
   new Map(
     r
-      .prepare(`${HISTORY} AND ${RECEIVED} < ? ORDER BY received_at, p.id`)
+      .prepare(`${HISTORY} AND p.created_at < ? ORDER BY p.created_at, p.id`)
       .all([at])
       .map(rowOf)
       .map((row) => [row.device, row]),
@@ -99,19 +97,17 @@ export function writePresence(
 export function keepPresenceSmall(t: Tx, now: number): void {
   const from = now - KEEP_MS;
   t.prepare(`DELETE FROM house_presence AS p WHERE NOT ${THEIRS}`).run([]);
-  // A report during the replay week tells us nothing about the gap before it. Keep one
-  // unknown marker until a retained report already covers the start of that week.
-  const gaps = t
-    .prepare(
-      `SELECT device_id FROM house_presence WHERE at < ?
-       EXCEPT SELECT device_id FROM house_presence WHERE at >= ? AND created_at < ?`,
-    )
-    .all([from, from, now - REPLAY_DAYS * DAY_MS]);
+  // Keep the first receipt as an unknown marker if replay can still see a gap before
+  // the next report. Keeping its id puts it before a real report at the same cutoff.
+  t.prepare(
+    `UPDATE house_presence SET state = 'unknown', at = ?, created_at = max(created_at, ?)
+     WHERE id IN (
+       SELECT min(id) FROM house_presence WHERE at < ?
+       AND device_id NOT IN (SELECT device_id FROM house_presence WHERE at >= ? AND created_at < ?)
+       GROUP BY device_id
+     )`,
+  ).run([from, from, from, from, now - REPLAY_DAYS * DAY_MS]);
   t.prepare('DELETE FROM house_presence WHERE at < ?').run([from]);
-  const put = t.prepare(
-    `INSERT INTO house_presence (device_id, state, at, created_at) VALUES (?, 'unknown', ?, ?)`,
-  );
-  for (const row of gaps) put.run([String(row['device_id']), from, now]);
 }
 /** This device has been sent away. */
 export const forgetPresence = (t: Tx, device: string): void =>
