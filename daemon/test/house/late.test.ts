@@ -96,31 +96,51 @@ test('daemon.house_late: a lock that does not say that it is locked is told as s
   assert.deepEqual([orders(d), asked(d), d.server.calls().length], [[row], [], calls], 'and nobody is woken');
 });
 
-test('daemon.house_late: a jam followed by a locked bolt corrects the receipt', async (t) => {
-  const { d, lock, door, locks, bolts } = await slowDoor(t);
-  d.script.add(locks, says('The door is jammed.'));
-  const { runId } = await d.phone.send(await d.thread(), 'Going to bed, see to the front door please.');
-  const { acts } = d.host.port('house');
-  const part = door().id;
-  await until(
-    'the lock has taken the order',
-    () => acts.isAsked(part, 'lock') && !acts.isOvertaken(part, 'lock', Date.now()),
-  );
-  await lock.set('doorLock', { lockState: 0 });
-  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
-  assert.equal(door().state[0]?.value, 'jammed');
-  assert.match(textOf(d.script.seen.at(-1)), /jammed/);
-  const [row] = d.rows("SELECT id FROM house_log WHERE result = 'failed'");
-  assert.ok(row);
-  assert.equal(kept(d)[0]?.level, 'submitted');
-  const calls = d.server.calls().length;
-  await bolts();
-  await until('the lock has recovered', () => door().state[0]?.value === 'locked');
-  const result = d.rows('SELECT result FROM house_log WHERE id = ?', Number(row['id']))[0];
-  assert.equal(result?.['result'], 'confirmed');
-  assert.deepEqual(kept(d), [{ state: 'confirmed', level: 'read_back', ref: { confirmed: 1, of: 1 } }]);
-  assert.equal(d.server.calls().length, calls);
-});
+for (const order of ['before', 'after'])
+  test(`daemon.house_late: a jam ${order} acknowledgement followed by a locked bolt corrects the receipt`, async (t) => {
+    const { d, lock, door, locks, bolts } = await slowDoor(t);
+    const { acts, keeper } = d.host.port('house');
+    const part = door().id;
+    // Hold only the acknowledgement. The simulated door can still report its bolt independently.
+    const release = Promise.withResolvers<void>();
+    const client = keeper.client;
+    const ask = client.ask.bind(client);
+    let held = false;
+    t.mock.method(client, 'ask', async (...args: Parameters<typeof ask>) => {
+      const answer = await ask(...args);
+      if (args[0] === 'act') {
+        held = true;
+        await release.promise;
+      }
+      return answer;
+    });
+    d.script.add(locks, says('The door is jammed.'));
+    const { runId } = await d.phone.send(await d.thread(), 'Going to bed, see to the front door please.');
+    await until('the door has the order', () => held);
+    if (order === 'after') {
+      release.resolve();
+      await until(
+        'the lock has taken the order',
+        () => acts.isAsked(part, 'lock') && !acts.isOvertaken(part, 'lock', Date.now()),
+      );
+    }
+    await lock.set('doorLock', { lockState: 0 });
+    await until('the door has reported the jam', () => door().state[0]?.value === 'jammed');
+    if (order === 'before') release.resolve();
+    assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+    assert.equal(door().state[0]?.value, 'jammed');
+    assert.match(textOf(d.script.seen.at(-1)), /jammed/);
+    const [row] = d.rows("SELECT id FROM house_log WHERE result = 'failed'");
+    assert.ok(row);
+    assert.equal(kept(d)[0]?.level, 'submitted');
+    const calls = d.server.calls().length;
+    await bolts();
+    await until('the lock has recovered', () => door().state[0]?.value === 'locked');
+    const result = d.rows('SELECT result FROM house_log WHERE id = ?', Number(row['id']))[0];
+    assert.equal(result?.['result'], 'confirmed');
+    assert.deepEqual(kept(d), [{ state: 'confirmed', level: 'read_back', ref: { confirmed: 1, of: 1 } }]);
+    assert.equal(d.server.calls().length, calls);
+  });
 
 test('daemon.house_late: a run that is still at work hears from the record that the lock has locked', async (t) => {
   const turned = Promise.withResolvers<undefined>();
