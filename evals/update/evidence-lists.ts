@@ -38,6 +38,27 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
   }),
 };
 
+/**
+ * What the chat app may hold and need not hold yet: all of it or nothing. A bot that reads or writes in Apple's Notes
+ * needs both rights, for the app is in the sandbox (`docs/plan/spike-results/Notes.md`). Without the first macOS never
+ * asks the owner, and without the second Notes is refused though the owner said yes. The exception names Notes and no
+ * other app. The text is what macOS asks with. CHANGES 1415 brings the code: it moves these to `RIGHTS` and
+ * `PERMISSIONS`, and this goes.
+ */
+export const FOR_NOTES = {
+  rights: {
+    'com.apple.security.automation.apple-events': true,
+    'com.apple.security.temporary-exception.apple-events': ['com.apple.Notes'],
+  },
+  text: 'NSAppleEventsUsageDescription',
+} as const;
+
+/** Each set of rights that a program may be signed with. */
+export function rightsOf(file: RightsFile, team: string, prefix: string): Fields[] {
+  const always = RIGHTS[file](team, prefix);
+  return file === 'Release.entitlements' ? [always, { ...always, ...FOR_NOTES.rights }] : [always];
+}
+
 export interface Program {
   /** What follows the prefix of the builder in its identifier. */
   id: string;
@@ -81,6 +102,10 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
   ],
   client: ['NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
 };
+
+/** Each set of permission texts that an app may have. */
+export const textsOf = (app: App): (readonly string[])[] =>
+  app === 'client' ? [PERMISSIONS.client, [...PERMISSIONS.client, FOR_NOTES.text]] : [PERMISSIONS[app]];
 
 /** What only a build for tests holds. Each word stands in the source, so a search for it says something. */
 export const STAND_INS = {
