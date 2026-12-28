@@ -549,6 +549,17 @@ test('release_evidence: a service that this build leaves out is not asked for, w
   await blocks(t, 'directory', 'FAIL', told('Another reason'));
 });
 
+test('release_evidence: Notes rights require the permission text', async (t) => {
+  const bend = (lab: Lab): void => forNotes(CLIENT, BOT, ['com.apple.Notes'])(lab.files['entitlements'] ?? {});
+  await blocks(t, 'permission-texts', 'FAIL', { bend }, /Notes/);
+});
+
+test('release_evidence: the Notes permission text requires both rights', async (t) => {
+  const bend = (lab: Lab): void =>
+    put(['apps', 'client', 'texts', FOR_NOTES.text], 'Why.')(lab.files['permission-texts'] ?? {});
+  await blocks(t, 'permission-texts', 'FAIL', { bend }, /Notes/);
+});
+
 test('release_evidence: the chat app may hold what a bot needs for Notes, and need not', async (t) => {
   assert.deepEqual(openOf(await resultsOf(t)), {});
   const bend = (lab: Lab): void => {
