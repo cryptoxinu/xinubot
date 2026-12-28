@@ -88,7 +88,8 @@ for (const last of [
         INSERT INTO actions SELECT * FROM sample.actions;
         INSERT INTO approvals SELECT * FROM sample.approvals;
         INSERT INTO drafts SELECT * FROM sample.drafts;
-        INSERT INTO events SELECT * FROM sample.events;
+        INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at)
+        SELECT seq, thread_id, tseq, type, payload, at, created_at FROM sample.events;
         DETACH sample;
         UPDATE drafts SET context = json_remove(context, '$.touched', '$.acted', '$.shown');
       `);

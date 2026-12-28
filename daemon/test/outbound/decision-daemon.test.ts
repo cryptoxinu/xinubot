@@ -165,7 +165,10 @@ function upgraded(
       assert.ok(approved.length > 1);
       missing = Number(approved[0]?.['seq']);
     }
-    db.prepare('INSERT INTO events SELECT * FROM sample.events WHERE seq <> ?').run([missing]);
+    db.prepare(
+      `INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at)
+       SELECT seq, thread_id, tseq, type, payload, at, created_at FROM sample.events WHERE seq <> ?`,
+    ).run([missing]);
     db.exec('DETACH sample');
     if (history === 'unsigned') db.exec('DELETE FROM approvals');
     if (history === 'unresolved' || history === 'native')
