@@ -75,6 +75,29 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       VaultCall.all(content { $0.isSetUp = false }, devices, canApprove: true).isEmpty)
   }
 
+  /// Also before the set-up and where nothing opens: the things are saved all the same (R-691).
+  @Test func whatNoDeviceSeesIsSaidOnEveryone() throws {
+    let hidden = { (setUp: Bool, opens: Bool) in
+      content {
+        ($0.isSetUp, $0.opens) = (setUp, opens)
+        $0.unseen = VaultUnseen(items: 2, digest: "ab")
+      }
+    }
+    for (setUp, opens) in [(true, true), (true, false), (false, false)] {
+      let calls = VaultCall.all(hidden(setUp, opens), devices, canApprove: false)
+      #expect(calls == [.unseen(2)] && calls[0].route?.surface == VaultUnseenSheet.id)
+      #expect(calls[0].words.title == "2 things can’t be seen on any device")
+    }
+    #expect(VaultCall.all(VaultContent(), devices, canApprove: true).isEmpty, "nothing is read yet")
+    #expect(UnseenView.line(1, mayShow: false).hasSuffix("on a device that can approve."))
+    let notice = NoticeCard(
+      code: "vault_unseen", text: "", actions: [.open, .ack],
+      opens: NoticePlace(place: .vaultUnseen))
+    guard case .open(let surface, _)? = NoticeModule.actions(notice, CardStatus()).first?.effect
+    else { return #expect(Bool(false), "it answers instead") }
+    #expect(surface == VaultUnseenSheet.id && Catalog(registrations).hasSurface(surface))
+  }
+
   @Test func onlyAReadyKeyIsOfferedForRecovery() throws {
     for known in [devices, []] {
       let ready = content { $0.opens = false }
@@ -315,6 +338,16 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
         typed: .constant(Typed()),
         saved: CopyView.Saved(
           name: "Vault 2026-12-25.age", folder: "Downloads", count: 6, left: ["Alarm"])))
+  }
+
+  @Test(arguments: Self.sizes) func unseen(size: DynamicTypeSize) {
+    expectAlike(
+      "unseen", size,
+      VStack(spacing: Space.page) {
+        VaultCalls(calls: [.unseen(3)], read: {}) { _ in }
+        UnseenView(count: 3, mayShow: true)
+        UnseenView.button(3) {}
+      })
   }
 
   @Test(arguments: Self.sizes) func calls(size: DynamicTypeSize) {

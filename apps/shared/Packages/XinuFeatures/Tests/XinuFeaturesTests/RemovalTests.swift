@@ -18,11 +18,11 @@ import XinuSync
   ]
 
   private func removal(
-    _ work: [DeviceWork] = Self.work
+    _ work: [DeviceWork] = Self.work, onlyThere: Int? = nil
   ) async throws -> (Demo, DeviceRemoval) {
     let (demo, workspace) = try await open(.empty)
     await demo.daemon.enrol(other: Self.old, name: "Old phone")
-    await demo.daemon.set { $0.work[Self.old] = work }
+    await demo.daemon.set { ($0.work[Self.old], $0.onlyThere[Self.old]) = (work, onlyThere) }
     let answer: DevicesAnswer = try await workspace.load("/devices")
     let device = try #require(answer.devices.first { $0.id == Self.old })
     let model = DeviceRemoval(device, workspace: workspace)
@@ -71,6 +71,18 @@ import XinuSync
     let (_, unseen) = try await removal([])
     unseen.say(.lost)
     #expect(unseen.fate == "It stops when you remove the device.")
+  }
+
+  /// Before it goes the owner reads what nobody could see after that (R-691).
+  @Test func whatOnlyItCouldSeeIsCountedBeforeItGoes() async throws {
+    #expect(try await removal().1.onlyThere == 0)
+    let (_, model) = try await removal(onlyThere: 2)
+    #expect(model.onlyThere == 2)
+    #expect(VaultWords.onlyThere(2) == "2 things in your vault can be seen only on that device")
+    let said = OpenersView.removal(opens: true, onlyThere: 1)
+    #expect(said.hasPrefix(OpenersView.removal(opens: true)))
+    #expect(said.contains("One thing in your vault can be seen only on that device. Once"))
+    #expect(OpenersView.removal(opens: false, onlyThere: 0) == OpenersView.removal(opens: false))
   }
 
   @Test func whatItBeganGoesOnWhenTheOwnerLeavesIt() async throws {
@@ -174,6 +186,20 @@ import XinuSync
     .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
     let problems = LookPicture.check(
       page.padding(Space.l), isIdle ? "remove-device-idle" : "remove-device")
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  @Test(arguments: Size.target == Size.touch ? [.large, .accessibility5] : [DynamicTypeSize.large])
+  func thePageThatCountsWhatOnlyItCouldSee(size: DynamicTypeSize) async throws {
+    let (_, model) = try await removal([], onlyThere: 2)
+    model.say(.lost)
+    let page = VStack(spacing: Space.card) {
+      RemoveDeviceContent(model: model) { _ in nil }
+    }
+    .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
+    let problems = LookPicture.check(
+      page.padding(Space.l), "remove-device-vault-\(size == .large ? "usual" : "largest")",
+      size: size)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }

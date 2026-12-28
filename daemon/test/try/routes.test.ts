@@ -64,6 +64,7 @@ const CLOSED: readonly string[] = [
     'POST /vault/ask',
     'POST /vault/device',
     'POST /vault/rekey',
+    'POST /vault/show',
     'GET /vault/locks',
     'POST /vault/locks',
     'POST /secrets/vault',

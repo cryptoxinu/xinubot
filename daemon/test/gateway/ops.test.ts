@@ -183,6 +183,21 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return ['/vault/locks', { locks: locks as unknown as JsonObject[] }];
     },
     'POST /vault/rekey': async () => ['/vault/rekey', signedBy(phone.own((await x.prepareRekey()).body))],
+    'POST /vault/show': async () => {
+      const lost = await add('mac');
+      await x.say(g.thread(), 'the safe code is 7306');
+      const item = x.items().find((i) => i.kind === 'code' && i.state !== 'removed')?.id ?? '';
+      const own = g.thread({ privateTo: lost.id });
+      g.host.store.tx((tx) =>
+        tx.prepare('UPDATE vault_versions SET source_thread = ? WHERE item_id = ?').run([own, item]),
+      );
+      await phone.change('POST', `/devices/${lost.id}/revoke`);
+      const { items, digest } = (await phone.call('GET', '/vault/items'))['unseen'] as JsonObject;
+      return [
+        '/vault/show',
+        signedBy(phone.own({ kind: 'vault_show', items: items ?? 0, digest: digest ?? '' })),
+      ];
+    },
   };
   Object.assign(cases, vault);
   const mounted = (Object.keys(ROUTES) as RouteId[]).filter(
