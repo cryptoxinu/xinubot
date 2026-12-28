@@ -132,14 +132,17 @@ export class Activities {
     );
   }
 
-  /** Null: nobody follows it any more, there is no such run, or it is not for this device. */
+  /** Null: the address has expired, nobody follows it any more, there is no such run, or it is not for this device. */
   #stand(f: Followed): Stand | null {
     return this.#h().store.readTx((r) => {
       // The owner may have tapped "Stop following" while Apple was told of another one.
       const isThere = r.prepare('SELECT 1 AS n FROM push_tokens WHERE token = ? AND run_id = ?');
       if (isThere.get([f.token, f.runId]) === undefined) return null;
-      const run = r.prepare('SELECT thread_id, state, needs FROM runs WHERE id = ?').get([f.runId]);
+      const run = r.prepare('SELECT thread_id, state, needs, ended_at FROM runs WHERE id = ?').get([f.runId]);
       if (run === undefined || isHeld(r, f.deviceId)) return null;
+      // The engine keeps the end across a restart. Never retry an expired address, even if Apple is back.
+      const ended = run['ended_at'];
+      if (typeof ended === 'number' && this.#h().clock.now() - ended >= FAREWELL_MS) return null;
       if (!new Visibility(r, f.deviceId).thread(String(run['thread_id']))) return null;
       const steps = r
         .prepare("SELECT count(*) AS n FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done'")
@@ -173,7 +176,7 @@ export class Activities {
     else this.#told.set(f.token, { ...stand, at: now });
   }
 
-  /** Whether the last word was tried for long enough. After a restart it counts anew, but never past the longest time. */
+  /** Also bound the retries of a run without a recorded end, or one still running at the system limit. */
   #hasWaited(f: Followed, now: number): boolean {
     const since = this.#over.get(f.token) ?? now;
     this.#over.set(f.token, since);
