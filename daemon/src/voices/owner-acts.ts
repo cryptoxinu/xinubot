@@ -3,7 +3,6 @@ import { sameHandle } from './addresses.ts';
 import { type Called, type Wish, asksForAnother, isAsked, wishOf } from './asked.ts';
 import { ownerWords, ownerWordsSince, peopleOf } from './relations.ts';
 import type { Draft, DraftContext, Recipient } from './types.ts';
-import { without } from './without.ts';
 
 /*
  * What the owner does with one draft holds for every later one that would say it again (rule 32): in the same conversation,
@@ -17,8 +16,9 @@ export const lastEvent = (r: Reader): number =>
 
 /** The owner has just had a hand in this draft. */
 export const byOwnersHand = (r: Reader, c: DraftContext): DraftContext => ({
-  ...without(c, 'rewritten'),
-  ...{ touched: true, acted: lastEvent(r) },
+  ...c,
+  touched: true,
+  acted: lastEvent(r),
 });
 
 /** Why nothing but the owner's own Send may send a draft, whatever they have permitted. */

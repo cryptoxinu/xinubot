@@ -291,8 +291,6 @@ export interface DraftContext {
   ask: { brief: string; points: string[]; verbatim: string[]; subject?: string };
   /** The owner has done something with it on its card. No other text by a bot ends that. */
   touched?: true;
-  /** A bot has written it again since, when the owner had asked for that: what it says is no word of theirs any more. */
-  rewritten?: true;
   /** The number of the last event when the owner did something with it, or stopped the run that wrote it (rule 32). */
   acted?: number;
   /** The same of when it was written to be looked at: the call said so, or the owner had. */

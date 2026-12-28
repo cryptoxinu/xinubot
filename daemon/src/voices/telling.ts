@@ -5,7 +5,7 @@
  * look at a card.
  */
 
-type Subject = 'health' | 'family' | 'love' | 'loss' | 'law' | 'money' | 'work' | 'belief' | 'home' | 'day';
+type Subject = 'health' | 'family' | 'love' | 'loss' | 'law' | 'money' | 'work' | 'belief' | 'home' | 'place' | 'day';
 
 /** `*`: the beginning of a word, so that "pregnant" and "pregnancy" are one. Without it the word, or more than one of it. */
 const LISTS: Readonly<Record<string, Readonly<Record<Subject, string>>>> = {
@@ -38,6 +38,7 @@ const LISTS: Readonly<Record<string, Readonly<Record<Subject, string>>>> = {
       hindu* buddhis* atheis* faith* politic* vote voted voting elect* republican* democrat* conservative* labour liberal*
       socialis*`,
     home: 'password* passcode* pin alarm* burgl* key address* passport* holiday* vacation* abroad away moving moved',
+    place: 'embassy station airport hotel shelter school university office apartment flat street avenue village town city',
     day: `monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september
       october november december christmas easter eid ramadan passover hanukkah diwali thanksgiving birthday* anniversar*`,
   },
@@ -58,6 +59,7 @@ const LISTS: Readonly<Record<string, Readonly<Record<Subject, string>>>> = {
     work: `gekündigt* kündig* entlass* gefeuert* bewerb* bewirb* arbeitslos* beförder* abmahn* streik* übernahme*`,
     belief: 'kirche* moschee* synagoge* gebet* gott* relig* christ* musli* jüdisch* wähl* partei* politi*',
     home: 'passwort* pin schlüssel* alarm* adresse* urlaub* verreist* umzug* umziehen*',
+    place: 'botschaft bahnhof flughafen hotel schule universität büro wohnung straße dorf stadt',
     day: `montag* dienstag* mittwoch* donnerstag* freitag* samstag* sonntag* januar februar märz april mai juni juli august
       september oktober november dezember weihnacht* ostern geburtstag* jahrestag*`,
   },
@@ -74,8 +76,10 @@ const LISTS: Readonly<Record<string, Readonly<Record<Subject, string>>>> = {
     money: `dinero* deud* préstam* hipotec* sueldo* salari* alquiler* impuest* factur* precio* pensión* pensiones descuento* cuenta*
       invert* inversi* quiebra* ingresos pérdid* ganancia*`,
     work: 'despid* renunci* paro desemple* ascens* entrevista* huelga* fusión* adquisici*',
-    belief: 'iglesia* mezquita* sinagoga* dios* rezar* reza religi* católic* musulm* judí* voto* votar* partido* polític*',
+    belief:
+      'iglesia* mezquita* sinagoga* dios* rezar* reza religi* católic* musulm* judí* voto* votar* partido* polític*',
     home: 'contraseña* pin llave* alarma* dirección* vacaciones mudanza*',
+    place: 'embajada estación aeropuerto hotel escuela universidad oficina apartamento calle pueblo ciudad',
     day: `lunes martes miércoles jueves viernes sábado* domingo* enero febrero marzo abril mayo junio julio agosto septiembre
       octubre noviembre diciembre navidad* cumpleaños aniversario*`,
   },

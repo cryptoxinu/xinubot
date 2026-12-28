@@ -34,7 +34,7 @@ const ASKING =
   `^(?:${FILLER}[\\s,]+)*(?:(?:can|could|would|will) you\\s+|you (?:can|may|should|must)\\s+` +
   `|i(?: would|'d)? (?:want|need|like) you to\\s+|let's\\s+)?(?:${FILLER}\\s+)*`;
 const REQUEST = new RegExp(`${ASKING}${VERB}\\b`, 'iu');
-const REWRITE = new RegExp(`${ASKING}(?:${VERB}|${CHANGE})\\b`, 'iu');
+const REWRITE = new RegExp(`${ASKING}(?:write|${CHANGE})\\b`, 'iu');
 const NOT = "(?:don't|do not|never|not|won't|no need to|stop|without)";
 const REFUSAL = new RegExp(`\\b${NOT}\\s+(?:[\\p{L}']+\\s+){0,2}?${VERB}(?:ing|ting)?\\b`, 'iu');
 const NO = /^(?:no|nope|stop|wait|hold on|cancel(?: (?:it|that))?|forget (?:it|that)|leave it)$/i;
@@ -44,7 +44,8 @@ const NO_MORE = new RegExp(
   'iu',
 );
 
-const TEXT = '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
+const TEXT =
+  '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
 const LOOKS = [
   `\\bshow me (?:${TEXT}|first|before|what you)\\b`,
   `\\bshow ${TEXT} to me\\b`,
@@ -52,6 +53,7 @@ const LOOKS = [
   `\\bi(?:'d| would|'ll| will)? (?:want|need|like) to (?:first )?(?:see|look at|check|read|review|approve) ${TEXT}\\b`,
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
+  '\\b(?:only )?(?:after|once|when) i (?:approve|review|check|read|see)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
 
@@ -70,20 +72,26 @@ const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) =
 
 /** "Write to Ann, Ben and Nora": right behind the verb, or in the list that begins there. */
 function isTold(clause: string, { handle, names }: Called): boolean {
-  if (namesHandle(clause, handle)) return true;
+  // Do not read the content of a message as an instruction to write to somebody mentioned in it.
+  const request = clause.replace(REQUEST, '');
+  if (request === clause) return namesHandle(clause, handle) || names.some((n) => plain(clause).includes(plain(n).split(' ')[0] ?? ''));
+  const address = request.replace(/^(?:\s+(?:it|back|again|to))*/iu, '').trimStart();
+  if (namesHandle(address.split(/\s/u)[0] ?? '', handle)) return true;
   const between =
-    "(?:\\s+(?i:back|again|to|a|an|the|another|one|more|new|short|quick|second|mail|e-?mail|message|text|reply|answer|note|line))*\\s+(?:\\p{Lu}[\\p{L}'-]*(?:\\s\\p{Lu}[\\p{L}'-]*)?(?:,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*))*";
+    "(?:\\s+(?i:it|back|again|to|a|an|the|another|one|more|new|short|quick|second|mail|e-?mail|message|text|reply|answer|note|line))*\\s+(?:\\p{Lu}[\\p{L}'-]*(?:\\s\\p{Lu}[\\p{L}'-]*)?(?:,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*))*";
   return names
     .map((n) => plain(n.replace(TITLE, '')))
     .flatMap((n) => [n, n.split(' ')[0] ?? ''].map((form) => [form, n] as const))
     .filter(([form]) => form.length > 1)
     .some(([form, whole]) => {
-      const found = new RegExp(`\\b(?i:${VERB})${between}(?i:${literal(form)})(?!['-]?\\p{L}|@)`, 'u').exec(
-        clause.normalize('NFKC'),
+      const found = new RegExp(`^${between}(?i:${literal(form)})(?!['-]?\\p{L}|@)`, 'u').exec(
+        request.normalize('NFKC'),
       );
       if (found === null) return false;
       // "Nora Falk" is not Nora Lind.
-      const next = /^\s(\p{Lu}[\p{L}'-]+)/u.exec(clause.normalize('NFKC').slice(found.index + found[0].length));
+      const next = /^\s(\p{Lu}[\p{L}'-]+)/u.exec(
+        request.normalize('NFKC').slice(found.index + found[0].length),
+      );
       return next?.[1] === undefined || wordsOf(whole).includes(plain(next[1]));
     });
 }

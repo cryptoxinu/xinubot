@@ -1,4 +1,5 @@
-import { onActionState, onRunEnd, registerSystemJob } from '../engine/registry.ts';
+import { onActionState, onRunOver, registerSystemJob } from '../engine/registry.ts';
+import { ownerStopped } from '../engine/links.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -72,7 +73,9 @@ function build(h: Host) {
     nameOf: (r, bot) => roster().find(r, bot)?.file?.name ?? bot,
     choices: (space) => store().readTx((r) => audiencesIn(book.voices(r), space)),
   });
-  onRunEnd((t, runId) => drafts.stopped(t, runId));
+  onRunOver((t, runId, end) => {
+    if (ownerStopped({ state: end.state, reason: end.reason })) drafts.stopped(t, runId);
+  });
   const chain = modelResolver(
     modelPicker({
       ...{ store, sources: () => h.port('promptSources') },

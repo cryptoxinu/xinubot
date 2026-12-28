@@ -416,8 +416,13 @@ export class Pipeline {
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
       ...(excerpt?.newest.own === true ? { afterOwn: true as const } : {}),
     };
-    const isShown = a.intent !== 'send_if_allowed' || wantsToSee(t, by.runId, { space: by.space, context: base });
-    const seen = isShown ? { ...base, shown: lastEvent(t) } : base;
+    // A request of the owner binds later drafts too. A review chosen by the bot only binds this draft.
+    const hold = wantsToSee(t, by.runId, { space: by.space, context: base });
+    const seen = {
+      ...base,
+      ...(hold ? { acted: lastEvent(t) } : {}),
+      ...(a.intent === 'send_if_allowed' ? {} : { shown: lastEvent(t) }),
+    };
     const people = withPeople(t, account.id, seen, target, place.resolved);
     const { claims, context, needsFigure } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
@@ -444,7 +449,11 @@ export class Pipeline {
       return made(d);
     }
     // The owner may have changed it while the model wrote. Then their words stay and this text goes.
-    const old = drafts.changes(t, this.#replaced(t, { draftId: place.old.id, rev: place.old.rev }, by), 'edit');
+    const old = drafts.changes(
+      t,
+      this.#replaced(t, { draftId: place.old.id, rev: place.old.rev }, by),
+      'edit',
+    );
     // What they said before they saw this text is what they asked for, and says nothing about it. Nor do the words with
     // which they send it to somebody else: those are about the people.
     const words = areSame(old.context.recipients, place.recipients)
@@ -470,8 +479,8 @@ export class Pipeline {
             ...(old.context.askedOn === undefined ? {} : { askedOn: old.context.askedOn }),
             ...(old.context.seeFirst === true ? { seeFirst: true as const } : {}),
             // What the owner did with it before holds for this text too, until words of theirs ask for it (rule 32).
-            ...(old.context.touched === true ? { touched: true as const, rewritten: true as const } : {}),
-            ...(old.context.acted === undefined ? {} : { acted: old.context.acted }),
+            ...(old.context.touched === true ? { touched: true as const } : {}),
+            ...(kept.acted === undefined && old.context.acted !== undefined ? { acted: old.context.acted } : {}),
             ...(kept.shown === undefined && old.context.shown !== undefined
               ? { shown: old.context.shown }
               : {}),
