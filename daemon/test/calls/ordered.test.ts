@@ -23,7 +23,15 @@ async function lab(t: TestContext, ordered = true): Promise<Lab> {
     const id = /id: (\S+) \(new\)/.exec(text)?.[1];
     if (id === undefined || !text.includes('"operation":"dial"')) return says('{}');
     read.push(text);
-    return says(JSON.stringify({ ordered, message: id, receivers: [], time: 'now' }));
+    // What has more or fewer fields than were asked for is no answer.
+    const answer = {
+      ordered: ordered ? 'yes' : 'no',
+      is_set: false,
+      time: 'now',
+      message: id,
+      receivers: [],
+    };
+    return says(JSON.stringify(answer));
   };
   const x = await office(t, { reads });
   // Where they are reached is asked once, and no order says it.

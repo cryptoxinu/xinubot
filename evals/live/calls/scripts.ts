@@ -1,4 +1,4 @@
-import type { CallSheet } from '@xinu/proto';
+import type { CallSheet } from '../../../proto/gen/ts/index.ts';
 import { briefIn, briefOut } from '../../../daemon/src/calls/talk/brief.ts';
 import type { Judge } from '../../../daemon/src/calls/talk/says.ts';
 import { greetingFor, openingFor } from '../../../daemon/src/calls/talk/words.ts';
