@@ -348,6 +348,25 @@ test('evidence_list: a Swift dependency needs a literal source even beside a loc
   }
 });
 
+test('evidence_list: Swift comments cannot hide a source beside a locked one', (t) => {
+  const root = scratch(t);
+  const url = 'https://example.com/one.git';
+  const pin = { identity: 'one', location: url, state: { version: '1.0.0', revision: 'c1' } };
+  put(join(root, 'apps/a/Package.resolved'), JSON.stringify({ pins: [pin] }));
+  const manifest = (call: string): void =>
+    put(join(root, 'apps/a/Package.swift'), `.package(url: "${url}", exact: "1.0.0"), ${call}`);
+  for (const comment of ['/* source */', '// source\n', '/* outer /* inner */ end */']) {
+    manifest(`.package ${comment} (url: dependencyURL, exact: "1.0.0")`);
+    assert.throws(() => swiftParts(root), /literal/, comment);
+  }
+  manifest('.package /* source */ (url: "https://example.com/two.git", exact: "1.0.0")');
+  assert.throws(() => swiftParts(root), /named and not locked/);
+  manifest(`.package /* source */ (url: /* lock */ "${url}", exact: "1.0.0") // .package(url: other)`);
+  assert.equal(swiftParts(root).length, 1);
+  manifest('/* .package(url: other) /* nested */ .binaryTarget() */');
+  assert.equal(swiftParts(root).length, 1);
+});
+
 test('evidence_list: the sheet of the owner has the words that the check asks for', () => {
   assert.deepEqual(ROUNDS, { apps: APPS, places: PLACES, builds: BUILDS, tries: TRIES });
 });

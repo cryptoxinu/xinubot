@@ -523,6 +523,34 @@ test('release.withdraw: a fresh checkout skips a withdrawn version even with a g
   assert.equal(l.remote.latest, '0.1.0');
 });
 
+for (const command of ['state', 'release', 'anew', 'repair']) {
+  test(`release.withdraw: ${command} directs a fresh checkout to retry withdrawal`, async (t) => {
+    const l = releaseLab(t);
+    for (const version of ['0.1.0', '0.2.0']) {
+      l.lands({ [`releases/${version}/made-from.json`]: '{}' });
+      l.there.git('tag', `mac-v${version}`);
+      offers(l, version);
+    }
+    const fix = l.lands({ 'daemon/src/one.ts': '1 repaired', 'releases/next/table.md': NOTE });
+    // The rename succeeded, but GitHub still points latest at the same release.
+    const marked = l.remote.shown.find((r) => r.version === '0.2.0') ?? assert.fail();
+    marked.isWithdrawn = true;
+    const fresh = scratchRepo(t);
+    fresh.git('remote', 'add', 'origin', l.there.dir);
+    const desk = { ...l.desk, repo: fresh.dir };
+    const said =
+      command === 'repair'
+        ? goRepair(desk, [fix])
+        : await go(desk, { isLook: command === 'state', isAnew: command === 'anew' });
+    hears(said, /pnpm release withdraw 0\.2\.0/);
+    assert.equal(said.isRefused, true);
+    assert.deepEqual(l.remote.did, []);
+    assert.equal(l.there.git('branch', '--list', 'repair/*', 'release/*'), '');
+    hears(goBack(desk, '0.2.0'), /0\.1\.0 is offered again/);
+    hears(goRepair(desk, [fix]), /It repairs 0\.1\.0/);
+  });
+}
+
 test('release.withdraw: a public version needs a successful readback of its own tag and commit', (t) => {
   const l = releaseLab(t);
   for (const version of ['0.1.0', '0.2.0', '0.3.0']) {
