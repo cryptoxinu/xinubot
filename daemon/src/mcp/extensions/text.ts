@@ -80,11 +80,39 @@ const placeOf = ({ url, commit, version, subdir }: GitAt): string =>
     ...(version === undefined ? [] : [`which was called ${version} when it was fetched`]),
     ...(subdir === undefined ? [] : [`the folder ${quoted(subdir)}`]),
   ].join(', ');
-/** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
+const READ: Readonly<Record<string, string>> = {
+  mail: 'in a mail',
+  event: 'in an entry of a calendar',
+  slack: 'in a message in Slack',
+  telegram: 'in a message in Telegram',
+  message: 'in a text that you pasted or passed on',
+  file: 'in a file',
+};
+/** Where the link came from, for the sheet. `from`: as the record of addresses says it, null when nothing read held it. */
+export function linkWords(from: string | null): string {
+  if (from === 'owner') return 'You named its link in the chat.';
+  const where =
+    from === null
+      ? null
+      : from === 'search'
+        ? 'in a search of the web'
+        : /^https?:/.test(from)
+          ? `on ${from}`
+          : (READ[from.split(':', 1)[0] ?? ''] ?? 'in something that it has read');
+  return where === null
+    ? 'You did not name its link. A bot did, and nothing that it has read here holds it.'
+    : `You did not name its link. A bot found it ${where}.`;
+}
+
+/**
+ * What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. `named`: who named
+ * its link, when a bot brought it.
+ */
 export function installText(
   r: TrustReport,
   why: 'install' | 'update' | 'back' | 'again',
   whole: string,
+  named = '',
 ): string {
   const name = outsideName(r.name);
   const title = {
@@ -122,6 +150,7 @@ export function installText(
     title,
     `Its name here: ${r.id}`,
     `Its digest: ${r.digest}`,
+    ...(named === '' ? [] : [named]),
     ...(r.version === undefined ? [] : [`Its version, as it says: ${r.version}`]),
     ...(r.author === undefined ? [] : [`Its author, as it says: ${r.author}`]),
     FROM[r.source.kind],

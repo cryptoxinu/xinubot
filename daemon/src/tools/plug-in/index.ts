@@ -1,5 +1,6 @@
 import type { ErrorCode, JsonObject } from '@xinu/proto';
 import type { Importers } from '../../bots/import/registry.ts';
+import { readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { CatalogueEntry } from '../../mcp/extensions/types.ts';
 import type { GitWish } from '../../mcp/extensions/git/address.ts';
@@ -9,6 +10,7 @@ import { factsIn } from '../../web/results.ts';
 import { facts } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
+import { askedFor } from './asked.ts';
 
 export const PLUG_IN_TOOL = 'plug_in';
 /** What the daemon itself allows a repository, and a little for those before it in the line. */
@@ -23,7 +25,7 @@ interface AddArgs {
 export interface PlugInToolParts {
   store: () => Store;
   importers: () => Importers;
-  addresses: () => Pick<AddressRecord, 'facts'>;
+  addresses: () => Pick<AddressRecord, 'facts' | 'sourceOf'>;
 }
 /** The report of an import of a link, as far as a bot is told of it. */
 interface Report {
@@ -46,17 +48,27 @@ const linkOf = ({ url, commit, subdir }: GitWish): string =>
 
 /**
  * Brings in a plug-in from a link, for the owner to look at. It installs nothing and turns nothing on: what it brings waits
- * on a card in the same chat for the signature of the owner (SEC-086).
+ * on a card in the same chat for the signature of the owner (SEC-086). Even that needs words of the owner that ask for it,
+ * and no choice about access stands in their place (R-700). The sheet says where the link came from.
  */
 export function plugInTool(p: PlugInToolParts): Tool {
   /** Reads it as the page of the app does, and ends it when the owner stops the bot. */
-  async function read(args: AddArgs, ctx: ToolContext): Promise<{ state: string; report: Report }> {
+  async function read(
+    args: AddArgs,
+    ctx: ToolContext,
+  ): Promise<{ state: string; report: Report } | 'not_asked'> {
     const imports = p.importers();
     const { threadId, bot, runId, signal } = ctx;
-    const source = { ...args, link: withScheme(args.link), kind: 'link' };
-    const id = p
-      .store()
-      .tx((t) => imports.add(t, 'extension', { source }, '', { more: { threadId, bot, runId } }));
+    const url = withScheme(args.link);
+    const from = await p.addresses().sourceOf(threadId, url);
+    const source = { ...args, link: url, kind: 'link' };
+    const id = p.store().tx((t) => {
+      const asked = askedFor(t, readRun(t, runId), url);
+      if (asked === null) return null;
+      const link = asked === 'link' ? 'owner' : from;
+      return imports.add(t, 'extension', { source }, '', { more: { threadId, bot, runId, link } });
+    });
+    if (id === null) return 'not_asked';
     const stop = (): void => {
       p.store().tx((t) => imports.stop(t, id));
       imports.stopped(id);
@@ -75,7 +87,7 @@ export function plugInTool(p: PlugInToolParts): Tool {
   return {
     name: PLUG_IN_TOOL,
     description:
-      'Brings in a plug-in from a link to its page, such as one of GitHub, so that the owner can look at it. It takes the newest version unless the link or `version` names one. It installs nothing: a card in this chat asks the owner. A link to a list of plug-ins gives its entries, each with a link of its own.',
+      'Brings in a plug-in from a link to its page, such as one of GitHub, so that the owner can look at it. It takes the newest version unless the link or `version` names one. Only when the owner has asked for it in the chat. It installs nothing: a card in this chat asks the owner. A link to a list of plug-ins gives its entries, each with a link of its own.',
     localSummary: 'Bring in a plug-in from a link, for the owner to look at and install',
     load: 'deferred',
     operations: {
@@ -108,7 +120,9 @@ export function plugInTool(p: PlugInToolParts): Tool {
     },
 
     async run(_op, given, ctx): Promise<ToolResult> {
-      const { state, report } = await read(given as AddArgs, ctx);
+      const done = await read(given as AddArgs, ctx);
+      if (done === 'not_asked') return { content: facts(NOT_ASKED), origin: 'system', labels: NONE };
+      const { state, report } = done;
       if (state !== 'ready')
         throw new XinuError(
           (report.error ?? 'internal') as ErrorCode,
@@ -118,6 +132,11 @@ export function plugInTool(p: PlugInToolParts): Tool {
     },
   };
 }
+
+const NOT_ASKED: JsonObject = {
+  status: 'ask_the_owner',
+  note: 'Nothing was looked at and no card was made: the owner has not asked for this plug-in. When it would help them, tell them its link and where you have it from. They write themselves that they want it added.',
+};
 
 function answerOf({ meanings, catalogue, name = '', description, git }: Report): JsonObject {
   if (meanings !== undefined)

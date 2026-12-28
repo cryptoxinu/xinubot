@@ -49,7 +49,7 @@ import {
   stageEntry,
   stageFetched,
 } from './source.ts';
-import { type Version, changesOf, installText } from './text.ts';
+import { type Version, changesOf, installText, linkWords } from './text.ts';
 import { inspect, nameIn } from './trust.ts';
 import { type Clean, type ImportSource, type MeaningsReport, type TrustReport, notNow } from './types.ts';
 import { outsideName } from '../../policy/outside-name.ts';
@@ -71,6 +71,8 @@ interface Chat {
   threadId: string;
   bot: string;
   runId: string;
+  /** Who named the link, as the record of addresses says it. */
+  link: string | null;
 }
 type Why = 'install' | 'update' | 'back' | 'again';
 
@@ -91,9 +93,9 @@ export interface PlugInParts extends SourceParts {
 const NOTHING = 'no_plug_in';
 const LABELS: Labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
 /** What the tool of a bot has written beside the import. */
-const chatOf = ({ threadId, bot, runId }: JsonObject): Partial<Chat> =>
+const chatOf = ({ threadId, bot, runId, link }: JsonObject): Partial<Chat> =>
   typeof threadId === 'string' && typeof bot === 'string' && typeof runId === 'string'
-    ? { threadId, bot, runId }
+    ? { threadId, bot, runId, link: typeof link === 'string' ? link : null }
     : {};
 export const changeOf = (p: Pick<Proposal, 'change'>): Change => p.change as unknown as Change;
 const skillKeys = (r: Reader, id: string): string[] => settingKeysOf(r, `skill:${id}`);
@@ -463,15 +465,18 @@ export class PlugIns {
     this.#lapse(t, id);
     dropOffered(t, id, digest);
     const change: Change = { id, digest, importId, toldBy, base: base?.digest ?? null };
+    // What the owner brings in on their own page needs no word about it.
+    const named = o.chat?.link === undefined ? '' : linkWords(o.chat.link);
     return (this.#p.proposals() ?? notNow('proposals')).queue(t, {
       ...{ kind: 'extension', target: `extensions/${id}`, origin: 'imported', tainted: true, labels: LABELS },
       // Each part was cleaned by itself. Side by side two of them can look like a secret.
-      ...{ diff: clean(installText(report, why, whole)), short: clean(installText(report, why, '')) },
+      diff: clean(installText(report, why, whole, named)),
+      short: clean(installText(report, why, '', named)),
       source: { import: 'extension', importId, plugIn: id, ...o.chat },
       change: change as unknown as Json,
       // A new import of the same files is a new question.
       same: { id, digest, importId, why, again: o.again ?? 0 },
-      oneLine: `${why === 'update' ? 'Update' : 'Install'} the plug-in "${outsideName(name)}"? This turns nothing on.`,
+      oneLine: `${why === 'update' ? 'Update' : 'Install'} the plug-in "${outsideName(name)}"? This turns nothing on.${named === '' ? '' : ` ${clean(named)}`}`,
     });
   }
   #lapse(t: Tx, id: string): void {
