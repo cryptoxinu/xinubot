@@ -333,14 +333,24 @@ public struct LevelBar: View {
       .accessibilityIdentifier(id)
   }
 
-  func handleY(for level: Int) -> CGFloat {
+  /// A speaker's handle stays inside the bar. Touches follow the same path as its centre.
+  private var track: (top: CGFloat, height: CGFloat) {
     let height = Size.House.level.height
-    let filled = height * CGFloat(level) / 100
-    return min(height - Space.m, max(Space.m, height - filled))
+    switch caption {
+    case .foot: return (0, height)
+    case .volume: return (Space.m, height - 2 * Space.m)
+    }
+  }
+
+  func handleY(for level: Int) -> CGFloat {
+    let (top, height) = track
+    return top + height * CGFloat(100 - level) / 100
   }
 
   func pickedLevel(at y: CGFloat) -> Int {
-    Int((100 * (1 - min(1, max(0, y / Size.House.level.height)))).rounded())
+    let (top, height) = track
+    let fraction = min(1, max(0, (y - top) / height))
+    return Int((100 * (1 - fraction)).rounded())
   }
 
   /// So much has to be dark before the number stands on it.
