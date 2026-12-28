@@ -104,11 +104,11 @@ const runsOf = (words: readonly string[]): string[] =>
 
 /** What a draft keeps of this. `old`: the draft whose text it takes the place of. */
 export const samplesIn = (
-  w: { isFree: boolean; voice: { slug: string } },
+  w: { isFree: boolean; inherited?: boolean; voice: { slug: string } },
   old: Pick<Draft, 'context' | 'voice'> | null,
 ): Pick<DraftContext, 'freeOf' | 'quoted'> => ({
   ...(w.isFree ? { freeOf: w.voice.slug } : {}),
-  ...(w.isFree && (old === null || neverQuoted(old)) ? {} : { quoted: true }),
+  ...(w.isFree && w.inherited !== true && (old === null || neverQuoted(old)) ? {} : { quoted: true }),
 });
 export const neverQuoted = (d: Pick<Draft, 'context' | 'voice'>): boolean =>
   d.context.quoted !== true && d.context.freeOf === d.voice;

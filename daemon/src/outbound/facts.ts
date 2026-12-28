@@ -2,6 +2,7 @@ import type { JsonObject, SendTarget } from '@xinu/proto';
 import { repliedToRule, subjectRule } from '../policy/registries.ts';
 import type { AccountKind, ProposedAction, StoredFacts } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
+import { neverQuoted } from '../voices/from-samples.ts';
 import { grantMaySend } from '../voices/grant-may-send.ts';
 import type { Draft } from '../voices/types.ts';
 
@@ -43,6 +44,6 @@ export async function factsOf(
     destination: given?.destination ?? null,
     draftHolds: untouched && grantMaySend(d) === null,
     // From the draft in the store. The voice of any other, or a text that says what a sample says, stays private.
-    ...(untouched && d.context.freeOf === d.voice ? { ownVoice: d.voice } : {}),
+    ...(untouched && neverQuoted(d) ? { ownVoice: d.voice } : {}),
   };
 }

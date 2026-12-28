@@ -267,9 +267,9 @@ export interface DraftContext {
   answersTo?: string[];
   /** Addresses that only a text from outside gave: the owner has not named them, and nobody they know has them. */
   outside?: string[];
-  /** The voice in which it is written, where code found nothing in the text that a sample of that voice says. */
+  /** The current text carries nothing from the samples of this writing call. Earlier sources still count. */
   freeOf?: string;
-  /** Some text of this draft had something of the samples, or nobody has looked: a bot may know it from here. */
+  /** The draft quoted a sample, inherited its label, or was never checked. */
   quoted?: true;
   /** Facts that the model said it was missing (R-125). */
   missing: string[];

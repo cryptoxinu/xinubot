@@ -87,7 +87,9 @@ export interface Composed {
   model: string;
   /** What the owner has changed before showed here. */
   learnt: Lessons['teaches'];
-  /** Nothing in the text is from a sample of the voice, as far as code can tell. */
+  /** The chat already had sample words that may no longer be among the examples for this call. */
+  inherited: boolean;
+  /** Nothing in the text is from the samples seen by this call. */
   isFree: boolean;
   /** Of all that went into the request, the examples and the corrections with it. */
   labels: Labels;
@@ -287,7 +289,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
-    ...{ learnt: lessons.teaches, isFree, labels },
+    ...{ learnt: lessons.teaches, isFree, inherited: isKnownHere, labels },
   };
 }
 
