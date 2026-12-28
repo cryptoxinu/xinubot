@@ -197,6 +197,12 @@ async function replacementAtRestart(t: TestContext, extra?: number): Promise<voi
     assert.equal(after?.source, 'sessions/');
     assert.deepEqual(after.notes, [...Array<string>(200).fill(removed), `and ${more} more`]);
   }
+  const y = await restart(t, x);
+  await purge(y, ...chats(y));
+  for (const { id } of [linked, keep]) {
+    const done = (await ended(y.d, id)).report.items.find((i) => i.outcome === 'unchanged');
+    assert.equal(done?.source, removed);
+  }
 }
 
 test('chats.earlier: a hidden unchanged replacement survives an equal file count', (t) =>
@@ -293,6 +299,7 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
     [201, 201],
   );
   const linked = await before.keepChats(list.id);
+  const upgraded = await before.keepChats(list.id);
   // The first recovery shared the fully counted marks and added an empty slot to each group.
   before.d.store.tx((tx) => {
     const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([failed.id]);
@@ -314,6 +321,9 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
     // A later version already removed the slot on the sibling that holds the marks.
     first.of?.pop();
     put.run([JSON.stringify({ ...report, importId: linked.id }), linked.id]);
+    // Another recovery already dropped the slot on both siblings.
+    report.items[1]?.of?.pop();
+    put.run([JSON.stringify({ ...report, importId: upgraded.id }), upgraded.id]);
   });
   const x = await restart(t, before);
   const original = chats(x);
@@ -333,7 +343,7 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
   const remaining = chats(y);
   assert.equal(remaining.length, 201);
   await purge(y, ...remaining);
-  for (const { id } of [failed, linked]) {
+  for (const { id } of [failed, linked, upgraded]) {
     const done = (await ended(y.d, id)).report.items;
     assert.deepEqual(
       done.map((i) => i.source),
