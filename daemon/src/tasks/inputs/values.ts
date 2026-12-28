@@ -1,7 +1,7 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
 import { bare } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { type Amount, COUNT, COUNTS, amountsIn, decimalOf } from '../teach/checks.ts';
+import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
 
@@ -96,28 +96,61 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-const isBounded = (words: string, a: Amount): boolean =>
-  !COUNTS.test(words.slice(a.end)) &&
-  (BOUNDED.test(words.slice(0, a.start)) || BOUNDED_AFTER.test(words.slice(a.end)));
+const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))?\s*,?\s*\b(or|oder|instead\s+of|rather\s+than|statt)\s+$/iu;
 
-/** A label or currency on one side of "or" applies to the alternatives together. */
-function amountGroups(text: string): Amount[][] {
-  const groups: Amount[][] = [];
-  for (const a of amountsIn(text)) {
-    if (a.currency === undefined && (isPart(text, a) || COUNTS.test(text.slice(a.end)))) continue;
-    const group = groups.at(-1);
-    const last = group?.at(-1);
-    if (group && last && /^\s*,?\s*(?:or|oder)\s+$/iu.test(text.slice(last.end, a.start))) group.push(a);
-    else groups.push([a]);
+/** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
+function amountGroups(text: string) {
+  const amounts = amountsIn(text);
+  const numbers = new Set<number>();
+  for (const m of text.matchAll(NUMBER)) {
+    numbers.add(m.index);
+    const value = COUNT.get(m[0].toLowerCase());
+    if (value === undefined) continue;
+    amounts.push({ value: String(value), start: m.index, end: m.index + m[0].length });
   }
-  return groups;
+  const groups: { amounts: Amount[]; correction: boolean; noun: string }[] = [];
+  for (const a of amounts.sort((x, y) => x.start - y.start)) {
+    if (a.currency === undefined && isPart(text, a)) continue;
+    const group = groups.at(-1);
+    const last = group?.amounts.at(-1);
+    const link = last && LINK.exec(text.slice(last.end, a.start));
+    if (group && link) {
+      group.amounts.push(a);
+      group.correction = !/^(?:or|oder)$/iu.test(link[2] ?? '');
+      group.noun = link[1] ?? group.noun;
+    } else groups.push({ amounts: [a], correction: false, noun: '' });
+  }
+  return groups.map(({ amounts, correction, noun }) => {
+    const first = amounts[0]!;
+    const last = amounts.at(-1)!;
+    const before = bare(text.slice(0, first.start)).replace(/\s+/gu, ' ');
+    const after = text.slice(last.end);
+    const signed = amounts.some((a) => a.currency !== undefined);
+    const numeric = !signed && amounts.every((a) => numbers.has(a.start));
+    const counted = noun !== '' || COUNTS.test(after);
+    const bounded = !counted && (BOUNDED.test(before) || BOUNDED_AFTER.test(after));
+    const refused = NOT_THIS.test(before) && !/(?:less|more) than $/iu.test(before);
+    const replacement = correction && amounts.length === 2 ? text.slice(first.start, first.end) : null;
+    return { amounts, signed, numeric, bounded, counted, refused, replacement, after, noun };
+  });
+}
+
+/** A comma or line break inside an alternative or correction does not end the labelled answer. */
+export function joinedBreaks(text: string): Set<number> {
+  const breaks = new Set<number>();
+  for (const { amounts } of amountGroups(text)) {
+    if (amounts.length < 2) continue;
+    const start = amounts[0]!.end;
+    for (const m of text.slice(start, amounts.at(-1)!.start).matchAll(/[,\n]/gu)) breaks.add(start + m.index);
+  }
+  return breaks;
 }
 
 /** Neither a count nor a fixed choice can be taken from the words of a price. */
 function withoutPrices(text: string): string {
   const prices = amountGroups(text)
-    .filter((group) => group.some((a) => a.currency !== undefined || isBounded(text, a)))
-    .flat();
+    .filter((g) => g.signed || g.bounded)
+    .flatMap((g) => g.amounts);
   return prices.reduce((w, a) => w.slice(0, a.start) + ' '.repeat(a.end - a.start) + w.slice(a.end), text);
 }
 
@@ -128,6 +161,7 @@ export interface Read {
 }
 const NOTHING: Read = { value: null, isDoubtful: false };
 const sure = (value: string | null): Read => ({ value, isDoubtful: false });
+type Reading = Read & { replacement?: string };
 /** The one value of several that are said with the same strength. The same one said twice is one. */
 function onlyOf(values: readonly string[]): Read {
   const [first, ...others] = values;
@@ -140,17 +174,32 @@ function onlyOf(values: readonly string[]): Read {
  * The money that is meant: a bound with its currency, else what has a currency, else a bound, else a number that counts
  * nothing.
  */
-function moneyIn(words: string, today: Day): Read {
+function moneyIn(words: string, today: Day): Reading {
   const text = withoutDays(words, today);
-  const all = amountGroups(text);
-  const withSign = all.filter((group) => group.some((a) => a.currency !== undefined));
-  // "For 2" and "at 7" are people and an hour.
-  const free = all.filter((group) =>
-    group.some((a) => a.value.length > 2 || !/(?<!\p{L})(?:for|at|für|um) $/iu.test(text.slice(0, a.start))),
+  const possible = amountGroups(text).filter(
+    (g) => g.signed || (!g.counted && g.amounts.every((a) => /\d/u.test(text[a.start] ?? ''))),
   );
-  const bounded = (of: Amount[][]) => of.filter((group) => group.some((a) => isBounded(text, a)));
+  const all = possible.filter((g) => !g.refused);
+  const withSign = all.filter((g) => g.signed);
+  // "For 2" and "at 7" are people and an hour.
+  const forOrAt = /(?<!\p{L})(?:for|at|für|um) $/iu;
+  const free = all.filter((g) =>
+    g.amounts.some((a) => a.value.length > 2 || !forOrAt.test(text.slice(0, a.start))),
+  );
+  const bounded = (of: typeof all) => of.filter((g) => g.bounded);
   const strongest = [bounded(withSign), withSign, bounded(all), free].find((x) => x.length > 0) ?? [];
-  return onlyOf(strongest.flat().map((a) => [a.value, a.currency].filter(Boolean).join(' ')));
+  const values = strongest.flatMap((g) =>
+    g.amounts.map((a) => [a.value, a.currency].filter(Boolean).join(' ')),
+  );
+  if (!values.length && possible.some((g) => g.refused)) return { value: null, isDoubtful: true };
+  return readingOf(values, strongest);
+}
+
+/** Only a single correction, with no competing answer, can go to the writer. */
+function readingOf(values: string[], groups: { replacement: string | null }[]): Reading {
+  const read = onlyOf(values);
+  const replacement = groups.length === 1 && groups[0]?.replacement;
+  return read.isDoubtful && replacement ? { ...read, replacement } : read;
 }
 
 const NUMBER = new RegExp(
@@ -159,25 +208,28 @@ const NUMBER = new RegExp(
 );
 const LASTS = /^[ -](?:minutes?|hours?|days?|nights?|weeks?|months?|years?|stars?|km|miles?)(?!\p{L})/iu;
 /** The number that counts what the input is called, else the only one that can. Money and a time are none. */
-function numberIn(name: string, words: string, today: Day): Read {
-  const rest = withoutPrices(withoutDays(words, today));
+function numberIn(name: string, words: string, today: Day): Reading {
+  const rest = withoutDays(words, today);
   const wanted = meant(name);
-  const found = [...rest.matchAll(NUMBER)].flatMap((m) => {
-    const said = (m[1] ?? '').toLowerCase();
-    const after = rest.slice(m.index + said.length);
-    const beside = meant(/^[ -]\p{L}+(?: \p{L}+)?/u.exec(after)?.[0] ?? '');
+  const found = amountGroups(rest).flatMap((g) => {
+    if (!g.numeric || g.bounded) return [];
+    const { amounts, after, noun } = g;
+    const beside = meant(noun + (/^[ -]\p{L}+(?: \p{L}+)?/u.exec(after)?.[0] ?? ''));
     const isNamed = [...beside].some((w) => wanted.has(w));
     // "The best one" counts nothing.
-    const isWord = said === 'one' && !COUNTS.test(after) && rest.trim().replace(/[.!]+$/u, '') !== m[0];
+    const first = amounts[0]!;
+    const said = rest.slice(first.start, first.end);
+    const isWord = /^one$/iu.test(said) && !g.counted && rest.trim().replace(/[.!]+$/u, '') !== said;
     if (!isNamed && (isWord || LASTS.test(after))) return [];
-    const value = COUNT.get(said)?.toString() ?? decimalOf(said);
-    return value === null ? [] : [{ value, isNamed, isBare: !COUNTS.test(after) }];
+    return [{ ...g, isNamed, values: amounts.map((a) => a.value) }];
   });
-  const named = found.filter((x) => x.isNamed);
-  if (named.length > 0) return onlyOf(named.map((x) => x.value));
-  const only = onlyOf(found.map((x) => x.value));
+  const offered = found.filter((g) => !g.refused);
+  if (!offered.length && found.length) return { value: null, isDoubtful: true };
+  const named = offered.filter((g) => g.isNamed);
+  if (named.length > 0) return readingOf(named.flatMap((g) => g.values), named);
+  const only = readingOf(offered.flatMap((g) => g.values), offered);
   // "2 friends or 3 colleagues" for a number of rooms: both count something else, and nothing was said of it.
-  return only.isDoubtful && !onlyOf(found.flatMap((x) => (x.isBare ? [x.value] : []))).isDoubtful
+  return only.isDoubtful && !onlyOf(offered.flatMap((g) => (g.counted ? [] : g.values))).isDoubtful
     ? NOTHING
     : only;
 }
@@ -227,6 +279,10 @@ export const valueIn = (input: Wanted, words: string, today: Day): string | null
   readIn(input, words, today).value;
 /** The same, with whether the words speak of it without saying which value is meant. */
 export function readIn(input: Wanted, words: string, today: Day): Read {
+  const { value, isDoubtful } = readForReply(input, words, today);
+  return { value, isDoubtful };
+}
+export function readForReply(input: Wanted, words: string, today: Day): Reading {
   if (input.type === 'money') return moneyIn(words, today);
   if (input.type === 'number') return numberIn(input.name, words, today);
   if (input.type === 'choice') return choiceIn(input.choices ?? [], withoutPrices(words));

@@ -6,7 +6,7 @@ import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import type { InputValue, Resolved } from './resolve.ts';
-import { NOT_THIS, continuesRefusal, readIn, valueIn } from './values.ts';
+import { NOT_THIS, continuesRefusal, joinedBreaks, readForReply, valueIn } from './values.ts';
 
 /** Budget names are matched word by word. Keep the original text for amounts and for the writer. */
 function labelOf(input: TaskInput): RegExp {
@@ -33,7 +33,7 @@ function besideBudget(part: string, named: { input: TaskInput }[]): string {
 
 /** Keep a wrap inside a budget name or between "Hotel budget:" and its amount. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
-  const wrapped = new Set<number>();
+  const wrapped = joinedBreaks(answer);
   for (const input of inputs) {
     if (input.type !== 'money') continue;
     for (const match of answer.matchAll(labelOf(input))) {
@@ -112,13 +112,6 @@ function clauses(answer: string, inputs: TaskInput[]) {
   return { labelled, excluded, remaining, rest: rest.join('').trim(), choices: choices.join('') };
 }
 
-/** A correction between two amounts lets the writer read which one replaced the other. */
-function isCorrection(words: string): boolean {
-  const [first, second, third] = amountsIn(words);
-  if (!first || !second || third) return false;
-  return /^\s*(?:instead of|rather than|statt)\s*$/iu.test(words.slice(first.end, second.start));
-}
-
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
 export async function replyInputs(
   writer: WriterParts,
@@ -146,13 +139,17 @@ export async function replyInputs(
     found.set(name, value);
   };
   const left: TaskInput[] = [];
+  const replacements = new Map<string, string>();
   for (const i of eligible) {
     const words = labelled.get(i.name) ?? (i.type === 'choice' ? choices : rest);
-    const { value, isDoubtful } = readIn(i, words, today);
+    const { value, replacement } = readForReply(i, words, today);
     if (value !== null) take(i.name, value);
     // The writer cannot pick between alternatives, reuse a count or settle a fixed choice.
     else if (i.type === 'money' || i.type === 'number') {
-      if (isDoubtful && isCorrection(words)) left.push(i);
+      if (replacement !== undefined) {
+        replacements.set(i.name, replacement);
+        left.push(i);
+      }
     } else if (i.type !== 'choice' || !i.choices?.length) left.push(i);
   }
   const [only] = left;
@@ -168,7 +165,7 @@ export async function replyInputs(
     );
   } else if (left.length > 0) {
     const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
-    const read = await valuesFrom(writer, of, { labelled, rest }, left, ctx.signal);
+    const read = await valuesFrom(writer, of, { labelled, rest, replacements }, left, ctx.signal);
     for (const [name, value] of read) take(name, value);
   }
   for (const i of open) {
