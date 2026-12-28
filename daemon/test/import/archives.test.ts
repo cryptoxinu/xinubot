@@ -233,6 +233,47 @@ for (const { scenario, limited, dryRun, expires } of [
   });
 }
 
+for (const personal of [true, false]) {
+  const when = personal ? 'after a later personal count' : 'before another count';
+  test(`chats.archives: an expired preview identifies a refreshed upload ${when}`, async (t) => {
+    const x = await importStart(t);
+    await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+    const zip = oldZip({ [path]: originalFile, [other]: file(safe) });
+    const archive = await x.upload(zip);
+    const preview = await x.bring({ archive, dryRun: true });
+    assert.equal(preview.state, 'ready');
+    x.d.later(SWEEP_AGE_MS / 2);
+    assert.equal(await x.upload(zip), archive);
+    x.d.later(SWEEP_AGE_MS / 2 + 1_000);
+    x.d.host.port('importers').tidy('folder');
+    await x.d.host.port('blobs').sweep(SWEEP_AGE_MS);
+
+    const closed = 'SELECT count(*) FROM imports WHERE id = ? AND archive IS NULL AND source_blob IS NULL';
+    assert.equal(x.count(closed, preview.id), 1);
+    assert.equal(x.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 0);
+    assert.equal((await x.d.phone.raw('GET', `/blobs/${archive}`)).status, 200);
+    await assert.rejects(x.keepChats(preview.id), conflict('folder_gone'));
+    const later = personal ? await x.bring({ archive, space: 'personal' }) : undefined;
+    const separate = await x.upload(oldZip({ [other]: file(safe) }));
+    const control = await x.bring({ archive: separate, space: 'personal' });
+    await x.d.stop();
+
+    const y = await importStart(t, { root: x.d.root, clockOff: SWEEP_AGE_MS + 1_000 });
+    assert.equal(y.count(closed, preview.id), 1);
+    assert.deepEqual(hasArchive(y, archive), [1, true]);
+    if (later) assert.equal((await y.list(later.id)).conversations?.count, 2);
+    await purge(y, answer(y, 0));
+    assert.deepEqual(hasArchive(y, archive), [0, false]);
+    assert.equal(y.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
+    if (later) {
+      assert.equal((await y.list(later.id)).conversations?.pickAgain, true);
+      await assert.rejects(y.keepChats(later.id), conflict('folder_gone'));
+    }
+    assert.deepEqual(hasArchive(y, separate), [1, true]);
+    assert.equal((await y.keepChats(control.id)).report.chats?.kept, 1);
+  });
+}
+
 async function replay(
   x: ImportLab,
   ref: string,
