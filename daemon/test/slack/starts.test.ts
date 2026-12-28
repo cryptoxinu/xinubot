@@ -278,3 +278,17 @@ test('slack.trigger_table: switched off, closed or deleted before the work, a me
     /start no work until you switch that on/,
   );
 });
+
+test('slack.list_limit: a trigger names an id outside the list and records the cut on wider watches', async (t) => {
+  const x = await slackStart(t);
+  for (let n = 0; n < 2001; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  const w = new SlackWatch(x, account, [{ field: 'channel', op: 'equals', value: 'C82000' }]);
+  await w.look();
+  const m = x.there.say('C82000', DANA, 'Over here');
+  assert.deepEqual(await w.look(), [`slack:${account}:C82000:${m.ts}`]);
+  const wide = new SlackWatch(x, account, ANY);
+  await wide.look();
+  assert.equal((wide.state as JsonObject)['incomplete'], true);
+});

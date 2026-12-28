@@ -245,3 +245,19 @@ test('digest.gate: a check of another space, of no account or of a wrong convers
   assert.equal(gone.wake, false);
   assert.deepEqual((gone.state as unknown as { unreadable: string[] }).unreadable, ['C0ELSE']);
 });
+
+test('digest.list_limit: a short list has no invented count and a named conversation beyond it is read', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 2001; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  x.there.say('C82000', DANA, 'Over here');
+  const exact = await unread(x, account, null, { channels: ['C82000'] });
+  assert.equal(exact.wake, true);
+  const named = await x.soon(x.slackPort.unread.read(runWith(x, exact.state), idOf(exact.state)));
+  assert.equal(named.digest.threads[0]?.channelId, 'C82000');
+  x.there.say('C0TEAM', DANA, 'Here');
+  x.there.refuse({ status: 429, retryAfter: 120 }, { when: /history/, times: 1 });
+  const wide = await unread(x, account);
+  const card = await x.soon(x.slackPort.unread.checked(runWith(x, wide.state), cardOf([])));
+  assert.match(card?.items.at(-1)?.summary ?? '', /2,000/);
+  assert.equal((wide.state as JsonObject)['skipped'], 1999);
+});
