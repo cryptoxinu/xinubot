@@ -285,7 +285,10 @@ for (const [kind, compared] of [
     const reply = resultsIn(d.script.seen.at(-1)).at(-1)?.replaceAll('\\', '') ?? '';
     assert.match(reply, /"state":"partial"/);
     const saved = d.rows("SELECT online ->> '$.compared' AS scope FROM doc_edits");
-    assert.deepEqual(saved.map((row) => row['scope']), [compared]);
+    assert.deepEqual(
+      saved.map((row) => row['scope']),
+      [compared],
+    );
     if (kind === 'cells' || kind === 'text') {
       assert.match(
         reply,
