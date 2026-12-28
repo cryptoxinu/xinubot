@@ -229,6 +229,41 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   return { ...linked, items, earlierKeys: report.earlierKeys ?? keysOf(t, report) };
 }
 
+// The earlier writer used 'many' for unresolved conversations as well as for size limits.
+// It always gave an omission its own line. After an archive is released only that line remains.
+const OMITTED =
+  /^I left out (?:one conversation|(?:[2-9]|[1-9]\d+) conversations) because I could not tell which earlier deletions apply$/;
+
+function recoverOmissions(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolean {
+  const rows = t
+    .prepare(
+      `SELECT report, source_blob FROM imports i WHERE kind = 'folder' AND state <> 'reading'
+         AND report ->> '$.chats.leftOut' > 0 AND EXISTS (
+           SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
+             AND x.value ->> '$.talks' = 'many' AND json_type(x.value, '$.files') IS NULL)`,
+    )
+    .all();
+  const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
+  let changed = false;
+  for (const row of rows) {
+    const report = JSON.parse(String(row['report'])) as Earlier;
+    let counted: Counted | null | undefined;
+    const items = report.items.map((item): ReportItem => {
+      if (item.kind !== 'conversation' || item.files !== undefined || item.talks !== 'many') return item;
+      if (!item.notes.some((note) => OMITTED.test(note))) {
+        if (counted === undefined) counted = countOf(t, report, row['source_blob'], blobs);
+        const seen = counted?.get(item.source);
+        if (!seen?.omitted && !seen?.unchecked) return item;
+      }
+      return { ...item, talks: [] };
+    });
+    if (items.every((item, n) => item === report.items[n])) continue;
+    put.run([JSON.stringify({ ...report, items }), report.importId]);
+    changed = true;
+  }
+  return changed;
+}
+
 /** Recover links before either the source or the old rendering disappears. No export is opened again. */
 export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolean {
   const rows = t
@@ -266,5 +301,5 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
     put.run([JSON.stringify(linked), report.importId]);
     changed = true;
   }
-  return changed;
+  return recoverOmissions(t, blobs) || changed;
 }
