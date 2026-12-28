@@ -93,8 +93,6 @@ export interface JobParts {
     a: Automation,
     at: { bot: string; version: number; threadId?: string; offer?: string },
   ): ProposedRule;
-  /** The owner said no to what this job had offered by itself. `about`: as the offer named it. */
-  offerRefused?(t: Tx, about: string): void;
   /** In the transaction in which the owner turns it on with their signature. `sheet`: all of the text that they signed. */
   signed?(t: Tx, id: AutomationId, params: JsonObject, by: { authority: OwnerSigned; sheet: string }): void;
   /** Throws when whoever wants it may not propose it, before any card is made. */
@@ -118,6 +116,11 @@ export interface JobParts {
   /** It says itself when it is over. Any other that a time starts once is over after that. */
   endsItself?: true;
 }
+/**
+ * The owner said no to what a job had offered by itself. `about`: as the offer named it. By the name of the job, and given
+ * to the scheduler where it is put together: a no counts for good also in a start in which that job is not there.
+ */
+export type OffersRefused = Readonly<Record<string, (t: Tx, about: string, now: number) => void>>;
 export type JobRunner = (i: JobInput, params: JsonObject, signal: AbortSignal) => Promise<JobOutput>;
 export interface Job extends JobParts {
   run: JobRunner;

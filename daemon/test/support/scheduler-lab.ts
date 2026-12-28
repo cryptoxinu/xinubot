@@ -3,6 +3,7 @@ import type { Json, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
 import { epochOf } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import { HABITS_REFUSED } from '../../src/house/rules/refusal.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Automation, AutomationId } from '../../src/scheduler/automation.ts';
 import { schedulerModule } from '../../src/scheduler/module.ts';
@@ -112,7 +113,10 @@ export async function schedulerLab(
   };
   const b = await botsStart(t, wire, o.tools, (dir) => [
     ...(o.modules?.(dir) ?? []),
-    schedulerModule({ dir, scripts, ...(o.disk === undefined ? {} : { disk: o.disk }) }),
+    schedulerModule({
+      ...{ dir, scripts, offersRefused: HABITS_REFUSED },
+      ...(o.disk === undefined ? {} : { disk: o.disk }),
+    }),
   ]);
   b.worker.usual = (ctx) => {
     ctx.commit((x) => void ctx.takeInputs(x));

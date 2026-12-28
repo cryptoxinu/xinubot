@@ -59,7 +59,7 @@ import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
-import { awayOf, isImmediate } from './registries.ts';
+import { type OffersRefused, awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
@@ -98,6 +98,7 @@ export interface SchedulerOptions {
   /** Only a test gives it: scripts that no sandbox runs. */
   scripts?: Scripts;
   disk?: Disk;
+  offersRefused?: OffersRefused;
 }
 
 /** What can change which reminders are an alarm, and on which phone. */
@@ -136,7 +137,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
-        ...{ proposals: () => h.port('proposals'), holds, tools },
+        ...{ proposals: () => h.port('proposals'), holds, tools, offersRefused: o.offersRefused ?? {} },
       });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });

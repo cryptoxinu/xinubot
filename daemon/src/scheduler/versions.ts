@@ -11,7 +11,6 @@ import {
 import { type Reader, findRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
-import { refuseHabit } from '../house/rules/refusal.ts';
 import { accessCovers } from '../policy/access.ts';
 import { mcpServer, modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
 import type { AutomationDigests } from '../policy/types.ts';
@@ -45,7 +44,7 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isOwnersJob, isWanted, takesTap } from './right.ts';
-import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
+import { type OffersRefused, findJob, gateOf, jobOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
@@ -173,12 +172,22 @@ export class Versions implements Automations, AutomationDigests {
   readonly #p: Parts;
   readonly #proposals: () => Proposals;
   readonly #holds: StoredHolds;
+  readonly #offersRefused: OffersRefused;
   readonly #tools: () => Tool[];
   /** Set while this class writes a file itself. */
   #writing = false;
 
-  constructor(p: Parts, o: { proposals: () => Proposals; holds: StoredHolds; tools: () => Tool[] }) {
+  constructor(
+    p: Parts,
+    o: {
+      proposals: () => Proposals;
+      holds: StoredHolds;
+      tools: () => Tool[];
+      offersRefused: OffersRefused;
+    },
+  ) {
     this.#p = p;
+    this.#offersRefused = o.offersRefused;
     this.#proposals = o.proposals;
     this.#holds = o.holds;
     this.#tools = o.tools;
@@ -754,9 +763,7 @@ export class Versions implements Automations, AutomationDigests {
     const about = waitingOf(p)?.offer?.about;
     if (about === undefined) return;
     const runner = textIn(p).job?.runner ?? '';
-    // A refusal must commit with the proposal even in a start without the house module.
-    if (runner === 'house') refuseHabit(t, about, this.#p.clock.now());
-    else findJob(runner)?.offerRefused?.(t, about);
+    this.#offersRefused[runner]?.(t, about, this.#p.clock.now());
   }
 
   /** The owner took one on its card. The signature is on the text that the card shows, and that is all of the sheet. */
