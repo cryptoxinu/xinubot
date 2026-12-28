@@ -11,26 +11,33 @@ struct NotesPage: View {
     AskSheet {
       VaultFace(service: flow.name)
       if let choices = flow.notes {
-        HeroWords(
-          title: Text(verbatim: "Notes on \(choices.mac.title)").exactly(),
-          line: Text("Which accounts may your bots read?"))
-        if !choices.accounts.isEmpty {
-          Sentence(alignment: .center) {
-            ForEach(Array(choices.accounts.enumerated()), id: \.element.id) { index, account in
-              PartPill(
-                name: account.title, isOn: choices.selectedAccounts.contains(account.id),
-                id: "notes.account.\(index)"
-              ) { flow.notes?.toggleAccount(account.id) }
+        if choices.isPartial {
+          HeroWords(
+            title: Text(verbatim: "Notes on \(choices.mac.title)").exactly(),
+            line: Text("The Mac sent only part of the list."))
+          Say("Check again when the full list is available so you can tell similar names apart.")
+        } else {
+          HeroWords(
+            title: Text(verbatim: "Notes on \(choices.mac.title)").exactly(),
+            line: Text("Which accounts may your bots read?"))
+          if !choices.accounts.isEmpty {
+            Sentence(alignment: .center) {
+              ForEach(Array(choices.accounts.enumerated()), id: \.element.id) { index, account in
+                PartPill(
+                  name: account.title, isOn: choices.selectedAccounts.contains(account.id),
+                  id: "notes.account.\(index)"
+                ) { flow.notes?.toggleAccount(account.id) }
+              }
             }
           }
+          if !choices.unavailableAccounts.isEmpty {
+            Say(
+              "These account names look alike. Give the accounts distinct names on your Mac, then check again."
+            )
+            Say(choices.unavailableAccounts.joined(separator: ", "), colour: Tint.ink)
+          }
+          if !choices.selectedAccounts.isEmpty { folders(choices) }
         }
-        if !choices.unavailableAccounts.isEmpty {
-          Say(
-            "These account names look alike. Give the accounts distinct names on your Mac, then check again."
-          )
-          Say(choices.unavailableAccounts.joined(separator: ", "), colour: Tint.ink)
-        }
-        if !choices.selectedAccounts.isEmpty { folders(choices) }
         if choices.needsCheck {
           WordButton("Check again", id: "notes.check") { Task { await flow.check() } }
         }
@@ -43,13 +50,9 @@ struct NotesPage: View {
   }
 
   @ViewBuilder private func folders(_ choices: NotesChoices) -> some View {
-    if choices.isPartial {
-      Say("The Mac sent only part of the list. Choose from the folders shown or check again.")
-    } else {
-      PartPill(
-        name: "Every folder, including new ones", isOn: choices.allFolders, id: "notes.all"
-      ) { flow.notes?.toggleAll() }
-    }
+    PartPill(
+      name: "Every folder, including new ones", isOn: choices.allFolders, id: "notes.all"
+    ) { flow.notes?.toggleAll() }
     if !choices.allFolders {
       Say("Choose at least one folder in each account. Pick subfolders separately.")
       ForEach(Array(choices.accounts.enumerated()), id: \.element.id) { number, account in

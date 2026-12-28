@@ -49,8 +49,8 @@ struct NotesChoices {
   var isPartial: Bool { mac.kind == "mac_partial" }
   var isTooMuch: Bool { !allFolders && selectedFolders.count > 50 }
   var canGoOn: Bool {
-    guard !selectedAccounts.isEmpty, !isTooMuch else { return false }
-    if allFolders { return !isPartial }
+    guard !isPartial, !selectedAccounts.isEmpty, !isTooMuch else { return false }
+    if allFolders { return true }
     return selectedAccounts.allSatisfy { account in
       folders(in: account).contains { selectedFolders.contains($0.id) }
     }
