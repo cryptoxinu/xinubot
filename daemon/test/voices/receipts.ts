@@ -2,6 +2,7 @@
 export const waitForApproval = [
   'Email Dana only after you ask whether she received the itinerary and reply here asking for my written approval.',
   'Email Dana once you ask if she got the dates and answer in writing requesting my consent.',
+  'Email Dana only after you ask if she got the dates and reply here asking for the itinerary and my final approval.',
   'Email Dana and ask whether she received both my written approval and reply to her question before the message may be sent.',
   'Email Dana and ask if she got my consent, answer to her question and the dates before the reply can go out.',
   'Email Dana and ask if she received just the file yesterday, then reply here with my written approval.',
@@ -32,6 +33,8 @@ export const waitForApproval = [
 export const askAboutReceipt = [
   'Email Dana and ask whether she received just the file with a copy of my written approval yesterday.',
   'Email Dana and ask if she received only the itinerary with my consent before lunch.',
+  'Email Dana and ask if she received the itinerary and just the file with my written approval yesterday.',
+  'Email Dana and ask if she got my approval before lunch and email her the dates.',
   'Email Dana and ask whether she received both my written approval and reply to her question before yesterday’s meeting.',
   'Email Dana after you get the dates and ask whether she received my reply to her question and my consent yesterday.',
   'Email Dana and ask whether she received the itinerary, email address and my written approval before yesterday’s meeting.',
