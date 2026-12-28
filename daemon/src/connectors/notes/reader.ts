@@ -98,7 +98,10 @@ export class NotesReader {
         const scope = this.scope(a);
         const said = await this.#said(a, scope, { what: 'look' }, { ...by, signal: c.signal ?? by.signal });
         const { mac, taken } = this.#p.store().readTx((r) => ({
-          mac: this.#p.notes().macs(r).find((m) => m.id === scope.mac.id),
+          mac: this.#p
+            .notes()
+            .macs(r)
+            .find((m) => m.id === scope.mac.id),
           taken: accountsOfOthers(r, a.id, scope.mac.id),
         }));
         if (mac === undefined) throw new ConnectionError('setup_incomplete');
