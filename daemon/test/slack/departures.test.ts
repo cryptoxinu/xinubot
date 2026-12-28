@@ -142,7 +142,9 @@ for (const check of ['canSend', 'open']) {
       assert.deepEqual(
         there.asked.slice(start).map((a) => a.method),
         // Before the right to post ends, Slack has to say it to another question too.
-        answer === 'is_member false' ? ['conversations.info'] : ['conversations.info', 'conversations.members'],
+        answer === 'is_member false'
+          ? ['conversations.info']
+          : ['conversations.info', 'conversations.members'],
       );
       if (!room.members.includes(OWNER)) room.members.push(OWNER);
       const path = `/accounts?choices=${account}&conversation=C0TEAM`;
@@ -199,7 +201,10 @@ for (const change of ['departure', 'arrival']) {
       body: JSON.stringify(reply),
     });
     if (left)
-      web.set('slack.com/api/conversations.members', { type: 'application/json', body: JSON.stringify(reply) });
+      web.set('slack.com/api/conversations.members', {
+        type: 'application/json',
+        body: JSON.stringify(reply),
+      });
     const list = connector.channelList(a);
     try {
       await until('the name lookup', () => naming);
