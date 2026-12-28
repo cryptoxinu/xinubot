@@ -142,7 +142,8 @@ export class Exchange implements Phone {
         this.#legs.delete(news.call);
         this.#sounds.ends(news.call);
         if (leg.is === 'owner') return leg.room.ownerLeaves();
-        return leg.room.end(news.how, asksWhat);
+        // A code is read out and nothing more: nobody is asked what came of that, and the voice hears it once.
+        return leg.room.end(news.how, leg.is === 'code' ? null : asksWhat);
     }
   }
   /** Somebody would be on the line with nobody. */
@@ -451,7 +452,7 @@ export class Exchange implements Phone {
       this.#sounds.waitsFor(id);
       void this.#afterCode(id, room);
     } catch (e) {
-      room.end('failed', asksWhat);
+      room.end('failed', null);
       throw e;
     }
   }

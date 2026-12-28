@@ -97,9 +97,10 @@ test('hears.owner: whoever wants the owner themself is heard, by any part of the
     [
       'Is the table for Robin?',
       'Is there parking?',
+      'When is Robin free?',
       'I spoke to the kitchen.',
       'Let me talk to them.x',
-    ].slice(0, 3),
+    ].slice(0, 4),
   );
 });
 

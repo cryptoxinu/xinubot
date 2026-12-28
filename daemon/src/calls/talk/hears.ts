@@ -51,7 +51,7 @@ export function wantsOwner(text: string, name: string): boolean {
   if (first === '') return false;
   const who = `(?:${first}(?: \\p{L}+)?|him|her|them)`;
   return new RegExp(
-    `\\b(?:speak|talk) (?:to|with) ${who}(?!\\p{L})|\\b(?:put|get) ${who} on\\b|\\bis ${first}(?: \\p{L}+)? (?:there|in|around|available|home|free)\\b|\\bpass (?:me|this) to ${who}(?!\\p{L})`,
+    `\\b(?:speak|talk) (?:to|with) ${who}(?!\\p{L})|\\b(?:put|get) ${who} on\\b|(?<!\\b(?:when|what time|which day|where) )\\bis ${first}(?: \\p{L}+)? (?:there|in|around|available|home|free)\\b|\\bpass (?:me|this) to ${who}(?!\\p{L})`,
     'iu',
   ).test(text);
 }

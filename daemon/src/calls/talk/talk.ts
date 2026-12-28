@@ -173,7 +173,8 @@ export class Talk {
       this.#send(
         () => this.#phone.line.ringOwner(this.#o.serviceId, this.#o.callback),
         () => {
-          // Nobody rings, so the bot goes on as if nothing had been asked.
+          // The bot goes on as if nothing had been asked. A telephone that rings all the same is not left ringing.
+          this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
           this.#do(() => this.#set({ owner: null, by: null }));
         },
       );

@@ -176,7 +176,9 @@ export class Answers implements AnsweredCalls {
   }
   #rings(ring: Ringing): void {
     const isHere = this.#p.store().readTx((r) => isTaken(r, ring.id));
-    if (isHere || this.#live.has(ring.id) || this.#live.size >= MOST_AT_ONCE) return;
+    // Each is known by the name of the service and, once it is written down, by ours too.
+    const atOnce = new Set(this.#live.values()).size;
+    if (isHere || this.#live.has(ring.id) || atOnce >= MOST_AT_ONCE) return;
     this.#go(ring.id, (live) => this.#answer(ring, live));
   }
   #go(key: string, work: (live: Running) => Promise<void>): void {

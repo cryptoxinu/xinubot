@@ -357,7 +357,7 @@ test('talk.account_closed: the service closes the account, so calls end cleanly 
   const view = (await x.d.phone.call('GET', '/calls')) as unknown as { line?: { state: string } };
   assert.equal(view.line?.state, 'closed');
   // Everything else goes on.
-  assert.equal((await x.d.phone.call('GET', '/state'))['error'], undefined);
+  assert.equal((await x.d.phone.call('GET', '/state?after=0'))['error'], undefined);
 });
 
 test('talk.closed_at_the_dial: the account is closed right after the signature, and nobody is called', async (t) => {

@@ -70,6 +70,7 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'system.paused': NOT_DONE,
   'system.resumed': NOT_DONE,
   'lease.changed': NEEDS_OTHER,
+  'vault.openers': 'only once a device of the owner has set up the vault, which is switched off',
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,

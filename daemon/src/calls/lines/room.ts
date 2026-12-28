@@ -398,8 +398,8 @@ export class Room {
   // -- The end
 
   /**
-   * `asks`: what is asked of the voice once more, so that the owner reads in a sentence what came of it. Null: this process
-   * ends, and nothing is waited for.
+   * `asks`: what is asked of the voice once more, so that the owner reads in a sentence what came of it. Null: there
+   * is nothing to write, or this process ends and waits for nothing.
    */
   end(how: How, asks: ((lines: string) => string) | null): void {
     if (this.isOver) return;

@@ -102,7 +102,8 @@ test('answer.off: nobody is answered before the owner has signed, and nobody aft
   assert.equal(x.line.takes.length, 0);
   const sheet = await x.answers({ appointments: false });
   assert.equal(sheet.greeting, "Hi, Robin Lark's phone, how can I help? I'm taking notes while we talk.");
-  await until('the one that rings is answered', () => x.line.takes.length === 1);
+  await until('the one that rings is answered', () => x.cards().length === 1);
+  assert.equal(x.line.takes.length, 1);
   await x.answer(x.card(), { kind: 'hang_up' });
   await x.over();
   const view = await x.d.phone.change('POST', '/calls/answering/off', {});
@@ -297,7 +298,7 @@ test('answer.urgent: an emergency goes to the owner at once, and is taken down w
   assert.equal(x.line.thoughts.length, 0, 'nobody thinks about it first');
   await x.d.waited(20_000);
   await until('they are told what to do', () => x.line.now().said.some((s) => /call 911/.test(s)));
-  assert.equal(x.line.now().owner, 'no');
+  await until('nothing rings any more', () => x.line.now().owner === 'no');
 });
 
 test('answer.asked_outright: it goes the same way as in a call of the bot', async (t) => {
