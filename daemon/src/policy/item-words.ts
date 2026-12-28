@@ -67,11 +67,12 @@ const ACTS: Readonly<Record<string, string>> = {
 };
 const actOf = (name: string): string | undefined => ACTS[name] ?? ACTS[`${name}.*`];
 
+const EVERY = 'Every bot';
 /** Each with what follows it: "Poppy may create events in your personal calendar". */
 const SETTINGS: Readonly<Record<string, (who: string, act: string) => string>> = {
   allow: (who, act) => `${who} may ${act} without asking`,
   always_ask: (who, act) => `${who} needs your OK each time to ${act}`,
-  block: (who, act) => `${who} may never ${act}`,
+  block: (who, act) => (who === EVERY ? `No bot may ${act}` : `${who} may never ${act}`),
 };
 const LIMITS: Readonly<Record<string, string>> = {
   day: 'In a day, all together',
@@ -97,7 +98,7 @@ function connector(key: string, value: Json): string {
   if (tool === undefined)
     return `Your bots may ${value === null || rule.enabled === false ? 'no longer ' : ''}use the connector ${server}`;
   const act = `use ${tool} of ${server}`;
-  if (value === null || rule.setting === 'block') return `Your bots may never ${act}`;
+  if (value === null || rule.setting === 'block') return `No bot may ${act}`;
   if (rule.setting === 'always_ask') return `Your bots need your OK each time to ${act}`;
   return `Your bots may ${act}${rule.setting === 'allow' ? ' without asking' : ', as your rules say'}`;
 }
@@ -116,7 +117,7 @@ function access(key: string, value: Json): string {
   if (kind !== undefined)
     return `Messages to ${PEOPLE[kind] ?? named(kind)} ${value === 'send' ? 'go out without being shown to you' : 'are shown to you first'}`;
   const bot = botOfAccess(key);
-  const who = bot === null ? 'Every bot' : named(bot);
+  const who = bot === null ? EVERY : named(bot);
   if (value === null)
     return bot === null ? 'Nothing is chosen for every bot' : `${who} does as every bot does`;
   const said = accessValue(value);
@@ -175,7 +176,7 @@ function setting(key: string, value: Json, called?: string): string {
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');
-  const who = bot === '*' ? 'Every bot' : named(bot);
+  const who = bot === '*' ? EVERY : named(bot);
   const answer = typeof value === 'string' ? SETTINGS[value] : undefined;
   if (answer === undefined)
     return `${who}${space === '*' ? '' : ` in ${named(space)}`}, ${name}: ${said(value)}`;

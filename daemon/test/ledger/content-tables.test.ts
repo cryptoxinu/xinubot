@@ -99,6 +99,9 @@ const GOES: Record<string, Record<string, string>> = {
   'the pictures that were read (L48b, its own rows in the list of L12)': {
     ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
   },
+  'the pictures that a model has made (X57, its own row in the list of L12)': {
+    made_pictures: 'prompt source_blob blob',
+  },
   'what a sentence that teaches was about, and what a run made of a task (L89a, in the list of rows of L12)':
     {
       ...{ taught: 'wish', task_runs: 'plan' },

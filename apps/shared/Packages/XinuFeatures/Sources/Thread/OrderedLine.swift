@@ -14,25 +14,29 @@ struct OrderedLine: View {
   var body: some View {
     Group {
       if order.message == nil {
-        words
+        line { words }
       } else {
         Button(action: goThere) {
-          HStack(spacing: Space.tight) {
+          line {
             words
             Image(systemName: "arrow.up").accessibilityHidden(true)
           }
-          .frame(minHeight: Size.target).contentShape(.rect)
         }
         .buttonStyle(RowStyle())
-        // The line is low and its area is not.
-        .padding(.vertical, -Space.card)
         .accessibilityHint("Goes to your message")
       }
     }
+    // The line is low and its area is not. It has the same place with and without a way to the message.
+    .padding(.vertical, -Space.card)
     .accessibilityIdentifier("message.ordered")
     .font(Letters.small).foregroundStyle(Tint.text2)
     .padding(.horizontal, Space.l)
     .frame(maxWidth: .infinity, alignment: isOwners ? .trailing : .leading)
+  }
+
+  private func line(@ViewBuilder _ content: () -> some View) -> some View {
+    HStack(spacing: Space.tight) { content() }
+      .frame(minHeight: Size.target).contentShape(.rect)
   }
 
   private var words: some View {

@@ -969,12 +969,35 @@ public struct HostRestarting: Codable, Sendable, Equatable {
   }
 }
 
-/// The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12).
+/// The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). source is missing for the battery inside.
 public struct HostLowPower: Codable, Sendable, Equatable {
   public var percent: Int
+  public var source: Source?
 
-  public init(percent: Int) {
+  public init(percent: Int, source: Source? = nil) {
     self.percent = percent
+    self.source = source
+  }
+
+  public enum Source: OpenEnum {
+    case ups
+    case unknown(String)
+
+    public static let known: [Self] = [.ups]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ups": self = .ups
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ups: "ups"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

@@ -7,9 +7,13 @@ import { dataDir } from '../store/datadir.ts';
 import type { FileParts } from '../tools/files/parts.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { lookLinks, lookTool } from '../tools/look/look.ts';
+import { pictureTool } from '../tools/picture/picture.ts';
 import type {} from '../runtime/module.ts';
 import { type PictureDesk, pictureDesk } from './desk.ts';
 import { PictureIndex, type PicturePlace } from './index.ts';
+import { idMaker } from '../ids.ts';
+import { PictureMaking } from './make/maker.ts';
+import { MadeRows } from './make/rows.ts';
 import { PictureService } from './service.ts';
 import type {} from './types.ts';
 
@@ -22,7 +26,7 @@ export interface PicturesOptions {
   places?: (h: Host, place: PicturePlace) => void;
 }
 
-/** What models get of pictures, what is written down of them, and the tool that looks again (L48b). */
+/** What models get of pictures, what is written down of them, the tool that looks again (L48b) and the one that makes some (X57). */
 export function picturesModule(o: PicturesOptions): DaemonModule {
   let desk: PictureDesk | null = null;
   return {
@@ -64,7 +68,19 @@ export function picturesModule(o: PicturesOptions): DaemonModule {
           }),
         ),
       );
+      const making = new PictureMaking({
+        ...{ client, redactor, store, blobs, pictures, rows, labels, log },
+        makers: () => h.port('pictureMakers'),
+        allowed: () => h.port('allowedChain'),
+        budget: () => h.port('budget'),
+        workspaces: () => parts().workspaces,
+        made: new MadeRows({ store, clock, newId: idMaker(clock) }),
+      });
+      h.extend('toolRegistry', (r) =>
+        r.register(pictureTool({ making, store, labels, folder, files: parts })),
+      );
       registerFacts('look', '*', []);
+      registerFacts('picture', '*', []);
       registerLinks('look', lookLinks, { opens: false });
       registerSystemJob('pictures.upkeep', 'every@10m', () =>
         Promise.try(() => {

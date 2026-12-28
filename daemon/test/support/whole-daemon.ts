@@ -235,8 +235,10 @@ export async function wholeDaemon(
     without?: string[];
     /** The module of this name fails while it is wired. */
     unwired?: string;
-    /** The module of this name is not there, and the start knows that it ought to be. */
-    missing?: string;
+    /** The module of this name fails after it has been wired, when all that it registers with others is there already. */
+    torn?: string;
+    /** The modules of these names are not there, and the start knows that they ought to be. */
+    missing?: string | readonly string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
@@ -372,9 +374,17 @@ export async function wholeDaemon(
   const tears = (): void => {
     throw new Error('broken by the test');
   };
+  const tearsLate = (m: DaemonModule): DaemonModule => ({
+    ...m,
+    wire(h) {
+      m.wire(h);
+      h.extend('devices', tears);
+    },
+  });
+  const missing = [o.missing ?? []].flat();
   const running = await start({
     ...{ clock, log },
-    ...(o.missing === undefined ? {} : { expects: [o.missing] }),
+    ...(missing.length === 0 ? {} : { expects: missing }),
     entries: [
       ...shipped(
         {
@@ -400,14 +410,15 @@ export async function wholeDaemon(
         },
         () => link,
       )
-        .filter((e) => !(o.without ?? []).includes(e.module.name) && e.module.name !== o.missing)
+        .filter((e) => !(o.without ?? []).includes(e.module.name) && !missing.includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
           return { ...e, module };
         })
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e))
-        .map((e) => (e.module.name === o.unwired ? { ...e, module: { ...e.module, wire: tears } } : e)),
+        .map((e) => (e.module.name === o.unwired ? { ...e, module: { ...e.module, wire: tears } } : e))
+        .map((e) => (e.module.name === o.torn ? { ...e, module: tearsLate(e.module) } : e)),
       { module: extra },
     ],
     steps: {
@@ -462,7 +473,7 @@ export async function wholeDaemon(
     }));
   onEnd(t, stop);
   // Without the part that a test takes out, others may be out as well.
-  if (o.unwired === undefined && o.missing === undefined) requireWhole();
+  if (o.unwired === undefined && o.torn === undefined && missing.length === 0) requireWhole();
   if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();

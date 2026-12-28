@@ -71,8 +71,8 @@ public final class News {
   public private(set) var jumps = 0
   /// When the Mac is expected back from the restart that the owner prepared. Nil: none is on its way.
   public private(set) var macBackAt: Millis?
-  /// The level at which the Mac stopped everything, as its battery was nearly empty. Nil: it is not.
-  public private(set) var emptyAt: Int?
+  /// What the Mac said as it stopped everything, for its battery or its UPS was nearly empty. Nil: it is not.
+  public private(set) var emptied: HostLowPower?
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
@@ -87,7 +87,7 @@ public final class News {
     if isReplaced || missed.contains(where: { $0.kind == .purge }) { library.purges += 1 }
     isUnsure = false
     // What happened in between is not known, so neither is said any more.
-    (macBackAt, emptyAt) = (nil, nil)
+    (macBackAt, emptied) = (nil, nil)
   }
 
   /// The Mac goes on by itself this long after the time that was named, if nobody has restarted it.
@@ -112,14 +112,14 @@ public final class News {
       case .healthChanged(let change) where change.component == "library_files":
         library.fileChanged(in: nil)
       case .healthChanged(let change):
-        if change.component == "host.battery", change.state == "ok" { emptyAt = nil }
+        if change.component == "host.battery", change.state == "ok" { emptied = nil }
         health += 1
       case .hostRestarting: health += 1
       case .hostReturned, .systemResumed:
-        emptyAt = nil
+        emptied = nil
         health += 1
       case .hostLowPower(let power):
-        emptyAt = power.percent
+        emptied = power
         health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .homeChanged(let change):

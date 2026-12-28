@@ -106,13 +106,14 @@ export function webModule(o: WebOptions): DaemonModule {
       const { clock } = h;
       const store = (): Store => h.store;
       const blobs = () => h.port('blobs');
-      const paused = (): boolean => h.store.readTx(isPaused);
+      const paused = (): boolean => h.optional('pauseSwitch')?.isHeld === true || h.store.readTx(isPaused);
       const egress = new EgressLog({
         ...{ path: join(o.folder, 'logs', 'egress.jsonl'), clock },
         room: () => h.port('quotas').assertRoom('logs'),
       });
       const guarded = new Dialer({
         ...{ clock, log: egress, paused },
+        dated: (host, date, askedAt) => h.optional('timeSaid')?.heard(host, date ?? null, askedAt),
         ...(o.net === undefined ? {} : { net: o.net }),
       });
       const way = new Proxy({

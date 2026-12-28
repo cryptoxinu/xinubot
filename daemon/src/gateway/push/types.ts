@@ -55,7 +55,7 @@ export type PushGate = (item: AttentionItem, wanted: PushLevel, now: number) => 
 /** The one place that decides whether anything speaks. */
 export interface Attention {
   offer(item: AttentionItem): AttentionDecision;
-  /** In `wire`, through `Host.extend`, once: L19a puts its quiet hours and its cap in the place of the default. */
+  /** In `wire`, through `Host.extend`, once: the quiet hours and the cap (L19a). Without it only what nothing holds back goes out. */
   install(gate: PushGate): void;
   /** In `wire`, through `Host.extend`, once: what the owner has said is asked before the gate (L91a). */
   lower(by: Lowers): void;
