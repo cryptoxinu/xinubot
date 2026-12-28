@@ -1098,3 +1098,62 @@ for (const words of [
     assert.deepEqual(plan.requests, []);
   });
 }
+
+for (const words of [
+  'Hotel budget: 150 euros, did you mean for 2 nights? Passengers: 2.',
+  'Hotel budget: 150 euros, did you mean for 2 passengers? Passengers: 2.',
+  'Hotel budget: 150 euros, would that cover 3 days? Passengers: 2.',
+  '150 euros, could you include 2 meals? Passengers: 2.',
+]) {
+  test(`tasks.subject: keep the price in the question in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '150 euros');
+    checkDispute(plan, [passengers, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const [correction, field, replacement, old] of [
+  [
+    'Correction: Hotel excluding flights is 180 EUR instead of 150 EUR.',
+    'hotel budget',
+    '180 EUR',
+    '150 EUR',
+  ],
+  ['Correction: 900 EUR instead of 800 EUR for flights.', 'flight budget', '900 EUR', '800 EUR'],
+  ['Update: Flights without hotel are 900 EUR instead of 800 EUR.', 'flight budget', '900 EUR', '800 EUR'],
+  ['Update: 180 EUR instead of 150 EUR for the hotel.', 'hotel budget', '180 EUR', '150 EUR'],
+  ['Update: 180 EUR instead of 150 EUR not for flights.', 'hotel budget', '180 EUR', '150 EUR'],
+] as const) {
+  for (const offer of [replacement, old, replacement.split(' ')[0]]) {
+    test(`tasks.subject: writer offers ${offer} for "${correction}"`, async (t) => {
+      const words = `Hotel budget:\n${correction}`;
+      const plan = await answer(t, 'flight budget', 'money', words, offer);
+      const evidence = field === 'hotel budget' ? words.slice(0, -1) : correction;
+      assert.equal(plan.requests.length, 1);
+      const request = plan.requests[0] ?? '';
+      assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], field);
+      assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+      if (offer !== replacement) checkDispute(plan, [hotel], ['flight budget']);
+      else if (field === 'hotel budget') checkReply(plan, { [field]: replacement }, ['flight budget']);
+      else checkDispute(plan, [{ name: field, value: replacement, from: 'answer' }, hotel], []);
+    });
+  }
+}
+
+for (const words of [
+  'Hotel budget: 180 EUR or less and up to 900 EUR for the flight budget.',
+  'Flight budget: 900 EUR or lower and at most 180 EUR for the hotel budget.',
+]) {
+  test(`tasks.subject: bind each limit to its own field in "${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words);
+    checkReply(plan, { 'flight budget': '900 EUR', 'hotel budget': '180 EUR' }, []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.subject: a repeated count noun still qualifies both alternatives', async (t) => {
+  const words = 'Passengers: 3 or if cheaper and available 2 passengers.';
+  const plan = await answer(t, 'passengers', 'number', words, '2', false);
+  checkReply(plan, {}, bothMissing);
+  assert.deepEqual(plan.requests, []);
+});
