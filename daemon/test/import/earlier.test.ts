@@ -101,7 +101,10 @@ test('chats.earlier: a renamed transcript in a four-field count leaves its archi
   await purge(x, chat);
   const { report } = await ended(x.d, id);
   const files = report.items.map((item) => item.source);
-  assert.deepEqual([hasArchive(x, archive), files.includes(moved)], [[0, false], false]);
+  assert.deepEqual(
+    [hasArchive(x, archive), files.includes(moved)],
+    [[0, false], false],
+  );
   assert.ok(files.includes(yard));
   assert.deepEqual(isKept(x, 'Zorvelin'), []);
   assert.equal((await x.list(id)).conversations?.pickAgain, true);
@@ -110,6 +113,26 @@ test('chats.earlier: a renamed transcript in a four-field count leaves its archi
   await x.keepChats(waiting.id);
   assert.equal(x.count('SELECT count(*) FROM imported_chats'), 5);
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'A different turn of the log.'"), 1);
+});
+
+test('chats.earlier: a four-field count matches a later import in its own space only', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip({ [moved]: talkOf(5) }));
+  const other = await x.upload(oldZip({ ['sessions/other.jsonl']: talkOf(5) }));
+  const { id } = await x.bring({ archive });
+  const personal = await x.bring({ archive: other, space: 'personal' });
+  earlierCount(x, id);
+  earlierCount(x, personal.id);
+  earlierReports(x);
+  await bringAgain(x, { root: oldFolder(t, { [first]: talkOf(5) }) });
+  const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+  assert.ok(row);
+  await purge(x, 'och:' + String(row['chat']));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+  assert.deepEqual(hasArchive(x, other), [1, true]);
+  await x.keepChats(personal.id);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE space = 'personal'"), 5);
 });
 
 const path = 'sessions/main.json';
