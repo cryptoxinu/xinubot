@@ -5,7 +5,9 @@ import XinuSync
 struct NotesChoices {
   let mac: ConnectionChoice
   let accounts: [ConnectionChoice]
+  let unavailableAccounts: [String]
   private let folders: [ConnectionChoice]
+  private let unavailableFolders: [ConnectionChoice]
   private(set) var selectedAccounts: Set<String>
   private(set) var selectedFolders: Set<String>
   private(set) var allFolders = false
@@ -14,21 +16,34 @@ struct NotesChoices {
     guard let first = choices.first, first.kind == "mac" || first.kind == "mac_partial",
       choices.allSatisfy({ !$0.id.isEmpty && !$0.title.isEmpty })
     else { return nil }
-    let accounts = choices.filter { $0.kind == "account" }
+    let accounts = choices.filter { $0.kind == "account" || $0.kind == "ambiguous_account" }
     let kinds = Set(accounts.map { "folder:\($0.id)" })
-    let folders = choices.filter { kinds.contains($0.kind) }
+    let blockedKinds = Set(kinds.map { "ambiguous_\($0)" })
+    let folders = choices.filter { kinds.contains($0.kind) || blockedKinds.contains($0.kind) }
     guard !accounts.isEmpty, accounts.count <= 20, accounts.count == kinds.count,
       Set(folders.map(\.id)).count == folders.count,
       choices.count == 1 + accounts.count + folders.count
     else { return nil }
+    // Earlier daemons can send two ordinary rows that read the same on the sheet.
+    func unavailable(_ rows: [ConnectionChoice]) -> Set<String> {
+      let groups = Dictionary(grouping: rows, by: \.title)
+      let blocked = groups.filter { _, group in
+        group.count > 1 || group.contains { $0.kind.hasPrefix("ambiguous_") }
+      }
+      return Set(blocked.keys)
+    }
+    let blockedAccounts = unavailable(accounts)
+    let blockedFolders = unavailable(folders)
     self.mac = first
-    self.accounts = accounts
-    self.folders = folders
-    let selected = accounts.filter { $0.access == .read }
+    self.accounts = accounts.filter { !blockedAccounts.contains($0.title) }
+    unavailableAccounts = blockedAccounts.sorted()
+    self.folders = folders.filter { !blockedFolders.contains($0.title) }
+    unavailableFolders = folders.filter { blockedFolders.contains($0.title) }
+    let selected = self.accounts.filter { $0.access == .read }
     selectedAccounts = Set(selected.map(\.id))
     let included = Set(selected.map { "folder:\($0.id)" })
     selectedFolders = Set(
-      folders.filter { included.contains($0.kind) && $0.access == .read }.map(\.id))
+      self.folders.filter { included.contains($0.kind) && $0.access == .read }.map(\.id))
   }
 
   var isPartial: Bool { mac.kind == "mac_partial" }
@@ -43,6 +58,18 @@ struct NotesChoices {
 
   func folders(in account: String) -> [ConnectionChoice] {
     folders.filter { $0.kind == "folder:\(account)" }
+  }
+
+  func unavailable(in account: String) -> [String] {
+    let rows = unavailableFolders.filter {
+      $0.kind == "folder:\(account)" || $0.kind == "ambiguous_folder:\(account)"
+    }
+    return Set(rows.map(\.title)).sorted()
+  }
+
+  var needsCheck: Bool {
+    isPartial || !unavailableAccounts.isEmpty
+      || selectedAccounts.contains { !unavailable(in: $0).isEmpty }
   }
 
   mutating func toggleAccount(_ id: String) {

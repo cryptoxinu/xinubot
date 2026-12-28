@@ -64,4 +64,32 @@ import XinuSync
     #expect(!repair.isDone)
     #expect(await scene.asked("/policy/pending").isEmpty)
   }
+
+  @Test func aNameUnavailableOnTheMacStaysOutOfTheSelectedScope() throws {
+    let rows = [
+      mac, cloud,
+      ConnectionChoice(id: "other", title: "Work", kind: "ambiguous_account"),
+      ConnectionChoice(id: "a", title: "Bills", kind: "ambiguous_folder:cloud"),
+      ConnectionChoice(id: "b", title: "Receipts (iCloud)", kind: "folder:cloud"),
+      ConnectionChoice(id: "office", title: "Office", kind: "account"),
+      ConnectionChoice(id: "c", title: "Receipts (Office)", kind: "folder:office"),
+    ]
+    var choices = try #require(NotesChoices(rows))
+    #expect(choices.needsCheck)
+    #expect(choices.unavailableAccounts == ["Work"])
+    #expect(choices.unavailable(in: "cloud") == ["Bills"])
+    choices.toggleAccount("other")
+    choices.toggleFolder("a")
+    #expect(!choices.canGoOn)
+    choices.toggleFolder("b")
+    let item = try #require(choices.item(for: "notes"))
+    guard case .object(let value) = item.value else {
+      Issue.record("No Notes scope")
+      return
+    }
+    #expect(
+      value["folders"] == .array([
+        .object(["id": .string("b"), "name": .string("Receipts (iCloud)")])
+      ]))
+  }
 }
