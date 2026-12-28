@@ -533,4 +533,8 @@ for (const { days, delay } of [
     );
     const history = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
     assert.deepEqual(replay(rule, history), { looked: 7, runs: [] });
+    // Retention must not turn the same skipped departure into a successful one.
+    l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    const kept = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
+    assert.deepEqual(replay(rule, kept), { looked: 7, runs: [] });
   });

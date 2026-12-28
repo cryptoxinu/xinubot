@@ -165,3 +165,18 @@ test('house.replay: a late report changes what is known only on arrival', () => 
   assert.deepEqual(replay(departure, untimed).runs, []);
   assert.deepEqual(replay({ ...departure, window: 301 }, untimed).runs, [left]);
 });
+
+test('house.replay: time conditions use receipt while a departure keeps its own time', () => {
+  const nine = at(1, '09:00');
+  const history = past({
+    presence: [
+      { id: 1, device: 'a', state: 'home', at: MONDAY, receivedAt: MONDAY },
+      { id: 2, device: 'a', state: 'away', at: nine - 1_000, receivedAt: nine + 1_000 },
+    ],
+  });
+  const rule: HouseRule = { when: { presence: 'last_leaves' }, do: ON };
+  assert.deepEqual(replay({ ...rule, onlyIf: [{ between: ['08:00', '09:00'] }] }, history).runs, []);
+  assert.deepEqual(replay({ ...rule, onlyIf: [{ between: ['09:00', '10:00'] }] }, history).runs, [
+    nine - 1_000,
+  ]);
+});
