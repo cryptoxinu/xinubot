@@ -686,9 +686,9 @@ export class House {
 
   // What is done.
 
-  start(t: Tx, targets: readonly Target[], cause: Cause, tTap?: number): Started {
+  start(t: Tx, targets: readonly Target[], cause: Cause, tTap?: number, request?: object): Started {
     const { reach } = this.keeper;
-    return this.acts.start(t, targets, { cause, reach, ...(tTap === undefined ? {} : { tTap }) });
+    return this.acts.start(t, targets, { cause, reach, request, ...(tTap === undefined ? {} : { tTap }) });
   }
   /** Waits until each is confirmed or given up, or for `ms`: what is under way then is `sent`. */
   async ended(s: Started, ms?: number): Promise<HouseActOutcome[]> {
