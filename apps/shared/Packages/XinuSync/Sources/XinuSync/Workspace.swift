@@ -240,7 +240,9 @@ public final class Workspace {
       await engine.whenLive { [weak secrets] in await secrets?.refresh() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
       if !isTryOut {
-        await engine.whenLive { [weak self] in await self?.onActivityConnection?() }
+        await engine.whenActivityConnectionOpens { [weak self] in
+          await self?.onActivityConnection?()
+        }
       }
       if let secret {
         await engine.whenLive { [weak engine] in

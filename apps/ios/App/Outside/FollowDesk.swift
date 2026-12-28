@@ -238,9 +238,9 @@ final class FollowDesk {
   private func send(_ pairing: Pairing, retrying workspace: (any ActivityConnection)? = nil) async {
     guard addresses.isCurrent(pairing), let current = open(), current.device == pairing.device
     else { return }
-    // A slow registration can outlast several connections. Only a newer retry supersedes a queued retry.
+    // A delayed callback must not supersede the retry for a newer stream.
     if let workspace {
-      guard current.workspace === workspace else { return }
+      guard current.workspace === workspace, SyncEngine.activityRetryIsCurrent else { return }
       latestRetry = UUID()
     }
     await addresses.settle(
@@ -250,7 +250,8 @@ final class FollowDesk {
       }, with: current.mac, for: pairing,
       while: { [latestRetry] in
         guard let workspace else { return true }
-        return self.latestRetry == latestRetry && self.open()?.workspace === workspace
+        return SyncEngine.activityRetryIsCurrent && self.latestRetry == latestRetry
+          && self.open()?.workspace === workspace
       })
   }
 

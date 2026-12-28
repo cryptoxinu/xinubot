@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
@@ -82,6 +83,7 @@ public actor SyncEngine {
   /// The talks that were asked for the number of their last message since the last snapshot.
   private var numbered: Set<ThreadId> = []
   private var onLive: [@Sendable () async -> Void] = []
+  private var onActivityConnection: (@Sendable () async -> Void)?
   private var onLink: @Sendable (LinkView) async -> Void = { _ in }
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
@@ -143,6 +145,21 @@ public actor SyncEngine {
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
   func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
+
+  func whenActivityConnectionOpens(_ work: @escaping @Sendable () async -> Void) {
+    onActivityConnection = work
+  }
+
+  /// The callback and the tasks it queues inherit the same lifetime, even if they start on a later connection.
+  /// A tap or a token update outside that callback has no such limit.
+  private final class ActivityRetry: Sendable {
+    private let active = Mutex(true)
+    var isCurrent: Bool { active.withLock { $0 } }
+    func end() { active.withLock { $0 = false } }
+  }
+  @TaskLocal private static var activityRetry: ActivityRetry?
+
+  public static var activityRetryIsCurrent: Bool { activityRetry?.isCurrent ?? true }
 
   /// Says that a connection changed. Which one it was is read again with all others.
   func connectionChanges() -> AsyncStream<Void> {
@@ -408,6 +425,17 @@ public actor SyncEngine {
     set(paused ? .paused : .live)
     await house.say(.linked)
     try await tellPresence()
+    // End this retry with the stream, before another greeting can admit urgent work.
+    let retry = ActivityRetry()
+    defer { retry.end() }
+    if let onActivityConnection {
+      Task {
+        await Self.$activityRetry.withValue(retry) {
+          guard Self.activityRetryIsCurrent else { return }
+          await onActivityConnection()
+        }
+      }
+    }
     for work in onLive { Task { await work() } }
     Task {
       await uploads.hurry()
@@ -1052,10 +1080,13 @@ public actor SyncEngine {
     var body = mutation.body
     body["clientOpId"] = .string(op.uuidString.lowercased())
     let end = ContinuousClock.now + patience
+    let retry = path == "/push/register" ? Self.activityRetry : nil
     // Every try is the same bytes, so that the daemon knows it again.
     var sent: Data?
     var hasLeft = false
     while true {
+      // The desk may have yielded to this actor or a lost answer may have begun another try.
+      if let retry, !retry.isCurrent { throw hasLeft ? NoWord() : unsent }
       if isProven, takes(mutation.route) {
         hasLeft = true
         for (name, after) in times?.fields ?? [:] where sent == nil {
@@ -1065,6 +1096,8 @@ public actor SyncEngine {
         let bytes = try sent ?? daemon.bytes(body, for: method, path)
         sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
+          // A late error must not close the replacement stream.
+          if let retry, !retry.isCurrent { throw Self.tells(error) ? error : NoWord() }
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)
             reconnect()
