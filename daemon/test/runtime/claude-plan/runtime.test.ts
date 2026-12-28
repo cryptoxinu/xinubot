@@ -739,6 +739,45 @@ test('R-637.5: an unattended run waits on `plan_busy` while the owner is on its 
   assert.ok(!calls.includes('dropWait'), 'before the deadline the wait mark stays');
 });
 
+// R-637 point 5, the deadline: when the whole wait span has passed and the owner is STILL on the sign-in, the run does
+// not take the plan out from under him. It drops its mark and falls to its chain this turn -- the next model, or an end
+// with the reason on an empty chain (`provider_not_allowed`, never `out_of_budget`) -- rather than reserving the plan
+// beside the owner. RED before the fix: the deadline returned null, so the run reserved and pushed to the model while the
+// owner was mid-turn on his own plan.
+test('R-637.5: past the wait deadline with the owner still busy, the run falls to its chain, not a reservation', async () => {
+  const calls: string[] = [];
+  const planLeaves = {
+    probe: () => true,
+    ownerBusy: () => true,
+    beginWait: () => 0, // a first-wait at time 0: the 15-minute deadline is long past the test clock, so the span is over
+    dropWait: () => calls.push('dropWait'),
+    reserve: () => (calls.push('reserve'), { turn: { id: 'plt_x', leaveId: 'pll_x', work: 'all' } }),
+    send: () => ({ ok: true }),
+    settle: () => undefined,
+    release: () => undefined,
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()], planLeaves });
+  const { events, taken } = await turn(m, {
+    run: { attended: false },
+    input: [
+      userEntry(
+        part('owner', { type: 'text', text: 'run under the leave once the owner has waited out' }, HOME),
+      ),
+    ],
+  });
+
+  assert.equal(done(events).reason, 'error', `the turn ends down its chain; got ${types(events).join(',')}`);
+  assert.equal(
+    done(events).error?.code,
+    'provider_not_allowed',
+    'it hands the run to its next model, not out_of_budget',
+  );
+  assert.equal(m.transport.sessions.length, 0, 'nothing was pushed to the model beside the owner');
+  assert.ok(calls.includes('dropWait'), 'the deadline drops the wait mark');
+  assert.ok(!calls.includes('reserve'), 'it never reserves the plan beside the owner');
+  assert.equal(taken, false, 'the owner message stays unread: the run moved on without consuming it');
+});
+
 // EN-18: a restart re-drives the run with nothing new and no resumed call. When this run's OWN last step ENDED cleanly
 // (`reason === 'end'`), the answer is already stored and `screen.repair` re-delivers it on a crash, so the turn must
 // finish without opening a child or asking again -- the owner must not be answered twice. The test is the step's

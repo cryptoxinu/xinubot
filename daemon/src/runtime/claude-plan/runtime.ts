@@ -582,9 +582,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (!leaves.ownerBusy(account, ctx.run.id)) return null;
     const until = leaves.beginWait(ctx.run.id, account) + PLAN_BUSY_WAIT_MS;
     if (this.#deps.clock.now() >= until) {
-      // The wait has run its whole span: it drops the mark and falls to its chain this turn.
+      // The wait has run its whole span and the owner is STILL on the sign-in. The run does not take the plan out from
+      // under him: it drops the mark and falls to its chain this turn — the next model, or an end with the reason on an
+      // empty chain (`provider_not_allowed`, never `out_of_budget`), not a reservation beside the owner.
       leaves.dropWait(ctx.run.id);
-      return null;
+      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', leaveRefusal('waits')) };
     }
     return { type: 'waiting', needs: 'limit', stepId: ctx.run.id, ref: PLAN_BUSY, expiresAt: until };
   }

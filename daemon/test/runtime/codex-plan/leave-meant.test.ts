@@ -77,3 +77,109 @@ test('codex.leave_meant: with no leave the routine sends nothing to the Codex pl
   );
   assert.equal(markedOn(d, d.account), 0, 'no turn was marked without a leave');
 });
+
+/** A run id of the one shape the store allows: `run_` and twenty-six more, from a short name a test can read back. */
+const rid = (name: string): string => `run_${name.padEnd(26, '0')}`;
+/** The id of a thread the device just made. */
+const tid = (x: Record<string, unknown>): string => String((x['thread'] as { id: string }).id);
+/** Whether the routine took the sign-in: a prompt reached the Codex plan or a turn was marked on it. Polled for a spell
+ * so a routine that would run on the plan has every chance to; a routine held back by the owner-first wait never does. */
+const tookSignIn = async (d: Lab, ms: number): Promise<boolean> => {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (markedOn(d, d.account) > 0 || d.codex.heard.includes('Look at the shop.')) return true;
+    await new Promise((go) => setTimeout(go, 100));
+  }
+  return false;
+};
+
+/** Inserts a bare run row with only the columns the queue and the planner read; the rest default to null. */
+function putRun(
+  d: Lab,
+  o: {
+    id: string;
+    thread: string;
+    state: string;
+    source: string;
+    origin: string;
+    attended: boolean;
+    leaseUntil?: number;
+  },
+): void {
+  const now = d.host.clock.now();
+  d.store.tx((t) =>
+    t
+      .prepare(
+        `INSERT INTO runs (id, root_id, thread_id, bot, space, source, origin, mode, attended, state, model, lane,
+           budget_micro, spent_micro, generation, lease_until, created_at)
+         VALUES (?, ?, ?, 'primary', 'personal', ?, ?, 'ask', ?, ?, '', 'native', 0, 0, 0, ?, ?)`,
+      )
+      .run([
+        o.id,
+        o.id,
+        o.thread,
+        o.source,
+        o.origin,
+        o.attended ? 1 : 0,
+        o.state,
+        o.leaseUntil ?? null,
+        now,
+      ]),
+  );
+}
+
+// R-637 point 5, the Codex wiring: an attended owner turn can be QUEUED in another thread (the owner has just written
+// there) with no plan_account stamped on the row yet. A routine the owner did not start must defer to it even for the
+// ChatGPT plan: `codex-plan` builds its leave engine with the SAME `queuedBusy` the Claude plan uses, so the runtime
+// gate resolves the queued turn its own way (the planner) and, when it would draw on a sign-in of this company, holds
+// the routine back before it takes the sign-in. Here the queued owner run is pinned queued by a running sibling in its
+// thread, so the queue never starts it and `ownerBusyOn` (which reads a stamped account or an in-flight turn) never sees
+// it: only the queued check can hold the routine. RED before the fix, when `codex-plan` built PlanLeaves without
+// `queuedBusy`: the routine ran straight on and marked a turn on the plan beside the owner's own queued message.
+test('codex.leave_meant: a routine waits while the owner sits QUEUED on the sign-in in another thread', async (t) => {
+  const d = await lab(t);
+  await d.host.need('scheduler');
+  await signIn(d);
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
+    account: d.account,
+    work: 'all',
+    turnsPerDay: 10,
+  });
+
+  const ownerThread = tid(await d.phone.change('POST', '/threads', { bot: 'primary', space: 'personal' }));
+  // The running sibling keeps the thread out of the queue's leasable set, so the owner turn below stays queued the
+  // whole test (its lease is held far out, so no sweep reclaims it meanwhile).
+  putRun(d, {
+    ...{
+      id: rid('block'),
+      thread: ownerThread,
+      state: 'running',
+      source: 'bot',
+      origin: 'other',
+      attended: false,
+    },
+    leaseUntil: d.host.clock.now() + 3_600_000,
+  });
+  // The owner's own attended turn, still only queued and not yet stamped: the planner resolves it to this ChatGPT plan.
+  putRun(d, {
+    id: rid('ownerq'),
+    thread: ownerThread,
+    state: 'queued',
+    source: 'owner',
+    origin: 'owner',
+    attended: true,
+  });
+
+  const app = automationApp(d.phone);
+  await app.on(routine());
+  await app.run('shop');
+
+  // Without the wiring the routine reaches the plan in a beat (as the leave-lets-it test above shows); with it, the
+  // owner-first wait holds it off the sign-in and it never does. A generous spell to be sure the chance was there.
+  assert.equal(
+    await tookSignIn(d, 8_000),
+    false,
+    `the routine must not take the sign-in while the owner is queued on it: ${d.lines.slice(-12).join('')}`,
+  );
+  assert.equal(markedOn(d, d.account), 0, 'no turn was marked beside the owner’s queued message');
+});
