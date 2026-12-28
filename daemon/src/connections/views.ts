@@ -333,11 +333,11 @@ const viewOfGuide = (g: SetupGuide): NonNullable<ServiceView['guide']> => ({
   ...{ id: g.id, name: g.name, ownedBy: g.ownedBy },
   steps: g.steps.map((s) => ({
     ...{ say: s.say, kind: s.kind },
-    ...(s.kind === 'open' && s.url !== undefined ? { url: s.url } : {}),
+    ...((s.kind === 'open' || s.kind === 'check') && s.url !== undefined ? { url: s.url } : {}),
     ...(s.kind === 'copy' ? { text: s.value } : {}),
     ...(s.kind === 'admin' ? { text: s.request } : {}),
     ...(s.kind === 'enter' ? { entry: s.entry, secret: s.secret } : {}),
     ...(s.kind === 'enter' && s.fromFile !== undefined ? { fromFile: s.fromFile } : {}),
-    ...(s.kind === 'sign' ? { key: s.key } : {}),
+    ...(s.kind === 'sign' && s.key !== undefined ? { key: s.key } : {}),
   })),
 });

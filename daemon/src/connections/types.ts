@@ -217,7 +217,11 @@ export interface ConnectionDescriptor {
    * owner has allowed for it alone ends.
    */
   otherPerson?(t: Tx, a: Account): void;
-  ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
+  /**
+   * With neither `missing` nor `found` the step is done. `found`: it is not, and nothing is wrong: this is what is known so
+   * far. `at`: the step that has to be done again first.
+   */
+  ownStep?(a: Account, c: Credentials, step: number): Promise<OwnStep>;
   /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
@@ -297,10 +301,19 @@ export type SetupStep = { say: string } &
     | { kind: 'open'; run: 'own'; url?: never }
     | { kind: 'copy'; value: string }
     | { kind: 'enter'; entry: string; secret: boolean; fromFile?: 'google_client_json' }
-    | { kind: 'check'; run: 'registration' | 'reachable' | 'own' }
-    | { kind: 'sign'; key: string }
+    /** `url`: where the owner puts right what is missing. */
+    | { kind: 'check'; run: 'registration' | 'reachable' | 'own'; url?: string }
+    | { kind: 'sign'; key: string; run?: never }
+    /** What is signed names the account, so `waits` of the descriptor says what it is, and `ownStep` whether it is. */
+    | { kind: 'sign'; run: 'own'; key?: never }
     | { kind: 'admin'; request: string }
   );
+export interface OwnStep {
+  url?: string;
+  missing?: string;
+  found?: string;
+  at?: number;
+}
 export interface SetupGuide {
   id: string;
   name: string;
@@ -334,7 +347,13 @@ export type SignInAnswer =
     };
 /** A check while a guide is open: the step where it stands now, counted from 1, and what is missing. */
 export type GuideAnswer =
-  | { status: 'step'; step: { guide: string; n: number; of: number }; missing?: string; url?: string }
+  | {
+      status: 'step';
+      step: { guide: string; n: number; of: number };
+      missing?: string;
+      found?: string;
+      url?: string;
+    }
   | { status: 'ready' };
 
 export type ConnectGuard = (space: string, d: { id: string; group: Group }) => ConnectionReason | null;
