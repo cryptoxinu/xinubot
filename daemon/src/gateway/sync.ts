@@ -187,7 +187,7 @@ export class Sync {
           const open = "SELECT rowid AS n, * FROM cards WHERE state = 'open' AND";
           for (const [n, row] of rows(t, open, after, newest.cards)) {
             const entry = cardRecord(row);
-            if (seen.card(entry)) yield { list: 'cards', entry, next: behind(n) };
+            if (seen.card(entry)) yield { list: 'cards', entry: seen.cardForDevice(entry), next: behind(n) };
           }
           break;
         }
@@ -221,7 +221,8 @@ export class Sync {
             for (let i = skip; i < all.length; i++) {
               const message = one.get([Number(all[i]?.['n'])]);
               const next = { list, after, skip: i + 1 };
-              if (message !== undefined) yield { list: 'messages', entry: messageRecord(t, message), next };
+              if (message !== undefined)
+                yield { list: 'messages', entry: messageRecord(t, message, seen), next };
             }
             [after, skip] = [n, 0];
           }

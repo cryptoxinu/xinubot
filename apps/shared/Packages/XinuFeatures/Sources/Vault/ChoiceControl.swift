@@ -63,6 +63,7 @@ private struct SignedList: View {
   var body: some View {
     Facts {
       row("Where", signs.places)
+      if !signs.shops.isEmpty { row("Shops of the limit", signs.shops) }
       row("Who", signs.bots)
     }
     .accessibilityIdentifier("\(id).signs")

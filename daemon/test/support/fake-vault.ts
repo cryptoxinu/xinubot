@@ -164,7 +164,7 @@ export class FakeVault {
       ...(owner !== null || this.recoveryPub === null ? {} : { recovery: wrap(key, this.recoveryPub) }),
     };
     this.#hold(item, version, key);
-    const isOpen = owner === null || g.held === true || this.chosen.get(item)?.choice === 'always';
+    const isOpen = owner === null || g.held === true;
     return {
       ...{ item, version, how, envelope, ...this.#words(g, key) },
       ...(isOpen ? { hostWrap: wrap(key, this.#host.pub) } : {}),

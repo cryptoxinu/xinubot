@@ -4,9 +4,12 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import { registerAudience, registerServerTools } from '../../src/policy/index.ts';
 import { type OrderAsked, orderIn, orderReader } from '../../src/policy/order-reader.ts';
 import type { OrderRead } from '../../src/policy/types.ts';
+import type { CardContent } from '../../src/store/index.ts';
 import { type Call, mail, mcp, send, typeInto } from '../fakes/fixture-tools.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { BOTH, PRIVATE, policyStart } from '../support/policy-start.ts';
+import { sample } from '../support/routes.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 // The owner's own order is the yes for exactly what it says (R-023, R-547). A model says which words those are. Here it
 // tells the truth, or says yes to everything in every way that it could: what is proven is the check of the code.
@@ -650,6 +653,44 @@ test('policy.ordered: after a refusal the same act is a question again', async (
     });
 });
 
+test('policy.ordered: a clock that is put back takes nothing away that has happened since', async (t) => {
+  const HOUR = 60 * 60_000;
+  for (const what of ['deny', 'never', 'once', 'question', 'draft'] as const)
+    await t.test(what, async (t) => {
+      const x = await lab(t);
+      const { p } = x;
+      // So that the permission is older than the message on every clock.
+      p.clock.set(2 * HOUR);
+      const w = await chat(x, 'Add Red to Tickets.', ['Red']);
+      p.clock.set(-HOUR);
+      assert.equal((await p.judge(w.ctx, x.call('Red'))).answer, 'allow', 'nothing has happened yet');
+      if (what === 'question' || what === 'draft') {
+        const of = {
+          threadId: w.run.threadId,
+          runId: w.run.id,
+          createdBy: 'engine' as const,
+          labels: NO_LABELS,
+        };
+        const card: CardContent =
+          what === 'draft'
+            ? { kind: 'draft', body: sample('DraftCard') }
+            : { kind: 'question', body: { prompt: 'Now?', allowFreeText: true } };
+        const id = p.tx((tx) => tx.putCard({ ...of, ...card }));
+        p.tx((tx) => tx.updateCard(id, { state: 'resolved', resolvedBy: p.phone.deviceId }));
+      } else {
+        const { says } = x.model;
+        x.model.says = () => null;
+        const id = (await p.propose(w.ctx, x.call('Red'))).action?.id ?? '';
+        p.decide(id, what);
+        if (what === 'once') await p.send(w.ctx, id);
+        x.model.says = says;
+      }
+      assert.notEqual((await p.judge(w.ctx, x.call('Red'))).answer, 'allow');
+      assert.equal(p.service.done.length, what === 'once' ? 1 : 0);
+      await w.end();
+    });
+});
+
 test('policy.ordered: what went out by an order says so, and which message it was', async (t) => {
   const x = await lab(t);
   const { p } = x;
@@ -682,7 +723,7 @@ test('policy.ordered: the reader has its time for all that it does, also for fin
       stepId: 'stp',
       labels: PRIVATE,
     },
-    ...{ said: [{ id: 'msg', text: WORDS, at: 0 }], tool: 'mcp:tickets:create', operation: 'call', out },
+    ...{ said: [{ id: 'msg', text: WORDS }], tool: 'mcp:tickets:create', operation: 'call', out },
   }).then((x) => (answer = x));
   await clock.advance(7_999);
   assert.equal(answer, 'still waiting');

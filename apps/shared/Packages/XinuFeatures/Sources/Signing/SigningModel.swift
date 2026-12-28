@@ -35,7 +35,9 @@ final class SigningModel {
   }
 
   let item: SigningItem
-  private(set) var content: Content = .loading
+  /// What the sheet shows. While this device may have missed a removal, a text that no card watches over is not there.
+  var content: Content { isHeldBack ? .loading : shown }
+  private var shown: Content = .loading
   /// Parse a large folder once, when its bytes have been checked.
   private(set) var newBot: NewBotText?
   /// The verified copy stays on the sheet through signing, even if the connection goes away.
@@ -100,6 +102,9 @@ final class SigningModel {
 
   /// What the change of the rules on this sheet asks for, to write it down again when the rules moved on.
   @ObservationIgnored private var items: [JSONValue]?
+  /// Up to which removal the words on the sheet are clean.
+  @ObservationIgnored private var purges = 0
+  @ObservationIgnored private var isReading = false
   /// It was written down again, so the card that it came from says nothing about it any more.
   @ObservationIgnored private var isPutDownAnew = false
 
@@ -120,6 +125,73 @@ final class SigningModel {
     }
     if case .draft = item.request, item.card != nil { draftProgress = .waiting }
   }
+
+  // MARK: Words that no card watches over
+
+  /// What can change around the sheet while it is open.
+  struct Around: Equatable {
+    let purges: Int
+    let jumps: Int
+    let routines: Int
+    let isSigning: Bool
+  }
+  var around: Around {
+    Around(
+      purges: workspace.purges, jumps: workspace.jumps, routines: workspace.news.automations,
+      isSigning: isSigning)
+  }
+
+  /// A card goes with its words, and the sheet with the card. These were read from the Mac or brought along by a page,
+  /// and nobody takes them from the sheet.
+  private var hasOwnWords: Bool {
+    switch item.request {
+    // The version of the app is no word of the owner's, and it goes also to a Mac that this device cannot follow.
+    case .owner(.rollback): false
+    case .owner(.automation), .owner(.policy): true
+    default: card == nil
+    }
+  }
+
+  private var isHeldBack: Bool {
+    guard workspace.isUnsure, hasOwnWords else { return false }
+    switch shown {
+    case .keys, .refused: return false
+    default: return true
+    }
+  }
+
+  /// Not while the face is asked: what is signed then is what was shown. `isStillAsked` looks once more after it.
+  func lookAgain() async {
+    guard hasOwnWords, !isSigning else { return }
+    switch shown {
+    // The keys are told once and are the words of nobody.
+    case .loading, .keys, .refused: return
+    default: break
+    }
+    guard workspace.purges == purges else { return letGo() }
+    guard !isDone, case .owner(.automation(let automation), _, let words, _) = shown else { return }
+    do {
+      let now = try await lines(of: automation)
+      guard !isSigning, !isDone, !Task.isCancelled else { return }
+      guard workspace.purges == purges else { return letGo() }
+      guard let now else { return refuse(Self.changedRoutine) }
+      // The same version, and another says who works for it or what it costs. That is read again.
+      if now != words { show(.owner(.automation(automation), change: nil, words: now)) }
+    } catch {
+      // Without an answer nothing is known to have changed. Before anything is signed it is read once more.
+    }
+  }
+
+  private func letGo() {
+    guard !isDone else { return close() }
+    (botPicture, before, items, problem) = (nil, [:], nil, nil)
+    refuse(Self.removed)
+  }
+
+  static let removed =
+    "Something was removed from your Mac, or it came back from a backup, while this was open. Nothing was signed. Open it again if you still want it."
+  static let changedRoutine =
+    "This has changed since you opened it, or it was answered already. Nothing was signed. Open it again to see how it is now."
 
   // MARK: In front
 
@@ -198,6 +270,13 @@ final class SigningModel {
 
   /// Asked once more between the face and the outbox.
   private func isStillAsked() async throws -> Bool {
+    if hasOwnWords {
+      guard workspace.isClean(purges) else { return false }
+      if case .owner(.automation(let automation), _, let words, _) = shown {
+        let now = try await lines(of: automation)
+        guard now == words, workspace.isClean(purges) else { return false }
+      }
+    }
     guard let card, !isPutDownAnew else { return true }
     let latest = try await workspace.store.signingCard(card.id, proposal: draftProposal)
     newest = latest
@@ -272,6 +351,10 @@ final class SigningModel {
         var refreshed = original
         refreshed.flags = now.flags
         refreshed.notes = now.notes
+        // What is stated of the place is of this moment too, and the sheet shows it as the approval has it.
+        refreshed.facts = now.facts
+        refreshed.warnings = now.warnings
+        refreshed.recipients = now.recipients
         // A competing draft also rules out sending under a grant on the previous proposal.
         if original.grantMaySend, original.noGrant == nil, now.flags.contains(.otherDraft) {
           refreshed.grantMaySend = false
@@ -345,7 +428,7 @@ final class SigningModel {
 
   private func show(_ new: Content, bot: NewBotText? = nil) {
     newBot = bot
-    content = new
+    shown = new
     termsCover = [:]
     if case .mandate(let sheets, _) = new {
       for sheet in sheets { termsCover.merge(sheet.covered) { first, _ in first } }
@@ -368,7 +451,7 @@ final class SigningModel {
   }
 
   /// A warning stands in the place of the sheet, and there is no way to sign.
-  var isStopped: Bool { !passed.isSuperset(of: strange) }
+  var isStopped: Bool { !isHeldBack && !passed.isSuperset(of: strange) }
 
   /// "Go on, the address is right": leads back to the sheet, for this once.
   func insist() {
@@ -411,7 +494,19 @@ final class SigningModel {
   }
 
   func load() async {
-    guard case .loading = content else { return }
+    guard case .loading = shown else { return }
+    // A second call can come while the first one still reads, and its words are as old as that.
+    guard !isReading else { return await read() }
+    isReading = true
+    let before = around
+    purges = before.purges
+    await read()
+    isReading = false
+    // What happened meanwhile found nothing on the sheet yet.
+    if around != before { await lookAgain() }
+  }
+
+  private func read() async {
     await readLimits()
     switch item.request {
     case .decision(let approval, let decision):
@@ -572,7 +667,7 @@ final class SigningModel {
       let whole: String
       if let blob {
         whole = try await Self.wholeBot(change, blob: blob, in: workspace)
-        guard case .loading = content else { return }
+        guard case .loading = shown else { return }
       } else {
         whole = change
       }
@@ -584,38 +679,40 @@ final class SigningModel {
         wasLive = workspace.link.isLive
         message = "The bot’s picture is unavailable. Try opening this again."
         let picture = try await BotPicture.image(digest, in: workspace)
-        guard case .loading = content else { return }
+        guard case .loading = shown else { return }
         botPicture = picture
       }
       show(.owner(body, change: whole), bot: bot)
     } catch {
-      guard case .loading = content else { return }
+      guard case .loading = shown else { return }
       if await wasNotRead(error, wasLive: wasLive, message: message) { await load() }
     }
   }
 
   /// Everything that each version does, as the Mac says it. Only the number of exactly that version is signed.
   private func showAutomations(_ automation: OwnerAutomation) async {
-    let body = OwnerBody.automation(automation)
     let wasLive = workspace.link.isLive
     do {
-      let all = try JSONDecoder().decode(
-        AutomationsAnswer.self, from: await workspace.read("/automations"))
-      let sheets =
-        all.automations.flatMap { [$0.waiting, $0.again].compactMap(\.self) } + (all.resting ?? [])
-      let asked = automation.items.compactMap { item in sheets.first { $0.ref == item } }
-      guard !asked.isEmpty, asked.count == automation.items.count,
-        asked.allSatisfy({ !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-      else {
+      guard let words = try await lines(of: automation) else {
         return refuse("This was answered already, or it is no longer asked.")
       }
-      let words = asked.flatMap { sheet in
-        sheet.text.split(separator: "\n").map(String.init)
-      }
-      show(.owner(body, change: nil, words: words))
+      show(.owner(.automation(automation), change: nil, words: words))
     } catch {
       if await wasNotRead(error, wasLive: wasLive) { await showAutomations(automation) }
     }
+  }
+
+  /// Nil: one of them is no longer asked for in exactly this version.
+  private func lines(of automation: OwnerAutomation) async throws -> [String]? {
+    let all = try JSONDecoder().decode(
+      AutomationsAnswer.self, from: await workspace.read("/automations"))
+    let sheets =
+      all.automations.flatMap { [$0.waiting, $0.again].compactMap(\.self) } + (all.resting ?? [])
+    let asked = automation.items.compactMap { item in sheets.first { $0.ref == item } }
+    guard !asked.isEmpty, asked.count == automation.items.count,
+      asked.allSatisfy({ !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+    else { return nil }
+    return asked.flatMap { $0.text.split(separator: "\n").map(String.init) }
   }
 
   /// Whether to ask again at once. Without a way to the Mac it is asked when there is one.
@@ -907,7 +1004,7 @@ final class SigningModel {
     let signed: [AutomationRef]? =
       if case .automation(let request) = body { request.items } else { nil }
     let (keys, isWhole) = await workspace.missingHookKeys(for: signed)
-    if !keys.isEmpty { content = .keys(keys) }
+    if !keys.isEmpty { shown = .keys(keys) }
     if !isWhole { note = HookKeyWords.later }
   }
 

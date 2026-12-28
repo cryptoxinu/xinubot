@@ -305,9 +305,10 @@ public struct UpdateUndoAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.
+/// no_room: too little is free on the Mac. no_memory: other work on the Mac needs its memory. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.
 public enum TryFault: OpenEnum {
   case noRoom
+  case noMemory
   case purgeRunning
   case notUp
   case fell
@@ -317,11 +318,12 @@ public enum TryFault: OpenEnum {
   case macosOld
   case unknown(String)
 
-  public static let known: [Self] = [.noRoom, .purgeRunning, .notUp, .fell, .failed, .notReached, .notOurs, .macosOld]
+  public static let known: [Self] = [.noRoom, .noMemory, .purgeRunning, .notUp, .fell, .failed, .notReached, .notOurs, .macosOld]
 
   public init(rawValue: String) {
     switch rawValue {
     case "no_room": self = .noRoom
+    case "no_memory": self = .noMemory
     case "purge_running": self = .purgeRunning
     case "not_up": self = .notUp
     case "fell": self = .fell
@@ -336,6 +338,7 @@ public enum TryFault: OpenEnum {
   public var rawValue: String {
     switch self {
     case .noRoom: "no_room"
+    case .noMemory: "no_memory"
     case .purgeRunning: "purge_running"
     case .notUp: "not_up"
     case .fell: "fell"
@@ -348,16 +351,18 @@ public enum TryFault: OpenEnum {
   }
 }
 
-/// model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs.
+/// model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. id: the copy that is started again. When it is gone the answer is no_try, and no new one is made.
 public struct TryStart: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var model: Bool
   public var version: String?
+  public var id: String?
 
-  public init(clientOpId: ClientOpId, model: Bool, version: String? = nil) {
+  public init(clientOpId: ClientOpId, model: Bool, version: String? = nil, id: String? = nil) {
     self.clientOpId = clientOpId
     self.model = model
     self.version = version
+    self.id = id
   }
 }
 
@@ -746,6 +751,113 @@ public struct PlaceAnswer: Codable, Sendable, Equatable {
   public init(askId: String, place: PhonePoint? = nil) {
     self.askId = askId
     self.place = place
+  }
+}
+
+public struct NotesAccount: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+
+  public init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+}
+
+public struct NotesFolder: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var account: String
+  public var shared: Bool?
+
+  public init(id: String, name: String, account: String, shared: Bool? = nil) {
+    self.id = id
+    self.name = name
+    self.account = account
+    self.shared = shared
+  }
+}
+
+/// excerpt: some words around what was looked for. A locked note has its title alone.
+public struct FoundNote: Codable, Sendable, Equatable {
+  public var id: String
+  public var title: String
+  public var account: String
+  public var folder: String
+  public var folderName: String
+  public var changed: Millis
+  public var created: Millis?
+  public var locked: Bool?
+  public var shared: Bool?
+  public var excerpt: String?
+
+  public init(id: String, title: String, account: String, folder: String, folderName: String, changed: Millis, created: Millis? = nil, locked: Bool? = nil, shared: Bool? = nil, excerpt: String? = nil) {
+    self.id = id
+    self.title = title
+    self.account = account
+    self.folder = folder
+    self.folderName = folderName
+    self.changed = changed
+    self.created = created
+    self.locked = locked
+    self.shared = shared
+    self.excerpt = excerpt
+  }
+}
+
+/// askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on.
+public struct NotesAnswer: Codable, Sendable, Equatable {
+  public var askId: String
+  public var reason: Reason?
+  public var accounts: [NotesAccount]?
+  public var folders: [NotesFolder]?
+  public var notes: [FoundNote]?
+  public var text: String?
+  public var cut: Bool?
+  public var more: Bool?
+
+  public init(askId: String, reason: Reason? = nil, accounts: [NotesAccount]? = nil, folders: [NotesFolder]? = nil, notes: [FoundNote]? = nil, text: String? = nil, cut: Bool? = nil, more: Bool? = nil) {
+    self.askId = askId
+    self.reason = reason
+    self.accounts = accounts
+    self.folders = folders
+    self.notes = notes
+    self.text = text
+    self.cut = cut
+    self.more = more
+  }
+
+  public enum Reason: OpenEnum {
+    case waiting
+    case refused
+    case closed
+    case gone
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.waiting, .refused, .closed, .gone, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "waiting": self = .waiting
+      case "refused": self = .refused
+      case "closed": self = .closed
+      case "gone": self = .gone
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .waiting: "waiting"
+      case .refused: "refused"
+      case .closed: "closed"
+      case .gone: "gone"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -2395,9 +2507,10 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var notes: [DraftNote]?
   public var mayHaveGone: String?
   public var warnings: [String]?
+  public var facts: [DraftFact]?
   public var grant: GrantBody?
 
-  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, facts: [DraftFact]? = nil, grant: GrantBody? = nil) {
     self.actionId = actionId
     self.content = content
     self.text = text
@@ -2414,6 +2527,7 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.notes = notes
     self.mayHaveGone = mayHaveGone
     self.warnings = warnings
+    self.facts = facts
     self.grant = grant
   }
 }
@@ -3688,7 +3802,7 @@ public struct ExtensionUpdate: Codable, Sendable, Equatable {
   }
 }
 
-/// Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `not_known`: nothing says any more where it came from.
+/// Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `import_again`: automatic fetching stopped after two interruptions. The owner can import it again. `not_known`: nothing says any more where it came from.
 public struct ExtensionOff: Codable, Sendable, Equatable {
   public var since: Int
   public var found: Found
@@ -3705,10 +3819,11 @@ public struct ExtensionOff: Codable, Sendable, Equatable {
     case sameFiles
     case otherFiles
     case unreachable
+    case importAgain
     case notKnown
     case unknown(String)
 
-    public static let known: [Self] = [.notLooked, .looking, .offered, .sameFiles, .otherFiles, .unreachable, .notKnown]
+    public static let known: [Self] = [.notLooked, .looking, .offered, .sameFiles, .otherFiles, .unreachable, .importAgain, .notKnown]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -3718,6 +3833,7 @@ public struct ExtensionOff: Codable, Sendable, Equatable {
       case "same_files": self = .sameFiles
       case "other_files": self = .otherFiles
       case "unreachable": self = .unreachable
+      case "import_again": self = .importAgain
       case "not_known": self = .notKnown
       default: self = .unknown(rawValue)
       }
@@ -3731,6 +3847,7 @@ public struct ExtensionOff: Codable, Sendable, Equatable {
       case .sameFiles: "same_files"
       case .otherFiles: "other_files"
       case .unreachable: "unreachable"
+      case .importAgain: "import_again"
       case .notKnown: "not_known"
       case .unknown(let value): value
       }
@@ -5840,15 +5957,17 @@ public struct RecordHistoryQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.
+/// automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. baseTag: the tag of what it began from, and absent for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.
 public struct AutomationPutRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var baseVersion: Int?
+  public var baseTag: AutomationTag?
   public var automation: JSONObject
 
-  public init(clientOpId: ClientOpId, baseVersion: Int? = nil, automation: JSONObject) {
+  public init(clientOpId: ClientOpId, baseVersion: Int? = nil, baseTag: AutomationTag? = nil, automation: JSONObject) {
     self.clientOpId = clientOpId
     self.baseVersion = baseVersion
+    self.baseTag = baseTag
     self.automation = automation
   }
 }
@@ -6305,14 +6424,18 @@ public struct AutomationStateRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.
+public typealias AutomationTag = String
+
+/// The versions that the owner had on the screen when they acted, and the tag of the view, if it had one. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.
 public struct AutomationSeen: Codable, Sendable, Equatable {
   public var version: Int
   public var approvedVersion: Int?
+  public var tag: AutomationTag?
 
-  public init(version: Int, approvedVersion: Int? = nil) {
+  public init(version: Int, approvedVersion: Int? = nil, tag: AutomationTag? = nil) {
     self.version = version
     self.approvedVersion = approvedVersion
+    self.tag = tag
   }
 }
 
@@ -6326,7 +6449,7 @@ public struct AutomationRunRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.
+/// What became of it at once. started: somebody has taken it up, so this was asked before. soon: it begins in a moment. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.
 public struct AutomationRunAnswer: Codable, Sendable, Equatable {
   public var fired: Fired
   public var state: State
@@ -6372,16 +6495,18 @@ public struct AutomationRunAnswer: Codable, Sendable, Equatable {
 
   public enum State: OpenEnum {
     case started
+    case soon
     case next
     case waits
     case not
     case unknown(String)
 
-    public static let known: [Self] = [.started, .next, .waits, .not]
+    public static let known: [Self] = [.started, .soon, .next, .waits, .not]
 
     public init(rawValue: String) {
       switch rawValue {
       case "started": self = .started
+      case "soon": self = .soon
       case "next": self = .next
       case "waits": self = .waits
       case "not": self = .not
@@ -6392,6 +6517,7 @@ public struct AutomationRunAnswer: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .started: "started"
+      case .soon: "soon"
       case .next: "next"
       case .waits: "waits"
       case .not: "not"
@@ -6424,14 +6550,16 @@ public struct TaskCancelRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.
+/// Who had the task, how it stood, and the run that had claimed it, on the screen of the owner. When one of them is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.
 public struct TaskSeen: Codable, Sendable, Equatable {
   public var toBot: Slug?
   public var state: TaskState
+  public var claimedBy: String?
 
-  public init(toBot: Slug? = nil, state: TaskState) {
+  public init(toBot: Slug? = nil, state: TaskState, claimedBy: String? = nil) {
     self.toBot = toBot
     self.state = state
+    self.claimedBy = claimedBy
   }
 }
 
@@ -6524,6 +6652,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var name: String
   public var space: Slug
   public var version: Int
+  public var tag: AutomationTag?
   public var approvedVersion: Int?
   public var enabled: Bool
   public var holds: [AutomationHold]
@@ -6546,12 +6675,13 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var again: AutomationSheet?
   public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
     self.space = space
     self.version = version
+    self.tag = tag
     self.approvedVersion = approvedVersion
     self.enabled = enabled
     self.holds = holds
@@ -6638,16 +6768,18 @@ public struct AutomationsAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// free: it runs. Without it a version waits, and ref is what to sign.
+/// free: it runs. Without it a version waits, and ref is what to sign. tag: how it stands now, for the next change.
 public struct AutomationPutAnswer: Codable, Sendable, Equatable {
   public var free: Bool
   public var ref: AutomationRef
   public var proposalId: String?
+  public var tag: AutomationTag?
 
-  public init(free: Bool, ref: AutomationRef, proposalId: String? = nil) {
+  public init(free: Bool, ref: AutomationRef, proposalId: String? = nil, tag: AutomationTag? = nil) {
     self.free = free
     self.ref = ref
     self.proposalId = proposalId
+    self.tag = tag
   }
 }
 
@@ -7972,9 +8104,11 @@ public enum AttentionWord: OpenEnum {
 
 public struct AccountsQuery: Codable, Sendable, Equatable {
   public var choices: AccountId?
+  public var conversation: String?
 
-  public init(choices: AccountId? = nil) {
+  public init(choices: AccountId? = nil, conversation: String? = nil) {
     self.choices = choices
+    self.conversation = conversation
   }
 }
 
@@ -8109,13 +8243,14 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var bots: [String]
   public var can: ConnectionCan
   public var canAdd: [String]?
+  public var hasConversations: Bool?
   public var parts: [ConnectionPart]?
   public var on: String?
   public var note: String?
   public var noteWhere: String?
   public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -8137,6 +8272,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.bots = bots
     self.can = can
     self.canAdd = canAdd
+    self.hasConversations = hasConversations
     self.parts = parts
     self.on = on
     self.note = note
@@ -8508,22 +8644,57 @@ public struct ConnectionChoice: Codable, Sendable, Equatable {
   public var id: String
   public var title: String
   public var kind: String
+  public var access: Access?
+  public var setting: String?
+  public var external: Bool?
 
-  public init(id: String, title: String, kind: String) {
+  public init(id: String, title: String, kind: String, access: Access? = nil, setting: String? = nil, external: Bool? = nil) {
     self.id = id
     self.title = title
     self.kind = kind
+    self.access = access
+    self.setting = setting
+    self.external = external
+  }
+
+  public enum Access: OpenEnum {
+    case none
+    case read
+    case write
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .read, .write]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "read": self = .read
+      case "write": self = .write
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .read: "read"
+      case .write: "write"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
 public struct AccountsAnswer: Codable, Sendable, Equatable {
   public var accounts: [ConnectionView]
   public var services: [ServiceView]
+  public var choicesIncomplete: Bool?
   public var choices: [ConnectionChoice]?
 
-  public init(accounts: [ConnectionView], services: [ServiceView], choices: [ConnectionChoice]? = nil) {
+  public init(accounts: [ConnectionView], services: [ServiceView], choicesIncomplete: Bool? = nil, choices: [ConnectionChoice]? = nil) {
     self.accounts = accounts
     self.services = services
+    self.choicesIncomplete = choicesIncomplete
     self.choices = choices
   }
 }
@@ -10180,14 +10351,16 @@ public struct VaultForgetAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// The backup sets that still hold an item that was removed, and when they go. Without it there are none.
+/// The backup sets that still hold an item that was removed. Without it there are none. They go once a newer set was made and read back that no longer holds it, and not before `goBy`; while the disk with the backups is away they stay. `isAway`: it cannot be reached now.
 public struct VaultInBackups: Codable, Sendable, Equatable {
   public var sets: [Millis]
   public var goBy: Millis
+  public var isAway: Bool?
 
-  public init(sets: [Millis], goBy: Millis) {
+  public init(sets: [Millis], goBy: Millis, isAway: Bool? = nil) {
     self.sets = sets
     self.goBy = goBy
+    self.isAway = isAway
   }
 }
 
@@ -10334,10 +10507,11 @@ public struct FillAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// `setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off "Always".
+/// `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them.
 public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var items: [VaultItem]
   public var setUp: Bool
+  public var closed: Bool?
   public var opens: Bool
   public var key: String?
   public var ownerPub: String?
@@ -10345,10 +10519,12 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var host: Host?
   public var asks: [DeviceId]?
   public var wereAlways: [ItemId]?
+  public var renewed: [ItemId]?
 
-  public init(items: [VaultItem], setUp: Bool, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil) {
+  public init(items: [VaultItem], setUp: Bool, closed: Bool? = nil, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil, renewed: [ItemId]? = nil) {
     self.items = items
     self.setUp = setUp
+    self.closed = closed
     self.opens = opens
     self.key = key
     self.ownerPub = ownerPub
@@ -10356,6 +10532,7 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
     self.host = host
     self.asks = asks
     self.wereAlways = wereAlways
+    self.renewed = renewed
   }
 
   public enum Paper: OpenEnum {
@@ -10583,14 +10760,16 @@ public struct VaultWordsAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer.
+/// `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. `at`: when this version came into the vault.
 public struct VaultEnvelopeAnswer: Codable, Sendable, Equatable {
+  public var at: Millis?
   public var envelope: VaultEnvelope
   public var ownerPub: String
   public var ownerWrap: String
   public var hostPub: String?
 
-  public init(envelope: VaultEnvelope, ownerPub: String, ownerWrap: String, hostPub: String? = nil) {
+  public init(at: Millis? = nil, envelope: VaultEnvelope, ownerPub: String, ownerWrap: String, hostPub: String? = nil) {
+    self.at = at
     self.envelope = envelope
     self.ownerPub = ownerPub
     self.ownerWrap = ownerWrap
@@ -10718,15 +10897,17 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
+/// `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
 public struct VaultAddAnswer: Codable, Sendable, Equatable {
   public var chip: VaultChip
+  public var version: Int?
   public var messageId: MessageId?
   public var runId: RunId?
   public var leftOut: [String]?
 
-  public init(chip: VaultChip, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
+  public init(chip: VaultChip, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
     self.chip = chip
+    self.version = version
     self.messageId = messageId
     self.runId = runId
     self.leftOut = leftOut
@@ -11802,6 +11983,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/computers/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),

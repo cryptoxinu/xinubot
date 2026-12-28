@@ -36,7 +36,7 @@ final class Chooser {
   /// "Always" without a place would be anywhere, and that is never what the sentence says.
   var canAllow: Bool {
     shown.choice != .always
-      || !shown.places.isEmpty && (shown.everyBot || !shown.bots.isEmpty)
+      || !VaultWords.spots(shown).isEmpty && (shown.everyBot || !shown.bots.isEmpty)
   }
   /// Xinu Host has not answered yet, so bots may still be let in there.
   var isClosing: Bool { item?.closing == true }
@@ -47,9 +47,18 @@ final class Chooser {
   }
 
   func pick(_ choice: VaultChoice) {
+    guard !isBusy else { return }
     guard choice != inForce.choice else {
-      // The tap goes through while it is closing: the owner sees that it does not hold yet.
-      if isClosing, !asks { send(inForce) } else { back() }
+      // Returning from a preview only cancels it, even when the item has a reminder.
+      guard !asks else { return back() }
+      if choice == .ask, desk.content.wereAlways.contains(id) {
+        send(inForce, keepingAsk: true)
+      } else if isClosing {
+        // The tap goes through while it is closing: the owner sees that it does not hold yet.
+        send(inForce)
+      } else {
+        back()
+      }
       return
     }
     var next = shown
@@ -61,6 +70,10 @@ final class Chooser {
     }
     if choice == .always, item?.kind == .card, next.limit == nil {
       next.limit = VaultWords.firstLimit()
+      // The shops where the owner has let it pay before stand there too, so that they need not type them.
+      for shop in usedAt { next.place(at: shop) }
+      let shops = next.places.compactMap(VaultWords.origin)
+      next.limit?.shops = shops.isEmpty ? nil : shops
     }
     change(next)
   }
@@ -85,12 +98,66 @@ final class Chooser {
     change(next)
   }
 
+  // MARK: Where
+
+  /// The shops where the card has paid, by what the Mac wrote down of it.
+  private var usedAt: [String] = []
+  func used(_ log: [VaultUse]) {
+    guard item?.kind == .card else { return }
+    usedAt =
+      log.filter { $0.end == .done || $0.end == .pending }
+      .compactMap { VaultWords.origin($0.place) }.withoutRepeats
+  }
+  /// The shops that the owner can pick from for the limit of a card.
+  var shops: [String] {
+    let places = shown.places.compactMap(VaultWords.origin)
+    return (places + (shown.limit?.shops ?? []) + usedAt).withoutRepeats
+  }
+
+  /// A tick at a shop, as at a bot: "any" goes with its own row, and the last tick that goes means "Ask me".
+  func tick(shop: String) {
+    var next = shown
+    var limit = next.limit ?? CardLimit(currency: VaultWords.firstLimit().currency)
+    var shops = limit.shops ?? []
+    if let index = shops.firstIndex(of: shop) {
+      shops.remove(at: index)
+    } else {
+      shops.append(shop)
+    }
+    guard !shops.isEmpty else { return pick(.ask) }
+    limit.shops = shops
+    next.limit = limit
+    if shops.contains(shop) { next.place(at: shop) }
+    change(next)
+  }
+  func anyShop() {
+    var next = shown
+    next.limit?.shops = nil
+    change(next)
+  }
+
+  /// A place that the owner adds counts for a card that names its shops as well.
+  func add(site origin: String) {
+    var next = shown
+    next.place(at: origin)
+    if let shops = next.limit?.shops { next.limit?.shops = (shops + [origin]).withoutRepeats }
+    change(next)
+  }
+  func remove(place index: Int) {
+    var next = shown
+    let gone = next.places.remove(at: index)
+    if let shop = VaultWords.origin(gone) { next.limit?.shops?.removeAll { $0 == shop } }
+    // Without a shop that is left it could pay nowhere, and that is what "Ask me" says.
+    if !next.places.isEmpty, VaultWords.spots(next).isEmpty { return pick(.ask) }
+    change(next)
+  }
+
   /// What lets bots do less holds at once. What lets them do more is only shown until the owner allows it.
   func change(_ next: VaultWish) {
     guard let item, !isBusy else { return }
     problem = nil
     if next == inForce { return back() }
-    if next.isWider(than: item) || next.choice == .always && next.places.isEmpty {
+    if next.isWider(than: item) || next.choice == .always && VaultWords.spots(next).isEmpty {
       wish = next
     } else {
       send(next)
@@ -109,15 +176,19 @@ final class Chooser {
   /// Said only while "Always" is being picked.
   var risk: String? { shown.choice == .always ? item.flatMap(VaultWords.risk) : nil }
 
-  private func send(_ next: VaultWish) {
+  private func send(_ next: VaultWish, keepingAsk: Bool = false) {
     guard let item, !isBusy else { return }
-    isBusy = true
+    (isBusy, problem) = (true, nil)
     Task {
       defer { isBusy = false }
       do {
-        try await desk.choose(
-          next, for: item, former: former,
-          reason: VaultWords.plain(VaultWords.sentence(item.kind, next, all: true, name: name)))
+        if keepingAsk {
+          try await desk.keepAsking(item)
+        } else {
+          try await desk.choose(
+            next, for: item, former: former,
+            reason: VaultWords.plain(VaultWords.sentence(item.kind, next, all: true, name: name)))
+        }
         (wish, former) = (nil, nil)
       } catch WorkspaceError.notSigned {
         // The owner closed the prompt. What they picked stays to be allowed.
@@ -126,5 +197,19 @@ final class Chooser {
         problem = Words.problem(error)
       }
     }
+  }
+}
+
+extension VaultWish {
+  fileprivate mutating func place(at origin: String) {
+    let new = VaultPlace.site(SitePlace(origin: origin))
+    if !places.contains(new) { places.append(new) }
+  }
+}
+
+extension [String] {
+  fileprivate var withoutRepeats: [String] {
+    var seen: Set<String> = []
+    return filter { seen.insert($0).inserted }
   }
 }

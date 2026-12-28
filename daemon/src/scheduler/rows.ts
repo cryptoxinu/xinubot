@@ -67,6 +67,8 @@ export interface Stored extends AutomationId {
   offerAfter: number | null;
   /** Its bot switched it off, so its bot may switch it on again. Whatever else did waits for the owner. */
   offByBot: boolean;
+  /** Of this row alone: one that is made anew under its name has another. */
+  ownId: string;
   createdAt: number;
 }
 
@@ -82,6 +84,7 @@ const COLUMNS = {
     toldDigest: 'told_digest',
     offerAfter: 'offer_after',
     offByBot: 'off_by_bot',
+    ownId: 'own_id',
     createdAt: 'created_at',
   },
 } as const satisfies Record<Exclude<keyof Stored, keyof AutomationId>, string>;
@@ -202,6 +205,8 @@ export interface Occurrence {
   labels?: Labels;
   /** Since when nobody can say whether what fired it still holds. */
   unknownSince?: number;
+  /** Of a firing by hand: which version was wanted (`tappedOf`). Another one does not run in its place. */
+  tapped?: string;
   createdAt: number;
 }
 export const occurrenceOf = (r: Row): Occurrence => ({
@@ -216,6 +221,7 @@ export const occurrenceOf = (r: Row): Occurrence => ({
   ...(r['ended_at'] === null ? {} : { endedAt: Number(r['ended_at']) }),
   ...(r['labels'] === null ? {} : { labels: JSON.parse(String(r['labels'])) as Labels }),
   ...(r['unknown_since'] === null ? {} : { unknownSince: Number(r['unknown_since']) }),
+  ...(r['tapped'] === null ? {} : { tapped: String(r['tapped']) }),
 });
 export const occurrencesWhere = (
   r: Reader,

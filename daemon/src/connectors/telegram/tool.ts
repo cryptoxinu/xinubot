@@ -25,10 +25,15 @@ import type { TelegramConnector } from './connector.ts';
 
 export const TELEGRAM_TOOL = 'telegram';
 const TIMEOUT_MS = 120_000;
+/** Characters as people see them: of one message, and of a whole answer with its facts and frames (rule 3). */
 const MOST_MESSAGE = 4000;
 const MOST_RESULT = 60_000;
-/** Of the facts and the frames around the texts. */
-const MOST_CHARS = MOST_RESULT + 60_000;
+/** What an answer says beside its messages. */
+const BESIDE = 1000;
+/** The same answer as a computer counts it, where one sign can take a dozen places. */
+const MOST_CHARS = 2 * MOST_RESULT;
+/** A search without a chat goes through so many, the newest of all accounts together (rule 3). */
+const MOST_CHATS = 10;
 const MOST_FILE_BYTES = 20 * 1024 * 1024;
 
 const id = { type: 'string', minLength: 1, maxLength: 128 };
@@ -78,6 +83,16 @@ export interface TelegramToolParts {
 }
 
 const dateText = (at: number): string => new Date(at).toISOString();
+const signs = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** The beginning of a text, never with half a sign at its end, and how many of them it has. */
+function cutTo(text: string, most: number): { text: string; count: number } {
+  let count = 0;
+  for (const { index } of signs.segment(text)) {
+    if (count === most) return { text: text.slice(0, index), count };
+    count += 1;
+  }
+  return { text, count };
+}
 /** The facts of each message, and its words in a block of their own, as far as they fit. */
 function told(
   items: readonly TelegramMessage[],
@@ -85,22 +100,25 @@ function told(
 ): { messages: JsonObject[]; texts: string[]; left: number } {
   const texts: string[] = [];
   const messages: JsonObject[] = [];
-  let room = MOST_RESULT;
+  let [seen, places] = [MOST_RESULT - BESIDE, MOST_CHARS - BESIDE];
   for (const m of items) {
     const clean = mask(m.text).text;
-    const text = clean.slice(0, MOST_MESSAGE);
-    if (text.length > room) break;
-    room -= text.length;
-    if (text !== '') texts.push(bounded('message', 'a Telegram chat', text));
-    messages.push({
+    const { text, count } = cutTo(clean, MOST_MESSAGE);
+    const block = text === '' ? '' : bounded('message', 'a Telegram chat', text);
+    const facts: JsonObject = {
       ...{ ref: { ...m.ref }, date: dateText(m.at), fromOwner: m.sender === 'owner', edited: m.edited },
       ...(m.sender === 'owner' ? {} : { from: mask(m.senderName).text }),
       chatTitle: mask(m.chatTitle).text,
-      ...(text === '' ? {} : { textBlock: texts.length }),
+      ...(text === '' ? {} : { textBlock: texts.length + 1 }),
       ...(clean.length > text.length ? { cut: true } : {}),
       ...(m.replyTo === undefined ? {} : { replyTo: m.replyTo }),
       ...(m.attachment === undefined ? {} : { attachment: { ...m.attachment } }),
-    });
+    };
+    const around = JSON.stringify(facts).length + 1 + block.length - text.length;
+    [seen, places] = [seen - count - around, places - text.length - around];
+    if (seen < 0 || places < 0) break;
+    if (text !== '') texts.push(block);
+    messages.push(facts);
   }
   return { messages, texts, left: items.length - messages.length };
 }
@@ -163,7 +181,16 @@ export function telegramTool(p: TelegramToolParts): Tool {
         );
       },
     );
-  const search = (a: SearchArgs, ctx: ToolContext): Promise<ToolResult> => {
+  /** The newest chats of all these accounts together, by account. One that cannot be read says so in the search itself. */
+  async function newestChats(accounts: readonly Account[], ctx: ToolContext): Promise<Map<string, string[]>> {
+    const { got } = await askEach(accounts, ctx, (x) => telegram.of(x).chats(x, '', MOST_CHATS));
+    const all = got.flatMap(({ account, value }) => value.map((c) => ({ account: account.id, c })));
+    const newest = all.toSorted((x, y) => y.c.lastAt - x.c.lastAt).slice(0, MOST_CHATS);
+    const chats = new Map<string, string[]>();
+    for (const { account, c } of newest) chats.set(account, [...(chats.get(account) ?? []), c.id]);
+    return chats;
+  }
+  const search = async (a: SearchArgs, ctx: ToolContext): Promise<ToolResult> => {
     if (a.chat !== undefined && a.account === undefined)
       throw new XinuError('invalid_argument', 'a chat is named with its account', { field: 'account' });
     const limit = a.limit ?? 20;
@@ -172,10 +199,14 @@ export function telegramTool(p: TelegramToolParts): Tool {
       ...(a.chat === undefined ? {} : { chat: a.chat }),
       ...(a.since === undefined ? {} : { since: a.since }),
     };
+    const chosen = a.chat === undefined ? await newestChats(accountsFor(a.account, ctx), ctx) : null;
     return overAll(
       a.account,
       ctx,
-      (x) => telegram.of(x).search(x, a.query, o),
+      (x) =>
+        telegram
+          .of(x)
+          .search(x, a.query, { ...o, ...(chosen === null ? {} : { among: chosen.get(x.id) ?? [] }) }),
       (found, accounts, rest) => {
         const all = found.toSorted((x, y) => y.at - x.at).slice(0, limit);
         const { messages, texts, left } = told(all, p.mask);

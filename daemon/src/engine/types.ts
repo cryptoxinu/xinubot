@@ -714,7 +714,7 @@ export interface HostMemory {
 /** `tight`: the first to go goes, and nothing large starts. `short`: every large part goes. */
 export type MemoryLevel = 'calm' | 'tight' | 'short';
 /** `machine`: a bot's own Mac. `reader`: a local model that reads. */
-export type Piece = 'machine' | 'browser' | 'reader' | 'embedder';
+export type Piece = 'try' | 'machine' | 'browser' | 'reader' | 'embedder';
 /**
  * `diskBytes`: what its files may still take. `keptBytes`: what of that their volume keeps for them already, so that nobody
  * else sees it as free. `besideBytes`: what goes to the start disk for a while, wherever they lie.
@@ -752,7 +752,7 @@ export interface BigPieces {
    */
   take(piece: Piece, need: Need): Promise<() => void>;
   /**
-   * In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. A machine
+   * In `wire`: how the part ends when memory is short. A machine and a try-out are told at `tight` already, the others at `short`. A machine
    * also hears `disk` when others need the disk.
    */
   onShort(piece: Piece, giveUp: (level: Shortage) => void | Promise<void>): void;

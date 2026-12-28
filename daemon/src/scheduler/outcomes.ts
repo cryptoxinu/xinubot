@@ -4,7 +4,7 @@ import { ownerZone } from '../engine/zone.ts';
 import type { EngineContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import { AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
+import { AUTOMATION_CHANGED_SINCE, AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
@@ -22,13 +22,14 @@ import {
   move,
   putOff,
   retryBooking,
+  retryOf,
   saveState,
   splitOff,
   stateAccount,
   triggerKeys,
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { awayOf, findJob, isOnTime, isTold, namesOf, recheck } from './registries.ts';
+import { awayOf, findJob, isOfBot, isOnTime, isTold, namesOf, recheck } from './registries.ts';
 import { REFUSED, type Refusal, isOurs } from './right.ts';
 import {
   type Occurrence,
@@ -40,6 +41,7 @@ import {
   readOccurrence,
 } from './rows.ts';
 import { type Ended, type Wanted, isWithoutTools, queueRun, takePending } from './runs.ts';
+import { tappedOf } from './tag.ts';
 import type { Versions } from './versions.ts';
 import { timeWords } from './words.ts';
 import type { Found } from './works.ts';
@@ -89,15 +91,21 @@ export class Outcomes {
     this.#versions = o.versions;
   }
 
+  /** The deferred keys wait by themselves even when the work on the others failed. */
+  #split(t: Tx, asked: Fired, later: readonly string[] = []): Fired {
+    const [key] = later;
+    if (key === undefined) return asked;
+    const all = splitOff(t, asked.all, later);
+    this.notKnown(t, { ...asked, all: withKey(t, asked.s, key) });
+    return { ...asked, all };
+  }
+
   /** The code of a firing has answered. A run that is wanted is given by its id. */
   found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
-    const { later = [] } = found;
-    const given = later.length === 0 ? asked : { ...asked, all: splitOff(t, asked.all, later) };
+    const given = this.#split(t, asked, found.later);
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
-    // They wait by themselves now, and not longer than any other.
-    if (later.length > 0) this.notKnown(t, { ...asked, all: withKey(t, asked.s, later[0] ?? '') });
     if (found.is === 'gone') {
       move(this.#p, t, first.id, 'gated_out', { reason: CHANGED });
       return null;
@@ -132,12 +140,16 @@ export class Outcomes {
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
-      const still = atDelivery(t, f);
+      // A static report cannot drop just the part about a lost input. A rebuilt card can.
+      // Booking retries have their own key, separate from the firings checked at delivery.
+      const inputs = cards.length > 0 && retryOf(o) === undefined ? found.worked : undefined;
+      const still = atDelivery(t, f, inputs);
       if (still.unknown === true) {
         this.#keptBack(t, f);
         return null;
       }
-      const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
+      const lost = inputs?.some((key) => !still.keys.includes(key) && !still.eventKeys?.includes(key));
+      const made = still.isGone || lost ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
         return null;
@@ -238,7 +250,8 @@ export class Outcomes {
   }
 
   /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
-  failed(t: Tx, f: Fired, reason: string): string | null {
+  failed(t: Tx, asked: Fired, reason: string, later?: readonly string[]): string | null {
+    const f = this.#split(t, asked, later);
     const [o] = f.all;
     if (o === undefined) return null;
     const { a, s } = f;
@@ -475,6 +488,15 @@ export class Outcomes {
     this.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
   }
 
+  /** What was started by hand was another version than the one in force. The owner may still have this one. */
+  changedSince(t: Tx, s: Stored, keys: readonly string[]): void {
+    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    const who = keys.every(isOfBot) ? 'its bot asked for it' : 'you tapped Run now';
+    const text = `“${name}” has changed since ${who}, so it did not start. Run it as it is now?`;
+    const card = this.#holds.tell(t, s, AUTOMATION_CHANGED_SINCE, text, ['run_now', 'ack']);
+    remember(t, this.#p.clock, s, card, tappedOf(s));
+  }
+
   tell(t: Tx, s: Stored, code: string, text: string, labels?: Labels): void {
     this.#holds.tell(t, s, code, text, undefined, labels);
   }
@@ -513,7 +535,8 @@ const unansweredCard = (t: Tx, f: Fired, state: RunState | null): EngineContent 
   asText(
     `“${f.a.name}” has nothing to say about what started it: ${(state === null ? undefined : WHY_NOT[state]) ?? 'the model could not finish'}.${namesIn(t, f, '\n\nLook for yourself: ')}`,
   );
-const atDelivery = (t: Tx, { s, a, all }: Fired) => recheck(t, s, a, triggerKeys(t, a, all), 'delivery');
+const atDelivery = (t: Tx, { s, a, all }: Fired, inputs?: readonly string[]) =>
+  recheck(t, s, a, inputs ?? triggerKeys(t, a, all), 'delivery');
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname } from 'node:path';
 import { accessModule } from '../access/module.ts';
 import { attentionModule } from '../attention/module.ts';
 import { attentionRulesModule } from '../attention/rules.ts';
@@ -85,8 +85,8 @@ export const tryModules = (o: {
     { module: memoryModule({ dir }) },
     { module: delegationModule({ dir }) },
     { module: schedulerModule({ dir }) },
-    // The way in for other programs is that of the real one.
-    { module: triggersModule({ dir, hookPort: null }) },
+    // The way in for other programs is that of the real one. There is no network, and none that could be looked at.
+    { module: triggersModule({ dir, hookPort: null, isOffline: () => true }) },
     { module: attentionModule() },
     { module: vaultModule({}), ...always },
     { module: viewsModule(), ...always },
@@ -94,7 +94,8 @@ export const tryModules = (o: {
     { module: featuresModule(), ...always },
     {
       module: gatewayModule({
-        listener: waysIn({ run: join(folder, 'run'), address: null }),
+        // Its socket is beside the door (`wayIn`). One for a code cannot be opened there, and no device is paired here.
+        listener: waysIn({ run: dirname(o.door), address: null }),
         release: BUILD_KIND === 'release',
       }),
       ...always,

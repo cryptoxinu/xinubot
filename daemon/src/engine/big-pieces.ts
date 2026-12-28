@@ -8,7 +8,7 @@ import type { BigPieces, HostMemory, HostSample, MemoryLevel, Need, Piece, Short
 
 const GB = 1024 ** 3;
 /** What stays free beside a piece when it starts: more than the mark at which the first one has to go again. */
-const BESIDE = { machine: 8 * GB, reader: 8 * GB, browser: 7 * GB, embedder: 7 * GB } as const;
+const BESIDE = { try: 8 * GB, machine: 8 * GB, reader: 8 * GB, browser: 7 * GB, embedder: 7 * GB } as const;
 /** What stays free beside a machine that is there for good: the mark at which it would have to rest. */
 const BESIDE_FOR_GOOD = 7 * GB;
 /** Under this a machine goes: others on this host need so much of the disk. Sizes of a disk are decimal (R-560). */
@@ -18,11 +18,12 @@ export const MACHINE_DISK_SPARE = 10e9;
 /** A piece that has just started does not hold yet what it will hold, so its whole limit counts for so long. */
 const SETTLES_MS = 2 * 60_000;
 /** The first to go stands first. The daemon is in no list: it is never given up. */
-const ORDER = ['machine', 'browser', 'reader', 'embedder'] as const satisfies readonly Piece[];
+const ORDER = ['try', 'machine', 'browser', 'reader', 'embedder'] as const satisfies readonly Piece[];
 const GOES_AT: Readonly<Record<Piece, MemoryLevel>> = {
-  ...{ machine: 'tight', browser: 'short', reader: 'short', embedder: 'short' },
+  ...{ try: 'tight', machine: 'tight', browser: 'short', reader: 'short', embedder: 'short' },
 };
 const NAMES: Readonly<Record<Piece, string>> = {
+  try: 'a try-out',
   machine: "a bot's Mac",
   browser: 'the browser',
   reader: 'the reader',

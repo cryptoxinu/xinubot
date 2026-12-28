@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { digestOf } from '../../../src/access/manifest.ts';
+import { PRESENT } from '../../../src/access/rows.ts';
 import type { Value } from '../../../src/house/model.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
 import { houseOf } from '../../../src/house/rules/place.ts';
 import { sentence } from '../../../src/house/rules/sentence.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { setAccessManifest } from '../../../src/policy/registries.ts';
 import type { AutomationId } from '../../../src/scheduler/automation.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { automation } from '../../support/automations.ts';
+import { manifests } from '../../support/full-access.ts';
 import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
 import { DAY, HOUR, MINUTE } from '../../support/scheduler-lab.ts';
 import { type FakeDriver, prt } from '../support/fake-house.ts';
@@ -436,4 +440,21 @@ test('K58: asked while the act of a rule is not confirmed yet, the answer names 
     l.asks('why is the front door locked?')?.line ?? '',
     new RegExp(`ront door was locked at \\d\\d:\\d\\d ${because}\\.$`),
   );
+});
+
+test('house.rules: full access writes a rule for the home and turns none on, for that takes the tap of the owner', async (t) => {
+  const all = manifests(PRESENT);
+  const l = await rulesLab(t, things, undefined, (h) => {
+    h.provide('accessManifest', all);
+    setAccessManifest(all);
+  });
+  l.b.item('thing_setting', 'full_access', { choice: 'on', manifest: digestOf(PRESENT) });
+  assert.ok(PRESENT.on.some((r) => r.rowId === 'house.rule'));
+  const { slug, id } = l.wishes('Evening', { when: MOTION, do: [power(HALL, 'on')] });
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [false, []], 'it waits for him');
+  await l.b.accept(id, { plain: true });
+  await l.tells(SENSOR, 'sensor', moves(false));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [true, ['act power "on"']]);
 });

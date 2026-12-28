@@ -157,6 +157,60 @@ test('tonight: when the night ends in the middle of the work, nothing is install
   assert.ok(!u.asked.some((a) => a.startsWith('install')));
 });
 
+/** How the refusal looks to the owner: the bots go on, and one notice says why. */
+async function wasTooLate(u: Updating, on = u.d): Promise<void> {
+  const row = (key: string): unknown => on.rows('SELECT value FROM meta WHERE key = ?', key)[0]?.['value'];
+  await until('the refusal', () => String(row('update_state')).includes('"refused"'));
+  assert.match(String(row('update_state')), /"reason":"no_quiet"/);
+  await until('the bots go on', () => String(row('paused')) !== '1');
+  const told = on.rows("SELECT id FROM cards WHERE json_extract(body, '$.code') = 'update_refused'");
+  assert.equal(told.length, 1);
+  await until('nothing of it is left', () => !existsSync(join(u.d.root, 'update', 'journal.json')));
+}
+
+test('tonight: a Mac that sleeps after our last look at the clock installs nothing in the morning', async (t) => {
+  const u = await atNoon(t);
+  t.after(() => watchFaults(null));
+  await signsForTonight(u);
+  const end = nextLocal(now(u), u.d.store.readTx(ownerZone), 6, 0);
+  assert.equal(u.order.until, end, 'Xinu Host knows when the night ends');
+  await goesTo(u, 5, 55);
+  // Written down and on its way to Xinu Host: from here on only that can still refuse.
+  watchFaults((at) => {
+    if (at === 'before_update_asked') u.d.later(3 * 60 * MINUTE);
+  });
+  while (u.state() === 'tonight') await looks(u);
+  await until('the word of Xinu Host', () => u.asked.length === 3);
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'too late']);
+  await wasTooLate(u);
+});
+
+test('tonight: Xinu Host said yes and the Mac slept before the change, so the same build starts again and says why', async (t) => {
+  const u = await atNoon(t);
+  await signsForTonight(u);
+  await goesTo(u, 5, 55);
+  while (u.state() === 'tonight') await looks(u);
+  await u.asksToInstall();
+  // This process ends for the change, which then does not come.
+  Object.assign(u.seen, { state: 'staged', from: '1.0.0', to: '1.1.0' });
+  const morning = now(u) + 3 * 60 * MINUTE;
+  await wasTooLate(u, await u.asBefore(Promise.resolve(), morning - Date.now()));
+});
+
+test('tonight: a Xinu Host that does not know the end of a night takes no order for one, and one for now', async (t) => {
+  const u = await atNoon(t);
+  u.order.isOld = true;
+  await u.sign(u.d, { tonight: true });
+  await until('the refusal', () => u.state() === 'refused');
+  assert.equal(notices(u, 'update_refused').length, 1, 'said by day, and not after the night');
+  await goesTo(u, 3);
+  await looks(u);
+  assert.deepEqual(u.asked, ['order, 0 fetched']);
+  await signsForNow(u);
+  await u.asksToInstall();
+  assert.equal(u.order.until, undefined);
+});
+
 test('tonight: the owner takes it back, or signs for now instead', async (t) => {
   const u = await atNoon(t);
   const drop = (): Promise<JsonObject> => u.d.phone.change('DELETE', '/update/tonight', {});
@@ -173,6 +227,7 @@ test('tonight: the owner takes it back, or signs for now instead', async (t) => 
   await signsForTonight(u);
   await signsForNow(u);
   await u.asksToInstall();
+  assert.equal(u.order.until, undefined, 'what the owner wants now has no end');
   assert.equal(u.asked.filter((a) => a.startsWith('install')).length, 1);
   await assert.rejects(drop(), { code: 'not_found' });
 });

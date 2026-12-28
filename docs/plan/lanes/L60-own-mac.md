@@ -427,7 +427,7 @@ L60a:
 | `never_elsewhere` | integration | With the guest missing, failed or refused, a `computer` call that named it reaches no helper of the host, no node and no browser |
 | `hosted_none` | integration | An installation with the role `hosted` answers `unsupported` to every call and shows no page |
 | `guest.helper`, `guest.passage` | unit, macOS | The clock is set before the first word; every change of the desktop is said at once and a word each minute; nothing but its three orders does anything; the newest connection of the host counts |
-| `public_symbols` | unit, and the built release | `xinu-vm` and `xinu-guest` link no symbol outside Apple's headers, and no call that finds one by its name; `host-app.ts check` looks at every release |
+| `public_symbols` | unit, and the built release | `xinu-vm` and `xinu-guest` link no symbol outside Apple's headers, those of the frameworks inside a framework among them, and no call that finds one by its name; `host-app.ts check` looks at every release. Of `HelperCore` they have `HostLine` alone, the line and the clock |
 | `daemon.mac` | integration | The built daemon starts with the module on and off; off, `GET /computers` lists the browser alone |
 | `guest_isolation` | manual on a Mac, scripted | ST-140, ST-141: from inside the guest, the host's ports, the local network, the internet without the proxy, a shared folder, the clipboard and sound are all absent |
 

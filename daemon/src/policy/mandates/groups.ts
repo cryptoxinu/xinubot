@@ -12,6 +12,7 @@ import { visible } from '../odd-characters.ts';
 import { talkFor } from './audience.ts';
 import { type GroupNow, type NoGroup, contactGroups } from '../registries.ts';
 import type { ProposedAction } from '../types.ts';
+import { insideQuotes } from '../outside-name.ts';
 
 // What a permission about a group of contacts reaches (R-630). The sheet that is signed names the group, and the group grows
 // and shrinks afterwards. So beside each such term stands whom the owner has been told of, and it reaches nobody else.
@@ -146,7 +147,7 @@ function standing(r: Reader, account?: string): Standing[] {
 }
 
 const short = (words: string): string => {
-  const one = visible(words);
+  const one = insideQuotes(words);
   return one.length > MOST_NAME ? `${one.slice(0, MOST_NAME)}…` : one;
 };
 interface Somebody {

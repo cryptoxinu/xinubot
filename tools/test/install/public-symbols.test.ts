@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { parse as parseYaml } from 'yaml';
+import { ROOT } from '../../src/lib.ts';
 import { linkedIn, publicSymbolProblems, undeclared } from '../../src/public-symbols.ts';
 import { scratchDir } from '../helpers.ts';
 import { mac } from './lab.ts';
@@ -72,29 +74,74 @@ test('public_symbols: an answer of nm in another form is an error, and so is an 
   assert.throws(() => linkedIn('\n'), /names no linked symbol/);
 });
 
-/** A program that uses one class of the framework by its name. */
-function program(t: TestContext, name: string): string {
+/** Builds a program out of these lines, with the frameworks that it asks for. */
+function built(t: TestContext, source: string, ...frameworks: string[]): string {
   const folder = scratchDir(t);
-  const [source, built] = [join(folder, 'main.m'), join(folder, 'main')];
-  writeFileSync(
-    source,
-    `#import <Foundation/Foundation.h>
+  const [file, program] = [join(folder, 'main.m'), join(folder, 'main')];
+  writeFileSync(file, source);
+  execFileSync('/usr/bin/xcrun', [
+    ...['--sdk', 'macosx', 'clang', ...frameworks.flatMap((name) => ['-framework', name])],
+    ...['-o', program, file],
+  ]);
+  return program;
+}
+
+test('public_symbols: in a built program the hidden class is found and the public one is not', mac, (t) => {
+  const using = (name: string): string =>
+    built(
+      t,
+      `#import <Foundation/Foundation.h>
 @interface ${name} : NSObject
 @end
 int main(void) { return [${name} class] == nil; }
 `,
-  );
-  execFileSync('/usr/bin/xcrun', [
-    ...['--sdk', 'macosx', 'clang', '-framework', 'Foundation', '-framework', 'Virtualization'],
-    ...['-o', built, source],
-  ]);
-  return built;
-}
-
-test('public_symbols: in a built program the hidden class is found and the public one is not', mac, (t) => {
-  assert.deepEqual(publicSymbolProblems([program(t, 'VZVirtualMachine')]), []);
-  const hidden = program(t, '_VZVNCServer');
+      ...['Foundation', 'Virtualization'],
+    );
+  assert.deepEqual(publicSymbolProblems([using('VZVirtualMachine')]), []);
+  const hidden = using('_VZVNCServer');
   assert.deepEqual(publicSymbolProblems([hidden]), [
     `${hidden}: _OBJC_CLASS_$__VZVNCServer from Virtualization`,
   ]);
+});
+
+test(
+  'public_symbols: a call that a framework inside another one declares passes, and a hidden one of the same does not',
+  mac,
+  (t) => {
+    // The headers of Spotlight lie in Metadata, which lies in CoreServices. The program takes the calls from CoreServices.
+    const using = (more: string, call: string): string =>
+      built(
+        t,
+        `#include <CoreServices/CoreServices.h>
+${more}
+int main(void) { return ${call} == NULL; }
+`,
+        'CoreServices',
+      );
+    assert.deepEqual(publicSymbolProblems([using('', 'MDItemCreate(NULL, CFSTR("/"))')]), []);
+    const hidden = using('extern void *MDItemCopyAttributesBulk(void);', 'MDItemCopyAttributesBulk()');
+    assert.deepEqual(publicSymbolProblems([hidden]), [
+      `${hidden}: _MDItemCopyAttributesBulk from CoreServices`,
+    ]);
+  },
+);
+
+test('public_symbols: the programs of the bot’s Mac have the line and the clock of HelperCore, and no other part of it', () => {
+  const read = (path: string): string => readFileSync(join(ROOT, 'apps/mac', path), 'utf8');
+  const { targets } = parseYaml(read('project.yml')) as {
+    targets: Record<string, { dependencies?: { package?: string; product?: string }[] }>;
+  };
+  for (const name of ['XinuVM', 'XinuGuest'])
+    assert.deepEqual(
+      targets[name]?.dependencies?.filter((d) => d.package !== 'OwnMac'),
+      [{ package: 'HelperCore', product: 'HostLine' }],
+      name,
+    );
+  const swift = read('Packages/OwnMac/Package.swift');
+  const parts = swift.slice(swift.indexOf('targets: ['), swift.indexOf('.testTarget('));
+  assert.deepEqual(
+    new Set(parts.match(/\.product\([^)]*\)/g)),
+    new Set(['.product(name: "HostLine", package: "HelperCore")']),
+  );
+  assert.match(read('Packages/HelperCore/Package.swift'), /\.target\(name: "HostLine", path: "HostLine"\)/);
 });

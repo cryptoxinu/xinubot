@@ -20,6 +20,7 @@ import { whatItDid } from './named.ts';
 import { openFirst } from './open-thread.ts';
 import type { Disowned } from './ports.ts';
 import { ASIDE, type Changing, type Deed, wayOf } from './under-question.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 /** A notice of this module: it always names its device. */
@@ -34,7 +35,7 @@ const UNANSWERED = 'device_unanswered';
 const NAME_LENGTH = 60;
 /** What a device says of itself stands on one line, and cannot end the quotation it stands in. */
 export const quoted = (name: string): string =>
-  `“${Array.from(name.replace(/[\s\p{C}]+/gu, ' ').replace(/[“”]/gu, '"'))
+  `“${Array.from(insideQuotes(name.replace(/[\s\p{C}]+/gu, ' ')))
     .slice(0, NAME_LENGTH)
     .join('')
     .trim()}”`;

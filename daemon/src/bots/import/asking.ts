@@ -6,7 +6,7 @@ import type { Clock } from '../../ports.ts';
 import { reading } from '../../redact/remembered.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { ProposalDraft, Proposals } from '../proposals.ts';
-import { hasOddCharacters } from './convert/memory.ts';
+import { ODD_NOTE, hasOddCharacters } from './convert/memory.ts';
 import { Keys } from './keys.ts';
 import type { Clean, Sealing } from './sealing.ts';
 import type { Told } from './told.ts';
@@ -89,7 +89,7 @@ export class Asking {
     whole: (item: ReportItem) => readonly ReportItem[] = (one) => [one],
   ): Promise<ReportItem> {
     const { store, sealing, told, isDry } = this.#o;
-    const odd = texts.some((x) => hasOddCharacters(x.text)) ? [ODD] : [];
+    const odd = texts.some((x) => hasOddCharacters(x.text)) ? [ODD_NOTE] : [];
     const said = { ...item, notes: [...item.notes, ...odd] };
     const key = store().readTx((r) => this.known(r, said, what));
     if (typeof key !== 'string') return key;
@@ -133,20 +133,21 @@ export class Asking {
     });
   }
 
-  /** Those that wait on a path or below it, with the file that each came from. */
-  waitingOn(r: Reader, target: string): { id: string; source: string | null }[] {
+  /** Those that wait on a path or below it, with the file that each came from, and by what its folder is known. */
+  waitingOn(r: Reader, target: string): { id: string; source: string | null; from: string | null }[] {
+    const textOr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
     return r
       .prepare(
-        `SELECT id, json_extract(source, '$.path') AS path FROM proposals WHERE state = 'open' AND target = ?1
+        `SELECT id, source ->> '$.path' AS path, source ->> '$.from' AS folder FROM proposals
+         WHERE state = 'open' AND target = ?1
          UNION ALL
-         SELECT id, json_extract(source, '$.path') AS path FROM proposals WHERE state = 'open'
+         SELECT id, source ->> '$.path', source ->> '$.from' FROM proposals WHERE state = 'open'
            AND target >= ?1 || '/' AND target < ?1 || '0' ORDER BY id`,
       )
       .all([target])
-      .map((x) => ({ id: String(x['id']), source: typeof x['path'] === 'string' ? x['path'] : null }));
+      .map((x) => ({ id: String(x['id']), source: textOr(x['path']), from: textOr(x['folder']) }));
   }
 }
-const ODD = 'it holds characters that nobody sees or that turn the line around; read it with care';
 
 /** What a text that cannot be taken says in the report. What stops the whole import goes on. */
 export function refused(item: About, e: unknown): ReportItem {

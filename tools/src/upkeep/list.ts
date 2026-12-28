@@ -3,8 +3,8 @@
  * read came from outside, so only names, versions and days get through. This file needs no package.
  */
 export const KINDS = [
-  ...['fault', 'roots', 'ends', 'gone', 'read'],
-  ...['node', 'system', 'action', 'package', 'swift', 'program'],
+  ...['fault', 'roots', 'ends', 'gone', 'read', 'marks'],
+  ...['node', 'system', 'action', 'package', 'swift', 'program', 'held'],
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -14,7 +14,7 @@ export interface Thing {
   /** What we stand on. */
   have: string;
   newest?: string;
-  /** Since when the newest is out, or the day on which something ends or was read last. */
+  /** Since when the newest is out, or the day on which something ends or was read last. Of what is held: until when. */
   on?: string;
 }
 export interface List {

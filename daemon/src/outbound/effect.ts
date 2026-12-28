@@ -8,7 +8,9 @@ import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
 import type { AccountKind, Policy } from '../policy/types.ts';
 import type { Store } from '../store/index.ts';
+import { wholeText } from '../voices/card.ts';
 import type { Drafts } from '../voices/drafts.ts';
+import { isAsStated } from '../voices/stated.ts';
 import type { Draft } from '../voices/types.ts';
 import { SEND } from './facts.ts';
 import { holdBytes, refusalOf, senderOf, waysOf } from './senders.ts';
@@ -17,14 +19,15 @@ const TIMEOUT_MS = 60_000;
 
 /** The bytes of a draft: its text and, a blank line below, its signature block. */
 export const bytesIn = (text: string, d: Pick<Draft, 'withSignature' | 'context'>): Uint8Array =>
-  new TextEncoder().encode(
-    d.withSignature && d.context.signature !== undefined ? `${text}\n\n${d.context.signature}` : text,
-  );
+  new TextEncoder().encode(wholeText(text, d));
 
-/** What goes out is what the card shows, to the place that it shows (R-105). Throws otherwise. */
+/** What goes out is what the card shows, to the place that it shows (R-105), and all that it stated is so. Throws otherwise. */
 export function mustBeAsShown(r: Reader, drafts: Drafts, d: Draft, a: Action): void {
-  const isSame = sha256Hex(bytesIn(drafts.textOf(r, d), d)) === a.payloadBlob && sameJson(d.target, a.target);
+  const text = drafts.textOf(r, d);
+  const isSame = sha256Hex(bytesIn(text, d)) === a.payloadBlob && sameJson(d.target, a.target);
   if (!isSame) throw new XinuError('approval_mismatch', 'the card shows another message than was approved');
+  if (!isAsStated(r, d, wholeText(text, d), a.facts.shown))
+    throw new XinuError('approval_mismatch', 'what the card said of this message is not so any more');
 }
 
 export function draftOfAction(r: Reader, drafts: Drafts, actionId: string): Draft {

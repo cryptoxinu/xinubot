@@ -2,6 +2,7 @@ import type { TestContext } from 'node:test';
 import type { Json, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
 import { attentionRulesModule } from '../../src/attention/rules.ts';
 import { epochOf } from '../../src/engine/rows.ts';
+import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Automation, AutomationId } from '../../src/scheduler/automation.ts';
@@ -194,7 +195,10 @@ export async function schedulerLab(
   const crash = b.crash.bind(b);
   b.crash = async (meanwhile) => {
     await crash(meanwhile);
-    await isReady();
+    // While everything is paused the routines do not start. The test ends the pause and waits for them.
+    await isReady().catch((e: unknown) => {
+      if (!(e instanceof XinuError && e.code === 'paused')) throw e;
+    });
   };
   lab.limits(10, 100);
   await rest();

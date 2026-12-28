@@ -26,7 +26,9 @@ struct AsideLine: View {
   }
 
   /// Large letters put the button below the line. It stands under the words then, not under the face.
-  private static var underTheWords: CGFloat { Space.xs + Size.Avatar.header + Space.ten }
+  private static var underTheWords: CGFloat {
+    Space.xs + Size.Avatar.header * Avatar.mostGrowth + Space.ten
+  }
 
   private var words: String {
     if isStopping { return "Stopping…" }

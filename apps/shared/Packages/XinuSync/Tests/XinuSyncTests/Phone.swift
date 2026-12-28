@@ -36,16 +36,17 @@ struct Phone {
   ) {
     (self.vault, self.identities, self.mirror, self.hosts) = (vault, identities, mirror, hosts)
     self.slept = slept
-    client = Client(
-      platform: Platform(
-        keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
-        notifier: notifier, links: TestLinks(), session: session),
-      identities: EndingIdentities(inner: identities, end: end),
-      transport: { place, _ in
-        guard case .name(let host) = place else { return nil }
-        return hosts.withLock { $0[host]?.transport }
-      },
-      clock: QuickClock(), now: { slept.date })
+    client = Opened.note(
+      Client(
+        platform: Platform(
+          keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
+          notifier: notifier, links: TestLinks(), session: session),
+        identities: EndingIdentities(inner: identities, end: end),
+        transport: { place, _ in
+          guard case .name(let host) = place else { return nil }
+          return hosts.withLock { $0[host]?.transport }
+        },
+        clock: QuickClock(), now: { slept.date }))
   }
 
   /// The app was ended and starts again.

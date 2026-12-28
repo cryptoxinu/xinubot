@@ -99,8 +99,7 @@ the hand trials", and nothing in it can offer the release.
 | `directory_probe` | none | `pnpm directory:probe`. A service that is not as recorded blocks the release. "Re-run failed jobs" asks again; one that stays wrong is taken out of the build by name and with a reason, in `daemon/src/connections/directory-left-out.json` |
 | `host_app`, for signing only, and for both apps: each job in the environment waits for an approval of its own | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
 | `publish`, only when both apps are signed | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
-| `release_facts` | none | What a Mac sees of both signed apps, as evidence (`evals/update/evidence-mac.ts`) |
-| `release_check` | none; it reads the checks of the commit and the logs of the run | Makes the rest of the evidence (`evidence-asked.ts`) and ends with `scripts/release-check.sh … --before-trials`: every line of rule 19, and only the two records of the owner may be missing |
+| `release_check`, on a Mac, after all others | none; it reads the checks of the commit and the logs of the run | Makes all evidence itself: what a Mac sees of both signed apps (`evals/update/evidence-mac.ts`), and what GitHub and the services say (`evidence-asked.ts`). Evidence counts for a day, and "Re-run failed jobs" keeps what a job that has passed made, so no other job makes any. It ends with `scripts/release-check.sh … --before-trials`: every line of rule 19, and only the two records of the owner may be missing |
 
 **`release-offer.yml`** is the second half, on the same tag. The owner starts it with
 `scripts/owner-setup.sh <commit> finish <owner/name> <tag>`, which hands in the trials of ST-69 and how GitHub is locked.
@@ -108,8 +107,15 @@ the hand trials", and nothing in it can offer the release.
 | Job | Secrets | Does |
 |---|---|---|
 | `signed` | none | Fetches the files of the newest green run of `release-mac.yml` for this tag and commit |
-| `release_facts`, `release_check` | none | As above and made anew. Here no line of rule 19 may be missing |
+| `release_check` | none | As above and made anew. Here no line of rule 19 may be missing |
 | `offer` | write access to releases only; environment `offer`, which holds no secret, after the owner's approval | Holds the draft against what was signed, publishes it as the latest release and reads it back as a Mac does (R-566) |
+
+The log of every job of `release-mac.yml` is evidence. The list comes from the workflow itself, and a job that is not read stands
+in `UNREAD` of `evals/update/evidence-flows.ts` with its reason. A job in neither fails the test.
+
+A version is **published, not proven** until a run of `offer` has read it back. `pnpm release` says so and does nothing else
+before that. Until a version is public, `pnpm release anew` lets go of it: its draft stays under a name that says so, and `offer`
+and `finish` refuse it.
 
 The names of the builder (`XINU_TEAM`, `XINU_PREFIX`) are secrets of the environment `release` like the seven others:
 the logs are public and show a variable as it is. The unsigned build knows neither, nor where releases lie

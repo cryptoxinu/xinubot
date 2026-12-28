@@ -118,9 +118,11 @@ export interface UpdateParts {
   /** Set when a newer build has changed the database and did not come up. */
   waits: Waits | null;
 }
-/** The word was for the night, so nothing changes once it is over. Null: the owner has signed for now. */
+/** The word was for the night, so nothing changes once it is over. Without an end the owner has signed for now. */
+const nightOver = (night: Pick<UpdateJournal, 'until'> | null, now: number): boolean =>
+  night?.until !== undefined && now >= night.until;
 function stillNight(night: Night | null, now: number): void {
-  if (night !== null && now >= night.until) throw because('no_quiet');
+  if (nightOver(night, now)) throw because('no_quiet');
 }
 const ofSpace = (space: string): Labels => ({
   ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
@@ -432,11 +434,14 @@ export class Updates {
 
   // -- Tonight
 
-  /** The word lives for minutes, so Xinu Host has it at once. All else waits for the night. */
-  async #orderForNight({ release }: Night, authority: OwnerSigned): Promise<void> {
+  /**
+   * The word lives for minutes, so Xinu Host has it at once. All else waits for the night. Its end goes along: the Mac may
+   * sleep after our last look at the clock. A Xinu Host that does not know the field takes no such order.
+   */
+  async #orderForNight({ release, until }: Night, authority: OwnerSigned): Promise<void> {
     try {
       if ((await this.see())?.updater !== true) throw because('updater_missing');
-      await this.#h.port('helper').call('system.update.order', { authority, release });
+      await this.#h.port('helper').call('system.update.order', { authority, release, until });
     } catch (e) {
       if (this.#stop.signal.aborted) return;
       this.#h.log.error('update.night', e);
@@ -542,6 +547,7 @@ export class Updates {
     const j: UpdateJournal = {
       ...{ v: 1, step: 'preparing', startedAt: this.#h.clock.now() },
       ...{ from: version(), to: r.version, digest: r.sha256, migrations: shippedMigrations().length },
+      ...(night === null ? {} : { until: night.until }),
       // Also what was not tried, as in a pause: nobody knows whether it would have worked.
       off: this.#h.health().flatMap((p) => (p.state === 'ready' ? [] : [p.module])),
       allowed: (health?.namespaces ?? []).flatMap((n) => (n.permission === 'ok' ? [n.name] : [])),
@@ -702,11 +708,11 @@ export class Updates {
       if (about === 'back' || about === 'returned')
         return this.#wentBack(j, isWhy(seen?.reason) ? seen.reason : 'not_good');
       const isOpen = about === 'placing' || about === 'watching' || about === 'rescue';
-      if (seen !== null && !isOpen && clock.elapsed() >= until)
-        return this.#giveUp(
-          isWhy(seen.reason) ? seen.reason : patience === 0 ? 'interrupted' : 'not_placed',
-          j.to,
-        );
+      if (seen !== null && !isOpen && clock.elapsed() >= until) {
+        // Xinu Host does not begin after the night, also when it had said yes before.
+        const why = nightOver(j, clock.now()) ? 'no_quiet' : patience === 0 ? 'interrupted' : 'not_placed';
+        return this.#giveUp(isWhy(seen.reason) ? seen.reason : why, j.to);
+      }
       await this.#stillAway();
       await this.#wait(POLL_MS);
     }

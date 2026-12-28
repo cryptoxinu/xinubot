@@ -371,12 +371,14 @@
     },
     "notes": {
       "load": "deferred",
-      "lane": "L23",
-      "labels": ["per_result", "private"],
+      "lane": "L91b",
+      "labels": ["per_result", "private", "untrusted"],
       "operations": {
-        "list": { "effect": "read" },
-        "create": { "effect": "external_effect" },
-        "append": { "effect": "external_effect" }
+        "find": { "effect": "read" },
+        "get": { "effect": "read" },
+        "folders": { "effect": "read" },
+        "choose": { "effect": "internal_write" },
+        "hand_over": { "effect": "internal_write" }
       }
     },
     "bot_admin": {

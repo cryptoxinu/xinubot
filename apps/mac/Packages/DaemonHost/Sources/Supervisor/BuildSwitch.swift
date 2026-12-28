@@ -57,7 +57,10 @@ public struct BuildSwitch: Sendable {
   public func make(_ change: UpdateDesk.Change) async {
     _ = await changes {
       switch change {
-      case .place(let digest): try await placer.place(digest)
+      case .place(let digest, let until):
+        // The daemon has ended meanwhile, and the Mac may have slept in that time.
+        try UpdateDesk.stillNight(until, clock)
+        try await placer.place(digest)
       case .back(let version): try await placer.back(to: version)
       case .again(let version): try await placer.again(version)
       }

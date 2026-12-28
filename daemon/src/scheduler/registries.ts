@@ -24,6 +24,8 @@ export interface GateInput {
   recorded?: { url: string; blob: string }[];
 }
 export interface GateOutput {
+  /** A built-in check may have a result to deliver without a model run. */
+  card?: EngineContent;
   wake: boolean;
   /** At most 8,000 characters. */
   context?: string;
@@ -123,6 +125,8 @@ export interface StillTrue {
   keys: readonly string[];
   /** What is handed over in the place of the others, as it is now. */
   events?: JsonObject[];
+  /** Keys represented by those events. By default they replace the member's other, non-deferred keys. */
+  eventKeys?: readonly string[];
   /** Of these events. */
   labels?: Labels;
   /** By its key: the event of one that goes on, where it is not as it was. */
@@ -158,7 +162,13 @@ export interface TriggerParts {
     when: 'start' | 'delivery',
   ): StillTrue;
   /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
-  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  confirm?(
+    id: AutomationId,
+    a: Automation,
+    keys: readonly string[],
+    signal: AbortSignal,
+    onGone?: (key: string) => void,
+  ): Promise<StillTrue>;
   /** Whether whoever watches for these firings is here at all. Without it they are. */
   away?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): Away;
   /** What these firings are of, for the owner: a line each, made of what they have signed. */
@@ -238,6 +248,8 @@ export const namesOf = (r: Reader, id: AutomationId, a: Automation, keys: readon
     a,
     keys.filter((k) => !isByHand(k)),
   ) ?? [];
+/** By the step of a run that asked for it. An owner's names their device's operation, or a card. */
+export const isOfBot = (key: string): boolean => key.startsWith('n:stp_');
 /** What nobody can say is not gone. */
 const isNothing = (s: StillTrue): boolean =>
   s.unknown !== true && s.keys.length + (s.events?.length ?? 0) === 0;
@@ -247,11 +259,12 @@ export async function confirm(
   a: Automation,
   keys: readonly string[],
   signal: AbortSignal,
+  onGone?: (key: string) => void,
 ): Promise<StillTrue & { isGone: boolean }> {
   const parts = triggers.get(a.trigger.kind);
   const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
   if (parts?.confirm === undefined || fired.length === 0) return { keys, isGone: false };
-  const now = await parts.confirm(id, a, fired, signal);
+  const now = await parts.confirm(id, a, fired, signal, onGone);
   const still = { ...now, keys: [...own, ...now.keys] };
   return { ...still, isGone: isNothing(still) };
 }
