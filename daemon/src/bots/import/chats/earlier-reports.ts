@@ -3,7 +3,7 @@ import { handedIn } from '../handed.ts';
 import { earlierCard } from '../report-card.ts';
 import { MOST_FILE_NAMES, type ImportReport, type ReportItem, type Talks } from '../types.ts';
 import { talkOf } from './begins.ts';
-import { countedIn } from './counted.ts';
+import { type Counted, countedIn } from './counted.ts';
 import { shortOf } from './gone.ts';
 
 type Earlier = ImportReport & { chatsBy?: string; chatsWere?: string[] };
@@ -11,16 +11,20 @@ type Earlier = ImportReport & { chatsBy?: string; chatsWere?: string[] };
 const shown = (item: ReportItem): string[] =>
   item.notes.slice(0, Math.min(item.files ?? 0, MOST_FILE_NAMES)).map((name) => item.source + name);
 
-/**
- * Before 0176 the list pointed at the tap that kept its conversations. A finished tap let go of the
- * counts, but the keys of what it kept survive even a purge. Without the counts there is no safe way
- * to assign individual keys to paths, so wait for the last conversation of that import.
- */
-function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, 'readNow'>): Earlier {
-  const card = earlierCard(t, report);
-  const linked = card === undefined ? report : { ...report, card };
-  if (!report.items.some((item) => item.kind === 'conversation')) return { ...linked, earlierKeys: [] };
-  // Even a failed tap releases its own input. Its list can still hold the exact count for a retry.
+/** Only a tap owns chat keys. A list can also have keys for notes that consisted entirely of secrets. */
+function keysOf(t: Tx, { importId, chatsBy, chatsWere = [] }: Earlier): string[] {
+  const ids = chatsBy === undefined ? [importId] : [chatsBy, ...chatsWere];
+  return t
+    .prepare(
+      `SELECT key FROM import_items WHERE proposal_id IS NULL AND import_id IN (SELECT value FROM json_each(?1))
+       UNION SELECT chat FROM imported_chats WHERE import_id IN (SELECT value FROM json_each(?1))`,
+    )
+    .all([JSON.stringify(ids)])
+    .map((row) => shortOf(String(row['key'])));
+}
+
+/** Even a failed tap releases its own input. Its list can still hold the original count for a retry. */
+function countOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, 'readNow'>): Counted | null {
   const source =
     blob ??
     t
@@ -31,42 +35,71 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
       )
       .get([report.importId, report.space])?.['source_blob'];
   const handed = typeof source === 'string' ? handedIn(blobs, source) : null;
-  const counted = countedIn(handed?.more ?? {});
-  // Only a tap owns chat keys. A list can also have keys for notes that consisted entirely of secrets.
-  const { importId, chatsBy, chatsWere = [] } = report;
-  const ids = chatsBy === undefined ? [importId] : [chatsBy, ...chatsWere];
-  const keys = t
-    .prepare(
-      `SELECT key FROM import_items WHERE proposal_id IS NULL AND import_id IN (SELECT value FROM json_each(?1))
-       UNION SELECT chat FROM imported_chats WHERE import_id IN (SELECT value FROM json_each(?1))`,
-    )
-    .all([JSON.stringify(ids)])
-    .map((row) => shortOf(String(row['key'])));
-  // Store the shared fallback once, even for an export with thousands of files.
+  return countedIn(handed?.more ?? {});
+}
+
+/** A keep can have files that arrived after the count. Check coverage once for the entire folder:
+ * one counted path cannot fill a vacancy in each of two different summaries. */
+function summaries(items: ReportItem[], counted: Counted | null, talksOf: (path: string) => Talks) {
+  const hidden = new Set(counted?.keys());
+  const needed = new Map<string, number>();
+  for (const item of items) {
+    if (item.kind !== 'conversation') continue;
+    if (item.files === undefined) {
+      hidden.delete(item.source);
+      continue;
+    }
+    const paths = shown(item);
+    for (const path of paths) hidden.delete(path);
+    const more = item.files - paths.length;
+    if (more > 0) needed.set(item.source, (needed.get(item.source) ?? 0) + more);
+  }
+  const byFolder = Map.groupBy(hidden, (path) => path.slice(0, path.lastIndexOf('/') + 1));
+  const covered = new Map<string, Talks[]>();
+  for (const [folder, total] of needed) {
+    const paths = byFolder.get(folder);
+    if (paths?.length === total) covered.set(folder, paths.map(talksOf));
+  }
+  return covered;
+}
+
+/**
+ * Before 0176 the list pointed at the tap that kept its conversations. A finished tap let go of the
+ * counts, but the keys of what it kept survive even a purge. Without the counts there is no safe way
+ * to assign individual keys to paths, so wait for the last conversation of that import.
+ */
+function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, 'readNow'>): Earlier {
+  const upgrade = report.earlierKeys !== undefined;
+  const card = upgrade ? report.card : earlierCard(t, report);
+  const linked = card === undefined ? report : { ...report, card };
+  if (!report.items.some((item) => item.kind === 'conversation')) return { ...linked, earlierKeys: [] };
+  const counted = countOf(t, report, blob, blobs);
   const talksOf = (path: string): Talks => {
     const seen = counted?.get(path);
     if (seen === undefined || seen.beyond > 0) return 'many';
     return seen.chats.map((c) => talkOf(t, c, report.space));
   };
-  // A group names only its first files. The count still has every path, including those
-  // in the summary. Exclude files named separately or in another group of the same folder.
-  const hidden = new Set(counted?.keys());
-  for (const item of report.items) {
-    if (item.kind !== 'conversation') continue;
-    if (item.files === undefined) hidden.delete(item.source);
-    else for (const path of shown(item)) hidden.delete(path);
-  }
-  const byFolder = Map.groupBy(hidden, (path) => path.slice(0, path.lastIndexOf('/') + 1));
+  const covered = summaries(report.items, counted, talksOf);
   const items = report.items.map((item) => {
-    if (item.kind !== 'conversation' || item.talks !== undefined || item.of !== undefined) return item;
-    if (item.files === undefined) return { ...item, talks: talksOf(item.source) };
+    if (item.kind !== 'conversation' || item.talks !== undefined) return item;
+    if (item.files === undefined) return upgrade ? item : { ...item, talks: talksOf(item.source) };
+    const tail = covered.get(item.source);
+    if (item.of !== undefined) {
+      // The first recovery saved the visible marks and one fallback. Never rebuild those marks:
+      // a purge may already have cleared a label needed to make the original alias.
+      if (!upgrade || item.files <= MOST_FILE_NAMES || tail === undefined) return item;
+      if (item.of.length !== MOST_FILE_NAMES + 1 || item.of[MOST_FILE_NAMES] !== 'many') return item;
+      if (tail.length === 1 && tail[0] === 'many') return item;
+      return { ...item, of: [...item.of.slice(0, MOST_FILE_NAMES), ...tail] };
+    }
+    if (upgrade) return item;
     const of = shown(item).map(talksOf);
-    // If several groups were cut short, the folder can go only when all candidates are gone.
-    if (of.length < item.files) of.push(...(byFolder.get(item.source) ?? []).map(talksOf));
-    if (of.length < item.files) of.push('many');
+    // With several complete summaries the folder waits for all possible files, in any order.
+    if (of.length < item.files) of.push(...(tail ?? ['many' as const]));
     return { ...item, of };
   });
-  return { ...linked, items, earlierKeys: keys };
+  if (upgrade && items.every((item, n) => item === report.items[n])) return report;
+  return { ...linked, items, earlierKeys: report.earlierKeys ?? keysOf(t, report) };
 }
 
 /** Recover links before either the source or the old rendering disappears. No export is opened again. */
@@ -74,22 +107,27 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
   const rows = t
     .prepare(
       `SELECT report, source_blob FROM imports i WHERE kind = 'folder' AND state <> 'reading'
-         AND json_type(report, '$.earlierKeys') IS NULL
-         AND known_by IS NULL AND report ->> '$.card' IS NULL AND report ->> '$.found' IS NOT NULL
-         AND json_type(report, '$.items') = 'array'
-         AND (EXISTS (SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
-           AND json_type(x.value, '$.talks') IS NULL AND json_type(x.value, '$.of') IS NULL)
-           OR (ifnull(report ->> '$.dryRun', 0) = 0 AND NOT EXISTS (
-             SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation')))
+         AND known_by IS NULL AND report ->> '$.found' IS NOT NULL AND json_type(report, '$.items') = 'array'
+         AND ((json_type(report, '$.earlierKeys') IS NULL AND report ->> '$.card' IS NULL
+           AND (EXISTS (SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
+             AND json_type(x.value, '$.talks') IS NULL AND json_type(x.value, '$.of') IS NULL)
+             OR (ifnull(report ->> '$.dryRun', 0) = 0 AND NOT EXISTS (
+               SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'))))
+           OR (json_type(report, '$.earlierKeys') = 'array' AND source_blob IS NOT NULL AND EXISTS (
+             SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
+               AND x.value ->> '$.files' > ?1 AND json_array_length(x.value, '$.of') = ?1 + 1
+               AND x.value ->> '$.of[${MOST_FILE_NAMES}]' = 'many')))
        ORDER BY created_at, id`,
     )
-    .all();
-  if (rows.length === 0) return false;
+    .all([MOST_FILE_NAMES]);
+  let changed = false;
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const row of rows) {
     const report = JSON.parse(String(row['report'])) as Earlier;
     const linked = linksOf(t, report, row['source_blob'], blobs);
+    if (linked === report) continue;
     put.run([JSON.stringify(linked), report.importId]);
+    changed = true;
   }
-  return true;
+  return changed;
 }
