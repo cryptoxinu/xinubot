@@ -51,6 +51,7 @@ const APP_FILES = [
   // The scripts of the disk from which the bot's Mac installs its helper.
   'Contents/Resources/GuestKit/Install.command',
   'Contents/Resources/GuestKit/install.sh',
+  'Contents/Resources/GuestKit/xinu.guest.desk.plist',
   'Contents/Resources/GuestKit/xinu.guest.plist',
   // The page that the window "Print" fills in.
   'Contents/Resources/loss-export-retirement.md',

@@ -57,6 +57,10 @@ public enum Touch: Codable, Equatable, Sendable {
 public enum DeskFault: String, Codable, Error, Sendable {
   case unsupported, conflict, invalid, timeout, failed
   case notFound = "not_found"
+  /// macOS inside does not let our helper read windows yet: the owner turns that on once.
+  case permission
+  /// A field for a password, which nobody but the owner fills in.
+  case secret
 }
 
 /// What the view and the one folder need of `xinu-vm`. Each has a number, and gets one answer.
@@ -75,6 +79,8 @@ public enum DeskAsk: Codable, Equatable, Sendable {
   /// The same for one file on its way, over a connection of its own, which goes with the file.
   case file(number: Int, ask: InsideAsk)
   case dropFile(number: Int)
+  /// `gen`: the number of the control that the bot has seen. An older one is refused, and so is every one while the owner has it.
+  case bot(gen: Int, ask: BotAsk)
 }
 
 public enum DeskAnswer: Codable, Equatable, Sendable {
@@ -96,7 +102,7 @@ public enum DeskValue {
       return (byte < 16 ? "0" : "") + String(byte, radix: 16)
     }.joined()
   }
-  static func isOne(_ text: String) -> Bool {
+  public static func isOne(_ text: String) -> Bool {
     text.utf8.count == 2 * bytes
       && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
@@ -132,6 +138,17 @@ public enum InsideAsk: Codable, Equatable, Sendable {
   /// the answer to the last piece. When the connection ends before, nothing of it is left.
   case lay(name: String, bytes: Int, sha256: String)
   case piece(Data, isLast: Bool)
+  /// The owner takes this Mac now, or has given it back. What runs at that moment is not theirs.
+  case taken(Bool)
+  /// What the window in front holds.
+  case sight
+  /// The element of the last sight, as it is now. Another one in its place is a `conflict`.
+  case aim(sight: Int, ref: Int)
+  /// Whatever lies at this point.
+  case under(x: Double, y: Double)
+  case programs
+  /// Starts a program or brings it to the front.
+  case launch(id: String)
 }
 
 /// One entry of `~/Xinu`, as the guest says it.
@@ -166,6 +183,9 @@ public enum InsideSays: Codable, Equatable, Sendable {
   case files([InsideFile])
   case piece(Data, isLast: Bool)
   case refused(DeskFault)
+  case sight(InsideSight)
+  case aimed(InsideAim)
+  case programs([InsideProgram])
 
   /// Whether this answers that, and holds the measures of the contract.
   public func isAnswer(to ask: InsideAsk) -> Bool {
@@ -183,11 +203,26 @@ public enum InsideSays: Codable, Equatable, Sendable {
     case (.next, .piece(let data, let isLast)):
       // One without an end or without a byte would never be over.
       data.count <= Self.largestPiece && (isLast || !data.isEmpty)
-    case (.closeOwnerItems, .done), (.type, .done), (.open, .done), (.lay, .done), (.piece, .done):
+    case (.closeOwnerItems, .done), (.type, .done), (.open, .done), (.lay, .done), (.piece, .done),
+      (.taken, .done), (.launch, .done):
       true
+    case (.sight, .sight(let sight)): Self.isMeasured(sight)
+    case (.aim, .aimed(let aim)): aim.element.map(Self.isMeasured) ?? false
+    case (.under, .aimed(let aim)): aim.element.map(Self.isMeasured) ?? true
+    case (.programs, .programs(let all)):
+      all.count <= InsideSight.mostPrograms && all.allSatisfy { Self.isName($0.id) && Self.isName($0.name) }
     default: false
     }
   }
 
+  private static func isMeasured(_ one: InsideElement) -> Bool {
+    one.hasPlace && isName(one.role) && one.label.utf16.count <= InsideSight.longestLabel
+      && (one.value?.utf16.count ?? 0) <= InsideSight.longestValue
+      && !(one.states.contains(.secret) && one.value != nil)
+  }
+  private static func isMeasured(_ sight: InsideSight) -> Bool {
+    sight.elements.count <= InsideSight.mostElements && sight.elements.allSatisfy(isMeasured)
+      && isName(sight.window) && (sight.app.map { isName($0.id) && isName($0.name) } ?? true)
+  }
   private static func isName(_ text: String) -> Bool { text.utf16.count <= nameLength }
 }

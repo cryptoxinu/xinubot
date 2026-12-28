@@ -35,6 +35,9 @@ import MacCore
   /// After so many steps the guest gets a moment to take them.
   static let stepsAtOnce = 40
   static let stepPause: Double = 0.01
+  /// Between two touches of a bot, as a hand would make them. Two clicks within it are a double click.
+  static let touchPause: Double = 0.03
+  static let mostKeys = 5
   /// After so long without one picture of what is new, a capture is no still one: the next want is told so.
   static let stuckAfter = 10_000
 
@@ -114,6 +117,13 @@ import MacCore
     case .dropFile(let number):
       files.removeValue(forKey: number)?.close(.conflict)
       done(.done)
+    case .bot(let gen, .act(let act)):
+      let (before, cut) = (typing, cuts)
+      typing = Task {
+        await before?.value
+        done(await whileItsOwn(gen) { await play(act, unless: cut) })
+      }
+    case .bot(let gen, let ask): Task { done(await whileItsOwn(gen) { await read(ask) }) }
     }
   }
 
@@ -368,7 +378,7 @@ import MacCore
     typingLine = nil
   }
 
-  /// A Mac in which nobody but the owner has hands yet has nothing else to stop than files on their way.
+  /// What is under way of a bot ends here: its hands with `release`, what it reads and its files with their connections.
   private func freeze(_ gen: Int, _ isFrozen: Bool) -> DeskAnswer {
     guard gen >= self.gen else { return .refused(.conflict) }
     self.gen = gen
@@ -378,8 +388,136 @@ import MacCore
     if isFrozen {
       turns += 1
       dropFiles()
+      dropAsked()
     }
+    // So that the helper knows which programs are the owner's. Nobody waits for it: one that does not know says so when asked.
+    if value != nil { Task { _ = await inside(.taken(isFrozen)) } }
     return .done
+  }
+
+  // MARK: The bot's hands
+
+  /// The owner's hand wins at once: nothing begins while they have this Mac, and nothing that was read reaches the bot then.
+  private func whileItsOwn(
+    _ gen: Int, _ work: () async -> DeskAnswer
+  ) async -> DeskAnswer {
+    guard !isFrozen, gen >= self.gen else { return .refused(.conflict) }
+    let turn = turns
+    let answer = await work()
+    return !isFrozen && gen >= self.gen && turn == turns ? answer : .refused(.conflict)
+  }
+
+  private func read(_ ask: BotAsk) async -> DeskAnswer {
+    switch ask {
+    case .sight: await inside(.sight)
+    case .programs: await inside(.programs)
+    case .launch(let id): await inside(.launch(id: id))
+    case .act: .refused(.invalid)
+    }
+  }
+
+  /// Looks up the target once more, and then does it with the hands that the owner has too.
+  private func play(_ act: BotAct, unless cut: Int) async -> DeskAnswer {
+    guard cut == cuts else { return .refused(.conflict) }
+    guard open() != nil else { return .refused(.unsupported) }
+    var aim: InsideAim?
+    if let target = act.target {
+      let answer = await inside(Self.ask(for: target))
+      guard cut == cuts else { return .refused(.conflict) }
+      guard case .says(.aimed(let found)) = answer else { return answer }
+      if case .element(let named) = target {
+        guard let now = found.element, now.role == named.role, now.label == named.label else {
+          return .refused(.conflict)
+        }
+      }
+      aim = found
+    }
+    if case .text = act.doing {
+      // A password is the owner's to type, also where only the keyboard says that it goes into such a field.
+      if aim?.element?.states.contains(.secret) == true { return .refused(.secret) }
+      if aim == nil, await inFront().isSecret == true { return .refused(.secret) }
+    }
+    let touches: [Touch]
+    do { touches = try Self.touches(for: act, at: Self.place(of: act.target, as: aim)) } catch {
+      return .refused(error)
+    }
+    for (index, touch) in touches.enumerated() {
+      if index > 0 { try? await clock.sleep(seconds: Self.touchPause) }
+      guard cut == cuts else { return .refused(.conflict) }
+      let answer = await play(touch, unless: cut)
+      guard answer == .done else {
+        if cut == cuts { release() }
+        return answer
+      }
+    }
+    return aim.map { .says(.aimed($0)) } ?? .done
+  }
+
+  private static func ask(for target: BotAct.Target) -> InsideAsk {
+    switch target {
+    case .element(let one): .aim(sight: one.sight, ref: one.ref)
+    case .point(let x, let y): .under(x: x, y: y)
+    }
+  }
+
+  /// The middle of what is seen of an element.
+  private static func place(of target: BotAct.Target?, as aim: InsideAim?) -> ScreenPoint? {
+    switch target {
+    case nil: return nil
+    case .point(let x, let y): return ScreenPoint(x: x, y: y)
+    case .element:
+      guard let one = aim?.element else { return nil }
+      let (right, below) = (Double(GuestConfiguration.width), Double(GuestConfiguration.height))
+      let (left, top) = (max(one.x, 0), max(one.y, 0))
+      let (end, foot) = (min(one.x + one.width, right), min(one.y + one.height, below))
+      guard end > left, foot > top else { return nil }
+      return ScreenPoint(x: (left + end) / 2, y: (top + foot) / 2)
+    }
+  }
+
+  private static func touches(
+    for act: BotAct, at place: ScreenPoint?
+  ) throws(DeskFault) -> [Touch] {
+    // It was there, and nothing of it lies on the screen any more.
+    if act.target != nil, place == nil { throw .conflict }
+    let press = { (button: Touch.Button, at: ScreenPoint) -> [Touch] in
+      [
+        .pointer(phase: .down, x: at.x, y: at.y, button: button),
+        .pointer(phase: .up, x: at.x, y: at.y, button: button),
+      ]
+    }
+    switch act.doing {
+    case .text(let text, let replaces):
+      let goThere = place.map { press(.left, $0) } ?? []
+      return goThere + (replaces ? chord(["MetaLeft", "KeyA"]) : []) + [.text(text)]
+    case .keys(let names):
+      guard (1...mostKeys).contains(names.count) else { throw .invalid }
+      return chord(names)
+    default: break
+    }
+    guard let place else { throw .invalid }
+    let move = Touch.pointer(phase: .move, x: place.x, y: place.y, button: .left)
+    switch act.doing {
+    case .click(let button, let count):
+      guard (1...3).contains(count) else { throw .invalid }
+      return [move] + (0..<count).flatMap { _ in press(button, place) }
+    case .hover: return [move]
+    case .scroll(let dx, let dy): return [.scroll(x: place.x, y: place.y, dx: dx, dy: dy)]
+    case .drag(let toX, let toY):
+      let half = (x: (place.x + toX) / 2, y: (place.y + toY) / 2)
+      return [
+        move, .pointer(phase: .down, x: place.x, y: place.y, button: .left),
+        .pointer(phase: .move, x: half.x, y: half.y, button: .left),
+        .pointer(phase: .move, x: toX, y: toY, button: .left),
+        .pointer(phase: .up, x: toX, y: toY, button: .left),
+      ]
+    case .text, .keys: throw .invalid
+    }
+  }
+
+  private static func chord(_ names: [String]) -> [Touch] {
+    names.map { .key(code: $0, isDown: true) }
+      + names.reversed().map { .key(code: $0, isDown: false) }
   }
 
   // MARK: What only a program inside can do

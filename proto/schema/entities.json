@@ -204,6 +204,17 @@
         }
       }
     },
+    "PicturePoint": {
+      "description": "Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" }
+      }
+    },
     "AttachmentBlock": {
       "type": "object",
       "additionalProperties": false,
@@ -215,6 +226,7 @@
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
         "inputKind": { "const": "attached" },
+        "point": { "$ref": "#/$defs/PicturePoint" },
         "lost": {
           "type": "boolean",
           "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)."
@@ -437,7 +449,10 @@
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
         "archivedAt": { "description": "It is put away.", "$ref": "common.json#/$defs/Millis" },
         "pinnedAt": { "$ref": "common.json#/$defs/Millis" },
-        "asleepUntil": { "description": "It sleeps, and comes back by itself at that time.", "$ref": "common.json#/$defs/Millis" },
+        "asleepUntil": {
+          "description": "It sleeps, and comes back by itself at that time.",
+          "$ref": "common.json#/$defs/Millis"
+        },
         "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
@@ -462,9 +477,18 @@
           "items": { "$ref": "#/$defs/VaultChip" }
         },
         "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
-        "guest": { "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.", "$ref": "common.json#/$defs/Slug" },
-        "asked": { "description": "With guest: the message of the owner that called it, or that was asked beside the work.", "$ref": "common.json#/$defs/MessageId" },
-        "beside": { "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.", "type": "boolean" },
+        "guest": {
+          "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.",
+          "$ref": "common.json#/$defs/Slug"
+        },
+        "asked": {
+          "description": "With guest: the message of the owner that called it, or that was asked beside the work.",
+          "$ref": "common.json#/$defs/MessageId"
+        },
+        "beside": {
+          "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.",
+          "type": "boolean"
+        },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
