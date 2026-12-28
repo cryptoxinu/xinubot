@@ -1,15 +1,16 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct } from '../browser/types.ts';
 import { XinuError, withMore } from '../errors.ts';
+import { LOOKS } from '../engine/reconcile.ts';
 import type { Action } from '../engine/types.ts';
 import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { requireGoing } from '../tools/limits.ts';
 import { nameOfFile } from './files.ts';
 import { type Filled, fillPage } from './fill.ts';
-import { end, expire, idOf, isLapsed, layOut, requireSigned, set, sourcesIn } from './flow.ts';
+import { end, expire, idOf, isLapsed, layOut, letGo, requireSigned, set, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf } from './outcome.ts';
-import { untold } from './map.ts';
-import { readPages, withNew } from './pages.ts';
+import { plainButton, untold } from './map.ts';
+import { readPages, withButton, withNew } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
 import { type Stepped, type Submitted, controlFor, keepOutcome, step, submit } from './press.ts';
 import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
@@ -20,7 +21,7 @@ import { ErrandTabs, type Look, click, refOf } from './tab.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
 import type { Errand, KeptField, PageMap, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
-import { keptOn, requireSamePlace, stateOf } from './verify.ts';
+import { keptOn, requireSamePlace, stateOf, undecided } from './verify.ts';
 import { payloadOf } from './words-of.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 
@@ -38,6 +39,8 @@ export interface PlanArgs {
   lines?: LineArgs[];
   /** Files that a page nobody has seen yet may ask for (rule 14). */
   files?: string[];
+  /** Of a page with several buttons that go on or send: the one that is pressed, for the owner to read and sign. */
+  buttons?: string[];
 }
 export interface OperateArgs {
   errandId: string;
@@ -70,6 +73,8 @@ function theirs(map: PageMap): string | null {
 export class Errands {
   readonly #p: ErrandParts;
   readonly tabs: ErrandTabs;
+  /** Of each press in doubt, how often its page was looked at since. */
+  readonly #looks = new Map<string, number>();
 
   constructor(p: ErrandParts) {
     this.#p = p;
@@ -120,7 +125,10 @@ export class Errands {
     );
   }
 
-  plan({ errandId, lines = [], files }: PlanArgs, who: Who): { e: Errand; problems: JsonObject[] } {
+  plan(
+    { errandId, lines = [], files, buttons = [] }: PlanArgs,
+    who: Who,
+  ): { e: Errand; problems: JsonObject[] } {
     const p = this.#p;
     return p.store().tx((t) => {
       const e = errandFor(t, errandId, who);
@@ -152,8 +160,22 @@ export class Errands {
           throw new XinuError('not_found', 'there is no such file here');
         return { name: nameOfFile(t, e.threadId, sha256), sha256 };
       });
+      let chosen = e.plan;
+      for (const id of buttons) {
+        const page = [...chosen.pages, ...chosen.more].find((k) => k.buttons.some((b) => b.id === id));
+        const b = page?.buttons.find((x) => x.id === id);
+        if (page === undefined || b === undefined || b.class === 'unknown')
+          problems.push({
+            button: id,
+            why:
+              b === undefined
+                ? 'there is no such button on this form'
+                : 'only the owner can say what it does: use `ask` with `control`',
+          });
+        else chosen = withButton(chosen, page.page, b, { isPressed: true });
+      }
       const plan = {
-        ...{ ...e.plan, lines: [...mine.values()] },
+        ...{ ...chosen, lines: [...mine.values()] },
         ...(named === undefined ? {} : { files: named.slice(0, 20) }),
       };
       return { e: change(t, e.id, p.clock.now(), { plan }), problems };
@@ -168,7 +190,7 @@ export class Errands {
     if (a.blank !== undefined) return { field: f.id, source: { kind: 'blank', field: f.id } };
     if (a.option !== undefined)
       return { field: f.id, source: { kind: 'option', field: f.id, value: a.option, bot: true } };
-    if (a.draft !== undefined) return draftLine(r, f.id, a.draft);
+    if (a.draft !== undefined) return draftLine(this.#p.key.now(), f.id, a.draft);
     if (a.file !== undefined)
       return {
         field: f.id,
@@ -188,16 +210,9 @@ export class Errands {
     return p.store().tx((t) => {
       const e = errandFor(t, id, who);
       if (control !== undefined) {
-        const c = this.tabs.last(e)?.map.controls.find((x) => x.ref === control);
-        if (c === undefined) throw new XinuError('stale_reference', 'there is no such control on this page');
-        if (c.class !== 'unknown') throw new XinuError('invalid_argument', `it is known: ${c.why}`);
+        const unclear = this.#unclear(e, control);
         if (e.state !== 'running' && e.state !== 'planning')
           throw new XinuError('conflict', 'nothing can be asked now', { state: e.state });
-        const map = this.tabs.last(e)?.map;
-        const unclear = {
-          ...{ ref: c.ref, label: c.label, why: c.why, page: map?.page ?? e.plan.at },
-          fields: map?.fields.map((f) => f.id) ?? [],
-        };
         return set(p, t, e, 'waiting_owner', 'class', { plan: { ...e.plan, unclear } });
       }
       if (
@@ -206,8 +221,38 @@ export class Errands {
       )
         throw new XinuError('conflict', 'there is nothing to sign now', { state: e.state });
       if (isLapsed(p, e)) throw new XinuError('conflict', 'the time for this form is over: open it anew');
+      // A sheet says which button is pressed, so that is settled before it is laid out (rule 6).
+      const [open] = undecided(e.plan);
+      if (open !== undefined)
+        throw new XinuError(
+          'invalid_argument',
+          open.buttons.some((b) => b.class !== 'unknown')
+            ? `page ${open.page} has several buttons that go on or send: say with \`plan\` and \`buttons\` which one is pressed`
+            : `nobody knows which button sends page ${open.page}: use \`ask\` with \`control\`, and the owner says what it does`,
+        );
       return layOut(p, t, e);
     });
+  }
+  /** The control that the bot means: by its reference on the page that is open, or by its id on any page that was read. */
+  #unclear(e: Errand, control: string): NonNullable<Errand['plan']['unclear']> {
+    const map = this.tabs.last(e)?.map;
+    const c = map?.controls.find((x) => x.ref === control || x.id === control);
+    if (map !== undefined && c !== undefined) {
+      if (c.class !== 'unknown') throw new XinuError('invalid_argument', `it is known: ${c.why}`);
+      const { ref, label, why } = c;
+      return {
+        ...{ ref, label, why, page: map.page },
+        fields: map.fields.map((f) => f.id),
+        button: plainButton(c),
+      };
+    }
+    const page = [...e.plan.pages, ...e.plan.more].findLast((k) => k.buttons.some((b) => b.id === control));
+    const button = page?.buttons.find((b) => b.id === control);
+    if (page === undefined || button?.class !== 'unknown')
+      throw new XinuError('stale_reference', 'there is no such control on this page');
+    const why = 'its word does not say what it does';
+    const { id: ref, label } = button;
+    return { ...{ ref, label, why, page: page.page }, fields: page.fields.map((f) => f.id), button };
   }
 
   /** The time of its sheet is over and nobody has signed. Null: it is not over. */
@@ -312,6 +357,11 @@ export class Errands {
     for (let round = 1; ; round++) {
       const lines = p.store().readTx((r) => linesNow(p, r, this.mine(id, ctx)));
       const done = await fillPage(p, this.tabs, { e, lines, ctx, started });
+      const { refused } = done;
+      if (refused !== undefined)
+        p.store().tx((t) => {
+          keepOutcome(p, t, readErrand(t, id), { state: 'refused_by_site', said: refused }, keyOf(ctx));
+        });
       const more = p.store().tx((t) => {
         const now = readErrand(t, id);
         if (now.state !== 'running') return null;
@@ -424,7 +474,23 @@ export class Errands {
     // The site had answered before the daemon ended.
     if (e.pressId === a.id && e.state === 'accepted') return 'applied';
     if (e.pressId === a.id && e.state === 'refused_by_site') return 'not_applied';
-    if (op !== 'submit' || !this.tabs.has(e)) return 'unknown';
+    if (op !== 'submit') return 'unknown';
+    // The page went with an earlier process, whose hold on it is given back.
+    if (!this.tabs.has(e)) {
+      letGo(p, e);
+      return 'unknown';
+    }
+    const looks = (this.#looks.get(a.id) ?? 0) + 1;
+    this.#looks.set(a.id, looks);
+    const found = await this.#lookLate(e);
+    if (found === 'unknown' && looks < LOOKS) return found;
+    this.#looks.delete(a.id);
+    // Nobody looks there any more. An answer that was found lets it go with the end that it brings.
+    if (found === 'unknown') letGo(p, e);
+    return found;
+  }
+  async #lookLate(e: Errand): Promise<'applied' | 'unknown'> {
+    const p = this.#p;
     try {
       const look = await this.tabs.look(e);
       const said = outcomeOf(look, {

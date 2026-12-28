@@ -46,6 +46,11 @@ const LINE = object(
 const PRESS = object({ errandId: id, snapshotId: id, ref: text(20) }, ['errandId', 'snapshotId', 'ref']);
 const ONE = object({ errandId: id }, ['errandId']);
 
+const AGAIN = 'the site did not take it: change the plan and `ask` the owner to sign once more';
+/** All that reads or makes a digest. To look at a form that is there, or to close it, needs none. */
+const NEEDS_KEY: ReadonlySet<string> = new Set([
+  ...['open', 'plan', 'ask', 'fill', 'operate', 'step', 'submit'],
+]);
 const OUTSIDE = { effect: 'external_effect', reach: 'others', labels: 'per_result' } as const;
 
 /** Web forms for the owner: the bot plans, the owner signs one sheet, and code types and sends what stands on it (L46a). */
@@ -74,7 +79,10 @@ export function errandTool(o: ErrandToolParts): Tool {
     return say(ctx, {
       ...{ errandId: e.id, map: shownMap(look.map), pagesRead: e.plan.pages.length, isWhole: e.plan.isWhole },
       ...{ ...plan, earlier: earlier ?? [] },
-      note: 'nothing is typed yet: `plan` the gaps, then `ask` puts one sheet before the owner',
+      note:
+        plan['undecided'] === undefined
+          ? 'nothing is typed yet: `plan` the gaps, then `ask` puts one sheet before the owner'
+          : 'nothing is typed yet: first name the one button of each page in `undecided`, with `plan` and `buttons`, or with `ask` and `control` where its class is unknown',
     });
   };
   const open = async (args: unknown, ctx: ToolContext): Promise<ToolResult> => {
@@ -82,11 +90,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     const { learnedFrom } = await o.addresses().facts(ctx.threadId, a.address);
     const e = errands.begin(a, ctx, learnedFrom);
     if (e.state === 'proposed')
-      return waits(
-        ctx,
-        e,
-        'the owner did not name this address: they decide on the card whether it is opened',
-      );
+      return waits(ctx, e, 'the owner did not ask for this: they decide on the card whether it is opened');
     if (e.state !== 'planning') return status(e, ctx);
     return readForm(e.id, ctx);
   };
@@ -106,6 +110,8 @@ export function errandTool(o: ErrandToolParts): Tool {
 
   const fill = async ({ errandId }: IdArgs, ctx: ToolContext): Promise<ToolResult> => {
     const { e, done, asks } = await errands.fill(errandId, ctx);
+    // What was typed stands there, and the site has answered to a file: this is no act of which nothing is left.
+    if (done.refused !== undefined) return { ...status(e, ctx, { note: AGAIN }), ...receipt(ctx, e) };
     const why = done.sendsItself === true ? (done.stopped ?? '') : errands.ownersPart(done.look, e.plan);
     const isFull = done.sendsItself === true || done.fields.every((x) => x.now === 'matches');
     const facts = {
@@ -141,7 +147,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     known: 'the next page is open: use `fill`',
     covered: 'the next page asks for nothing that is not signed for: use `fill`',
     new: 'this page asks for something new: `plan` it, then `ask` the owner once',
-    stays: 'the site did not take the page: see its errors',
+    stays: 'the page did not let it go, and nothing was sent: see its errors',
   };
   const step = async (a: PressArgs, ctx: ToolContext): Promise<ToolResult> => {
     const { look, is, said } = await errands.step(a, ctx);
@@ -150,6 +156,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       throw new XinuError('tool_failed', 'nobody knows what the site made of it', {
         ...{ applied: 'unknown', because: 'the page after it does not say whether it was taken' },
       });
+    if (is === 'refused') return refused(e, ctx);
     if (is === 'sent' && said !== undefined) return sent(e, said, ctx);
     const why = look === null ? null : errands.ownersPart(look, e.plan);
     const map = look === null ? {} : { map: shownMap(look.map) };
@@ -157,8 +164,13 @@ export function errandTool(o: ErrandToolParts): Tool {
       const over = errands.handOver(e.id, why);
       return { ...say(ctx, { errandId: e.id, state: over.state, note: why, ...map }), ...receipt(ctx, e) };
     }
+    if (is === 'stays')
+      return { ...say(ctx, { errandId: e.id, ...map, note: NEXT[is] ?? '' }), isError: true, applied: false };
     const plan = is === 'new' ? p.store().readTx((r) => shownPlan(p, r, e)) : {};
     return { ...say(ctx, { errandId: e.id, ...map, ...plan, note: NEXT[is] ?? '' }), ...receipt(ctx, e) };
+  };
+  const refused = (e: Errand, ctx: ToolContext): ToolResult => {
+    return { ...status(e, ctx, { note: AGAIN }), isError: true, applied: false };
   };
   const sent = (e: Errand, said: Said, ctx: ToolContext): ToolResult => {
     errands.keep(e.id, said, keyOf(ctx));
@@ -177,8 +189,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       const failed = new XinuError('tool_failed', words, { applied: 'unknown', because: because ?? words });
       throw because === undefined ? failed : new Quoted(failed, labels(ctx.space));
     }
-    const note = 'the site did not take it: change the plan and `ask` the owner to sign once more';
-    return { ...status(e, ctx, { note }), isError: true, applied: false };
+    return refused(e, ctx);
   };
 
   return {
@@ -201,6 +212,7 @@ export function errandTool(o: ErrandToolParts): Tool {
             errandId: id,
             lines: { type: 'array', items: LINE, maxItems: 300 },
             files: { type: 'array', items: digest, maxItems: 20 },
+            buttons: { type: 'array', items: id, maxItems: 20 },
           },
           ['errandId'],
         ),
@@ -239,6 +251,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       })[op] ?? 'Working on a form',
 
     async facts(op, args, ctx): Promise<ActionFacts> {
+      if (NEEDS_KEY.has(op) && op !== 'open') await p.key.load();
       if (['fill', 'operate', 'step', 'submit'].includes(op)) return errands.facts(op as Release, args, ctx);
       const plain = { subject: null, risks: [], machine: 'host', account: null };
       if (op !== 'open') {
@@ -256,6 +269,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     },
 
     async run(op, args, ctx) {
+      if (NEEDS_KEY.has(op)) await p.key.load();
       const { errandId } = args as IdArgs;
       switch (op) {
         case 'open':
@@ -286,6 +300,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     lookup: (op, action) => errands.lookup(op, action),
 
     async resume(op, args, ctx, end) {
+      await p.key.load();
       const draftId = end.wait.needs === 'draft_review' ? end.wait.draftId : (args as IdArgs).errandId;
       const e = errands.lapse(draftId) ?? errands.mine(draftId, ctx);
       if (e.state === 'waiting_owner' || e.state === 'proposed')

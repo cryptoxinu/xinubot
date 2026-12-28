@@ -310,7 +310,8 @@ export async function connectionsStart(
         w.keep === true && said.status === 'pending_identity' && said.why === 'space'
           ? await x.finish(made.id, { choiceId: said.choiceId, choice: 'keep' }, w.by)
           : said;
-      if (answer.status !== 'connected') throw new Error(`the sign-in asks for ${answer.why}`);
+      if (answer.status !== 'connected')
+        throw new Error(`the sign-in asks for ${'why' in answer ? answer.why : answer.status}`);
       return x.view(made.id);
     },
     async setUp(id: string, entries: Record<string, string>) {

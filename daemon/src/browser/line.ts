@@ -18,11 +18,17 @@ export interface Want {
   id: string;
   /** Null: the owner opened it. */
   runId: string | null;
-  /** The profile folder, for only one Chrome is open at a time: `work`, or `work/acc_…` for a second account. */
+  /** The profile folder, for only one Chrome is open at a time: `work`, or `work/acc_…` for an account. */
   chrome: string;
-  /** The signed-in account that it acts as. One run at a time acts in its session. */
+  /** The signed-in account that it acts as, or none. One run at a time acts in its session. */
   account: string | null;
 }
+/**
+ * A page without an account is in an empty context of its own, so it also opens in the Chrome of an account of its space.
+ * Otherwise nothing could be looked up for as long as somebody has to sign in there.
+ */
+const fits = (w: Want, open: string): boolean =>
+  w.chrome === open || (w.account === null && open.startsWith(`${w.chrome}/`));
 interface Waiting extends Want {
   since: number;
   timer: { cancel(): void };
@@ -165,6 +171,12 @@ export class Line {
   get open(): string | null {
     return this.held[0]?.chrome ?? null;
   }
+  /** The folder of an account goes: whoever has a place in its Chrome, and is not that account, gets one in that of the space. */
+  vacate(chrome: string): void {
+    const [space = chrome] = chrome.split('/');
+    for (const h of this.#held.values()) if (h.chrome === chrome && h.account === null) h.chrome = space;
+    this.pass();
+  }
   ofRun(runId: string): string[] {
     return this.held.filter((h) => h.runId === runId).map((h) => h.id);
   }
@@ -215,7 +227,8 @@ export class Line {
   #grant(w: Waiting): void {
     this.#waiting = this.#waiting.filter((x) => x !== w);
     this.#served.set(runOf(w), ++this.#count);
-    const { id, runId, chrome, account } = w;
+    const { id, runId, account } = w;
+    const chrome = this.open ?? w.chrome;
     this.#held.set(id, { id, runId, chrome, account, usedAt: this.#p.clock.now(), busy: 0 });
     w.granted();
   }
@@ -244,7 +257,7 @@ export class Line {
     // Whoever has waited too long for the other browser lets nobody new into this one.
     const due = this.#due();
     for (const w of this.#order()) {
-      if (this.open !== null && w.chrome !== this.open) continue;
+      if (this.open !== null && !fits(w, this.open)) continue;
       if (due !== null && w.since > due.since) continue;
       const mine = held.filter((h) => runOf(h) === runOf(w)).length;
       const others = this.#waiting.some((x) => runOf(x) !== runOf(w));
@@ -262,7 +275,7 @@ export class Line {
   }
   #stranger(): Waiting | null {
     const { open } = this;
-    return open === null ? null : (this.#waiting.find((w) => w.chrome !== open) ?? null);
+    return open === null ? null : (this.#waiting.find((w) => !fits(w, open)) ?? null);
   }
 
   /** Closes the open Chrome for the one that somebody else waits for, when that may be. True when it did. */
@@ -273,7 +286,7 @@ export class Line {
     if (held.some((h) => h.busy > 0)) return false;
     const now = this.#p.clock.now();
     const isQuiet = held.every((h) => now - h.usedAt >= QUIET_MS);
-    const olderHere = this.#waiting.some((x) => x.chrome === open && x.since < w.since);
+    const olderHere = this.#waiting.some((x) => open !== null && fits(x, open) && x.since < w.since);
     if (now - w.since < TURN_MS && (olderHere || !isQuiet)) return false;
     this.#held.clear();
     this.#p.onTurn(held.map(({ id, runId, chrome, account }) => ({ id, runId, chrome, account })));

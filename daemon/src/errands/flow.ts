@@ -6,7 +6,6 @@ import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
 import type { Tx } from '../store/index.ts';
-import { keyOfMac } from './app-key.ts';
 import { drawCard } from './card.ts';
 import { earlierOf, isUnderWay, keyOfPages } from './earlier.ts';
 import type { ErrandParts } from './parts.ts';
@@ -33,7 +32,7 @@ import type { TakesOut } from './withdraw.ts';
 const FOLLOW_UP_MS = 14 * 24 * 60 * 60_000;
 
 export const sourcesIn = (p: ErrandParts, r: Reader, e: Errand): SourceParts => ({
-  ...{ r, space: e.space, answers: p.answers() },
+  ...{ r, space: e.space, answers: p.answers(), key: () => p.key.now() },
 });
 export function set(
   p: ErrandParts,
@@ -63,7 +62,7 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   // Every page that is known stands on the sheet, also one that had asked for nothing new.
   const { again: ticked, ...before } = was.plan;
   const plan = { ...before, pages: [...before.pages, ...before.more], more: [] };
-  const appKey = keyOfPages(keyOfMac(t), was.space, plan.pages) ?? was.appKey;
+  const appKey = keyOfPages(p.key.now(), was.space, plan.pages) ?? was.appKey;
   const rev = was.rev + 1;
   const parts = sourcesIn(p, t, was);
   const all = linesFor(parts, plan);
@@ -153,7 +152,7 @@ function learn(p: ErrandParts, t: Tx, e: Errand, deviceId: string): void {
 }
 
 /** Nobody keeps its tab any longer. After the transaction, as the browser has rows of its own. */
-function letGo(p: ErrandParts, { id, leaseId }: Errand): void {
+export function letGo(p: ErrandParts, { id, leaseId }: Errand): void {
   queueMicrotask(() => {
     p.forget(id);
     if (leaseId === undefined) return;
@@ -164,19 +163,22 @@ function letGo(p: ErrandParts, { id, leaseId }: Errand): void {
     }
   });
 }
-/** Ends it: nothing more goes out, and what was signed for it is gone (rule 19). */
+/**
+ * Ends it: nothing more goes out, and what was signed for it is gone (rule 19). `keepsTab`: the engine still reads there
+ * what came of the last press, and whoever has the last look lets it go (R-617).
+ */
 export function end(
   p: ErrandParts,
   t: Tx,
   e: Errand,
-  o: { state: ErrandState; step: ErrandStep; more?: ErrandPatch },
+  o: { state: ErrandState; step: ErrandStep; more?: ErrandPatch; keepsTab?: boolean },
 ): Errand {
   endTerms(p, t, e.plan.signed, 'the errand is over');
   endOffer(p, t, e);
   const next = set(p, t, e, o.state, o.step, { ...o.more, pendingId: undefined });
   // The owner goes on in this page, or the bot does once it has a new signature.
   if (o.state === 'handed_over') freed(p, e);
-  else if (o.state !== 'refused_by_site') letGo(p, e);
+  else if (o.state !== 'refused_by_site' && o.keepsTab !== true) letGo(p, e);
   return next;
 }
 /** The owner sends it by hand from here on, so nothing that they do in the page is held back. */
@@ -275,12 +277,11 @@ export const onRelease =
         if (!byOwner(a) && !(isTicked && a.authorisedBy?.startsWith('grant:') === true))
           throw new XinuError('approval_mismatch', 'the owner has not said that this form is sent');
       }
-      if (kind === 'step' && stepsGone(all) >= (e.record?.releases.steps ?? 0))
+      const page = Number(a.target['page'] ?? 1);
+      if (kind === 'step' && stepsGone(all, { rev: e.rev, page }) >= (e.record?.releases.steps ?? 0))
         throw new XinuError('approval_mismatch', 'the owner has not signed for one more page');
       const fields = (a.target['fields'] ?? {}) as Record<string, string>;
-      planRelease(t, e.id, {
-        ...{ rev: e.rev, kind, page: Number(a.target['page'] ?? 1), fields, actionId: a.id, at: now },
-      });
+      planRelease(t, e.id, { rev: e.rev, kind, page, fields, actionId: a.id, at: now });
       if (kind === 'final')
         change(t, e.id, now, {
           state: 'pressed',
@@ -319,6 +320,7 @@ export const onRelease =
       if (!isDoubt) return void end(p, t, e, { state: 'interrupted', step: 'interrupted' });
       end(p, t, e, {
         ...{ state: 'unconfirmed', step: 'unconfirmed' },
+        keepsTab: kind === 'final' && p.hasTab(e.id),
         more: {
           // The owner answers for this very act, whichever it was.
           ...{ pressId: a.id, pressedAt: e.pressedAt ?? mine.at },
@@ -334,6 +336,7 @@ function settle(
   e: Errand,
   { arrived, kind }: { arrived: boolean; kind: Release['kind'] },
 ): void {
+  letGo(p, e);
   const resolved = arrived ? ('arrived' as const) : ('not_arrived' as const);
   // A page or a file of a form that was never sent to its end. That something of it is there is not forgotten.
   if (kind !== 'final')
@@ -345,7 +348,7 @@ function settle(
 /** Its run is over, so nobody goes on with it (rule 19). What is out keeps its own end. */
 export function onRunEnd(p: ErrandParts, t: Tx, runId: string): void {
   for (const e of errandsWhere(t, 'run_id = ?', [runId])) {
-    if (e.state === 'refused_by_site') letGo(p, e);
+    if (e.state === 'refused_by_site' || e.state === 'unconfirmed') letGo(p, e);
     if (OVER.has(e.state) || e.state === 'interrupted' || e.state === 'pressed') continue;
     end(p, t, e, { state: 'interrupted', step: 'interrupted' });
   }

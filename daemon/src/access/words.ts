@@ -19,6 +19,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const PLACES =
+  'Look at the places of a task you taught it and compare what they show. It books and pays nothing there';
 const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
@@ -96,6 +98,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
+  'lookup.open': PLACES,
+  'lookup.search': PLACES,
+  'lookup.read': PLACES,
+  'lookup.close': PLACES,
+  'lookup.compare': PLACES,
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'skills.propose':

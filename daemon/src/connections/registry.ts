@@ -195,3 +195,7 @@ export function refuseOrphans(): void {
  */
 export const sourceRef = (accountId: string, inside?: string): string =>
   inside === undefined ? accountId : `${accountId}/${inside}`;
+/** What the browser wrote before an account until change 1340. Such rows stay, and are found all the same. */
+export const OLD_SOURCE = 'account:';
+export const isSourceOf = (source: string, accountId: string): boolean =>
+  source.startsWith(accountId) || source.startsWith(OLD_SOURCE + accountId);

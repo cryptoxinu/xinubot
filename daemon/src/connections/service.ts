@@ -204,15 +204,22 @@ export class Connections {
         ...{ id: a.id, service: stateOf(a).service, space, label: a.label, state: wordOf(a, rootOf(r, a)) },
       }));
   }
-  /** The connections of one space, as `GET /accounts` shows them (rule 57). Another space is not mentioned. */
-  inSpace(r: Reader, space: string): ConnectionInSpace[] {
-    return allRows(r)
-      .filter((a) => a.space === space && a.connection !== null && isRoot(a))
-      .map((a) => ({
-        ...{ name: nameOf(a), view: this.#o.views.one(r, a, NOTHING_KNOWN, '') },
-        ...(stateOf(a).named === true ? { called: a.label } : {}),
-        asked: isOpen(r, stateOf(a).told?.card ?? null),
-      }));
+  /**
+   * The connections of one space, as `GET /accounts` shows them (rule 57). Another space is not mentioned. `bot`: whom it is
+   * told to; null where code asks for itself.
+   */
+  inSpace(r: Reader, space: string, bot: string | null): ConnectionInSpace[] {
+    return (
+      allRows(r)
+        .filter((a) => a.space === space && a.connection !== null && isRoot(a))
+        // Of an account that it may not use a bot does not even learn that it is there.
+        .filter((a) => bot === null || descriptorNow(a)?.mayUse?.(r, a, bot) !== false)
+        .map((a) => ({
+          ...{ name: nameOf(a), view: this.#o.views.one(r, a, NOTHING_KNOWN, '') },
+          ...(stateOf(a).named === true ? { called: a.label } : {}),
+          asked: isOpen(r, stateOf(a).told?.card ?? null),
+        }))
+    );
   }
   services(r: Reader): ServiceView[] {
     return this.#o.views.services(r);
@@ -439,6 +446,16 @@ export class Connections {
   finish(id: string, q: FinishRequest, by: By): Promise<SignInAnswer> {
     return this.#o.flow.finish(id, q, by);
   }
+  /** On the page of the service itself, which the owner sees in the view. There is nothing to come back to. */
+  async openPage(id: string): Promise<SignInAnswer> {
+    const a = this.#p.store().readTx((r) => rowOf(r, id));
+    if (a.state === 'removing') throw new XinuError('conflict', 'it is being removed');
+    const d = await descriptorOf(a);
+    if (d?.page === undefined) throw new XinuError('invalid_argument', 'a sign-in names its way back');
+    if (a.paused) throw new XinuError('paused', 'the owner has paused this account');
+    if (stateOf(a).inForce === 0) this.#o.flow.taking.guard(a.space, stateOf(a).service);
+    return { status: 'on_page', ...(await d.page.open(a)) };
+  }
   /** The present state of an operation that is asked for again (rule 48). Nothing runs a second time. */
   presentStart(id: string, deviceId: string): OAuthStart {
     return this.#o.flow.attempts.presentStart(this.#rootId(id), deviceId);
@@ -448,6 +465,13 @@ export class Connections {
   }
   presentAny(id: string, deviceId: string): OAuthStart | SignInAnswer | GuideAnswer {
     const root = this.#p.store().readTx((r) => rootOf(r, rowOf(r, id)));
+    const page = descriptorNow(root)?.page;
+    if (page !== undefined) {
+      const waits = page.now(root);
+      if (waits !== null) return { status: 'on_page', ...waits };
+      if (root.state === 'ok') return { status: 'connected' };
+      throw new XinuError('conflict', 'this sign-in is over');
+    }
     const open = openGuide(root);
     if (open !== null)
       return { status: 'step', step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } };
@@ -631,7 +655,9 @@ export class Connections {
       return allRows(t).filter(isOld);
     });
     for (const a of old) {
-      if (isRoot(a)) await this.#o.removals.forgetNew(a.id);
+      // One whose page was opened can have left something there, so it goes the whole way.
+      if (descriptorNow(a)?.keepsApart === true) this.#p.store().tx((t) => this.#o.removals.remove(t, a.id));
+      else if (isRoot(a)) await this.#o.removals.forgetNew(a.id);
       else this.#p.store().tx((t) => deleteRow(t, a));
     }
   }

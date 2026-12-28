@@ -1,0 +1,332 @@
+import { type Mended, mended } from '../ends/checks.ts';
+import { shownValue, type InputValue } from '../inputs/resolve.ts';
+import { type SourceRow, WHY_NOT } from '../plan-types.ts';
+import { checksOf } from '../rules/held.ts';
+import type { TaskJson, TaskRule } from '../schema/types.ts';
+import { amountsIn } from '../teach/checks.ts';
+import { type Money, decimal, less, minor, plus, shownMoney } from './money.ts';
+import { type Offer, asRow, priceOf } from './offer.ts';
+import { type Rates, inCurrency } from './rates.ts';
+
+export interface Row {
+  offer: Offer;
+  /** Its price in the currency in which the rows are ordered, worked out by code: "about 241 EUR". */
+  about?: Money;
+  /** What its points are worth by the owner's own word, and the money beside them with it. */
+  worth?: { each: Money; whole: Money };
+}
+export interface Group {
+  title: string;
+  /** In the order in which they count. */
+  rows: Row[];
+  /** The first of them, when code could rank it. */
+  pick?: string;
+}
+export interface Comparison {
+  task: Pick<TaskJson, 'title' | 'sources' | 'rules' | 'result'>;
+  inputs: readonly InputValue[];
+  groups: Group[];
+  /** Every source that is in no row, in the owner's words, with why. */
+  notChecked: { source: string; label: string; reason: string }[];
+  /** What code left out or put in order by which rule. */
+  said: Mended['said'];
+  /** Of the day of the rates, where a figure was worked out with them. */
+  rateOf?: { bank: string; day: string };
+  /** Rows in two currencies that nothing holds against each other. */
+  isSplit: boolean;
+}
+export interface ToCompare {
+  task: Comparison['task'];
+  inputs: readonly InputValue[];
+  offers: readonly Offer[];
+  sources: readonly SourceRow[];
+  rates: Rates | null;
+  /** What the owner said that one point is worth at a source. */
+  worthOf: (source: string) => Money | null;
+}
+
+const labelOf = (task: Comparison['task'], id: string): string =>
+  task.sources.find((s) => s.id === id)?.label ?? id;
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+const isSureOf = ({ offer: o, worth }: Row): boolean => o.total?.taxes === 'in' || worth !== undefined;
+
+/** The currency that the owner named in a rule, else that of most rows. */
+export function currencyOf(task: Comparison['task'], offers: readonly Offer[]): string | null {
+  const said = task.rules.flatMap((rule) =>
+    checksOf(rule, task.sources).flatMap((c) =>
+      c.kind === 'limit' || c.kind === 'leave_out' ? amountsIn(c.value).flatMap((a) => a.currency ?? []) : [],
+    ),
+  );
+  const seen = offers.flatMap((o) => o.total?.currency ?? o.cash?.currency ?? []);
+  const most = [...Map.groupBy(seen, (c) => c)].toSorted(([, a], [, b]) => b.length - a.length)[0]?.[0];
+  return said[0] ?? most ?? null;
+}
+export const currenciesOf = (offers: readonly Offer[]): string[] => [
+  ...new Set(offers.flatMap((o) => o.total?.currency ?? [])),
+];
+
+/** What a row is ranked by. Null: nobody can tell. */
+function figureOf({ offer, about, worth }: Row): Money | null {
+  return about ?? worth?.whole ?? (offer.points === undefined ? (offer.total ?? null) : null);
+}
+/** A row with taxes in it before one without, one with a figure before one that only shows the page's text (rules 69, 70). */
+const rankOf = (row: Row): number => (figureOf(row) === null ? 2 : isSureOf(row) ? 0 : 1);
+
+/** Rows of one kind that can be held against each other, in their order. */
+function ordered(task: Comparison['task'], rows: readonly Row[]): Row[] {
+  const hasOrder = task.rules.some((rule) => checksOf(rule, task.sources).some((c) => c.kind === 'order'));
+  if (hasOrder) {
+    // The figures in one currency order the rows, and nothing else is made of them.
+    const by = rows.map(({ offer, about, worth }) => {
+      const row = asRow(offer);
+      const figure = about ?? worth?.whole;
+      return figure === undefined
+        ? row
+        : { ...row, total: { ...figure, taxes: offer.total?.taxes ?? ('in' as const) } };
+    });
+    const ids = mended(task, { rows: by, fields: [] }).result.rows.map((r) => r.id);
+    const at = (row: Row): number => (ids.includes(row.offer.id) ? ids.indexOf(row.offer.id) : ids.length);
+    return rows.toSorted((x, y) => rankOf(x) - rankOf(y) || at(x) - at(y));
+  }
+  return rows.toSorted((x, y) => {
+    const ranks = rankOf(x) - rankOf(y);
+    const [a, b] = [figureOf(x), figureOf(y)];
+    if (ranks !== 0 || a === null || b === null || a.currency !== b.currency) return ranks;
+    const d = minor(a.amount) - minor(b.amount);
+    return d < 0n ? -1 : d > 0n ? 1 : 0;
+  });
+}
+
+/** "Always skip basic economy": the whole rule is that one thing goes, with nothing after it that could bound it. */
+const SKIPS =
+  /^(?:please |always |from now on,? )*(?:skip|leave out|exclude|no|never show(?: me)?) (?:any |all )?(.+?)(?: from now on| any ?more| please)?[.!]*$/iu;
+const sameText = (a: string, b: string): boolean =>
+  a.trim().toLowerCase().replace(/\s+/gu, ' ') === b.trim().toLowerCase().replace(/\s+/gu, ' ');
+/**
+ * A rule that was said in one sentence has no check of its own, for at that time nobody knew what a row would hold. Now it
+ * is known: where what goes is, word for word, all that a cell says, the rows with that cell are the ones that are meant.
+ */
+function heldBy(rule: TaskRule, offers: readonly Offer[]): TaskRule[] {
+  const [, thing] = (rule.check === undefined ? SKIPS.exec(rule.words.trim()) : null) ?? [];
+  if (thing === undefined) return [rule];
+  const fields = offers.flatMap((o) =>
+    Object.entries(o.fields).flatMap(([name, value]) => (sameText(value, thing) ? [name] : [])),
+  );
+  const checked = [...new Set(fields)].map((field) => ({
+    ...rule,
+    check: { kind: 'leave_out' as const, field, op: 'eq' as const, value: thing },
+  }));
+  return checked.length === 0 ? [rule] : checked;
+}
+
+/** One comparison of what a run has read, by code alone (R-380). */
+export function comparisonOf({
+  task: taught,
+  inputs,
+  offers,
+  sources,
+  rates,
+  worthOf,
+}: ToCompare): Comparison {
+  const task = { ...taught, rules: taught.rules.flatMap((rule) => heldBy(rule, offers)) };
+  const actual = mended(task, { rows: offers.map(asRow), fields: [...(task.result.fields ?? [])] });
+  const kept = new Set(actual.result.rows.map((r) => r.id));
+  const left = offers.filter((o) => kept.has(o.id));
+  const into = currencyOf(task, left);
+  const isMixed = currenciesOf(left).length > 1;
+  let usedRates = false;
+  const rowOf = (offer: Offer): Row => {
+    const each = offer.points === undefined ? null : worthOf(offer.source);
+    if (offer.points !== undefined && each !== null) {
+      const ofPoints = {
+        amount: decimal(minor(each.amount) * BigInt(offer.points)),
+        currency: each.currency,
+      };
+      const whole = offer.cash === undefined ? ofPoints : plus(ofPoints, offer.cash);
+      return whole === null ? { offer } : { offer, worth: { each, whole } };
+    }
+    const { total } = offer;
+    if (total === undefined || into === null || total.currency === into || rates === null) return { offer };
+    const about = inCurrency(total, into, rates);
+    if (about === null) return { offer };
+    usedRates = true;
+    return { offer, about };
+  };
+  const groups: Group[] = [];
+  let isSplit = false;
+  for (const [, of] of Map.groupBy(left, (o) => o.kind.trim().toLowerCase())) {
+    const rows = of.map(rowOf);
+    const title = capital(of[0]?.kind.trim() ?? '');
+    // Points without a worth of the owner's stand beside the money and are not held against it (rule 71).
+    const inPoints = rows.filter((r) => r.offer.points !== undefined && r.worth === undefined);
+    const inMoney = rows.filter((r) => !inPoints.includes(r));
+    const parts = Map.groupBy(inMoney, (r) => figureOf(r)?.currency ?? into ?? '');
+    if (parts.size > 1) isSplit = true;
+    const all: [string, Row[]][] = [
+      ...(inPoints.length === 0
+        ? []
+        : [[inMoney.length === 0 ? title : `${title}, with points`, inPoints] satisfies [string, Row[]]]),
+      ...[...parts].map(([currency, x]): [string, Row[]] => [
+        parts.size > 1 ? `${title}, in ${currency}` : title,
+        x,
+      ]),
+    ];
+    for (const [name, some] of all) {
+      const sorted =
+        name.endsWith('with points') || inMoney.length === 0 ? byPoints(some) : ordered(task, some);
+      const [first] = sorted;
+      const isRanked = first !== undefined && (figureOf(first) !== null || first.offer.points !== undefined);
+      groups.push({ title: name, rows: sorted, ...(isRanked ? { pick: first.offer.id } : {}) });
+    }
+  }
+  const notChecked = task.sources.flatMap((s) => {
+    if (offers.some((o) => o.source === s.id)) return [];
+    const why = sources.find((x) => x.id === s.id)?.why;
+    return [
+      { source: s.id, label: s.label, reason: why === undefined ? 'nobody looked there' : WHY_NOT[why] },
+    ];
+  });
+  return {
+    ...{ task, inputs, groups, notChecked, said: actual.said, isSplit },
+    ...(usedRates && isMixed && rates !== null ? { rateOf: { bank: rates.bank, day: rates.day } } : {}),
+  };
+}
+const byPoints = (rows: readonly Row[]): Row[] =>
+  rows.toSorted((x, y) => {
+    const d = (x.offer.points ?? 0) - (y.offer.points ?? 0);
+    const [a, b] = [x.offer.cash, y.offer.cash];
+    if (d !== 0 || a === undefined || b === undefined || a.currency !== b.currency) return d;
+    return Number(minor(a.amount) - minor(b.amount));
+  });
+
+/** What code says of a row in words: what it costs, and what that is about in the currency of the others. */
+export function costOf({ offer, about, worth }: Row): string {
+  const price = priceOf(offer);
+  if (about !== undefined) return `${price} (about ${shownMoney(about)})`;
+  return worth === undefined
+    ? price
+    : `${price} (about ${shownMoney(worth.whole)}, at ${shownMoney(worth.each)} a point)`;
+}
+export const WITHOUT_CODE = 'without your code';
+export const CODES_LATER = 'Codes come with the next step.';
+
+/** How much a pick is below the best row of another place. */
+function lead(first: Row, second: Row | undefined): { by: Money; isAbout: boolean } | null {
+  if (second === undefined || !isSureOf(first) || !isSureOf(second)) return null;
+  const [a, b] = [figureOf(first), figureOf(second)];
+  const by = a === null || b === null ? null : less(b, a);
+  if (by === null || minor(by.amount) <= 0n) return null;
+  const isAbout = [first, second].some((r) => r.about !== undefined || r.worth !== undefined);
+  return { by, isAbout };
+}
+/** The picks in code's own sentences. Every figure in them is one of a row, or a difference that code worked out. */
+export function pickText(c: Comparison): string {
+  const lines = c.groups.flatMap(({ title, rows, pick }) => {
+    const [first] = rows;
+    if (first === undefined || pick === undefined)
+      return rows.length === 0 ? [] : [`${title}: no price that I can compare.`];
+    const second = rows.find((r) => r.offer.source !== first.offer.source);
+    const under = lead(first, second);
+    const by =
+      under === null || second === undefined
+        ? ''
+        : `, ${under.isAbout ? 'about ' : ''}${shownMoney(under.by)} under ${labelOf(c.task, second.offer.source)}`;
+    const code = first.offer.code === 'no' ? `, ${WITHOUT_CODE}` : '';
+    return [`${title}: ${labelOf(c.task, first.offer.source)}, ${costOf(first)}${by}${code}.`];
+  });
+  return [...lines, ...restText(c)].join('\n');
+}
+/** Each pick as a link to its page, which is always one of its own site. */
+export const openLines = (c: Comparison): string[] => {
+  const links = c.groups.flatMap(({ rows: [first], pick }) =>
+    pick === undefined || first?.offer.link === undefined
+      ? []
+      : [`[Open at ${labelOf(c.task, first.offer.source).replace(/[[\]]/g, '')}](${first.offer.link})`],
+  );
+  return [...new Set(links)];
+};
+/** What belongs to the answer beside the picks. */
+export const restText = (c: Comparison): string[] => [
+  ...(c.isSplit
+    ? ['I could not compare across the currencies: there is no exchange rate of today or yesterday.']
+    : []),
+  ...(c.rateOf === undefined
+    ? []
+    : [`Worked out with the rates of the ${c.rateOf.bank} of ${shownValue(c.rateOf.day)}.`]),
+  ...c.notChecked.map(({ label, reason }) => `Not checked: ${label}, as ${reason}.`),
+];
+
+/** A number as every spelling of it is counted. */
+const plainNumber = (value: string): string => decimal(minor(value));
+interface Known {
+  money: ReadonlySet<string>;
+  numbers: ReadonlySet<string>;
+}
+const MOST_HELD = 50;
+/** Every figure that an answer may hold: of the rows, what code worked out of them, and what the owner said. */
+function knownIn(c: Comparison): Known {
+  const rows = c.groups.flatMap((g) => g.rows);
+  const sums = c.groups.flatMap(({ rows: of }) => {
+    const figures = of.slice(0, MOST_HELD).flatMap((r) => figureOf(r) ?? []);
+    return figures.flatMap((x) => figures.flatMap((y) => less(x, y) ?? []));
+  });
+  const picks = c.groups.flatMap(({ rows: [first], pick }) =>
+    first === undefined || pick === undefined
+      ? []
+      : [first.offer.points === undefined ? figureOf(first) : first.offer.cash],
+  );
+  const whole = picks.reduce<Money | null | undefined>(
+    (sum, x) => (x == null || sum === null ? sum : sum === undefined ? x : plus(sum, x)),
+    undefined,
+  );
+  const worked = [...sums, ...(whole == null ? [] : [whole])];
+  const texts = [
+    ...rows.flatMap((r) => [...Object.values(r.offer.fields), costOf(r)]),
+    ...worked.map(shownMoney),
+  ];
+  const others = [
+    ...c.inputs.flatMap((i) => [i.value, shownValue(i.value)]),
+    ...[c.task.title, ...c.task.sources.map((s) => s.label), ...c.task.rules.map((r) => r.words)],
+    ...[...restText(c), ...c.groups.map((g) => String(g.rows.length))],
+    ...[String(rows.length), String(c.task.sources.length), String(c.notChecked.length)],
+  ];
+  const ofRows = texts.flatMap(amountsIn);
+  return {
+    money: new Set(
+      ofRows.flatMap((a) => (a.currency === undefined ? [] : [`${plainNumber(a.value)} ${a.currency}`])),
+    ),
+    numbers: new Set([...ofRows, ...others.flatMap(amountsIn)].map((a) => plainNumber(a.value))),
+  };
+}
+/** The figures of a text that no row holds. */
+export function strangeIn(text: string, c: Comparison): string[] {
+  const { money, numbers } = knownIn(c);
+  return amountsIn(text).flatMap(({ value, currency }) => {
+    const n = plainNumber(value);
+    const isKnown = currency === undefined ? numbers.has(n) : money.has(`${n} ${currency}`);
+    return isKnown ? [] : [`${value}${currency === undefined ? '' : ` ${currency}`}`];
+  });
+}
+/**
+ * An answer whose every figure stands in a row (rule 74). A sentence with another one goes, and code's own sentences on
+ * the picks stand in its place.
+ */
+export function checkedText(text: string, c: Comparison): string {
+  if (c.groups.length === 0 || strangeIn(text, c).length === 0) return text;
+  const kept = text
+    .split('\n')
+    .map((line) =>
+      (line.trimStart().startsWith('|') ? [line] : line.split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“])/u))
+        .filter((s) => strangeIn(s, c).length === 0)
+        .join(' '),
+    );
+  return [
+    pickText(c),
+    kept
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim(),
+  ]
+    .filter((s) => s !== '')
+    .join('\n\n');
+}

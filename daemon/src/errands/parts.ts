@@ -10,6 +10,7 @@ import type { Answers } from '../trackers/answers.ts';
 import { XinuError } from '../errors.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Trackers } from '../trackers/module.ts';
+import type { FormsKey } from './key.ts';
 
 /** What the parts of the errands share. Everything but the clock is there once the daemon is wired. */
 export interface ErrandParts {
@@ -23,7 +24,11 @@ export interface ErrandParts {
   grants: () => Pick<Grants, 'revoke'>;
   answers: () => Answers;
   trackers: () => Pick<Trackers, 'writeRecord'>;
+  /** The key of their digests. */
+  key: FormsKey;
   signals: () => Pick<EngineSignals, 'reviewEnded'>;
+  /** Its page is still open here. */
+  hasTab: (id: string) => boolean;
   /** What was read of its page is not kept any longer. */
   forget: (id: string) => void;
 }
