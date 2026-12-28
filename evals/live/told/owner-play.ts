@@ -37,7 +37,9 @@ import {
   warningsIn,
 } from '../../told/owner.ts';
 
-const ZONE = 'Europe/Vienna';
+const { hour } = Temporal.Now.zonedDateTimeISO('Europe/Vienna');
+/** Where the owner is. Around midnight nobody knows which day "tomorrow" is, so then they are where it is evening. */
+const ZONE = hour < 5 || hour > 21 ? 'America/New_York' : 'Europe/Vienna';
 /** What stands in the owner's calendar before the first order. */
 const EVENTS = {
   yoga: 'Yoga trial',
