@@ -113,6 +113,8 @@ test('owner.rewrite: neither a stale nor a current revision lets the bot write o
   assert.match(await x.call(redo(first.rev), { thread, said: LATER }), /conflict/);
   assert.match(await x.call(redo(edited.rev), { thread, said: LATER }), /policy_blocked/);
   assert.match(await x.call(redo(edited.rev), { thread, said: 'Send it as is.' }), /policy_blocked/);
+  await x.tell(thread, 'Rewrite it.', says('Which message?'));
+  assert.match(await x.call(redo(edited.rev), { thread, said: LATER }), /policy_blocked/);
   assert.equal(x.card(first).body.text, MINE);
   assert.deepEqual(x.service.texts(), []);
   const d = await x.mail(redo(edited.rev), { thread, said: 'Rewrite it more briefly and send it.' });

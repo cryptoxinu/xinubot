@@ -42,3 +42,20 @@ test('owner.reword: sending an edit and rewriting it are different requests', ()
   ])
     assert.ok(!asksForAnother(text), text);
 });
+
+test('owner.address: a word at the start of a handle stays with it', () => {
+  const text = 'Write to tom@holt.example.';
+  const tom = { names: [], handle: 'tom@holt.example' };
+  const other = { names: [], handle: 'm@holt.example' };
+  const wish = wishOf(text, [tom, other], false);
+  assert.ok(!isAsked(wish, [other.handle]));
+  assert.ok(isAsked(wish, [tom.handle]));
+});
+
+for (const text of [
+  'Do not change the wording.',
+  'Write a poem.',
+  'Change the lights.',
+  'Rewrite it. Wait.',
+])
+  test(`owner.keep: ${text}`, () => assert.ok(!asksForAnother(text)));
