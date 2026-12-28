@@ -278,10 +278,16 @@ for (const [dictated, goes, read = dictated] of [
   test(`daemon.ordered_mail: grant with ${dictated} read as ${read}`, async (t) => {
     const { d, mails, send } = await orderedMail(t);
     assert.equal(await send(read, read, dictated), goes ? 'succeeded' : 'needs_owner');
-    assert.deepEqual(mails.taken.map((m) => m.text), goes ? [dictated] : []);
+    assert.deepEqual(
+      mails.taken.map((m) => m.text),
+      goes ? [dictated] : [],
+    );
     const [grant] = d.rows('SELECT id, uses FROM grants');
     assert.equal(grant?.['uses'], goes ? 1 : 0);
     const actions = d.rows('SELECT authorised_by FROM actions');
-    assert.deepEqual(actions.map((a) => a['authorised_by']), goes ? [`grant:${String(grant?.['id'])}`] : []);
+    assert.deepEqual(
+      actions.map((a) => a['authorised_by']),
+      goes ? [`grant:${String(grant?.['id'])}`] : [],
+    );
   });
 }
