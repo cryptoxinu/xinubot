@@ -67,7 +67,9 @@ for (const playback of ['unavailable', 'changing'])
     }
     await d.phone.change('POST', '/house/read', { part: id(kitchen) });
     const media = (s: FakeSpeaker) =>
-      now(d).parts.find((p) => p.id === id(s))?.state.find((a) => a.ability === 'media')?.value;
+      now(d)
+        .parts.find((p) => p.id === id(s))
+        ?.state.find((a) => a.ability === 'media')?.value;
     assert.deepEqual(media(kitchen), { volume: 13 });
     assert.deepEqual(media(hall), { volume: 27, muted: true });
   });
