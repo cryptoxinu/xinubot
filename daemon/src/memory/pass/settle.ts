@@ -125,19 +125,13 @@ export function settledBy(
     const part = turn.parts?.find((x) => x.id === d.from?.message);
     const today = part?.day ?? turn.today;
     const message = { start: part?.start ?? 0, end: part?.end ?? turn.words.length };
-    const named = withIsoDays(turn.words.slice(message.start, message.end), today);
     const said = d.of.flatMap((row) => {
       const verdict = verdicts.get(row.id);
-      return verdict === undefined || !saysIt(turn.words, message, verdict.quote, d, today)
-        ? []
-        : [{ row, ...verdict }];
+      if (verdict === undefined || isTheirs(row)) return [];
+      return saysIt(turn.words, message, verdict, row, d, today) ? [{ row, ...verdict }] : [];
     });
-    const settled = said.filter(
-      (x) => x.answer === 'settled' && !isMoney(x.row.predicate) && !isTheirs(x.row),
-    );
-    const starts = said.find(
-      (x) => x.answer === 'later' && isDay(x.from) && x.from > today && named.includes(x.from),
-    )?.from;
+    const settled = said.filter((x) => x.answer === 'settled' && !isMoney(x.row.predicate));
+    const starts = said.find((x) => x.answer === 'later')?.from;
     return {
       ...d,
       ...(settled.length === 0 ? {} : { settled: settled.map((x) => x.row.id) }),
@@ -149,28 +143,48 @@ export function settledBy(
 const LEAST_WORDS = 3;
 /** The same in a script without spaces. */
 const LEAST_SIGNS = 4;
-/** Whether quoted words are at least a whole clause of a message, and say what a statement says. */
-function saysIt(words: string, message: Place, quote: string, d: Statement & Decision, today: Day): boolean {
-  // A short clause counts with the whole of its sentence: "It's York, booked."
-  const clauses = sentencesOf(words)
-    .flatMap((s) => [
-      s,
-      ...clausesOf(s.text).map((c) => ({ start: s.start + c.start, end: s.start + c.end })),
-    ])
-    .map((c) => bareOf(words, c))
-    .filter((c) => isEnough(words.slice(c.start, c.end)));
+/** Only the sentence of the change may supply its date or a clause ending the old value. */
+function saysIt(
+  words: string,
+  message: Place,
+  verdict: Verdict,
+  row: Fact,
+  d: Statement & Decision,
+  today: Day,
+): boolean {
+  const { quote, answer, from } = verdict;
+  if (answer === 'later' && (!isDay(from) || from <= today)) return false;
   const own = d.from?.place ?? null;
+  const about = (c: Place): boolean => {
+    if (own !== null && c.start < own.end && own.start < c.end) return true;
+    const text = words.slice(c.start, c.end);
+    return (
+      d.isEnd !== true &&
+      (bears(text, d.value) || bears(withIsoDays(text, today), withIsoDays(d.value, today)))
+    );
+  };
   // A full stop that the model has put at the end is none of the owner's.
   const part = quote.replace(/[^\p{L}\p{N}]+$/u, '');
-  const isIn = (text: string): boolean =>
-    d.isEnd !== true &&
-    (bears(text, d.value) || bears(withIsoDays(text, today), withIsoDays(d.value, today)));
-  for (let at = placeIn(words, part, message.start); at !== null; at = placeIn(words, part, at.start + 1)) {
-    const { start, end } = at;
-    if (end > message.end) return false;
-    const whole = clauses.filter((c) => start <= c.start && c.end <= end);
-    if (whole.some((c) => own !== null && c.start < own.end && own.start < c.end)) return true;
-    if (whole.some((c) => isIn(words.slice(c.start, c.end)))) return true;
+  if (part === '') return false;
+  for (const s of sentencesOf(words.slice(message.start, message.end))) {
+    const start = message.start + s.start;
+    const sentence = { start, end: message.start + s.end };
+    if (!about(sentence)) continue;
+    if (answer === 'later' && !withIsoDays(s.text, today).includes(from)) continue;
+    const clauses = [
+      sentence,
+      ...clausesOf(s.text).map((c) => ({ start: start + c.start, end: start + c.end })),
+    ]
+      .map((c) => bareOf(words, c))
+      .filter((c) => {
+        const text = words.slice(c.start, c.end);
+        return isEnough(text) && (about(c) || bears(text, row.value));
+      });
+    for (let at = placeIn(words, part, message.start); at !== null; at = placeIn(words, part, at.start + 1)) {
+      const { start: left, end } = at;
+      if (end > message.end) break;
+      if (clauses.some((c) => left <= c.start && c.end <= end)) return true;
+    }
   }
   return false;
 }
