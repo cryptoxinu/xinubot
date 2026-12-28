@@ -84,7 +84,7 @@
       KitView(
         id: "vw_01JZ0000000000000000000002", rev: rev, title: "Runs",
         blocks: [
-          .stat(StatBlock(id: "week", value: .text("18 km"), label: "This week")),
+          .stat(StatBlock(id: "week", label: "This week", value: .text("18 km"))),
           .section(
             SectionBlock(id: "entry", title: "A new run", blocks: ["km", "note", "send"])),
           .stepper(
