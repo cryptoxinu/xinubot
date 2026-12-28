@@ -8,6 +8,7 @@ import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import { labelOf, numericText, prefixOf, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
+import { pairedPrices, withoutRefused, withoutTold } from './said.ts';
 import { NOT_THIS, amountSpans, continuesRefusal, pricesIn, readForReply, valueIn } from './values.ts';
 
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
@@ -206,16 +207,19 @@ function unsettled(answer: string, inputs: TaskInput[], today: Day, isCounting: 
   return open;
 }
 
+const CAN_BE_REFUSED: ReadonlySet<string> = new Set(['date', 'days', 'person', 'place', 'airport']);
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
 export async function replyInputs(
   writer: WriterParts,
   ctx: OneCall & { signal: AbortSignal },
   inputs: TaskInput[],
   run: Resolved,
-  answer: string,
+  said: string,
   today: Day,
 ): Promise<InputValue[]> {
   const missing = inputs.filter((i) => run.missing.includes(i.name));
+  const budgets = inputs.filter((i) => i.type === 'money');
+  const answer = budgets.length === 0 ? said : withoutTold(said, today);
   const inDoubt = missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
   // A settled budget can start a refusal even though the question no longer lists it.
@@ -234,9 +238,24 @@ export async function replyInputs(
   };
   const isCounting = missing.some((i) => i.type === 'number');
   const doubted = unsettled(answer, labels, today, isCounting);
+  const paired = pairedPrices(
+    answer,
+    budgets,
+    (i, words) => {
+      const heard = meant(words);
+      return labelOf(i).test(words) || ownWords(i, budgets).some((w) => heard.has(w));
+    },
+    (words) => pricesIn(words, today, isCounting),
+  );
   const left: TaskInput[] = [];
   const replacements = new Map<string, string>();
   for (const i of [...eligible, ...open]) {
+    const pair = open.includes(i) ? undefined : paired?.get(i.name);
+    const priced = pair === undefined ? null : valueIn(i, pair, today);
+    if (priced !== null) {
+      found.set(i.name, priced);
+      continue;
+    }
     const part = labelled.get(i.name);
     let words = part ?? (i.type === 'choice' ? choices : rest);
     if (open.includes(i)) {
@@ -249,7 +268,10 @@ export async function replyInputs(
         continue;
       }
     }
-    const { value, replacement } = readForReply(i, words, today);
+    const isRefusable = CAN_BE_REFUSED.has(i.type);
+    const kept = isRefusable ? withoutRefused(words) : words;
+    if (kept !== words && !/[\p{L}\p{N}]/u.test(kept)) continue;
+    const { value, replacement } = readForReply(i, kept, today);
     if (i.type === 'money' && value !== null) {
       const isRivalled = part === undefined && pricesIn(rest, today, isCounting).size > 1;
       if (isRivalled || doubted.has(i.name)) continue;
@@ -263,6 +285,8 @@ export async function replyInputs(
       }
     } else if (i.type !== 'choice' || !i.choices?.length) left.push(i);
   }
+  const isRefusal = (name: string): boolean =>
+    left.some((i) => i.name === name && CAN_BE_REFUSED.has(i.type));
   const [only] = left;
   const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
   // With one thing to say, the sentence is the answer to it.
@@ -277,7 +301,12 @@ export async function replyInputs(
   } else if (left.length > 0) {
     const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
     const read = await valuesFrom(writer, of, { labelled, rest, replacements }, left, ctx.signal);
-    for (const [name, value] of read) take(name, value);
+    for (const [name, value] of read) {
+      // A day that was only refused is no answer, whoever reads it.
+      const words = labelled.get(name) ?? rest;
+      const isNamed = holds(plain(words), plain(value));
+      if (!isNamed || holds(plain(withoutRefused(words)), plain(value)) || !isRefusal(name)) take(name, value);
+    }
   }
   // A labelled answer takes precedence even when its correction could not be verified.
   for (const i of inDoubt)

@@ -1319,3 +1319,69 @@ test('tasks.script: words in another script settle nothing between two prices, a
     assert.deepEqual([plan.inputs, plan.missing], [[], ['flight budget', 'hotel budget']], words);
   }
 });
+
+for (const words of [
+  'Hotel 180 EUR, flight 320 EUR',
+  'Flight 320 EUR and hotel 180 EUR.',
+  '180 EUR for the hotel, 320 EUR for the flight.',
+  'Hotel 180 EUR\nFlight 320 EUR',
+])
+  test(`tasks.pairs: each price settles the budget that it stands beside in "${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, '999 EUR', false);
+    checkReply(plan, { 'flight budget': '320 EUR', 'hotel budget': '180 EUR' }, []);
+    assert.deepEqual(plan.requests, []);
+  });
+
+for (const words of [
+  'Hotel 180 EUR, flight 320 EUR?',
+  'Hotel 180 EUR or flight 320 EUR',
+  'Hotel 180 EUR, flight 320 EUR, hotel 200 EUR',
+  'Hotel 180 EUR, 320 EUR',
+  'The hotel was 180 EUR, the flight 320 EUR',
+])
+  test(`tasks.pairs: nothing is settled by "${words.replace('\n', ' ')}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, undefined, false);
+    checkReply(plan, {}, ['flight budget', 'hotel budget']);
+  });
+
+for (const words of [
+  'The flight was 220 EUR',
+  '200 EUR is not enough',
+  '200 EUR isn’t enough',
+  'I paid 400 EUR last time',
+  'Our best rate is 240 EUR',
+  '---------- Forwarded message ----------\nFrom: Ben\n\nOur best rate is 240 EUR',
+  'Ben wrote:\n240 EUR is fine',
+  '> 240 EUR',
+])
+  test(`tasks.told: a price that is only told of settles no budget: ${words.replaceAll('\n', ' ')}`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, '220 EUR', 'flight');
+    assert.deepEqual(plan.missing, [HOTEL]);
+  });
+
+for (const [words, value] of [
+  ['I paid 400 EUR last time, now 250 EUR.', '250 EUR'],
+  ['I was thinking 200 EUR.', '200 EUR'],
+  ['200 EUR is enough.', '200 EUR'],
+  ['It can cost 200 EUR.', '200 EUR'],
+] as const)
+  test(`tasks.told: what is wanted beside it still counts: ${words}`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, undefined, 'flight');
+    assert.equal(plan.inputs.find((i) => i.name === HOTEL)?.value, value);
+  });
+
+for (const [type, words, value] of [
+  ['date', 'Not January 12', undefined],
+  ['date', 'I can’t do January 12', undefined],
+  ['date', 'Anything but January 12', undefined],
+  ['date', 'Not January 12, January 14', '2027-01-14'],
+  ['date', 'January 14 instead of January 12', '2027-01-14'],
+  ['person', 'Not with Ben', undefined],
+  ['person', 'Not with Ben, with Mira', 'Mira'],
+  ['place', 'Not in Lisbon', undefined],
+] as const)
+  test(`tasks.refused: a ${type} that is refused is no answer: ${words}`, async (t) => {
+    const refused = { date: '2027-01-12', person: 'Ben', place: 'Lisbon' }[type];
+    const plan = await answer(t, 'wanted', type, words, refused, 'hotel');
+    assert.equal(plan.inputs.find((i) => i.name === 'wanted')?.value, value);
+  });

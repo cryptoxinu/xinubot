@@ -19,6 +19,7 @@ import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
 import { answeredEnd, answeredEnds, closeOldEnds, onTaskEnd, withdrawEnd } from './ends/offer.ts';
 import { replyInputs } from './inputs/reply.ts';
+import { isWaved } from './inputs/said.ts';
 import {
   type InputValue,
   headOf,
@@ -311,13 +312,13 @@ export function tasksModule(): DaemonModule {
             const now = open(t, runId);
             if (now === null) return null;
             const { run, task } = now;
-            if (run.asked)
+            if (run.asked && run.again !== 'open')
               throw new XinuError(
                 'policy_blocked',
                 `the owner was asked once in this run already. Leave out what is open (${run.missing.join(', ') || 'nothing'}) and say so in the result`,
                 { reason: 'second_question' },
               );
-            writeInputs(t, run, { ...run, asked: true });
+            writeInputs(t, run, { ...run, asked: true, ...(run.asked ? { again: 'used' } : {}) });
             return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs);
           });
         },
@@ -379,8 +380,14 @@ export function tasksModule(): DaemonModule {
             ...run.inputs.filter((i) => i.from === 'answer'),
             ...known,
           ]);
-          writeInputs(t, run, { ...next, asked: true });
-          return next;
+          // Nothing in the answer told a price or a day apart. Then the task would go on without all of it.
+          const isOpen =
+            run.again === undefined &&
+            next.missing.length > 0 &&
+            run.missing.every((name) => next.missing.includes(name)) &&
+            !isWaved(answer);
+          writeInputs(t, run, { ...next, asked: true, ...(isOpen ? { again: 'open' } : {}) });
+          return { ...next, isOpen };
         });
         ctx.progress(headOf(task.title, after.inputs));
         const taskResult = {
@@ -389,7 +396,11 @@ export function tasksModule(): DaemonModule {
           leftOpen: after.missing,
           ...(after.missing.length === 0
             ? {}
-            : { note: 'Do not ask again: leave it out and say so in the result.' }),
+            : {
+                note: after.isOpen
+                  ? 'The answer settled none of it. Ask once more, and say of each price or day what it is for.'
+                  : 'Do not ask again: leave it out and say so in the result.',
+              }),
         };
         return { task: taskResult, labels: labelsOfInputs(after.inputs, ctx.space) };
       }

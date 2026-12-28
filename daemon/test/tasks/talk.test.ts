@@ -61,6 +61,33 @@ const teach = (ids: string[], task?: string): Turn =>
   });
 const HINT = /call skill\.teach with messageIds \["(msg_\w+)"\]/;
 
+test('one-question: an answer that settles nothing may be asked about once more, and only once', async (t) => {
+  const { d, thread, bot, tell } = await talk(t);
+  await tell('Whenever I ask for a restaurant, check Tablefinch.');
+  const results: string[] = [];
+  bot.next = (seen) => {
+    const last = lastOf(seen);
+    if (last.includes('tool_result')) results.push(last);
+    return results.length < 3 ? calls('ask_owner', { op: 'ask', prompt: 'Where?' }) : says('Booked.');
+  };
+  await tell('Restaurant, please.', 'needs_owner');
+  const [run] = d.rows("SELECT run_id FROM cards WHERE kind = 'question'");
+  const answer = async (): Promise<string | undefined> => {
+    const card = d.question(thread);
+    assert.ok(card);
+    await d.phone.answer(card.id, { text: 'Not in Lisbon, not January 12' });
+    return card.id;
+  };
+  const first = await answer();
+  await until('the second question', () => ![undefined, first].includes(d.question(thread)?.id));
+  assert.match(results[0] ?? '', /Ask once more/);
+  assert.equal(d.question(thread)?.prompt, 'For Restaurant I need a place and a date.');
+  await answer();
+  assert.equal(await d.settled(run?.['run_id'] as string, 'needs_owner'), 'succeeded');
+  assert.match(results[1] ?? '', /Do not ask again/);
+  assert.match(results[2] ?? '', /the owner was asked once in this run already/);
+});
+
 test('one-question: what is missing comes in one card, a second one is refused, and "not this" is kept', async (t) => {
   const { d, thread, bot, tell } = await talk(t);
   await tell('Whenever I ask for a restaurant, check Tablefinch.');
