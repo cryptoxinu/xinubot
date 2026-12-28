@@ -46,9 +46,9 @@ export async function send(q: Send, o: Sending): Promise<Answer> {
     need(q, o, socket.remoteAddress ?? '');
     if (!o.isFrom(socket.localAddress ?? '', q.interface)) throw new Refused('not_home');
     needTime();
-    if (q.tls === undefined) return { id: q.id, ...(await answered(q, to, socket)) };
-    sealed = connectSealed({ socket, servername: q.tls.name, rejectUnauthorized: false });
-    const seal = await sealOf(sealed, q.tls, late.signal);
+    if (q.cert === undefined) return { id: q.id, ...(await answered(q, to, socket)) };
+    sealed = connectSealed({ socket, servername: q.cert.name, rejectUnauthorized: false });
+    const seal = await sealOf(sealed, q.cert, late.signal);
     needTime();
     return { id: q.id, ...(await answered(q, to, sealed)), seal };
   } catch (e) {
@@ -89,7 +89,7 @@ const opened = ({ host, port }: To, signal: AbortSignal): Promise<Socket> =>
  */
 const sealOf = (
   sealed: TLSSocket,
-  { name, pin }: NonNullable<Send['tls']>,
+  { name, pin }: NonNullable<Send['cert']>,
   signal: AbortSignal,
 ): Promise<string> =>
   new Promise((resolve, reject) => {

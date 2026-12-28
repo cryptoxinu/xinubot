@@ -54,7 +54,7 @@ interface MediaParts {
   talk: HouseTalk;
   clock: Clock;
   /** Says why nothing here steers Spotify, and what works in its place. */
-  noSpotify: (t: Tx, at: { threadId: string; runId: string }) => void;
+  noSpotify: (t: Tx, at: { threadId: string; runId: string }) => undefined;
 }
 
 /** "Quieter", "pause everywhere", "the same in the living room": code reads it, and knows of what it is said. */
@@ -85,8 +85,9 @@ export class MediaTalk {
       return { handled: (t) => this.#p.noSpotify(t, { threadId: m.threadId, runId: m.runId }) };
     }
     const last = ctx.read((r) => this.#lastBefore(r, m));
-    // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything.
-    const isAlone = said?.isLoose === true && last === null;
+    // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything. With
+    // the name of a service it means music.
+    const isAlone = said?.isLoose === true && last === null && bare === null;
     if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
     await this.#look(speakers);
     const found = ctx.read((r) => {

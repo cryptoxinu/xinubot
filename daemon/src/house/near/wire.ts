@@ -28,7 +28,7 @@ export interface Send {
    * Over TLS, with a device that has made its certificate itself: it calls itself `name` in it, and with a `pin` it is the
    * certificate of this print. Until that is seen nothing of the request goes out. Without it the request is plain HTTP.
    */
-  tls?: { name: string; pin: string | null };
+  cert?: { name: string; pin: string | null };
   /** So long at most, from the dial to the last byte. Without it `MOST_MS`. */
   ms?: number;
   /** The end of that time by the clock of this Mac. After it nothing goes out: a Mac that slept has a timer that did too. */
@@ -60,7 +60,7 @@ const isText = (v: unknown): v is string => typeof v === 'string';
 const isUpTo = (v: unknown, most: number): boolean => isText(v) && v.length <= most;
 const isStatus = (v: unknown): boolean => Number.isSafeInteger(v) && Number(v) >= 100 && Number(v) <= 599;
 const isPrint = (v: unknown): boolean => isText(v) && PRINT.test(v);
-const isTls = (v: Json | undefined): boolean =>
+const isCert = (v: Json | undefined): boolean =>
   v === undefined ||
   (isObject(v) && isText(v['name']) && NAME.test(v['name']) && (v['pin'] === null || isPrint(v['pin'])));
 const isHeader = (v: Json): boolean =>
@@ -95,7 +95,7 @@ export function toNear(line: string): Send {
     path: isText(path) && PATH.test(path),
     headers: Array.isArray(headers) && headers.every(isHeader),
     body: body === null || (isText(body) && method !== 'GET'),
-    tls: isTls(m['tls']),
+    cert: isCert(m['cert']),
     ms: typeof ms === 'number' && ms > 0 && ms <= MOST_MS,
     by: typeof by === 'number' && by > 0,
   };

@@ -229,8 +229,8 @@ test('house.helped.old_row: from what was read more than a year ago comes no way
   assert.equal(note('I have a meeting'), '');
 });
 
-test('house.helped: a maker whose own rules shut the bot out is answered plainly, with what works, and the model is told as well', async (t) => {
-  for (const isNearOpen of [false, true]) {
+for (const isNearOpen of [false, true])
+  test(`house.helped: a maker whose own rules shut the bot out is answered plainly, with what works${isNearOpen ? ' where it is open' : ''}, and the model is told as well`, async (t) => {
     const { h, helped, say, open } = await helpedHouse(t, isNearOpen);
     const said = say('Can you control Spotify?') ?? '';
     assert.match(said, /^Spotify does not allow an assistant to control it, so I can’t\./);
@@ -242,5 +242,4 @@ test('house.helped: a maker whose own rules shut the bot out is answered plainly
       /^About Spotify: .*Do not look for another way/,
     );
     assert.equal(note('Find me a new playlist'), '');
-  }
-});
+  });

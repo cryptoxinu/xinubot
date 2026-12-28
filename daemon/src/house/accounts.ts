@@ -128,7 +128,7 @@ export interface NearQuestion extends ServiceAsk {
    * Over TLS, to a thing that has made its certificate itself: it has to call itself `name` in it, and has to be the one of
    * `pin` where there is one. Before that is seen nothing of the request goes out.
    */
-  tls?: { name: string; pin: string | null };
+  cert?: { name: string; pin: string | null };
   /** Checked in the daemon immediately before dispatch, including after an address lookup is retried. */
   beforeSend?: () => void;
   /** Reads of the same speaker in the write's turn. Throw unless each still permits the write. */
@@ -445,7 +445,7 @@ export class Accounts {
     what: NearAsk,
     until: number,
     home: Home | null,
-    more: Pick<NearQuestion, 'isOurs' | 'tls'> = {},
+    more: Pick<NearQuestion, 'isOurs' | 'cert'> = {},
   ): (q: ServiceAsk) => Promise<NearSaid> {
     const thing = nearOf(d);
     if (thing === null) return (q) => this.#o.connections().ask(q);
@@ -487,8 +487,8 @@ export class Accounts {
     return async ({ method, path, json }, what) => {
       const url = new URL(path, o.base);
       if (url.origin !== o.base) throw new ConnectionError('not_supported');
-      const tls = codedNamed(d.slug)?.isSealed === true ? { tls: { name, pin: d.pin ?? null } } : {};
-      const ask = this.#wayTo(d, what, o.until, o.home, { isOurs: true, ...tls });
+      const cert = codedNamed(d.slug)?.isSealed === true ? { cert: { name, pin: d.pin ?? null } } : {};
+      const ask = this.#wayTo(d, what, o.until, o.home, { isOurs: true, ...cert });
       const said = await ask({
         ...{ url: url.href, method, headers: o.headers, signal: o.signal },
         ...(json === undefined ? {} : { json }),

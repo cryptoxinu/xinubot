@@ -104,12 +104,12 @@ test('house.near.wire: a line of another form is refused, and what stood in it i
     );
   assert.deepEqual(toNear(JSON.stringify({ ...q, ms: 3_000 })), { ...q, ms: 3_000 });
   const [name, print] = ['ecb5fafffe0a1b2c', 'a'.repeat(64)];
-  for (const tls of [
+  for (const cert of [
     { name, pin: null },
     { name, pin: print },
   ])
-    assert.deepEqual(toNear(JSON.stringify({ ...q, tls })), { ...q, tls });
-  for (const tls of [
+    assert.deepEqual(toNear(JSON.stringify({ ...q, cert })), { ...q, cert });
+  for (const cert of [
     null,
     true,
     {},
@@ -118,7 +118,7 @@ test('house.near.wire: a line of another form is refused, and what stood in it i
     { name: 'a b', pin: null },
     { pin: print },
   ])
-    assert.throws(() => toNear(JSON.stringify({ ...q, tls })), /tls/);
+    assert.throws(() => toNear(JSON.stringify({ ...q, cert })), /cert/);
   assert.throws(() => fromNear('{"id":1,"failed":"no idea"}'), TypeError);
   // The program has read what a stranger said, so no more is taken from it than it may say.
   const answer = { id: 1, status: 200, type: 'text/plain', body: '' };
@@ -333,11 +333,11 @@ test('house.near.seal: over TLS the certificate is looked at first, and whoever 
   const bridge = new FakeHue();
   bridge.keys.add('hush');
   t.after(bridge.off);
-  const asks = async (tls: NonNullable<Send['tls']>): Promise<Answer> => {
+  const asks = async (cert: NonNullable<Send['cert']>): Promise<Answer> => {
     const p = await started(t, { port });
     p.routers([]);
     const headers = [['hue-application-key', 'hush']] as const;
-    return p.ask({ path: '/clip/v2/resource/light', headers, tls });
+    return p.ask({ path: '/clip/v2/resource/light', headers, cert });
   };
   let port = (await bridge.on()).port ?? 0;
   const first = await asks({ name: bridge.id, pin: null });

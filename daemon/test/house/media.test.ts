@@ -48,7 +48,9 @@ async function musicHouse(t: TestContext, has: (d: FakeDriver) => void = threeRo
   const h = await chatHouse(t, has);
   /** What is saved in the app of the maker, and how often somebody has said no for Spotify. */
   const saved: { titles: string[]; refused: number } = { titles: [], refused: 0 };
-  const noSpotify = (): void => void (saved.refused += 1);
+  const noSpotify = (): undefined => {
+    saved.refused += 1;
+  };
   const media = new MediaTalk({
     house: withOwn(h.house, { favourites: () => Promise.resolve(saved.titles) }),
     talk: h.talk,

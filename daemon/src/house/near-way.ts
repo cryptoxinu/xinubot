@@ -290,7 +290,7 @@ function request(q: NearQuestion, what: NearAsk, address: string, on: Spot['inte
           ? headers
           : [...headers, ['content-type', 'application/json']],
     body: said?.toString('base64') ?? null,
-    ...(q.tls === undefined ? {} : { tls: q.tls }),
+    ...(q.cert === undefined ? {} : { cert: q.cert }),
     ...(what === 'question' ? { ms: QUESTION_MS } : q.soap?.ms === undefined ? {} : { ms: q.soap.ms }),
   };
   needTaken(asked);
@@ -304,8 +304,8 @@ const nameOf = ({ thing, q }: Pick<One, 'thing' | 'q'>): string => q.soap?.calle
  * Whether a key goes with it that only the address keeps from a stranger. A thing whose certificate is known has to show
  * that one before it gets anything, wherever it stands.
  */
-const hasKey = ({ q: { headers = {}, tls } }: Pick<One, 'q'>): boolean =>
-  Object.keys(headers).length > 0 && (tls?.pin ?? null) === null;
+const hasKey = ({ q: { headers = {}, cert } }: Pick<One, 'q'>): boolean =>
+  Object.keys(headers).length > 0 && (cert?.pin ?? null) === null;
 const hasOurs = ({ soap, isOurs }: NearQuestion): boolean => soap !== undefined || isOurs === true;
 /** What the program says of an address to which it has sent nothing. */
 const REFUSED: ReadonlySet<Why> = new Set<Why>([

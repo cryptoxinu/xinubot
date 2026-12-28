@@ -53,7 +53,7 @@ export class Helped {
   }
 
   /** Says why nothing here speaks with this one, and what works in its place. */
-  refuses(t: Tx, m: Pick<FirstMessage, 'threadId' | 'runId'>, name: string): void {
+  refuses(t: Tx, m: Pick<FirstMessage, 'threadId' | 'runId'>, name: string): undefined {
     const maker = KNOWN_MAKERS.find((k) => k.name === name);
     if (maker !== undefined) say(t, m, this.#refusal(maker));
   }
@@ -184,8 +184,8 @@ const isOf = (maker: KnownMaker, c: HouseCandidate): boolean => {
   const called = c.maker?.toLowerCase();
   return maker.signs?.includes(c.sign) === true || maker.names.some((n) => n === called);
 };
-function stepsOf({ maker: name, by = 'matter' }: Step): string[] {
-  const route = KNOWN_MAKERS.find((m) => m.name === name)?.routes.find((r) => r.by === by);
+function stepsOf({ maker: name, by }: Step): string[] {
+  const route = KNOWN_MAKERS.find((m) => m.name === name)?.routes.find((r) => r.by === (by ?? 'matter'));
   if (by === 'near') return [words.TAP_IT];
   return route === undefined ? [] : [...(route.steps ?? [words.LOOK_FOR_THE_MARK]), words.ADD_IT];
 }
