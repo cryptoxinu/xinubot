@@ -184,3 +184,14 @@ test('predicates: a synonym is its predicate, and no word stands for two of them
   assert.equal(new Set(PREDICATES.map((p) => p.slug)).size, PREDICATES.length);
   assert.ok(PREDICATES.every((p) => !(p.everywhere && p.sensitive !== null)));
 });
+
+test('facts.guess: an uncertain repetition with a reason cannot renew a restored fact', (t) => {
+  const s = ledgerLab(t);
+  const home = { predicate: 'lives_in', value: 'Porto' };
+  const { id } = s.keep(home);
+  s.store.tx((tx) => s.ledger.audit(tx, { op: 'in_doubt', target: id, origin: 'system' }));
+  s.clock.set(1);
+  const guess = s.keep({ ...home, unsure: true, reason: 'I might move back', source: 'msg_2' });
+  assert.deepEqual(guess, { status: 'duplicate', id });
+  assert.equal(s.facts().length, 1);
+});

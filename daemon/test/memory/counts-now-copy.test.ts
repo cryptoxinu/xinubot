@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { standingOf } from '../../src/memory/now.ts';
+import { resolveInputs } from '../../src/tasks/inputs/resolve.ts';
 import { type Settles, isOver, item, row } from '../support/capture-lab.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
@@ -33,6 +34,8 @@ async function lab(t: TestContext): Promise<Lab> {
   x.writer = (said) => [
     ...(said.includes('I live in Porto') ? [lives('Porto')] : []),
     ...(said.includes('live in Bonn') ? [lives('Bonn', 'Porto')] : []),
+    ...(said.includes('live in Leeds') ? [lives('Leeds', 'Bonn')] : []),
+    ...(said.includes('might live in Porto') ? [{ ...lives('Porto'), stance: 'guessed' }] : []),
   ];
   x.settles = settled;
   await x.tell(x.chat(), 'I live in Porto.');
@@ -131,6 +134,49 @@ test('copy.sheet: the row restored by a forget is unsure on the sheet', async (t
   const page = await s.x.route('GET /memory/search', {}, {}, { query: { space: 'work' } });
   const current = (page as { items: JsonObject[] }).items.find((i) => i['ref'] === s.idOf('Porto'));
   assert.equal(current?.['unsure'], true);
+});
+
+test('copy.chain: after a purge the owner can forget the restored middle value too', async (t) => {
+  const s = await lab(t);
+  await s.x.tell(s.x.chat(), 'I live in Leeds.');
+  assert.deepEqual(s.x.rows('valid_to IS NULL').map((r) => r.value), ['Leeds']);
+  const older = s.x.copy();
+  await s.goes('purge', 'Leeds');
+  assert.deepEqual(s.x.rows("value = 'Leeds'"), []);
+  assert.deepEqual(s.x.rows('valid_to IS NULL').map((r) => r.value), ['Bonn']);
+  await s.goes('forget', 'Bonn');
+  const check = async (): Promise<void> => {
+    const block = await s.asked();
+    assert.match(block, MAYBE);
+    assert.doesNotMatch(block, /Leeds|Bonn/);
+    assert.deepEqual(s.x.rows("value = 'Leeds'"), []);
+    assert.deepEqual(await s.inSheet('Bonn'), []);
+  };
+  await check();
+  await older();
+  await s.replay();
+  await check();
+});
+
+test('copy.guess: a guess leaves a restored value in doubt for recall and a task', async (t) => {
+  const s = await lab(t);
+  await s.goes('forget', 'Bonn');
+  const home = () =>
+    s.x.store.readTx((r) =>
+      resolveInputs(
+        r,
+        { title: 'Local news', inputs: [{ name: 'lives in', type: 'place', required: true }] },
+        { bot: 'primary', space: 'work', threadId: 'thr_none', runId: 'run_none', at: s.x.clock.now() },
+      ),
+    );
+  const input = { name: 'lives in', value: 'Porto', from: 'memory' };
+  const open = { inputs: [{ ...input, isOpen: true }], missing: [] };
+  assert.deepEqual(home(), open);
+  await s.x.tell(s.x.chat(), 'I might live in Porto.');
+  assert.deepEqual(home(), open);
+  assert.match(await s.asked(), MAYBE);
+  await s.x.tell(s.x.chat(), 'I live in Porto.');
+  assert.deepEqual(home(), { inputs: [input], missing: [] });
 });
 
 test('copy.standing: even a single surviving value can be in doubt for a task', async (t) => {

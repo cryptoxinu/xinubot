@@ -360,3 +360,17 @@ test('now.replace: a question after outside text names the newest side', async (
   assert.equal(one(s, 'Porto').validTo, null);
   assert.deepEqual(airport(s), taken('Faro', { isOpen: true }));
 });
+
+test('settled.repeated_place: another trip to the same city cannot date an airport change', async (t) => {
+  const change = 'My home airport is Lisbon now.';
+  const trip = 'My sister flies to Lisbon on 1 May 2027.';
+  for (const quote of [trip, `${change} ${trip}`]) {
+    const s = await lab(
+      t,
+      () => ({ answer: 'later', from: '2027-05-01', quote }),
+      ['My home airport is Porto', fact('home_airport', 'Porto')],
+      [`${change} ${trip}`, fact('home_airport', 'Lisbon', { span: change, updates: row('Porto') })],
+    );
+    assert.deepEqual(airport(s), taken('Lisbon', { isOpen: true }), quote);
+  }
+});
