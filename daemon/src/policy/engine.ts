@@ -3,7 +3,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { readAction, readRun } from '../engine/rows.ts';
+import { readAction } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -33,11 +33,12 @@ import {
   provenSaid,
   wasAskedWhich,
   whichWords,
+  WHICH_ASKER,
+  closedSaid,
 } from './owner-order.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
 import { Whom } from './whom.ts';
-import { CLOSED, CLOSED_REFUSAL, holdClosed } from './closed-app.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import type {
@@ -95,9 +96,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
       const p = copyOf(given);
       const late = (): Error => new XinuError('timeout', 'the action was not judged in time');
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
-      const asked = await this.#asOrdered(prepared.p, prepared.keys);
+      const { p: asked, isOpen } = await this.#asOrdered(prepared.p, prepared.keys);
       return store().tx((t) => {
-        const judged = this.#kept(t, asked, prepared.keys);
+        const judged = this.#judge(t, asked, prepared.keys, isOpen);
         record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
         return judged.decision;
@@ -139,27 +140,16 @@ export class StoredPolicy implements Policy, OwnerOrder {
     return { p: { ...p, repliedTo }, keys: keysFor(store, send, new TextDecoder().decode(p.payload)) };
   }
 
-  /** What a closed app stops is kept for the owner. Where that fails they are asked on a card, so nothing is lost. */
-  #kept(t: Tx, p: ProposedAction, keys: SendKeys | null): Judged {
-    const judged = this.#judge(t, p, keys);
-    if (!judged.decision.rules.some((r) => r.ruleId === CLOSED)) return judged;
-    try {
-      t.savepoint(() => {
-        holdClosed(t, readRun(t, p.runId));
-      });
-      return judged;
-    } catch (e) {
-      this.#o.log.error('policy.keep_closed', e, { run: p.runId, tool: p.tool });
-      return this.#judge(t, p, keys, { isUnkept: true });
-    }
-  }
-
   /** With what a model has read of an order, where one could answer all that asks. One reader is asked, never both. */
-  async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<ProposedAction> {
+  async #asOrdered(
+    p: ProposedAction,
+    keys: SendKeys | null,
+  ): Promise<{ p: ProposedAction; isOpen?: boolean }> {
     const own = await this.#ownOf(p, keys, 'where it asks');
-    if (own !== 'not proved') return own === null || own === 'not' ? p : { ...p, own };
+    if (own === 'which') return { p, isOpen: true };
+    if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
     const order = await this.#orderOf(p, keys);
-    return order === null ? p : { ...p, order };
+    return { p: order === null ? p : { ...p, order } };
   }
 
   /** The port `ownerOrder` (R-708). */
@@ -170,7 +160,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
       const { p, keys } = await withDeadline(clock, EVALUATE_MS, this.#prepare(copyOf(given)), late);
       const own = await this.#ownOf(p, keys, 'always');
       if (own === null || own === 'not proved') return NOBODY;
-      return own === 'not' ? NOT : store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
+      return typeof own === 'string'
+        ? NOT
+        : store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
     } catch (e) {
       log.error('policy.owner_order', e, { run: String(given.runId), tool: String(given.tool) });
       return NOBODY;
@@ -208,7 +200,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const own = await read(q);
     if (own === null) return null;
     if (this.#orders.size >= MOST_ORDERS) this.#orders.clear();
-    this.#orders.set(own === 'not' || isEach ? thisOne : kind, own);
+    this.#orders.set(typeof own === 'string' || isEach ? thisOne : kind, own);
     return own;
   }
 
@@ -231,14 +223,16 @@ export class StoredPolicy implements Policy, OwnerOrder {
         return 'not';
     }
     const { id: runId, bot, space, threadId } = c.run;
-    const { kept, pays } = p;
+    const { kept, pays, installs } = p;
     const people = peopleOf(c);
     const whom = people.length === 0 ? null : new Whom(c);
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
+      whileClosed: closedSaid(c),
       ...{ tool: p.tool, operation: p.operation, target: p.target, deletes: deletes(asking) },
       people: people.map((address) => ({ address, name: whom?.nameOf(address) ?? null })),
       ...(kept === undefined ? {} : { signsInAt: kept.at }),
+      ...(installs === undefined ? {} : { installs }),
       ...(pays === undefined
         ? {}
         : { pays: { names: pays.names, sum: amountText(BigInt(pays.minor), pays.currency) } }),
@@ -276,12 +270,18 @@ export class StoredPolicy implements Policy, OwnerOrder {
     };
   }
 
-  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null, o: { isUnkept?: true } = {}): Judged {
+  /** `isOpen`: the owner said yes to something, and nobody can say whether they mean this. */
+  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null, isOpen = false): Judged {
     const { dataRoot } = this.#o;
     const c = this.#caseOf(t, p, keys);
-    const judged = judge(c, { dataRoot, grant: undefined, ...o });
+    const judged = judge(c, { dataRoot, grant: undefined });
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
-    if (judged.decision.answer !== 'ask' || p.own === undefined) return judged;
+    if (judged.decision.answer !== 'ask') return judged;
+    if (isOpen && !wasAskedWhich(c)) {
+      const asked = blockedBy({ step: 7, ruleId: WHICH }, judged.outward);
+      return { ...asked, decision: { ...asked.decision, which: 'asker' } };
+    }
+    if (p.own === undefined) return judged;
     // Two people of that name: one question in the chat says which, and only then a card would.
     const order = answerOf(c);
     if (order.answer !== 'not' || order.which === undefined || wasAskedWhich(c)) return judged;
@@ -321,8 +321,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   refusalText(d: Decision): string | null {
-    if (d.rules.some((r) => r.ruleId === CLOSED)) return CLOSED_REFUSAL;
-    if (d.which !== undefined) return whichWords(d.which);
+    if (d.which !== undefined) return d.which === 'asker' ? WHICH_ASKER : whichWords(d.which);
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
       return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);

@@ -115,7 +115,6 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   owner_pin: {
     why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
   },
-  held_requests: { why: 'what waits for the owner for a day at most' },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
   mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },

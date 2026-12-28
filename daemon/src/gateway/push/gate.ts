@@ -23,6 +23,8 @@ const SAFETY = new Set([
   'house_not_safe',
   // Somebody tried to pass for the owner, or to get into one of their apps.
   'who_tried',
+  // Something was asked while their app was closed, and waits for them.
+  'while_closed',
   'outcome_unchecked',
   'outcome_unknown',
   // Somebody waits on the line for the owner, for some twenty seconds (R-697).
@@ -41,8 +43,6 @@ const WORTH_KNOWING = new Set([
   // Every bot stands still after a way back, and only the owner can help.
   'update_rest_waits',
   ...['sandbox_off', 'held_summary', 'away_report'],
-  // Asked while the app was closed: nothing is done before the owner says so.
-  'held_request',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
   // Somebody has called, and the bot has answered (R-698). Or it can answer and call nobody any more.
@@ -51,6 +51,8 @@ const WORTH_KNOWING = new Set([
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */
 export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>): PushLevel | null {
+  // One notice speaks for all that was asked while the app was closed, and whoever asked hears nothing of its sheets.
+  if (i.kind === 'approval' && i.class === 'while_closed') return null;
   if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
   if (i.kind !== 'notice') return null;

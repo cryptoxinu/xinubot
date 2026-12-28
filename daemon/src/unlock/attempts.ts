@@ -20,7 +20,7 @@ export const BY: Readonly<Record<RequestWay, string>> = {
   ...{ mail: 'by mail', text: 'by text message', device: 'from another device' },
 };
 const WHAT: Readonly<Record<Attempt['kind'], string>> = {
-  held: 'asked for something while the app was closed',
+  while_closed: 'asked for something while the app was closed',
   wrong_pin: 'typed a wrong PIN',
   face_failed: 'was not recognised by Face ID or Touch ID',
   new_device: 'was added as a new device',
@@ -28,10 +28,10 @@ const WHAT: Readonly<Record<Attempt['kind'], string>> = {
   harmful: 'sent something harmful',
   blocked: 'tried again although you blocked them',
 };
-/** A held request and a new device have a notice of their own, and one slip of a finger is no try. */
+/** The owner has just said "Not me", a new device has a notice of its own, and one slip of a finger is no try. */
 const isTold = ({ kind, isUrgent }: Tried, count: number): boolean =>
   isUrgent === true ||
-  (!['held', 'blocked', 'new_device'].includes(kind) &&
+  (!['while_closed', 'blocked', 'new_device'].includes(kind) &&
     (!['wrong_pin', 'face_failed'].includes(kind) || count >= 3));
 
 export class Attempts implements OwnerAttempts {
@@ -43,12 +43,12 @@ export class Attempts implements OwnerAttempts {
 
   note(t: Tx, tried: Tried): string {
     const now = this.#clock.now();
-    const { kind, way, who, address = null, deviceId = null, heldId = null } = tried;
+    const { kind, way, who, address = null, deviceId = null, messageId = null } = tried;
     const clean = (s: string): string => t.clean(s, null);
     const asked = tried.asked === undefined ? null : clean(tried.asked).slice(0, 4000);
-    // Each request that waits has a row of its own, as the owner decides over each.
+    // Each request that was not theirs has a line of its own.
     const same =
-      kind === 'held'
+      kind === 'while_closed'
         ? undefined
         : t
             .prepare(
@@ -65,17 +65,12 @@ export class Attempts implements OwnerAttempts {
     else {
       this.#tidy(t, now);
       t.prepare(
-        `INSERT INTO owner_attempts (id, way, kind, who, address, asked, device_id, held_id, done, count, at, created_at)
+        `INSERT INTO owner_attempts (id, way, kind, who, address, asked, device_id, message_id, done, count, at, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?10)`,
-      ).run([id, way, kind, clean(who), address, asked, deviceId, heldId, tried.done, now]);
+      ).run([id, way, kind, clean(who), address, asked, deviceId, messageId, tried.done, now]);
     }
     if (isTold(tried, count)) this.#tell(t, id, { ...tried, who: clean(who) }, count);
     return id;
-  }
-
-  /** What became of a request that was held. */
-  settle(t: Tx, heldId: string, done: string): void {
-    t.prepare('UPDATE owner_attempts SET done = ? WHERE held_id = ?').run([done, heldId]);
   }
 
   isBlocked(r: Reader, way: RequestWay, address: string): boolean {
@@ -108,7 +103,7 @@ export class Attempts implements OwnerAttempts {
   #shown(r: Reader, row: Row): Attempt {
     const way = row['way'] as RequestWay;
     const kind = row['kind'] as Attempt['kind'];
-    const { address, asked, device_id: deviceId, held_id: heldId } = row;
+    const { address, asked, device_id: deviceId } = row;
     const next: Attempt['next'] = [];
     if (typeof address === 'string') next.push(this.isBlocked(r, way, address) ? 'unblock' : 'block');
     const isThere =
@@ -125,7 +120,6 @@ export class Attempts implements OwnerAttempts {
       ...{ done: String(row['done']), count: Number(row['count']) },
       ...(typeof asked === 'string' ? { asked } : {}),
       ...(typeof deviceId === 'string' ? { deviceId } : {}),
-      ...(typeof heldId === 'string' ? { heldId } : {}),
     };
   }
 
@@ -141,7 +135,7 @@ export class Attempts implements OwnerAttempts {
     const others = Number(
       t
         .prepare(
-          `SELECT count(*) AS n FROM owner_attempts WHERE id <> ? AND at >= ? AND kind NOT IN ('held', 'blocked', 'new_device')`,
+          `SELECT count(*) AS n FROM owner_attempts WHERE id <> ? AND at >= ? AND kind NOT IN ('while_closed', 'blocked', 'new_device')`,
         )
         .get([id, since])?.['n'],
     );

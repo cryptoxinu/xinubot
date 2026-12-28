@@ -917,6 +917,10 @@ public actor SyncEngine {
       reconnect()
       return true
     }
+    if item.mutation.kind == .message, body.isAppClosed {
+      try? await store.waitForOwner(item.id)
+      return false
+    }
     if body.retryable {
       later(lane)
       return true

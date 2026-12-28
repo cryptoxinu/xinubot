@@ -141,7 +141,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['unlock_sessions', 'unlock_devices', 'owner_pin', 'blocked_ways'],
     out('permissions', 'how the owner opens their apps on the devices of this installation'),
   ),
-  ...all(['held_requests', 'owner_attempts'], out('log', 'who tried, and what waited for the owner')),
+  owner_attempts: out('log', 'who tried'),
   open_invitations: out(null, 'invitations seen before the owner answered'),
   contact_times: out('working_copies', 'dates drawn from mail and meetings'),
   extracted_items: out(null, 'which messages and meetings a tracker has read'),

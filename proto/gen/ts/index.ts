@@ -3359,9 +3359,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `call`: the page of the call `id`, on its card. `held_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `call`: the page of the call `id`, on its card. `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "call" | "held_requests" | "attempts";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "call" | "closed_requests" | "attempts";
   id?: string;
   values?: JsonObject;
 }
@@ -4918,23 +4918,24 @@ export interface ClosedRequest {
   bot: string;
   asks: string;
   at: Millis;
-  until: Millis;
-  deviceId?: DeviceId;
+  threadId: ThreadId;
+  actions: ActionId[];
+  deviceId: DeviceId;
 }
 
 export interface ClosedRequests {
-  held: ClosedRequest[];
+  requests: ClosedRequest[];
 }
 
-/** The same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as the owner read them. */
-export interface CarryRequest {
+/** `isMine`: the owner's yes, with the same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as they read them. The app then signs the approvals of `actions`. Else "Not me", which needs no proof. */
+export interface ClosedAnswerRequest {
   clientOpId: ClientOpId;
-  session: SessionProof;
+  isMine: boolean;
+  session?: SessionProof;
 }
 
-export interface CarryAnswer {
+export interface ClosedAnswer {
   threadId: ThreadId;
-  messageId: MessageId;
 }
 
 /** One try, or several alike: `count`, and `at` is that of the last. `done`: what became of it. */
@@ -4942,14 +4943,13 @@ export interface Attempt {
   id: string;
   at: Millis;
   way: RequestWay;
-  kind: "held" | "wrong_pin" | "face_failed" | "new_device" | "imitator" | "harmful" | "blocked";
+  kind: "while_closed" | "wrong_pin" | "face_failed" | "new_device" | "imitator" | "harmful" | "blocked";
   who: string;
   asked?: string;
   deviceId?: DeviceId;
   done: string;
   count: number;
   next: ("block" | "unblock" | "revoke" | "change_pin" | "stop")[];
-  heldId?: string;
 }
 
 export interface AttemptsAnswer {
@@ -4961,10 +4961,10 @@ export interface BlockRequest {
   blocked: boolean;
 }
 
-/** Face ID or Touch ID was refused on this device, `heldId` when it was for that request. */
+/** Face ID or Touch ID was refused on this device, `requestId` when it was for that request. */
 export interface FaceFailedRequest {
   clientOpId: ClientOpId;
-  heldId?: string;
+  requestId?: string;
 }
 
 export interface MessageRequest {
@@ -5092,6 +5092,7 @@ export interface MessageAccepted {
   messageId: MessageId;
   runId: RunId;
   seq: number;
+  threadId?: ThreadId;
 }
 
 export interface SteerRequest {
@@ -9878,9 +9879,8 @@ export const ROUTES = {
   "POST /lock/let-back": {"method":"POST","path":"/lock/let-back","auth":"device","approvalKey":["let_back"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /lock/device-code": {"method":"POST","path":"/lock/device-code","auth":"device","approvalKey":["unlock_key"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /lock/face-failed": {"method":"POST","path":"/lock/face-failed","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "GET /lock/held": {"method":"GET","path":"/lock/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "POST /lock/held/{id}/carry": {"method":"POST","path":"/lock/held/{id}/carry","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /lock/held/{id}/not-me": {"method":"POST","path":"/lock/held/{id}/not-me","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /lock/requests": {"method":"GET","path":"/lock/requests","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /lock/requests/{id}": {"method":"POST","path":"/lock/requests/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /lock/attempts": {"method":"GET","path":"/lock/attempts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /lock/attempts/{id}/block": {"method":"POST","path":"/lock/attempts/{id}/block","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

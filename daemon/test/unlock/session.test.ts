@@ -55,11 +55,10 @@ test('unlock.session: it ends when the app closes, and what was on its way still
   await a.say(thread, 'sent as the phone went dark');
   assert.equal(proof(), `session:${a.id}`);
   await g.clock.advance(2 * MINUTE);
-  // The app has the owner in front of it, so it hears that a look is missing. Nothing is stored and nothing is held.
+  // The app has the owner in front of it, so it hears that a look is missing. Nothing is stored.
   const before = g.rows('SELECT id FROM messages').length;
   await assert.rejects(a.say(thread, 'much later'), OVER);
   assert.equal(g.rows('SELECT id FROM messages').length, before);
-  assert.equal(g.rows('SELECT id FROM held_requests').length, 0);
   assert.deepEqual(await a.device.change('POST', '/lock/used', { sessionId: a.id }), { open: false });
 });
 
@@ -138,7 +137,6 @@ test('unlock.session: at minute sixteen one look in the open app is enough, and 
   await send(b);
   assert.equal(proof(), `session:${b.id}`);
   assert.equal(g.rows("SELECT id FROM messages WHERE role = 'owner'").length, 1);
-  assert.equal(g.rows('SELECT id FROM held_requests').length, 0);
 });
 
 test('unlock.session: a copied session, a replayed proof and changed words do nothing', async (t) => {

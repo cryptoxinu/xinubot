@@ -118,6 +118,8 @@ export interface OwnOrder {
   /** Of a payment: the owner's words with the sum, and whether it is the most that it may be. */
   sum?: string;
   isMost?: boolean;
+  /** Of an install: the owner's words for each package. A version or manager that they did not name is empty. */
+  packages?: { name: string; version: string; manager: string }[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
 }
@@ -181,8 +183,8 @@ export interface StoredFacts extends EffectFacts {
   own?: OwnOrder;
   kept?: KeptUse;
   pays?: Payment;
-  /** The whole names of what it installs, where code knows all of them. */
-  installs?: string[];
+  /** The packages that it is told to install, where code knows all of them. What those bring along belongs to them. */
+  installs?: Installed[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
@@ -244,8 +246,20 @@ export interface Decision {
   /** What was read of the owner's order, kept in the same way. */
   order?: OrderRead;
   own?: OwnOrder;
-  /** Two people whom the owner knows fit what they said. They are asked which one in the chat, and on no card. */
-  which?: Which;
+  /**
+   * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
+   * closed (`asker`). They are asked which one in the chat, and on no card.
+   */
+  which?: Which | 'asker';
+}
+
+/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+export interface Installed {
+  /** `npm`, `pip`. */
+  manager: string;
+  name: string;
+  /** The one that would come. */
+  version: string;
 }
 
 /** The owner's words for somebody, and everybody whom they can mean. */

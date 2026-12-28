@@ -1532,48 +1532,43 @@
     "ClosedRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "way", "who", "bot", "asks", "at", "until"],
+      "required": ["id", "way", "who", "bot", "asks", "at", "threadId", "actions", "deviceId"],
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
         "way": { "$ref": "#/$defs/RequestWay" },
         "who": { "type": "string", "maxLength": 200 },
         "bot": { "type": "string", "maxLength": 64 },
-        "asks": { "type": "string", "maxLength": 200000 },
+        "asks": { "type": "string" },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "until": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "actions": { "type": "array", "items": { "$ref": "common.json#/$defs/ActionId" } },
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "ClosedRequests": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["held"],
+      "required": ["requests"],
       "properties": {
-        "held": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/ClosedRequest" },
-          "maxItems": 200
-        }
+        "requests": { "type": "array", "items": { "$ref": "#/$defs/ClosedRequest" } }
       }
     },
-    "CarryRequest": {
-      "description": "The same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as the owner read them.",
+    "ClosedAnswerRequest": {
+      "description": "`isMine`: the owner's yes, with the same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as they read them. The app then signs the approvals of `actions`. Else \"Not me\", which needs no proof.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "session"],
+      "required": ["clientOpId", "isMine"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "isMine": { "type": "boolean" },
         "session": { "$ref": "#/$defs/SessionProof" }
       }
     },
-    "CarryAnswer": {
+    "ClosedAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["threadId", "messageId"],
-      "properties": {
-        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
-        "messageId": { "$ref": "common.json#/$defs/MessageId" }
-      }
+      "required": ["threadId"],
+      "properties": { "threadId": { "$ref": "common.json#/$defs/ThreadId" } }
     },
     "Attempt": {
       "description": "One try, or several alike: `count`, and `at` is that of the last. `done`: what became of it.",
@@ -1587,7 +1582,7 @@
         "kind": {
           "type": "string",
           "enum": [
-            "held",
+            "while_closed",
             "wrong_pin",
             "face_failed",
             "new_device",
@@ -1608,8 +1603,7 @@
             "enum": ["block", "unblock", "revoke", "change_pin", "stop"]
           },
           "maxItems": 8
-        },
-        "heldId": { "type": "string", "maxLength": 64 }
+        }
       }
     },
     "AttemptsAnswer": {
@@ -1634,13 +1628,13 @@
       }
     },
     "FaceFailedRequest": {
-      "description": "Face ID or Touch ID was refused on this device, `heldId` when it was for that request.",
+      "description": "Face ID or Touch ID was refused on this device, `requestId` when it was for that request.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "heldId": { "type": "string", "maxLength": 64 }
+        "requestId": { "type": "string", "maxLength": 64 }
       }
     },
     "MessageRequest": {
@@ -1867,7 +1861,11 @@
       "properties": {
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
-        "seq": { "type": "integer", "minimum": 0 }
+        "seq": { "type": "integer", "minimum": 0 },
+        "threadId": {
+          "description": "The talk in which it goes on, when that is another one: it came while the app was closed, and work that the owner has ordered goes on in the first.",
+          "$ref": "common.json#/$defs/ThreadId"
+        }
       }
     },
     "SteerRequest": {
@@ -7872,22 +7870,16 @@
       "request": { "$ref": "#/$defs/FaceFailedRequest" },
       "response": { "x-json": true }
     },
-    "GET /lock/held": {
+    "GET /lock/requests": {
       "auth": "device",
       "mutation": false,
       "response": { "$ref": "#/$defs/ClosedRequests" }
     },
-    "POST /lock/held/{id}/carry": {
+    "POST /lock/requests/{id}": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/CarryRequest" },
-      "response": { "$ref": "#/$defs/CarryAnswer" }
-    },
-    "POST /lock/held/{id}/not-me": {
-      "auth": "device",
-      "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
-      "response": { "x-json": true }
+      "request": { "$ref": "#/$defs/ClosedAnswerRequest" },
+      "response": { "$ref": "#/$defs/ClosedAnswer" }
     },
     "GET /lock/attempts": {
       "auth": "device",

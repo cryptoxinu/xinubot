@@ -72,11 +72,10 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // A leave already taken back, and a turn already given back: each a thing of the past the daemon acts on no more.
   plan_leaves: { ended_by: 'owner' },
   plan_turns: { state: 'released' },
-  // Sessions that are over, and a request that was decided: each a thing of the past.
+  // Sessions that are over.
   unlock_sessions: { opened_by: 'face', ended_at: 1, why: 'closed' },
   unlock_devices: { proves: 0, locked_at: null, last_wrong_at: null },
   owner_pin: { id: 1 },
-  held_requests: { state: 'carried', until: 8e15 },
   owner_attempts: { count: 1, at: 8e15 },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
   house: { id: 1 },
