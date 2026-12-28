@@ -1,0 +1,364 @@
+import Foundation
+import Look
+import SwiftUI
+import Testing
+import XinuDemo
+import XinuProtocol
+import XinuSecurity
+import XinuStore
+import XinuSync
+import XinuVerify
+
+@testable import XinuCards
+@testable import XinuFeatures
+
+/// The lock of the app on its screens (R-703, R-704): what stays in the field, what a page signs, and what is signed
+/// without one. The rules behind it are in `LockTests`.
+@MainActor @Suite("app.lock") struct AppLockTests {
+  private struct Scene {
+    let demo: Demo
+    let workspace: Workspace
+    let stage: Stage
+
+    var composer: ComposerState { .of(Samples().thread, in: workspace) }
+    func answer(_ next: SoftwareVault.Prompt) {
+      demo.vault.state.withLock { $0.nextPrompt = next }
+    }
+    func faces() -> Int { demo.vault.state.withLock { $0.prompts.count } }
+    func messages() async -> Int {
+      await demo.daemon.seen.count { $0.path.hasSuffix("/messages") && $0.method == "POST" }
+    }
+    func decisions() async throws -> [DecisionRequest] {
+      try await demo.daemon.seen.filter { $0.path.hasSuffix("/decision") }
+        .map { try JSONDecoder().decode(DecisionRequest.self, from: $0.body) }
+    }
+  }
+
+  private func scene(_ set: (inout FakeLock) -> Void = { _ in }) async throws -> Scene {
+    let (demo, workspace) = try await open(.empty)
+    var lock = FakeLock()
+    set(&lock)
+    await demo.daemon.turn { [lock] in $0.lock = lock }
+    try await workspace.readLock()
+    return Scene(
+      demo: demo, workspace: workspace,
+      stage: Stage(host: workspace, catalog: Catalog(registrations)))
+  }
+
+  private func add(_ card: CardRecord, to scene: Scene) async throws {
+    await scene.demo.daemon.add(card: card)
+    await scene.demo.daemon.run(Samples.run, .needsOwner, needs: .approval, in: card.threadId)
+    try await eventually("the card is here") {
+      try await scene.workspace.store.card(card.id) != nil
+    }
+  }
+
+  // MARK: The field
+
+  @Test func wordsThatWereNotSentStayAndHaveTwoWaysOn() async throws {
+    let it = try await scene()
+    let composer = it.composer
+    await composer.load()
+    composer.text = "Book the boat"
+    it.answer(.cancel)
+    #expect(await composer.send() == false)
+    #expect(composer.text == "Book the boat" && composer.wasNotOpened && composer.problem == nil)
+    #expect(await it.messages() == 0)
+
+    composer.text = "Book the big boat"
+    #expect(!composer.wasNotOpened, "whoever goes on writing has read it")
+    it.answer(.cancel)
+    #expect(await composer.send() == false && composer.wasNotOpened)
+    let asked = it.faces()
+    composer.goesUnproved = true
+    #expect(await composer.send())
+    #expect(composer.text.isEmpty && !composer.wasNotOpened && it.faces() == asked)
+    try await eventually("it went without a proof") { await it.messages() == 1 }
+
+    // That was for the one message alone.
+    composer.text = "And a skipper"
+    it.answer(.accept)
+    #expect(await composer.send())
+    #expect(it.faces() == asked + 1)
+  }
+
+  @Test func twoTapsOnSendAreOneMessage() async throws {
+    let it = try await scene()
+    let composer = it.composer
+    await composer.load()
+    composer.text = "Book the boat"
+    async let first = composer.send()
+    async let second = composer.send()
+    let sent = await [first, second]
+    #expect(sent.count { $0 } == 1)
+    try await eventually("one") { await it.messages() == 1 }
+  }
+
+  // MARK: No lock
+
+  @Test func withoutALockNothingOfItIsSeen() async throws {
+    let (_, workspace) = try await open(.empty)
+    #expect(workspace.lock?.known == nil && !workspace.signsOrdered)
+    let composer = ComposerState.of(Samples().thread, in: workspace)
+    await composer.load()
+    composer.text = "Book the boat"
+    #expect(await composer.send() && !composer.wasNotOpened)
+  }
+
+  // MARK: The PIN
+
+  @Test func aNewPinIsTypedTwiceAndIsNotEasy() async throws {
+    let it = try await scene()
+    let model = PinModel(it.workspace)
+    #expect(!model.hasPin && model.way == .look && model.ways == [.look, .recoveryKey])
+    (model.new, model.again) = ("482913", "482931")
+    await model.save()
+    #expect(model.problem == "The two PINs are not the same." && !model.hasPin)
+    (model.new, model.again) = ("4829", "4829")
+    await model.save()
+    #expect(model.problem?.contains("at least 6 digits") == true)
+    (model.new, model.again) = ("111111", "111111")
+    await model.save()
+    #expect(model.problem == "This PIN is easy to guess, take another one.")
+    (model.new, model.again) = ("482913", "482913")
+    it.answer(.cancel)
+    await model.save()
+    #expect(model.problem == nil && model.new == "482913" && !model.hasPin)
+    it.answer(.accept)
+    await model.save()
+    #expect(model.hasPin && model.done != nil && model.new.isEmpty && model.again.isEmpty)
+    #expect(await it.demo.daemon.lock?.pin == "482913")
+  }
+
+  @Test func aPinIsChangedByTheOldOneOrTheRecoveryKey() async throws {
+    let it = try await scene { $0.pin = "482913" }
+    let model = PinModel(it.workspace)
+    #expect(model.ways == [.look, .old, .recoveryKey])
+    (model.way, model.old, model.new, model.again) = (.old, "000001", "739155", "739155")
+    await model.save()
+    #expect(model.problem == "That is not your PIN. You can try 9 more times.")
+    #expect(model.new == "739155" && model.old.isEmpty)
+    model.way = .recoveryKey
+    model.key = "wrong"
+    await model.save()
+    #expect(model.problem == "This is not the recovery key of this Xinu Bot.")
+    model.key = " right key "
+    await model.save()
+    #expect(model.problem == nil && model.key.isEmpty)
+    #expect(await it.demo.daemon.lock?.pin == "739155")
+    model.way = .look
+    await model.turnOff()
+    #expect(!model.hasPin)
+    #expect(await it.demo.daemon.lock?.pin == nil)
+  }
+
+  @Test func eachAnswerToAPinHasWords() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(LockWords.problem(PinTry.open, now: now) == nil)
+    for said: PinTry in [
+      .wrong(left: 1), .wrong(left: 4), .wait(until: now + 60), .rests, .noLink, .failed,
+    ] { #expect(LockWords.problem(said, now: now)?.isEmpty == false) }
+    #expect(LockWords.problem(.rests, now: now)?.contains("it works again") == true)
+  }
+
+  // MARK: What waited
+
+  private func request(_ actions: [ActionId], id: String = "msg_1") -> ClosedRequest {
+    let samples = Samples()
+    return ClosedRequest(
+      id: id, way: .siri, who: "iPhone", bot: "poppy", asks: "Put dinner in my calendar",
+      at: samples.at(minutes: -12), threadId: samples.thread, actions: actions, deviceId: "dev_1")
+  }
+
+  @Test func itWasMeSignsWhatThePageShowsWhole() async throws {
+    let samples = Samples()
+    let act: ActionId = "act_01JZ0000000000000000000001"
+    let it = try await scene { $0.requests = [request([act])] }
+    try await add(samples.card(samples.approval(act)), to: it)
+    let model = ClosedRequestsModel(it.workspace, stage: it.stage)
+    await model.load()
+    let waiting = try #require(model.requests?.first)
+    #expect(model.acts[act]?.isShownWhole == true)
+    await model.claim(waiting)
+    #expect(model.problem == nil && model.requests?.isEmpty == true && model.goesOn.count == 1)
+    #expect(await it.demo.daemon.lock?.claimed == [waiting.id])
+    try await eventually("signed") { try await it.decisions().map(\.decision) == [.once] }
+    #expect(it.stage.signing == nil && it.stage.talk == nil)
+  }
+
+  /// A message to somebody is read on its sheet before it is signed.
+  @Test func whatIsNotShownWholeOpensItsSheet() async throws {
+    let samples = Samples()
+    let act: ActionId = "act_01JZ0000000000000000000002"
+    let it = try await scene { $0.requests = [request([act])] }
+    try await add(samples.card(samples.floorApproval(act)), to: it)
+    let model = ClosedRequestsModel(it.workspace, stage: it.stage)
+    await model.load()
+    #expect(model.acts[act]?.isShownWhole == false)
+    await model.claim(try #require(model.requests?.first))
+    #expect(await it.demo.daemon.lock?.claimed.count == 1)
+    #expect(try await it.decisions().isEmpty)
+    guard case .decision(let approval, .once)? = it.stage.signing?.request else {
+      Issue.record("no sheet")
+      return
+    }
+    #expect(approval.actionId == act)
+  }
+
+  /// This device has not heard of the act yet, so it leads to the talk and signs nothing.
+  @Test func anActThatIsNotHereLeadsToTheTalk() async throws {
+    let it = try await scene { $0.requests = [request(["act_unknown"])] }
+    let model = ClosedRequestsModel(it.workspace, stage: it.stage)
+    await model.load()
+    await model.claim(try #require(model.requests?.first))
+    #expect(it.stage.talk == Samples().thread && it.stage.signing == nil)
+    #expect(try await it.decisions().isEmpty)
+  }
+
+  @Test func notMeAsksForNothingAndAClosedFaceChangesNothing() async throws {
+    let it = try await scene { $0.requests = [request([]), request([], id: "msg_2")] }
+    let model = ClosedRequestsModel(it.workspace, stage: it.stage)
+    await model.load()
+    let all = try #require(model.requests)
+    it.answer(.cancel)
+    await model.claim(all[0])
+    #expect(model.problem != nil && model.requests?.count == 2 && model.goesOn.isEmpty)
+    #expect(await it.demo.daemon.lock?.claimed.isEmpty == true)
+    let asked = it.faces()
+    await model.deny(all[1])
+    #expect(it.faces() == asked && model.requests?.map(\.id) == [all[0].id])
+    #expect(await it.demo.daemon.lock?.denied == [all[1].id])
+  }
+
+  // MARK: Ordered
+
+  private func ordered(
+    _ id: ActionId = "act_01JZ0000000000000000000001", card: CardId = "crd_ordered",
+    isOrdered: Bool? = true, earlier: [EarlierCopy] = []
+  ) -> CardRecord {
+    let samples = Samples()
+    guard case .approval(var body) = samples.approval(id) else { fatalError("no approval") }
+    body.ordered = isOrdered
+    body.earlier = earlier
+    return samples.card(.approval(body), id: card)
+  }
+
+  private func signer(_ it: Scene, isOpen: Bool = true) -> OrderedSigner {
+    let signer = OrderedSigner(it.workspace, stage: it.stage)
+    signer.isOpen = { [workspace = it.workspace] in isOpen && workspace.signsOrdered }
+    return signer
+  }
+
+  private func openApp(_ it: Scene) async {
+    await it.workspace.openAgain()
+    #expect(it.workspace.signsOrdered)
+  }
+
+  @Test("ordered.once: signed without a sheet, and never a second time for the same card")
+  func whatWasOrderedIsSignedOnce() async throws {
+    let it = try await scene()
+    await openApp(it)
+    let card = ordered()
+    try await add(card, to: it)
+    let first = signer(it)
+    first.take([card])
+    first.take([card])
+    await first.settled()
+    try await eventually("signed") { try await it.decisions().count == 1 }
+    // A new connection, and the app after a new start.
+    let second = signer(it)
+    second.take([card])
+    await second.settled()
+    #expect(try await it.decisions().map(\.decision) == [.once])
+    #expect(it.stage.signing == nil)
+  }
+
+  @Test("ordered.closed: nothing is signed while the app is closed or behind another one")
+  func aClosedAppSignsNothing() async throws {
+    let it = try await scene()
+    let card = ordered()
+    try await add(card, to: it)
+    let closed = signer(it)
+    closed.take([card])
+    await closed.settled()
+    await openApp(it)
+    let behind = signer(it, isOpen: false)
+    behind.take([card])
+    await behind.settled()
+    #expect(try await it.decisions().isEmpty)
+    // Neither was a try, so it is signed as soon as the app is in front and open.
+    let open = signer(it)
+    open.take([card])
+    await open.settled()
+    try await eventually("signed") { try await it.decisions().count == 1 }
+  }
+
+  /// The signature fails: the card is there as before, and it is the owner's from now on.
+  @Test("ordered.failed: the card stays, and nothing asks again")
+  func whatCouldNotBeSignedStaysACard() async throws {
+    let it = try await scene()
+    await openApp(it)
+    let card = ordered()
+    try await add(card, to: it)
+    it.demo.vault.state.withLock { state in
+      state.looksEndAtOnce = true
+      state.nextPrompt = .cancel
+    }
+    let signer = signer(it)
+    signer.take([card])
+    await signer.settled()
+    let asked = it.faces()
+    signer.take([card])
+    await signer.settled()
+    #expect(it.faces() == asked)
+    #expect(try await it.decisions().isEmpty)
+    #expect(try await it.workspace.store.card(card.id)?.state == .open)
+    let status = CardStatus(now: SampleTime.now())
+    #expect(it.stage.catalog.actions(card, status).contains { $0.id == "review" })
+  }
+
+  /// One that has gone already perhaps is no longer what was ordered.
+  @Test func aSecondCopyIsForTheOwnerToSee() async throws {
+    let it = try await scene()
+    await openApp(it)
+    let copy = EarlierCopy(id: "act_earlier", state: "confirmed", at: Samples().at(minutes: -30))
+    let card = ordered(earlier: [copy])
+    try await add(card, to: it)
+    let signer = signer(it)
+    signer.take([card])
+    await signer.settled()
+    #expect(try await it.decisions().isEmpty)
+  }
+
+  @Test func onlyWhatIsMarkedIsLookedAt() async throws {
+    let it = try await scene()
+    try await add(ordered(card: "crd_plain", isOrdered: nil), to: it)
+    try await add(ordered("act_01JZ0000000000000000000009", card: "crd_ordered"), to: it)
+    var seen = it.workspace.store.observeOrdered().makeAsyncIterator()
+    #expect(await seen.next()?.map(\.id) == ["crd_ordered"])
+  }
+
+  // MARK: Places
+
+  @Test func noticesLeadToTheirPages() {
+    let ways: [(NoticePlace.Place, String)] = [
+      (.closedRequests, ClosedRequestsSurface.id), (.attempts, AttemptsSurface.id),
+      (.routines, RoutinesSurface.id),
+    ]
+    for (place, surface) in ways {
+      guard case .open(let id, _)? = NoticeModule.way(to: NoticePlace(place: place)) else {
+        Issue.record("no way to \(place)")
+        continue
+      }
+      #expect(id == surface && Catalog(registrations).hasSurface(id))
+    }
+  }
+
+  @Test func everyWayAndEveryKindHasWords() {
+    let ways = RequestWay.known.map(LockWords.way)
+    #expect(Set(ways).count == ways.count)
+    let kinds = Attempt.Kind.known.map(LockWords.title)
+    #expect(Set(kinds).count == kinds.count)
+    #expect(LockWords.idles(with: 20) == [5, 15, 20, 30, 60, 240])
+  }
+}

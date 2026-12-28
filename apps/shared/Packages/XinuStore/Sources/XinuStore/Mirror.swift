@@ -86,6 +86,7 @@ extension Store {
           UPDATE outbox SET state = 'expired' WHERE state = 'held' AND card_id IS NOT NULL
             AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
           DELETE FROM half_written WHERE card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
+          DELETE FROM ordered_tries WHERE card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
           """)
       try db.execute(
         sql: """

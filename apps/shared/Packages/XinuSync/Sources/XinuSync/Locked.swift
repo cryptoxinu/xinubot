@@ -161,6 +161,12 @@ extension Workspace {
 
   // MARK: What is ordered
 
+  /// The owner has shown themselves with a face or a finger and the app is still open. A PIN signs nothing.
+  public var signsOrdered: Bool {
+    guard let lock, lock.isOpen, lock.look != nil else { return false }
+    return canApprove && !isTryOut && link.isLive
+  }
+
   /// What a message carries beside its words. Nothing without a lock, so it is the same message as ever.
   func proof(
     of op: UUID, in thread: ThreadId, _ words: JSONValue, by way: RequestWay

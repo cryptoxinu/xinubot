@@ -294,6 +294,9 @@ public final class Store: Sendable {
           WHERE type = 'action.state' AND json IS NOT NULL
           """)
     }
+    migrator.registerMigration("ordered tries") { db in
+      try db.execute(sql: "CREATE TABLE ordered_tries (card_id TEXT PRIMARY KEY)")
+    }
     return migrator
   }
 }
