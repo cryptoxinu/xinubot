@@ -1,6 +1,11 @@
 import SwiftUI
 import XinuProtocol
 
+extension ScrollPhase {
+  /// Page adjustments are immediate. An animated trip has its own destination.
+  var holdsRows: Bool { self == .tracking || self == .interacting || self == .animating }
+}
+
 /// Where the owner was in a talk that they had scrolled up in. An id and two numbers, so that it may outlive the lock.
 struct ReadingPlace: Equatable, Sendable {
   /// The first row in view.
@@ -28,6 +33,7 @@ struct ReadingPlace: Equatable, Sendable {
   private var telling: Task<Void, Never>?
   private var pending: (@MainActor () -> Void)?
   private var leaving: [String: Span] = [:]
+  private var before: [String: Span] = [:]
   private var watched: (row: String, tell: @MainActor () -> Void)?
 
   /// The place in a talk of these rows.
@@ -40,10 +46,15 @@ struct ReadingPlace: Equatable, Sendable {
     return nil
   }
 
-  /// The first of these rows that is in view, by its place in the talk.
+  /// The Mac may report the new rows or discard the old ones before reporting the length of the page.
+  func beforePage(nearTop: Bool) { before = nearTop ? spans : [:] }
+
+  /// Only a row that survives the insertion can tell how far the page moved it.
   func row(in items: [TimelineItem], room: CGFloat) -> KeptPlace.Row? {
+    let layout = before.isEmpty ? spans : before
+    defer { before = [:] }
     for item in items {
-      if let span = spans[item.id], span.bottom > 0, span.top < room {
+      if let span = layout[item.id], span.bottom > 0, span.top < room {
         return KeptPlace.Row(id: item.id, at: span.at)
       }
     }
@@ -60,6 +71,13 @@ struct ReadingPlace: Equatable, Sendable {
   func watch(_ row: String, _ tell: @escaping @MainActor () -> Void) { watched = (row, tell) }
 
   func unwatch() { watched = nil }
+
+  /// A touch or a jump can interrupt a page before the scroll view reports any movement.
+  func changed(to phase: ScrollPhase, place: inout KeptPlace) -> CGFloat? {
+    guard phase.holdsRows || phase == .idle else { return nil }
+    if phase.holdsRows { unwatch() }
+    return place.endCoasting(atRest: phase == .idle, offset: offset)
+  }
 
   func moved(_ row: String, to span: Span) {
     spans[row] = span
@@ -113,29 +131,15 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 }
 
 extension View {
-  /// Says where this row lies in the talk, when somebody wants to know.
-  func told(as row: String, to rows: RowsInView?) -> some View {
-    modifier(ToldRow(row: row, rows: rows))
-  }
-}
-
-private struct ToldRow: ViewModifier {
-  let row: String
-  let rows: RowsInView?
-
-  func body(content: Content) -> some View {
-    if let rows {
-      content
-        .onGeometryChange(for: RowsInView.Span.self) { geometry in
-          let frame = geometry.frame(in: .scrollView)
-          return RowsInView.Span(
-            top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY)
-        } action: {
-          rows.moved(row, to: $0)
-        }
-        .onDisappear { rows.remove(row) }
-    } else {
-      content
+  /// Says where this row lies in the talk.
+  func told(as row: String, to rows: RowsInView) -> some View {
+    onGeometryChange(for: RowsInView.Span.self) { geometry in
+      let frame = geometry.frame(in: .scrollView)
+      return RowsInView.Span(
+        top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY)
+    } action: {
+      rows.moved(row, to: $0)
     }
+    .onDisappear { rows.remove(row) }
   }
 }
