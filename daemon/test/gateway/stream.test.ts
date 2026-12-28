@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
 import { type TestContext, test } from 'node:test';
 import type { WebSocket } from 'ws';
@@ -11,6 +10,7 @@ import { MAX_ITEM_BYTES, openOf } from '../../src/store/index.ts';
 import { sayMetric } from '../../../evals/src/say.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { HeldSocket } from '../support/held-socket.ts';
 import { paired } from '../support/paired.ts';
 import { until } from '../support/scripted-client.ts';
 
@@ -295,30 +295,6 @@ test('stream.states_in_a_gap: what comes live during the gap has its own limit, 
   await phone.resume();
   assert.deepEqual(Object.keys(phone.state()).sort(), [...keys].sort());
 });
-
-/** A socket that says a frame is out only when the test takes it. */
-class HeldSocket extends EventEmitter {
-  readonly sent: { text: string; done: () => void }[] = [];
-  bufferedAmount = 0;
-  closed: number | null = null;
-
-  send(text: string, done: () => void): void {
-    this.bufferedAmount += Buffer.byteLength(text);
-    this.sent.push({ text, done });
-  }
-
-  /** Takes what was handed over until now, and nothing that follows from it. */
-  take(): void {
-    for (const { text, done } of this.sent.splice(0)) {
-      this.bufferedAmount -= Buffer.byteLength(text);
-      done();
-    }
-  }
-
-  close(code: number): void {
-    this.closed = code;
-  }
-}
 
 /** A stream over such a socket, from `after` on. */
 function over(t: TestContext, g: FakeGateway, id: string, after: number) {
