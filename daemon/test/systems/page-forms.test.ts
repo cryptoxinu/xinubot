@@ -6,6 +6,7 @@ import { StepFailed } from '../../src/systems/failed.ts';
 import { readDraft } from '../../src/systems/manifest.ts';
 import { readPagesOf } from '../../src/systems/pages.ts';
 import { PICTURE_BYTES, pngFault } from '../../src/systems/png.ts';
+import { omit } from '../../src/views/rows.ts';
 import { chunkOf, pngOf } from '../support/picture.ts';
 import { byHand } from './samples.ts';
 
@@ -92,8 +93,11 @@ test('page.schema: a page is a view of the kit with the steps of its own system,
     why(() => read(view())),
     'taken',
   );
-  const { title: _, ...untitled } = view();
-  assert.equal(read(untitled)[0]?.view.title, 'Log', 'without a title it has that of the manifest');
+  assert.equal(
+    read(omit(view(), 'title'))[0]?.view.title,
+    'Log',
+    'without a title it has that of the manifest',
+  );
   const wrong: [string, unknown, RegExp][] = [
     ['no JSON', 'x', /no JSON/],
     ['a list', [], /is no view/],
