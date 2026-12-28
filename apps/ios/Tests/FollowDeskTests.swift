@@ -150,9 +150,9 @@ import XinuStore
     try await holdAcrossSnapshots(twoPending: true)
   }
 
-  enum EarlierReply: Sendable { case refused, accepted, lateCallback }
+  enum EarlierReply: Sendable { case refused, accepted, lost, lateCallback }
 
-  @Test(arguments: [EarlierReply.refused, .accepted, .lateCallback])
+  @Test(arguments: [EarlierReply.refused, .accepted, .lost, .lateCallback])
   func aRetryCannotSendThroughAnUnfinishedRecovery(_ earlier: EarlierReply) async throws {
     defer { clean() }
     let demo = try await Demo(.empty)
@@ -204,7 +204,8 @@ import XinuStore
       await daemon.turn {
         $0.letGo()
         if earlier != .lateCallback { $0.holds = "/push/register" }
-        if earlier == .accepted {
+        if earlier == .accepted || earlier == .lost {
+          if earlier == .lost { $0.lostRoutes["/push/register"] = 1 }
           let other = $0.beside
           $0.beside = { method, path, body in
             if path == "/push/register" { return Data("{}".utf8) }
@@ -240,7 +241,8 @@ import XinuStore
       // A callback that reaches the desk only now still belongs to the old connection.
       late.continuation.finish()
       await callbacks[0].value
-      let expected = earlier == .refused ? ["aa", "aa", "bb"] : ["aa", "bb"]
+      let retryFirst = earlier == .refused || earlier == .lost
+      let expected = retryFirst ? ["aa", "aa", "bb"] : ["aa", "bb"]
       #expect(try await tokens() == expected)
       #expect(desk.followed == ["run_1", "run_2"])
     } catch {
