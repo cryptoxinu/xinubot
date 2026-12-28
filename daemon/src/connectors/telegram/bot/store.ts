@@ -24,8 +24,8 @@ const LEFT = 0.95;
  */
 const BYTES = `(600 + octet_length(labels) + 3 * (octet_length(text) + octet_length(sender) + octet_length(chat_title))
   + ifnull(octet_length(attachment), 0))`;
-/** What may be read: nothing that was set aside, and nothing whose words have gone. */
-const VISIBLE = "withheld = 0 AND chat_title <> ''";
+/** What may be read: nothing that was set aside. */
+const VISIBLE = 'withheld = 0';
 
 export interface StoredMessage {
   seq: number;
@@ -141,9 +141,7 @@ export function editMessage(
   o: { mask: MaskSecrets; now: number; most?: number },
 ): void {
   const row = t
-    .prepare(
-      `SELECT seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND chat_title <> ''`,
-    )
+    .prepare(`SELECT seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ?`)
     .get([account, m.chat.id, m.id]);
   if (row === undefined) return;
   const seq = Number(row['seq']);
@@ -277,21 +275,6 @@ export function messageIn(r: Reader, account: string, chat: string, id: string):
     .get([account, chat, id]);
   return row === undefined ? null : messageOf(row);
 }
-/** The same where it matters why there is none. `gone_words`: it is known, and nothing of what it said is kept. */
-export function messageOrWhy(
-  r: Reader,
-  account: string,
-  chat: string,
-  id: string,
-): StoredMessage | 'gone_words' | null {
-  const row = r
-    .prepare(
-      `SELECT * FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND withheld = 0`,
-    )
-    .get([account, chat, id]);
-  if (row === undefined) return null;
-  return row['chat_title'] === '' ? 'gone_words' : messageOf(row);
-}
 export function searchIn(
   r: Reader,
   account: string,
@@ -303,7 +286,7 @@ export function searchIn(
   return r
     .prepare(
       `SELECT m.* FROM telegram_messages_fts f JOIN telegram_messages m ON m.seq = f.rowid
-       WHERE telegram_messages_fts MATCH ? AND m.account_id = ? AND m.withheld = 0 AND m.chat_title <> '' AND m.at >= ?
+       WHERE telegram_messages_fts MATCH ? AND m.account_id = ? AND m.withheld = 0 AND m.at >= ?
          AND m.chat_id IN (SELECT value FROM json_each(?)) ORDER BY m.at DESC, m.seq DESC LIMIT ?`,
     )
     .all([match, account, o.since, JSON.stringify(o.chats), o.limit])
@@ -329,36 +312,9 @@ export function lastFromThem(r: Reader, account: string, chat: string): number |
 
 // -- What goes by itself (rules 19 and 25)
 
-/** The words, the names and the search for them go. What stays says that the message is known, and when it came. */
-function blank(t: Tx, seqs: readonly number[]): void {
-  if (seqs.length === 0) return;
-  const before = bytesOf(t, seqs);
-  const clear = t.prepare(
-    "UPDATE telegram_messages SET text = '', sender = '', chat_title = '', attachment = NULL WHERE seq = ?",
-  );
-  for (const seq of seqs) {
-    take(t, seq);
-    clear.run([seq]);
-  }
-  resize(t, bytesOf(t, seqs) - before);
-}
-const HAS_WORDS = "(text <> '' OR sender <> '' OR chat_title <> '' OR attachment IS NOT NULL)";
 /** What was kept so long ago goes. */
 export const dropOlder = (t: Tx, account: string, than: number): void =>
   drop(t, seqsOf(t, 'account_id = ? AND at < ?', [account, than]));
-/** The same for the words alone, by when they came here. */
-export const blankOlder = (t: Tx, account: string, than: number): void =>
-  blank(t, seqsOf(t, `account_id = ? AND created_at < ? AND ${HAS_WORDS}`, [account, than]));
-/** The words of these messages of one account, given as `<chat>:<id>`. */
-export const blankThese = (t: Tx, account: string, names: readonly string[]): void =>
-  blank(
-    t,
-    seqsOf(
-      t,
-      `account_id = ? AND ${HAS_WORDS} AND chat_id || ':' || message_id IN (SELECT value FROM json_each(?))`,
-      [account, JSON.stringify(names)],
-    ),
-  );
 /** Counts all of it, and the oldest go when it is more than `most`. */
 export function shrink(t: Tx, now: number, most = MOST_KEPT): void {
   const count = (): number =>

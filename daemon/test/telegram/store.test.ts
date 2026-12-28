@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { expire } from '../../src/connectors/telegram/bot/age.ts';
 import type { BotMessage } from '../../src/connectors/telegram/bot/methods.ts';
 import { telegramPlace } from '../../src/connectors/telegram/bot/purge.ts';
 import {
@@ -9,6 +8,7 @@ import {
   digestsOf,
   dropDeleted,
   dropMessages,
+  dropOlder,
   editMessage,
   hasWithheld,
   keepMessage,
@@ -24,8 +24,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { tempStore } from '../support/temp-store.ts';
 
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
+const DAY = 24 * 60 * 60_000;
 const A = { id: 'acc_01JZ0000000000000000000000', space: 'personal' };
 const mask = masker(new PatternRedactor());
 
@@ -105,75 +104,15 @@ test('tg.store_withheld: what was set aside answers nothing until its own chat w
   );
 });
 
-test('tg.retention: day 91 is gone; with no days the words go within the hour and the row within the day', async (t) => {
+test('tg.retention: what is older than the days that are kept is gone, with the search for it', (t) => {
   const x = lab(t);
   const now = x.s.clock.now();
   x.keep(x.message('1', 'Of old.', { at: now - 91 * DAY }));
   x.keep(x.message('1', 'Of late.', { at: now - 89 * DAY }));
   x.tx((r) => {
-    expire(r, { id: A.id, keepDays: 90 }, now);
+    dropOlder(r, A.id, now - 90 * DAY);
   });
   assert.deepEqual([x.texts(), x.found('old')], [['Of late.'], []]);
-
-  const y = lab(t);
-  const m = y.message('1', 'Canary.');
-  y.keep(m);
-  await y.s.clock.advance(HOUR + 1);
-  const expired = (): void =>
-    y.tx((r) => {
-      expire(r, { id: A.id, keepDays: 0 }, y.s.clock.now());
-    });
-  expired();
-  assert.deepEqual([y.texts(), y.found('canary')], [[''], []]);
-  // An edit that comes later brings no word back, and the message is no new one.
-  y.tx((r) => {
-    editMessage(r, A.id, { ...m, text: 'Canary again.' }, { mask, now: y.s.clock.now() });
-  });
-  assert.deepEqual([y.texts(), y.keep(m)], [[''], false]);
-  await y.s.clock.advance(DAY);
-  expired();
-  assert.deepEqual(y.texts(), []);
-});
-
-test('tg.zero_days_firing: with no days the words go once all that they started is over, and not before', async (t) => {
-  const x = lab(t);
-  const [asked, both, nobodys] = ['Asked.', 'Asked twice.', 'Of nobody.'].map((s) => x.message('1', s));
-  for (const m of [asked, both, nobodys]) if (m !== undefined) x.keep(m);
-  const occ = (n: number): string => `occ_${String(n).padStart(26, '0')}`;
-  const put = (
-    id: number,
-    m: BotMessage | undefined,
-    state: string,
-    more: { by?: string; into?: number } = {},
-  ) =>
-    x.tx((r) =>
-      r
-        .prepare(
-          `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, folded_into, created_at)
-           VALUES (?, 'primary', ?, ?, 1, ?, ?, ?)`,
-        )
-        .run([
-          ...[occ(id), more.by ?? 'one', `m1:telegram:${A.id}:1:${m?.id ?? ''}`, state],
-          ...[more.into === undefined ? null : occ(more.into), x.s.clock.now()],
-        ]),
-    );
-  const state = (id: number, to: string): void =>
-    x.tx((r) => void r.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([to, occ(id)]));
-  put(1, asked, 'running');
-  put(2, both, 'coalesced', { into: 1 });
-  put(3, both, 'done', { by: 'two' });
-  const after = async (ms: number): Promise<unknown[]> => {
-    await x.s.clock.advance(ms);
-    x.tx((r) => {
-      expire(r, { id: A.id, keepDays: 0 }, x.s.clock.now());
-    });
-    return x.texts();
-  };
-  assert.deepEqual(await after(2 * 60_000), ['Asked.', 'Asked twice.', 'Of nobody.']);
-  state(1, 'done');
-  assert.deepEqual(await after(0), ['', '', 'Of nobody.']);
-  // Whatever still runs, and without any firing: an hour at the latest, looked at each minute.
-  assert.deepEqual(await after(56 * 60_000 + 1), ['', '', '']);
 });
 
 test('tg.store_size: never more than the limit is kept, not even until the night, and the oldest go first', (t) => {

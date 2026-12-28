@@ -314,32 +314,14 @@ test('tg.forget_chat: a chat that the owner forgets is in no list, no answer and
   assert.doesNotMatch(again, /harbor/);
 });
 
-test('tg.zero_days: with nothing kept the words go when the work is over, and an hour later at the latest, also after a restart', async (t) => {
+test('tg.retention: a message of day 91 goes by itself, and one of today stays', async (t) => {
   const x = await telegramDesk(t);
-  const { d } = x;
   const link = await connectTelegram(x);
   await hears(x, link, LEE, 'Of old.', { at: Date.now() - 91 * 24 * HOUR });
   await hears(x, link, LEE, 'Of late.');
-  await d.waited(61_000);
-  await until('day 91 is gone', () => texts(d).length === 1);
-  d.store.tx((tx) =>
-    tx.prepare("UPDATE accounts SET config = json_set(config, '$.keepDays', 0) WHERE id = ?").run([link.id]),
-  );
-  await d.waited(30 * 60_000);
-  await quiet(x, link.bot);
-  assert.deepEqual(texts(d), ['Of late.']);
-  await d.stop();
-  const y = await telegramDesk(
-    t,
-    { root: d.root, secrets: Object.fromEntries(d.mac.secrets), clockOff: HOUR },
-    x,
-  );
-  await until('it is gone', () => texts(y.d)[0] === '');
-  const rows = y.d.rows('SELECT sender, chat_title FROM telegram_messages');
-  assert.deepEqual(
-    rows.map((r) => [r['sender'], r['chat_title']]),
-    [['', '']],
-  );
+  await x.d.waited(61_000);
+  await until('day 91 is gone', () => texts(x.d).length === 1);
+  assert.deepEqual(texts(x.d), ['Of late.']);
 });
 
 test('tg.tidy: what was signed for an account that is gone is cleared once, and not again the next day', async (t) => {

@@ -26,7 +26,6 @@ import {
   hasWithheld,
   lastFromThem,
   messageIn,
-  messageOrWhy,
   messagesIn,
   messagesSince,
   newestSeq,
@@ -142,11 +141,9 @@ export class BotBackend implements TelegramBackend {
   newest(r: Reader): string {
     return String(newestSeq(r));
   }
-  now(r: Reader, a: Account, chat: string, id: string): TelegramMessage | 'gone_words' | null {
+  now(r: Reader, a: Account, chat: string, id: string): TelegramMessage | null {
     if (this.#isAway(r, a)) return null;
-    const m = messageOrWhy(r, a.id, chat, id);
-    // Words that are kept for days are gone only when the owner has purged them.
-    if (m === 'gone_words') return botOf(a)?.keepDays === 0 ? m : null;
+    const m = messageIn(r, a.id, chat, id);
     return m === null ? null : shownMessage(m);
   }
   describe(a: Account, chat: string): Promise<ChatFacts> {
