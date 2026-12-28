@@ -1264,3 +1264,39 @@ test('tasks.open: a question on the next line leaves the price before it open', 
   checkDispute(plan, [passengers, hotel], []);
   assert.deepEqual(plan.requests, []);
 });
+
+for (const words of [
+  '180 EUR 220 EUR.',
+  '180-220 EUR.',
+  '180 to 220 EUR.',
+  'between 180 and 220 EUR.',
+  '180 EUR, maybe 220 EUR.',
+  '180 EUR, 220 EUR at most.',
+  '180 EUR / 220 EUR.',
+  '180 EUR (220 EUR with breakfast).',
+  '180 EUR and 220 EUR.',
+  '180 EUR vs 220 EUR.',
+  '180 EUR, no, 220 EUR.',
+  '180 EUR. Or 220 EUR.',
+  '180 EUR. Hmm, 220 EUR.',
+  '180 EUR. Ben says 220 EUR.',
+])
+  test(`tasks.rival: a second price without a label settles neither budget in "Hotel budget: ${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', `Hotel budget: ${words}`, '999 EUR', false);
+    assert.deepEqual(plan.inputs, []);
+    assert.deepEqual(plan.missing, ['flight budget', 'hotel budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+
+for (const [words, flight, room] of [
+  ['Flight budget: 300 EUR, hotel budget: 180 EUR.', '300 EUR', '180 EUR'],
+  ['300 EUR. Hotel budget: 180 EUR.', '300 EUR', '180 EUR'],
+  ['Hotel budget: 180 EUR. 300 EUR for the flight.', '300 EUR', '180 EUR'],
+  ['Hotel budget: 180 EUR per night for 2 nights.', undefined, '180 EUR'],
+  ['Hotel budget: 180 EUR, so 180 EUR.', undefined, '180 EUR'],
+] as const)
+  test(`tasks.rival: each price has its own question in "${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, undefined, false);
+    const value = (name: string) => plan.inputs.find((i) => i.name === name)?.value;
+    assert.deepEqual([value('flight budget'), value('hotel budget')], [flight, room]);
+  });

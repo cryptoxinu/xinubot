@@ -3,11 +3,12 @@ import { holds, placesOf, plain, wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
 import { amountsIn } from '../teach/checks.ts';
 import type { OneCall } from '../teach/one-call.ts';
+import { meant } from '../teach/words.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import { labelOf, numericText, prefixOf, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
-import { NOT_THIS, amountSpans, continuesRefusal, readForReply, valueIn } from './values.ts';
+import { NOT_THIS, amountSpans, continuesRefusal, pricesIn, readForReply, valueIn } from './values.ts';
 
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
 function besideBudget(part: string, named: { input: TaskInput }[]): string {
@@ -169,6 +170,36 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
   return { labelled, excluded, remaining, rest: rest.join('').trim(), choices: choices.join('') };
 }
 
+/**
+ * The budgets that these words leave open. A price settles one only when no other could be meant: neither a second one in
+ * the same words, nor one without a label that comes after a labelled one. "Hotel budget: 180 EUR. Hmm, 220 EUR" can
+ * correct the first or answer the next question. "220 EUR for the flight" says which.
+ */
+function unsettled(answer: string, inputs: TaskInput[], today: Day, isCounting: boolean) {
+  const budgets = inputs.filter((i) => i.type === 'money');
+  const open = new Set<string>();
+  const parts = partsOf(answer, inputs).filter((_, n) => n % 2 === 0);
+  let last: { input: TaskInput; prices: Set<number> } | undefined;
+  for (const part of parts) {
+    const prices = pricesIn(part, today, isCounting);
+    if (prices.size === 0) continue;
+    const [named, ...others] = budgets.filter((i) => labelOf(i).test(part));
+    if (named !== undefined) {
+      if (prices.size > 1 && others.length === 0) open.add(named.name);
+      last = { input: named, prices };
+    } else if (last !== undefined) {
+      const { prices: before } = last;
+      const known = meant(last.input.name);
+      const said = meant(part);
+      if (budgets.some((i) => [...meant(i.name)].some((w) => !known.has(w) && said.has(w)))) continue;
+      // The same price once more says nothing new of the first, and nothing of the others.
+      if ([...prices].some((p) => !before.has(p))) open.add(last.input.name);
+      for (const i of budgets) if (!labelOf(i).test(answer)) open.add(i.name);
+    }
+  }
+  return open;
+}
+
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
 export async function replyInputs(
   writer: WriterParts,
@@ -195,6 +226,8 @@ export async function replyInputs(
     }
     found.set(name, value);
   };
+  const isCounting = missing.some((i) => i.type === 'number');
+  const doubted = unsettled(answer, labels, today, isCounting);
   const left: TaskInput[] = [];
   const replacements = new Map<string, string>();
   for (const i of [...eligible, ...open]) {
@@ -211,6 +244,10 @@ export async function replyInputs(
       }
     }
     const { value, replacement } = readForReply(i, words, today);
+    if (i.type === 'money' && value !== null) {
+      const isRivalled = part === undefined && pricesIn(rest, today, isCounting).size > 1;
+      if (isRivalled || doubted.has(i.name)) continue;
+    }
     if (value !== null) take(i.name, value);
     // The writer cannot pick between alternatives, reuse a count or settle a fixed choice.
     else if (i.type === 'money' || i.type === 'number') {

@@ -257,6 +257,8 @@ function onlyOf(values: readonly string[]): Read {
   return others.every((v) => plain(v) === plain(first)) ? sure(first) : { value: null, isDoubtful: true };
 }
 
+/** "For 2" and "at 7" are people and an hour. */
+const FOR_OR_AT = /(?<!\p{L})(?:for|at|für|um) $/iu;
 /**
  * The money that is meant: a bound with its currency, else what has a currency, else a bound, else a number that counts
  * nothing.
@@ -268,10 +270,8 @@ function moneyIn(words: string, today: Day): Reading {
   );
   const all = possible.filter((g) => !g.refused);
   const withSign = all.filter((g) => g.signed);
-  // "For 2" and "at 7" are people and an hour.
-  const forOrAt = /(?<!\p{L})(?:for|at|für|um) $/iu;
   const free = all.filter((g) =>
-    g.amounts.some((a) => a.value.length > 2 || !forOrAt.test(text.slice(0, a.start))),
+    g.amounts.some((a) => a.value.length > 2 || !FOR_OR_AT.test(text.slice(0, a.start))),
   );
   const bounded = (of: typeof all) => of.filter((g) => g.bounded);
   const strongest = [bounded(withSign), withSign, bounded(all), free].find((x) => x.length > 0) ?? [];
@@ -280,6 +280,33 @@ function moneyIn(words: string, today: Day): Reading {
   );
   if (!values.length && possible.some((g) => g.refused)) return { value: null, isDoubtful: true };
   return readingOf(values, strongest);
+}
+
+/** Figures that are no price by themselves: a time, a share, a length of time, a few people. */
+const NO_PRICE =
+  /^(?::\d|\s?%|[ -](?:minutes?|hours?|days?|nights?|weeks?|months?|years?|stars?|km|miles?)(?!\p{L}))/iu;
+/**
+ * The prices that some words could mean, each once: also the other end of a range and a bare figure beside a price. What
+ * is refused or counted is none. `isCounting`: a number is asked for as well, so a small bare figure may be that.
+ */
+export function pricesIn(words: string, today: Day, isCounting: boolean): Set<number> {
+  const text = withoutDays(words, today);
+  const groups = amountGroups(text);
+  const none = groups.filter((g) => g.counted || g.refused).flatMap((g) => g.amounts);
+  const amounts = amountsIn(text);
+  const found = new Set<number>();
+  for (const m of text.matchAll(/\d+(?:[.,]\d+)*/gu)) {
+    const end = m.index + m[0].length;
+    const isIn = (a: Amount): boolean => a.start < end && m.index < a.end;
+    if (none.some(isIn) || NO_PRICE.test(text.slice(end)) || /[\p{L}:]$/u.test(text.slice(0, m.index)))
+      continue;
+    const amount = amounts.find(isIn);
+    const isSmall = amount?.currency === undefined && m[0].length <= 2;
+    if (isSmall && (isCounting || countNoun(text.slice(end)) || FOR_OR_AT.test(text.slice(0, m.index))))
+      continue;
+    found.add(Number(amount?.value ?? m[0].replaceAll(/[.,]/gu, '')));
+  }
+  return found;
 }
 
 /** Only a single correction, with no competing answer, can go to the writer. */
