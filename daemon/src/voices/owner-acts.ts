@@ -14,6 +14,10 @@ import type { Draft, DraftContext, Recipient } from './types.ts';
 export const lastEvent = (r: Reader): number =>
   Number(r.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n'] ?? 0);
 
+/** The owner has had a hand in it on its card, so what it says is theirs: no bot is told of it, and only they send it. */
+export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): boolean =>
+  context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
+
 /** The owner has just had a hand in this draft. */
 export const byOwnersHand = (r: Reader, c: DraftContext): DraftContext => ({
   ...c,
@@ -108,7 +112,7 @@ export function keptByOwner(r: Reader, d: Draft, runId: string): Theirs | null {
 }
 
 /** Whether a bot may put another text in the place of this one. One that the owner has had a hand in is theirs to give back. */
-export function mayBeReplaced(r: Reader, { context }: Draft, runId: string): boolean {
-  const { touched, acted } = context;
-  return touched !== true || (acted !== undefined && asksForAnother(ownerWordsSince(r, runId, acted, 'run')));
+export function mayBeReplaced(r: Reader, d: Draft, runId: string): boolean {
+  const { acted } = d.context;
+  return !isOwners(d) || (acted !== undefined && asksForAnother(ownerWordsSince(r, runId, acted, 'run')));
 }

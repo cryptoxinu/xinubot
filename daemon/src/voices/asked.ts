@@ -1,6 +1,7 @@
 import { namesHandle } from './addresses.ts';
 import { plain, wordsOf } from './normalise.ts';
 import { TITLE } from './prompt.ts';
+import { aboutStyle } from './remarks.ts';
 
 /*
  * What the owner wants sent, and what they want to see first, read by code in their own words. A permission sends nothing
@@ -52,7 +53,7 @@ const LOOKS = [
   `\\bi(?:'d| would|'ll| will)? (?:want|need|like) to (?:first )?(?:see|look at|check|read|review|approve) ${TEXT}\\b`,
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
-  '\\b(?:only )?(?:after|once|when) i (?:approve|review|check|read|see)\\b',
+  '\\b(?:only )?(?:after|once|when|if) i (?:approve|confirm|review|check|read|see|agree)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
 
@@ -131,9 +132,10 @@ export const isAsked = ({ isHeld, isAll, who }: Wish, needed: readonly string[])
   !isHeld && (isAll || (needed.length === 0 ? who.size > 0 : needed.every((h) => who.has(h))));
 
 // A request to write something else, or a remark about style, cannot give away an edit.
-const REWORD = '(?:write|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|say|make)';
+const REWORD = '(?:write|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|say)';
 const WHAT = '(?:it|this|that|the (?:draft|reply|message|wording|text|answer))';
 const REWRITE = new RegExp(`${ASKING}(?:try again|write to .+ instead|${REWORD} ${WHAT})\\b`, 'iu');
+const MAKE = new RegExp(`${ASKING}make ${WHAT} (.+)$`, 'iu');
 const KEEP = new RegExp(`\\b${NOT}\\b`, 'iu');
 
 /** Whether the owner wants another text in place of this one. A later cancellation counts too. */
@@ -142,6 +144,10 @@ export function asksForAnother(said: string): boolean {
   for (const clause of sentencesOf(said).flatMap(clausesOf)) {
     if (NO.test(clause) || KEEP.test(clause)) asked = false;
     else if (REWRITE.test(clause)) asked = true;
+    else {
+      const how = MAKE.exec(clause)?.[1];
+      if (how !== undefined && aboutStyle(how) === how) asked = true;
+    }
   }
   return asked;
 }

@@ -26,7 +26,7 @@ import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
 import { isBuilt, targetBuilder, threadSource } from './ports.ts';
-import { mayBeReplaced, lastEvent, wantsToSee } from './owner-acts.ts';
+import { isOwners, lastEvent, mayBeReplaced, wantsToSee } from './owner-acts.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
@@ -479,7 +479,7 @@ export class Pipeline {
             ...(old.context.askedOn === undefined ? {} : { askedOn: old.context.askedOn }),
             ...(old.context.seeFirst === true ? { seeFirst: true as const } : {}),
             // What the owner did with it before holds for this text too, until words of theirs ask for it (rule 32).
-            ...(old.context.touched === true ? { touched: true as const } : {}),
+            ...(isOwners(old) ? { touched: true as const } : {}),
             ...(kept.acted === undefined && old.context.acted !== undefined
               ? { acted: old.context.acted }
               : {}),
