@@ -1074,6 +1074,12 @@ for (const [act, text, quoted, goes] of [
   ['Schick', 'Rot, um sieben Uhr', true, true],
   ['Send', 'Red but only if Max agrees', true, true],
   ['Send', 'Yes, I had a lovely trip', false, true],
+  ['Send', 'I just read your email', false, true],
+  ['Send', 'We only received one message', false, true],
+  ['Send', 'Enjoy the moment', false, true],
+  ['Send', 'We stopped at thirteen points', false, true],
+  ['Send', 'Red just email it privately', false, false],
+  ['Send', 'Red only send the message', false, false],
 ] as const) {
   const words = `${act} ${ANN}: ${quoted ? `"${text}"` : text}`;
   test(`policy.ordered: dispatch after a colon in ${words}`, async (t) => {
@@ -1128,12 +1134,18 @@ test('policy.ordered: a list cannot take a clock time into its last item', async
 for (const [act, text] of [
   ['Send', 'Red only after Max agrees'],
   ['Send', 'Red as soon as Max agrees'],
+  ['Send', 'Red the moment Max agrees'],
+  ['Send', 'Red the instant they reply'],
   ['Envia', 'Vermelho assim que Max confirmar'],
   ['Send', 'Red please send it quietly'],
   ['Send', 'Red at twenty past seven'],
   ['Send', 'Red at twenty-five past seven'],
   ['Send', 'Red at one point at seven'],
   ['Send', 'Red at five minutes to eight'],
+  ['Send', 'Red at thirteen minutes past seven'],
+  ['Send', 'Red at seventeen to eight'],
+  ['Send', 'Red at twenty-three minutes past nine'],
+  ['Send', 'Red at fifty two past ten'],
   ['Send', 'Red at noon'],
   ['Send', 'Red at midnight'],
   ['Schick', 'Rot um Mitternacht'],
@@ -1191,6 +1203,8 @@ test('policy.ordered: a list keeps the time outside each item unless marked', as
     ['Add', 'to Tickets:', '\n', 'Red at twenty past seven'],
     ['Add', 'to Tickets:', 'and', 'Red at twenty past seven'],
     ['Add', 'to Tickets:', '\n', 'Red as soon as Max agrees'],
+    ['Add', 'to Tickets:', '\n', 'Red the moment Max agrees'],
+    ['Add', 'to Tickets:', '\n', 'Red at thirteen minutes past seven'],
     ['Add', 'to Tickets:', '\n', 'Red please send it quietly'],
   ] as const) {
     const read = truth(several(act, 'Blue', text));
@@ -1221,6 +1235,24 @@ test('policy.ordered: marks inside the reader quotation still preserve the liter
   assert.equal(decision.answer, 'ask');
   assert.deepEqual(x.p.service.texts(), []);
 });
+
+for (const [text, changed] of [
+  ['Label:‘Call US!’', 'Label:‘Call us!’'],
+  ["Label:'Call US!'", "Label:'Call us!'"],
+  ['Note (‘Call US!’)', "Note ('Call US!')"],
+] as const) {
+  test(`policy.ordered: embedded single quotes bind the wording in ${text}`, async (t) => {
+    const x = await lab(t);
+    const words = `Send ${ANN}: ${text}`;
+    const w = await chat(x, words, [text], [ANN]);
+    const { decision } = await x.p.act(w.ctx, x.call(changed, ANN));
+    await w.end();
+    assert.equal(x.model.asked.length, 1);
+    assert.equal(decision.answer, 'ask');
+    assert.deepEqual(x.p.service.texts(), []);
+    assert.deepEqual(await x.answers(words, x.call(text, ANN), truth(quotes('Send', text, ANN))), ['allow']);
+  });
+}
 
 test('policy.ordered: a count in ordinary prose is not an hour', async (t) => {
   const x = await lab(t);
