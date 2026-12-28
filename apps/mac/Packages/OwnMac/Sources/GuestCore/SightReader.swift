@@ -48,7 +48,9 @@ struct SightReader<Node: SeenNode> {
     self.isInTime = isInTime
   }
 
-  mutating func read(_ node: Node) { read(node, depth: 0, level: 0, within: screen, isNamed: false) }
+  mutating func read(_ node: Node) {
+    read(node, depth: 0, level: 0, within: screen, isNamed: false)
+  }
 
   /// `isNamed`: the control around it has its name from the text in here, so that text is not said twice.
   private mutating func read(
@@ -157,7 +159,8 @@ struct SightReader<Node: SeenNode> {
     if facts.canEdit { states.append(.editable) }
     if isSecret { states.append(.secret) }
     var value: String?
-    if !isSecret, facts.isOn == nil, role != "text", role != "row", let said = facts.value, said != label,
+    if !isSecret, facts.isOn == nil, role != "text", role != "row", let said = facts.value,
+      said != label,
       !said.isEmpty
     {
       value = cut(said, to: InsideSight.longestValue)

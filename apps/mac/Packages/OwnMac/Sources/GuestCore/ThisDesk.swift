@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import MacCore
 import Synchronization
+import notify
 
 /// The desktop that this program stands in, as macOS tells it to whoever cannot see it. It needs the switch "Accessibility",
 /// which the owner turns on once while they set this Mac up.
@@ -45,7 +46,8 @@ public final class ThisDesk: DeskSystem {
   public func running() -> [RunningProgram] {
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
     let all = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-    return (all.filter { $0.processIdentifier == front }
+    return
+      (all.filter { $0.processIdentifier == front }
       + all.filter { $0.processIdentifier != front }).map {
         RunningProgram(process: $0.processIdentifier, name: $0.localizedName ?? "")
       }
@@ -152,7 +154,9 @@ public final class ThisDesk: DeskSystem {
       program.node(kAXFocusedWindowAttribute) ?? program.node(kAXMainWindowAttribute)
     // An open menu lies above the window, so it comes first.
     if let bar = program.node(kAXMenuBarAttribute) { reader.read(bar) }
-    for one in program.nodes(kAXChildrenAttribute) where one.role == kAXMenuRole { reader.read(one) }
+    for one in program.nodes(kAXChildrenAttribute) where one.role == kAXMenuRole {
+      reader.read(one)
+    }
     if let window { reader.read(window) }
     return (SightReader<AXNode>.cut(window?.text(kAXTitleAttribute) ?? "", to: 1000), reader)
   }
@@ -183,7 +187,9 @@ public final class ThisDesk: DeskSystem {
     var rest: [InsideProgram] = []
     for place in places {
       for one in Self.apps(in: URL(filePath: place, directoryHint: .isDirectory), deep: 1) {
-        guard let id = Bundle(url: one)?.bundleIdentifier, known.insert(id).inserted else { continue }
+        guard let id = Bundle(url: one)?.bundleIdentifier, known.insert(id).inserted else {
+          continue
+        }
         let name = FileManager.default.displayName(atPath: one.path(percentEncoded: false))
         rest.append(
           InsideProgram(

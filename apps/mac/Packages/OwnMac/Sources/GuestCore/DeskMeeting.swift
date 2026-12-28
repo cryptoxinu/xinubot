@@ -35,7 +35,7 @@ public final class DeskMeeting: Sendable {
     Wire.quiet(door)
     unlink(path)
     guard let at = Self.address(path), Wire.with(at, { bind(door, $0, $1) }) == 0,
-      chmod(path, 0o666) == 0, listen(door, 4) == 0
+      chmod(path, 0o666) == 0, Darwin.listen(door, 4) == 0
     else {
       close(door)
       return false

@@ -107,7 +107,9 @@ final class DeskReading {
     var bytes = Data(count: InsideSays.largestPiece)
     var count = 0
     while count < bytes.count {
-      let got = bytes.withUnsafeMutableBytes { Darwin.read(file, $0.baseAddress! + count, $0.count - count) }
+      let got = bytes.withUnsafeMutableBytes {
+        Darwin.read(file, $0.baseAddress! + count, $0.count - count)
+      }
       if got < 0 && errno == EINTR { continue }
       guard got >= 0 else { throw .failed }
       if got == 0 { return .piece(bytes.prefix(count), isLast: true) }

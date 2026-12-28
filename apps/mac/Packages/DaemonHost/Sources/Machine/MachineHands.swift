@@ -41,7 +41,8 @@ private let unknownAct = HelperFailure(.invalidArgument, "this Mac does not know
 
 extension BotAct.Target {
   fileprivate init(_ given: VmTarget) throws {
-    if let sight = given.sight, let ref = given.ref, let role = given.role, let label = given.label {
+    if let sight = given.sight, let ref = given.ref, let role = given.role, let label = given.label
+    {
       self = .element(BotAct.Named(sight: sight, ref: ref, role: role, label: label))
     } else if let x = given.x, let y = given.y {
       self = .point(x: x, y: y)

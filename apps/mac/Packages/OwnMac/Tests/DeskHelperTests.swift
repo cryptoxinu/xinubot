@@ -161,11 +161,11 @@ private let shown = String(repeating: "5e", count: 32)
 }
 
 @Suite("guest.meeting", .timeLimit(.minutes(1))) struct DeskMeetingTests {
-  private func path() -> String { "/tmp/xm-\(UUID().uuidString.prefix(8)).sock" }
+  private func newPath() -> String { "/tmp/xm-\(UUID().uuidString.prefix(8)).sock" }
 
   @Test("the desk gets each value, and root hears which one is shown by now")
   func gives() async throws {
-    let path = path()
+    let path = newPath()
     defer { unlink(path) }
     let meeting = DeskMeeting(at: path, isOurs: { _ in true })
     try #require(meeting.stand())
@@ -186,7 +186,7 @@ private let shown = String(repeating: "5e", count: 32)
 
   @Test("a stranger on either side hears and says nothing")
   func strangers() async throws {
-    let path = path()
+    let path = newPath()
     defer { unlink(path) }
     let meeting = DeskMeeting(at: path, isOurs: { _ in false })
     try #require(meeting.stand())

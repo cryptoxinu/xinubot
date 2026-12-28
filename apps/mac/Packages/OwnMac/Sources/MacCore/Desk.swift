@@ -210,7 +210,8 @@ public enum InsideSays: Codable, Equatable, Sendable {
     case (.aim, .aimed(let aim)): aim.element.map(Self.isMeasured) ?? false
     case (.under, .aimed(let aim)): aim.element.map(Self.isMeasured) ?? true
     case (.programs, .programs(let all)):
-      all.count <= InsideSight.mostPrograms && all.allSatisfy { Self.isName($0.id) && Self.isName($0.name) }
+      all.count <= InsideSight.mostPrograms
+        && all.allSatisfy { Self.isName($0.id) && Self.isName($0.name) }
     default: false
     }
   }

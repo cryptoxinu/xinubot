@@ -23,7 +23,9 @@ public struct GuestKit: Sendable {
     let disk = Mutex<(place: URL, digest: SHA256.Digest)?>(nil)
   }
 
-  static let files = [HelperKit.installer, "install.sh", "xinu.guest.plist", "xinu.guest.desk.plist"]
+  static let files = [
+    HelperKit.installer, "install.sh", "xinu.guest.plist", "xinu.guest.desk.plist",
+  ]
   private static let prefix = ".kit-"
 
   public init(

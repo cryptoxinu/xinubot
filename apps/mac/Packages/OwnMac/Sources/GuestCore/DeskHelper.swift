@@ -127,9 +127,12 @@ public final class DeskHelper: Sendable {
     var laying: DeskLaying?
   }
 
-  private func answer(_ ask: InsideAsk, _ pass: inout Pass, _ end: Int32) throws(DeskFault) -> InsideSays {
+  private func answer(_ ask: InsideAsk, _ pass: inout Pass, _ end: Int32) throws(DeskFault)
+    -> InsideSays
+  {
     switch ask {
-    case .front: return .front(app: system.front().map { String($0.prefix(200)) }, isSecret: system.isSecret())
+    case .front:
+      return .front(app: system.front().map { String($0.prefix(200)) }, isSecret: system.isSecret())
     case .taken(let isTheirs):
       let running = system.running()
       state.withLock { $0.owner.taken(isTheirs, running: running) }
