@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { documentsModule } from '../../src/documents/module.ts';
+import { keepRepeats } from '../../src/documents/purge.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { openSet, setsIn } from '../support/backup-lab.ts';
@@ -101,9 +102,19 @@ async function unseen(t: TestContext, order = MILK): Promise<Unseen> {
   const sheet = world.sheets.add({ id: source.fileId, name: 'Prices' });
   sheet.page('Data', PRICES);
   let [isShut, isOver] = [false, false];
+  let advanced = false;
   world.sheets.instead = (r, when) => {
-    if (r.method === 'POST' && when === 'after') isShut = !isOver;
-    return isShut && r.method === 'GET' ? { status: 500, body: '' } : null;
+    if (r.method === 'POST' && when === 'after') {
+      isShut = !isOver;
+      advanced = false;
+    }
+    if (!isShut || r.method !== 'GET') return null;
+    // Once the engine is looking up the lost answer, let its retry window pass on the daemon clock.
+    if (!advanced && d.rows("SELECT id FROM actions WHERE state = 'unconfirmed'").length > 0) {
+      advanced = true;
+      d.later(31_000);
+    }
+    return { status: 500, body: '' };
   };
   const d = await wholeDaemon(t, turns, {
     ...withSheets(web),
@@ -150,6 +161,7 @@ async function restored(
   }
   const n = await wholeDaemon(t, turns, {
     ...withSheets(web),
+    clockOff: d.host.clock.now() - Date.now(),
     backup: { root: disk, key: mac.secrets['backup.key'] ?? '' },
     again: { root: mac.root, secrets: mac.secrets },
   });
@@ -170,7 +182,7 @@ async function restored(
 for (const used of [false, true])
   test(`restore.online_edits: a backup after a successful look keeps the repeat ${used ? 'used' : 'open'}`, async (t) => {
     const x = await unseen(t);
-    const { d, sheet, key, disk, id } = x;
+    const { d, sheet, id } = x;
     x.opens();
     assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
     const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
@@ -178,10 +190,7 @@ for (const used of [false, true])
       assert.equal(await d.ask(await d.thread(), TWICE), 'succeeded');
       assert.equal(milk(sheet), 2, toldBy(d));
     }
-    await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
-    await rested(d);
-    await d.host.port('backupService').idle();
-    const [set = ''] = setsIn(disk);
+    const set = await backup(x);
     const n = await restored(t, x, set);
     assert.equal(stateOf(n, id), 'confirmed');
     if (used) {
@@ -201,10 +210,7 @@ for (const isOld of [false, true])
     const { d, sheet, key, disk, id } = x;
     const [row] = d.rows('SELECT earlier FROM doc_edits');
     const bytes = String(row?.['earlier']);
-    await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
-    await rested(d);
-    await d.host.port('backupService').idle();
-    const [set = ''] = setsIn(disk);
+    const set = await backup(x);
     const opened = await openSet(t, disk, key, set);
     const kept = opened.db((db) => [
       db
@@ -298,15 +304,27 @@ test('online.repeat: a current repeat stopped before sending does not consume th
   const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
   const second = await d.thread();
   const repeat = `Repeat ${edit}`;
+  let stopped = false;
   watchFaults((point) => {
-    if (point === 'online_after_row') throw new Error('stopped before sending');
+    if (point !== 'online_after_row') return;
+    const [row] = d.rows(
+      "SELECT id, online ->> '$.sentAt' AS sent FROM doc_edits WHERE thread_id = ?",
+      second,
+    );
+    if (row?.['sent'] !== null) return;
+    // Exercise the purge decision while the row still exists. Recovery drops it as soon as the call stops.
+    d.store.tx((tx) => keepRepeats(tx, [String(row['id'])]));
+    stopped = true;
+    throw new Error('stopped before sending');
   });
   t.after(() => watchFaults(null));
   await d.ask(second, repeat);
   watchFaults(null);
+  assert.ok(stopped);
   assert.equal(sheet.batches.length, 1);
-  assert.equal(d.rows('SELECT id FROM doc_edits WHERE thread_id = ?', second).length, 1);
+  assert.equal(d.rows('SELECT id FROM doc_edits WHERE thread_id = ?', second).length, 0);
   await purgeThread(d, second);
+  d.later(60_000);
   assert.equal(await d.ask(await d.thread(), repeat), 'succeeded');
   assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(d));
 });
@@ -329,6 +347,7 @@ for (const [order, subset, rest] of [
     const before = counts();
     assert.equal(await d.ask(await d.thread(), `${subset} Repeat ${edit}`), 'succeeded');
     const partial = toldBy(d);
+    d.later(60_000);
     assert.equal(await d.ask(await d.thread(), rest), 'succeeded');
     assert.deepEqual(counts(), before, [partial, toldBy(d)].join(' '));
     assert.match(partial, /same rows.*same number/);

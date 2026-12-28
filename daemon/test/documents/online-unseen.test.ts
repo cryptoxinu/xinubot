@@ -208,7 +208,7 @@ for (const point of ['online_copy_taken', 'online_copy_ended'])
 const tagIn = (result: string): string =>
   /"tag":"([0-9a-f]{64})"/.exec(result.replaceAll('\\', ''))?.[1] ?? assert.fail(result);
 
-for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind'])
+for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind', 'length'])
   test(`online.repeat: the immediate answer names the limit when the copy differs in its ${kind}`, async (t) => {
     const web = await startFixtureWeb(t);
     const world = oneDriveWorld(web);
@@ -216,7 +216,7 @@ for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind'])
       ...{ id: 'letter', name: 'Letter.docx', body: makeWord({ body: para(run('The rent is 900.')) }) },
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     };
-    const isBook = kind !== 'text';
+    const isBook = kind !== 'text' && kind !== 'length';
     const original = world.one.add(isBook ? BOOK : letter);
     // The service changes only the sheet list. Even the new price is exactly as sent.
     const rows = [
@@ -228,6 +228,7 @@ for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind'])
       if (kind === 'renamed') f.body = oneSheet(rows, { name: 'Spring' });
       else if (kind === 'hidden') f.body = oneSheet(rows, { state: 'hidden' });
       else if (kind === 'kind') f.body = letter.body;
+      else if (kind === 'length') f.body = makeWord({ body: para('The rent is 950.') + para('More.') });
       else f.body = original.body;
     };
     const source = { fileId: original.id };
@@ -260,6 +261,9 @@ for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind'])
         kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/,
       );
       assert.match(reply, /Nobody has compared the rest/);
+    } else if (kind === 'length') {
+      assert.match(reply, /No text was compared/);
+      assert.doesNotMatch(reply, /text that a bot can read.*nothing else/);
     } else {
       assert.match(reply, kind === 'kind' ? /file types differ/ : /sheet names, order or visibility differ/);
       assert.match(reply, /No cells were compared/);
