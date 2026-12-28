@@ -62,10 +62,10 @@ export interface Read extends SlackMessage {
 }
 
 /** What is after `afterTs`, up to `untilTs` and with it. */
-export interface Range {
+export type Range = {
   afterTs: string;
   untilTs: string;
-}
+};
 export type GapWhy = 'offline' | 'old_thread' | 'limit' | 'no_access';
 export interface Coverage {
   covered: Range[];
