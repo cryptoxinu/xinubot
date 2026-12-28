@@ -212,7 +212,9 @@ export const folderImporter = (o: FolderParts): Importer => ({
     if (!wasPurged && (!wasCutOff || hasAsked(items)))
       job.report(asJson(report), hasFailed === true ? 'failed' : 'ready', {
         also(t) {
-          if (conversations && !rest.partial) forgetFolder(t, o.blobs(), importId);
+          // Once the list asks for a fresh pick, no retry can use the uploaded archive.
+          if (conversations && (!rest.partial || (archive !== undefined && rest.chats?.needsFolder)))
+            forgetFolder(t, o.blobs(), importId);
           // One of them may have been removed while this was read.
           forgetNames(t, o.blobs());
           if (isTold) putReport(t, o.blobs(), reportIn(t, importId));
