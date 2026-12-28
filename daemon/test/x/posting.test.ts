@@ -201,7 +201,9 @@ test('x.links: the destination, length, reservation and final price agree beside
     assert.deepEqual([post?.length, s.x?.priceMicro], [signs, 200_000]);
     await x.tap(s, text);
     await x.out();
-    const [held] = x.d.rows("SELECT amount_micro FROM reservations WHERE provider = 'x' ORDER BY rowid DESC LIMIT 1");
+    const [held] = x.d.rows(
+      "SELECT amount_micro FROM reservations WHERE provider = 'x' ORDER BY rowid DESC LIMIT 1",
+    );
     assert.deepEqual([held?.['amount_micro'], x.booked().at(-1)?.micro], [200_000, 200_000]);
   }
 });
@@ -215,6 +217,8 @@ test('x.private: the card names the private source before the owner approves', a
     const labels = { ...drafts.labelsOf(tx, d), private: true, privateSources: ['files', x.account] };
     drafts.save(tx, d, { labels });
   });
-  assert.ok(x.card(s).x?.says.includes('This draws on what is private: your files. Everybody can read a post.'));
+  assert.ok(
+    x.card(s).x?.says.includes('This draws on what is private: your files. Everybody can read a post.'),
+  );
   assert.equal(postings(x.x), 0);
 });

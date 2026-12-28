@@ -11,7 +11,12 @@ import type { Store } from '../../store/index.ts';
 import { HAND_OFF } from '../../tools/x/hand-off.ts';
 import { X_TOOL, xTool } from '../../tools/x/index.ts';
 import { DELETE_OWN } from '../../tools/x/take-back.ts';
-import { registerCardPart, registerSampleSource, registerTargetBuilder, registerThreadSource } from '../../voices/ports.ts';
+import {
+  registerCardPart,
+  registerSampleSource,
+  registerTargetBuilder,
+  registerThreadSource,
+} from '../../voices/ports.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { Http } from '../../web/http.ts';
 import { masker } from '../shared/mask.ts';

@@ -129,8 +129,12 @@ test('x.scope: writing requests media and an incomplete grant cannot enable it',
   const x = await xDaemon(t);
   const id = await x.connect();
   const redirect = { kind: 'loopback', port: 49391 };
-  const start = await x.d.phone.change('POST', `/accounts/${id}/oauth/start`, { redirect, use: 'read_write' });
-  const url = String(start['url']);
+  const start = await x.d.phone.change('POST', `/accounts/${id}/oauth/start`, {
+    redirect,
+    use: 'read_write',
+  });
+  const url = start['url'];
+  assert.ok(typeof url === 'string');
   const back = x.auth.consent(url, { as: sam, untick: ['media', 'media.write'] });
   await assert.rejects(x.d.phone.change('POST', `/accounts/${id}/oauth/finish`, back), /more_access_needed/);
   assert.deepEqual(new URL(url).searchParams.get('scope')?.split(' ').slice(-2), ['tweet.write', 'media']);

@@ -38,11 +38,16 @@ async function picture(t: Parameters<typeof xDaemon>[0], origin: 'agent' | 'owne
   const send = async (): Promise<void> => {
     const { draftId, rev, target } = card;
     const p = await d.phone.change('POST', `/drafts/${draftId}/prepare`, {
-      rev, text, target: target as unknown as JsonObject,
+      rev,
+      text,
+      target: target as unknown as JsonObject,
     });
     await sign(d, p as unknown as PrepareAnswer);
     await d.waited(UNDO_MS);
-    await until('the post ended', () => d.rows("SELECT id FROM actions WHERE state IN ('approved', 'dispatched')").length === 0);
+    await until(
+      'the post ended',
+      () => d.rows("SELECT id FROM actions WHERE state IN ('approved', 'dispatched')").length === 0,
+    );
   };
   return { x, card, send };
 }
@@ -51,7 +56,10 @@ test('x.picture: the upload has only the picture and its category', async (t) =>
   const { x, send } = await picture(t, 'owner');
   await send();
   const upload = x.x.requests.find((r) => r.path === '/2/media/upload');
-  assert.deepEqual(upload?.body, { media: Buffer.from('synthetic picture').toString('base64'), media_category: 'tweet_image' });
+  assert.deepEqual(upload?.body, {
+    media: Buffer.from('synthetic picture').toString('base64'),
+    media_category: 'tweet_image',
+  });
   assert.equal(postings(x.x), 1);
   assert.equal(x.x.requests.find(isPosting)?.body['made_with_ai'], undefined);
 });
@@ -66,5 +74,8 @@ test('x.picture: origin and description are shown, signed and sent, with each pr
   assert.equal(post?.madeWithAi, true);
   const note = x.x.requests.find((r) => r.path === '/2/media/metadata');
   assert.deepEqual(note?.body, { id: post?.media[0], metadata: { alt_text: { text: description } } });
-  assert.deepEqual(x.booked().map((b) => b.micro), [40_000, 50_000, 15_000]);
+  assert.deepEqual(
+    x.booked().map((b) => b.micro),
+    [40_000, 50_000, 15_000],
+  );
 });

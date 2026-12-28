@@ -113,7 +113,9 @@ export class XSender implements Sender {
     const pictures = target.attachments.length;
     return (
       this.#p.meter.most({ op, link: hasLink(text) }) +
-      (pictures === 0 ? 0 : pictures * (this.#p.meter.most({ op: 'media' }) + this.#p.meter.most({ op: 'media_note' })))
+      (pictures === 0
+        ? 0
+        : pictures * (this.#p.meter.most({ op: 'media' }) + this.#p.meter.most({ op: 'media_note' })))
     );
   }
 
