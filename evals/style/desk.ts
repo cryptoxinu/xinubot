@@ -248,7 +248,7 @@ export async function openDesk(t: Pick<TestContext, 'after'>, o: DeskOptions): P
   const isPaid = (last?.model ?? model) !== null;
   const live = writer === undefined ? [] : ['personal', 'work'].map((space) => ({ writer, space }));
   const d = await wholeDaemon(t as TestContext, scripted(requests, threads, { isPaid, breaks }), {
-    // The made-up channel stands in the place of the owner's mail.
+    // The made-up channel stands in the place of the owner's mail, Slack and Messages, whose senders it brings itself.
     ...{
       root,
       isNew,

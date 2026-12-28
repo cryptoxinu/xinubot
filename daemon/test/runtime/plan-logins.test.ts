@@ -7,11 +7,31 @@ import { type TestContext, test } from 'node:test';
 import { Breakers } from '../../src/models/breakers.ts';
 import { lastAccount, lapseBilling, rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { type PlanLoginParts, PlanLogins } from '../../src/runtime/plan-logins.ts';
+import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { settle } from '../support/fake-clock.ts';
 import { type TempStore, tempStore } from '../support/temp-store.ts';
 
 const [ONE, TWO] = ['acc_00000000000000000000000001', 'acc_00000000000000000000000002'];
 const GONE = { code: 'provider_quota', details: { ownText: true } };
+
+/** Signs a leave that ran unattended work on the sign-in `account`. */
+const grantLeave = (x: TempStore, account: string): void => {
+  new PlanLeaves({ store: () => x.store, clock: x.clock }).grant({ account, work: 'all', turnsPerDay: 10 });
+};
+/** How a leave of the sign-in ended, if it did. */
+const endedBy = (x: TempStore, account: string): unknown =>
+  x.store.readTx((r) =>
+    r.prepare('SELECT ended_by AS by FROM plan_leaves WHERE account_id = ?').all([account]),
+  )[0]?.['by'];
+/** The open owner notices that this sign-in's plan work has stopped. */
+const stoppedCards = (x: TempStore, account: string): number =>
+  x.store.readTx((r) =>
+    r
+      .prepare(
+        "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+      )
+      .all([`plan_leave_stopped:${account}`]),
+  ).length;
 
 interface Lab extends TempStore {
   logins: PlanLogins;
@@ -349,4 +369,29 @@ test('plan_logins.folder: a name that leads elsewhere is refused', async (t) => 
     assert.throws(() => x.logins.folder(name), { code: 'invalid_argument' });
     await assert.rejects(x.logins.signOut(name), { code: 'invalid_argument' });
   }
+});
+
+// R-637 point 10 (desk 2026-12-27): the sign-in going takes the leave that ran unattended work on it. The owner's own
+// sign-out in the app is answered on the sheet there, so it ends the leave silently; only the startup sweep — which he is
+// not present for — tells him.
+test('plan_logins.leave_ends: signing a plan login out takes its leave back, silently', async (t) => {
+  const x = lab(t, { tell: () => Promise.resolve() });
+  x.signedIn(ONE);
+  x.thread();
+  grantLeave(x, ONE);
+  await x.logins.signOut(ONE);
+  assert.equal(endedBy(x, ONE), 'sign_in', 'the removed sign-in ended its leave');
+  assert.equal(stoppedCards(x, ONE), 0, 'the owner did it himself, so no notice follows');
+});
+
+test('plan_logins.sweep_leave: a login gone while the daemon was off takes its leave back at the start, and tells the owner once', async (t) => {
+  const x = lab(t, { tell: () => Promise.resolve() });
+  x.signedIn(ONE);
+  x.thread();
+  grantLeave(x, ONE);
+  // The owner removed the sign-in while the daemon was off: its row is gone, its leave is not.
+  x.store.tx((q) => q.prepare('DELETE FROM accounts WHERE id = ?').run([ONE]));
+  await x.logins.sweep();
+  assert.equal(endedBy(x, ONE), 'sign_in', 'the start sweep ended the orphaned leave');
+  assert.equal(stoppedCards(x, ONE), 1, 'the owner, not present for the sweep, is told once');
 });

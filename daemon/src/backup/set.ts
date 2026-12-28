@@ -58,7 +58,9 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings', 'alarms'],
   // The owner's signed leave for a plan, and the day's count against it: a restore keeps both, so the leave need not be
   // signed again and the day's turns cannot start over. A held turn left mid-run is settled by recovery at the next start.
-  ...['plan_leaves', 'plan_turns'],
+  // `plan_waits` keeps a waiting run's first-wait time so its deadline is not renewed by a restore; recovery drops any
+  // whose run is no longer waiting.
+  ...['plan_leaves', 'plan_turns', 'plan_waits'],
   // Without it the limits of a day for what invitations start would begin anew after a restore.
   'invited_starts',
   // Without it a yes of the owner would pass for one that the invitation says of itself.
