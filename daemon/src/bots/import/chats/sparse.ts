@@ -44,6 +44,9 @@ function ledgerKeys(r: Reader, space: string): Set<string> {
   return new Set(rows.all([space]).map((row) => String(row['chat'])));
 }
 
+/** So many bytes of one file can be conversations that begin alike. More of them are no history of anybody. */
+const ALIKE = 20_000_000;
+
 // A repeated opening requires a whole chat in recognise.ts. Charge the shortest
 // envelope and one separator (comma or newline) per preceding chat. The final
 // chat can instead be the one group of loose JSONL messages with this id.
@@ -62,7 +65,7 @@ function lastOrdinal({ id, said }: OldChat): number {
       ? 0
       : 6 + (Number.isFinite(Number(on)) ? 1 : Buffer.byteLength(on));
   const bytes = ENVELOPE + role + Buffer.byteLength(first.text) + identity + when;
-  return Math.floor(LIMITS.chatFile / bytes);
+  return Math.floor(ALIKE / bytes);
 }
 
 const YIELD_AFTER = 2_000;

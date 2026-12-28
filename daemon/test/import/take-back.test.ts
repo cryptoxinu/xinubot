@@ -21,6 +21,8 @@ test('import.take_back: all that came of an import goes with it, and what the ow
   await x.knew('Pet: a grey cat');
   const nora = x.person({ name: 'Nora Blum', handles: ['nora@acorn.example'] });
   const [before, home] = [values(x), x.d.host.port('homeRepo')];
+  // The program has some of its own.
+  const routines = x.count('SELECT count(*) FROM automations');
   const archive = await x.upload(oldZip(FILES));
   const { id } = await x.bring({ archive });
   assert.deepEqual(await offered(x), [id]);
@@ -35,6 +37,7 @@ test('import.take_back: all that came of an import goes with it, and what the ow
   await x.accept(routine?.proposalId ?? '', { signed: true });
   const { id: by } = await x.keepChats(id, ticked(await x.list(id)));
   assert.ok(!values(x).some((v) => v.includes('Heron')) && values(x).length > before.length);
+  assert.equal(x.count('SELECT count(*) FROM automations'), routines + 1);
   assert.deepEqual(await offered(x), [id], 'the one that kept the conversations is told by itself');
   const paths = (): string[] => x.d.store.readTx((r) => [...(home.view(r)?.list('') ?? [])]);
   const made = paths().filter((p) => /harbour|notes\//.test(p));
@@ -56,7 +59,7 @@ test('import.take_back: all that came of an import goes with it, and what the ow
   );
   assert.match((await home.read('bots/harbour/BOT.yaml')) ?? '', /archived: true/);
   assert.doesNotMatch((await home.read('bots/harbour/SOUL.md')) ?? '', /order in which things were asked/);
-  assert.equal(x.count('SELECT count(*) FROM automations'), 0);
+  assert.equal(x.count('SELECT count(*) FROM automations'), routines);
 });
 
 test('import.take_back: another import, and a line that the owner wrote into a note, stay', async (t) => {

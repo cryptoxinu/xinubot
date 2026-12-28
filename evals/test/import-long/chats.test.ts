@@ -43,7 +43,7 @@ test('import-load.one_file: an export of nearly 100 MB in one file comes over, w
   const root = folderOf(t, 1, () => {
     const all = Array.from({ length: CHATS }, (_, n) => {
       const at = Date.UTC(2024, 0, 1) / 1000 + n * 3600;
-      const nodes = Array.from({ length: TURNS }, (_x, i) => [
+      const nodes = Array.from({ length: TURNS }, (_x, i): [string, object] => [
         `${n}-${i}`,
         {
           ...{ id: `${n}-${i}`, parent: i === 0 ? null : `${n}-${i - 1}`, children: [] },

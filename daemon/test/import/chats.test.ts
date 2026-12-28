@@ -107,7 +107,13 @@ test('chats.recognised: the forms in which such programs write what was said, an
 /** A conversation as one export has it: a tree, in which a question that was asked anew stands beside the first one. */
 const tree = (id: string, last?: string): object => {
   const at = Date.UTC(2026, 3, 3, 8) / 1000;
-  const node = (key: string, parent: string | null, role: string | null, parts: unknown[], more = {}) => [
+  const node = (
+    key: string,
+    parent: string | null,
+    role: string | null,
+    parts: unknown[],
+    more = {},
+  ): [string, object] => [
     key,
     {
       ...{ id: key, parent, children: [] },

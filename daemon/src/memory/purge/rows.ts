@@ -95,7 +95,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     isValue: true,
     // What was kept from a message goes with it.
     goes: `SELECT id AS ref FROM facts WHERE source_msg IN ${REFS} AND source_msg GLOB 'msg_*'`,
-    remove(t, keys, tombstoneId, rows) {
+    remove: (t, keys, tombstoneId, rows) => {
       const go = t.prepare('DELETE FROM facts WHERE id = ?');
       for (const key of keys) go.run([key]);
       const held = rows.flatMap((x) => (x['valid_to'] === null ? [String(x['id'])] : []));
