@@ -71,21 +71,43 @@ import XinuSync
     #expect(PersonWords.line(more) == "+442079460101")
   }
 
-  @Test func aJoinExplainsWhichChoicesAreClearedAndWhichVoiceComesNext() async throws {
+  @Test func aSlackAddressInTheHeadingKeepsItsKindAndIsNotRepeated() {
+    for (kind, value, title) in [
+      ("slack_user", "U0123456", "U0123456 on Slack"),
+      ("slack_conversation", "C0123456", "The Slack talk C0123456"),
+    ] {
+      var record = person("ent_slack", value, [])
+      record.handles = [.init(kind: kind, value: value, accountId: "team")]
+      #expect(PersonWords.name(record) == title)
+      #expect(PersonWords.line(record) == "No name yet")
+      record.handles.insert(orla.handles[0], at: 0)
+      #expect(PersonWords.line(record) == "orla@quist.example")
+    }
+  }
+
+  @Test func joiningTwoAddressesDoesNotRepeatTheOneThatStays() {
+    let other = person("ent_office", "office@quist.example", ["office@quist.example"])
+    let lines = PersonWords.afterJoining(
+      studio, beside(other, other.name, .address), defaultVoice: nil, voice: Words.space)
+    #expect(lines.first == "The address at the top of the second record stays as the name.")
+    #expect(!lines.joined().contains(other.name))
+  }
+
+  @Test func aJoinExplainsWhichChoicesAreClearedAndNamesTheDefault() async throws {
     let voices = try await readVoices()
     let lines = joined(orla, beside(mara, "Mara Lind", .source), voices)
     #expect(lines.contains("Joining clears both relationships (“Friends” and “Family”)."))
     #expect(lines.contains("Your voice choice, “To friends”, will be cleared."))
-    #expect(lines.contains("Your bots will use “Everybody else” by default."))
+    #expect(lines.contains("The default voice for this space is “Everybody else”."))
     #expect(!lines.joined().contains("personal-"))
     let work = PersonWords.afterJoining(
       orla, mara, defaultVoice: voices.audiences?.defaults["work"]
     ) {
       voices.name(of: $0)
     }
-    #expect(work.contains("Your bots will use “Work, everybody else” by default."))
+    #expect(work.contains("The default voice for this space is “Work, everybody else”."))
     let unknown = PersonWords.afterJoining(orla, mara, defaultVoice: nil) { voices.name(of: $0) }
-    #expect(unknown.contains("Your bots will use the default voice for this space."))
+    #expect(unknown.contains("The fallback is the default voice for this space."))
   }
 
   @Test func aSplitShowsTheVoiceNameForEachPerson() async throws {
@@ -93,10 +115,10 @@ import XinuSync
     let desk = person(
       "ent_desk", "Quist Studio", ["+442079460101"], "customer", pin: "personal-neutral")
     let lines = split(part(desk), from: part(mara), voices: voices)
-    #expect(lines[0].hasSuffix("Your bots will use “To friends” for drafts."))
+    #expect(lines[0].hasSuffix("The saved voice will be “To friends”."))
     #expect(
       lines[1]
-        == "Quist Studio has +442079460101. You said they are a customer. Your bots will use “Everybody else” for drafts."
+        == "Quist Studio has +442079460101. You said they are a customer. The saved voice will be “Everybody else”."
     )
     #expect(!lines.joined().contains("personal-"))
   }
@@ -187,7 +209,7 @@ import XinuSync
     #expect(
       joined(guess, orla, voices).first == "All 2 addresses are theirs.", "one name needs no word")
     #expect(
-      joined(studio, mara, voices).contains("Your bots will use “To friends” for drafts."))
+      joined(studio, mara, voices).contains("The saved voice will be “To friends”."))
   }
 
   /// The daemon keeps neither of two answers, so the owner hears it before they say yes.
@@ -198,13 +220,15 @@ import XinuSync
     #expect(kinds.contains("Your voice choice, “To friends”, will be cleared."))
     #expect(kinds.contains("Your bots may ask who this person is to you."))
     #expect(!kinds.contains { $0.hasSuffix("as you said.") })
-    var other = mara
-    other.voicePin = "personal-neutral"
-    let voices = joined(mara, other, names)
+    let other = person(
+      "ent_lind", "M. Lind", ["lind@example.com"], "family", pin: "personal-neutral",
+      from: .message)
+    #expect(mara.entityId != other.entityId)
+    let voices = joined(mara, beside(other, mara.name, .source), names)
     #expect(
       voices.contains("Both voice choices will be cleared (“To friends” and “Everybody else”)."))
     #expect(voices.contains("Joining clears the relationship “Family”."))
-    #expect(voices.contains("Your bots will use “Everybody else” by default."))
+    #expect(voices.contains("The default voice for this space is “Everybody else”."))
   }
 
   private func part(_ person: KnownPerson, isNew: Bool = false) -> EntityPart {
@@ -226,7 +250,7 @@ import XinuSync
     #expect(
       split(part(mara), from: part(orla), voices: voices) == [
         "Orla Quist has orla@quist.example and +442079460101. You said they are a friend.",
-        "Mara Lind has mara@example.com and mara.lind@north.example. You said they are family. Your bots will use “To friends” for drafts.",
+        "Mara Lind has mara@example.com and mara.lind@north.example. You said they are family. The saved voice will be “To friends”.",
         apart,
       ])
     let new = person("", "Orla Quist", ["+442079460101"])
