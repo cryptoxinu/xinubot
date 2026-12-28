@@ -300,6 +300,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'client_ops.response', table: 'client_ops', kind: 'answer', ids: 'op:' },
     ...{ key: "x.device_id || ':' || x.client_op_id", at: 'x.created_at', remove: own('client_ops') },
+    // The answer to the yes or no of the owner holds the whole suggestion.
+    goes: `SELECT 'op:' || device_id || ':' || client_op_id AS ref FROM client_ops
+             WHERE response ->> '$.proposal.id' IN ${REFS}`,
   },
   {
     ...{ name: 'drafts.target drafts.text_blob drafts.claims drafts.lint', table: 'drafts' },

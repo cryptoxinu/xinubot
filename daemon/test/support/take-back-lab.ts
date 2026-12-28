@@ -34,11 +34,15 @@ export async function everIn(x: ImportLab, words: string): Promise<string[]> {
 /** The columns of the database in which these words stand. */
 export const rowsWith = (x: ImportLab, words: string): string[] =>
   x.d
-    .rows("SELECT m.name AS t, c.name AS c FROM sqlite_schema m, pragma_table_info(m.name) c WHERE m.type = 'table'")
+    .rows(
+      "SELECT m.name AS t, c.name AS c FROM sqlite_schema m, pragma_table_info(m.name) c WHERE m.type = 'table'",
+    )
     .flatMap(({ t, c }) => {
       const at = `${String(t)}.${String(c)}`;
       try {
-        return x.count(`SELECT count(*) FROM "${String(t)}" WHERE instr("${String(c)}", ?)`, words) > 0 ? [at] : [];
+        return x.count(`SELECT count(*) FROM "${String(t)}" WHERE instr("${String(c)}", ?)`, words) > 0
+          ? [at]
+          : [];
       } catch {
         // A table of the word index has columns that nobody can read by themselves.
         return [];
