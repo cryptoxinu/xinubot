@@ -390,6 +390,7 @@
         "until_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "limit_seq": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "plan_account": { "type": "text", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
         "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
         "link": {
@@ -2417,6 +2418,14 @@
       },
       "primaryKey": ["id"],
       "unique": [["run_id", "step_id", "attempt"]]
+    },
+    "plan_waits": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id"]
     },
     "vault_items": {
       "columns": {

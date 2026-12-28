@@ -432,6 +432,9 @@ export interface RunPlan {
   stepLimit?: number;
   /** A limit of its steps ends a leg and not the run (R-338). When absent, it ends the run. */
   inLegs?: boolean;
+  /** The plan sign-in the chosen way resolved to, stamped on the run when it starts on the plan lane (R-637 point 5).
+   * Absent on a native-lane run. Recorded at the choice, not derived from the settings later. */
+  planAccount?: string;
 }
 export interface RunPlanner {
   plan(run: Run): RunPlan;
