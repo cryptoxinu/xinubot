@@ -87,9 +87,9 @@ export class VaultSignIn implements SignInTier {
   }
 
   async run(a: Run1): Promise<SignInResult> {
-    const { clock, fill, store, tabOf, siteOf } = this.#p;
-    const tab = tabOf(a.leaseId);
-    const site = tab === null ? null : siteOf(tab);
+    const { clock, fill, store } = this.#p;
+    const tab = this.#p.tabOf(a.leaseId);
+    const site = tab === null ? null : this.#p.siteOf(tab);
     const use = store().readTx((r) => this.#useOf(r, a));
     if (tab === null || site === null || use === null) return no('needs_owner');
     store().tx((t) => {
@@ -282,7 +282,7 @@ export class VaultSignIn implements SignInTier {
     if (outcome === 'ok') return { ok: true, how: 'vault' };
     const reason = result.ok ? 'account_changed' : result.reason;
     // Nothing was typed, so the owner can still do it by hand; or it is for them to say that it worked.
-    return no(BY_HAND.has(reason) ? 'needs_owner' : (reason as Refused));
+    return no(BY_HAND.has(reason) ? 'needs_owner' : reason);
   }
   #broken(t: Tx, u: Use): Refused {
     const phase = t.prepare('SELECT phase FROM vault_uses WHERE id = ?').get([u.id])?.['phase'];

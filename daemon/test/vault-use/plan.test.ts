@@ -11,11 +11,11 @@ test('ask.every_way_round: a run that nobody of the owner began, another bot and
   const item = await x.keep();
   const place = { kind: 'site', origin: SHOP };
   await x.owner.choose(item, 'always', { places: [place], everyBot: false, bots: ['primary'] });
-  const first = String((await x.d.phone.send(await x.d.thread(), `Sign in to ${SHOP}.`))['runId']);
+  const first = (await x.d.phone.send(await x.d.thread(), `Sign in to ${SHOP}.`))['runId'] as string;
   assert.equal(await x.d.settled(first), 'needs_owner');
   await x.allow();
   assert.equal(await x.d.settled(first, 'needs_owner'), 'succeeded');
-  const run = String((await x.d.phone.send(await x.d.thread(), 'Hello.'))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), 'Hello.'))['runId'] as string;
   await x.d.settled(run);
 
   const { store } = x.d;
@@ -43,7 +43,7 @@ test('ask.every_way_round: a run that nobody of the owner began, another bot and
 test('log.rows: a use that a stop has left is known as sent, and one that only waited gave nothing', async (t) => {
   const x = await useLab(t, [says('Hello.')]);
   const item = await x.keep();
-  const run = String((await x.d.phone.send(await x.d.thread(), 'Hello.'))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), 'Hello.'))['runId'] as string;
   await x.d.settled(run);
   const { store } = x.d;
   const row = {
@@ -96,7 +96,7 @@ test('log.rows: a use that a stop has left is known as sent, and one that only w
 test('burst.notice: many uses in an hour are told once', async (t) => {
   const x = await useLab(t, [signsIn(), says('Done.')]);
   const item = await x.keep();
-  const run = String((await x.d.phone.send(await x.d.thread(), `Sign in to ${SHOP}.`))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), `Sign in to ${SHOP}.`))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner');
   x.d.store.tx((tx) => {
     for (let n = 0; n < 10; n++)

@@ -8,6 +8,7 @@ import type { Action, Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 import { type Tx, openOf } from '../../store/index.ts';
 import { SIGN_IN_TOOL } from '../../tools/sign-in/sign-in-tool.ts';
 import { Offers } from './offers.ts';
@@ -145,8 +146,8 @@ function tellOfMany(t: Tx, item: string, now: number): void {
   if (usesSince(t, item, now - HOUR_MS) <= MANY) return;
   const row = t.prepare('SELECT title, space FROM vault_items WHERE id = ?').get([item]);
   if (row === undefined) return;
-  const [title, space] = [String(row['title']), String(row['space'])];
-  const text = `Your bots used “${title}” more than ${MANY} times within an hour. If you do not want that, set it to “Never” in your vault.`;
+  const space = String(row['space']);
+  const text = `Your bots used “${insideQuotes(String(row['title']))}” more than ${MANY} times within an hour. If you do not want that, set it to “Never” in your vault.`;
   const told = t
     .prepare(
       `SELECT 1 FROM cards WHERE kind = 'notice' AND created_at > ? AND json_extract(body, '$.code') = 'vault_many_uses'

@@ -101,7 +101,7 @@ export const signsIn = (site = SHOP): Turn => ({
   events: [{ tool_call: { name: 'sign_in', args: { op: 'sign_in', site } } }, { stop: 'tool_calls' }],
 });
 export const reads = (text = ''): Turn => ({
-  events: [{ tool_call: { name: 'look', args: { op: 'read', text } } }, { stop: 'tool_calls' }],
+  events: [{ tool_call: { name: 'read_test_text', args: { op: 'read', text } } }, { stop: 'tool_calls' }],
 });
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
@@ -132,7 +132,7 @@ export async function useLab(
   openSites(t);
   const page = o.again?.page ?? newPage();
   const before = o.again?.d;
-  const look = fakeTool('look', {
+  const look = fakeTool('read_test_text', {
     read: { does: ({ text }) => words(typeof text === 'string' && text !== '' ? text : (o.shows?.() ?? '')) },
   });
   const d = await wholeDaemon(t, turns, {
@@ -167,11 +167,11 @@ export async function useLab(
           ],
         },
       });
-      return String((chip as JsonObject)['item']);
+      return (chip as { item: string }).item;
     },
     card() {
       const [row] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
-      return JSON.parse(String(row?.['body'] ?? assert.fail('no card waits'))) as ApprovalCard;
+      return JSON.parse((row?.['body'] ?? assert.fail('no card waits')) as string) as ApprovalCard;
     },
     async allow({ wrap } = {}) {
       const card = x.card();

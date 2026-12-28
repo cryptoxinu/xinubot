@@ -28,7 +28,7 @@ test('ask.yes_once: one card for one site, one tap, and the login is typed witho
   const shows = (): string => `Hello ${NAME}. Your password is ${PASSWORD}, or ${btoa(PASSWORD)}.`;
   const x = await useLab(t, [signsIn(), reads(), says('You have two orders.')], { shows });
   const item = await x.keep();
-  const run = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
 
   const card = x.card();
@@ -54,7 +54,7 @@ test('ask.yes_once: one card for one site, one tap, and the login is typed witho
 test('ask.no_host_way: a no, a yes without the key and a yes with another key open nothing', async (t) => {
   const x = await useLab(t, [signsIn(), signsIn(), says('Then not.')]);
   await x.keep();
-  const run = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner');
   await assert.rejects(x.allow({ wrap: 'none' }), { code: 'needs_approval' });
   assert.equal(x.d.rows("SELECT 1 FROM actions WHERE state = 'proposed'").length, 1, 'it still waits');
@@ -75,7 +75,7 @@ test('always.origin: with “Always” the second time asks nobody, and only whe
   const item = await x.keep();
   await x.owner.choose(item, 'always', { places: [place] });
   // Nobody has seen yet how this site signs in, so the first time is with the owner.
-  const first = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const first = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(first), 'needs_owner');
   await x.allow();
   assert.equal(await x.d.settled(first, 'needs_owner'), 'succeeded');
@@ -98,7 +98,7 @@ test('always.origin: with “Always” the second time asks nobody, and only whe
 test('always.taken_back: “Never” while the login is on its way stops it before the page', async (t) => {
   const x = await useLab(t, [signsIn(), says('Then by hand.')]);
   const item = await x.keep();
-  const run = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner');
   await x.owner.choose(item, 'never', null);
   await x.allow().catch(() => undefined);
@@ -136,7 +136,7 @@ test('use.refused: a login that the site refuses is not typed again until it is 
   const x = await useLab(t, turns);
   await x.keep();
   x.page.answers = 'rejected';
-  const first = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const first = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(first), 'needs_owner');
   await x.allow();
   assert.equal(await x.d.settled(first, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
@@ -151,7 +151,7 @@ test('use.code: the code comes from the seed beside the password, and the seed g
   const x = await useLab(t, [signsIn(), reads(`the code was ${codeOf(seed)}`), says('In.')]);
   await x.keep({ seed });
   Object.assign(x.page, { answers: 'code', code: codeOf(seed) });
-  const run = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner');
   assert.ok(!(x.card().vault?.fields ?? []).includes('seed'));
   await x.allow();
@@ -164,7 +164,7 @@ test('use.code: the code comes from the seed beside the password, and the seed g
 test('scrub.after_use: when Xinu Host cannot look for the login any more, the result is held back', async (t) => {
   const x = await useLab(t, [signsIn(), reads(`it says ${PASSWORD}`), says('I cannot read it.')]);
   await x.keep();
-  const run = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner');
   x.page.sent = () => {
     queueMicrotask(() => {
@@ -181,7 +181,7 @@ test('scrub.after_use: when Xinu Host cannot look for the login any more, the re
 test('daemon.vault_use: a daemon that dies while the site has the login types it no second time', async (t) => {
   const x = await useLab(t, [signsIn()]);
   await x.keep();
-  const run = String((await x.d.phone.send(await x.d.thread(), ASK))['runId']);
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner');
   const [arrived, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   x.page.sent = () => {
