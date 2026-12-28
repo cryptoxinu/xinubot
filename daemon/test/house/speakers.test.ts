@@ -61,6 +61,8 @@ async function speakersAtHome(t: TestContext, names: readonly string[], near: Ne
       .map((c) => (JSON.parse(String(c['body'])) as HouseCard).line);
   return {
     ...{ d, home, leaves, comes, sonos, all, keyOf, adds, part, media, lines },
+    exclude: (s: FakeSpeaker) =>
+      d.phone.change('PATCH', `/house/candidates/${encodeURIComponent(keyOf(s))}`, { notMine: true }),
     /** A tap on the tile. */
     async taps(s: FakeSpeaker, value: Json) {
       const said = await act<HouseActAnswer>(d, {
@@ -193,8 +195,7 @@ test('daemon.house_speakers: two taps at once add them once, and one that is not
   await until('they are heard as well', () =>
     next.speakers.every((s) => now(h.d).candidates.some((c) => c.key === h.keyOf(s))),
   );
-  const key = encodeURIComponent(h.keyOf(theirs));
-  await h.d.phone.change('PATCH', `/house/candidates/${key}`, { notMine: true });
+  await h.exclude(theirs);
   const ends = await Promise.all([h.adds(kitchen), h.adds(living)]);
   assert.deepEqual(
     ends.map((e) => e.state),
@@ -209,6 +210,76 @@ test('daemon.house_speakers: two taps at once add them once, and one that is not
   await h.looks(kitchen);
   assert.deepEqual(names(), ['Kitchen speaker', 'Living room speaker']);
   assert.deepEqual(theirs.asked, [], 'it was asked nothing');
+});
+
+test('daemon.house_speakers: an excluded leader is never asked, even through its follower', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Hall']);
+  const [kitchen, hall] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.joins(kitchen, hall);
+  await h.exclude(hall);
+  assert.deepEqual(await h.adds(kitchen), { state: 'added', words: 'Added: 1 speaker.' });
+  await h.looks(kitchen);
+  assert.deepEqual(hall.asked, [], 'neither discovery nor a later look asks the leader');
+  assert.equal((await h.adds(hall)).state, 'failed', 'a stale tap cannot override the mark');
+  assert.equal((await h.taps(kitchen, 'playing'))?.result, 'refused');
+  assert.equal((await h.taps(kitchen, { volume: 12 }))?.result, 'confirmed');
+  assert.deepEqual([kitchen.volume, hall.play, hall.asked], [12, 'STOPPED', []]);
+});
+
+test('daemon.house_speakers: an excluded follower cannot be turned down or started with the group', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Hall', 'Bath']);
+  const [kitchen, hall, bath] = h.all as [FakeSpeaker, FakeSpeaker, FakeSpeaker];
+  await h.exclude(hall);
+  await h.adds(kitchen);
+  h.sonos.joins(hall, kitchen);
+  h.sonos.joins(bath, kitchen);
+  hall.volume = 90;
+  await h.looks(kitchen);
+  for (const value of ['playing', 'radio', 'next'])
+    assert.equal((await h.taps(bath, value))?.result, 'refused', value);
+  assert.deepEqual([hall.asked, hall.volume, kitchen.play, kitchen.at], [[], 90, 'STOPPED', 0]);
+  kitchen.play = 'PLAYING';
+  for (const value of ['next', 'paused']) assert.equal((await h.taps(bath, value))?.result, 'refused', value);
+  assert.deepEqual([hall.asked, kitchen.play, kitchen.at], [[], 'PLAYING', 0]);
+  h.sonos.parts(hall);
+  kitchen.play = 'STOPPED';
+  assert.equal((await h.taps(bath, 'playing'))?.result, 'confirmed');
+});
+
+test('daemon.house_speakers: an excluded known speaker stays silent on refresh and on a stale tap', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Hall']);
+  const [kitchen, hall] = h.all as [FakeSpeaker, FakeSpeaker];
+  await h.adds();
+  const [account] = (await app(h.d.phone).list()).accounts;
+  await h.exclude(hall);
+  const before = hall.asked.length;
+  h.sonos.joins(kitchen, hall);
+  await h.looks(kitchen);
+  assert.equal((await h.taps(kitchen, 'next'))?.result, 'refused');
+  assert.equal((await h.taps(hall, { volume: 12 }))?.result, 'refused');
+  assert.deepEqual(hall.asked.slice(before), []);
+  assert.equal((await app(h.d.phone).list()).accounts[0]?.id, account?.id);
+});
+
+test('daemon.house_speakers: topology alone adds nothing and leaves the speaker available to retry', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen']);
+  const [kitchen] = h.all as [FakeSpeaker];
+  // It names its group, but its own volume is unreadable.
+  kitchen.volume = NaN;
+  const answer = await h.adds();
+  assert.ok(kitchen.asked.includes('GetZoneGroupState') && kitchen.asked.includes('GetVolume'));
+  assert.equal(answer.state, 'no_answer');
+  const a = app(h.d.phone);
+  assert.deepEqual([now(h.d).parts, (await a.list()).accounts], [[], []]);
+  assert.ok(now(h.d).candidates.some((c) => c.key === h.keyOf(kitchen)));
+  kitchen.volume = 20;
+  assert.equal((await h.adds()).state, 'added');
+  const [account] = (await a.list()).accounts;
+  const { id } = h.part(kitchen);
+  kitchen.volume = NaN;
+  await h.looks(kitchen);
+  assert.equal(h.part(kitchen).id, id);
+  assert.equal((await a.list()).accounts[0]?.id, account?.id);
 });
 
 test('daemon.house_speakers: what others change in the app of the maker, a new name, a pulled plug and another network heal by themselves', async (t) => {

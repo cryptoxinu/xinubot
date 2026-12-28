@@ -43,7 +43,7 @@ import { isNearOrigin, nearOf, originOf } from './describe/near.ts';
 import type { Thing } from './describe/run.ts';
 import { mendCards } from './doing.ts';
 import { Edits } from './edits.ts';
-import { HeardThings } from './heard.ts';
+import { HeardThings, isNotMine } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
 import { type Ability, type Value, isAct, isOfNow, isOn, isWatched, loudestOf } from './model.ts';
@@ -472,13 +472,13 @@ export class House {
     const account = key.startsWith(HEARD_AS) ? speakersAccount(r) : null;
     if (account === null || account.paused || this.#soon !== null) return;
     const isThere = readParts(r).some((p) => `${HEARD_AS}${p.via?.ref}` === key && p.reach === 'ok');
-    if (isThere || this.#heard.speakers(r).notMine.includes(key.slice(HEARD_AS.length))) return;
+    if (isThere || isNotMine(r, key)) return;
     this.#soon = this.#o.clock.setTimer(SPEAKERS_MS, () => {
       this.#soon = null;
       this.accounts?.lookAnew([account.id]);
     });
   }
-  #took(t: Tx, a: Account, d: Description, things: readonly Thing[], began: number): void {
+  #took(t: Tx, a: Account, d: Description, answer: readonly Thing[], began: number): void {
     const now = this.#o.clock.now();
     const rooms = readRooms(t).length;
     const tellsOnly = (Object.keys(d.abilities) as Ability[]).filter(
@@ -493,6 +493,10 @@ export class House {
       isNear: nearOf(d) !== null,
       ...this.#wordOf(d),
     };
+    // A mark made while the other rooms were answering takes precedence over the earlier answer.
+    const things = isSpoken(d)
+      ? answer.filter((x) => !x.answers || !isNotMine(t, `${HEARD_AS}${x.ref}`))
+      : answer;
     const { parts, added, gone } = adoptFrom(t, from, things, { now, newId: this.#o.newId });
     this.acts.forget(t, gone);
     const byRef = new Map(parts.map((p) => [p.via?.ref, p]));
@@ -564,7 +568,10 @@ export class House {
   view(r: Reader, deviceId?: string): HouseView {
     const rows = readParts(r);
     const parts = this.shown(rows);
-    const candidates = this.#heard.list(r, speakersAccount(r) !== null);
+    const candidates = this.#heard.list(
+      r,
+      rows.some((p) => speakerOf(p).length > 0),
+    );
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
     const held = this.#held(r, deviceId);
@@ -620,7 +627,7 @@ export class House {
       if (bare > 0) return words.saysNothingYet(bare);
       if (isAway) return words.NEVER_HOME;
       if (this.keeper.isUnsure) return words.NOT_KNOWN_YET;
-      const candidates = this.#heard.list(r, speakersAccount(r) !== null).length;
+      const candidates = this.#heard.list(r).length;
       return candidates === 0 ? words.NOTHING_YET : words.heard(candidates);
     }
     const stopped = [...new Set(rows.flatMap((p) => whyStopped(p) ?? []))];
@@ -797,6 +804,7 @@ export class House {
 
   /** One tap adds them all: each of them names the others. A second tap meanwhile gets the end of the first one. */
   async #addSpeakers(by: By, ref: string): Promise<PairEnd> {
+    if (this.#o.store().readTx((r) => isNotMine(r, `${HEARD_AS}${ref}`))) return NOTHING_ADDED;
     const isIn = (r: Reader): boolean => readParts(r).some((p) => speakerOf(p).some((s) => s.ref === ref));
     for (let first = this.#adding; first !== null; first = this.#adding) {
       const end = await first.end;
@@ -818,20 +826,25 @@ export class House {
       there !== null
         ? [there.id]
         : store().tx((t) => connections().create(t, { ...by, service, space: HOME_SPACE }));
-    const known = (r: Reader): number => readParts(r).flatMap(speakerOf).length;
+    const known = (r: Reader): number => readParts(r).filter((p) => p.via?.account === id).length;
     const before = store().readTx(known);
+    const none = (t: Tx): PairEnd => {
+      if (there === null && known(t) === 0) connections().remove(t, id);
+      return { state: 'no_answer', words: words.SPEAKERS_SILENT };
+    };
     try {
       if (there === null) await connections().check(id, by);
       await this.accounts.look(id);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
       this.#o.log().info('house.no_speakers', { error: e.code });
-      if (there === null) store().tx((t) => connections().remove(t, id));
-      return { state: 'no_answer', words: words.SPEAKERS_SILENT };
+      return store().tx(none);
     }
     return store().tx((t) => {
+      const after = known(t);
+      if (after === 0) return none(t);
       this.#o.onAdded?.(t);
-      return { state: 'added', words: words.speakersIn(Math.max(0, known(t) - before)) };
+      return { state: 'added', words: words.speakersIn(Math.max(0, after - before)) };
     });
   }
 
@@ -1044,6 +1057,7 @@ export class House {
 
   patchCandidate(t: Tx, key: string, { notMine }: Omit<HouseCandidatePatch, 'clientOpId'>): void {
     this.#heard.notMine(t, key, notMine);
+    if (notMine && key.startsWith(HEARD_AS)) void this.#near?.stop(key);
     changed(t, { candidates: [key] });
   }
 }
