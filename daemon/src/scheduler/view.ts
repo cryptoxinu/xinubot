@@ -13,6 +13,7 @@ import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
 import { mindsOf } from './minds.ts';
 import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
+import { timesOf } from './registries.ts';
 import { REFUSED, judge } from './right.ts';
 import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
 import { hooksOf } from './triggers/hooks.ts';
@@ -95,7 +96,7 @@ const whenOf = (r: Reader, a: Automation, owner: string): string => {
 /** What is due waits for its turn, and is the first of them. */
 function nextOf(p: Parts, s: Stored, a: Automation, owner: string): number[] {
   if (!isTimed(a.trigger) || s.nextDueAt === null) return [];
-  return [s.nextDueAt, ...nextTimes(a.trigger, owner, Math.max(s.nextDueAt, p.clock.now()), 2)];
+  return [s.nextDueAt, ...nextTimes(timesOf(a, a.trigger), owner, Math.max(s.nextDueAt, p.clock.now()), 2)];
 }
 /** The sheet that starts it again, when only a signature does. */
 function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored): Partial<AutomationView> {

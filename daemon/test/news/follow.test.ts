@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Follow, type FollowState, look } from '../../src/news/follow.ts';
 import type { FeedEntry } from '../../src/news/read-feed.ts';
+import { lastDayAt } from '../../src/scheduler/cron.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -21,14 +22,14 @@ function follower(o: Partial<Follow> = {}) {
     size: () => JSON.stringify(state).length,
     look(feeds: Record<string, FeedEntry[] | null>, after = HOUR, isAsked = false) {
       now += after;
-      const d = new Date(now);
       const read = new Map(
         Object.entries(feeds).map(([url, entries]) => [
           url,
           entries === null ? null : { title: '', entries },
         ]),
       );
-      const at = { now, day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), isAsked };
+      const day = f.at === undefined ? null : lastDayAt('0 * * * *', 'UTC', f.at, now);
+      const at = { now, day, isAsked };
       const got = look(f, state, read, at);
       state = JSON.parse(JSON.stringify(got.state)) as FollowState;
       return {

@@ -21,6 +21,7 @@ import {
   gateOf,
   jobOf,
   recheck,
+  timesOf,
 } from './registries.ts';
 import { type Occurrence, type Stored, findAutomation } from './rows.ts';
 import {
@@ -204,7 +205,10 @@ export async function doWork(
     ...(prior === undefined ? {} : { retryOf: prior }),
   };
   const batch = { later, worked: now.map((x) => x.key) };
-  const forJob: JobInput = { ...input, missed: now.length - 1, key: first.key };
+  const forJob: JobInput = {
+    ...{ ...input, missed: now.length - 1, key: first.key },
+    trigger: timesOf(a, a.trigger),
+  };
   let found: Extract<Answer, { is: 'gate' | 'job' }>;
   try {
     found = await answerOf(p, s, a, { input, forJob }, signal);

@@ -41,6 +41,8 @@ export interface JobInput extends GateInput {
   missed: number;
   /** What fired it. */
   key: string;
+  /** What starts it, with the hours of its job. */
+  trigger: Trigger;
 }
 export interface JobOutput {
   result: 'nothing' | 'report';
@@ -82,6 +84,8 @@ export interface JobParts {
   describe?(params: JsonObject, r?: Reader): Span[];
   /** Of a rule: what the card of its proposal shows beside that. */
   ruleOf?(r: Reader, a: Automation, at: { bot: string; version: number; threadId?: string }): ProposedRule;
+  /** Hours on the clock at which it has to run on each day of its trigger, whatever the hours of that are. */
+  hours?(params: JsonObject): readonly number[];
   /** Throws when work with these labels may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, labels: Labels): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
@@ -217,6 +221,12 @@ export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isAnyHour = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.anyHour === true;
+/** Its times, with those hours at which its job has to run whatever the trigger says. */
+export function timesOf<T extends Trigger>(a: Pick<Automation, 'job'>, t: T): T {
+  if (t.kind !== 'cron' || a.job === undefined) return t;
+  const also = findJob(a.job.runner)?.hours?.(a.job.params) ?? [];
+  return also.length === 0 ? t : ({ ...t, also } as T);
+}
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
 const firedByOf = (t: Trigger): FiredBy[] =>
   t.kind === 'group'

@@ -1,5 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { ownerZone } from '../engine/zone.ts';
+import { lastDayAt } from '../scheduler/cron.ts';
+import { zoneOf } from '../scheduler/missed.ts';
 import { XinuError } from '../errors.ts';
 import { type JobInput, type JobOutput, isByHand, registerJob } from '../scheduler/registries.ts';
 import { findAutomation } from '../scheduler/rows.ts';
@@ -34,6 +36,8 @@ export function registerNewsJob(p: NewsParts): void {
     check,
     // It reads the addresses in `reads` and nothing else, and those are asked about like the ones of a script.
     effectOf: () => 'free',
+    // Whatever its trigger says, it looks at the hour at which the owner wants to hear of it.
+    hours: ({ at }) => (isHour(at) ? [at] : []),
     describe(given) {
       const { subject, reads, words, not, at } = given as unknown as Follow;
       return [
@@ -43,12 +47,13 @@ export function registerNewsJob(p: NewsParts): void {
         { name: subject },
         ...(words === undefined ? [] : [{ text: ', when it speaks of ' }, { name: words.join(', ') }]),
         ...(not === undefined ? [] : [{ text: ', and not of ' }, { name: not.join(', ') }]),
-        { text: at === undefined ? '' : `, once a day from ${at}:00 on` },
+        { text: at === undefined ? '' : `, once a day at ${at}:00` },
       ];
     },
   });
 }
 
+const isHour = (v: unknown): v is number => Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 23;
 function check(params: JsonObject): void {
   const { subject, reads, words, not, at, ...rest } = params;
   const wrong = (what: string, field: string): never => {
@@ -65,8 +70,7 @@ function check(params: JsonObject): void {
   if (new Set(reads).size < reads.length) wrong('each feed stands there once', 'reads');
   if (words !== undefined && !isList(words, MOST_WORDS)) wrong('give 1 to 20 short phrases', 'words');
   if (not !== undefined && !isList(not, MOST_WORDS)) wrong('give 1 to 20 short phrases', 'not');
-  if (at !== undefined && !(Number.isInteger(at) && Number(at) >= 0 && Number(at) <= 23))
-    wrong('the hour is a whole number from 0 to 23', 'at');
+  if (at !== undefined && !isHour(at)) wrong('the hour is a whole number from 0 to 23', 'at');
   const [strange] = Object.keys(rest);
   if (strange !== undefined) wrong('it takes subject, reads, words, not and at', strange);
 }
@@ -88,13 +92,19 @@ async function run(p: NewsParts, i: JobInput, f: Follow, signal: AbortSignal): P
   );
   // Nothing was seen, so nothing is remembered: not even that a site was silent.
   if (p.isOffline() && [...read.values()].every((x) => x === null)) return { result: 'nothing' };
-  const local = Temporal.Instant.fromEpochMilliseconds(i.now).toZonedDateTimeISO(at.zone);
   const found = look(f, i.state as FollowState | null, read, {
-    ...{ now: i.now, day: local.toPlainDate().toString(), hour: local.hour, isAsked: isByHand(i.key) },
+    ...{ now: i.now, day: dayOf(f, i, at.zone), isAsked: isByHand(i.key) },
   });
   const state = found.state as unknown as JsonObject;
   const text = wordsFor(f, found, at.zone);
   return text === '' ? { result: 'nothing', state } : { result: 'report', text, state, labels: FROM_WEB };
+}
+/** The last day of its trigger of which the hour in `at` has come: on any day, where no clock starts it. */
+function dayOf({ at }: Follow, { trigger, now }: JobInput, zone: string): string | null {
+  if (at === undefined) return null;
+  return trigger.kind === 'cron'
+    ? lastDayAt(trigger.expr, zoneOf(trigger, zone), at, now, trigger)
+    : lastDayAt('0 * * * *', zone, at, now);
 }
 /** Null for a page that is no feed any more. */
 function feedOf(text: string, url: string): ReadFeed | null {

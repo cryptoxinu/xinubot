@@ -28,9 +28,11 @@ Read `schedule.guide` once, then `schedule.create` with the job `news`. It costs
 | They said                          | `trigger`                         | `params`                        |
 | ---------------------------------- | --------------------------------- | ------------------------------- |
 | nothing about when, or "every day" | every 4 hours, `0 */4 * * *`      | `at`: their usual morning, or 8 |
+| "every evening at 10"              | the same                          | `at`: that hour, here 22        |
 | "at once", "as soon as"            | every 30 minutes, `*/30 * * * *`  | no `at`                         |
 | "once a week"                      | that day and hour, as `0 8 * * 1` | no `at`                         |
 
+- `at`: any hour from 0 to 23. The job looks at that hour by itself, whatever the trigger says.
 - `words`: only for a feed that writes about other things too. Give the subject in the two to six forms in which a
   headline has it, also in the language of the site. Leave it out for a blog that is all about it.
 - `not`: what shares the word and is not meant.

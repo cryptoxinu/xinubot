@@ -31,7 +31,7 @@ export interface Follow {
   words?: string[];
   /** None of them may. */
   not?: string[];
-  /** The hour from which the news of a day are told, together. Without it each is told at once. */
+  /** The hour at which the news of a day are told, together. Without it each is told at once. */
   at?: number;
 }
 export interface Story extends Told {
@@ -114,13 +114,14 @@ const toldOf = (feed: string, e: FeedEntry, now: number): Told => ({
 
 /**
  * One look at all feeds: which stories are new, each once however many sites have it. `read` holds null for a feed that
- * could not be read. `day` and `hour` are on the clock of the owner; `isAsked`: the owner wants to have now what there is.
+ * could not be read. `day` is the last one of which the hour in `at` has come, so that a look that comes late, even after
+ * midnight, tells what the one before it would have told. `isAsked`: the owner wants to have now what there is.
  */
 export function look(
   f: Follow,
   before: FollowState | null,
   read: ReadonlyMap<string, ReadFeed | null>,
-  at: { now: number; day: string; hour: number; isAsked: boolean },
+  at: { now: number; day: string | null; isAsked: boolean },
 ): Looked {
   const { now } = at;
   const was = before ?? NOTHING;
@@ -150,8 +151,11 @@ export function look(
     else if (same.feed !== one.feed && !same.also.some((x) => x.feed === one.feed))
       same.also.push({ feed: one.feed, ...(one.url === undefined ? {} : { url: one.url }) });
   }
-  const isDue = at.isAsked || f.at === undefined || (at.hour >= f.at && at.day !== was.day);
-  const day = isDue && !at.isAsked ? at.day : was.day;
+  const last = at.day ?? was.day;
+  // Whose first look is behind that hour has nothing to hear of that day.
+  const isDue =
+    at.isAsked || f.at === undefined || (was.day !== undefined && last !== undefined && last > was.day);
+  const day = at.isAsked ? (was.day ?? last) : was.day === undefined || isDue ? last : was.day;
   const gone = isDue
     ? [...read.keys()].flatMap((feed) => {
         const k = feeds[shortOf(feed)];
