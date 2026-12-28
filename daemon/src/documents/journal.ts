@@ -473,9 +473,7 @@ export class EditJournal {
         .all() as { id: string }[];
       for (const { id } of over) this.#letGoOfBase(t, id);
       const before = sureTime(t, clock.now());
-      const old = t
-        .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''")
-        .all([before]);
+      const old = t.prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''").all([before]);
       for (const { id } of old as { id: string }[]) {
         this.#letGo(t, id);
         t.prepare(
