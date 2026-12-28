@@ -101,6 +101,7 @@ public final class HealthMonitor: Sendable {
     inputs.now = clock.now()
     inputs.memory = mac.memory()
     inputs.volume = mac.volume()
+    inputs.textsLeave = now.textsLeave(on: mac.macosBuild())
     inputs.permissions = Switches.namespaces.map { name in
       HelperNamespace(
         name: name, switchOn: now.switches.contains(name),
