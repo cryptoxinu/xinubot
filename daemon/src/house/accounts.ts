@@ -100,6 +100,8 @@ export type NearAsk = 'question' | 'act';
 export interface NearQuestion extends ServiceAsk {
   /** Checked in the daemon immediately before dispatch, including after an address lookup is retried. */
   beforeSend?: () => void;
+  /** One read of the same speaker in the write's turn. Throw unless it still permits the write. */
+  check?: { question: NearQuestion; accept: (answer: ServiceSaid | null) => void };
   soap?: {
     /** As it stands in the header, with its quotation marks. */
     action: string;
