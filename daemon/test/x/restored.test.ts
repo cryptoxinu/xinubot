@@ -7,6 +7,8 @@ import type { DraftCard, JsonObject, XLookedAnswer } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { mustBeLooked } from '../../src/connectors/x/looked.ts';
+import { endDrafts } from '../../src/voices/restored.ts';
+import { alex } from '../support/fake-auth/profiles.ts';
 import { newMac } from '../support/new-mac.ts';
 import { pairAgain, rested, resume, resumeUnread } from '../support/used-daemon.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -65,6 +67,93 @@ test('x.restored: after a new beginning of the data nothing goes out on X by any
   assert.doesNotThrow(() => site.press('Something else.'));
 });
 
+test('x.restored: an edit on another device invalidates the whole selection', async (t) => {
+  const x = await xDesk(t);
+  const [one, two] = [await x.draft(TEXT), await x.draft('Two gardens.')];
+  x.d.store.bumpEpoch('restore', 2);
+  await x.d.phone.snapshot().catch(() => undefined);
+  x.d.signIn();
+  await resumeUnread(x.d.phone);
+  const tablet = x.d.device('phone');
+  await tablet.pair(x.d.host.port('pairing').begin().qr);
+  const seen = await looked(x);
+  const there = [one.draftId, two.draftId];
+  const revs = [one.rev, two.rev];
+  await tablet.answer(two.cardId, { action: 'edit', rev: two.rev, text: 'Three gardens.' });
+  assert.ok(x.card(two).rev > two.rev);
+  await refused(looked(x, { epoch: seen.epoch, there, revs }), 'conflict');
+  assert.deepEqual([x.card(one).state, x.card(two).state, x.card(two).text], ['open', 'open', 'Three gardens.']);
+  assert.deepEqual(x.d.rows('SELECT id FROM handoffs'), []);
+  assert.deepEqual(x.d.rows('SELECT who FROM x_looks'), []);
+  assert.deepEqual(there.map((id) => seen.drafts.find((d) => d.draftId === id)?.rev), revs);
+  const fresh = await looked(x);
+  assert.equal(fresh.looked, false);
+  const current = fresh.drafts.find((d) => d.draftId === two.draftId);
+  assert.equal(current?.rev, x.card(two).rev);
+  await refused(looked(x, { epoch: seen.epoch, there, revs: [one.rev] }), 'conflict');
+  await refused(looked(x, { epoch: seen.epoch, there: [one.draftId, one.draftId], revs }), 'conflict');
+  await looked(x, { epoch: fresh.epoch, there: [one.draftId], revs: [one.rev] });
+  assert.deepEqual([x.card(one).state, x.card(two).state], ['sent', 'open']);
+  await refused(looked(x, { epoch: fresh.epoch, there: [one.draftId], revs: [one.rev] }), 'conflict');
+});
+
+test('x.restored: an older app can confirm an empty selection only', async (t) => {
+  const x = await xDesk(t);
+  const s = await x.draft(TEXT);
+  const epoch = x.d.store.bumpEpoch('restore', 2);
+  await x.d.phone.snapshot().catch(() => undefined);
+  await refused(looked(x, { epoch, there: [s.draftId] }), 'conflict');
+  assert.equal(x.card(s).state, 'open');
+  assert.equal((await looked(x)).looked, false);
+  assert.equal((await looked(x, { epoch, there: [] })).looked, true);
+  assert.equal(x.d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], '1');
+});
+
+test('x.restored: reviewing an unmarked reopened draft clears only its restore pause', async (t) => {
+  const x = await xDesk(t);
+  const old = await x.draft(TEXT);
+  const epoch = x.d.store.bumpEpoch('restore', 2, (tx) => {
+    endDrafts(tx);
+    tx.updateCard(old.cardId, { state: 'expired' });
+  });
+  await x.d.phone.snapshot().catch(() => undefined);
+  x.d.signIn();
+  await resumeUnread(x.d.phone);
+  await x.d.phone.answer(old.cardId, { action: 'reopen' });
+  const back = x.cards().find((d) => d.draftId === old.draftId && d.cardId !== old.cardId);
+  assert.ok(back?.x?.mustLook);
+  assert.ok(back.mayHaveGone);
+  await looked(x, { epoch, there: [] });
+  const now = x.card(back);
+  assert.equal(now.x?.mustLook, undefined);
+  assert.ok(!now.x?.says.some((line) => line.includes('Review your recent posts')));
+  assert.deepEqual([now.rev, now.state, now.mayHaveGone], [back.rev, 'open', back.mayHaveGone]);
+  assert.equal(x.card(old).state, 'expired');
+  assert.equal(postings(x.x), 0);
+});
+
+test('x.restored: the notice reaches both accounts even when neither has a draft', async (t) => {
+  const x = await xDesk(t);
+  const accounts = [x.account, await x.connect(alex)].sort();
+  const epoch = x.d.store.bumpEpoch('restore', 2);
+  await x.d.phone.snapshot().catch(() => undefined);
+  await x.d.thread();
+  const waiting = (): string[] =>
+    x.d
+      .rows(
+        `SELECT body ->> '$.opens.values.account' AS account FROM cards
+         WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = 'x_must_look'`,
+      )
+      .map((row) => String(row['account']));
+  for (const account of accounts) {
+    assert.deepEqual(waiting(), [account]);
+    const page = await looked({ d: x.d, account });
+    assert.deepEqual([page.looked, page.drafts], [false, []]);
+    await looked({ d: x.d, account }, { epoch, there: [] });
+  }
+  assert.deepEqual(waiting(), []);
+});
+
 test('x.restored: a backup made before a post whose answer was lost: on the new Mac the owner says that it is there, and it goes no second time', async (t) => {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
@@ -109,7 +198,9 @@ test('x.restored: a backup made before a post whose answer was lost: on the new 
     [s.draftId],
     'what may have gone since is not shown',
   );
-  const said = await looked(now, { epoch: seen.epoch, there: [s.draftId] });
+  const rev = seen.drafts[0]?.rev;
+  assert.ok(rev !== undefined);
+  const said = await looked(now, { epoch: seen.epoch, there: [s.draftId], revs: [rev] });
   assert.equal(said.looked, true);
   assert.equal(card().state, 'sent');
   const held = d.rows('SELECT "from", state, ended FROM x_holds').map((h) => Object.values(h));
