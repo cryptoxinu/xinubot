@@ -1,5 +1,6 @@
 import type { ErrorCode, JsonObject, Labels } from '@xinu/proto';
 import type { BrowserAct } from '../../browser/classify.ts';
+import type { SiteChoice } from '../../browser/new-site.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
@@ -226,8 +227,8 @@ export function lookupTool(p: LookupParts): Tool {
       line.cancel();
     }
   }
-  /** The connection of the owner to this site: one that is there, or one that their words make (R-498). */
-  function connection({ source: s, task }: At, ctx: ToolContext): string | null {
+  /** The account of the owner at this site: one that is there, or one that their words make (R-498). `which`: only they know it. */
+  function connection({ source: s, task }: At, ctx: ToolContext): SiteChoice {
     const spans = task.steps.filter((x) => x.source === s.id).flatMap((x) => x.from);
     // The words that taught the task named the site, and not those of today.
     const taught = p.store().readTx((r) =>
@@ -236,15 +237,17 @@ export function lookupTool(p: LookupParts): Tool {
         return typeof run === 'string' ? [run] : [];
       }),
     );
+    let several: SiteChoice = null;
     for (const runId of [ctx.runId, ...new Set(taught)]) {
       try {
-        const account = browser().ensureSite(ctx.space, s.origin, { runId });
-        if (account !== null) return account;
+        const chosen = browser().chooseSite(ctx.space, s.origin, { runId });
+        if (chosen !== null && 'account' in chosen) return chosen;
+        several ??= chosen;
       } catch (e) {
         if (!(e instanceof XinuError)) throw e;
       }
     }
-    return null;
+    return several;
   }
   const isSignedIn = (account: string): boolean =>
     p
@@ -299,9 +302,14 @@ export function lookupTool(p: LookupParts): Tool {
     }. Go on with the other places now, and open this one again when they are done`;
 
   async function signsIn(w: Work, x: At, ctx: ToolContext): Promise<ToolResult> {
-    const account = connection(x, ctx);
-    if (account === null)
+    const chosen = connection(x, ctx);
+    if (chosen === null)
       throw ended(w, 'sign_in', 'It asks for a sign-in, and the owner has not named its address.');
+    if ('which' in chosen) {
+      const names = chosen.which.map((a) => a.label).join(', ');
+      throw ended(w, 'sign_in', `The owner has several accounts there. Ask them which one: ${names}.`);
+    }
+    const { account } = chosen;
     const b = browser();
     if (w.tab !== null) await b.drop(w.tab);
     w.tab = null;
@@ -310,6 +318,7 @@ export function lookupTool(p: LookupParts): Tool {
       return shown(w, w.tab, await b.visit(w.tab, `${x.source.origin}/`, { signal: ctx.signal }), ctx);
     }
     const { runId, space, signal } = ctx;
+    await b.doorOver(account, signal);
     const tab = await takesTab(w, { account }, ctx, { signingIn: true });
     w.tab = tab;
     if (await b.isSignedIn(tab, b.siteFor(account, { runId, space, signingIn: true }), signal))
