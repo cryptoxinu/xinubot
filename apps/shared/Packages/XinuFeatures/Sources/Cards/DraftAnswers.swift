@@ -326,7 +326,8 @@ struct DraftTyping: Equatable {
     }
     // While a save is in flight, typing the previous card's exact words is also an edit.
     if let pending {
-      isLost = !next.text.utf8.elementsEqual(pending.utf8)
+      isLost =
+        !next.text.utf8.elementsEqual(pending.utf8)
         && !next.text.utf8.elementsEqual(card.text.utf8)
         && !next.text.utf8.elementsEqual(now.text.utf8)
     } else {

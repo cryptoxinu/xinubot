@@ -113,7 +113,8 @@ import XinuSync
       typing.now.text = before
       typing.meet(original)
       #expect(typing.needsXReview(original))
-      #expect(typing.actions(samples.card(.draft(original)), CardStatus(), catalog: catalog).isEmpty)
+      #expect(
+        typing.actions(samples.card(.draft(original)), CardStatus(), catalog: catalog).isEmpty)
       let kept = typing.kept
       typing.meet(saved)
       #expect(typing.now.text == before)
