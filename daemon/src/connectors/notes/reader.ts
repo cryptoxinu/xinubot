@@ -128,6 +128,8 @@ export class NotesReader {
       this.scope(a, scope);
     };
     const said = await this.#p.notes().ask({ mac: mac.id, threadId, signal, question, checkScope });
+    // Even a refusal belongs to the selection the Mac was asked about.
+    checkScope();
     const { name } = mac;
     switch (said) {
       case 'stopped':
@@ -145,10 +147,7 @@ export class NotesReader {
       default:
     }
     const { reason } = said;
-    if (reason === undefined) {
-      checkScope();
-      return said;
-    }
+    if (reason === undefined) return said;
     switch (reason) {
       case 'refused':
         throw new ConnectionError('host_permission');
