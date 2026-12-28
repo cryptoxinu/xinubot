@@ -30,10 +30,11 @@ import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts'
 import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type Trigger, requireZone } from '../scheduler/automation.ts';
 import type { RuleMaker } from './rules/maker.ts';
-import { isSomebodyHome, readPhones } from './rules/presence.ts';
-import { RULE_WORDS } from './rules/types.ts';
+import { isSomebodyHome, isToldAtAll, readPhones } from './rules/presence.ts';
+import { type HouseRule, RULE_WORDS } from './rules/types.ts';
+import { goesByPresence } from './rules/when.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
-import { SAY_WHAT, refusal, saying, showsOnly, wouldDo } from './words.ts';
+import { NO_PHONE_SAYS, SAY_WHAT, refusal, saying, showsOnly, wouldDo } from './words.ts';
 
 const NAME = 'house';
 /** What is heard comes within this after a question. */
@@ -324,7 +325,14 @@ export function houseTool(p: HouseToolParts): Tool {
     }
     const note =
       'A card says the rule in one sentence, with what it would have done last week. It is off until the owner turns it on there. Do not say it again in your own words.';
-    return answer({ proposed: true, slug: made.slug, note }, labelsOf([]));
+    // Without a phone that says who is home such a rule would stay silent, and nobody would know why.
+    const isDeaf =
+      goesByPresence((args as { rule: HouseRule }).rule) &&
+      !isToldAtAll(read((r) => readPhones(r, ctx.clock.now())));
+    return answer(
+      { proposed: true, slug: made.slug, note, ...(isDeaf ? { tell: NO_PHONE_SAYS } : {}) },
+      labelsOf([]),
+    );
   }
 
   /** Where the house is, for the sun: the town that the owner has named, rounded so far that it says no more than that. */

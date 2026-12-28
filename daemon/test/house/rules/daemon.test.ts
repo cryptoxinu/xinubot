@@ -172,3 +172,49 @@ test('daemon.house_repeat: what the owner taps on for the third day is a card wi
   assert.equal(open().length, 0);
   assert.equal(d.server.calls().length, asked);
 });
+
+test('daemon.house_leaving: the phone says that its owner has left and the light goes off; why it did not before is answered, and no model is asked', async (t) => {
+  let turns: Turn[] = [];
+  const { d, home } = await withHouse(t, (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'));
+  const lamp = await home.lamp('Hall light');
+  await pair(d, lamp.code);
+  const [part] = (await view(d)).parts;
+  assert.ok(part !== undefined);
+  await d.phone.change('PATCH', `/house/parts/${part.id}`, { name: 'Hall light' });
+  await d.host.need('houseRules');
+  const rule = {
+    when: { presence: 'last_leaves' },
+    do: [{ part: part.id, ability: 'power', value: 'off' }],
+  };
+  turns = [finds('house', 'rule', { name: 'Leaving', rule }), says('It is on the card.')];
+  const thread = await d.thread();
+  assert.equal(
+    await d.ask(thread, 'When nobody is home, turn the hall light off.'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
+  const [row] = d.rows("SELECT body FROM cards WHERE kind = 'proposal' AND state = 'open'");
+  const card = JSON.parse(String(row?.['body'])) as ProposalCard;
+  assert.equal(card.rule?.presence, 'untold', 'the card does not say that no phone tells who is home');
+  await d.phone.change('POST', `/proposals/${card.proposalId}/resolve`, { decision: 'accept' });
+  await act(d, { part: part.id, ability: 'power', value: 'on' });
+  await until('the house has heard that it is on', () => now(d).parts[0]?.state[0]?.value === 'on');
+
+  const asked = d.server.calls().length;
+  const tells = (state: string) =>
+    d.phone.change('POST', '/house/presence', { state, at: d.host.clock.now() });
+  const why = async (): Promise<string> => {
+    const { runId } = await d.phone.send(thread, 'Why did the hall light not go off?');
+    assert.equal(await d.settled(runId as string), 'succeeded');
+    const [last] = d.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
+    return (JSON.parse(String(last?.['body'])) as HouseCard).line;
+  };
+  assert.match(await why(), /“Leaving” goes by who is home\. No phone of yours tells me /);
+  await tells('home');
+  assert.match(await why(), /“Leaving” did not start in that time\. .*last said that it is home\./);
+  assert.equal(lamp.is('onOff')['onOff'], true);
+  await d.waited(1_000);
+  await tells('away');
+  await until('the light is off, as nobody is home', () => lamp.is('onOff')['onOff'] === false, 30_000);
+  assert.equal(d.server.calls().length, asked, 'a model was asked after the proposal');
+});

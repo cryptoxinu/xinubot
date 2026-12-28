@@ -2278,7 +2278,7 @@ export interface ProposalCard {
   rule?: ProposedRule;
 }
 
-/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. */
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does. */
 export interface ProposedRule {
   bot: Slug;
   slug: Slug;
@@ -2290,6 +2290,7 @@ export interface ProposedRule {
   overlaps: string[];
   isTapEnough: boolean;
   offer?: string;
+  presence?: "told" | "untold" | "unknown";
 }
 
 /** A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device. */
@@ -6593,7 +6594,7 @@ export interface HouseGroupPatch {
   members?: HouseMember[];
 }
 
-/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. */
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last. */
 export interface HousePresenceRequest {
   clientOpId: ClientOpId;
   state: "home" | "away" | "unknown";

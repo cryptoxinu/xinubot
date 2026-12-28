@@ -6115,13 +6115,13 @@
       }
     },
     "HousePresenceRequest": {
-      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.",
+      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "state", "at"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "state": { "type": "string", "enum": ["home", "away"] },
+        "state": { "type": "string", "enum": ["home", "away", "unknown"] },
         "at": { "$ref": "common.json#/$defs/Millis" }
       }
     },

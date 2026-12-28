@@ -104,6 +104,9 @@ export const LOOK_FOR_THE_MARK =
 export const ADD_IT = 'In Rooms, choose "Add a device", and scan or type the code.';
 export const stepOf = (n: number, of: number, words: string): string => `Step ${n} of ${of}. ${words}`;
 
+/** A rule that goes by who is home starts nothing before a phone says it. */
+export const NO_PHONE_SAYS =
+  'No phone of yours tells me when you are home. Turn that on in Xinu Bot on your iPhone, in Rooms under “When I am home”.';
 export const NOTHING_YET = 'No devices yet. Put one in pairing mode, or tell me what you have.';
 export const WHICH = 'Which one?';
 export const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {

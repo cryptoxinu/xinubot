@@ -7,12 +7,14 @@ import type { Ability, Value } from '../../../src/house/model.ts';
 import { houseModule } from '../../../src/house/module.ts';
 import { houseRulesModule } from '../../../src/house/rules/module.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { whyNotHandler } from '../../../src/house/rules/why-not.ts';
 import { whyHandler } from '../../../src/house/rules/why.ts';
 import type { Automation } from '../../../src/scheduler/automation.ts';
 import type { FakeClock } from '../../support/fake-clock.ts';
 import { rest } from '../../support/engine-start.ts';
 import { MINUTE } from '../../support/scheduler-lab.ts';
 import { enrol, newSigner } from '../../support/signer.ts';
+import type { Reader } from '../../../src/engine/rows.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
 import { triggersLab } from '../../support/triggers-lab.ts';
 import { FakeDriver, FakeHost, prt } from './fake-house.ts';
@@ -105,17 +107,22 @@ export async function rulesLab(
       b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([device, id]));
       return id;
     },
-    /** The owner asks why something is as it is. Null: it is no such question. */
+    /** The owner asks why something is as it is, or is not. Null: it is no such question. */
     asks(words: string, threadId = thread): HouseCard | null {
+      const parts = { house: b.port('house'), talk: () => b.port('houseTalk'), now: () => b.clock.now() };
       const why = whyHandler({
-        ...{ house: b.port('house'), talk: () => b.port('houseTalk'), now: () => b.clock.now() },
+        ...parts,
         ranBy: (r, id, there) => b.port('houseRules').ranBy(r, id, there),
       });
+      const whyNot = whyNotHandler({ ...parts, automations: () => b.port('automations') });
       const runId = b.say(threadId, words);
-      const answer = why(
-        { ...{ id: 'msg', words, threadId, runId }, ...{ bot: 'primary', space: 'personal' } },
-        { signal: new AbortController().signal, read: (fn) => b.read(fn) },
-      );
+      const message = { ...{ id: 'msg', words, threadId, runId }, ...{ bot: 'primary', space: 'personal' } };
+      const context = {
+        signal: new AbortController().signal,
+        read: <T>(fn: (r: Reader) => T): T => b.read(fn),
+      };
+      const first = why(message, context);
+      const answer = first === 'pass' ? whyNot(message, context) : first;
       if (answer === 'pass' || !('handled' in answer)) return null;
       b.tx((x) => answer.handled(x));
       return houseCards().at(-1) ?? null;

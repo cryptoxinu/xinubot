@@ -561,7 +561,7 @@
       }
     },
     "ProposedRule": {
-      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time.",
+      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.",
       "type": "object",
       "additionalProperties": false,
       "required": ["bot", "slug", "name", "spans", "tested", "changes", "overlaps", "isTapEnough"],
@@ -575,7 +575,8 @@
         "changes": { "type": "string", "maxLength": 20000 },
         "overlaps": { "type": "array", "items": { "type": "string", "maxLength": 20000 }, "maxItems": 100 },
         "isTapEnough": { "type": "boolean" },
-        "offer": { "type": "string", "maxLength": 500 }
+        "offer": { "type": "string", "maxLength": 500 },
+        "presence": { "type": "string", "enum": ["told", "untold"] }
       }
     },
     "RuleSpan": {

@@ -1065,7 +1065,7 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   }
 }
 
-/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time.
+/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.
 public struct ProposedRule: Codable, Sendable, Equatable {
   public var bot: Slug
   public var slug: Slug
@@ -1077,8 +1077,9 @@ public struct ProposedRule: Codable, Sendable, Equatable {
   public var overlaps: [String]
   public var isTapEnough: Bool
   public var offer: String?
+  public var presence: Presence?
 
-  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool, offer: String? = nil) {
+  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool, offer: String? = nil, presence: Presence? = nil) {
     self.bot = bot
     self.slug = slug
     self.version = version
@@ -1089,6 +1090,31 @@ public struct ProposedRule: Codable, Sendable, Equatable {
     self.overlaps = overlaps
     self.isTapEnough = isTapEnough
     self.offer = offer
+    self.presence = presence
+  }
+
+  public enum Presence: OpenEnum {
+    case told
+    case untold
+    case unknown(String)
+
+    public static let known: [Self] = [.told, .untold]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "told": self = .told
+      case "untold": self = .untold
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .told: "told"
+      case .untold: "untold"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

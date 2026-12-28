@@ -95,7 +95,7 @@ export function whenWordsOf(w: HouseWhen, h: RuleHouse): string {
   if ('scene' in w) return `${groupName(h, w.scene)} is set`;
   return `${nameOf(h, w.button)} ${PRESSED[w.press]}`;
 }
-function condWords(c: Cond, h: RuleHouse): string {
+export function condWords(c: Cond, h: RuleHouse): string {
   if ('between' in c) return `it is between ${c.between[0]} and ${c.between[1]}`;
   if ('sun' in c) return `the sun is ${c.sun}`;
   if ('home' in c) return `${c.home} is home`;

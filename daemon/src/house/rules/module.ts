@@ -12,6 +12,7 @@ import { forgetPresence } from './presence.ts';
 import { Runs } from './runner.ts';
 import { AWAY, NO_ANSWER, Still } from './still.ts';
 import { Starts } from './triggers.ts';
+import { whyNotHandler } from './why-not.ts';
 import { whyHandler } from './why.ts';
 
 /** Rules for the home (L92b): each is an automation of L19 that code runs, and a card that says it in one sentence. */
@@ -86,6 +87,14 @@ export function houseRulesModule(): DaemonModule {
           whyHandler({
             ...{ house, talk, now: () => clock.now() },
             ranBy: (r, id, there) => maker.ranBy(r, id, there),
+          }),
+        );
+        registerTurnHandler(
+          'house_why_not',
+          42,
+          whyNotHandler({
+            ...{ house, talk, now: () => clock.now() },
+            automations: () => h.port('automations'),
           }),
         );
         mountRules({ maker, starts, clock });

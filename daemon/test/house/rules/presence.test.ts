@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import {
   forgetPresence,
   isSomebodyHome,
+  isToldAtAll,
   keepPresenceSmall,
+  meansOf,
   readPhones,
   reportsBefore,
   writePresence,
@@ -114,6 +116,24 @@ test('house.presence: a report exactly at the cutoff stays current after cleanup
     null,
     'a repeat is still a repeat',
   );
+});
+
+test('house.presence: a phone that stops telling holds nobody at home and lets nobody leave', (t) => {
+  const { store, clock } = tempStore(t);
+  store.tx(phone);
+  const began = clock.now();
+  const says = (state: 'home' | 'away' | 'unknown', at: number) =>
+    store.tx((x) => writePresence(x, { device: PHONE, state, at }, at))?.state;
+  const known = (at: number) => store.readTx((r) => readPhones(r, at));
+  assert.equal(says('home', began), 'home');
+  assert.equal(isToldAtAll(known(began)), true);
+  const before = known(began + 1);
+  assert.equal(says('unknown', began + HOUR), 'unknown');
+  assert.equal(isSomebodyHome(known(began + HOUR)), null);
+  assert.equal(isToldAtAll(known(began + HOUR)), false);
+  assert.deepEqual(meansOf(before, PHONE, 'unknown'), [], 'to stop telling is not to leave');
+  // It tells again from somewhere else: nobody saw it go there.
+  assert.deepEqual(meansOf(known(began + HOUR), PHONE, 'away'), []);
 });
 
 test('ST-313: what a phone has said goes when it is the owner’s no more', (t) => {

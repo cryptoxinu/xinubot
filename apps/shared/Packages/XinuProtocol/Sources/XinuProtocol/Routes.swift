@@ -11651,7 +11651,7 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
-/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.
+/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last.
 public struct HousePresenceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State

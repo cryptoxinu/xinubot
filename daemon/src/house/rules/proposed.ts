@@ -14,11 +14,12 @@ import type { House } from '../house.ts';
 import { readPart } from '../rows.ts';
 import { type OtherRule, overlaps, touchWords } from './overlap.ts';
 import { houseOf } from './place.ts';
+import { isToldAtAll, readPhones } from './presence.ts';
 import { pastOf, replay, replayWords } from './replay.ts';
 import { sentence } from './sentence.ts';
 import { ASK_MS, ruleIn } from './triggers.ts';
 import { type HouseRule, REPLAY_DAYS } from './types.ts';
-import { watchedBy } from './when.ts';
+import { goesByPresence, watchedBy } from './when.ts';
 
 const DAY = 86_400_000;
 const MOST_OVERLAPS = 100;
@@ -84,5 +85,6 @@ export function proposedOf(
       .map((x) => x.words),
     isTapEnough: takesTap(a, bot),
     ...(offer === undefined ? {} : { offer }),
+    ...(goesByPresence(rule) ? { presence: isToldAtAll(readPhones(r, now)) ? 'told' : 'untold' } : {}),
   };
 }

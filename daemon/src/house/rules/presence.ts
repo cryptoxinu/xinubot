@@ -16,6 +16,10 @@ export function isSomebodyHome(phones: Phones): boolean | null {
   return all.length === 0 || all.includes('unknown') ? null : false;
 }
 
+/** Whether any phone of the owner says such things. Without one no rule that goes by it ever starts. */
+export const isToldAtAll = (phones: Phones): boolean =>
+  [...phones.values()].some((said) => said !== 'unknown');
+
 /** What it means for the house that this phone says this now. The first word of all fires nothing: nobody saw it come. */
 export function meansOf(before: Phones, device: string, state: Known): Presence[] {
   const was = before.get(device);
@@ -74,7 +78,7 @@ export const reportsBefore = (r: Reader, at: number): ReadonlyMap<string, Presen
  */
 export function writePresence(
   t: Tx,
-  p: Pick<PresenceRow, 'device' | 'at'> & { state: Whereabouts },
+  p: Pick<PresenceRow, 'device' | 'at' | 'state'>,
   now: number,
 ): PresenceRow | null {
   const last = t

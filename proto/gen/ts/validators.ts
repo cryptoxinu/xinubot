@@ -45554,7 +45554,7 @@ validate1085.errors = vErrors;
 return errors === 0;
 }
 
-const schema395 = {"type":"object","additionalProperties":false,"required":["bot","slug","name","spans","tested","changes","overlaps","isTapEnough"],"properties":{"bot":{"$ref":"#/$defs/Slug"},"slug":{"$ref":"#/$defs/Slug"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"name":{"type":"string","maxLength":80},"spans":{"type":"array","items":{"$ref":"#/$defs/RuleSpan"},"maxItems":500},"tested":{"type":"string","maxLength":1000},"changes":{"type":"string","maxLength":20000},"overlaps":{"type":"array","items":{"type":"string","maxLength":20000},"maxItems":100},"isTapEnough":{"type":"boolean"},"offer":{"type":"string","maxLength":500}}};
+const schema395 = {"type":"object","additionalProperties":false,"required":["bot","slug","name","spans","tested","changes","overlaps","isTapEnough"],"properties":{"bot":{"$ref":"#/$defs/Slug"},"slug":{"$ref":"#/$defs/Slug"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"name":{"type":"string","maxLength":80},"spans":{"type":"array","items":{"$ref":"#/$defs/RuleSpan"},"maxItems":500},"tested":{"type":"string","maxLength":1000},"changes":{"type":"string","maxLength":20000},"overlaps":{"type":"array","items":{"type":"string","maxLength":20000},"maxItems":100},"isTapEnough":{"type":"boolean"},"offer":{"type":"string","maxLength":500},"presence":{"type":"string","enum":["told","untold"]}}};
 const schema396 = {"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","maxLength":5000},"field":{"type":"string","maxLength":40},"value":{"maxSize":8000},"choices":{"type":"array","items":{"$ref":"#/$defs/RuleChoice"},"maxItems":24}}};
 const schema397 = {"type":"object","additionalProperties":false,"required":["text","value"],"properties":{"text":{"type":"string","maxLength":5000},"value":{"maxSize":8000}}};
 
@@ -45995,6 +45995,24 @@ var valid0 = _errs21 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.presence !== undefined){
+let data12 = data.presence;
+const _errs23 = errors;
+if(typeof data12 !== "string"){
+validate1093.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((data12 === "told") || (data12 === "untold"))){
+validate1093.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/enum",keyword:"enum",params:{allowedValues: schema395.properties.presence.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs23 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -66753,6 +66771,24 @@ var valid0 = _errs21 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.presence !== undefined){
+let data12 = data.presence;
+const _errs23 = errors;
+if(typeof data12 !== "string"){
+validate1615.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((data12 === "told") || (data12 === "untold"))){
+validate1615.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/enum",keyword:"enum",params:{allowedValues: schema395.properties.presence.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs23 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -145815,7 +145851,7 @@ return errors === 0;
 }
 
 const checkHousePresenceRequest = validate3485;
-const schema1207 = {"type":"object","additionalProperties":false,"required":["clientOpId","state","at"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"state":{"type":"string","enum":["home","away"]},"at":{"$ref":"#/$defs/Millis"}}};
+const schema1207 = {"type":"object","additionalProperties":false,"required":["clientOpId","state","at"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"state":{"type":"string","enum":["home","away","unknown"]},"at":{"$ref":"#/$defs/Millis"}}};
 
 function validate3485(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -145856,7 +145892,7 @@ if(typeof data1 !== "string"){
 validate3485.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((data1 === "home") || (data1 === "away"))){
+if(!(((data1 === "home") || (data1 === "away")) || (data1 === "unknown"))){
 validate3485.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/enum",keyword:"enum",params:{allowedValues: schema1207.properties.state.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

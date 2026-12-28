@@ -4,6 +4,7 @@ import type { Cause } from '../acts.ts';
 import { isSunUp } from './sun.ts';
 import {
   type Cond,
+  type HouseRule,
   type HouseWhen,
   MARGIN,
   type Place,
@@ -133,6 +134,10 @@ export function isBetween([from, to]: readonly [string, string], at: number, zon
   const [now, a, b] = [hour * 60 + minute, minutesOf(from), minutesOf(to)];
   return a < b ? now >= a && now < b : now >= a || now < b;
 }
+
+/** It asks who is home, to start or as a condition. */
+export const goesByPresence = ({ when, onlyIf = [] }: Pick<HouseRule, 'when' | 'onlyIf'>): boolean =>
+  (when !== null && 'presence' in when) || onlyIf.some((c) => 'home' in c);
 
 /** What nobody knows does not hold: nothing fires blind (R-482, point 6). */
 export function holds(c: Cond, m: Moment): boolean {
