@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import { changeRow } from '../../src/connections/rows.ts';
 import { setAccess } from '../../src/connectors/slack/access.ts';
 import { oldestLook } from '../../src/connectors/slack/source.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
@@ -427,7 +428,10 @@ test('slack.slices: older replies on both sides of a burst boundary survive pend
 });
 
 test('slack.defer: only the temporarily refused key waits for confirmation', async (t) => {
-  const { x, w } = await ready(t);
+  const { x, w, account } = await ready(t);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
+  const before = x.account(account).config;
   x.there.say('C0TEAM', DANA, 'First');
   x.there.say('D0DANA', DANA, 'Second');
   const keys = await w.look();
@@ -439,9 +443,37 @@ test('slack.defer: only the temporarily refused key waits for confirmation', asy
     const got = await confirm();
     assert.deepEqual(got.keys, keys.slice(1));
     assert.deepEqual(got.later, keys.slice(0, 1));
+    assert.deepEqual(x.account(account).config, before);
     assert.deepEqual((await confirm()).keys, keys);
   }
 });
+
+for (const stop of ['cancel', 'pause', 'sign-in', 'switch off']) {
+  test(`slack.confirm_late: a departure after ${stop} leaves room settings alone`, async (t) => {
+    const { x, w, account } = await ready(t);
+    x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+    x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
+    x.there.say('C0TEAM', DANA, 'Question');
+    const keys = await w.look();
+    assert.equal(keys.length, 1);
+    const before = x.account(account).config;
+    const controller = new AbortController();
+    const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+    room.members = [DANA];
+    x.there.before = (method) => {
+      if (method !== 'conversations.info') return;
+      if (stop === 'cancel') controller.abort();
+      if (stop === 'pause') x.tx((tx) => changeRow(tx, x.clock, account, { paused: true }));
+      if (stop === 'sign-in') x.tx((tx) => changeRow(tx, x.clock, account, { binding: 22 }));
+      if (stop === 'switch off') x.may(account, 'starts_work', null);
+    };
+    const check = w.source.confirm?.(w.watch, keys, controller.signal) ?? assert.fail();
+    await assert.rejects(x.soon(check));
+    const after = x.account(account).config;
+    assert.deepEqual(after['conversations'], before['conversations']);
+    assert.deepEqual(after['reopened'], before['reopened']);
+  });
+}
 
 test('slack.confirm_membership: only an unresolved message waits after the watch advances', async (t) => {
   const { x, w, account } = await ready(t);
