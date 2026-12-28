@@ -13,6 +13,10 @@ import XinuProtocol
   /// The system may still show an activity after it has been asked to end it.
   @MainActor @Observable private final class Phone {
     var device = "first"
+    var live = true
+    var trying = false
+    var refuses = false
+    var attempts = 0
     var shown: [FollowDesk.Shown] = []
     var messages: [String] = []
     var tokens: [String: FollowDesk.Change] = [:]
@@ -45,10 +49,14 @@ import XinuProtocol
     func desk(_ defaults: UserDefaults) -> FollowDesk {
       FollowDesk(defaults: defaults, screen: screen) {
         let device = self.device
-        return (
-          device,
-          .init(
-            follow: { self.messages.append("\(device) follow \($0) \($1)") },
+        return .init(
+          device: device, isLive: self.live, isTryOut: self.trying,
+          mac: .init(
+            follow: {
+              self.attempts += 1
+              guard self.live, !self.refuses else { throw CancellationError() }
+              self.messages.append("\(device) follow \($0) \($1)")
+            },
             unfollow: { self.messages.append("\(device) unfollow \($0)") })
         )
       }
@@ -60,6 +68,71 @@ import XinuProtocol
         return id
       }
     }
+  }
+
+  @Test func aPendingAddressGetsOneTryEachTimeTheSameDeviceGoesLive() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let kept = try defaults()
+    let first = phone.desk(kept)
+    phone.follow(first, id: "old", token: "aa")
+    phone.live = false
+    await first.look().value
+    #expect(phone.messages.isEmpty)
+
+    // After restart there is no new token, change of device or return to the foreground.
+    let reopened = phone.desk(kept)
+    await reopened.look().value
+    #expect(reopened.followed == ["run_1"])
+    let before = phone.attempts
+    func changeLink(_ live: Bool) async {
+      let old = reopened.connection
+      phone.live = live
+      let new = reopened.connection
+      if old != new { await reopened.connectionChanged(from: old, to: new)?.value }
+    }
+    phone.refuses = true
+    await changeLink(true)
+    #expect(phone.attempts == before + 1)
+    phone.refuses = false
+    await changeLink(true)
+    await changeLink(false)
+    #expect(phone.attempts == before + 1)
+    await changeLink(true)
+    #expect(phone.messages == ["first follow run_1 aa"])
+    await changeLink(false)
+    await changeLink(true)
+    #expect(phone.attempts == before + 2)
+    #expect(phone.removals.isEmpty)
+  }
+
+  @Test func staleActionsInACopyCannotChangeRealFollows() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let desk = phone.desk(try defaults())
+    phone.follow(desk, id: "old", token: "aa")
+    await desk.look().value
+    let device = try #require(desk.openDevice)
+    phone.trying = true
+    await desk.stop("run_1", on: device)
+    desk.follow("run_2", on: device) {
+      Issue.record("A tap in the copy reached the lock screen")
+      return "copy"
+    }
+    #expect(desk.followed == ["run_1"])
+    #expect(phone.removals.isEmpty)
+    #expect(phone.messages == ["first follow run_1 aa"])
+
+    // Apple's change still belongs to the real pairing, even while its window is away.
+    phone.shown = [.init(id: "old", run: "run_1", token: "bb")]
+    let token = try #require(phone.tokens["old"])
+    await token()
+    #expect(
+      phone.messages == ["first follow run_1 aa", "first unfollow aa", "first follow run_1 bb"])
+    phone.trying = false
+    await desk.stop("run_1", on: device)
+    #expect(phone.removals == [["old"]])
+    #expect(phone.messages.last == "first unfollow bb")
   }
 
   @Test func followingAgainBeforeTheEndIsReportedWithdrawsTheOldAddress() async throws {

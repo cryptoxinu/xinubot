@@ -49,7 +49,10 @@ struct XinuPhoneApp: App {
     AppView(client: phone.client, scanner: scanner)
       .modifier(ShareLayer(desk: phone.shares, client: phone.client))
       // SwiftUI can see two open workspaces in a row, without drawing the closed phase between them.
-      .onChange(of: phone.follows.openDevice, initial: true) { phone.cameToFront() }
+      .onChange(of: phone.follows.openDevice, initial: true) { phone.lookAround() }
+      .onChange(of: phone.follows.connection, initial: true) { old, new in
+        phone.follows.connectionChanged(from: old, to: new)
+      }
       .environment(\.runFollower, phone.follows.follower)
       .environment(\.hasWidgets, SharedFolder.standard != nil)
       .environment(\.attachmentSources, .phone)
@@ -163,9 +166,13 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
 
   /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
   func cameToFront() {
+    lookAround()
+    follows.look()
+  }
+
+  func lookAround() {
     guard case .open = client.phase else { return surfaces.rest() }
     surfaces.follow()
-    follows.look()
     Task { await shares.look() }
   }
 

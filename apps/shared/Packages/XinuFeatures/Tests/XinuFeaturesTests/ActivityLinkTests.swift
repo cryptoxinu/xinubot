@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import XinuCards
 import XinuDemo
@@ -49,6 +50,60 @@ import XinuStore
   }
 
   #if os(macOS)
+    @Test func aCopyHasNoFollowerAndOnlyARealActivityCanTakeItAway() async throws {
+      let (demo, _) = try await open()
+      let real = try #require(await demo.daemon.threads.first { $0.archivedAt == nil })
+      let bot = try #require(await demo.daemon.bots.first { $0.slug == real.bot })
+      let run = await demo.daemon.id("run")
+      var samples = Samples()
+      samples.thread = real.id
+      var card = samples.card(
+        samples.approval(await demo.daemon.id("act")), id: await demo.daemon.id("crd"))
+      card.runId = run
+      await demo.daemon.add(card: card)
+      await demo.daemon.run(run, .needsOwner, needs: .approval, in: real.id)
+
+      let copy = FakeDaemon()
+      var talk = real
+      talk.id = await demo.daemon.id("thr")
+      talk.asleepUntil = nil
+      await copy.turn { $0.bots = [bot] }
+      await copy.add(thread: talk)
+      await copy.run(run, .running, in: talk.id)
+      await demo.daemon.tries(on: copy)
+      try await demo.client.openTryOut()
+      let visit = try #require(demo.client.tryOut)
+      let desk = Desk()
+      let follower = RunFollower(
+        isFollowing: { $0 == run },
+        follow: { _ in Issue.record("Unexpected follow") },
+        stop: { _ in Issue.record("Unexpected stop") })
+      let window = Heard(
+        AppView(client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens)
+          .environment(\.runFollower, follower))
+      func shows(_ words: String) -> Bool { window.words.contains { $0.contains(words) } }
+      try await eventually("the copy shows the running task") { shows("Thinking") }
+      #expect(!shows("Stop following"))
+
+      for link in [try tap(run, in: talk.id), try talkOnly(talk.id)] {
+        demo.client.destination = link
+        try await eventually("a talk known only in the copy is ignored") {
+          demo.client.destination == nil
+        }
+        #expect(demo.client.tryOut === visit)
+        #expect(shows("Thinking"))
+        #expect(desk.stage == nil)
+      }
+      demo.client.destination = try tap(run, in: real.id)
+      try await eventually("the real approval opens after leaving the copy") {
+        demo.client.tryOut == nil && demo.client.destination == nil
+          && desk.spot == .thread(real.id) && desk.panel == CardPanel.route(to: card.id, in: real.id)
+      }
+      #expect(!desk.isSigning && desk.stage?.signing == nil)
+      let requests = await demo.daemon.seen
+      #expect(!requests.contains { $0.path.hasSuffix("/decision") || $0.path.hasSuffix("/answer") })
+    }
+
     /// Drive the same destination that onOpenURL sets, including a cold roster after unlock.
     @Test func onlyTheFollowedRunsCardOpensAfterUnlock() async throws {
       let (demo, _) = try await open()

@@ -45,8 +45,20 @@ final class FollowDesk {
       remove: { await FollowDesk.takeAway($0) })
   }
 
+  struct Open {
+    let device: DeviceId
+    let isLive: Bool
+    let isTryOut: Bool
+    let mac: FollowedAddresses.Mac
+  }
+
+  struct Connection: Equatable {
+    let device: DeviceId
+    let isLive: Bool
+  }
+
   private let screen: Screen
-  private let open: @MainActor () -> (DeviceId, FollowedAddresses.Mac)?
+  private let open: @MainActor () -> Open?
   private typealias Pairing = FollowedAddresses.Pairing
   private var owner: Pairing?
   @ObservationIgnored private var watches: [String: (run: RunId, task: Task<Void, Never>)] = [:]
@@ -54,7 +66,7 @@ final class FollowDesk {
 
   init(
     defaults: UserDefaults, screen: Screen,
-    open: @escaping @MainActor () -> (DeviceId, FollowedAddresses.Mac)?
+    open: @escaping @MainActor () -> Open?
   ) {
     self.screen = screen
     self.open = open
@@ -73,7 +85,9 @@ final class FollowDesk {
             $0, token: $1, environment: environment, topic: "\(app).push-type.liveactivity")
         },
         unfollow: { try await workspace.unfollow(token: $0) })
-      return (workspace.deviceId, mac)
+      return Open(
+        device: workspace.deviceId, isLive: workspace.link.isLive, isTryOut: client.tryOut != nil,
+        mac: mac)
     }
   }
 
@@ -83,7 +97,17 @@ final class FollowDesk {
       && ActivityAuthorizationInfo().areActivitiesEnabled
   }
 
-  var openDevice: DeviceId? { open()?.0 }
+  var openDevice: DeviceId? { open()?.device }
+
+  var connection: Connection? {
+    open().map { Connection(device: $0.device, isLive: $0.isLive) }
+  }
+
+  @discardableResult
+  func connectionChanged(from old: Connection?, to new: Connection?) -> Task<Void, Never>? {
+    guard let new, old == new || old?.device != new.device else { return nil }
+    return look()
+  }
 
   var follower: RunFollower? {
     guard Self.isPossible, let device = openDevice else { return nil }
@@ -113,7 +137,7 @@ final class FollowDesk {
   /// The app may have ended before the system dismissed an earlier pairing's activities. Only resume our own taps.
   @discardableResult
   func look() -> Task<Void, Never> {
-    guard let (device, _) = open() else { return Task {} }
+    guard let device = openDevice else { return Task {} }
     let pairing = begin(device)
     let shown = screen.shown()
     let ids = Set(shown.map(\.id))
@@ -201,13 +225,13 @@ final class FollowDesk {
 
   /// Read ownership again when the queued call runs. A token can change while dismissal is still in progress.
   private func send(_ pairing: Pairing) async {
-    guard addresses.isCurrent(pairing), let (device, mac) = open(), device == pairing.device
+    guard addresses.isCurrent(pairing), let current = open(), current.device == pairing.device
     else { return }
     await addresses.settle(
       { [addresses, screen] in
         let ours = addresses.activities(for: pairing)
         return screen.shown().filter { ours.contains($0.id) }
-      }, with: mac, for: pairing)
+      }, with: current.mac, for: pairing)
   }
 
   /// "Stop following". A later tap can start another activity for the same run before the system has answered.
