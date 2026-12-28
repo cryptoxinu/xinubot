@@ -302,7 +302,9 @@ struct DraftTyping: Equatable {
     guard submitted?.xText == nil, let data = try? JSONEncoder().encode(kept),
       let then = try? JSONDecoder().decode(Kept.self, from: data)
     else { return }
-    if let typedXText { current.text = typedXText }
+    // Once a card matched the input, meet has already followed any later revisions.
+    // The input still rules out restoring the older draft below.
+    if let typedXText, restoreConflict != .following { current.text = typedXText }
     guard typedXText == nil, sameFields(now, card) else {
       defer {
         beganTypingOn = nil
