@@ -31,6 +31,8 @@ import XinuVerify
     let (demo, workspace) = try await open()
     let threads = await demo.daemon.threads
     let id = try #require(threads.first { $0.bot == "poppy" }).id
+    // Finish the demo approval so only work started by the test can defer the order line.
+    await demo.daemon.run(Samples.run, .succeeded, in: id)
     return (demo, id, ThreadModel(id, workspace: workspace))
   }
 
