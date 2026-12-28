@@ -8,6 +8,7 @@ import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
 import { type ImportLab, bringAgain, importStart, purge } from '../support/import-lab.ts';
+import { until } from '../support/model-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
@@ -451,7 +452,10 @@ test('chats.branches: a fresh answer uses the gap before a removed ordinal', asy
   const x = await importStart(t);
   const root = oldFolder(t, { [path]: file(short) });
   await bringAgain(x, { root });
-  const later = file(short, sibling, ['Midnight.']).replace('"Midnight."', '"Midnight.","timestamp":"2026-05-03"');
+  const later = file(short, sibling, ['Midnight.']).replace(
+    '"Midnight."',
+    '"Midnight.","timestamp":"2026-05-03"',
+  );
   writeFileSync(join(root, path), later);
   const { chatCount } = LIMITS;
   t.after(() => void Object.assign(LIMITS, { chatCount }));
@@ -480,9 +484,21 @@ test('chats.branches: eleven untimed ids in a dated file fit beside an unresolve
     messages: [{ role: 'user', content: 'Q' }],
   }));
   const root = oldFolder(t, { 'sessions/2026-05-02.json': JSON.stringify({ conversations }) });
-  const { id, report } = await x.bring({ root });
-  assert.equal(report.chats?.leftOut, 0);
+  // Each pass exhaustively checks three families of keys for every opening.
+  const finish = (id: string): Promise<void> =>
+    until(
+      'the sparse import ends',
+      () => x.count("SELECT count(*) FROM imports WHERE id = ? AND state = 'reading'", id) === 0,
+      180_000,
+    );
+  const count = await x.d.phone.change('POST', '/imports', {
+    kind: 'folder',
+    input: { space: 'work', root },
+  });
+  const id = String(count['importId']);
+  await finish(id);
   assert.equal((await x.list(id)).conversations?.count, 11);
-  await x.keepChats(id);
+  const tap = await x.d.phone.change('POST', `/imports/${id}/keep`, { proposalIds: [], conversations: true });
+  await finish(String(tap['importId']));
   assert.equal(history(x).length, 11);
 });

@@ -17,7 +17,7 @@ import {
   whyEnded,
 } from '../types.ts';
 import { beginsOf, legacyLengths, retainedLengths, talkOf } from './begins.ts';
-import { type Branch, Claims, matchBranches } from './claims.ts';
+import { type Branch, Claims, matchBranches, withPrefix } from './claims.ts';
 import {
   type Counted,
   NOTHING_SEEN,
@@ -520,7 +520,7 @@ export class OldChats {
         return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks, missing };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
-      matchBranches(r, keyed, counted, ({ opening, idOpening }, n) => ({
+      const protectedPrefixes = matchBranches(r, keyed, counted, ({ opening, idOpening }, n) => ({
         byPath: chats.keyOf(r, path, opening + n),
         byId: idOpening === null ? null : chats.keyOf(r, '', idOpening + n),
       }));
@@ -553,7 +553,9 @@ export class OldChats {
       for (const c of named) {
         if (c.said.length > (longest.get(c.key)?.said.length ?? 0)) longest.set(c.key, c);
       }
-      for (const { key, begins } of longest.values()) if (begins) openings.set(key, begins);
+      for (const { key, begins } of longest.values()) {
+        if (begins) openings.set(key, withPrefix(begins, protectedPrefixes.get(key)));
+      }
       return { chats: [...longest.values()], omitted };
     });
   }

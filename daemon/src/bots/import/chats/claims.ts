@@ -65,9 +65,29 @@ export interface Branch {
 }
 
 type Keys = Pick<Branch, 'byId' | 'byPath'>;
-type Mark = Pick<SeenChat, 'key' | 'count' | 'digest'> & { counted?: boolean };
+type Prefix = Pick<SeenChat, 'count' | 'digest'>;
+type Mark = Prefix & { key: string; counted?: boolean; earlier?: Prefix };
 type Slot = Keys & { ids: string[]; marks: Mark[]; positions: Map<string, Span[]> };
 const only = (key: string): Keys => ({ byId: null, byPath: key });
+
+/** Only the store needs this fourth field on the first step. The first three
+ * fields (opening, lookup aliases and label) keep their meanings in begins.ts.
+ * One prefix suffices: every later append has to agree with that same prefix. */
+export function withPrefix(begins: readonly string[], prefix?: Prefix): readonly string[] {
+  if (!prefix) return begins;
+  const [first, ...rest] = begins;
+  if (!first) return begins;
+  return [first + ':' + prefix.count + '.' + prefix.digest, ...rest];
+}
+
+function earlierOf(first: unknown): Prefix | undefined {
+  if (typeof first !== 'string') return;
+  const field = first.split(':')[3];
+  if (!field) return;
+  const [count, digest] = field.split('.');
+  if (digest && Number.isSafeInteger(Number(count)) && Number(count) > 0)
+    return { count: Number(count), digest };
+}
 
 function oneChain(branches: Branch[]): boolean {
   let longest: readonly OldMessage[] = [];
@@ -100,9 +120,12 @@ function matchKept(
   type Choice = { slot: Slot; key: string };
   const byDigest = new Map<string, Choice[]>();
   const protectedBy = new Map<string, Choice>();
+  const verified = new Map<string, number>();
+  const earlier = new Set<string>();
   const lengths = new Set<number>();
   for (const slot of saved) {
-    for (const { key, count, digest, counted } of slot.marks) {
+    for (const mark of slot.marks) {
+      const { key, count, digest, counted } = mark;
       // The waiting list is no proof that a suspect branch survived an older purge.
       if (counted && (barred || unknown.size)) continue;
       lengths.add(count);
@@ -110,12 +133,20 @@ function matchKept(
       const choice = { slot, key };
       choices.push(choice);
       byDigest.set(digest, choices);
-      if (!counted && slot.positions.has(key)) protectedBy.set(digest, choice);
+      if (!counted) verified.set(digest, count);
+      if (!counted && slot.positions.has(key)) {
+        protectedBy.set(digest, choice);
+        if (mark.earlier) {
+          lengths.add(mark.earlier.count);
+          earlier.add(mark.earlier.digest);
+        }
+      }
     }
   }
 
   const originals = new Map<string, readonly OldMessage[]>();
   const extensions = new Map<Branch, string[]>();
+  const overlaps = new Set<Branch>();
   const counts = [...lengths].sort((a, b) => a - b);
   const claim = (branch: Branch, digest: string): boolean => {
     const protectedChoice = protectedBy.get(digest);
@@ -136,6 +167,7 @@ function matchKept(
     for (const count of counts) {
       if (count > said.length) break;
       const digest = read.to(count).digest(r);
+      if (earlier.has(digest)) overlaps.add(branch);
       if (!byDigest.has(digest)) continue;
       originals.set(digest, said);
       if (count === said.length) claim(branch, digest);
@@ -144,8 +176,9 @@ function matchKept(
     if (choices.length && !assigned.has(branch)) extensions.set(branch, choices);
   }
 
-  // A full copy can identify even a blank. Without it compare the surviving rows
-  // at their actual positions. Never scan all pending branches for each saved mark.
+  // A verified continuation that covers the erased position is better evidence
+  // than a wildcard there. A match ending before the blank proves nothing about it.
+  const wildcard = new Map<Branch, Choice & { from: number }>();
   const pending = group.filter((b) => !assigned.has(b));
   if (!pending.length) return;
   const prefixes = new Prefixes(pending, saved.length);
@@ -154,8 +187,13 @@ function matchKept(
       if (counted) continue;
       const gone = slot.positions.get(key) ?? [];
       if (!free.has(slot) && !gone.length) continue;
-      const complete = prefixes.match(r, key, count, gone, originals.get(digest), (b, crosses) => {
+      const original = originals.get(digest);
+      const complete = prefixes.match(r, key, count, gone, original, (b, crosses) => {
         if (assigned.has(b) || (!crosses && !free.has(slot))) return;
+        if (crosses && !original && extensions.has(b) && gone[0]) {
+          wildcard.set(b, { slot, key, from: gone[0].from });
+          return;
+        }
         assigned.set(b, crosses ? only(key) : slot);
         free.delete(slot);
       });
@@ -169,7 +207,9 @@ function matchKept(
   const pinned = new Map<string, Branch[]>();
   for (const [branch, choices] of extensions) {
     if (assigned.has(branch)) continue;
+    const blank = wildcard.get(branch);
     for (const digest of choices.reverse()) {
+      if (blank && (verified.get(digest) ?? 0) <= blank.from) continue;
       if (!claim(branch, digest)) continue;
       const match = protectedBy.get(digest);
       if (match) {
@@ -183,6 +223,13 @@ function matchKept(
   for (const copies of pinned.values()) {
     if (!oneChain(copies)) for (const b of copies) b.omit = true;
   }
+  for (const [b, { key, slot }] of wildcard) {
+    if (assigned.has(b)) continue;
+    assigned.set(b, only(key));
+    free.delete(slot);
+  }
+  // A different ending after a protected prefix cannot start a new ordinal.
+  for (const b of overlaps) if (!assigned.has(b)) b.omit = true;
 
   // A restore may leave only a position, without even one surviving message.
   // One chain of overlapping copies can share that key. Divergent chains or
@@ -225,8 +272,9 @@ export function matchBranches(
   branches: Branch[],
   counted: readonly SeenChat[],
   next: (branch: Branch, index: number) => Keys,
-): void {
-  if (!isAnyGone(r)) return;
+): Map<string, Prefix> {
+  const protectedPrefixes = new Map<string, Prefix>();
+  if (!isAnyGone(r)) return protectedPrefixes;
   const removed = r.prepare(
     `SELECT DISTINCT tombstone_id FROM imported_chats_gone
      WHERE chat IN (SELECT value FROM json_each(?)) AND from_position = 0 AND to_position IS NULL`,
@@ -235,15 +283,20 @@ export function matchBranches(
     removed.all([JSON.stringify(names)]).map((row) => String(row['tombstone_id']));
   const seen = new Map(counted.map((c) => [c.key, c]));
   const kept = r.prepare(
-    'SELECT key, said_count, said_digest FROM import_items WHERE key IN (?, ?) AND said_digest IS NOT NULL',
+    `SELECT key, said_count, said_digest, json_extract(said_begins, '$[0]') AS first
+     FROM import_items WHERE key IN (?, ?) AND said_digest IS NOT NULL`,
   );
   const slotOf = ({ byId, byPath }: Keys): Slot => {
     const keys = byId === null ? [byPath] : [byId, byPath];
-    const marks: Mark[] = kept.all([byId, byPath]).map((row) => ({
-      key: String(row['key']),
-      count: Number(row['said_count']),
-      digest: String(row['said_digest']),
-    }));
+    const marks: Mark[] = kept.all([byId, byPath]).map((row) => {
+      const earlier = earlierOf(row['first']);
+      return {
+        key: String(row['key']),
+        count: Number(row['said_count']),
+        digest: String(row['said_digest']),
+        ...(earlier ? { earlier } : {}),
+      };
+    });
     for (const key of keys) {
       const prior = seen.get(key);
       if (prior !== undefined) marks.push({ ...prior, counted: true });
@@ -252,6 +305,11 @@ export function matchBranches(
     for (const key of keys) {
       const gone = goneOf(r, key).filter((span) => span.from !== 0 || span.to !== null);
       if (gone.length) positions.set(key, gone);
+    }
+    for (const mark of marks) {
+      const first = positions.get(mark.key)?.[0];
+      if (!mark.counted && first && first.from < mark.count)
+        protectedPrefixes.set(mark.key, mark.earlier ?? mark);
     }
     return { byId, byPath, ids: purges(keys.map(shortOf)), marks, positions };
   };
@@ -270,6 +328,7 @@ export function matchBranches(
     }
     // Recovered ordinals need not be contiguous. Include their actual keys without
     // materialising every empty slot between them or assigning an alternate path.
+    let ordinal = slots.length;
     const present = new Set(slots.flatMap((s) => [s.byId, s.byPath]));
     for (const key of first.missing) if (!present.has(key)) slots.push(slotOf(only(key)));
     if (!slots.some((s) => s.positions.size || s.ids.length)) continue;
@@ -316,11 +375,17 @@ export function matchBranches(
       if (!assigned.has(branch) && own !== undefined && free.delete(own)) assigned.set(branch, own);
     }
     const remaining = free.values();
-    let ordinal = slots.length;
+    const unused = (): Keys => {
+      for (;;) {
+        const candidate = slotOf(next(first, ordinal++));
+        if (vacant(candidate)) return candidate;
+      }
+    };
     for (const branch of group) {
-      const slot = assigned.get(branch) ?? barred ?? remaining.next().value ?? next(first, ordinal++);
+      const slot = assigned.get(branch) ?? barred ?? remaining.next().value ?? unused();
       branch.byId = slot.byId;
       branch.byPath = slot.byPath;
     }
   }
+  return protectedPrefixes;
 }

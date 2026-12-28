@@ -39,18 +39,24 @@ function ledgerKeys(r: Reader): Set<string> {
   return new Set(rows.all().map((row) => String(row['chat'])));
 }
 
-/** Even {"turns":[{"role":"a","text":"x"}]} needs over 32 bytes beside
- * the words. Each repeated id costs at least ,"id":0. A timestamp other
- * than a file day also needs a field. Numbers may use exponent notation.
- * Allow one further group of loose messages in a JSONL file. */
+// A repeated opening requires a whole chat in recognise.ts. Charge the shortest
+// envelope and one separator (comma or newline) per preceding chat. The final
+// chat can instead be the one group of loose JSONL messages with this id.
+const ENVELOPE = '{"turns":[{"role":"","text":""}]}\n'.length;
+const ID_FIELD = ',"id":0'.length;
+
 function lastOrdinal({ id, said }: OldChat): number {
   const first = said[0]!;
+  // "me" is the shortest owner. Allow even an empty custom assistant name.
+  const role = first.who === 'owner' ? 2 : 0;
+  // A numeric id or timestamp may have been written in exponent notation.
+  const identity = id === undefined ? 0 : ID_FIELD;
   const on = first.on;
   const when =
     on === undefined || /^\d{4}-\d{2}-\d{2}$/.test(on)
       ? 0
       : 6 + (Number.isFinite(Number(on)) ? 1 : Buffer.byteLength(on));
-  const bytes = 32 + Buffer.byteLength(first.text) + (id === undefined ? 0 : 7) + when;
+  const bytes = ENVELOPE + role + Buffer.byteLength(first.text) + identity + when;
   return Math.floor(LIMITS.chatFile / bytes);
 }
 
