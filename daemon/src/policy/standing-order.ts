@@ -17,6 +17,14 @@ export interface Routine {
   automation: string;
 }
 
+/**
+ * "Decline whatever clashes with my gym" names nobody, so its right has no people and covers the bare answer to whoever
+ * invites. An answer with words in it tells them something, and asks.
+ */
+export const INVITED = { tool: 'calendar', operation: 'respond' } as const;
+const isAnswer = ({ tool, operation }: Pick<StandingAct, 'tool' | 'operation'>): boolean =>
+  tool === INVITED.tool && operation === INVITED.operation;
+
 const IN_FORCE = `standing_orders s
   JOIN automations a ON a.bot = s.bot AND a.slug = s.automation AND a.own_id = s.own_id AND a.approved_digest = s.digest
   JOIN approval_keys k ON k.key_id = s.key_id JOIN devices d ON d.id = k.device_id
@@ -84,10 +92,12 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | 
   if (run.attended || run.mandate !== undefined || c.isLeftBehind || deletes(asking)) return null;
   // The routine names no sum, nothing to install and no login, so each of these is another question.
   if (a.pays !== undefined || a.installs !== undefined || a.kept !== undefined) return null;
-  const people = peopleOf(c);
   const { tool, operation, account } = a;
+  const answers = isAnswer(a);
+  if (answers && a.target['comment'] !== undefined) return null;
+  const people = answers ? [] : peopleOf(c);
   const message = standingMessage(t, run, { tool, operation, account, people });
-  if (message === null || (c.sends && isSentHere(c, peopleIn(people)))) return null;
+  if (message === null || (c.sends && !answers && isSentHere(c, peopleIn(people)))) return null;
   return { message, receivers: [] };
 }
 

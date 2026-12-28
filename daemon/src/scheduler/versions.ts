@@ -79,7 +79,9 @@ export interface Asked {
   /** The message in the open app by which the owner ordered it. */
   message?: string;
   provenance?: Provenance;
-  /** Of a reminder: code has read in the owner's own words that they want a real alarm (R-641). */
+  /** Of a reminder: the owner is there and asked for it, so what the bot says of nagging is their wish (R-447). */
+  nagAsked?: true;
+  /** The same for a real alarm, which nothing from outside sets (R-641). */
   alarmAsked?: true;
   /** Set in `own-jobs.ts` alone. */
   isCode?: true;
@@ -500,6 +502,43 @@ export class Versions implements Automations, AutomationDigests {
     const by = { acts: standingIn(a), key, ...(message === undefined ? {} : { message }) };
     giveStanding(t, { bot, automation: slug }, by, this.#p.clock.now());
   }
+  /**
+   * Whether this version only comes at another time than the one in force, and costs no more. What the owner allowed is the
+   * same then, so it needs no yes: whoever moves it for them says so, with a way back (R-707).
+   */
+  movesOnly(r: Reader, a: Automation, from: Asked): boolean {
+    const s = findAutomation(r, { bot: from.bot, slug: a.slug });
+    const now = s === null ? null : inForce(this.#p, r, s);
+    if (s === null || now === null || s.authority === null || isOurs(now)) return false;
+    if (from.runId === undefined || findRun(r, from.runId)?.attended !== true) return false;
+    if (a.expiresAt !== now.expiresAt || !saysTheSame(now, a)) return false;
+    // What somebody has changed by hand, or what waits for a signature, is no version to go on from.
+    if (digestFor(r, s.bot, now, s.authority.by) !== s.approvedDigest) return false;
+    if (this.#waiting(r, s).length > 0 || this.opens(r, s, from)) return false;
+    return this.costLine(a, s.bot).monthMicroMax <= this.costLine(now, s.bot).monthMicroMax;
+  }
+  /** Under the right that it has. What holds it, and whose it is, stays as it was. */
+  move(t: Tx, given: Automation, from: Asked): AutomationRef {
+    const id = { bot: from.bot, slug: given.slug };
+    const s = readStored(t, id);
+    const before = inForce(this.#p, t, s);
+    if (before === null || s.authority === null) throw mismatch(id);
+    const a: Automation = { ...given, provenance: before.provenance };
+    const info = this.#write(t, {
+      ...{ verb: 'edit', files: [{ path: fileOf(id), text: automationText(a) }] },
+      ...{ actor: this.#actor(from), origin: this.#origin(from) },
+    });
+    const version = s.version + 1;
+    const ref = this.#ref(t, id, version, a, s.authority.by);
+    patchStored(t, id, {
+      ...{ fileSha: info.commit, version, approvedVersion: version },
+      ...{ approvedDigest: ref.digest, toldDigest: null },
+    });
+    moveStanding(t, { bot: id.bot, automation: id.slug }, s.approvedDigest ?? '', ref.digest);
+    this.#arm(t, id, before, a, false);
+    announce(t, id);
+    return ref;
+  }
   readonly #actor = (from: Asked): HomeChange['actor'] =>
     from.by === 'owner' && from.deviceId !== undefined
       ? { kind: 'owner', deviceId: from.deviceId }
@@ -810,7 +849,7 @@ export class Versions implements Automations, AutomationDigests {
     patchStored(t, id, { enabled: true, offByBot: false });
     announce(t, id);
   }
-  /** Undoes a new version that needed nobody's yes: only while it is still in force. */
+  /** Undoes a new version that needed nobody's yes, or another time: only while it is still in force. */
   putBack(t: Tx, id: AutomationId, o: { digest: string; before: string; deviceId: string }): void {
     if (readStored(t, id).approvedDigest !== o.digest)
       throw new XinuError('conflict', 'it has changed since');
@@ -820,7 +859,9 @@ export class Versions implements Automations, AutomationDigests {
       given: addressesOf(a).map((url) => ({ url, from: 'owner' })),
     };
     this.#checkStart(t, a, id.bot);
-    this.put(t, a, from, { by: 'free' });
+    const now = inForce(this.#p, t, id);
+    if (now !== null && saysTheSame(now, a)) this.move(t, a, from);
+    else this.put(t, a, from, { by: 'free' });
   }
   /** Takes it away with its file. What it did stays. */
   remove(t: Tx, id: AutomationId, from: Pick<Asked, 'bot' | 'by' | 'deviceId' | 'runId' | 'labels'>): void {

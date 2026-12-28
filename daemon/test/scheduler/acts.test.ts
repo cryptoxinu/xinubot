@@ -2,20 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { standingOf } from '../../src/policy/standing-order.ts';
 import { actsView, checkActs, newActs, withAccounts } from '../../src/scheduler/acts.ts';
-import type { Act, Automation } from '../../src/scheduler/automation.ts';
+import { type Act, type Automation, automationText } from '../../src/scheduler/automation.ts';
 import { LOCK } from '../../src/unlock/open.ts';
-import { WHY, automation } from '../support/automations.ts';
+import { WHY, automation, every } from '../support/automations.ts';
 import { type SchedulerLab, id, schedulerLab } from '../support/scheduler-lab.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 
 // R-707: a routine names what it does to others each time. Whoever orders or signs it gives the right to exactly that.
 
 LOCK.open = true;
 const SEND: Act = { tool: 'draft_message', operation: 'send', to: ['mira@example.com'] };
+const ANSWERS: Act = { tool: 'calendar', operation: 'respond' };
 const friday = (acts: Act[] | undefined, o: Partial<Automation> = {}): Automation =>
   automation({
     ...{ slug: 'friday', name: 'Friday report', prompt: 'Write the report.', why: WHY },
-    ...{ tools: ['draft_message'], delivery: { space: 'work', notify: 'push' } },
+    ...{ tools: ['draft_message', 'calendar'], delivery: { space: 'work', notify: 'push' } },
     ...(acts === undefined ? {} : { acts }),
     ...o,
   });
@@ -71,7 +72,7 @@ test('acts.back: the owner takes the right back, and the routine goes on and ask
 test('acts.bot_change: a change of its bot that the owner signs keeps the right, and one that they did not sign does not', async (t) => {
   const lab = await schedulerLab(t);
   await signs(lab, friday([{ ...SEND, account: lab.b.mail }]));
-  const [ref] = lab.versions.affected('primary', { tools: ['draft_message'], mode: 'ask' });
+  const [ref] = lab.versions.affected('primary', { tools: ['draft_message', 'calendar'], mode: 'ask' });
   assert.ok(ref !== undefined, 'the list of its tools is a part of what was signed');
   lab.b.tx((x) => {
     lab.versions.approve(x, [ref]);
@@ -83,15 +84,42 @@ test('acts.bot_change: a change of its bot that the owner signs keeps the right,
   assert.deepEqual(rights(lab), []);
 });
 
+test('acts.moves: at another time the routine keeps its right, and Undo does, too', async (t) => {
+  const lab = await schedulerLab(t);
+  const { b } = lab;
+  const now = friday([{ ...SEND, account: b.mail }]);
+  await signs(lab, now);
+  const w = await b.atWork({ mode: 'ask' });
+  const from = { bot: 'primary', by: 'bot', labels: NO_LABELS, given: [], runId: w.run.id } as const;
+  const later = { ...now, trigger: every('0 18 * * *') };
+  assert.ok(b.read((r) => lab.versions.movesOnly(r, later, from)));
+  const { digest } = b.tx((x) => lab.versions.move(x, later, from));
+  assert.deepEqual(rights(lab), ['send mira@example.com']);
+  b.tx((x) => {
+    lab.versions.putBack(x, id('friday'), {
+      ...{ digest, before: automationText(now), deviceId: b.phone.deviceId },
+    });
+  });
+  assert.deepEqual(rights(lab), ['send mira@example.com']);
+  const more = { ...now, acts: [{ ...SEND, account: b.mail, to: ['sam@known.example'] }] };
+  assert.equal(
+    b.read((r) => lab.versions.movesOnly(r, more, from)),
+    false,
+    'another person is another thing',
+  );
+  await w.end();
+});
+
 test('acts.check: what could never fit an act of its runs is refused while the owner is there', async (t) => {
   const lab = await schedulerLab(t);
   const account = lab.b.mail;
   const wrong: [Act, string][] = [
-    [{ ...SEND, tool: 'calendar', operation: 'create', account }, 'acts.tool'],
+    [{ ...SEND, tool: 'reminders', operation: 'create', account }, 'acts.tool'],
     [{ ...SEND, operation: 'draft', account }, 'acts.operation'],
     [{ ...SEND, to: ['Mira <mira@example.com>'], account }, 'acts.to'],
     [{ tool: 'draft_message', operation: 'send', account }, 'acts.to'],
     [SEND, 'acts.account'],
+    [{ ...ANSWERS, to: ['mira@example.com'], account }, 'acts.to'],
   ];
   for (const [act, field] of wrong)
     assert.throws(
@@ -102,6 +130,7 @@ test('acts.check: what could never fit an act of its runs is refused while the o
       field,
     );
   checkActs(friday([{ ...SEND, account }]));
+  checkActs(friday([{ ...ANSWERS, account }]));
 });
 
 test('acts.account: the bot names the account as the owner does, or not at all where only one fits', async (t) => {

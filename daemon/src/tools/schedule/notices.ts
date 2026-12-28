@@ -81,11 +81,12 @@ const DONE = {
   [AUTOMATION_REPLACED]: 'was changed',
   [AUTOMATION_STARTED]: 'was switched on again',
 } as const;
+const WHILE_READING = 'while something from outside was being read';
 /** The owner sees it, and one tap takes it back (rule 5). What the bot had read may have told it to. */
-function tell(t: Tx, clock: Clock, code: keyof typeof DONE, o: About, kept: string): void {
+function tell(t: Tx, clock: Clock, code: keyof typeof DONE, o: About, kept: string, text?: string): void {
   const card = putNotice(t, {
     code,
-    text: `“${o.name}” ${DONE[code]} ${o.labels.untrusted ? 'while something from outside was being read' : 'by your bot'}.`,
+    text: text ?? `“${o.name}” ${DONE[code]} ${o.labels.untrusted ? WHILE_READING : 'by your bot'}.`,
     ...{ actions: ['undo', 'ack'], threadId: o.ctx.threadId, runId: o.ctx.runId, labels: o.labels },
   });
   remember(t, clock, o.s, card, kept);
@@ -100,3 +101,8 @@ export interface Replaced {
 }
 export const tellReplaced = (t: Tx, clock: Clock, o: About & Replaced): void =>
   tell(t, clock, AUTOMATION_REPLACED, o, JSON.stringify({ digest: o.digest, before: o.before }));
+/** Only its time is another. `when`: the new one in words. */
+export const tellMoved = (t: Tx, clock: Clock, o: About & Replaced & { when: string }): void => {
+  const text = `“${o.name}” now runs ${o.when}${o.labels.untrusted ? `. It was moved ${WHILE_READING}` : ''}.`;
+  tell(t, clock, AUTOMATION_REPLACED, o, JSON.stringify({ digest: o.digest, before: o.before }), text);
+};

@@ -3,7 +3,7 @@ import { XinuError } from '../errors.ts';
 import { SEND } from '../outbound/facts.ts';
 import { serverToolsRule } from '../policy/registries.ts';
 import { mcpServer, names } from '../policy/settings.ts';
-import { givesStanding, standingOf } from '../policy/standing-order.ts';
+import { INVITED, givesStanding, standingOf } from '../policy/standing-order.ts';
 import type { StandingAct } from '../policy/types.ts';
 import type { Act, Automation, AutomationId } from './automation.ts';
 
@@ -18,6 +18,8 @@ const refuse = (what: string, field: string): never => {
 export const standingIn = ({ acts = [] }: Pick<Automation, 'acts'>): StandingAct[] =>
   acts.map(({ tool, operation, account = null, to = [] }) => ({ tool, operation, account, people: to }));
 
+/** The one act whose people nobody knows when it is ordered: they are whoever invites the owner. */
+const answers = ({ tool, operation }: Act): boolean => tool === INVITED.tool && operation === INVITED.operation;
 const sends = ({ tool, operation }: Act): boolean => tool === SEND.tool && operation === SEND.operation;
 /** By which kind of account it is done. */
 const kindOf = (act: Act): string =>
@@ -60,7 +62,8 @@ export function checkActs({ acts = [], tools }: Pick<Automation, 'acts' | 'tools
     if (!names(tools, tool, operation) && !tools.some((x) => x.split('.', 1)[0] === tool))
       refuse(`${tool} is not among its tools`, 'acts.tool');
     if (tool === SEND.tool && !sends(act)) refuse('a message has the operation send', 'acts.operation');
-    if (to === undefined && mcpServer(tool) === null)
+    if (answers(act) && to !== undefined) refuse('it answers whoever invites, so leave `to` out', 'acts.to');
+    if (to === undefined && mcpServer(tool) === null && !answers(act))
       refuse('name whom it reaches in `to`, or leave it out: what reaches nobody else needs no right', 'acts.to');
     if (account === undefined) refuse('name the account', 'acts.account');
     if (sends(act) && kindOf(act) === 'mail' && to?.some((x) => !/^[^\s@<>,;]+@[^\s@<>,;]+$/.test(x)) === true)
@@ -75,6 +78,7 @@ export function actWords(r: Reader | undefined, act: Act): string {
   const from = typeof row?.['label'] === 'string' ? row['label'] : account;
   const people = to.join(', ');
   if (sends(act)) return `Write to ${people}${from === undefined ? '' : ` from ${from}`}`;
+  if (answers(act)) return `Answer invitations${from === undefined ? '' : ` in ${from}`}`;
   const server = r === undefined ? undefined : serverToolsRule()?.wordsOf(r, tool)?.label;
   const what =
     mcpServer(tool) === null
