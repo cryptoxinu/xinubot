@@ -208,6 +208,8 @@ public final class QuickAsk {
   func leaveAnswer() { answer = nil }
 
   #if DEBUG
+    public var fileNames: [String] { composer?.attachments.map(\.name) ?? [] }
+
     /// A test reads the store when everything is in it.
     func saved() async { await saving?.value }
   #endif
