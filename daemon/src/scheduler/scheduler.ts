@@ -467,8 +467,7 @@ export class Scheduler {
     const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
-      if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS)
-        return this.#cutOff(t, { s, a, all }, 'missed') ? { go: false } : skip('missed');
+      if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS) return skip('missed');
     } else if (!isManual && !isOnTime(a)) {
       if (this.#isCatchUp(all)) {
         if (now < this.#since + CATCH_UP_MS) return { go: false, again: this.#since + CATCH_UP_MS };
@@ -477,6 +476,8 @@ export class Scheduler {
       }
     }
     if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) {
+      // One that a restart had cut off may have left something open.
+      if (this.#cutOff(t, { s, a, all }, 'missed')) return { go: false };
       const gone = skip('missed');
       if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
       return gone;
