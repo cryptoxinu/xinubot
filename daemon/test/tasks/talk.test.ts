@@ -68,7 +68,9 @@ test('one-question: an answer that settles nothing may be asked about once more,
   bot.next = (seen) => {
     const last = lastOf(seen);
     if (last.includes('tool_result')) results.push(last);
-    return results.length < 3 ? calls('ask_owner', { op: 'ask', prompt: 'Where?' }) : says('Booked.');
+    return results.length < 3
+      ? calls('ask_owner', { op: 'ask', prompt: `Where? (${results.length})` })
+      : says('Booked.');
   };
   await tell('Restaurant, please.', 'needs_owner');
   const [run] = d.rows("SELECT run_id FROM cards WHERE kind = 'question'");

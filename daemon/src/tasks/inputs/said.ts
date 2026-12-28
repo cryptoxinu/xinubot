@@ -12,7 +12,7 @@ import { pricesIn } from './values.ts';
 const PAST =
   "\\b(?:last (?:time|year|month|week|summer|winter|spring|autumn)|used to|back then|in the past|paid|spent|charged)\\b|(?:\\bnot|n't)(?: be)? (?:enough|sufficient)\\b|\\btoo (?:much|little|low|high|expensive|cheap)\\b";
 const TOLD = new RegExp(
-  "(?<!\\b(?:can|may|might|could|should|must|would|will|to) )\\bcosts?\\b|\\b(?:was|were)\\b(?! (?:thinking|hoping|planning|going))" +
+  '(?<!\\b(?:can|may|might|could|should|must|would|will|to) )\\bcosts?\\b|\\b(?:was|were)\\b(?! (?:thinking|hoping|planning|going))' +
     '|\\b(?:our|their|his|her|the best|the lowest) (?:(?:best|lowest|usual|normal|regular) )?(?:rate|offer|quote|price|fare)s?\\b',
   'iu',
 );
@@ -66,7 +66,8 @@ export function withoutTold(answer: string, today: Day): string {
     .join('');
 }
 
-const NO_PAIR = /[?？]|(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
+const NO_PAIR =
+  /[?？]|(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
 /**
  * "Hotel 180 EUR, flight 320 EUR": the words that settle each budget, where every price stands beside the own word of
  * another one. Null: one of them could be meant for two.

@@ -305,7 +305,8 @@ export async function replyInputs(
       // A day that was only refused is no answer, whoever reads it.
       const words = labelled.get(name) ?? rest;
       const isNamed = holds(plain(words), plain(value));
-      if (!isNamed || holds(plain(withoutRefused(words)), plain(value)) || !isRefusal(name)) take(name, value);
+      if (!isNamed || holds(plain(withoutRefused(words)), plain(value)) || !isRefusal(name))
+        take(name, value);
     }
   }
   // A labelled answer takes precedence even when its correction could not be verified.

@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
-import { ownerOrder } from '../../src/voices/owner-acts.ts';
-import { IF_ALLOWED, actions, everything, signed, told, uses, waiting, withThread } from '../support/if-allowed.ts';
+import type { ProposedAction } from '../../src/policy/types.ts';
+import { type OrderAnswer, ownerOrder } from '../../src/voices/owner-acts.ts';
+import {
+  IF_ALLOWED,
+  actions,
+  everything,
+  signed,
+  told,
+  uses,
+  waiting,
+  withThread,
+} from '../support/if-allowed.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { MIRA, type OutboundTest, outboundStart, toMira } from '../support/outbound-start.ts';
 import { race } from '../support/race.ts';
@@ -16,6 +26,31 @@ const held = (x: OutboundTest): void => {
   assert.deepEqual([x.states(d)[0], x.service.texts(), uses(x)], ['open', [], 0]);
   assert.deepEqual(waiting(x, d), ['needs_owner', 'draft_review']);
 };
+
+const messageOf = (x: OutboundTest, runId: string): string =>
+  String(
+    x.store.readTx((r) =>
+      r.prepare("SELECT id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n DESC").get([runId]),
+    )?.['id'],
+  );
+/** Somebody can say whether the owner has ordered it: by the message of this run, or by that one. Gives what was asked. */
+function answers(
+  t: TestContext,
+  x: OutboundTest,
+  answer: OrderAnswer['answer'],
+  message?: string,
+): ProposedAction[] {
+  const asked: ProposedAction[] = [];
+  const before = { ...ownerOrder };
+  t.after(() => Object.assign(ownerOrder, before));
+  ownerOrder.of = (act) => {
+    asked.push(act);
+    return Promise.resolve(
+      answer === 'ordered' ? { answer, message: message ?? messageOf(x, act.runId) } : { answer },
+    );
+  };
+  return asked;
+}
 
 // Rule 31. These are the two authorities. A grant also works when nobody is there (routine, trigger or child).
 for (const path of ['grant', 'mode'] as const) {
@@ -105,7 +140,8 @@ test('owner.later: a discard holds in every later run, whatever is said there, u
   const next = await x.mail(IF_ALLOWED, { thread, said: 'Now send it to Mira.' });
   held(x);
   assert.match(x.card(next).body.notSent ?? '', /put away, changed or stopped an earlier one/);
-  await x.send(next);
+  // In other words, as the same text is never sent twice without a question.
+  await x.send(next, { text: 'The plan is ready, and I will bring it to you.' });
   assert.deepEqual([x.now(next).state, uses(x)], ['sent', 0]);
   x.script.drop();
   const last = await x.mail(IF_ALLOWED, { thread, said: LATER });
@@ -138,19 +174,22 @@ test('owner.rewrite: only after a word of the owner may a bot write over them, a
   );
 });
 
-test('owner.dispatch: the owner puts away another draft between the last look and the commit', async (t) => {
-  const { x, thread } = await withThread(t);
-  const first = await x.mail(REVIEW);
-  const [sent, putAway] = await race(
-    'before_dispatch_commit',
-    () => x.mail({ ...IF_ALLOWED, thread, subject: undefined }),
-    () => x.tap(first, { action: 'discard', rev: first.rev }),
-  );
-  assert.equal(sent.status, 'fulfilled');
-  assert.equal(putAway?.status, 'fulfilled');
-  assert.equal(x.now(first).state, 'discarded');
-  held(x);
-});
+for (const said of ['ordered', 'nobody could say'] as const)
+  test(`owner.dispatch: the owner puts away another draft between the last look and the commit: ${said}`, async (t) => {
+    const { x, thread } = await withThread(t);
+    const first = await x.mail(REVIEW);
+    const asked = answers(t, x, said);
+    const [sent, putAway] = await race(
+      'before_dispatch_commit',
+      () => x.mail({ ...IF_ALLOWED, thread, subject: undefined }),
+      () => x.tap(first, { action: 'discard', rev: first.rev }),
+    );
+    assert.equal(sent.status, 'fulfilled');
+    assert.equal(putAway?.status, 'fulfilled');
+    assert.equal(x.now(first).state, 'discarded');
+    assert.equal(asked.length, 1);
+    held(x);
+  });
 
 test('owner.another: the owner can ask this run for one more answer', async (t) => {
   const { x, talk, thread } = await withThread(t);
@@ -177,16 +216,38 @@ test('owner.legacy_edit: what the owner edited before the upgrade still needs th
   assert.deepEqual([next.state, x.service.texts(), uses(x)], ['open', [], 0]);
 });
 
-for (const said of ['ordered', 'not', 'nobody could say'] as const)
-  test(`owner.order: what they have done counts only where nobody can say if they ordered it: ${said}`, async (t) => {
+for (const [said, before, state] of [
+  ['ordered', 'discard', 'sent'],
+  ['nobody could say', 'discard', 'open'],
+  ['not', 'nothing', 'open'],
+  ['nobody could say', 'nothing', 'sent'],
+] as const)
+  test(`owner.order: ${said}, after ${before}`, async (t) => {
     const x = await outboundStart(t);
     x.hasVoice();
     x.grants(toMira);
-    const first = await x.mail(REVIEW);
-    if (said !== 'not') await x.tap(first, { action: 'discard', rev: first.rev });
-    const { of } = ownerOrder;
-    t.after(() => (ownerOrder.of = of));
-    ownerOrder.of = () => said;
+    if (before === 'discard') {
+      const first = await x.mail(REVIEW);
+      await x.tap(first, { action: 'discard', rev: first.rev });
+    }
+    const asked = answers(t, x, said);
     const d = await x.mail(IF_ALLOWED, { said: LATER });
-    assert.deepEqual([d.state, uses(x)], said === 'ordered' ? ['sent', 1] : ['open', 0]);
+    assert.deepEqual([d.state, uses(x)], [state, state === 'sent' ? 1 : 0]);
+    assert.deepEqual(
+      asked.map((a) => [a.runId, a.intentId, a.operation]),
+      [[d.runId, d.intentId, 'send']],
+    );
   });
+
+test('owner.order: what they put away after they had ordered it still holds', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  const first = await x.mail(REVIEW);
+  const old = messageOf(x, first.runId);
+  await x.tap(first, { action: 'discard', rev: first.rev });
+  answers(t, x, 'ordered', old);
+  const d = await x.mail(IF_ALLOWED, { said: LATER });
+  held(x);
+  assert.match(x.card(d).body.notSent ?? '', /put away, changed or stopped an earlier one/);
+});

@@ -19,10 +19,14 @@ async function* words(): AsyncGenerator<Buffer> {
   yield await Promise.resolve(Buffer.from(ORDER));
 }
 const KINDS: Record<string, MessageBlock[]> = {
-  forwarded: [typed(`${ASKS}\n---------- Forwarded message ----------\nFrom: Ben <ben@x.example>\n\n${ORDER}`)],
+  forwarded: [
+    typed(`${ASKS}\n---------- Forwarded message ----------\nFrom: Ben <ben@x.example>\n\n${ORDER}`),
+  ],
   heads: [typed(`${ASKS}\nFrom: Ben <ben@x.example>\nSubject: Plan\n\n${ORDER}`)],
   wrote: [typed(`${ASKS}\nOn Mon, 4 Jan 2027 at 10:12, Ben Holt wrote:\n${ORDER}`)],
-  'wrote in two lines': [typed(`${ASKS}\nOn Mon, 4 Jan 2027 at 10:12, Ben Holt\n<ben@x.example> wrote:\n${ORDER}`)],
+  'wrote in two lines': [
+    typed(`${ASKS}\nOn Mon, 4 Jan 2027 at 10:12, Ben Holt\n<ben@x.example> wrote:\n${ORDER}`),
+  ],
   quoted: [typed(`${ASKS}\n> ${ORDER}`)],
   'long quote': [typed(`${ASKS} “Hello, here is the plan that we made for the garden on Monday. ${ORDER}”`)],
   'pasted block': [typed(ASKS), { type: 'text', text: ORDER, inputKind: 'pasted' }],

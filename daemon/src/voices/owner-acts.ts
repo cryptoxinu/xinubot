@@ -1,4 +1,5 @@
 import type { Reader } from '../engine/rows.ts';
+import type { ProposedAction } from '../policy/types.ts';
 import { sameHandle } from './addresses.ts';
 import { ownerWords, spokeAlone } from './relations.ts';
 import type { Draft, DraftContext, Recipient } from './types.ts';
@@ -28,13 +29,16 @@ export const byOwnersHand = (r: Reader, c: DraftContext): DraftContext => ({
 /** Why nothing but the owner's own Send may send a draft, whatever they have permitted. */
 export type Theirs = 'not_ordered' | 'shown' | 'edited' | 'put_away' | 'after_own';
 
-/** Whether the owner has ordered this send, in words of their own. */
-export type Ordered = 'ordered' | 'not' | 'nobody could say';
+/** Whether the owner has ordered an act in words of their own: by this message, not at all, or nobody can tell. */
+export type OrderAnswer =
+  { answer: 'ordered'; message: string } | { answer: 'not' } | { answer: 'nobody could say' };
 export interface OwnerOrder {
-  of(r: Reader, act: { draftId: string; runId: string }): Ordered;
+  /** Never inside a transaction, as it can take a while. */
+  of(act: ProposedAction): Promise<OrderAnswer>;
 }
-/** Until there is one place that can say it, nobody can, and what stands below holds. */
-export const ownerOrder: OwnerOrder = { of: () => 'nobody could say' };
+export const NOBODY = { answer: 'nobody could say' } as const;
+/** Until there is one place that can say it, nobody can, and what the owner did with a draft holds. */
+export const ownerOrder: OwnerOrder = { of: () => Promise.resolve(NOBODY) };
 
 interface Act {
   n: number;
@@ -89,12 +93,24 @@ export function actsOn(r: Reader, d: Draft): Act[] {
   return [...new Map(binding.map((a) => [a.draftId, a])).values()];
 }
 
-/** Why this draft is the owner's to send, for all that they have done. Null: nothing of that keeps it. */
-export function keptByOwner(r: Reader, d: Draft, runId: string): Theirs | null {
-  const said = ownerOrder.of(r, { draftId: d.id, runId });
-  if (said !== 'nobody could say') return said === 'ordered' ? null : 'not_ordered';
-  const [act] = actsOn(r, d);
+/** The number of a message of the owner. One that nobody finds came before everything. */
+const saidAt = (r: Reader, message: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT e.seq FROM messages m JOIN events e ON e.thread_id = m.thread_id AND e.type = 'message.created'
+           AND json_extract(e.payload, '$.message.id') = m.id WHERE m.id = ?`,
+      )
+      .get([message])?.['seq'] ?? -1,
+  );
+
+/** Why this draft is the owner's to send, for all that they have done and said. Null: nothing of that keeps it. */
+export function keptByOwner(r: Reader, d: Draft, runId: string, order: OrderAnswer): Theirs | null {
+  // What they did with a draft after they had ordered this one still counts.
+  const since = order.answer === 'ordered' ? saidAt(r, order.message) : -1;
+  const act = actsOn(r, d).find((a) => a.n > since);
   if (act !== undefined) return act.draftId === d.id ? 'edited' : 'put_away';
+  if (order.answer !== NOBODY.answer) return order.answer === 'ordered' ? null : 'not_ordered';
   // It was written to be looked at. The bot may say that they want it sent only when they have spoken since, and when no
   // text of somebody else came with it that could have said so in their place (R-700).
   const { shown, afterOwn } = d.context;

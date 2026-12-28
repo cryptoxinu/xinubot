@@ -299,6 +299,8 @@ export interface DraftContext {
   shown?: number;
   /** The newest message there was the owner's own already, so this would be a second one. */
   afterOwn?: true;
+  /** The message of the owner that ordered the send that is under way. What they did before it holds nothing back. */
+  ordered?: string;
   /** The owner asked for it to look at it: no rule and no permission sends it, whoever writes it again (rule 38). */
   seeFirst?: true;
   /** The owner has said who this is, and the text is still in the voice before. */

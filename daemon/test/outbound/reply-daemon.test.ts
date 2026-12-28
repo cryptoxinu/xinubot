@@ -9,8 +9,8 @@ import { samAtWork } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { allowMail, draftOnPhone, mailDaemon, sameInternet } from '../support/mail-daemon.ts';
-import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
+import { allowMail, draftOnPhone, mailDaemon, sameInternet, tapSend } from '../support/mail-daemon.ts';
+import { DANA, UNDO_MS, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -20,7 +20,7 @@ const call = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
 
-test('daemon.reply: a mail of the morning becomes a draft that only the owner sends, a signed grant lets one go from another talk, and a kill sends no second', async (t) => {
+test('daemon.reply: a mail of the morning becomes a draft that only the owner sends, a signed grant lets the next one go from another talk, and a kill sends no second', async (t) => {
   const turns: Turn[] = [];
   let wrote = WROTE;
   const x = await mailDaemon(
@@ -115,9 +115,17 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   assert.equal(await d.ask(chat, 'Send it if you may.'), 'succeeded', d.lines.slice(-8).join(''));
   assert.equal(draft().grantMaySend, true);
   assert.deepEqual([draft().state, mails.taken, d.rows('SELECT id FROM actions')], ['open', [], []]);
-  await d.phone.answer(draft().cardId, { action: 'discard', rev: draft().rev });
+  await tapSend(d, draft());
+  await d.waited(UNDO_MS + 500);
+  await until('the owner has sent it', () => mails.taken.length === 1);
 
   // -- In a talk as any other it goes by that, and the daemon is killed when the mail has just gone.
+  mails.box(samAtWork).put({
+    ...{ id: 'm-2', thread: 't-2', at: d.host.clock.now() - HOUR },
+    ...{ subject: 'The garden', text: 'And the garden?', headers: proofLines('google', 'firm.example') },
+  });
+  await mayAnswerDana(d, account, 't-2');
+  Object.assign(letter.thread, { threadId: 't-2', messageId: 'm-2' });
   wrote = 'The plan is with you tomorrow, as I said.';
   const { thread: opened } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
   const { id: talk } = opened as { id: string };
@@ -137,24 +145,30 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   const end = await Promise.race([running.ended, rests]);
   const heard = d.script.seen.slice(-3).map((s) => textOf(s).slice(-1200));
   assert.deepEqual(end, { code: null, signal: 'SIGKILL' }, heard.join('\n--\n'));
-  assert.equal(mails.taken.length, 1);
+  assert.equal(mails.taken.length, 2);
 
   // -- The next one looks in the mailbox, and sends nothing again.
   const before = mails.asked.length;
   const next = await d.asProcess(env);
   await draftOnPhone(d, cardId, 'that it went', (state) => state === 'sent');
   assert.ok(mails.asked.slice(before).every((a) => a.method === 'GET'));
-  const [mail, ...more] = mails.taken;
+  const [, mail, ...more] = mails.taken;
   assert.equal(more.length, 0);
   assert.ok(mail?.text.includes(wrote));
   assert.deepEqual(
     ['To', 'Cc', 'Subject', 'In-Reply-To'].map((n) => lineIn(mail?.lines ?? [], n)),
-    [DANA, undefined, 'Re: The plan', '<m-1@mail.example>'],
+    [DANA, undefined, 'Re: The garden', '<m-2@mail.example>'],
   );
   next.child.kill('SIGTERM');
   await next.ended;
-  const [sent, ...others] = d.rows('SELECT state, authorised_by FROM actions');
+  const [sent, ...others] = d.rows(
+    "SELECT state, authorised_by FROM actions WHERE authorised_by LIKE 'grant:%'",
+  );
   assert.deepEqual([sent?.['state'], others], ['confirmed', []]);
-  const [grant] = d.rows('SELECT id, uses FROM grants');
+  const [grant, ...unused] = d.rows('SELECT id, uses FROM grants ORDER BY uses DESC');
+  assert.deepEqual(
+    unused.map((g) => g['uses']),
+    [0],
+  );
   assert.deepEqual([sent?.['authorised_by'], grant?.['uses']], [`grant:${String(grant?.['id'])}`, 1]);
 });

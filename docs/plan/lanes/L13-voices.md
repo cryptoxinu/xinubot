@@ -236,9 +236,10 @@ rules above.
   that revision. A draft that was written to be looked at goes by a permission only after the owner has spoken since. In
   both cases their message counts only when it holds nothing but their own words: what is pasted, quoted, forwarded or
   attached speaks for nobody (R-700, `ownWords`). A newer message during drafting still requires a look.
-- Whether the owner has ordered this send is asked of one port, `ownerOrder` in `voices/owner-acts.ts`. It answers
-  "ordered", "not" or "nobody could say". Until the reader of orders is connected it gives the last answer, and the rules
-  above hold.
+- Whether the owner has ordered this send is asked once for each send of one port, `ownerOrder` in `voices/owner-acts.ts`,
+  outside of any transaction. It answers "ordered", "not" or "nobody could say". Until the reader of orders is connected
+  it gives the last answer, and the rules above hold. An order lifts what they did with a draft before that message, and
+  nothing that they do after it; its message stands in `drafts.context.ordered` for the checks until it has gone.
 - A telling word can concern health, family, money, relationships, loss, law, work, beliefs, home, places or dates.
   `voices/telling.ts` lists the words and stems in English, German and Spanish. Names, figures and addresses are
   checked separately. Other supported languages use shared uncommon words. This comparison cannot detect every
