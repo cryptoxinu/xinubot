@@ -120,11 +120,16 @@ const TOLD: Readonly<Record<Ability, (v: unknown) => boolean>> = {
 };
 /** What a speaker tells: a title and who it is by are text from outside, and `with` are the parts that play the same. */
 function isMedia(v: unknown): boolean {
-  if (!isObject(v) || !oneOf('playing', 'paused')(v['play'])) return false;
-  const { volume, title, by, radio, muted, with: others } = v;
+  if (!isObject(v)) return false;
+  const { play, volume, title, by, radio, muted, with: others } = v;
   const isText = (x: unknown): boolean => x === undefined || (typeof x === 'string' && x.length <= SHOWN);
   const isYes = (x: unknown): boolean => x === undefined || typeof x === 'boolean';
+  if (play === undefined) {
+    const soundOnly = Object.keys(v).every((k) => k === 'volume' || k === 'muted');
+    return soundOnly && whole(volume, 0, 100) && isYes(muted);
+  }
   return (
+    oneOf('playing', 'paused')(play) &&
     (volume === undefined || whole(volume, 0, 100)) &&
     isText(title) &&
     isText(by) &&
@@ -196,7 +201,7 @@ export function asTold(ability: Ability, asked: Value, before: Value | undefined
     return asked === 'stop'
       ? { position: Number(was['position'] ?? 0), moving: false }
       : { position: asked, moving: false };
-  if (ability === 'media') return mediaAsTold(asked, { play: 'paused', ...was });
+  if (ability === 'media') return mediaAsTold(asked, was);
   return asked;
 }
 function mediaAsTold(asked: Value, was: JsonObject): JsonObject {

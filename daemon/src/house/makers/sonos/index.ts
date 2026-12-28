@@ -182,8 +182,14 @@ export class Sonos {
         .filter((m) => wanted.has(m.ref))
         .map(({ ref, name }): Thing => {
           const room = shownText(name);
-          const [play, sound] = [plays.get(g.lead) ?? null, sounds.get(ref) ?? null];
-          const value = play === null || sound === null ? null : { ...play, ...sound, with: withOf(g, ref) };
+          const [play, sound] = [plays.get(g.lead), sounds.get(ref) ?? null];
+          // An excluded leader was never asked. Its follower still knows its own volume and mute.
+          const value =
+            play === undefined
+              ? sound
+              : play === null || sound === null
+                ? null
+                : { ...play, ...sound, with: withOf(g, ref) };
           return {
             ...{ ref, name: room === '' ? 'Sonos speaker' : `${room} speaker`, abilities: ['media'] },
             ...(room === '' ? {} : { room }),

@@ -10,6 +10,7 @@ import type { XinuError } from '../../src/errors.ts';
 import { driverOf } from '../../src/house/accounts.ts';
 import { adoptFrom } from '../../src/house/adopting.ts';
 import { SONOS } from '../../src/house/makers/sonos/index.ts';
+import { asTold, isTold } from '../../src/house/model.ts';
 import { ByNear } from '../../src/house/near-way.ts';
 import { givenUp } from '../../src/house/nears.ts';
 import type { NearSide } from '../../src/house/ports.ts';
@@ -19,7 +20,7 @@ import { app } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import { fakeHouse } from './support/fake-house.ts';
 import { nearHere } from './support/near-here.ts';
-import { act, now, withHouse } from './support/with-daemon.ts';
+import { act, now, view, withHouse } from './support/with-daemon.ts';
 
 /** What finds the speakers may have to start anew first, and on a busy machine that takes its time. */
 const HEALS_MS = 60_000;
@@ -224,6 +225,46 @@ test('daemon.house_speakers: an excluded leader is never asked, even through its
   assert.equal((await h.taps(kitchen, 'playing'))?.result, 'refused');
   assert.equal((await h.taps(kitchen, { volume: 12 }))?.result, 'confirmed');
   assert.deepEqual([kitchen.volume, hall.play, hall.asked], [12, 'STOPPED', []]);
+});
+
+test('house.sonos: an owned follower can report sound alone and a volume tap keeps playback unknown', () => {
+  const sound = { volume: 0, muted: true };
+  assert.equal(isTold('media', sound), true);
+  assert.deepEqual(asTold('media', { volume: 12 }, { volume: 17 }), { volume: 12 });
+  const invalid: Json[] = [
+    {},
+    { muted: true },
+    { volume: -1 },
+    { volume: 101 },
+    { volume: 0.5 },
+    { volume: 17, muted: 1 },
+    { volume: 17, play: 'unknown' },
+    { volume: 17, title: 'Song' },
+  ];
+  for (const value of invalid) assert.equal(isTold('media', value), false, JSON.stringify(value));
+});
+
+test('daemon.house_speakers: an owned follower shows its volume without guessing what plays', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Hall']);
+  const [kitchen, hall] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.joins(kitchen, hall);
+  kitchen.volume = 17;
+  await h.exclude(hall);
+  assert.equal((await h.adds(kitchen)).state, 'added');
+  const shown = async () => {
+    const { parts } = await view(h.d);
+    const [part] = parts;
+    assert.equal(parts.length, 1);
+    assert.ok(part?.name === 'Kitchen speaker' && part.reach === 'ok' && part.limits.plays);
+    return part.state.find((s) => s.ability === 'media')?.value;
+  };
+  assert.deepEqual(await shown(), { volume: 17 }, 'the paired view offers the volume control');
+  assert.equal((await h.taps(kitchen, { volume: 12 }))?.result, 'confirmed');
+  assert.deepEqual(await shown(), { volume: 12 });
+  Object.assign(kitchen, { volume: 0, muted: true });
+  await h.looks(kitchen);
+  assert.deepEqual(await shown(), { volume: 0, muted: true });
+  assert.deepEqual(hall.asked, []);
 });
 
 test('daemon.house_speakers: an excluded follower cannot be turned down or started with the group', async (t) => {
