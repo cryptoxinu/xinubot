@@ -21,6 +21,7 @@ import {
   forgotten,
   handleFrom,
   heldBy,
+  heldFor,
   isAmong,
   isOfCard,
   isSame,
@@ -117,6 +118,8 @@ export interface People {
   haveTwoNames(r: Reader, a: string, b: string): boolean;
   /** One address of somebody belongs to somebody else, as the owner says. */
   give(t: Tx, into: string, h: Handle): Person;
+  /** The owner has said who the one is that has this address, so it stays when an account that told of it is forgotten. */
+  holdOn(t: Tx, entityId: string, h: Handle): void;
   sameName(r: Reader, ctx: PeopleContext, h: Handle, shown: string): Person | null;
   /** The owner has said that these are two: a person, and another one or an address. They are not asked again. */
   apart(t: Tx, entityId: string, other: string): void;
@@ -522,6 +525,10 @@ export class StoredPeople implements People {
     return personOf(this.#row(t, id));
   }
 
+  holdOn(t: Tx, entityId: string, h: Handle): void {
+    this.#change(t, this.#group(t, entityId), (x) => ({ ...x, entries: heldFor(x.entries, h) }));
+  }
+
   /**
    * Nobody but this address: they have no name, one that can be that of whoever gets it, or only what a stranger called
    * themself and the owner has said nothing of.
@@ -723,13 +730,13 @@ function leftOf(x: Original, accounts: readonly string[]): Original | null {
   // Whoever told of them besides is still there, or there is nobody who did.
   const isTold = privateSources.length > 0;
   // What the owner said of an address holds without any book.
-  const entries = all.filter((h) => isKnown || isTold || h.given === true || (!isAgain && isOfCard(h)));
+  const entries = all.filter((h) => isKnown || isTold || h.given !== undefined || (!isAgain && isOfCard(h)));
   const left = {
     ...{ ...x, entries, cardNames, origin, beforeCard: isAgain ? null : x.beforeCard },
     labels: { ...x.labels, untrusted: x.labels.untrusted || origin === 'untrusted', privateSources },
   };
   // No card has ever named them, and the owner has said who they are.
-  const isConfirmed = origin === 'agent' && !isAgain && entries.some((h) => h.given === true);
+  const isConfirmed = origin === 'agent' && !isAgain && entries.some((h) => h.given !== undefined);
   if (isOwners || isConfirmed || (entries.length > 0 && others.includes(x.name))) return left;
   const [first] = entries;
   return first === undefined ? null : { ...left, name: others[0] ?? first.value };

@@ -33,10 +33,14 @@ export function confirm(
 function personAt(t: Tx, o: PeopleParts, p: { space: string; handle: string; name?: string }): string {
   const there = peopleOf(t, p.space).find((x) => x.handles.some((h) => sameHandle(h, p.handle)));
   if (there !== undefined) return there.id;
-  // The name stands in the message or in what a bot made of it. The owner says who this address is, and has typed no name.
+  // The name stands in the message or in what a bot made of it. The owner says who this is, and has typed no name.
   const handle = handleFrom(p.handle);
-  const made = o.people()?.ensure(t, { space: p.space }, handle, p.name ?? null, 'agent');
-  if (made != null) return o.people()?.give(t, made.entityId, handle).entityId ?? made.entityId;
+  const people = o.people();
+  const made = people?.ensure(t, { space: p.space }, handle, p.name ?? null, 'agent');
+  if (made != null) {
+    people?.holdOn(t, made.entityId, handle);
+    return made.entityId;
+  }
   const id = o.newId('ent');
   const labels = { spaces: [p.space], private: false, untrusted: false, privateSources: [] };
   t.prepare(

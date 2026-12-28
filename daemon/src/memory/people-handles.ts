@@ -18,8 +18,11 @@ export interface Entry extends Handle {
   said?: true;
   /** It came when several records were one already, so it tells nothing of which of them had it. */
   late?: true;
-  /** The owner has said that it is theirs. `said` holds for what was known before any card as well. */
-  given?: true;
+  /**
+   * The owner has said that it is theirs; `who`: only who the one is that has it, so the address comes from elsewhere. `said`
+   * holds for what was known before any card as well.
+   */
+  given?: true | 'who';
 }
 /** A card whose account was forgotten. That it had let go of the address holds on, and nobody has the address for that. */
 const NOBODYS = '-';
@@ -56,7 +59,7 @@ function entryIn(entry: Json): Entry | null {
       ...(base as Handle),
       ...(typeof accountId === 'string' ? { accountId } : {}),
       ...(entry['late'] === true ? { late: true as const } : {}),
-      ...(entry['given'] === true ? { given: true as const } : {}),
+      ...(entry['given'] === true || entry['given'] === 'who' ? { given: entry['given'] } : {}),
     },
     { from: refsIn(entry['from']), had: refsIn(entry['had']), isSaid: entry['said'] === true },
   );
@@ -135,14 +138,18 @@ export const saidOf = (all: readonly Entry[], h: Handle): Entry[] =>
   all.map((e) =>
     isSame(e, h) ? { ...withFrom(e, { from: e.from ?? [], had: [], isSaid: true }), given: true } : e,
   );
+/** The owner has said who has this address. */
+export const heldFor = (all: readonly Entry[], h: Handle): Entry[] =>
+  all.map((e) => (isSame(e, h) && e.given === undefined ? { ...e, given: 'who' as const } : e));
 /** Those of both, each address once. */
 export const joined = (into: readonly Entry[], from: readonly Entry[]): Entry[] => [
   ...into.map((e) => {
     const others = from.filter((x) => isSame(x, e));
     if (others.length === 0) return e;
     const all = [e, ...others].map(detailsOf);
-    const isGiven = others.some((x) => x.given === true);
-    return withFrom(isGiven ? { ...e, given: true } : e, {
+    const words = [e, ...others].flatMap((x) => x.given ?? []);
+    const [word] = words.includes(true) ? [true as const] : words;
+    return withFrom(word === undefined ? e : { ...e, given: word }, {
       ...{ from: all.flatMap((x) => x.from), had: all.flatMap((x) => x.had) },
       isSaid: all.some((x) => x.isSaid),
     });

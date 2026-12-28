@@ -246,10 +246,10 @@ test('people.confirmed: whoever the owner only said who they are is not named by
       people.shown(r, [one]).get(id)?.handles[0]?.source,
     ]);
   };
-  assert.deepEqual(told(), ['K1m', 'friend', 'bot', 'owner']);
+  assert.deepEqual(told(), ['K1m', 'friend', 'bot', 'bot']);
   // So a better source may name them, and the owner is asked nothing.
   p.tx((x) => people.ensure(x, WORK, mail('kim'), 'Kim Vale', 'imported'));
-  assert.deepEqual(told(), ['Kim Vale', 'friend', 'address_book', 'owner']);
+  assert.deepEqual(told(), ['Kim Vale', 'friend', 'address_book', undefined]);
   reads(lab, card('c', 'Kim Vale', ['kim']));
   forgets(lab, BOOK);
   assert.deepEqual([lab.values(lab.get(id)), lab.get(id)?.audience], [['kim@post.example'], 'friend']);
