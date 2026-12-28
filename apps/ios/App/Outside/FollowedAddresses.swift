@@ -125,12 +125,13 @@ final class FollowedAddresses {
   /// Makes the Mac know the addresses of these and no others. One call after the other, so that no address arrives
   /// behind the word that takes it back.
   func settle(
-    _ live: @escaping @MainActor () -> [Live], with mac: Mac, for owner: Pairing? = nil
+    _ live: @escaping @MainActor () -> [Live], with mac: Mac, for owner: Pairing? = nil,
+    while wanted: @escaping @MainActor () -> Bool = { true }
   ) async {
     let pairing = owner ?? self.pairing(for: nil)
     let work = Task { [last] in
       if let last, last.pairing == pairing { await last.task.value }
-      guard isCurrent(pairing) else { return }
+      guard isCurrent(pairing), wanted() else { return }
       await self.work(live(), mac, pairing)
     }
     last = (pairing, work)

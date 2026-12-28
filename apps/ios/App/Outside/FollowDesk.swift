@@ -70,6 +70,7 @@ final class FollowDesk {
   private var owner: Pairing?
   @ObservationIgnored private var watches: [String: (run: RunId, task: Task<Void, Never>)] = [:]
   @ObservationIgnored private let addresses: FollowedAddresses
+  @ObservationIgnored private var latestRetry: UUID?
 
   init(
     defaults: UserDefaults, screen: Screen,
@@ -146,8 +147,8 @@ final class FollowDesk {
     let pairing = begin(workspace.deviceId)
     // A snapshot can reconnect without changing the displayed link. Only the original workspace may retry.
     workspace.onActivityConnection = { [weak self, weak workspace] in
-      guard let self, let workspace, self.open()?.workspace === workspace else { return }
-      await self.send(pairing)
+      guard let self, let workspace else { return }
+      await self.send(pairing, retrying: workspace)
     }
     let shown = screen.shown()
     let ids = Set(shown.map(\.id))
@@ -234,14 +235,23 @@ final class FollowDesk {
   }
 
   /// Read ownership again when the queued call runs. A token can change while dismissal is still in progress.
-  private func send(_ pairing: Pairing) async {
+  private func send(_ pairing: Pairing, retrying workspace: (any ActivityConnection)? = nil) async {
     guard addresses.isCurrent(pairing), let current = open(), current.device == pairing.device
     else { return }
+    // A slow registration can outlast several connections. Only a newer retry supersedes a queued retry.
+    if let workspace {
+      guard current.workspace === workspace else { return }
+      latestRetry = UUID()
+    }
     await addresses.settle(
       { [addresses, screen] in
         let ours = addresses.activities(for: pairing)
         return screen.shown().filter { ours.contains($0.id) }
-      }, with: current.mac, for: pairing)
+      }, with: current.mac, for: pairing,
+      while: { [latestRetry] in
+        guard let workspace else { return true }
+        return self.latestRetry == latestRetry && self.open()?.workspace === workspace
+      })
   }
 
   /// "Stop following". A later tap can start another activity for the same run before the system has answered.

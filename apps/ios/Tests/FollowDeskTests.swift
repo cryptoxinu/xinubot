@@ -112,7 +112,9 @@ import XinuStore
 
     // No new token, tap, foreground visit or visible change of link to prompt another look.
     let changed = Mutex(false)
-    let before = withObservationTracking { workspace.link } onChange: {
+    let before = withObservationTracking {
+      workspace.link
+    } onChange: {
       changed.withLock { $0 = true }
     }
     let generation = try await workspace.store.link().snapshotGeneration
