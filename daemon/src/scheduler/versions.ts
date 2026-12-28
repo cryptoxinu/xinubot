@@ -92,6 +92,13 @@ export interface Proposed {
   proposalId?: string;
 }
 /** What the tool, the routes, L41 and L92 make automations with. */
+/**
+ * Told, in the ending transaction, that an automation went or was re-made under its slug without the owner's word: it was
+ * removed, its file is gone, or a bot replaced it with a free edit of its own. A listener (the plan-leave engine) ends
+ * what hung on that automation. `reason` says which, for the record alone.
+ */
+export type OnAutomationEnded = (t: Tx, id: AutomationId, reason: 'removed' | 'bot_edit') => void;
+
 export interface Automations {
   propose(t: Tx, a: Automation, from: Asked): Proposed;
   install(t: Tx, id: AutomationId, version: number, why: Authority): void;
@@ -100,6 +107,8 @@ export interface Automations {
   offers(r: Reader): { id: AutomationId; space: string; proposalId: string; offer: Offered }[];
   /** Such an offer has no reason any more. */
   withdraw(t: Tx, proposalId: string): void;
+  /** Register a listener for an automation that goes or is re-made under its slug without the owner's word (A2). */
+  onEnded(fn: OnAutomationEnded): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -149,12 +158,21 @@ export class Versions implements Automations, AutomationDigests {
   readonly #tools: () => Tool[];
   /** Set while this class writes a file itself. */
   #writing = false;
+  /** Listeners for an automation that ends without the owner's word (A2), fired in the ending transaction. */
+  readonly #onEnded: OnAutomationEnded[] = [];
 
   constructor(p: Parts, o: { proposals: () => Proposals; holds: StoredHolds; tools: () => Tool[] }) {
     this.#p = p;
     this.#proposals = o.proposals;
     this.#holds = o.holds;
     this.#tools = o.tools;
+  }
+
+  onEnded(fn: OnAutomationEnded): void {
+    this.#onEnded.push(fn);
+  }
+  #ended(t: Tx, id: AutomationId, reason: 'removed' | 'bot_edit'): void {
+    for (const fn of this.#onEnded) fn(t, id, reason);
   }
 
   costLine(a: Automation, bot: string): CostLine {
@@ -407,6 +425,10 @@ export class Versions implements Automations, AutomationDigests {
     this.#arm(t, id, before, a, isNew || !s.enabled);
     if (why.by === 'signed') this.#endHolds(t, id);
     this.#holds.endStrange(t, id, a);
+    // A bot's own free edit (no signature, no proposal) that replaces an automation already in force is not work the
+    // owner signed a leave for: the leave pauses until the owner accepts the new version (A2). The owner's own free
+    // save (`from.by === 'owner'`) and a signed or mandate edit keep it — only the bot's unbidden replace ends it.
+    if (why.by === 'free' && from.by === 'bot' && before !== null) this.#ended(t, id, 'bot_edit');
     announce(t, id);
     return { version, free: why.by === 'free', ref };
   }
@@ -682,6 +704,8 @@ export class Versions implements Automations, AutomationDigests {
     lapseOffers(t, id, this.#proposals());
     keepAutomationAudience(t, id.bot, id.slug);
     t.prepare('DELETE FROM automations WHERE bot = ? AND slug = ?').run([id.bot, id.slug]);
+    // A leave the owner signed for this automation's work goes with it (A2).
+    this.#ended(t, id, 'removed');
   }
 
   /**

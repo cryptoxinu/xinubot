@@ -436,6 +436,18 @@ export class PlanLeaves {
     endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), mandateId });
   }
 
+  /**
+   * A leave scoped to one automation (work `<bot>/<slug>`) ends when that automation goes or is re-made under the same
+   * slug without the owner's word (A2). The owner signed the leave for the work the automation was when he tapped it; a
+   * removal, or a bot's own free edit that replaces it, is not that work, so the leave must not carry into it — it ends
+   * (pauses) until the owner signs anew. Silent: either the owner did it himself (the sheet tells him) or no run the
+   * owner attends is present to notice, and the end is written in the scheduler's own transaction. A blanket `all` leave
+   * or a mandate's leave is untouched; only this automation's own scope ends. Idempotent.
+   */
+  endForAutomation(t: Tx, bot: string, slug: string): void {
+    endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), work: `${bot}/${slug}` });
+  }
+
   /** Writes a signed leave (the route behind the sheet calls this once it has verified the body). */
   grant(o: {
     account: string;
