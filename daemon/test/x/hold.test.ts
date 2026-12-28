@@ -520,27 +520,87 @@ for (const live of [false, true]) {
   });
 
   test(`x.correction: a known prefix stays before a restored chain (live=${live})`, async (t) => {
+    await checkPrefix(await xDesk(t), live, false);
+  });
+
+  test(`x.correction: a partial draft keeps the indexed prefix and hold (live=${live})`, async (t) => {
+    await checkPrefix(await xDesk(t), live, true);
+  });
+
+  test(`x.correction: a receipt joins interleaved prefixes and tails (live=${live})`, async (t) => {
     const x = await xDesk(t);
     const book = new Claims(systemClock);
     if (live) book.recover(x.d.store);
     x.d.store.tx((tx) => {
-      book.remember(tx, [['101', '103', '104']]);
-      for (const [edits, postId] of [
-        ['102', '103'],
-        ['103', '104'],
-      ] as const) {
-        const ref = { from: 'action', ref: postId } as const;
-        book.claim(tx, ref, x.account, { intentId: postId, textDigest: postId, edits });
-        if (live) book.corrected(tx, edits, postId);
-        book.end(tx, ref, 'posted', postId);
-      }
+      book.remember(tx, [
+        ['101', '103', '106'],
+        ['102', '104', '105'],
+      ]);
+      const ref = { from: 'action', ref: 'edit' } as const;
+      book.claim(tx, ref, x.account, { intentId: 'edit', textDigest: 'tea', edits: '103' });
+      if (live) book.corrected(tx, '103', '104');
+      book.end(tx, ref, 'posted', '104');
       const press = { from: 'browser', ref: 'press' } as const;
-      book.claim(tx, press, null, { intentId: 'press', textDigest: 'tea', answers: '102' });
+      book.claim(tx, press, null, { intentId: 'press', textDigest: 'coffee', answers: '102' });
       book.doubt(tx, press);
     });
-    checkRestarts(x, book, ['101', '102', '103', '104']);
+    checkRestarts(x, book, ['101', '102', '103', '104', '105', '106']);
   });
 }
+
+async function checkPrefix(x: XDesk, live: boolean, partial: boolean): Promise<void> {
+  const book = new Claims(systemClock);
+  const draft = partial ? await x.draft('At noon.') : undefined;
+  x.d.store.tx((tx) => book.remember(tx, [['101', '103', '104']]));
+  if (draft !== undefined) retain(x, draft.draftId, ['102', '103']);
+  if (live) book.recover(x.d.store);
+  x.d.store.tx((tx) => {
+    for (const [edits, postId] of [
+      ['102', '103'],
+      ['103', '104'],
+    ] as const) {
+      const ref = { from: 'action', ref: postId } as const;
+      book.claim(tx, ref, x.account, { intentId: postId, textDigest: postId, edits });
+      if (live) book.corrected(tx, edits, postId);
+      book.end(tx, ref, 'posted', postId);
+    }
+    const press = { from: 'browser', ref: 'press' } as const;
+    book.claim(tx, press, null, { intentId: 'press', textDigest: 'tea', answers: '102' });
+    book.doubt(tx, press);
+  });
+  checkRestarts(x, book, ['101', '102', '103', '104']);
+}
+
+function retain(x: XDesk, draftId: string, versions: string[]): void {
+  const save = "UPDATE drafts SET context = json_set(context, '$.shown', json(?)) WHERE id = ?";
+  x.d.store.tx((tx) => tx.prepare(save).run([JSON.stringify({ versions }), draftId]));
+}
+
+test('x.correction: partial drafts interleave with indexed edits up to the history limit', async (t) => {
+  const x = await xDesk(t);
+  const book = new Claims(systemClock);
+  const ids = [
+    '98',
+    '99',
+    '100',
+    '10000000000000000001',
+    '10000000000000000002',
+    '10000000000000000003',
+  ] as const;
+  const [a, b, c, d, e, f] = ids;
+  x.d.store.tx((tx) => book.remember(tx, [[a, c, e]]));
+  retain(x, (await x.draft('At noon.')).draftId, [b, c, d, f]);
+  retain(x, (await x.draft('At dawn.')).draftId, [...ids, '777']);
+  retain(x, (await x.draft('At dusk.')).draftId, [a, '888', '123456789012345678901']);
+  const check = (): void =>
+    x.d.store.readTx((r) => {
+      for (const id of ids) assert.deepEqual(book.versionsOf(r, id), ids);
+      for (const id of ['777', '888']) assert.deepEqual(book.versionsOf(r, id), [id]);
+    });
+  check();
+  book.recover(x.d.store);
+  check();
+});
 
 function checkRestarts(x: XDesk, book: Claims, ids: string[]): void {
   const check = (claims: Claims): void =>

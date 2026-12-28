@@ -288,23 +288,40 @@ test('x.review: the first restart keeps a later destination beyond two split cor
 });
 
 test('x.review: the first restart keeps the original before two recovered corrections', async (t) => {
-  const x = await xDesk(t);
+  await reviewCorrections(await xDesk(t), false);
+});
+
+test('x.review: a partial draft keeps the newest correction as the confirmed destination', async (t) => {
+  await reviewCorrections(await xDesk(t), true);
+});
+
+async function reviewCorrections(x: XDesk, partial: boolean): Promise<void> {
   const first = x.x.add({ by: x.me, text: 'Friday.' });
   const draft = await x.draft('At noon.', { answers: first.id });
   const second = x.x.edit(first.id, 'Saturday.');
   const one = await x.post('Sunday.', { corrects: second.id });
   const third = first.history[2] ?? assert.fail('no correction');
+  const reply = partial ? await x.draft('At dawn.', { answers: third }) : undefined;
   const two = await x.post('Monday.', { corrects: third });
   const last = first.history[3] ?? assert.fail('no second correction');
   const purger = x.d.host.port('purger');
   const all = await purger.gather([one.draftId, two.draftId]);
   x.d.store.tx((tx) => purger.begin(tx, all, false));
   await purger.resume();
-  // Only the receipt for Sunday still names Saturday. The index starts with Friday.
+  // The index starts with Friday. A retained reply may also name Saturday and Sunday together.
   x.d.store.tx((tx) => {
+    if (reply !== undefined) {
+      const keep = "UPDATE drafts SET context = json_remove(context, '$.shown.versions[0]') WHERE id = ?";
+      tx.prepare(keep).run([reply.draftId]);
+    }
     tx.prepare('DELETE FROM x_post_versions WHERE post_id = ?').run([second.id]);
     tx.prepare('UPDATE x_post_versions SET revision = revision - 1 WHERE revision > 1').run([]);
   });
+  if (reply !== undefined) {
+    const question = "SELECT context -> '$.shown.versions' AS ids FROM drafts WHERE id = ?";
+    const [row] = x.d.rows(question, reply.draftId);
+    assert.deepEqual(JSON.parse(String(row?.['ids'])), [second.id, third]);
+  }
   const rows = x.d.rows('SELECT post_id FROM x_post_versions ORDER BY revision');
   assert.deepEqual(
     rows.map((row) => row['post_id']),
@@ -316,6 +333,7 @@ test('x.review: the first restart keeps the original before two recovered correc
   const reviewed = await onPhone(x.d, draft.cardId, 'the newest destination', (c) => c.rev > draft.rev);
   assert.equal(reviewed.target.channel === 'x' && reviewed.target.replyTo?.postId, last);
   await refused(confirmDestination(x, reviewed, first.id), 'conflict');
+  await refused(confirmDestination(x, reviewed, third), 'conflict');
   const page = await confirmDestination(x, reviewed, last);
   assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), last);
-});
+}
