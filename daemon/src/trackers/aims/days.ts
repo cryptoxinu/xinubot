@@ -1,7 +1,7 @@
 import { dayWords } from '../../capture/entry.ts';
 import { numbersAt } from '../../capture/numbers.ts';
 import { tokensOf } from '../../capture/tokens.ts';
-import { compare, parse } from '../../documents/decimal.ts';
+import { type Decimal, compare, parse } from '../../documents/decimal.ts';
 import { namesDay, namesMonth, namesWeekday } from '../../memory/days-said.ts';
 import { refuse } from '../refuse.ts';
 import { isDay } from '../values.ts';
@@ -37,18 +37,38 @@ export function namesRecurrence(words: string, every: Every): boolean {
   return new RegExp(`\\b(?:(?:a|each|every|per)\\s+${every}|${frequency})\\b`, 'i').test(words);
 }
 
+interface Part {
+  from: number;
+  to: number;
+  word: string;
+  figures: Decimal[];
+}
+
+/** Keep a spoken number together, just like a number written in digits. */
+export function partsOf(text: string): Part[] {
+  const tokens = tokensOf(text);
+  const parts: Part[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (token === undefined) break;
+    const readings = numbersAt(tokens, i);
+    const end = Math.max(i + 1, ...readings.map((x) => x.to));
+    const figures = readings.flatMap((x) => (x.to === end ? [x.value] : []));
+    parts.push({ ...token, to: tokens[end - 1]?.to ?? token.to, figures });
+    i = end;
+  }
+  return parts;
+}
+
 /** A length of time has both a number and its unit together. */
 function namesSpan(words: string, count: number, unit: string): boolean {
-  const tokens = tokensOf(words);
-  return tokens.some((token, i) => {
-    const matches = (to: number): boolean => {
-      const word = tokens[to]?.word;
-      return word === unit || word === unit + 's';
-    };
-    if (count === 1 && token.word === 'a' && matches(i + 1)) return true;
-    return numbersAt(tokens, i).some(
-      ({ value, to }) => matches(to) && compare(value, { c: BigInt(count), e: 0 }) === 0,
-    );
+  const parts = partsOf(words);
+  return parts.some(({ word, figures }, i) => {
+    const next = parts[i + 1]?.word;
+    if (next !== unit && next !== unit + 's') return false;
+    if (count === 1 && word === 'a') return true;
+    return figures.some((d) => compare(d, { c: BigInt(count), e: 0 }) === 0);
   });
 }
 
@@ -100,15 +120,7 @@ export function timeOf(until: string, words: string, today: string): Time {
 /** Whether a text says this number, in digits or in words. */
 export function saysNumber(text: string, n: number): boolean {
   const wanted = parse(String(n));
-  if (wanted === null) return false;
-  const tokens = tokensOf(text);
-  for (let i = 0; i < tokens.length;) {
-    const readings = numbersAt(tokens, i);
-    const end = Math.max(i + 1, ...readings.map((x) => x.to));
-    if (readings.some((x) => x.to === end && compare(x.value, wanted) === 0)) return true;
-    i = end;
-  }
-  return false;
+  return wanted !== null && partsOf(text).some((p) => p.figures.some((d) => compare(d, wanted) === 0));
 }
 
 /** The days that count on a day: those of the whole aim, or of its week, month or year in which that day is. */

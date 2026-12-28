@@ -13,7 +13,7 @@ import { conditionsOf } from '../schema.ts';
 import { type Collection, type FieldDef, textOf } from '../types.ts';
 import { digitsOf } from '../values.ts';
 import { levelOf } from './course.ts';
-import { namesRecurrence, periodOf, saysNumber, spanOn, timeOf } from './days.ts';
+import { namesRecurrence, partsOf, periodOf, saysNumber, spanOn, timeOf } from './days.ts';
 import { EVERY, type Every, type What } from './types.ts';
 
 export interface Heard {
@@ -25,13 +25,15 @@ export interface Heard {
 const flat = (s: string): string => s.normalize('NFKC').toLowerCase().replaceAll(/\s+/g, ' ').trim();
 
 /** Quotes may start or end beside punctuation, but never inside a word or a figure such as 20 or 2,000. */
-function quotes(text: string, phrase: string): boolean {
-  if (phrase === '') return true;
-  const tokens = tokensOf(text);
-  const cuts = (at: number): boolean => tokens.some((t) => t.from < at && at < t.to);
-  for (let i = text.indexOf(phrase); i >= 0; i = text.indexOf(phrase, i + 1))
-    if (!cuts(i) && !cuts(i + phrase.length)) return true;
-  return false;
+function quotes(text: string, ...phrases: string[]): boolean {
+  const inside = new Uint8Array(text.length + 1);
+  for (const { from, to } of partsOf(text)) inside.fill(1, from + 1, to);
+  return phrases.every((phrase) => {
+    if (phrase === '') return true;
+    for (let i = text.indexOf(phrase); i >= 0; i = text.indexOf(phrase, i + 1))
+      if (inside[i] === 0 && inside[i + phrase.length] === 0) return true;
+    return false;
+  });
 }
 
 /** The words of the owner on which an aim stands. They have to be in what they said now, letter for letter. */
@@ -39,7 +41,7 @@ export function heardIn(r: Reader, w: { runId: string; space: string }, quoted: 
   const { number, time } = (quoted ?? {}) as JsonObject;
   const [n, at] = [flat(textOf(number)), flat(textOf(time))];
   const own = askedBy(r, w.runId).filter((m) => m.isTheirs && saidOn(r, m.id, w.space) !== null);
-  const found = own.findLast((m) => quotes(flat(m.words), n) && quotes(flat(m.words), at));
+  const found = own.findLast((m) => quotes(flat(m.words), n, at));
   if (found === undefined)
     throw new XinuError(
       'policy_blocked',
@@ -200,13 +202,12 @@ export function changedWhat(
       ...(every === undefined ? {} : { every }),
       ...(time?.within === undefined || every !== undefined ? {} : { within: time.within }),
     };
-    const since =
-      every === undefined
-        ? time?.within === undefined ? undefined : time.since
-        : every === was.every ? undefined : periodOf(every, today).from;
+    let since: string | undefined;
+    if (every !== undefined && every !== was.every) since = periodOf(every, today).from;
+    else if (every === undefined && time?.within !== undefined) since = time.since;
     if (since !== undefined && since !== was.since)
       next = {
-        ...{ ...next, since, from: every === undefined ? time?.from ?? today : today },
+        ...{ ...next, since, from: every === undefined ? (time?.from ?? today) : today },
         start: levelOf(r, c, keepers, was, { since, to: today }).n,
       };
   }
