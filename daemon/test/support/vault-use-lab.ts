@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { ApprovalCard, VaultEnvelopeAnswer, VaultOffer } from '@xinu/proto';
+import type { ApprovalCard, JsonObject, VaultEnvelopeAnswer, VaultOffer } from '@xinu/proto';
 import { canonicalJson, sha256Hex, verifySignature } from '@xinu/proto/signing';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
@@ -8,11 +8,13 @@ import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/c
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import type { DaemonModule } from '../../src/host.ts';
+import { coreShellModule } from '../../src/tools/shell/module.ts';
 import { vaultUseModule } from '../../src/vault/use/module.ts';
 import { openSites, testChrome } from './browser-lab.ts';
 import { textOf as sealedText, wrapOf } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
+import { plainRunner } from './plain-runner.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { fakeTool, words } from './tool-start.ts';
 import { PairOfKeys, sealFor } from './vault-keys.ts';
@@ -22,6 +24,7 @@ import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 export const SHOP = 'https://shop.example.com';
 export const NAME = 'canary-robin@example.com';
 export const PASSWORD = 'canary-7312-Quill&x';
+export const MADE_UP = 'canary-robin-zebra-heron';
 const FLOW = [stepOf('/login', ['mail', 'pass'])];
 
 type Went = 'ok' | 'code' | Exclude<SignInFailure, 'needs_code' | 'to_confirm'>;
@@ -103,6 +106,13 @@ function played(page: PlayedPage) {
 export const signsIn = (site = SHOP): Turn => ({
   events: [{ tool_call: { name: 'sign_in', args: { op: 'sign_in', site } } }, { stop: 'tool_calls' }],
 });
+/** The bot gives something out of the vault to a service or to a command. */
+export const gives = (args: JsonObject): Turn => ({
+  events: [{ tool_call: { name: 'vault', args: { op: 'use', ...args } } }, { stop: 'tool_calls' }],
+});
+export const finds = (query = ''): Turn => ({
+  events: [{ tool_call: { name: 'vault', args: { op: 'find', query } } }, { stop: 'tool_calls' }],
+});
 export const reads = (text = ''): Turn => ({
   events: [{ tool_call: { name: 'read_test_text', args: { op: 'read', text } } }, { stop: 'tool_calls' }],
 });
@@ -114,6 +124,8 @@ export interface UseLab {
   page: PlayedPage;
   /** Keeps a login for the site, and gives its item. */
   keep(o?: { site?: string; seed?: string; password?: string }): Promise<string>;
+  /** Keeps an access key, and gives its item. */
+  keepKey(o?: { value?: string; title?: string }): Promise<string>;
   /** The approval card that waits. */
   card(): ApprovalCard;
   /** The owner's yes, with the key of the item for the offer on the card. `with`: another key, or none. */
@@ -129,12 +141,14 @@ export interface UseLab {
  */
 export async function useLab(
   t: TestContext,
-  turns: Turn[],
+  turns: Turn[] | (() => Turn | undefined),
   o: {
     isOpen?: boolean;
     again?: UseLab;
     shows?: () => string;
     web?: FixtureWeb;
+    /** Invented services, where a request can go. The browser is still played. */
+    internet?: FixtureWeb;
     /** What came to the owner's phone. It is read behind the same questions as the real messages. */
     texts?: readonly SentCode[];
   } = {},
@@ -149,12 +163,18 @@ export async function useLab(
     tools: [look],
     ...(o.web === undefined
       ? {
-          swap: (m) =>
-            m.name === 'vault_use'
-              ? vaultUseModule({ isOpen: o.isOpen ?? true, fill: played(page) })
-              : m.name === 'credentials_codes' && o.texts !== undefined
-                ? withTexts(m, o.texts)
-                : m,
+          ...(o.internet === undefined ? {} : { web: o.internet }),
+          swap: (m, root) =>
+            m.name === 'core-shell'
+              ? coreShellModule({ folder: root, runner: plainRunner })
+              : m.name === 'vault_use'
+                ? vaultUseModule({
+                    ...{ isOpen: o.isOpen ?? true, fill: played(page) },
+                    ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
+                  })
+                : m.name === 'credentials_codes' && o.texts !== undefined
+                  ? withTexts(m, o.texts)
+                  : m,
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined
@@ -180,6 +200,12 @@ export async function useLab(
             ...(seed === undefined ? [] : [{ name: 'seed', value: seed }]),
           ],
         },
+      });
+      return (chip as { item: string }).item;
+    },
+    async keepKey({ value = MADE_UP, title = 'Robot service' } = {}) {
+      const { chip } = await phone.change('POST', '/secrets/vault', {
+        item: { ...{ space: 'personal', kind: 'key', title }, fields: [{ name: 'key', value }] },
       });
       return (chip as { item: string }).item;
     },

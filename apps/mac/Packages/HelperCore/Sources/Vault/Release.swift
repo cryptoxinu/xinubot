@@ -153,7 +153,9 @@ extension VaultSealer {
     guard use.item == e.item, use.version == e.version, p.content.space == e.space else {
       throw HelperFailure(.approvalMismatch, "the permission is for another item")
     }
-    guard case .site(let site) = use.place, Origin.fault(site.origin) == nil else {
+    // A login is typed into a page by the tool that signs in, and everything else is given by the tool of the vault: what
+    // the owner read beside the button belongs to the one or to the other.
+    guard Self.isWell(use.place), (p.content.tool == "sign_in") == Self.isSite(use.place) else {
       throw Self.wrongPlace
     }
     // A card is paid with at the checkout alone (R-324), and nobody has read what is only held.
@@ -165,7 +167,7 @@ extension VaultSealer {
     else { throw HelperFailure(.invalidArgument, "the item has no such field") }
     try mayLeave(e.item)
 
-    let key = try p.authority.map { try approved(p, $0, payload, use) } ?? always(p, site)
+    let key = try p.authority.map { try approved(p, $0, payload, use) } ?? always(p, use.place)
     let fields = try VaultBox.open(e, key)
     let given = fields.filter { wanted.contains($0.name) }
     releases.gave(
@@ -177,6 +179,28 @@ extension VaultSealer {
       releases.hold(code, for: try digest(p.content), run: p.run)
     }
     return .init(fields: try given.map { .init(name: $0.name, value: try $0.value.text()) })
+  }
+
+  /// A person and a file are no places here yet.
+  private static func isWell(_ place: VaultPlace) -> Bool {
+    switch place {
+    case .site(let its): Origin.fault(its.origin) == nil
+    case .service(let its):
+      Origin.fault(its.origin) == nil && its.origin.hasPrefix("https://") && !its.field.isEmpty
+    case .command(let its): !its.prefix.isEmpty
+    case .person: false
+    }
+  }
+  private static func isSite(_ place: VaultPlace) -> Bool {
+    if case .site = place { true } else { false }
+  }
+  /// Whether the owner signed for this very place. Where the sign-in of a site begins is no part of it.
+  private static func isSame(_ a: VaultPlace, _ b: VaultPlace) -> Bool {
+    if case .site(let one) = a, case .site(let other) = b {
+      one.origin == other.origin
+    } else {
+      a == b
+    }
   }
 
   private static let wrongPlace = HelperFailure(
@@ -229,15 +253,12 @@ extension VaultSealer {
   }
 
   /// "Always": only for a run that comes from the owner, at a place and for the bots that they signed for.
-  private func always(_ p: VaultReleaseParams, _ site: SitePlace) throws -> SymmetricKey {
+  private func always(_ p: VaultReleaseParams, _ place: VaultPlace) throws -> SymmetricKey {
     let chosen = state.now.chosen(p.envelope.item)
     guard chosen.choice == .always, let scope = chosen.scope, p.origin == .owner,
       let wrap = p.hostWrap
     else { throw Self.asks }
-    let isPlace = scope.places.contains {
-      if case .site(let its) = $0 { its.origin == site.origin } else { false }
-    }
-    guard isPlace else {
+    guard scope.places.contains(where: { Self.isSame($0, place) }) else {
       throw HelperFailure(
         .needsApproval, "this place is new for the item", details: ["reason": .string("new_place")])
     }

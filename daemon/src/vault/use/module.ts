@@ -4,21 +4,27 @@ import { registerSignInTier } from '../../browser/module.ts';
 import { Fill } from '../../credentials/fill.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
 import { onRunEnd } from '../../engine/registry.ts';
-import { type Reader, findRun, readAction } from '../../engine/rows.ts';
+import { type Reader, findRun, readAction, readRun } from '../../engine/rows.ts';
 import type { Action, Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
+import { registerFacts, registerHelperGated } from '../../policy/index.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 import { type Tx, openOf } from '../../store/index.ts';
+import type {} from '../../tools/shell/module.ts';
 import { SIGN_IN_TOOL } from '../../tools/sign-in/sign-in-tool.ts';
-import { Offers } from './offers.ts';
-import { type LoginUse, loginFor } from './plan.ts';
+import { Http } from '../../web/http.ts';
+import { Giver } from './give.ts';
+import { useOf } from './items.ts';
+import { type Offered, Offers } from './offers.ts';
+import { loginFor } from './plan.ts';
 import type {} from './port.ts';
 import { endLeftUses, holdsValues, usesSince } from './rows.ts';
 import { scrubbed } from './scrub.ts';
 import { type UseParts, VaultSignIn } from './sign-in.ts';
 import { VAULT_USE } from './switch.ts';
+import { VAULT_TOOL, vaultTool } from './tool.ts';
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -30,11 +36,15 @@ export interface VaultUseOptions {
   isOpen?: boolean;
   /** For tests: what types a login into a page, where there is no Chrome. */
   fill?: UseParts['fill'];
+  /** Only a test gives it: who signed the certificates of its internet. */
+  ca?: string;
 }
 
 type Used = Pick<Action, 'tool' | 'target'>;
 const useIn = ({ tool, target }: Used): VaultUseTarget | null =>
-  tool === SIGN_IN_TOOL && typeof target['item'] === 'string' ? (target as unknown as VaultUseTarget) : null;
+  (tool === SIGN_IN_TOOL || tool === VAULT_TOOL) && typeof target['item'] === 'string'
+    ? (target as unknown as VaultUseTarget)
+    : null;
 
 /** Lets a bot use a login that the owner keeps, without ever having it (L82a). */
 export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
@@ -46,12 +56,37 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
     name: 'vault_use',
     core: false,
     requires: ['audit', 'policy'],
-    wants: ['signInBrowser'],
+    wants: ['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands'],
     wire(h) {
       begun = h.clock.now();
       const helper = () => h.optional('helper');
       const offers = new Offers({ clock: () => h.clock, helper });
       const made = (): VaultSignIn => (signIn ??= signInOn(h, offers, o.fill));
+
+      const giver = (): Giver =>
+        new Giver({
+          ...{ clock: h.clock, newId: idMaker(h.clock), store: () => h.store, helper, offers },
+          ...{ audit: () => h.port('audit'), policy: () => h.port('policy') },
+          used: (t, item) => {
+            tellOfMany(t, item, h.clock.now());
+          },
+        });
+      const { ca } = o;
+      const http = new Http({
+        ...{ clock: h.clock, dialer: () => h.port('guardedDialer') },
+        ...(ca === undefined ? {} : { ca }),
+      });
+      h.extend('toolRegistry', (r) => {
+        r.register(
+          vaultTool({
+            ...{ store: () => h.store, http, giver, commands: () => h.optional('commands') },
+            // Without Xinu Host there is no vault.
+            isOpen,
+          }),
+        );
+      });
+      registerFacts(VAULT_TOOL, '*', []);
+      registerHelperGated(VAULT_TOOL, 'use', null);
 
       registerSignInTier({
         tier: 1,
@@ -114,8 +149,14 @@ function isClosed(h: Host, account: string, { id, space }: Pick<Run, 'id' | 'spa
   }
 }
 
-/** The login of the action, as it is now. */
-function wanted(r: Reader, h: Host, a: Action, target: VaultUseTarget): LoginUse | null {
+/** What the action uses, as it is now. */
+function wanted(r: Reader, h: Host, a: Action, target: VaultUseTarget): Offered | null {
+  if (a.tool === VAULT_TOOL) {
+    const run = readRun(r, a.runId);
+    const [field = ''] = target.fields;
+    const use = useOf(r, run, { item: target.item, field, place: target.place });
+    return use?.version === target.version ? use : null;
+  }
   const site = target.place.kind === 'site' ? target.place.origin : '';
   const login = loginFor(r, { runId: a.runId, account: target.account ?? null, site }, (account, run) =>
     isClosed(h, account, run),

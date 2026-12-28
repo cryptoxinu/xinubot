@@ -206,7 +206,10 @@ export const modules = (o: {
           { module: codesModule(), whenPaused: true as const },
           // What the owner keeps in the vault, used for them without the bot ever having it (L82a).
           {
-            module: vaultUseModule(o.vaultUse === undefined ? {} : { isOpen: o.vaultUse }),
+            module: vaultUseModule({
+              ...(o.vaultUse === undefined ? {} : { isOpen: o.vaultUse }),
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
             whenPaused: true as const,
           },
         ]

@@ -30,6 +30,7 @@ enum ActionWords {
     case ("mail", "label"): return "Label mail"
     case ("mail", "archive"): return "Archive mail"
     case ("mail", "leave_list"): return "Leave a mailing list"
+    case ("vault", "use"): return use(content.target)
     case ("calendar", "create"): return "Create an event"
     case ("calendar", "update"): return "Change an event"
     case ("calendar", "delete"): return "Delete an event"
@@ -47,6 +48,15 @@ enum ActionWords {
     case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay at a shop"
     case ("computer", "act"): return "Control your Mac"
     default: return other(content)
+    }
+  }
+
+  /// By where it goes: the name of the item stands among the facts.
+  private static func use(_ target: JSONObject) -> String {
+    switch vaultUse(target)?.place {
+    case .command: "Give something from your vault to a command"
+    case .person: "Send something from your vault"
+    default: "Use something from your vault"
     }
   }
 

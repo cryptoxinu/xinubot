@@ -222,7 +222,7 @@ private struct ActPage: View {
     if !approval.earlier.isEmpty { earlier }
     StrangeWarnings(strange: model.strange)
     Facts {
-      if let use = approval.vault { SignedFact("Login", UseWords.item(use)) }
+      if let use = approval.vault { SignedFact(VaultWords.kind(use.kind), UseWords.item(use)) }
       if let text = ShortText.of(approval.payloadText) {
         SignedFact(content.tool == "sign_in" && approval.vault == nil ? "Login" : "What", text)
           .accessibilityIdentifier("signing.payload")

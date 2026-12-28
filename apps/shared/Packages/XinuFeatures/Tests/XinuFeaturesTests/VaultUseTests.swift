@@ -50,6 +50,32 @@ import XinuVerify
       ActionWords.prompt(content) == "Sign in with your saved login: bank.example")
   }
 
+  /// What goes to a service or to a command says so, and never that it is typed into a page.
+  @Test func aServiceAndACommandAreNamed() {
+    func use(_ place: JSONObject) -> ActionContent {
+      samples.action(
+        tool: "vault", operation: "use",
+        target: [
+          "item": .string("itm_1"), "version": .integer(1), "fields": .array([.string("key")]),
+          "place": .object(place),
+        ], payload: "GET https://api.example/v1/me")
+    }
+    let service = use([
+      "kind": .string("service"), "origin": .string("https://api.example"),
+      "field": .string("x-key"),
+    ])
+    #expect(ActionWords.question(service) == "Use something from your vault?")
+    #expect(ActionWords.place(service.target)?.words == "api.example")
+    let command = use([
+      "kind": .string("command"), "prefix": .array([.string("gpg"), .string("--import")]),
+    ])
+    #expect(ActionWords.question(command) == "Give something from your vault to a command?")
+    #expect(ActionWords.place(command.target)?.words == "gpg --import")
+    let place = VaultPlace.command(CommandPlace(prefix: ["gpg", "--import"]))
+    #expect(UseWords.always(place) == "Always for “gpg --import”")
+    #expect(UseWords.unseen(place).contains("without any network"))
+  }
+
   /// What is unusual about an address stays on it.
   @Test func anotherPortIsSaid() {
     let port = content("https://bank.example:8443")

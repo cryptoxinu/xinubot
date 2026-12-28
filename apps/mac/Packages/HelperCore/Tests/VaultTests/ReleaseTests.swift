@@ -42,11 +42,12 @@ private struct Uses {
   }
 
   func content(
-    _ place: VaultPlace = shop, fields: [String] = ["user", "password"], bot: String = "sage"
+    _ place: VaultPlace = shop, fields: [String] = ["user", "password"], bot: String = "sage",
+    tool: (String, String) = ("sign_in", "sign_in")
   ) throws -> ActionContent {
     let use = VaultUseTarget(item: b.item, version: 1, fields: fields, place: place)
     return ActionContent(
-      tool: "sign_in", operation: "sign_in", bot: bot, space: "personal", machine: "host",
+      tool: tool.0, operation: tool.1, bot: bot, space: "personal", machine: "host",
       binding: 1, target: try jsonValue(use).fields, payloadSha256: sha256Hex(payload))
   }
 
@@ -150,6 +151,52 @@ private struct Uses {
     let params = try await uses.allowed(uses.content())
     uses.b.clock.advance(VaultReleases.seconds + 1)
     #expect(await lateCode { try await uses.release(params) } != nil)
+  }
+
+  /// L82b: a request and a command get it from the tool of the vault, and a page from the one that signs in.
+  @Test func aServiceAndACommandGetItFromTheirToolAlone() async throws {
+    let vault = ("vault", "use")
+    let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
+    let command = VaultPlace.command(.init(prefix: ["gpg", "--import"]))
+    for place in [service, command] {
+      let uses = try await Uses()
+      let good = try await uses.allowed(
+        uses.content(place, fields: ["password"], tool: vault))
+      #expect(try await uses.release(good) == ["password": password])
+      let wrong = try await uses.allowed(uses.content(place, fields: ["password"]))
+      #expect(await lateCode { try await uses.release(wrong) } == .policyBlocked)
+    }
+    let open = VaultPlace.service(.init(origin: "http://api.example", field: "x-key"))
+    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    let nothing = VaultPlace.command(.init(prefix: []))
+    for place in [open, person, nothing, shop] {
+      let uses = try await Uses()
+      let params = try await uses.allowed(uses.content(place, fields: ["password"], tool: vault))
+      #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
+    }
+  }
+
+  /// "Always" is for the very header and the very words.
+  @Test func alwaysHoldsForTheVeryServiceAndCommand() async throws {
+    let vault = ("vault", "use")
+    let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
+    let command = VaultPlace.command(.init(prefix: ["gpg", "--import"]))
+    let uses = try await Uses()
+    let wrap = try await uses.always(
+      .init(places: [service, command], everyBot: false, bots: ["sage"]))
+    let others: [VaultPlace] = [
+      .service(.init(origin: "https://api.example", field: "x-other")),
+      .command(.init(prefix: ["gpg"])), .command(.init(prefix: ["gpg", "--import", "x"])),
+    ]
+    for (place, opens) in [(service, true), (command, true)] + others.map({ ($0, false) }) {
+      let params = uses.params(
+        try uses.content(place, fields: ["password"], tool: vault), hostWrap: wrap)
+      if opens {
+        #expect(try await uses.release(params) == ["password": password])
+      } else {
+        #expect(await lateCode { try await uses.release(params) } == .needsApproval)
+      }
+    }
   }
 
   /// "Never" and removal win over a yes that was given before.

@@ -1,0 +1,92 @@
+import type { VaultEnvelope, VaultHint, VaultKind, VaultPlace, VaultWrap } from '@xinu/proto';
+import { type Reader, findRun } from '../../engine/rows.ts';
+import type { Run } from '../../engine/types.ts';
+import { sameJson } from '../../policy/case.ts';
+import { doubtOf } from '../../policy/steps.ts';
+import type { Row } from '../../store/index.ts';
+import { choiceOf, scopeOf } from '../choice.ts';
+import { chipFits } from '../visibility.ts';
+import { botsOf } from './plan.ts';
+
+const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
+
+/** An item of the vault that a run may use, and nothing of what is in it. */
+export interface KeptItem {
+  item: string;
+  version: number;
+  kind: VaultKind;
+  title: string;
+  hint: VaultHint;
+  /** The names of its fields, without the seed of a code: nobody is given that. */
+  fields: string[];
+  places: VaultPlace[];
+  choice: 'ask' | 'always';
+}
+/** One field of it on its way to one place. */
+export interface ItemUse extends Pick<KeptItem, 'item' | 'version' | 'kind' | 'title' | 'hint'> {
+  fields: [string];
+  place: VaultPlace;
+  envelope: VaultEnvelope;
+  hostWrap: VaultWrap | null;
+  /** The owner's "Always" holds for this run, this bot and this very place. */
+  isAlways: boolean;
+}
+
+/**
+ * What the bots of a run may use (R-321), said to nobody else: an item of another space or for other bots is none here,
+ * nor one that was given in a talk of a single device. A card is paid with at a checkout and goes nowhere else (R-324).
+ */
+function rowsFor(r: Reader, run: Run): Row[] {
+  const bots = botsOf(r, run);
+  const talk = findRun(r, run.rootId)?.threadId ?? run.threadId;
+  return r
+    .prepare(
+      `SELECT i.*, v.envelope, v.host_wrap, v.fields FROM vault_items i
+       JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
+       WHERE i.space = ? AND i.state = 'in_force' AND i.kind <> 'card' ORDER BY i.title, i.id`,
+    )
+    .all([run.space])
+    .filter((row) => {
+      const { everyBot, bots: named } = scopeOf(row);
+      return (
+        (everyBot || bots.every((b) => named.includes(b))) &&
+        choiceOf(r, row) !== 'never' &&
+        chipFits(r, String(row['id']), talk)
+      );
+    });
+}
+
+const itemOf = (r: Reader, row: Row): KeptItem => ({
+  ...{ item: String(row['id']), version: Number(row['version']), kind: row['kind'] as VaultKind },
+  ...{ title: String(row['title']), hint: parsed<VaultHint>(row['hint']), places: scopeOf(row).places },
+  fields: parsed<{ name: string }[]>(row['fields'])
+    .map((f) => f.name)
+    .filter((name) => name !== 'seed'),
+  choice: choiceOf(r, row) === 'always' ? 'always' : 'ask',
+});
+
+export const itemsFor = (r: Reader, run: Run): KeptItem[] => rowsFor(r, run).map((row) => itemOf(r, row));
+
+/** Null: there is no such item for this run, or it has no such field. */
+export function useOf(
+  r: Reader,
+  run: Run,
+  o: { item: string; field: string; place: VaultPlace },
+): ItemUse | null {
+  const row = rowsFor(r, run).find((x) => x['id'] === o.item);
+  if (row === undefined) return null;
+  const { item, version, kind, title, hint, fields, places, choice } = itemOf(r, row);
+  if (!fields.includes(o.field)) return null;
+  const wrap = row['host_wrap'];
+  const isAlways =
+    choice === 'always' &&
+    typeof wrap === 'string' &&
+    places.some((p) => sameJson(p, o.place)) &&
+    run.origin === 'owner' &&
+    doubtOf(r, run) === null;
+  return {
+    ...{ item, version, kind, title, hint, fields: [o.field], place: o.place, isAlways },
+    envelope: parsed<VaultEnvelope>(row['envelope']),
+    hostWrap: typeof wrap === 'string' ? parsed<VaultWrap>(wrap) : null,
+  };
+}

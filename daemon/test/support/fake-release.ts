@@ -6,6 +6,7 @@ import type {
   VaultChoice,
   VaultEnvelope,
   VaultField,
+  VaultPlace,
   VaultSignedScope,
   VaultUseTarget,
   VaultWrap,
@@ -23,6 +24,12 @@ export interface Behind {
   byKey(e: VaultEnvelope, key: string): VaultField[];
   signs: SigningKey;
 }
+
+/** Where it goes, in one word. Empty: Xinu Host gives nothing there. */
+const placeOf = (p: VaultPlace): string =>
+  p.kind === 'site' || p.kind === 'service' ? p.origin : p.kind === 'command' ? p.prefix.join(' ') : '';
+/** Where the sign-in of a site begins is no part of what is compared. */
+const bare = (p: VaultPlace) => (p.kind === 'site' ? { kind: p.kind, origin: p.origin } : { ...p });
 
 const FIVE_MINUTES = 300_000;
 /** The code that belongs to a seed. The real one follows RFC 6238, which its own tests check. */
@@ -69,11 +76,11 @@ export class FakeReleases {
 
   release(p: HelperParams['vault.release']): HelperResults['vault.release'] {
     const use = p.content.target as unknown as VaultUseTarget;
-    const place = use.place.kind === 'site' ? use.place.origin : '';
+    const place = placeOf(use.place);
     const note = { item: use.item, place, origin: p.origin };
     const under = p.authority === undefined ? ('always' as const) : ('once' as const);
     try {
-      const fields = this.#release(p, use, place);
+      const fields = this.#release(p, use);
       this.asked.push({ ...note, under, how: 'given' });
       this.out.push(...fields.filter((f) => f.name !== 'user').map((f) => f.value));
       return { fields };
@@ -82,19 +89,17 @@ export class FakeReleases {
       throw e;
     }
   }
-  #release(
-    p: HelperParams['vault.release'],
-    use: VaultUseTarget,
-    place: string,
-  ): { name: string; value: string }[] {
+  #release(p: HelperParams['vault.release'], use: VaultUseTarget): { name: string; value: string }[] {
     const e = p.envelope;
     if (use.item !== e.item || use.version !== e.version)
       throw new VaultRefusal('the permission is for another item', 'approval_mismatch');
-    if (place === '' || e.kind === 'card' || e.held === true)
+    if ((p.content.tool === 'sign_in') !== (use.place.kind === 'site'))
+      throw new VaultRefusal('this does not go there', 'policy_blocked');
+    if (placeOf(use.place) === '' || e.kind === 'card' || e.held === true)
       throw new VaultRefusal('this does not go there', 'policy_blocked');
     if (use.fields.includes('seed')) throw new VaultRefusal('never given out', 'invalid_argument');
     this.#mayLeave(e.item);
-    const all = p.authority === undefined ? this.#always(p, place) : this.#approved(p, use);
+    const all = p.authority === undefined ? this.#always(p, use) : this.#approved(p, use);
     const given = all.filter((f) => use.fields.includes(f.name));
     this.#gave(
       p.run,
@@ -121,9 +126,10 @@ export class FakeReleases {
       throw new VaultRefusal('this use has to be asked for anew', 'approval_expired');
     return this.#behind.byKey(envelope, offer.key.open(`${wrap.encapsulated}.${wrap.sealed}`));
   }
-  #always({ envelope, hostWrap, origin, content, root }: HelperParams['vault.release'], place: string) {
+  #always({ envelope, hostWrap, origin, content, root }: HelperParams['vault.release'], use: VaultUseTarget) {
     const { choice, scope } = this.#behind.chosen(envelope.item) ?? { choice: 'ask' as const };
-    const isPlace = scope?.places.some((x) => x.kind === 'site' && x.origin === place) === true;
+    const isPlace =
+      scope?.places.some((x) => canonicalJson(bare(x)) === canonicalJson(bare(use.place))) === true;
     const isBot = scope?.everyBot === true || [content.bot, root].every((b) => scope?.bots.includes(b));
     if (choice !== 'always' || origin !== 'owner' || hostWrap === undefined || !isPlace || !isBot)
       throw new VaultRefusal('the owner is asked for this use', 'needs_approval');

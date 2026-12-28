@@ -21,7 +21,8 @@ export interface NewUse {
   root: string;
   origin: RunOrigin;
   place: VaultPlace;
-  account: string;
+  /** The connection that it signs in to. */
+  account: string | null;
   under: 'once' | 'always';
 }
 

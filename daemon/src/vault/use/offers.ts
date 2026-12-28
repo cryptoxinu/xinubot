@@ -1,17 +1,21 @@
-import type { VaultUseShown, VaultWord, VaultWrap } from '@xinu/proto';
+import type { VaultKind, VaultUseShown, VaultWord, VaultWrap } from '@xinu/proto';
 import { parseVaultOffer } from '@xinu/proto/signing';
 import type { Reader } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Helper } from '../../helper/client.ts';
 import type { Clock } from '../../ports.ts';
-import type { LoginUse } from './plan.ts';
 
 interface Held {
   shown: VaultUseShown;
   until: number;
   wrap: VaultWrap | null;
 }
+
+/** What is used, as the card shows it. */
+export type Offered = Pick<VaultUseShown, 'item' | 'version' | 'title' | 'hint' | 'fields' | 'place'> & {
+  kind?: VaultKind;
+};
 
 /**
  * What a card of a use shows, and the key of the item that the owner's device sends with their approval. It is in memory
@@ -27,7 +31,7 @@ export class Offers {
   }
 
   /** Before the card is drawn. Without an offer nobody could allow the use, so then nobody is asked. */
-  async make(a: Pick<Action, 'id' | 'digest'>, u: LoginUse): Promise<void> {
+  async make(a: Pick<Action, 'id' | 'digest'>, u: Offered): Promise<void> {
     const helper = this.#helper();
     if (helper === null) throw new XinuError('vault_unavailable', 'the vault on this Mac does not answer');
     const { offer } = await helper.call('vault.offer', {
@@ -75,7 +79,7 @@ export class Offers {
   }
 }
 
-const shownOf = (u: LoginUse, offer: VaultWord): VaultUseShown => ({
-  ...{ item: u.item, version: u.version, kind: 'login', title: u.title, hint: u.hint },
+const shownOf = (u: Offered, offer: VaultWord): VaultUseShown => ({
+  ...{ item: u.item, version: u.version, kind: u.kind ?? 'login', title: u.title, hint: u.hint },
   ...{ fields: u.fields, place: u.place, offer },
 });

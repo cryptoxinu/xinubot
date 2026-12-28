@@ -22,7 +22,14 @@ enum UseWords {
     return (VaultWords.name(use.place), isWhole)
   }
 
-  static func always(_ place: VaultPlace) -> String { "Always at \(VaultWords.name(place))" }
+  static func always(_ place: VaultPlace) -> String {
+    let name = VaultWords.name(place)
+    return switch place {
+    case .site, .service: "Always at \(name)"
+    case .person: "Always for \(name)"
+    case .command: "Always for “\(name)”"
+    }
+  }
 
   /// The line of the system's own window.
   static func prompt(_ content: ActionContent, always: Bool) -> String {
@@ -30,7 +37,16 @@ enum UseWords {
     return always ? "\(words). Later uses there need no question." : words
   }
 
-  static let unseen = "Xinu Host types it into the page. No bot and no model sees it."
+  static func unseen(_ place: VaultPlace) -> String {
+    switch place {
+    case .site: "Xinu Host types it into the page. No bot and no model sees it."
+    case .service: "Xinu Bot puts it into this one request. No bot and no model sees it."
+    case .person: "Xinu Bot puts it into this one message. No bot and no model sees it."
+    case .command:
+      "The command reads it, without any network. It is taken out of what the bot sees, but a command "
+        + "can change what it prints, so allow only one that you know."
+    }
+  }
   static let notNow =
     "The vault on your Mac did not answer, so this can only be refused. Ask again later."
   static let stillAsks =
@@ -45,8 +61,10 @@ struct UseSheetPart: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      Text(UseWords.unseen).font(Letters.second).foregroundStyle(Tint.text2)
-        .fixedSize(horizontal: false, vertical: true)
+      if let use = approval.vault {
+        Text(UseWords.unseen(use.place)).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       if let use = approval.vault, let wish = model.usesAfter {
         Toggle(isOn: $model.allowsUsesAfter) {
           Text(address: MarkedText.attributed(UseWords.always(use.place)))

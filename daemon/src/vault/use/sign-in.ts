@@ -19,6 +19,7 @@ import type { Policy } from '../../policy/types.ts';
 import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { SignInTier } from '../../tools/sign-in/sign-in-tool.ts';
+import { askHost } from './ask-host.ts';
 import type { Offers } from './offers.ts';
 import { type LoginUse, PAYLOAD, loginFor, stillMay, targetOf } from './plan.ts';
 import { REFUSED, endUse, forgetWay, insertUse, moveUse, noteRefused, noteWay } from './rows.ts';
@@ -209,24 +210,17 @@ export class VaultSignIn implements SignInTier {
       moveUse(t, u.id, 'released');
     });
     FAULT: fault('vault.use_released');
-    let fields;
-    try {
-      ({ fields } = await helper.call('vault.release', {
-        ...{ content, payload: Buffer.from(PAYLOAD).toString('base64'), envelope: login.envelope },
-        ...{ run: u.root, origin: run.origin, root },
-        ...(authority === undefined ? {} : { authority }),
-        ...(wrap === null ? {} : { wrap }),
-        ...(authority !== undefined || login.hostWrap === null ? {} : { hostWrap: login.hostWrap }),
-      }));
-    } catch (e) {
-      const code = e instanceof XinuError ? e.code : '';
-      // A clear no has given nothing out. After any other end the answer may have been on its way.
-      if (CLEAR.has(code)) this.#end(u, REFUSED, code);
-      return { refused: code === 'host_locked' ? 'host_locked' : 'denied' };
+    const given = await askHost(helper, {
+      ...{ content, payload: new TextEncoder().encode(PAYLOAD), envelope: login.envelope },
+      ...{ hostWrap: login.hostWrap, authority, wrap, run: u.root, root, origin: run.origin },
+    });
+    if ('refused' in given) {
+      if (given.isClear) this.#end(u, REFUSED, given.refused);
+      return { refused: given.refused === 'host_locked' ? 'host_locked' : 'denied' };
     }
     return this.#given(
       u,
-      fields.map(({ name, value }) => ({ name: name === 'user' ? 'username' : 'password', value })),
+      given.fields.map(({ name, value }) => ({ name: name === 'user' ? 'username' : 'password', value })),
     );
   }
   #given(u: Use, fields: { name: LoginField; value: string }[]): Released | { refused: SignInFailure } {
@@ -324,19 +318,6 @@ export class VaultSignIn implements SignInTier {
 }
 
 const no = (reason: SignInFailure): SignInResult & { ok: false } => ({ ok: false, reason });
-/** Xinu Host has said no, and so it gave nothing. */
-const CLEAR: ReadonlySet<string> = new Set([
-  ...[
-    'policy_blocked',
-    'needs_approval',
-    'approval_mismatch',
-    'approval_expired',
-    'bad_signature',
-    'conflict',
-  ],
-  ...['device_revoked', 'stale_epoch', 'invalid_argument', 'not_found', 'unsupported', 'host_locked'],
-  'vault_unavailable',
-]);
 const BY_HAND: ReadonlySet<SignInFailure> = new Set<SignInFailure>([
   ...(['to_confirm', 'needs_code', 'no_form', 'flow_changed', 'unsafe_page', 'wrong_page'] as const),
   ...(['new_account', 'denied', 'account_changed'] as const),

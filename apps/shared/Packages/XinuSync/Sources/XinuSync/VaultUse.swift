@@ -53,13 +53,15 @@ extension VaultDesk {
   }
 
   /// "Always at" this place, for the bots that may use the item now. Nil when the line would say less than is signed: the
-  /// item belongs to other places too, or bots may use it without a question already.
+  /// item belongs to other places too, or bots may use it without a question already. One that belongs nowhere yet gets
+  /// this place.
   public func alwaysWish(for approval: VerifiedApproval) -> VaultWish? {
     guard let use = approval.vault, let item = item(use.item), item.choice == .ask,
-      item.closing != true, item.places == [use.place]
+      item.closing != true, item.places.isEmpty || item.places == [use.place]
     else { return nil }
     var wish = VaultWish(of: item)
     wish.choice = .always
+    wish.places = [use.place]
     return wish
   }
 }

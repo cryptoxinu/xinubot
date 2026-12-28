@@ -223,14 +223,14 @@ export function wordsFor(
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
   const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
-  const signsInTo = keptLoginFor(a);
+  const kept = keptThing(a, nameOf(o.botName));
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
       isErrand
         ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
-        : signsInTo !== null
-          ? `Let ${nameOf(o.botName)} sign in to ${nameOf(signsInTo)} with the login that you keep? The bot never sees it.`
+        : kept !== null
+          ? kept
           : a.operation === 'call' && mcpServer(a.tool) !== null
             ? `${toolIn(r, a.tool)}.`
             : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
@@ -238,7 +238,7 @@ export function wordsFor(
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
-      ...(o.text === null || isErrand || signsInTo !== null ? [] : [sizeOf(o.text)]),
+      ...(o.text === null || isErrand || kept !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [
@@ -251,11 +251,19 @@ export function wordsFor(
   };
 }
 
-/** The host where a login of the owner's goes (L82a). Null: this is no such act. */
-function keptLoginFor({ tool, target }: Action): string | null {
-  const { item, place } = target as { item?: unknown; place?: { origin?: unknown } };
-  if (tool !== 'sign_in' || typeof item !== 'string' || typeof place?.origin !== 'string') return null;
-  return URL.parse(place.origin)?.host ?? place.origin;
+/** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
+function keptThing({ tool, target }: Action, bot: string): string | null {
+  const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };
+  if ((tool !== 'sign_in' && tool !== 'vault') || typeof item !== 'string' || place === undefined)
+    return null;
+  const { origin, prefix } = place;
+  if (Array.isArray(prefix))
+    return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it, the bot does not.`;
+  if (typeof origin !== 'string') return null;
+  const at = nameOf(URL.parse(origin)?.host ?? origin);
+  return tool === 'sign_in'
+    ? `Let ${bot} sign in to ${at} with the login that you keep? The bot never sees it.`
+    : `Let ${bot} send something out of your vault to ${at}? The bot never sees it.`;
 }
 
 /** What brought text from outside, before what was only read in the owner's own folders. */
