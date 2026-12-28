@@ -326,7 +326,7 @@ function sharedOut(
   });
 }
 /** Where an address stands in the place of a name, it is one that they have. */
-const nameFor = (x: Original, entries: readonly Entry[]): string => {
+export const nameFor = (x: Original, entries: readonly Entry[]): string => {
   const isTheirs = (all: readonly Entry[]): boolean => all.some((e) => e.value === x.name);
   return isTheirs(x.entries) && !isTheirs(entries) ? (entries[0]?.value ?? x.name) : x.name;
 };

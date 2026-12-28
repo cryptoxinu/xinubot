@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Handle } from '../../src/connectors/shared/handles.ts';
-import { type PersonPart, handleFrom, narrowed } from '../../src/memory/people.ts';
+import { type PersonPart, handleFrom, narrowed, removePeople } from '../../src/memory/people.ts';
 import { WORK, mail, peopleStart } from '../support/people-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -255,6 +255,82 @@ test('people.give: one address moves, and whoever had it keeps the others', asyn
     [get(falk.entityId)?.name, values(get(falk.entityId))],
     ['Nora Falk', ['falk@post.example']],
   );
+});
+
+test('people.give: the name of whoever had the address stays with them, and never finds the one who has it now', async (t) => {
+  const lab = await peopleStart(t);
+  const { p, people, make, says, get, values } = lab;
+  const named = (name: string) => p.read((r) => people.find(r, WORK, name).map((x) => x.name));
+  const gives = (to: string, address: string) => p.tx((x) => people.give(x, to, mail(address)));
+  for (const [i, had] of [['falk', 'new'], ['new']].entries()) {
+    // Each round has names of its own, so none of them can stand for another one.
+    const [lind, falk] = [`Nora Lind${i}`, `Nora Falk${i}`];
+    const to = make(lind, [mail(`lind${i}`)]).entityId;
+    const from = make(
+      falk,
+      had.map((x) => mail(`${x}${i}`)),
+    ).entityId;
+    says(from, 'investor', 'work-investor');
+    gives(to, `new${i}`);
+    assert.deepEqual(named(falk), [falk], 'it finds them, and nobody else');
+    assert.deepEqual(named(lind), [lind]);
+    const now = get(from);
+    assert.deepEqual(
+      [now?.entityId, now?.name, now?.audience, now?.voicePin, values(now)],
+      [from, falk, 'investor', 'work-investor', had.length === 1 ? [] : [`falk${i}@post.example`]],
+    );
+    assert.deepEqual(
+      [get(to)?.name, get(to)?.audience, values(get(to))],
+      [lind, null, [`lind${i}@post.example`, `new${i}@post.example`]],
+    );
+    // Also after the address has left again, and when the one who had it is removed.
+    const back = p.tx((x) => people.split(x, to, [mail(`new${i}`)]));
+    assert.ok(!back.name.includes('Falk'), back.name);
+    p.tx((x) => {
+      removePeople(x, [from]);
+    });
+    assert.deepEqual(named(falk), []);
+  }
+
+  // One of several who are one had it alone: they stay one, and the name leads to them.
+  const [anna, ben, cleo] = [
+    make('Anna Lee', [mail('a')]),
+    make('Ben Berg', [mail('b')]),
+    make('Cleo', [mail('c')]),
+  ];
+  p.tx((x) => people.merge(x, anna.entityId, ben.entityId, 'owner', 'into'));
+  gives(cleo.entityId, 'b');
+  assert.deepEqual([named('Ben Berg'), named('Cleo')], [['Anna Lee'], ['Cleo']]);
+  assert.deepEqual(
+    [values(get(anna.entityId)), values(get(cleo.entityId))].map((x) => x.length),
+    [1, 2],
+  );
+
+  // An address that stood in the place of a name goes too, and the next one stands there.
+  const nobody = make('y@post.example', [mail('y'), mail('z')]).entityId;
+  gives(cleo.entityId, 'y');
+  assert.deepEqual([get(nobody)?.name, values(get(nobody))], ['z@post.example', ['z@post.example']]);
+
+  // What a stranger called themself goes, and somebody without a name, or with half of it, was nobody else.
+  const dana = make('Dana Reed', [mail('dana')]).entityId;
+  for (const [i, name] of ['Eve Moss', 'Dana'].entries()) {
+    const id = make(name, [mail(`x${i}`)], 'work', 'untrusted').entityId;
+    gives(dana, `x${i}`);
+    assert.equal(get(id)?.entityId, dana, name);
+  }
+  assert.deepEqual([named('Eve Moss'), named('Dana')], [[], ['Dana Reed']]);
+});
+
+test('people.find: whoever is called so is found, and not also somebody to whom another of that name was joined', async (t) => {
+  const { p, people, make } = await peopleStart(t);
+  const named = (name: string) => p.read((r) => people.find(r, WORK, name).map((x) => x.entityId));
+  const lind = make('Nora Lind', [mail('lind')]).entityId;
+  const joined = make('Nora Falk', [mail('one')]).entityId;
+  p.tx((x) => people.merge(x, lind, joined, 'owner', 'into'));
+  assert.deepEqual(named('Nora Falk'), [lind], 'the owner said that they are one');
+  const falk = make('Nora Falk', [mail('two')]).entityId;
+  assert.deepEqual(named('nora falk'), [falk]);
+  assert.deepEqual(named('Nora'), [lind, falk], 'half of a name can be either of them');
 });
 
 test('people.same_person: a known name on a new address is asked about until the owner says no', async (t) => {

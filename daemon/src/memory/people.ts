@@ -8,9 +8,10 @@ import type { Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { namesHandle, sameHandle } from '../voices/addresses.ts';
+import { plain } from '../voices/normalise.ts';
 import { namedLike, takenFor } from '../voices/relations.ts';
 import { note, noted } from './ledger.ts';
-import { type ContactCard, type Holder, addressesOn, meantBy, nameOn } from './people-cards.ts';
+import { type ContactCard, type Holder, addressesOn, canBeOne, meantBy, nameOn } from './people-cards.ts';
 import {
   type Entry,
   type KnownHandle,
@@ -29,7 +30,7 @@ import {
   saidOf,
   without,
 } from './people-handles.ts';
-import { areBothGiven, calledIn, isGiven, rank, sourceOf } from './people-names.ts';
+import { areBothGiven, calledBy, calledIn, isGiven, rank, sourceOf } from './people-names.ts';
 import {
   type Group,
   type Original,
@@ -38,6 +39,7 @@ import {
   headOf,
   joinedOf,
   lessOf,
+  nameFor,
   partedOf,
   stateOf,
   wholeOf,
@@ -252,6 +254,9 @@ export class StoredPeople implements People {
       )
       .all([ctx.space])
       .map((x) => ({ name: String(x['name']), of: String(x['merged_into']) }));
+    // Whoever is called so today is meant, and not also somebody to whom a record of that name was joined.
+    const called = namedLike(people, asked);
+    if (called.some((p) => plain(p.name) === plain(asked))) return called;
     const all = [...people.map((p) => ({ name: p.name, of: p.entityId })), ...names];
     const found = new Set(namedLike(all, asked).map((x) => x.of));
     return people.filter((p) => found.has(p.entityId));
@@ -496,12 +501,52 @@ export class StoredPeople implements People {
       this.#learn(t, ctx, id, { at: [h], more: [h], name: null, origin: 'owner' });
       this.#tell(t, ctx.space, id, [h]);
     } else if (holder.entityId !== id) {
-      // Somebody with other addresses keeps those: only this one was said to belong elsewhere.
-      if (holder.handles.length > 1) this.split(t, holder.entityId, [h]);
-      this.merge(t, id, this.byHandle(t, ctx, h)?.entityId ?? holder.entityId, 'owner');
+      if (!this.#isOnlyThis(t, holder.entityId, row))
+        this.#handOver(t, ctx, { from: holder.entityId, to: id, h });
+      else {
+        // What a stranger called themself there is not another name of the one whose address it is.
+        if (!canBeOne(holder.name, String(row['name'])))
+          this.#change(t, this.#group(t, holder.entityId), (x) => ({ ...x, name: h.value, cardNames: {} }));
+        this.merge(t, id, holder.entityId, 'owner');
+      }
     }
     this.#change(t, this.#group(t, id), (x) => ({ ...x, entries: saidOf(x.entries, h) }));
     return personOf(this.#row(t, id));
+  }
+
+  /**
+   * Nobody but this address: they have no name, one that can be that of whoever gets it, or only what a stranger called
+   * themself and the owner has said nothing of.
+   */
+  #isOnlyThis(r: Reader, id: string, into: Row): boolean {
+    const row = this.#row(r, id);
+    const g = groupOf(r, row);
+    if (g.all.length > 1 || wholeOf(g).entries.length > 1) return false;
+    const { isStranger, isConfirmed, name } = holderOf(row);
+    return calledIn(row).isAddress || canBeOne(name, String(into['name'])) || (isStranger && !isConfirmed);
+  }
+  /**
+   * The address alone goes to somebody else. Whoever had it keeps their name, their other addresses and what the owner has
+   * said of them, also without any address, and none of that comes along: a name leads to one person.
+   */
+  #handOver(t: Tx, ctx: PeopleContext, { from, to, h }: { from: string; to: string; h: Handle }): void {
+    const g = this.#group(t, from);
+    const entry = wholeOf(g).entries.find((e) => isSame(e, h)) ?? h;
+    const { kind, value, accountId } = entry;
+    const moved: Entry = { kind, value, ...(accountId === undefined ? {} : { accountId }) };
+    const left = g.all.map((x) => {
+      const entries = without(x.entries, [h]);
+      return { ...x, entries, name: nameFor(x, entries) };
+    });
+    // A record that was this address and nothing else has nobody left in it.
+    const gone = g.all.flatMap((x, i) =>
+      left[i]?.entries.length === 0 && calledBy(x, x.entries).isAddress ? [x.id] : [],
+    );
+    keepLeft(t, { ...g, all: left }, gone.length === g.all.length ? [] : gone);
+    this.#learn(t, ctx, to, { at: [h], more: [moved], name: null, origin: 'owner' });
+    // The next card that names both does not make them one again.
+    for (const x of this.#group(t, from).all) this.apart(t, x.id, to);
+    this.#tell(t, ctx.space, to, [moved]);
   }
 
   apart(t: Tx, entityId: string, other: string): void {
