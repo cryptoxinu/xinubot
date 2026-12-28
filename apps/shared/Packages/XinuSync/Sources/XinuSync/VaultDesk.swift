@@ -100,7 +100,7 @@ extension CardLimit? {
 }
 
 /// What became of something that was typed in. It is saved in any case.
-public struct VaultSaved: Sendable, Equatable {
+public struct VaultTypedIn: Sendable, Equatable {
   /// Nil: this device does not show it.
   public let chip: VaultChip?
   /// No other device of the owner shows it either, until they say so with one signature.
@@ -528,7 +528,7 @@ public final class VaultDesk {
   @discardableResult
   public func add(
     _ given: VaultGivenItem, reason: (VaultItem) -> String
-  ) async throws -> VaultSaved {
+  ) async throws -> VaultTypedIn {
     let before = content.opens ? content.items.filter { $0.choice == .always } : []
     let saved = try await saveForm(given)
     if let version = saved.version, let old = before.first(where: { $0.id == saved.chip?.item }),
@@ -537,7 +537,7 @@ public final class VaultDesk {
       // Saving already succeeded. Without a fresh signature the item stays on “Ask me”.
       try? await chooseAgain(old, version: version, reason: reason(old))
     }
-    return VaultSaved(chip: saved.chip, isUnseen: saved.unseen == true)
+    return VaultTypedIn(chip: saved.chip, isUnseen: saved.unseen == true)
   }
   private func chooseAgain(_ old: VaultItem, version: Int, reason: String) async throws {
     let new = (try await get("/vault/items/\(old.id)") as VaultItemAnswer).item
