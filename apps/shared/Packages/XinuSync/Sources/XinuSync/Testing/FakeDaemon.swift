@@ -1103,6 +1103,7 @@
       where words == ["trackers", "work", "company-metrics", "records"]:
         let request = try read(TrackerEditRequest.self, body)
         return try decideFigure(request.op, by: device)
+      case ("calls", "sign"): return try signCall(words[1], fields, device)
       case ("trackers", "records") where words.count == 4:
         return try editTracker(words, read(TrackerEditRequest.self, body).op)
       case ("records", "undo"):

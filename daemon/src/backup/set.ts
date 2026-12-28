@@ -67,6 +67,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['taught', 'task_runs'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
+  // Without them a call would pass for one that never was, and who does not want one could be called.
+  ...['calls', 'call_callbacks', 'call_stops'],
   ...['learn_findings', 'skill_loads'],
   // Without them the mail of the last weeks would be read, and paid for, once more.
   ...['contact_times', 'extracted_items'],

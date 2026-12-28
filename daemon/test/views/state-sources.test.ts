@@ -268,6 +268,11 @@ test('sources.own_space: what waits is a number by kind and bot, and never a wor
   };
   assert.equal(touched('waiting', card(first)), true);
   for (const id of [secret, elsewhere]) assert.equal(touched('waiting', card(id)), false);
+  // A call waits for a signature and then no more, and both are the same open card.
+  for (const step of ['sheet', 'checking']) {
+    const call = { ...(card(first)['card'] as JsonObject), kind: 'call', body: { step } };
+    assert.equal(touched('waiting', { card: call }), true, step);
+  }
   assert.equal(touched('waiting', { proposal: { id: asked } }), true);
   for (const id of [unasked, theirs, foreign]) assert.equal(touched('waiting', { proposal: { id } }), false);
   assert.equal(touched('waiting', { bot: 'ada', slug: 'brief' }), true);

@@ -1319,6 +1319,7 @@ public final class Workspace {
     case .limit: ("POST /limits/raise", [:])
     case .automation: ("POST /automations/enable", [:])
     case .resume: ("POST /resume", [:])
+    case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])

@@ -91,6 +91,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['errands', 'errand_lines', 'errand_releases', 'run_legs', 'learn_findings', 'wishes'],
     out('working_copies', 'the work behind a chat, without the words on its cards'),
   ),
+  ...all(['calls'], out('working_copies', 'the work behind a call, whose words stand on its card')),
+  ...all(['call_callbacks', 'call_stops'], out(null, 'bookkeeping of this installation')),
   ...all(
     ['sessions', 'runs', 'steps', 'actions', 'tasks', 'task_runs', 'drafts', 'proposals', 'imports'],
     out('working_copies', 'what a bot worked with; its result stands in the chat'),

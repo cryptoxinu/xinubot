@@ -581,6 +581,7 @@ private let waits = """
     OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
     OR (kind = 'errand' AND opened(json) ->> '$.body.step' IN (
       'proposed', 'sheet', 'more', 'class', 'puzzle', 'sign_in', 'view', 'unconfirmed', 'handed_over'))
+    OR (kind = 'call' AND opened(json) ->> '$.body.step' IN ('number', 'code', 'sheet'))
     OR (kind = 'digest' AND EXISTS (
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items')
       WHERE value ->> '$.asksOwner' AND value ->> '$.done' IS NOT 1)))

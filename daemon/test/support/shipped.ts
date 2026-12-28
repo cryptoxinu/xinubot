@@ -1,4 +1,5 @@
 import type { BrowserOptions } from '../../src/browser/module.ts';
+import type { Phone } from '../../src/calls/line.ts';
 import type { Address } from '../../src/gateway/loopback.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import type { PushOptions } from '../../src/gateway/push/module.ts';
@@ -28,6 +29,8 @@ interface Options {
   tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
   hookPort?: number;
   importer?: boolean;
+  /** A phone line that is not real. */
+  phone?: Phone;
   github?: boolean;
 }
 

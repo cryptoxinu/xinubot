@@ -127,7 +127,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 20);
+  assert.equal(own.length, 21);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -199,6 +199,16 @@ const SIGNED: Record<string, JsonObject> = {
     ...{ scope: 'full', record: false },
   },
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
+  call: {
+    sheet: {
+      ...{ actionId: 'act_1', service: { accountId: 'acc_1', generation: 1 }, business: 'Fennel Kitchen' },
+      ...{ number: '+12125550142', country: 'US', about: 'table' },
+      facts: { page: 'https://www.example.com/', line: 'landline', country: 'US', calledSidePays: false },
+      ...{ callback: { number: '+13125550167', provedAt: 0 }, opening: 'Hello.', asks: 'A table.' },
+      ...{ tells: [], mayAgree: [], hours: { zone: 'America/New_York', open: [], said: 'Always' } },
+      ...{ mostSeconds: 60, mostMicro: 1, until: 1 },
+    },
+  },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },

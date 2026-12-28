@@ -145,6 +145,9 @@ struct SigningPage: View {
     case .errand(let errand):
       StrangeWarnings(strange: model.strange)
       ErrandPage(errand: errand, bots: bots, now: workspace.now())
+    case .call(let call):
+      StrangeWarnings(strange: model.strange)
+      CallPage(call: call, now: workspace.now())
     }
   }
 }
@@ -764,6 +767,7 @@ struct SignPill: View {
     case .renewal: return "Renew"
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .errand(let errand): return ErrandWords.act(errand)
+    case .call: return CallWords.act
     case .limits: return "Allow these amounts"
     case .owner(let body, let change, _, let connector):
       if let connector { return ConnectorWords.act(connector) }

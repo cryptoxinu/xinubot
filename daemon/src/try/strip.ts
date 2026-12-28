@@ -28,6 +28,8 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   plan_leaves: { why: 'the owner’s signed leave to draw on the real plan' },
   plan_turns: { why: 'the real plan’s day-count against a leave' },
   exports: { why: 'files of the real daemon, and who may open them' },
+  calls: { why: 'the sheets and calls of the real line, with what the owner signed' },
+  call_callbacks: { why: 'where the owner is reached by phone, and a code that is on its way' },
   house_doing: { why: 'what the program of the real house has not answered yet' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },
   kept_files: { why: 'earlier versions of files that are not in the copy', blob: 'old_blob' },
