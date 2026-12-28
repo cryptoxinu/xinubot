@@ -53,12 +53,23 @@ export function append(o: Open, e: NewEvent, isOwners = false): EventRow {
   // A purge may not fail for its size: its lists are the one item without a limit.
   const words = JSON.stringify(payload);
   if (e.type !== 'purge.applied') checkItem(words);
-  o.db
-    .prepare(
-      `INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at, vault_chip_thread)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run([seq, row.threadId ?? null, row.tseq ?? null, row.type, words, at, at, e.vaultChipThread ?? null]);
+  const values = [seq, row.threadId ?? null, row.tseq ?? null, row.type, words, at, at];
+  // Ordinary events can also be written before the Vault migration. An empty talk means shared.
+  if (e.vaultChipThread === undefined) {
+    o.db
+      .prepare(
+        `INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(values);
+  } else {
+    o.db
+      .prepare(
+        `INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at, vault_chip_thread)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run([...values, e.vaultChipThread]);
+  }
   o.events.push(row);
   // Others than cards and messages that change what the inbox counts: a thread that is archived or comes back.
   if (COUNTED.has(e.type)) o.inboxTouched = true;
