@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { sam } from '../support/fake-auth/profiles.ts';
+import { json } from '../support/fake-mail/box.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { type MailDaemon, mailDaemon, signIn } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
@@ -131,6 +132,42 @@ for (const p of ['google', 'microsoft'] as const)
     );
     assert.match(heard(x), /it was looked up since: it was done/);
     assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question')"), []);
+  });
+
+for (const change of [
+  { add: ['Later'], remove: ['Old'] },
+  { add: [], remove: ['Work', 'old'] },
+])
+  test(`daemon.mail_label: Gmail omits Old before removing ${change.remove.join(' and ')}`, async (t) => {
+    const x = await played(t);
+    const { d, mails, next } = x;
+    const box = mails.box(sam);
+    const m = box.put({ labels: ['Work', 'Old'] });
+    const { mail: account } = await x.connect('google', sam);
+    await signIn(d, x.auth.google, sam, account, { use: 'read_write' });
+    const ref = { account, threadId: m.thread, messageId: m.id };
+    // The message still has both labels. Only the directory used to prepare the write omits Old.
+    const inFlight = (): boolean => d.rows("SELECT 1 FROM actions WHERE state = 'dispatched'").length > 0;
+    let directories = 0;
+    mails.before = ({ method, path }) => {
+      if (method === 'GET' && path === '/labels' && inFlight()) {
+        if (++directories === 2) {
+          const later = json({ labels: [{ id: 'Label_1', name: 'Work', type: 'user' }] });
+          mails.refuse(later, { when: /^\/labels$/ });
+        }
+      }
+      return Promise.resolve();
+    };
+    next.push(
+      () => mail('label', { ref, ...change }),
+      () => says('I could not change the labels.'),
+    );
+    await d.ask(await d.thread(), 'Change the labels on the offer.');
+    assert.equal(directories, 2);
+    const actions = d.rows('SELECT state, receipt_level FROM actions').map((a) => Object.values(a));
+    const writes = mails.writes().map((a) => a.path);
+    const original = ['Work', 'Old'];
+    assert.deepEqual([actions, writes, m.labels, box.labels], [[['failed', null]], [], original, original]);
   });
 
 for (const p of ['google', 'microsoft'] as const)
