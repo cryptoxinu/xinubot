@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseFrame, HouseNow, JsonObject } from '@xinu/proto';
+import type { HouseFrame, HouseNow, JsonObject, NotesAsked, PlaceAsked } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -41,6 +41,7 @@ interface Item {
   text: string;
   size: number;
   delta: boolean;
+  canSend?: (() => boolean) | undefined;
 }
 
 /** One open `/stream`: the gap from the database, then live, through a queue of its own. */
@@ -114,9 +115,9 @@ class Client {
   }
 
   /** Goes ahead of all that waits. Of one key only the newest is kept, in the place of the newest. */
-  latest(key: string, text: string): void {
+  latest(key: string, text: string, canSend?: () => boolean): void {
     if (this.#closed) return;
-    const item = { text, size: Buffer.byteLength(text), delta: false };
+    const item = { text, size: Buffer.byteLength(text), delta: false, canSend };
     const more = item.size - (this.#states.get(key)?.size ?? 0);
     this.#states.delete(key);
     this.#states.set(key, item);
@@ -133,6 +134,15 @@ class Client {
     if (sound === undefined) this.latest(`look ${look}`, text);
     else if (this.#live && !this.#closed && this.#waiting === 0 && this.#size() <= GAP_AHEAD)
       this.#ws.send(text, () => this.#sent(0));
+  }
+
+  /** A reply on another stream can end a question before this socket takes it. */
+  withdraw(key: string, canSend: () => boolean): void {
+    const item = this.#states.get(key);
+    if (item?.canSend !== canSend) return;
+    this.#states.delete(key);
+    this.#waiting -= item.size;
+    this.#stateBytes -= item.size;
   }
 
   ping(at: number, lookScreen?: string): void {
@@ -169,6 +179,12 @@ class Client {
       if (key !== undefined) this.#states.delete(key);
       this.#waiting -= item.size;
       const ofState = key === undefined ? 0 : item.size;
+      if (item.canSend?.() === false) {
+        // No send callback will account for this item or resume a gap.
+        this.#stateBytes -= ofState;
+        if (!this.#live && this.#waiting === 0) this.replay();
+        continue;
+      }
       this.#ws.send(item.text, () => this.#sent(ofState));
     }
   }
@@ -197,6 +213,11 @@ class Client {
   }
 }
 
+/** What one device is asked, live, and answers by a request of its own. */
+export type DeviceQuestion =
+  | { type: 'place.asked'; payload: PlaceAsked }
+  | { type: 'notes.asked'; payload: NotesAsked; canSend: () => boolean };
+
 /** All open streams. One commit goes to each, and none waits for another. */
 export class Streams implements DeltaSink {
   readonly #h: Host;
@@ -205,8 +226,16 @@ export class Streams implements DeltaSink {
   readonly #clients = new Set<Client>();
   readonly #text: Coalescer;
   readonly #undo: (() => void)[];
+  readonly #left: (deviceId: string) => void;
 
-  constructor(o: { host: Host; devices: Devices; presence: PresenceBook }) {
+  /** `left`: the last stream of a device has ended. */
+  constructor(o: {
+    host: Host;
+    devices: Devices;
+    presence: PresenceBook;
+    left?: (deviceId: string) => void;
+  }) {
+    this.#left = o.left ?? (() => undefined);
     this.#h = o.host;
     this.#devices = o.devices;
     this.#presence = o.presence;
@@ -255,9 +284,17 @@ export class Streams implements DeltaSink {
   }
 
   /** To one device alone, and to nobody when it has gone. */
-  askPlace(deviceId: string, askId: string): void {
-    const text = JSON.stringify({ type: 'place.asked', payload: { askId }, at: this.#h.clock.now() });
-    for (const client of this.#clients) if (client.device.id === deviceId) client.latest('place', text);
+  ask(deviceId: string, q: DeviceQuestion): void | (() => void) {
+    const { type, payload } = q;
+    const text = JSON.stringify({ type, payload, at: this.#h.clock.now() });
+    const canSend = q.type === 'notes.asked' ? q.canSend : undefined;
+    for (const client of this.#clients) {
+      if (client.device.id === deviceId) client.latest(type, text, canSend);
+    }
+    if (canSend === undefined) return;
+    return () => {
+      for (const client of this.#clients) if (client.device.id === deviceId) client.withdraw(type, canSend);
+    };
   }
 
   /** After the signed first frame. Null when the client was sent away for a snapshot. */
@@ -279,6 +316,7 @@ export class Streams implements DeltaSink {
       () => {
         this.#clients.delete(client);
         this.#presence.closed(device.id, client);
+        if (!this.#presence.connected(device.id)) this.#left(device.id);
       },
     );
     this.#clients.add(client);

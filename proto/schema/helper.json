@@ -828,13 +828,14 @@
       }
     },
     "StageKeepParams": {
-      "description": "Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer.",
+      "description": "Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. `ownerPub`: as `vault.seal` takes it. The same `op` gets the same answer.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stageId", "op", "item"],
       "properties": {
         "stageId": { "$ref": "#/$defs/StageId" },
         "op": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
         "item": { "$ref": "common.json#/$defs/ItemId" },
         "known": { "$ref": "#/$defs/VaultKnown" }
       }

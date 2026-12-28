@@ -63,7 +63,7 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     let all = VaultCall.all(
       content { ($0.asks, $0.wereAlways, $0.paper) = (["dev_2"], ["a", "b"], .waits) }, devices,
       canApprove: true)
-    #expect(all == [.asks("dev_2", name: "Sam’s MacBook"), .turnOn(2), .paper])
+    #expect(all == [.asks("dev_2", name: "Sam’s MacBook"), .turnOn(2, .restore), .paper])
     #expect(all.map(\.route?.surface) == [VaultOpeners.id, VaultTurnOn.id, VaultOpeners.id])
     let closed = content { $0.opens = false }
     #expect(
@@ -75,19 +75,82 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       VaultCall.all(content { $0.isSetUp = false }, devices, canApprove: true).isEmpty)
   }
 
-  /// "Removed" never claims more than is true: older backups hold it for some days (rule 34).
+  @Test func onlyAReadyKeyIsOfferedForRecovery() throws {
+    for known in [devices, []] {
+      let ready = content { $0.opens = false }
+      let calls = VaultCall.all(ready, known, canApprove: true)
+      let available = try #require(calls.first)
+      #expect(available.words.line.contains("recovery key"))
+      for locked in [
+        content { ($0.opens, $0.paper) = (false, .waits) },
+        content { ($0.opens, $0.paper) = (false, nil) },
+      ] {
+        let waiting = VaultCall.all(locked, known, canApprove: true)
+        #expect(waiting == [.waits(byDevice: !known.isEmpty, byPaper: false)])
+        let call = try #require(waiting.first)
+        #expect(!call.words.line.contains("recovery key"))
+      }
+    }
+  }
+
+  /// Set up, and nothing opens it: that is neither a vault before its beginning nor one that another device opens.
+  @Test func aVaultThatNothingOpensHasAWayOnOfItsOwn() throws {
+    let lost = content { ($0.opens, $0.isClosed, $0.paper) = (false, true, nil) }
+    let calls = VaultCall.all(lost, devices, canApprove: true)
+    #expect(calls == [.closed] && calls[0].route?.surface == VaultOpeners.id)
+    let item = try #require(DemoVault.items(now: now).first)
+    let words = InTheWay(item, lost, isLive: true, setsUp: true)?.words
+    #expect(words == Words.problem(VaultProblem.closed))
+    #expect(words != Words.problem(VaultProblem.cannotOpen))
+    // Where nobody knows of a device that opens it, the owner still hears what helps.
+    let alone = content { ($0.opens, $0.paper) = (false, nil) }
+    let call = VaultCall.all(alone, [], canApprove: true)
+    #expect(call == [.waits(byDevice: false, byPaper: false)])
+    #expect(call[0].words.line.hasPrefix("Let it in on a device that opens the vault"))
+  }
+
+  /// The list says why something is off "Always": the Mac was restored, or there is a new value.
+  @Test func theListSaysWhyItAsksAgain() {
+    func call(_ renewed: Set<ItemId>) -> VaultCall? {
+      VaultCall.all(
+        content { ($0.wereAlways, $0.renewed) = (["a", "b"], renewed) }, devices, canApprove: true
+      ).first
+    }
+    #expect(call([]) == .turnOn(2, .restore))
+    #expect(call([])?.words.title == "2 items previously had “Always”")
+    #expect(VaultCall.turnOn(1, .restore).words.title == "1 item previously had “Always”")
+    #expect(call(["a", "b"]) == .turnOn(2, .newValue))
+    #expect(call(["a"]) == .turnOn(2, .both))
+    #expect(call(["a", "b"])?.words.line.contains("new values") == true)
+    #expect(VaultCall.turnOn(1, .newValue).words.line.hasPrefix("It has a new value"))
+  }
+
+  /// "Removed" never claims more than is certain: a backup goes once a newer one was checked, and a disk can stay away for
+  /// longer than any day that could be named (rule 34).
   @Test func whatIsRemovedNamesTheBackupsThatHoldIt() {
     let goBy = Date(timeIntervalSince1970: 1_799_400_000)
-    let gone = { (sets: [Millis]) in
-      StillInBackups(title: "Passport", backups: VaultInBackups(sets: sets, goBy: goBy.millis))
+    let made = Date(timeIntervalSince1970: 1_798_700_000)
+    let gone = { (sets: [Date], isAway: Bool?) in
+      StillInBackups(
+        title: "Passport",
+        backups: VaultInBackups(sets: sets.map(\.millis), goBy: goBy.millis, isAway: isAway))
     }
-    let day = goBy.formatted(.dateTime.weekday(.wide).day().month(.wide))
-    let one = VaultCall.all(content(), devices, canApprove: true, removed: gone([1]))
+    func day(_ date: Date) -> String {
+      date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+    let one = VaultCall.all(content(), devices, canApprove: true, removed: gone([made], nil))
     #expect(one.map(\.words.title) == ["“Passport” is removed"])
-    #expect(one[0].words.line == "One older backup still holds it. It goes by \(day).")
+    #expect(
+      one[0].words.line
+        == "The backup from \(day(made)) still holds it. It goes once a newer backup is made and checked, not before \(day(goBy))."
+    )
     #expect(one[0].route == nil)
-    let two = VaultCall.all(VaultContent(), [], canApprove: false, removed: gone([2, 1]))
-    #expect(two[0].words.line == "2 older backups still hold it. They go by \(day).")
+    let two = VaultCall.all(
+      VaultContent(), [], canApprove: false, removed: gone([made, made - 86_400], true))
+    #expect(
+      two[0].words.line
+        == "2 backups, up to the one from \(day(made)), still hold it. They go once a newer backup is made and checked, not before \(day(goBy)). Your backup disk is away. Until it is connected, they stay."
+    )
   }
 
   /// `export.words`: nothing short, and nothing that was mistyped, locks the only copy.
@@ -135,13 +198,38 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(
       TurnOnView.line(card, \.capitalized)
         == "Poppy, Post, and Atlas, at market.example and rail.example, up to €100, €500 a month")
+    card.limit?.shops = ["https://rail.example"]
+    #expect(TurnOnView.line(card, \.capitalized).hasSuffix("a month, only at rail.example"))
+    card.limit?.shops = nil
     card.lastSigned = VaultSignedScope(
       places: [.site(SitePlace(origin: "http://printer.example.local"))], everyBot: true, bots: [])
     #expect(
       TurnOnView.line(card, \.capitalized).hasPrefix(
         "Every bot, later ones too, at http://printer.example.local"))
     card.lastSigned = nil
-    #expect(TurnOnView.line(card, \.capitalized).hasPrefix("Nobody knows"))
+    #expect(
+      TurnOnView.line(card, \.capitalized)
+        == "Your previous permissions couldn’t be recovered. "
+        + "Go back to the Vault list and open this item to set up “Always” again.")
+  }
+
+  @Test func aRefreshCannotChangeWhichItemsAreTurnedOn() throws {
+    let items = DemoVault.items(now: now).filter { $0.lastSigned != nil }
+    var login = try #require(items.first { $0.kind == .login })
+    var card = try #require(items.first { $0.kind == .card })
+    login.choice = .ask
+    card.choice = .ask
+    let reviewed = [login]
+    #expect(TurnOnView.submission(reviewed: reviewed, current: reviewed) == reviewed)
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [login, card]) == nil)
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [card]) == nil)
+    login.version += 1
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [login]) == nil)
+    var changedScope = reviewed[0]
+    changedScope.lastSigned = card.lastSigned
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [changedScope]) == nil)
+    #expect(TurnOnView.submission(reviewed: [], current: [card]) == nil)
+    #expect(TurnOnView.submission(reviewed: reviewed, current: []) == nil)
   }
 
   /// "Open" of the two notices leads to their page, and the notice is not answered by it.
@@ -169,10 +257,12 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
-  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ view: some View) {
+  private func expectAlike(
+    _ name: String, _ size: DynamicTypeSize, _ view: some View, hasField: Bool = false
+  ) {
     let problems = LookPicture.check(
       view.padding(Space.page), "vault-\(name)-\(size == .large ? "usual" : "largest")",
-      size: size)
+      size: size, hasField: hasField)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
@@ -196,20 +286,29 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
         openers: [
           opener("dev_1", "iphone", "Sam’s iPhone", "This phone. Doesn’t open the vault.", nil)
         ],
-        opens: false, isClosedForGood: true, act: { _ in }, remove: { _ in }))
+        opens: false, isClosed: true, act: { _ in }, remove: { _ in }))
   }
 
   @Test(arguments: Self.sizes) func turnOn(size: DynamicTypeSize) {
-    let items = DemoVault.items(now: now).filter { $0.choice == .always || $0.kind == .wifi }
+    var items = DemoVault.items(now: now).filter { $0.choice == .always || $0.kind == .wifi }
+    for index in items.indices { items[index].choice = .ask }
+    let review = TurnOnView(
+      items: items, left: [], unticked: [items[1].id], name: \.capitalized,
+      keepAsking: { _ in }, tick: { _ in })
+    #expect(review.picked.map(\.id) == [items[0].id])
     expectAlike(
       "turn-on", size,
-      TurnOnView(items: items, left: [], unticked: [items[1].id], name: \.capitalized) { _ in })
+      VStack(spacing: Space.page) {
+        review
+        review.confirmation { _ in }
+      })
   }
 
   @Test(arguments: Self.sizes) func copy(size: DynamicTypeSize) {
     expectAlike(
       "copy", size,
-      CopyView(typed: .constant(Typed()), offer: "lantern orbit pebble cedar violin harbor mango"))
+      CopyView(typed: .constant(Typed()), offer: "lantern orbit pebble cedar violin harbor mango"),
+      hasField: true)
     expectAlike(
       "copy-saved", size,
       CopyView(
@@ -220,9 +319,11 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
 
   @Test(arguments: Self.sizes) func calls(size: DynamicTypeSize) {
     let calls: [VaultCall] = [
-      .asks("dev_2", name: "Sam’s MacBook"), .turnOn(3), .paper,
-      .waits(byDevice: true, byPaper: true),
-      .removed("Passport", backups: 2, goBy: Date(timeIntervalSince1970: 1_799_400_000)),
+      .asks("dev_2", name: "Sam’s MacBook"), .turnOn(3, .restore), .paper,
+      .waits(byDevice: true, byPaper: false),
+      .removed(
+        "Passport",
+        VaultInBackups(sets: [1_798_700_000_000, 1_798_600_000_000], goBy: 1_799_400_000_000)),
     ]
     expectAlike("calls", size, VaultCalls(calls: calls, read: {}) { _ in })
   }

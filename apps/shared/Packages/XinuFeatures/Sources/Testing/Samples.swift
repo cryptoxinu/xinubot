@@ -52,6 +52,12 @@
       .text(TextCard(markdown: markdown))
     }
 
+    /// A text that the owner may keep in Notes.
+    public static let forNotes = CardRecord.Body.text(
+      TextCard(
+        markdown: "**Packing list**\n\n- Tent and pegs\n- Stove, two gas cans\n- Rain jackets",
+        saveIn: .notes))
+
     /// What the house did, with what it left alone.
     public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
       let parts = [
@@ -1104,7 +1110,7 @@
         return [
           Self.places, Self.text(long), Self.text(""),
           Self.text(Self.lookAlike), Self.text(word),
-          Self.text(Self.manyParts),
+          Self.text(Self.manyParts), Self.forNotes,
         ]
       case .question:
         return [

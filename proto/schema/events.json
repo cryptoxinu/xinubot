@@ -473,6 +473,15 @@
         "version": { "type": "integer", "minimum": 1 }
       }
     },
+    "VaultOpeners": {
+      "description": "Who opens the vault, or asks to, is no longer as it was, so each device reads its list again. asked: a device wants to be let in. let_in: a device or the recovery key was. left: one that opened it does so no more. new_key: the owner's key was set up or changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["change"],
+      "properties": {
+        "change": { "type": "string", "enum": ["asked", "let_in", "left", "new_key"] }
+      }
+    },
     "VaultRemoved": {
       "type": "object",
       "additionalProperties": false,
@@ -599,6 +608,28 @@
       "required": ["askId"],
       "properties": { "askId": { "type": "string", "maxLength": 64 } }
     },
+    "NotesAsked": {
+      "description": "A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but \"Recently Deleted\".",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "what"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "what": { "type": "string", "enum": ["look", "find", "get"] },
+        "accounts": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 20 },
+        "folders": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 50 },
+        "text": { "type": "string", "maxLength": 200 },
+        "within": {
+          "description": "The id or the name of one folder.",
+          "type": "string",
+          "maxLength": 512
+        },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "id": { "type": "string", "maxLength": 512 }
+      }
+    },
     "HousePartNow": {
       "type": "object",
       "additionalProperties": false,
@@ -699,8 +730,10 @@
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
     "house.frame": { "payload": { "$ref": "#/$defs/HouseFrame" }, "live": true },
     "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
+    "notes.asked": { "payload": { "$ref": "#/$defs/NotesAsked" }, "live": true },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
     "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
+    "vault.openers": { "payload": { "$ref": "#/$defs/VaultOpeners" } },
     "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } }
   }
 }

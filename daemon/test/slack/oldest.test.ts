@@ -37,26 +37,78 @@ test('slack.oldest_read: Health says within which time every conversation was re
   assert.deepEqual(rows(), [
     {
       ...{ component: `reading/${account}`, state: 'ok', title: 'New messages in Slack' },
-      detail: 'Every conversation was read within the last minute.',
+      detail:
+        'Watched conversations were checked within the last minute. Replies in older threads can be late, and those in threads over 14 days old do not start work.',
     },
   ]);
   // Of two that wait, the one that is further behind counts.
   watch('two', { looked: { C0TEAM: now, C0PLAN: now - 12 * MINUTE } });
-  assert.deepEqual(said(), [['ok', 'Every conversation was read within the last 12 minutes.']]);
+  assert.deepEqual(said(), [
+    [
+      'ok',
+      'Watched conversations were checked within the last 12 minutes. Replies in older threads can be late, and those in threads over 14 days old do not start work.',
+    ],
+  ]);
   watch('three', { looked: { C0TEAM: now - 3 * HOUR } });
   assert.deepEqual(said(), [
     [
       'degraded',
-      'Every conversation was read within the last 3 hours. A new message may start its work late.',
+      'Watched conversations were checked within the last 3 hours. A new message may start its work late. Replies in older threads can be late, and those in threads over 14 days old do not start work.',
     ],
   ]);
 
   // What stands still, or needs the owner, says so elsewhere, and is not called late.
   x.tx((tx) => tx.prepare("UPDATE automations SET enabled = 0 WHERE slug = 'three'").run([]));
   assert.equal(rows()[0]?.state, 'ok');
+  watch('cut', { looked: { C0TEAM: now }, incomplete: true });
+  assert.equal(rows()[0]?.state, 'degraded');
+  assert.match(rows()[0]?.detail ?? '', /2,000/);
   x.tx((tx) => changeRow(tx, x.clock, account, { paused: true }));
   assert.deepEqual(rows(), []);
   x.tx((tx) => changeRow(tx, x.clock, account, { paused: false }));
   x.may(account, 'starts_work', null);
   assert.deepEqual(rows(), []);
+});
+
+test('slack.offline: repeated failed looks have a Health row even before the first success', async (t) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  putDigestAutomation(x, 'waiting');
+  const now = x.clock.now();
+  x.tx((tx) =>
+    putWatched(
+      tx,
+      {
+        ...{ bot: 'primary', slug: 'waiting', member: 0, source: 'message:slack', accountId: account },
+        ...{ arming: 'a', state: JSON.stringify({ armed: now }), nextAt: now, failures: 3 },
+      },
+      now,
+    ),
+  );
+  const [row] = x.read((r) => readingHealth(r, now));
+  assert.equal(row?.state, 'degraded');
+  assert.match(row.detail ?? '', /could not check/i);
+});
+
+test('slack.no_match: a cut list with no matching conversations is still degraded', async (t) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  putDigestAutomation(x);
+  const now = x.clock.now();
+  x.tx((tx) =>
+    putWatched(
+      tx,
+      {
+        ...{ bot: 'primary', slug: 'missed', member: 0, source: 'message:slack', accountId: account },
+        ...{ arming: 'a', state: JSON.stringify({ incomplete: true, looked: {} }), nextAt: now, failures: 0 },
+      },
+      now,
+    ),
+  );
+  const [row] = x.read((r) => readingHealth(r, now));
+  assert.equal(row?.state, 'degraded');
+  assert.match(row.detail ?? '', /2,000/);
+  assert.doesNotMatch(row.detail ?? '', /were checked within/);
 });

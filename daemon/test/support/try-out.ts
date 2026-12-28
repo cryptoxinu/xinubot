@@ -19,12 +19,13 @@ const PROGRAM: TryProgram = {
   runtime: ['--import', new URL('./vendor-here.ts', import.meta.url).href],
   ...(process.platform === 'darwin' ? {} : { bare: true }),
 };
-/** `laid`: a build that Xinu Host has laid is this checkout too. */
+/** `laid`: a build that Xinu Host has laid is this checkout too. `reserve`: no test writes a gigabyte. */
 export const TRIES = {
   open: true as const,
   program: PROGRAM,
   laid: (): TryProgram => PROGRAM,
   free: (): Promise<number> => Promise.resolve(200 * GB),
+  reserve: 64 * 1024,
 };
 
 export const tryStatus = async (phone: ScriptedDevice): Promise<TryStatus> =>
@@ -37,6 +38,11 @@ export function copyOf(root: string): string {
   assert.ok(note !== null, 'there is no copy');
   return folder.data(note.id);
 }
+/** The way of an app to a route of the copy that is there, or of this one. */
+export const inTry = (d: Pick<WholeDaemon, 'root'>, path: string, id?: string): string =>
+  `/try/on/${id ?? new TryFolder(d.root).note()?.id ?? NONE}${path}`;
+/** A copy that there never was. */
+const NONE = '00000000';
 export const logOf = (d: WholeDaemon): string => {
   try {
     return readFileSync(join(copyOf(d.root), 'logs', 'try.log'), 'utf8').slice(-4000);

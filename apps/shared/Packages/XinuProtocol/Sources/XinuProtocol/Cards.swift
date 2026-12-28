@@ -172,9 +172,32 @@ public struct CardFields: Codable, Sendable, Equatable {
 
 public struct TextCard: Codable, Sendable, Equatable {
   public var markdown: String
+  public var saveIn: SaveIn?
 
-  public init(markdown: String) {
+  public init(markdown: String, saveIn: SaveIn? = nil) {
     self.markdown = markdown
+    self.saveIn = saveIn
+  }
+
+  public enum SaveIn: OpenEnum {
+    case notes
+    case unknown(String)
+
+    public static let known: [Self] = [.notes]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "notes": self = .notes
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .notes: "notes"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

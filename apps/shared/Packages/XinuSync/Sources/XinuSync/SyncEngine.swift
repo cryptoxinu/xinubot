@@ -47,6 +47,7 @@ public actor SyncEngine {
   private var macBackAt: Millis?
   private let house: HouseFeed
   private let whereabouts: (any Whereabouts)?
+  private let notes: (any OwnerNotes)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -93,6 +94,7 @@ public actor SyncEngine {
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
+    notes: (any OwnerNotes)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
@@ -105,6 +107,7 @@ public actor SyncEngine {
     self.news = news
     self.house = house
     self.whereabouts = whereabouts
+    self.notes = notes
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
@@ -649,7 +652,7 @@ public actor SyncEngine {
         }
       }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "house.frame", "place.asked":
+    case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -672,6 +675,7 @@ public actor SyncEngine {
     case .houseFrame(let frame): await house.show(frame)
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .placeAsked(let ask): Task { await answer(ask) }
+    case .notesAsked(let ask): Task { await answer(ask) }
     case .unknown: break
     }
   }
@@ -683,6 +687,13 @@ public actor SyncEngine {
     let answer = PlaceAnswer(
       askId: ask.askId, place: here.map { PhonePoint(lat: $0.lat, lon: $0.lon) })
     let _: JSONObject? = try? await daemon.call("POST", "/place/answers", answer)
+  }
+
+  /// Looks in Apple's Notes for this one question. Nothing of it is kept here, and an answer that gets lost is not sent
+  /// again: the Mac with Xinu Host stops waiting and says so.
+  private func answer(_ ask: NotesAsked) async {
+    let answer = await notes?.answer(ask) ?? NotesAnswer(askId: ask.askId, reason: .failed)
+    let _: JSONObject? = try? await daemon.call("POST", "/notes/answers", answer)
   }
 
   private func take(_ events: [EventFrame]) async throws {
@@ -929,6 +940,12 @@ public actor SyncEngine {
 
   /// Returns true when this lane stops for now.
   private func refused(_ item: OutboxItem, _ body: ErrorBody, _ lane: Lane) async -> Bool {
+    if daemon.isTryOut, body.tryOutEnd != nil {
+      // The stream may not have heard of the end. Let the connection loop see it on
+      // this copy's own sync route, even if another copy has taken its place.
+      reconnect()
+      return true
+    }
     if let side = body.tooOld {
       // Nothing is wrong with the item. It waits until the two understand each other again.
       try? await store.settle(item.id, .queued)

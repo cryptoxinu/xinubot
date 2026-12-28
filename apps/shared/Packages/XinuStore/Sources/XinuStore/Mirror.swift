@@ -180,6 +180,7 @@ extension Store {
       try rename(gone.item, to: nil, db)
       try dropFromVault(gone.item, db)
       try vaultChanged(db)
+    case .vaultOpeners: try vaultChanged(db)
     case .runState(let change):
       if let thread = event.threadId {
         try put(change, in: thread, since: event.at, seq: event.seq, db)
@@ -190,6 +191,12 @@ extension Store {
         arguments: [step.summary, step.runId])
     case .cardCreated(let change), .cardUpdated(let change):
       try put(change.card, seq: event.seq, db)
+      // An acknowledgement changes the vault list without changing the item.
+      if case .notice(let notice) = change.card.body,
+        notice.code == "vault_were_always" || notice.code == "vault_new_value"
+      {
+        try vaultChanged(db)
+      }
     case .cardSeen(let change): try put(change.card, seq: event.seq, db)
     case .approvalRequested(let change): try put(change.card, seq: event.seq, db)
     case .draftChanged(let change):

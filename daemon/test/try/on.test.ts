@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject, Snapshot } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { until } from '../support/model-lab.ts';
-import { typed } from '../support/temp-store.ts';
-import { TRIES, logOf, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { tempRoot, typed } from '../support/temp-store.ts';
+import { TRIES, inTry, logOf, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { says } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -40,8 +42,8 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
   const thread = await d.thread();
   await d.ask(thread, 'How do I get to Lisbon?');
   assert.deepEqual(await tryStatus(phone), { state: 'none', limitMicro: 1_000_000 });
-  await refused(phone.call('GET', '/try/on/snapshot'), 'not_found', 'no_try');
-  await assert.rejects(phone.connect({ path: '/try/on/stream' }));
+  await refused(phone.call('GET', inTry(d, '/snapshot')), 'not_found', 'no_try');
+  await assert.rejects(phone.connect({ path: inTry(d, '/stream') }));
 
   const on = await tryOut(d, true);
   assert.ok(on.model === true && on.spentMicro === 0 && (on.endsAt ?? 0) > (on.at ?? 0));
@@ -49,12 +51,12 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
   const events = d.rows('SELECT count(*) AS n FROM events');
 
   // A second mirror, as the app keeps one.
-  const copy = (await phone.call('GET', '/try/on/snapshot')) as unknown as Snapshot;
+  const copy = (await phone.call('GET', inTry(d, '/snapshot'))) as unknown as Snapshot;
   assert.ok(copy.threads.some((x) => x.id === thread));
   assert.match(JSON.stringify(copy.messages), /By train then/);
   phone.take(copy);
-  await phone.connect({ path: '/try/on/stream' });
-  await phone.change('POST', `/try/on/threads/${thread}/messages`, {
+  await phone.connect({ path: inTry(d, '/stream') });
+  await phone.change('POST', inTry(d, `/threads/${thread}/messages`), {
     blocks: typed('And by bus?') as unknown as JsonObject[],
   });
   await until(
@@ -71,11 +73,11 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
 
   // A long file comes in parts.
   const [part, whole] = [Buffer.from('one '), Buffer.from('one one ')];
-  await phone.call('POST', '/try/on/blobs/parts', part);
+  await phone.call('POST', inTry(d, '/blobs/parts'), part);
   const file = { sha256: sha256Hex(whole), size: whole.length, mediaType: 'text/plain' };
   const parts = [sha256Hex(part), sha256Hex(part)];
-  await phone.call('POST', '/try/on/blobs/join', { ...file, parts });
-  const { bytes } = await phone.raw('GET', `/try/on/blobs/${file.sha256}`);
+  await phone.call('POST', inTry(d, '/blobs/join'), { ...file, parts });
+  const { bytes } = await phone.raw('GET', inTry(d, `/blobs/${file.sha256}`));
   assert.equal(Buffer.from(bytes).toString(), 'one one ');
   assert.equal(d.rows('SELECT 1 FROM blobs WHERE sha256 = ?', file.sha256).length, 0);
 
@@ -85,23 +87,35 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
 
   // What is secret, who may come in, and the real installation have no way into it.
   for (const [method, path] of CLOSED) {
-    const { status, signed } = await phone.raw(method, `/try/on${path}`, method === 'GET' ? null : {});
+    const { status, signed } = await phone.raw(method, inTry(d, path), method === 'GET' ? null : {});
     assert.deepEqual([status, signed], [404, true], `${method} ${path}`);
   }
 
   // What the owner signs is for the real bots, so a signature goes no further than to the real daemon.
   const authority = phone.own({ kind: 'resume' }) as unknown as JsonObject;
-  await refused(phone.change('POST', '/try/on/policy/confirm', { authority }), 'policy_blocked', 'in_try');
+  await refused(phone.change('POST', inTry(d, '/policy/confirm'), { authority }), 'policy_blocked', 'in_try');
 
   // A device that came later is not in the copy. That must not sound as if it had been removed: an app wipes itself then.
   const later = await d.device('phone').pair(d.host.port('pairing').begin().qr);
-  await refused(later.call('GET', '/try/on/snapshot'), 'conflict', 'not_in_try');
+  await refused(later.call('GET', inTry(d, '/snapshot')), 'conflict', 'not_in_try');
 
   // With its end the stream of the app ends, in a way that it can try again.
   await phone.change('DELETE', '/try', { id: on.id ?? '' });
   await until('the stream ends', () => phone.closed !== null);
   assert.equal(phone.closed?.code, 1001);
   assert.equal((await tryIsGone(d)).state, 'none');
+});
+
+test('try.on: it comes up wherever the real one does, also where the path of the data has no byte to spare', async (t) => {
+  const parent = join(tempRoot(t), '..');
+  const way = (root: string): number => Buffer.byteLength(join(root, 'run', 'gateway.sock'));
+  // The longest that a socket may have on a Mac, and the real daemon has one there.
+  const root = join(realpathSync(parent), 'd'.padEnd(103 - way(realpathSync(parent)) - 1, 'd'));
+  assert.equal(way(root), 103);
+  const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES, root, isNew: true });
+  await tryOut(d);
+  await d.phone.call('GET', inTry(d, '/snapshot'));
+  assert.ok(existsSync(join(root, 'try', 'gateway.sock')));
 });
 
 test('try.on: with "No model" the bot answers that none does, and the owner pays nothing', async (t) => {
@@ -111,11 +125,11 @@ test('try.on: with "No model" the bot answers that none does, and the owner pays
   await d.ask(thread, 'Are you there?');
   await tryOut(d);
   const before = asked;
-  const { runId } = await d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
+  const { runId } = await d.phone.change('POST', inTry(d, `/threads/${thread}/messages`), {
     blocks: typed('And now?') as unknown as JsonObject[],
   });
   const state = async (): Promise<string> => {
-    const { runs = [] } = (await d.phone.call('GET', '/try/on/snapshot')) as unknown as Partial<Snapshot>;
+    const { runs = [] } = (await d.phone.call('GET', inTry(d, '/snapshot'))) as unknown as Partial<Snapshot>;
     return runs.find(({ run }) => run.runId === runId)?.run.state ?? 'over';
   };
   for (const end = performance.now() + 30_000; ['queued', 'running'].includes(await state());)
@@ -129,7 +143,7 @@ test('try.on: with "No model" the bot answers that none does, and the owner pays
 test('try.on: it goes on after a start of Xinu Bot, with what was said in it', async (t) => {
   const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
   const { at } = await tryOut(d);
-  const { thread } = (await d.phone.change('POST', '/try/on/threads', {
+  const { thread } = (await d.phone.change('POST', inTry(d, '/threads'), {
     ...{ bot: 'primary', space: 'personal' },
   })) as { thread: { id: string } };
   await d.stop();
@@ -139,6 +153,6 @@ test('try.on: it goes on after a start of Xinu Bot, with what was said in it', a
   const { id, sign, approve, epoch, daemonPub } = d.phone;
   Object.assign(next.phone, { id, sign, approve, epoch, daemonPub });
   assert.equal((await tryIsOn(next)).at, at);
-  const { threads } = (await next.phone.call('GET', '/try/on/snapshot')) as unknown as Snapshot;
+  const { threads } = (await next.phone.call('GET', inTry(next, '/snapshot'))) as unknown as Snapshot;
   assert.ok(threads.some((x) => x.id === thread.id));
 });

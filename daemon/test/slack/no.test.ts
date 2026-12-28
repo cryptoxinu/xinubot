@@ -50,6 +50,10 @@ test('slack.same_people: a conversation that is archived after the yes gets no p
   await d.waited(UNDO_MS + 500);
   await until('the owner is told', () => x.notices('slack_audience_changed').length === 1);
   assert.match(x.notices('slack_audience_changed')[0] ?? '', /It is archived now\./);
+  const [notice] = d.rows(
+    "SELECT labels FROM cards WHERE kind = 'notice' AND body ->> '$.code' = 'slack_audience_changed'",
+  );
+  assert.equal((JSON.parse(String(notice?.['labels'])) as JsonObject)['untrusted'], true);
   await until('it is the owner’s again', () => x.now(s).state === 'open');
   // Another yes does not help, and the card says that it cannot go.
   await assert.rejects(x.tap(x.now(s)));
@@ -148,4 +152,37 @@ test('digest.provider: only a provider that is signed not to train reads a diges
   assert.equal(last()?.['state'], 'done', d.lines.slice(-8).join(''));
   const [card] = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
   assert.match(String(card?.['body']), /Dana asks for the key/);
+});
+
+test('slack.plain_post: the escaped text fits one post and the words stay literal', async (t) => {
+  const x = await slackDaemon(t);
+  await x.mayPost();
+  const s = await x.draft('C0TEAM');
+  const target = s.target;
+  const sender = x.d.host.port('slack').sender;
+  const encode = (text: string) => new TextEncoder().encode(text);
+  assert.equal(await sender.canSend(target, encode('&'.repeat(801))), 'too_large');
+  assert.equal(await sender.canSend(target, encode('&'.repeat(800))), 'ok');
+  await x.send(s, '*literal* and _plain_');
+  assert.equal(x.there.posted[0]?.post.body?.['mrkdwn'], false);
+  assert.equal(x.there.writes().length, 1);
+});
+
+test('slack.partial_post: a split or truncated response remains unconfirmed and is never repeated', async (t) => {
+  const x = await slackDaemon(t);
+  await x.mayPost();
+  const { api } = x.d.host.port('slack').connector;
+  const post = api.post.bind(api);
+  for (const warning of [
+    { warning: 'message_truncated' },
+    { split_message_timestamps: ['1.000001', '1.000002'] },
+  ]) {
+    api.post = async (...args) => ({ ...(await post(...args)), ...warning });
+    const s = await x.draft('C0TEAM');
+    const answer = await x.send(s);
+    const row = x.d.rows('SELECT state FROM actions WHERE id = ?', answer.actionId)[0];
+    assert.equal(row?.['state'], 'unconfirmed');
+  }
+  await x.d.waited(HOUR);
+  assert.equal(x.there.writes().length, 2);
 });

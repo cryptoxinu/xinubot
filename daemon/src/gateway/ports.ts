@@ -454,9 +454,9 @@ export interface OpenStreams {
 /** Those that this device may see. */
 export type InboxItems = (r: Reader, seen: Visibility) => JsonObject[];
 
-/** The way into a try-out (L95), for the routes under `/try/on`. Null while there is none. */
+/** The way into a try-out (L95), for the routes under `/try/on/{id}`. Null while this copy is not there. */
 export interface TryPort {
-  way(): Pick<Way, 'ask' | 'join'> | null;
+  way(id: string): Pick<Way, 'ask' | 'join'> | null;
 }
 
 declare module '../host.ts' {

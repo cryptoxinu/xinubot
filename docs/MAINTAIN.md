@@ -223,7 +223,7 @@ Run these when their part has changed since the last release. The three long dae
 
 - Never change or delete anything under `releases/<version>`. It is how we know that an old installation still opens.
 - Never change a released migration, a released route, or the text of something that the owner signs. Add a new one.
-- Never change how a try-out is started or what goes through its door (`try.newer` and `try.door` hold both). The version on the
+- Never change how a try-out is started, where it is spoken to (`wayIn`) or what goes through its door (`try.newer` and `try.door` hold them). The version on the
   owner's Mac starts the next one that way, before it is installed. A new version may leave something out.
 - Never open the try-out (`daemon/src/try/open.ts`) before `sh daemon/test/try/packets-mac.sh` has counted 0 packets (as administrator).
 - Never edit what `pnpm codegen` has made. Change `proto/schema/` and run it.
