@@ -476,6 +476,8 @@ private struct DraftEditor: View {
 
 extension DraftTyping {
   mutating func edit(_ model: DraftModule.Model, _ status: CardStatus) -> ActionEffect? {
+    // A tap can see the refusal before the editor's onChange has reconciled it.
+    self = afterRefusal(status)
     submitting(rev: model.draft.rev, after: status.refusedEdit?.id)
     if case .x = model.draft.target, !isChanged(model.draft) || now.text.isEmpty { return nil }
     var fields: JSONObject = [

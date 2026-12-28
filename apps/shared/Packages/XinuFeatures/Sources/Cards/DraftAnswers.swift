@@ -112,6 +112,7 @@ struct DraftTyping: Equatable {
     var hidden: String
     var xText: String?
     var previousRefusal: String?
+    var retried: Bool?
   }
 
   private var submitted: Submission?
@@ -124,6 +125,11 @@ struct DraftTyping: Equatable {
       now.text = cutEnds(now.text)
       guard !now.text.isEmpty, !sameText(now.text, card.text) || !now.without.isEmpty
       else { return }
+      // The first save may already have left the outbox. Keep its words until the card arrives.
+      if submitted?.rev == rev, submitted?.xText != nil {
+        submitted?.retried = true
+        return
+      }
     }
     // A spelling change alone produces no new revision on the daemon.
     for field in [\Fields.to, \Fields.copies, \Fields.hidden] {
@@ -137,10 +143,9 @@ struct DraftTyping: Equatable {
   }
 
   /// The outbox keeps refusals. A retry can have exactly the same revision and words.
-  /// A conflict can mean the first save was accepted and only its retry was refused.
-  /// Keep waiting for that revision even if the first item has already left the outbox.
+  /// A refusal of a retry says nothing about the first save, even for errors other than conflict.
   func afterRefusal(_ status: CardStatus) -> Self {
-    guard let sent = submitted, let text = sent.xText,
+    guard let sent = submitted, let text = sent.xText, sent.retried != true,
       status.outbox == .refused, let item = status.refusedEdit, item.id != sent.previousRefusal,
       item.lastError != .conflict, case .object(let fields)? = item.mutation.body["answer"],
       fields["rev"] == .integer(Int64(sent.rev)), case .string(let words)? = fields["text"],
@@ -155,7 +160,17 @@ struct DraftTyping: Equatable {
     "This draft has changed while you were typing. Your words are kept, and saving puts them in place of the new ones."
   }
 
-  var now: Fields
+  // The owner can type and undo before the read finishes. Remember the last input even if a new
+  // card arrives first. Following that card in meet is not input from the text field.
+  private var typedXText: String?
+  private var current: Fields
+  var now: Fields {
+    get { current }
+    set {
+      if isX, !sameText(current.text, newValue.text) { typedXText = newValue.text }
+      current = newValue
+    }
+  }
   /// What is on the card.
   private(set) var card: Fields
   private(set) var files: [SignedAttachment]
@@ -165,8 +180,8 @@ struct DraftTyping: Equatable {
   init(_ draft: DraftCard) {
     revision = draft.rev
     if case .x = draft.target { isX = true } else { isX = false }
-    now = Fields(draft)
-    card = now
+    current = Fields(draft)
+    card = current
     files = Addressed(draft.target).attachments
   }
 
@@ -270,7 +285,8 @@ struct DraftTyping: Equatable {
     guard submitted?.xText == nil, let data = try? JSONEncoder().encode(kept),
       let then = try? JSONDecoder().decode(Kept.self, from: data)
     else { return }
-    guard sameFields(now, card) else {
+    if let typedXText { current.text = typedXText }
+    guard typedXText == nil, sameFields(now, card) else {
       // New typing wins the read, but the previous save may still change this revision.
       if isX, let sent = then.submitted, sent.xText != nil, sent.rev == revision {
         submitted = sent
@@ -278,7 +294,7 @@ struct DraftTyping: Equatable {
       return
     }
     let (next, there) = (card, files)
-    (now, card, files) = (then.now, then.card, then.files)
+    (current, card, files) = (then.now, then.card, then.files)
     now.withSignature = next.withSignature
     card.withSignature = next.withSignature
     submitted = then.submitted
@@ -354,10 +370,10 @@ struct DraftTyping: Equatable {
     func follow<Value: Equatable>(
       _ field: WritableKeyPath<Fields, Value>, equal: (Value, Value) -> Bool = (==)
     ) {
-      if equal(now[keyPath: field], card[keyPath: field]) {
-        now[keyPath: field] = next[keyPath: field]
+      if equal(current[keyPath: field], card[keyPath: field]) {
+        current[keyPath: field] = next[keyPath: field]
       } else if !equal(next[keyPath: field], card[keyPath: field]),
-        !equal(next[keyPath: field], now[keyPath: field])
+        !equal(next[keyPath: field], current[keyPath: field])
       {
         isLost = true
       }
