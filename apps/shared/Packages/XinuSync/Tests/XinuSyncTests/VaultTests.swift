@@ -601,6 +601,30 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// L84a: what was read off a photo goes by the one route, and a photo that leaves the talk leaves this device.
+  @Test func aPhotoThatWentInIsHereNoMore() async throws {
+    let (_, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let photo = Data("the photo of a card".utf8)
+    let blob = sha256Hex(photo)
+    try workspace.store.keepOwnFile(photo, as: blob)
+    func scan(takeOut: Bool) -> VaultGivenScan {
+      VaultGivenScan(
+        text: "4111 1111 1111 1111\n12/31",
+        photo: VaultGivenPhoto(messageId: "msg_1", blob: blob, takeOut: takeOut))
+    }
+    #expect(try await desk.add(scan(takeOut: false)).isChecked == true)
+    #expect(workspace.store.file(blob) == photo)
+    #expect(try await desk.add(scan(takeOut: true)).chip.kind == .card)
+    #expect(workspace.store.file(blob) == nil)
+    #expect(try await workspace.store.outbox().isEmpty)
+    let withIt = await daemon.seen.filter {
+      String(decoding: $0.body, as: UTF8.self).contains("4111 1111")
+    }
+    #expect(withIt.map(\.path) == ["/secrets/vault", "/secrets/vault"])
+    await workspace.close()
+  }
+
   /// A device that was not let in sees the list and opens nothing.
   @Test func anotherDeviceHasToBeLetIn() async throws {
     let first = try await Device(daemon, id: "dev_1")

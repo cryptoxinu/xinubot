@@ -487,8 +487,25 @@
           createdAt: Date().millis))
     }
 
+    /// What was read off a photo. The real one sorts it. Here the figures of a card make one, and all else is a note.
+    private func add(_ scan: VaultGivenScan) throws -> VaultAddAnswer {
+      let figures = scan.text.filter(\.isNumber)
+      let isCard = figures.count >= 16
+      let field =
+        isCard
+        ? VaultGivenField(name: "number", value: String(figures.prefix(16)))
+        : VaultGivenField(name: "text", value: scan.text)
+      let item = VaultGivenItem(
+        kind: isCard ? .card : .note, title: isCard ? "Card" : "Note", fields: [field],
+        space: scan.space ?? "personal")
+      var answer = try add(VaultAddRequest(clientOpId: "scan", item: item))
+      answer.isChecked = isCard
+      return answer
+    }
+
     /// `POST /secrets/vault`. The title is made from the kind, as the real one does without a better one.
     func add(_ request: VaultAddRequest) throws -> VaultAddAnswer {
+      if let scan = request.scan { return try add(scan) }
       let kind = request.item?.kind ?? .login
       let known = ["user", "expiry", "routing", "network"]
       let values =

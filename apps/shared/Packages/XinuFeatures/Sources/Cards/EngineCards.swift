@@ -465,6 +465,11 @@ public enum NoticeModule: CardModule {
       return open(HostSurface.restart(backAt: back))
     // The notice stays open until that page has done its work.
     case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
+    case .vaultPhoto:
+      guard VaultScan.isOn, case .string(let blob)? = place.values?["blob"],
+        case .string(let message)? = place.values?["message"]
+      else { return nil }
+      return open(VaultPhoto.route(blob, in: message))
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .unknown: return nil
     }

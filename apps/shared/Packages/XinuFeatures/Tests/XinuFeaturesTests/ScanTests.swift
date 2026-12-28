@@ -1,0 +1,127 @@
+import CoreGraphics
+import CoreText
+import Foundation
+import ImageIO
+import Look
+import SwiftUI
+import Testing
+import UniformTypeIdentifiers
+import XinuCompat
+import XinuProtocol
+
+@testable import XinuFeatures
+
+/// L84a on the device: what stands on a photo is read here. The card and the passport are specimens of nobody.
+@MainActor @Suite struct ScanTests {
+  /// Lines on a light card, as a photo of it has them.
+  private func photo(_ lines: [String], font name: String, size: CGFloat = 52) throws -> Data {
+    let area = CGSize(width: 1_500, height: 940)
+    let canvas = try #require(
+      CGContext(
+        data: nil, width: Int(area.width), height: Int(area.height), bitsPerComponent: 8,
+        bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    canvas.setFillColor(CGColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1))
+    canvas.fill(CGRect(origin: .zero, size: area))
+    let font = CTFontCreateWithName(name as CFString, size, nil)
+    for (index, line) in lines.enumerated() {
+      let text = NSAttributedString(
+        string: line,
+        attributes: [
+          NSAttributedString.Key(kCTFontAttributeName as String): font,
+          NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(
+            red: 0.1, green: 0.1, blue: 0.15, alpha: 1),
+        ])
+      canvas.textPosition = CGPoint(x: 60, y: area.height - 160 - CGFloat(index) * size * 2.4)
+      CTLineDraw(CTLineCreateWithAttributedString(text), canvas)
+    }
+    let image = try #require(canvas.makeImage())
+    let data = NSMutableData()
+    let file = try #require(
+      CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(file, image, nil)
+    #expect(CGImageDestinationFinalize(file))
+    return data as Data
+  }
+
+  @Test func theFiguresOfACardAreRead() async throws {
+    let data = try photo(
+      ["FIRST EXAMPLE BANK", "4111 1111 1111 1111", "VALID THRU 12/31"], font: "Helvetica")
+    let text = try await PhotoReader.text(in: data)
+    #expect(text.filter(\.isNumber).contains("4111111111111111"))
+    #expect(text.contains("12/31"))
+    #expect(ScanStep.of(text) == .read(lines: 3))
+  }
+
+  @Test func theLinesForMachinesAreRead() async throws {
+    let lines = [
+      "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
+    ]
+    let text = try await PhotoReader.text(in: photo(lines, font: "Menlo", size: 46))
+    #expect(text.filter { !$0.isWhitespace }.contains("L898902C36UTO7408122F1204159"))
+  }
+
+  @Test func whatIsNoPictureSaysSo() async throws {
+    await #expect(throws: PhotoReader.NoPicture.self) {
+      try await PhotoReader.text(in: Data("no picture".utf8))
+    }
+    #expect(ScanStep.of(try await PhotoReader.text(in: photo([], font: "Helvetica"))) == .nothing)
+  }
+
+  /// The four parts of a number stand beside each other, whatever the order in which they were found.
+  @Test func partsAtOneHeightAreOneLine() {
+    func at(_ x: CGFloat, _ y: CGFloat) -> CGRect {
+      CGRect(x: x, y: y, width: 0.1, height: 0.05)
+    }
+    let text = PhotoReader.rows([
+      ("12/31", at(0.1, 0.2)), ("1111", at(0.3, 0.51)), ("4111", at(0.1, 0.5)),
+      ("BANK", at(0.1, 0.8)),
+    ])
+    #expect(text == "BANK\n4111  1111\n12/31")
+  }
+
+  /// Off, a notice that names the sheet has no button, and nothing else leads there.
+  @Test func nothingLeadsThereYet() throws {
+    #expect(!VaultScan.isOn)
+    let notice = NoticeCard(
+      code: "picture_secret", text: "A picture you sent shows the number of a card.",
+      actions: [.open, .ack],
+      opens: NoticePlace(
+        place: .vaultPhoto, values: ["blob": .string("ab"), "message": .string("msg_1")]))
+    #expect(!NoticeModule.opensPage(notice))
+  }
+
+  private func chip(_ kind: VaultKind) -> VaultChip {
+    VaultChip(
+      item: "itm_1", kind: kind, title: kind == .card ? "Visa" : "Note",
+      hint: VaultHint(ending: kind == .card ? "1111" : nil))
+  }
+
+  @Test func whatWasReadIsNeverMoreSureThanItIs() {
+    #expect(ScanView.sure(.card, true) == "The number passed its own check.")
+    #expect(ScanView.sure(.card, false).contains("misread"))
+    #expect(ScanView.sure(.note, false).contains("a note"))
+  }
+
+  nonisolated private static let sizes: [DynamicTypeSize] =
+    Size.target == Size.touch ? [.large, .accessibility5] : [.large]
+
+  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ step: ScanStep) {
+    let view = VStack(alignment: .leading, spacing: 0) {
+      ScanView(step: step, takesOut: .constant(true))
+      ScanFoot(step: step, save: {}, close: {})
+    }
+    .padding(Space.page)
+    let problems = LookPicture.check(
+      view, "vault-scan-\(name)-\(size == .large ? "usual" : "largest")", size: size)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  @Test(arguments: Self.sizes) func pictures(size: DynamicTypeSize) {
+    expectAlike("read", size, .read(lines: 4))
+    expectAlike("nothing", size, .nothing)
+    expectAlike("kept", size, .kept(chip(.card), isChecked: true))
+    expectAlike("note", size, .kept(chip(.note), isChecked: false))
+  }
+}

@@ -23,7 +23,8 @@ struct OwnerBubble: View {
           Group {
             switch part {
             case .words(let block): OwnerText(block: block, message: message, stage: stage)
-            case .pictures(let files): PictureStrip(files: files, stage: stage, isOwners: true)
+            case .pictures(let files):
+              PictureStrip(files: files, stage: stage, isOwners: true, message: message?.id)
             case .file(let file): FileView(file: file, stage: stage)
             }
           }

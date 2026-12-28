@@ -11,25 +11,36 @@ struct VaultAdd: View {
   /// With what was made.
   let done: (ItemId) -> Void
   @State private var kind: VaultKind?
+  @State private var photo: ScannedPhoto?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.botFaces) private var bots
 
   var body: some View {
     ScrollView {
-      VaultAddView(kind: $kind) { given in
-        let chip = try await workspace.secrets.add(given) { item in
-          VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+      if let photo {
+        ScanPage(photo: photo.item) { scan in
+          try await workspace.secrets.add(scan)
+        } close: {
+          self.photo = nil
         }
-        workspace.secrets.refresh()
-        done(chip.item)
+        .id(photo.id)
+      } else {
+        VaultAddView(kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil)
+        { given in
+          let chip = try await workspace.secrets.add(given) { item in
+            VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+          }
+          workspace.secrets.refresh()
+          done(chip.item)
+        }
       }
       .padding(.bottom, Space.xl)
     }
     .scrollDismissesKeyboard(.interactively)
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
-        if kind != nil {
-          RoundButton("Back", "chevron.left", id: "header.back") { kind = nil }
+        if kind != nil || photo != nil {
+          RoundButton("Back", "chevron.left", id: "header.back") { (kind, photo) = (nil, nil) }
         } else if Compat.isPhone {
           RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
@@ -42,8 +53,15 @@ struct VaultAdd: View {
   }
 }
 
+private struct ScannedPhoto: Identifiable {
+  let id = UUID()
+  let item: PickedItem
+}
+
 struct VaultAddView: View {
   @Binding var kind: VaultKind?
+  /// Takes a photo to read it instead. Nil while that is switched off.
+  var photo: ((PickedItem) -> Void)?
   let save: (VaultGivenItem) async throws -> Void
   @State private var typed = Typed()
   @State private var title = ""
@@ -61,6 +79,7 @@ struct VaultAddView: View {
 
   private var kinds: some View {
     VStack(spacing: 0) {
+      if let photo { ScanSources(pick: photo) }
       ForEach(VaultKind.known, id: \.rawValue) { kind in
         Button {
           self.kind = kind

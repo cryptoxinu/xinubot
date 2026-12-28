@@ -546,6 +546,15 @@ public final class VaultDesk {
     _ = try await add(["words": try json(words)])
   }
 
+  /// What this device read off a photo. The Mac sorts it into fields (R-522). A photo that leaves its message leaves this
+  /// device too.
+  public func add(_ scan: VaultGivenScan) async throws -> VaultAddAnswer {
+    let saved = try await add(["scan": try json(scan)])
+    if let photo = scan.photo, photo.takeOut { try? await store.dropPhoto(photo.blob) }
+    refresh()
+    return saved
+  }
+
   private func add(_ body: JSONObject) async throws -> VaultAddAnswer {
     try await post("/secrets/vault", body, as: VaultAddAnswer.self)
   }

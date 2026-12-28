@@ -10510,3 +10510,21 @@ for a `VaultOffer` whose signature fits the key that stood in the QR code of the
 action it signs, and whose item and version are those on the card. So whoever holds the daemon can put in no key of their
 own. The key lives in memory for five minutes and opens one wrap; after a new start of Xinu Host the owner is asked anew.
 What a run was given is searched for in all that it reads until it ends. When that cannot be done, the text is held back.
+
+**R-705. A photo goes into the vault as what stands on it (L84a).** Off with `VAULT_SCAN.open` and, in the apps,
+`VaultScan.isOn`, until printed specimens were read on a real iPhone.
+
+1. **The device reads, the host sorts.** The phone or the Mac that shows the photo reads it with the system's reader. Only
+   its text goes to the host, by `POST /secrets/vault`, and no model sees either. The one recogniser sorts it (R-522), and
+   a passport or an identity card is known by its lines for machines, whose check figures are worked out.
+2. **Nothing is guessed.** One card, one paper or one single thing becomes that item. Several at once, or something that is
+   not known, become one note with all the words. A figure that fails its check stays as it was read, and the app says that
+   the owner should look at it. The three figures of a card are taken only where the card says what they are.
+3. **The photo leaves when the owner wants it.** In the step that keeps the item its name takes the place of the photo in
+   the message and in the events that told of it, and the bytes are erased unless another message has the same photo. What
+   code had read off it, and the item's own values, go out of the conversation as a late find does (R-545). It cannot be put
+   back, and the sheet says so by saying that the photo is erased.
+4. **The owner begins it.** The notice about a photo with a secret (L48) opens the sheet, and so do the menu of a picture and
+   "Add to the vault". No bot can ask for it.
+
+*Tests:* `scan.fields`, `daemon.vault_ways`, `scan.words`, `scan.keep_photo`, `scan.one_way`, `scan.off`.
