@@ -123,8 +123,14 @@ const ON_EVENT = new RegExp(
 /** "From my email" can choose the sender even though "email" is a noun. */
 const SENDER =
   /(?<!\p{L})(?:from|via|using|through|with)\s+(?:(?:my|our|the|an?)\s+)?(?:(?:work|personal|private|business|other|primary|secondary|shared)\s+)?(?:e-?mail|mail|mailbox|account|address|alias)(?!\p{L})/iu;
+/** In "help with my account", "with" introduces the topic. Keep looking for a separate sender choice. */
+const TOPIC =
+  /(?<!\p{L})(help(?:\s+(?:me|us))?|assistance|trouble|difficulty|issues?|problems?)\s+with(?=\s)/giu;
 const qualifies = (raw: string): boolean =>
-  hasTime(raw) || CONDITIONAL_PHRASE.test(raw) || ON_EVENT.test(raw) || SENDER.test(raw);
+  hasTime(raw) ||
+  CONDITIONAL_PHRASE.test(raw) ||
+  ON_EVENT.test(raw) ||
+  SENDER.test(raw.replaceAll(TOPIC, '$1'));
 
 /** A condition can follow any number of words of courtesy, even in a short aside. */
 function isAside(clause: string, l: Language): boolean {
@@ -133,12 +139,37 @@ function isAside(clause: string, l: Language): boolean {
 const clausesOf = (raw: string): string[] => raw.split(/[,;:–—()]|\s-\s/u);
 const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
 
+/** An explicit role still chooses the sender in "help with my account as sender". */
+const SENDER_ROLE =
+  /(?<!\p{L})as\s+(?:(?:the|my|our|a)\s+)?(?:default\s+)?(?:sender|(?:sending|from)\s+(?:address|account|mailbox|alias))(?!\p{L})/iu;
+const REQUEST = words('please pls plz kindly then also bitte dann');
+const REFERENCE = words('it this that these those them es das sie');
+const STATEMENT = words(`
+  i we you they i'll we'll you'll they'll will can could would should may might must to
+`);
+
 /** In "your email" and "one message" the act is a noun, even with "just" elsewhere. */
-function hasSending(all: readonly string[], l: Language): boolean {
-  return all.some((w, i) => {
-    const before = all[i - 1] ?? '';
-    if (l.things.has(w) && (l.its.has(before) || SMALL.has(before))) return false;
-    return l.sends.has(w) || l.sendings.has(w);
+function isSending(word: string, before: string, l: Language): boolean {
+  if (l.things.has(word) && (l.its.has(before) || SMALL.has(before))) return false;
+  return l.sends.has(word) || l.sendings.has(word);
+}
+
+/** A second instruction can specify any time or condition. Recognise the act itself, even
+ * without a comma. "I will send it" is a statement and "Send flowers" can be a task. */
+export function isDispatch(raw: string, l: Language): boolean {
+  if (SENDER_ROLE.test(raw)) return true;
+  return clausesOf(raw).some((clause, index) => {
+    const all = wordsIn(clause);
+    return all.some((word, i) => {
+      const before = all[i - 1] ?? '';
+      if (!isSending(word, before, l)) return false;
+      if (REQUEST.has(before) || l.asking.includes(`${all[i - 2] ?? ''} ${before}`)) return true;
+      if (STATEMENT.has(before)) return false;
+      const next = all[i + 1] ?? '';
+      if (REFERENCE.has(next) || (l.its.has(next) && l.things.has(all[i + 2] ?? ''))) return true;
+      // "Email is working" can begin a clause too.
+      return !l.things.has(word) && (l.joins.has(before) || (index > 0 && i === 0));
+    });
   });
 }
 
@@ -151,7 +182,7 @@ function isText(raw: string, receivers: readonly string[], l: Language): boolean
     !holdsBack(tail, receivers) &&
     !qualifies(raw) &&
     // A second sending instruction can specify how to do it without a comma.
-    !(hasSending(all, l) && all.some((w) => isHow(w, l))) &&
+    !(all.some((w, i) => isSending(w, all[i - 1] ?? '', l)) && all.some((w) => isHow(w, l))) &&
     !all.some((w) => l.depends.has(w) && CONDITIONS.has(w)) &&
     // "Reply to Ann: tomorrow" could be either.
     !all.every((w) => l.when.has(w) || l.stops.has(w) || isHow(w, l)) &&

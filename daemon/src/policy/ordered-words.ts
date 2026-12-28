@@ -2,7 +2,7 @@ import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
 import { sentencesOf } from '../bots/delegation/sent-on.ts';
 import { type Mailbox, handleOf } from './case.ts';
-import { type Quoted, type Span, isList, isWholeThing } from './ordered-content.ts';
+import { type Quoted, type Span, isDispatch, isList, isWholeThing } from './ordered-content.ts';
 import {
   BOTH,
   EVERYWHERE,
@@ -108,7 +108,8 @@ function ordersIn(
       const { led, ...span } = withLead(text, whole, l);
       const isPoint = span.from < whole.from && led === null;
       const isMarked = whole.from !== at.from;
-      if (!keepsWording(message, at, isMarked, out.values)) return null;
+      if (!isMarked && possible.some((language) => isDispatch(quote, language))) return null;
+      if (!keepsWording(message, at, isMarked || out.isSent, out.values)) return null;
       things.push({ ...span, value: folded(quote), raw: quote, isMarked, isPoint, isLed: led === true });
     } else places.push({ ...withPlace(text, whole), quote });
     taken.push(isContent ? (things.at(-1) ?? whole) : (places.at(-1) ?? whole));
@@ -186,13 +187,18 @@ export function withMarks(text: string, at: Span): Span {
   const closes = before === "'" ? /(?<!\p{L})'|'(?!\p{L})/u : MARKS;
   return closes.test(inside) ? at : { from: at.from - 1, to: at.to + 1 };
 }
-/** Compare literal text before folding case, apostrophes, spaces or punctuation. The reader
+/** Compare sends and marked text before folding case, apostrophes, spaces or punctuation. The reader
  * can include the marks in its span. That still binds the wording, but does not establish
  * that the whole span is one quotation. A list may include items for another call. */
-export function keepsWording(message: string, at: Span, marked: boolean, values: readonly string[]): boolean {
+export function keepsWording(
+  message: string,
+  at: Span,
+  literal: boolean,
+  values: readonly string[],
+): boolean {
   const written = message.normalize('NFC').slice(at.from, at.to);
   // A single quote can open immediately after punctuation. An apostrophe inside a word cannot.
-  if (!marked && !MARKS.test(written) && !/(?<![\p{L}\p{N}\p{M}])['‘’‚]/u.test(written)) return true;
+  if (!literal && !MARKS.test(written) && !/(?<![\p{L}\p{N}\p{M}])['‘’‚]/u.test(written)) return true;
   const key = folded(written);
   return values.every((v) => folded(v) !== key || v.normalize('NFC') === written);
 }
