@@ -63,6 +63,41 @@ import XinuProtocol
     #expect(moves([(Self.grown, "m1")], isAtEnd: true) == [nil])
   }
 
+  #if os(macOS)
+    /// The scroll view can move some of the way as the page grows, then land past the point it was sent to.
+    @Test func aPageCountsTheMovementTheMacAlreadyMade() {
+      var place = KeptPlace()
+      _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+      let partway = KeptPlace.Look(y: 1200, length: 7900)
+      let next = place.move(Self.before, partway, oldest: "m1", isAtEnd: false) {
+        KeptPlace.Row(id: "read", at: 800)
+      }
+      #expect(next == 4600)
+      let past = KeptPlace.Look(y: 4656, length: 7900)
+      _ = place.move(partway, past, oldest: "m1", isAtEnd: false)
+      #expect(place.correct(KeptPlace.Row(id: "read", at: 4700)) == -56)
+    }
+
+    /// The first measurement and its correction can both precede the final layout of a long answer.
+    @Test func aSecondMeasurementKeepsTheSameLineUntilTheReaderMoves() {
+      var place = KeptPlace()
+      _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+      _ = place.move(Self.before, Self.grown, oldest: "m1", isAtEnd: false) {
+        KeptPlace.Row(id: "read", at: 800)
+      }
+      _ = place.move(Self.grown, Self.landed, oldest: "m1", isAtEnd: false)
+      #expect(place.correct(KeptPlace.Row(id: "read", at: 4744)) == 34)
+      let measured = KeptPlace.Look(y: 4634, length: 7844)
+      _ = place.move(Self.landed, measured, oldest: "m1", isAtEnd: false)
+      let final = KeptPlace.Row(id: "read", at: 4688)
+      #expect(place.correct(final) == -56)
+      #expect(place.correct(final) == nil)
+      let top = KeptPlace.Look(y: -87, length: 7844)
+      #expect(place.move(measured, top, oldest: "m1", isAtEnd: false) == nil)
+      #expect(place.correct(KeptPlace.Row(id: "read", at: 4690)) == nil)
+    }
+  #endif
+
   /// The lengths said 3910. The row that is being read went down by more or less than that, for the rows above it had a
   /// guessed height until they were drawn.
   @Test(arguments: [21, -14, 0.2] as [CGFloat])
