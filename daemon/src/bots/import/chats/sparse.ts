@@ -126,7 +126,7 @@ export class SparseKeys {
       paths: [...sources].map(([name, source]) => {
         const start = '[' + JSON.stringify(source) + ',"';
         const prefix = start.length > 128 ? createHash('sha256').update(start) : null;
-        return { name, start, prefix };
+        return { name, start, prefix, family: '' };
       }),
       last,
     }));
@@ -139,7 +139,8 @@ export class SparseKeys {
           .copy()
           .update(n ? String(n) : '')
           .digest('hex');
-        for (const { name, start, prefix } of item.paths) {
+        for (const source of item.paths) {
+          const { name, start, prefix } = source;
           if (--this.#room < 0) return false;
           if (++tried % YIELD_AFTER === 0) {
             await othersFirst();
@@ -152,10 +153,13 @@ export class SparseKeys {
                 .digest('hex')
             : hash('sha256', start + inner + suffix);
           const key = this.#keyed(digest);
+          // The first probe is also the opening index entry. Keep it for a
+          // restored position that receives its first rows on this tap.
+          if (n === 0) source.family = key;
           if (this.#missing.delete(shortOf(key))) {
-            const hits = this.#found.get(name) ?? [];
+            const hits = this.#found.get(source.family) ?? [];
             hits.push(key);
-            this.#found.set(name, hits);
+            this.#found.set(source.family, hits);
             if (!this.#missing.size) return true;
           }
           if (n === item.last) this.#checked.add(name);
@@ -169,28 +173,23 @@ export class SparseKeys {
     return true;
   }
 
-  keys(
-    r: Reader,
-    path: string,
-    chat: OldChat,
-    families: string[],
-    count: number,
-    day?: string,
-  ): string[] {
-    // Count limits can leave any number of holes. Include *retained* keys as
+  keys(r: Reader, families: string[], count: number): Map<string, string> {
+    // Count limits can leave any number of holes. Include retained keys as
     // well as removed ones, so a verified sibling can outrank a blank.
     const indexed = r
-      .prepare('SELECT key FROM import_items WHERE said_family IN (SELECT value FROM json_each(?)) LIMIT ?')
-      .all([JSON.stringify(families), this.#rows + 1])
-      .map((row) => String(row['key']));
-    if (indexed.length > this.#rows) throw new IdentityLimit(count);
+      .prepare(
+        'SELECT key, said_family FROM import_items WHERE said_family IN (SELECT value FROM json_each(?)) LIMIT ?',
+      )
+      .all([JSON.stringify(families), this.#rows + 1]);
+    if (indexed.length > this.#rows) {
+      this.#rows = 0;
+      throw new IdentityLimit(count);
+    }
     this.#rows -= indexed.length;
-    if (this.#found.size === 0) return indexed;
-    const opening = openingOf(chat, day);
-    const keys = (source: string, base: string) => this.#found.get(nameOf(source, base)) ?? [];
-    const own = [...indexed, ...keys(path, opening)];
-    if (chat.id === undefined) return own;
-    const earlier = day !== undefined && chat.said[0]?.on === undefined ? keys('', openingOf(chat)) : [];
-    return [...own, ...keys('', opening), ...earlier];
+    const keys = new Map(indexed.map((row) => [String(row['key']), String(row['said_family'])]));
+    for (const family of families) {
+      for (const key of this.#found.get(family) ?? []) keys.set(key, family);
+    }
+    return keys;
   }
 }

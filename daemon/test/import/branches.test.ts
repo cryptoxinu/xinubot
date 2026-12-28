@@ -662,12 +662,14 @@ test('chats.branches: a recovered position joins the opening index on its first 
 
 test('chats.branches: an incomplete opening lookup is explained at count and keep', async (t) => {
   const x = await importStart(t);
-  const root = oldFolder(t, { [path]: file(full, sibling, ['One.'], ['Two.'], ['Three.']) });
+  const answers = Array.from({ length: 9 }, (_, i) => [`Answer ${i}.`]);
+  const root = oldFolder(t, { [path]: file(...answers) });
   await bringAgain(x, { root });
-  await purge(x, 'och:' + chatOf(x, 'Three.'));
+  await purge(x, 'och:' + chatOf(x, 'Answer 8.'));
   const { chatCount } = LIMITS;
   t.after(() => void Object.assign(LIMITS, { chatCount }));
-  Object.assign(LIMITS, { chatCount: 1 });
+  // Both files fit. The nine keys for one opening exceed the eight-row lookup limit.
+  Object.assign(LIMITS, { chatCount: 2 });
   const crowded = 'sessions/2026-05-10.json';
   const other = oldFolder(t, {
     [crowded]: file(['Later.']),

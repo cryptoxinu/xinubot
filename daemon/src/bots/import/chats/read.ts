@@ -537,8 +537,14 @@ export class OldChats {
         const marks = beginsOf(r, space, c, names[index] ?? '', lengths, day);
         let missing = recovered.get(begins);
         if (!missing) {
-          const heads = sources.map((key) => families.get(key)!);
-          missing = hasDeletions ? (this.#sparse?.keys(r, path, c, heads, all.length, day) ?? []) : [];
+          missing = [];
+          if (hasDeletions && this.#sparse) {
+            const heads = sources.map((key) => families.get(key)!);
+            for (const [key, family] of this.#sparse.keys(r, heads, all.length)) {
+              families.set(key, family);
+              missing.push(key);
+            }
+          }
           recovered.set(begins, missing);
         }
         return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks, missing };
