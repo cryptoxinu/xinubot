@@ -25,38 +25,39 @@ private struct TurnOnSheet: View {
   @Environment(\.botFaces) private var bots
   @Environment(\.dismiss) private var dismiss
 
-  private var items: [VaultItem] {
-    guard let desk else { return [] }
-    return desk.content.wereAlways.compactMap(desk.item)
-  }
-  private var why: VaultCall.Why {
-    VaultCall.Why(items.map(\.id), renewed: desk?.content.renewed ?? [])
-  }
-  private var review: TurnOnView {
-    TurnOnView(
+  private func review(for desk: VaultDesk?) -> TurnOnView {
+    let items = desk.map { desk in desk.content.wereAlways.compactMap(desk.item) } ?? []
+    let why = VaultCall.Why(items.map(\.id), renewed: desk?.content.renewed ?? [])
+    return TurnOnView(
       items: items, left: left, unticked: unticked, why: why, problem: problem,
       name: { slug in bots.first { $0.slug == slug }?.name ?? slug }, keepAsking: keepAsking
     ) { item in unticked.formSymmetricDifference([item]) }
   }
 
   var body: some View {
+    let shown = review(for: desk)
+    let opens = desk?.content.opens == true
     FittedSheet(id: VaultTurnOn.id) {
-      review.disabled(isBusy || desk?.content.opens != true)
+      shown.disabled(isBusy || !opens)
     } foot: { _ in
-      if desk?.content.opens == true, !items.isEmpty {
-        review.confirmation(turnOn).disabled(isBusy).padding(.top, Space.page)
+      if opens, !shown.items.isEmpty {
+        shown.confirmation(turnOn).disabled(isBusy).padding(.top, Space.page)
       }
     }
-    .onChange(of: items.isEmpty) { _, empty in
+    .onChange(of: shown.items.isEmpty) { _, empty in
       if empty { dismiss() }
     }
   }
 
   private func turnOn(_ reviewed: [VaultItem]) {
-    guard let all = TurnOnView.submission(reviewed: reviewed, current: review.picked) else {
-      return
-    }
     decide { desk in
+      // The list can refresh after the tap, before this task starts.
+      guard desk.content.opens,
+        let all = TurnOnView.submission(reviewed: reviewed, current: review(for: desk).picked)
+      else {
+        problem = "The list changed. Check the selected items and try again."
+        return
+      }
       let changed = try await desk.turnOn(
         all, reason: "Let bots use \(TurnOnView.counted(all.count)) without asking again.")
       left.formUnion(changed)
@@ -96,15 +97,15 @@ struct TurnOnView: View {
 
   static func counted(_ count: Int) -> String { count == 1 ? "1 item" : "\(count) items" }
 
-  var picked: [VaultItem] {
-    items.filter {
-      $0.lastSigned != nil && !unticked.contains($0.id) && !left.contains($0.id)
-    }
+  private func isPicked(_ item: VaultItem) -> Bool {
+    item.lastSigned != nil && !unticked.contains(item.id) && !left.contains(item.id)
   }
 
+  var picked: [VaultItem] { items.filter { isPicked($0) } }
+
   static func submission(reviewed: [VaultItem], current: [VaultItem]) -> [VaultItem]? {
-    guard !reviewed.isEmpty, !current.isEmpty else { return nil }
-    return current
+    guard !reviewed.isEmpty, reviewed == current else { return nil }
+    return reviewed
   }
 
   func confirmation(_ turnOn: @escaping ([VaultItem]) -> Void) -> some View {
@@ -164,7 +165,7 @@ struct TurnOnView: View {
 
   private func row(_ item: VaultItem) -> some View {
     let needsLook = left.contains(item.id) || item.lastSigned == nil
-    let isOn = !needsLook && !unticked.contains(item.id)
+    let isOn = isPicked(item)
     return Button {
       tick(item.id)
     } label: {
