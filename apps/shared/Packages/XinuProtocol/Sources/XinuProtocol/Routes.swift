@@ -10383,6 +10383,58 @@ public struct VaultUseRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way.
+public struct VaultEdgeRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var cardId: CardId?
+  public var reads: Reads
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil, reads: Reads) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.cardId = cardId
+    self.reads = reads
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, cardId, reads
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    self.reads = try values.decode(Reads.self, forKey: .reads)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+
+  public enum Reads: OpenEnum {
+    case shorter
+    case longer
+    case unknown(String)
+
+    public static let known: [Self] = [.shorter, .longer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "shorter": self = .shorter
+      case "longer": self = .longer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .shorter: "shorter"
+      case .longer: "longer"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct VaultPutBackAnswer: Codable, Sendable, Equatable {
   public var runId: RunId?
 
@@ -12042,6 +12094,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/use", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/edge", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/vault/items", auth: .device, approvalKey: nil, mutation: false, transient: false),

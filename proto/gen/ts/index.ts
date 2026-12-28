@@ -1678,6 +1678,8 @@ export interface VaultHint {
   brand?: string;
   ending?: string;
   doubtful?: boolean;
+  edge?: "sign" | "words";
+  reads?: "shorter" | "longer";
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -6892,6 +6894,14 @@ export interface VaultUseRequest {
   cardId?: CardId;
 }
 
+/** Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way. */
+export interface VaultEdgeRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  reads: "shorter" | "longer";
+}
+
 export interface VaultPutBackAnswer {
   runId?: RunId;
 }
@@ -9282,6 +9292,7 @@ export const ROUTES = {
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/items/{id}/edge": {"method":"POST","path":"/vault/items/{id}/edge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /vault/items": {"method":"GET","path":"/vault/items","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

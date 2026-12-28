@@ -898,6 +898,8 @@ export interface VaultHint {
   brand?: string;
   ending?: string;
   doubtful?: boolean;
+  edge?: "sign" | "words" | "unknown";
+  reads?: "shorter" | "longer" | "unknown";
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -6112,6 +6114,14 @@ export interface VaultUseRequest {
   cardId?: CardId;
 }
 
+/** Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way. */
+export interface VaultEdgeRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  reads: "shorter" | "longer" | "unknown";
+}
+
 export interface VaultPutBackAnswer {
   runId?: RunId;
 }
@@ -9129,6 +9139,7 @@ export interface ReceivedTypes {
   "CancelAnswer": CancelAnswer;
   "VaultPutBackRequest": VaultPutBackRequest;
   "VaultUseRequest": VaultUseRequest;
+  "VaultEdgeRequest": VaultEdgeRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;
   "VaultForgetAnswer": VaultForgetAnswer;
   "VaultInBackups": VaultInBackups;

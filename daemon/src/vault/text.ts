@@ -68,7 +68,9 @@ export const isOther = (s: string): boolean =>
   /^[\da-f]{8}-[\da-f]{4}-/i.test(s) ||
   IS_OUR_ID.test(s) ||
   IS_PRICE.test(s) ||
-  /^(?:WIFI:|process\.|--|\$|#)[A-Za-z]/.test(s) ||
+  /^(?:WIFI:|process\.|--)[A-Za-z]/.test(s) ||
+  // The name of a variable, or a topic. "#Maple!Fern6" and "$Maple6" were made up by somebody.
+  /^\$(?:[a-z_]\w*|[A-Z][A-Z\d_]*|[A-Za-z_]+)$|^#[A-Za-z]\w*$/.test(s) ||
   /^[a-z]+(?:[-_/][a-z0-9]+)*[-/][a-z0-9-]+$/.test(s) ||
   /^v?\d+(?:\.\d+){1,3}$/.test(s) ||
   /[()[\]{}<>"]/.test(s);

@@ -10,7 +10,9 @@
  * `before` can be missing, one text or a list, oldest first; a text is the owner's. With `"values": [...]`, the secret
  * parts of `text` word for word and `[]` for a clean one, missed and wrong are counted too. `set:<name>` in the place
  * of a file is one of the sets here, `set:dev,hard` two. `--code` leaves the reader out. `--steps` prints in place of
- * the lines what the model that answers would see of each message, for `evals/live/vault`.
+ * the lines what the model that answers would see of each message, for `evals/live/vault`. `XINU_READER_SAID=<file>`
+ * writes down what the reader says; with `--again` that is read from there, and no model runs. `XINU_READER_KNOWN=<file>`
+ * has answers of an earlier run of the same model, which is then asked the other questions alone.
  *
  * Every message goes through `Intake.take`, the one call that reads a message with the ones before it, and is stored,
  * so that the next one finds it. The reader is waited for as long as it takes: `late` says that it took longer than the
@@ -45,6 +47,7 @@ import { ORDER_CASES } from './corpus-orders.ts';
 import { READER_CASES } from './corpus-reader.ts';
 import { ROUND_CASES } from './corpus-round.ts';
 import { CASES } from './corpus.ts';
+import { askedOnce, saidAgain, writtenDown } from './said.ts';
 
 type MessageBlock = Taken['blocks'][number];
 type SealParams = Parameters<FakeVault['seal']>[0];
@@ -93,6 +96,9 @@ const usage = (why: string): never => {
 const [given = usage('Which messages?'), ...flags] = process.argv.slice(2);
 const isCodeAlone = flags.includes('--code');
 const isForStep5 = flags.includes('--steps');
+const saidIn = process.env['XINU_READER_SAID'];
+const isAgain = flags.includes('--again');
+if (isAgain && saidIn === undefined) usage('XINU_READER_SAID names no file.');
 
 function messagesOf(name: string): Message[] {
   if (name.startsWith('set:')) {
@@ -132,8 +138,8 @@ function messagesOf(name: string): Message[] {
 }
 
 const messages = messagesOf(given);
-const pinned = isCodeAlone ? null : pinnedReader();
-if (!isCodeAlone && pinned === null)
+const pinned = isCodeAlone || isAgain ? null : pinnedReader();
+if (!isCodeAlone && !isAgain && pinned === null)
   usage(
     'XINU_READER_DIR names no folder with llama-server and the model. With --code the reader is left out.',
   );
@@ -166,10 +172,20 @@ const onLinux = {
       ...['--offline', '--no-webui', '--log-disable'],
     ]),
 };
-const reader = new ReaderChild({
+const child = new ReaderChild({
   ...{ clock: systemClock, log: () => log, pinned, socket: join(root, 'r.sock') },
   ...(process.platform === 'darwin' ? {} : onLinux),
 });
+const knownIn = process.env['XINU_READER_KNOWN'];
+const asked = knownIn === undefined ? child : askedOnce(child, knownIn.split(','));
+/** Questions that nobody asked when the answers were written down. */
+let unknown = 0;
+const reader =
+  isAgain && saidIn !== undefined
+    ? saidAgain(saidIn.split(','), () => void unknown++)
+    : saidIn === undefined
+      ? asked
+      : writtenDown(asked, saidIn);
 
 const vault = new FakeVault();
 /** What was sealed for the message at hand. The real vault shows it to nobody. */
@@ -273,7 +289,7 @@ async function one(m: Message): Promise<Line> {
 
 const lines: Line[] = [];
 try {
-  if (!isCodeAlone) {
+  if (!isCodeAlone && !isAgain) {
     process.stderr.write('The reader starts...\n');
     await reader.read((q) => q.find({ text: 'hello' }));
   }
@@ -283,7 +299,7 @@ try {
     if (!isForStep5) process.stdout.write(`${JSON.stringify(line)}\n`);
   }
 } finally {
-  reader.stop();
+  child.stop();
   store.close();
   rmSync(root, { recursive: true, force: true });
 }
@@ -321,6 +337,7 @@ const out = [
   `${lines.length} messages, ${lines.filter((l) => l.vault.length > 0).length} gave something to the vault`,
   `the reader read ${times.length}: median ${at(0.5)} ms, 95th percentile ${at(0.95)} ms, most ${at(1)} ms`,
 ];
+if (unknown > 0) out.push(`NOT KNOWN: ${unknown} questions. The figures are not those of the reader.`);
 if (unread > 0) out.push(`NOT READ: ${unread}. The figures are not those of the reader.`);
 const known = messages.flatMap((m, i) => {
   const line = lines[i];
@@ -341,4 +358,4 @@ if (known.length > 0) {
   );
 }
 process.stderr.write(`${out.join('\n')}\n`);
-if (unread > 0) process.exitCode = 1;
+if (unread > 0 || unknown > 0) process.exitCode = 1;

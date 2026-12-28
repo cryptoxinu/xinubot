@@ -68,7 +68,7 @@ const TEXTS: readonly Texts[] = [
     ...{ at: LATEST, thread: 'x.thread_id' },
   },
 ];
-const PAGE = 500;
+const PAGE = 200;
 /** So many files are read at once, which is ten times as fast as one after another. */
 const AT_ONCE = 16;
 
@@ -264,35 +264,50 @@ export async function textOf(blobs: BlobStore, sha256: string): Promise<string |
 }
 
 const STAND_IN = /\[(?:vault|removed): [^\][\n]{0,400}\]/g;
+/** What was said in a space, a page at a time: messages, questions with their answers, and visible imported ones. */
+const SAID = [
+  `SELECT m.rowid AS n, m.blocks AS said FROM messages m JOIN threads th ON th.id = m.thread_id
+   WHERE th.space = ?1 AND m.rowid > ?2 ORDER BY m.rowid LIMIT ${PAGE}`,
+  `SELECT c.rowid AS n, json_array(json_object('text', json_extract(c.body, '$.prompt')),
+     json_object('text', json_extract(c.body, '$.answer'))) AS said
+   FROM cards c JOIN threads th ON th.id = c.thread_id
+   WHERE th.space = ?1 AND c.kind = 'question' AND c.rowid > ?2 ORDER BY c.rowid LIMIT ${PAGE}`,
+  `SELECT x.rowid AS n, json_array(json_object('text', x.text)) AS said FROM imported_chats x
+   WHERE x.space = ?1 AND x.rowid > ?2 AND ${SEEN} ORDER BY x.rowid LIMIT ${PAGE}`,
+];
+/** Counts on every page, and gives the numbers of the words on it. */
+function* counted(page: (sql: string, after: number) => Row[], reach: Reach): Generator<number> {
+  const finds = reach.plain;
+  if (finds === null) return;
+  const count = (text: string): number => finds(text.replace(STAND_IN, (m) => '.'.repeat(m.length))).length;
+  for (const sql of SAID)
+    for (let after = -1; ;) {
+      const rows = page(sql, after);
+      let n = 0;
+      for (const x of rows)
+        for (const { text } of JSON.parse(String(x['said'])) as { text?: string | null }[])
+          if (typeof text === 'string') n += count(text);
+      yield n;
+      if (rows.length < PAGE) break;
+      after = Number(rows.at(-1)?.['n']);
+    }
+}
 /**
  * How often words that can be ordinary ones stand in what was said in the space, where nothing says that they are the
  * secret. They are left, and the owner is told so. It is asked after the withdrawal, which has taken out the others.
  */
 export function leftIn(r: Reader, space: string, reach: Reach): number {
-  const finds = reach.plain;
-  if (finds === null) return 0;
-  const rows = r
-    .prepare(
-      `SELECT m.blocks AS said FROM messages m JOIN threads th ON th.id = m.thread_id WHERE th.space = ?1
-       UNION ALL SELECT json_array(json_object('text', json_extract(c.body, '$.prompt')),
-           json_object('text', json_extract(c.body, '$.answer')))
-         FROM cards c JOIN threads th ON th.id = c.thread_id WHERE th.space = ?1 AND c.kind = 'question'`,
-    )
-    .all([space]);
-  const count = (text: string): number => finds(text.replace(STAND_IN, (m) => '.'.repeat(m.length))).length;
-  let n = 0;
-  for (const x of rows)
-    for (const { text } of JSON.parse(String(x['said'])) as { text?: string | null }[])
-      if (typeof text === 'string') n += count(text);
-  // Count only visible messages, once each even if the index has them in several pieces.
-  const page = r.prepare(
-    `SELECT x.rowid AS n, x.text FROM imported_chats x WHERE x.space = ? AND x.rowid > ? AND ${SEEN}
-     ORDER BY x.rowid LIMIT ${PAGE}`,
-  );
-  for (let after = -1; ;) {
-    const chats = page.all([space, after]);
-    for (const x of chats) n += count(String(x['text']));
-    if (chats.length < PAGE) return n;
-    after = Number(chats.at(-1)?.['n']);
+  let all = 0;
+  for (const n of counted((sql, after) => r.prepare(sql).all([space, after]), reach)) all += n;
+  return all;
+}
+/** The same outside of a transaction, with a pause behind each page. */
+export async function leftOf(store: Store, space: string, reach: Reach): Promise<number> {
+  let all = 0;
+  const page = (sql: string, after: number): Row[] => store.readTx((r) => r.prepare(sql).all([space, after]));
+  for (const n of counted(page, reach)) {
+    all += n;
+    await othersFirst();
   }
+  return all;
 }

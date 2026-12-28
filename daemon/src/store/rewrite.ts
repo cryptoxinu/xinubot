@@ -49,21 +49,27 @@ export function readAgain(
 /**
  * Takes content out of stored events. Every event stays, under its number and in the form that clients read. Gives the
  * numbers of those that changed. `holding`: only those with this text; null: whatever they hold. `threads`: of these alone.
- * What the log and the free pages of the database still hold goes with the commit.
+ * What the log and the free pages of the database still hold goes with the commit. `within`: from the first of these
+ * numbers to the last, one slice of long work. Then the log stays until the caller is through, and calls without it.
  */
 export function rewriteEvents(
   o: Open,
   holding: string | null,
   change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
   threads?: readonly string[],
+  within?: readonly [number, number],
 ): number[] {
   if (holding === '') fail('invalid_argument', 'name what the events hold');
   const rows = o.db
     .prepare(
       `SELECT * FROM events WHERE (?1 IS NULL OR instr(payload, ?1) > 0)
-         AND (?2 IS NULL OR thread_id IN (SELECT value FROM json_each(?2))) ORDER BY seq`,
+         AND (?2 IS NULL OR thread_id IN (SELECT value FROM json_each(?2)))
+         AND seq BETWEEN ?3 AND ?4 ORDER BY seq`,
     )
-    .all([holding, threads === undefined ? null : JSON.stringify(threads)]);
+    .all([
+      ...[holding, threads === undefined ? null : JSON.stringify(threads)],
+      ...(within ?? [0, Number.MAX_SAFE_INTEGER]),
+    ]);
   const changed: number[] = [];
   for (const row of rows) {
     const before = eventRow(row);
@@ -74,7 +80,7 @@ export function rewriteEvents(
     o.db.prepare('UPDATE events SET payload = ? WHERE seq = ?').run([JSON.stringify(payload), before.seq]);
     changed.push(before.seq);
   }
-  o.afterCommit.push(() => o.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'));
+  if (within === undefined) o.afterCommit.push(() => o.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'));
   return changed;
 }
 

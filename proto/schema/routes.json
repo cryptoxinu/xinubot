@@ -5342,6 +5342,19 @@
         "cardId": { "$ref": "common.json#/$defs/CardId" }
       }
     },
+    "VaultEdgeRequest": {
+      "description": "Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "reads"],
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "reads": { "type": "string", "enum": ["shorter", "longer"] }
+      }
+    },
     "VaultPutBackAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -7409,6 +7422,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/VaultUseRequest" },
+      "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
+    },
+    "POST /vault/items/{id}/edge": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultEdgeRequest" },
       "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
     },
     "POST /vault/items/{id}/forget": {

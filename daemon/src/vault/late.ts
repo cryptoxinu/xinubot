@@ -1,16 +1,16 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Clock, Redactor } from '../ports.ts';
 import { put } from '../redact/edits.ts';
-import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import type { Belongs } from './belongs.ts';
 import { saidBefore } from './earlier.ts';
 import { endOfWords } from './doubt.ts';
 import { type Gathered, LONGER, type Place, gather, heldBack } from './gather.ts';
 import { type Known, isStillHeld, knownIn } from './holding.ts';
-import { type Other, elsewhere, keysOf, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
+import { type Other, type Value, elsewhere, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
 import { type SealedItem, type Source, heldIn, readTake, sourceId } from './items.ts';
 import { type LookInput, type Read, type SecondLook, holdUnread } from './reader/look.ts';
+import { KINDS } from './kinds.ts';
 import { quoted } from './reader/marks.ts';
 import { withReader } from './recognise.ts';
 import type { Sealing } from './sealing.ts';
@@ -43,13 +43,13 @@ export interface Settled {
   stamp: string | null;
   others: Other[];
   /** Whether no other words of the owner hold the value by now. */
-  isStill(r: Reader): boolean;
+  isStill: (r: Reader) => boolean;
   /** Items that go: what was held back, and what is no secret after all. */
   gone: string[];
   /** Words that a model has not seen stand in it again. */
   isMore: boolean;
   /** Each value, and the item that has it from here on. */
-  values: Swap[];
+  values: Value[];
   /** One of them went on in plain words until now. The others were held back. */
   isOpen: boolean;
   /** The texts in which they stood. */
@@ -128,7 +128,7 @@ export class Late {
       const more = (read?.more[i] ?? []).map((f) => (isAsAsked ? f : endOfWords(text, f)));
       this.#o.count.added += more.length;
       const again = knownIn(text, before).filter((f) => !standsIn(blocks[i]).some((r) => isOver(r, f)));
-      return withReader(again, more).filter((f) => !this.#isKept(text, f, said));
+      return withReader(text, again, more).filter((f) => !this.#isKept(text, f, said));
     });
     const groups = gather(texts, own);
     const now = groups.flatMap((g) => g.places);
@@ -141,7 +141,7 @@ export class Late {
     const known = [
       ...groups.flatMap((g) =>
         g.fields.flatMap((f) =>
-          f.secret ? [{ words: wordsAt(f), is: { kind: g.kind, field: nameOf(f.name) } }] : [],
+          f.secret ? [{ words: wordsAt(f), is: { kind: g.kind, field: nameOf(g.kind, f.name) } }] : [],
         ),
       ),
       ...stay.map((p) => ({ words: wordsAt(p), is: null })),
@@ -190,11 +190,12 @@ export class Late {
     const open = openIn(groups, texts);
     // What a device that may be a stranger's says changes no other words of the owner, as nothing could take that back.
     const spread = said.stranger === undefined ? open : [];
-    const find = (r: Reader): ReturnType<typeof elsewhere> =>
-      elsewhere(r, said, { open: spread, groups }, (text, at, threadId) =>
-        this.#o.redactor().isKept(text, at, threadId),
-      );
-    const others = store().readTx(find);
+    const { others, isStill } = await elsewhere(
+      store(),
+      said,
+      { open: spread, groups },
+      (text, at, threadId) => this.#o.redactor().isKept(text, at, threadId),
+    );
     const { sealed, stamp } = await sealing.seal({ op, space, thread }, m.blocks, texts, groups, {
       elsewhere: wordsOf(others, groups),
       apart: [source, ...others.map((o) => o.source)].map(sourceId),
@@ -202,9 +203,9 @@ export class Late {
     const written = sealing.rewrite(m.blocks, texts, groups, sealed);
     return {
       ...{ source, stored: JSON.stringify(said.blocks), ...written, stamp, gone: [], isMore: false },
-      others: rewritten(sealing, others, groups, sealed),
-      isStill: (r) => keysOf(find(r)) === keysOf(others),
-      values: swapsOf(open, sealed, written),
+      others: await rewritten(sealing, others, groups, sealed),
+      isStill,
+      values: swapsOf(open, groups, sealed, written),
       isOpen: openIn(groups, texts, m.isOpen).length > 0,
       was: textsOf(said.blocks).filter((text) => text !== ''),
     };
@@ -212,8 +213,9 @@ export class Late {
 }
 
 const NOTHING: Outcome = { todo: null, known: [] };
-/** The longer reading of a password is one as well. */
-const nameOf = (field: string): string => (field === LONGER ? 'password' : field);
+/** The longer reading of a value is one as well. */
+const nameOf = (kind: Gathered['kind'], field: string): string =>
+  field === LONGER ? (KINDS[kind].secret[0] ?? field) : field;
 const isOver = (a: Pick<Place, 'start' | 'end'>, b: Pick<Place, 'start' | 'end'>): boolean =>
   a.start < b.end && b.start < a.end;
 

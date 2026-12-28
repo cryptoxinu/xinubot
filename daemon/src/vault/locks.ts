@@ -58,7 +58,8 @@ export function isMeasure(list: readonly Token[], from: number, to: number, cue?
   if (cue?.kind === 'code' && next === 'pound') return false;
   if (next !== '' && /^(?:an?|per|pro|im|al|par|por|por)$/.test(next) && PERIOD.test(at(list, to + 2)))
     return true;
-  if (UNIT.test(at(list, to + 1)) || (cue?.place === true && isCounted(next))) return true;
+  // "6218, second floor": behind a comma nothing is counted.
+  if (UNIT.test(next) || (cue?.place === true && isCounted(next))) return true;
   // "6613 Main Street"
   if ([2, 3].some((k) => STREET.test(at(list, to + k))) && /^\p{Lu}/u.test(list[to + 1]?.text ?? ''))
     return true;

@@ -146,6 +146,11 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       const { messageId } = await x.say(g.thread(), '> my password for https://point.me is kettledrum55');
       return [`/vault/items/${x.items().find((i) => i.kind === 'login')?.id}/use`, { messageId }];
     },
+    'POST /vault/items/{id}/edge': async () => {
+      const { messageId } = await x.say(g.thread(), 'the hulu password is salt and pepper');
+      const item = x.items().find((i) => i.title === 'Hulu');
+      return [`/vault/items/${item?.id}/edge`, { messageId, reads: 'longer' }];
+    },
     'POST /vault/items/{id}/forget': async () => {
       await x.say(g.thread(), 'the alarm code is 9082');
       const item = x.items().find((i) => i.kind === 'code' && i.state !== 'removed');

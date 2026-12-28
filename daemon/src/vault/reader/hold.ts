@@ -45,7 +45,7 @@ function isOpen(text: string, list: readonly Token[], i: number, how: How): bool
     isClockOrSize(said) ||
     isPhone(text, list, t) ||
     /^[~<>]?[$€£]/.test(t.text) ||
-    (hasDigit(t.text) && UNIT.test(next)) ||
+    (hasDigit(t.text) && UNIT.test(next) && !/[,;)]$/.test(t.text)) ||
     (/^\d{1,3}$/.test(said) && OF_A_VALUE.test(next)) ||
     (how !== 'ask' && /\p{L}/u.test(said) && isPlainThing(said)) ||
     isPriceOrTown(said, list, i) ||

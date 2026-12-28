@@ -6,6 +6,7 @@ import { withoutMark } from './asked.ts';
 import { clauses, isOtherTalk, isRemark, isToWhom, undescribed } from './clauses.ts';
 import { cueOf } from './cues.ts';
 import { endOfWords } from './doubt.ts';
+import { alsoRead, atEdges } from './edges.ts';
 import { figures, withSigns } from './figures.ts';
 import { type Before, contextOf, follows } from './followup.ts';
 import { cardParts, forms } from './forms.ts';
@@ -13,14 +14,16 @@ import { type Found, type FoundBy, isSecretField } from './kinds.ts';
 import { isListed } from './listed.ts';
 export type { Before, Found };
 export { contextOf };
-import { isMoment } from './moment.ts';
+import { isDay, isInDate, isMoment, isSeason } from './moment.ts';
 import { nextSentence } from './next-sentence.ts';
 import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
 import { cells, isDocument, isTold, unmarked } from './markup.ts';
 import { phrases } from './phrases.ts';
+import { opensNothing } from './opens-nothing.ts';
 import { isNumberOfAParcel } from './reference.ts';
 import { NUMBER_WORDS, bare, isAddress, isNumber, isOdd, isStrong, tokens } from './text.ts';
+import { inList } from './several.ts';
 import { company, names, pairs, words } from './words.ts';
 
 interface Place {
@@ -143,9 +146,9 @@ function isInContext(text: string, s: Place): boolean {
   return SIGN_IN.test(around) && !LASTING.test(around);
 }
 
-/** What code found, with what the reader adds. The reader makes nothing of it smaller (rule 26). */
-export const withReader = (found: readonly Found[], more: readonly Found[]): Found[] =>
-  more.length === 0 ? [...found] : merge([...found, ...more]);
+/** What code found, with what the reader adds, each with its edges decided. Where the reader names less, both are kept. */
+export const withReader = (text: string, found: readonly Found[], more: readonly Found[]): Found[] =>
+  atEdges(text, more.length === 0 ? found : merge([...found.map((f) => alsoRead(text, f, more)), ...more]));
 
 /** What the redactor still finds in the parts that stay once `taken` is out. */
 export function leftIn(text: string, taken: readonly Place[]): Found[] {
@@ -251,18 +254,23 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const byWord = isMarked ? [...named.filter((f) => isTold(said, list, f)), ...cells(text)] : named;
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
-    .filter((f) => !isMoment(text.slice(f.start, f.end), text))
+    .filter((f) => !isMoment(text.slice(f.start, f.end), text) && !isInDate(text, f))
+    .filter((f) => f.kind !== 'bank' || !isDay(text.slice(f.start, f.end)))
+    .filter((f) => f.kind !== 'code' || !isSeason(text.slice(f.start, f.end), text.slice(0, f.start)))
     .map((f) => withSigns(list, f))
     .map((f) => endOfWords(text, f));
   // The number of a parcel or of a line in a list is none.
-  const isOwn = (f: Found): boolean => !isNumberOfAParcel(said, f, list) && !isListed(text, f);
-  const first = [...byForm, ...[...signed, ...pairs(list, isMarked)].filter(isOwn), ...cards, ...byNet];
+  const isOwn = (f: Found): boolean =>
+    !isNumberOfAParcel(said, f, list) && !isListed(text, f) && !opensNothing(text, f);
+  const listed = isMarked ? [] : inList(list, signed);
+  const byWords = [...signed, ...listed, ...pairs(list, isMarked)].filter(isOwn);
+  const first = [...byForm, ...byWords, ...cards, ...byNet];
   if (first.length === 0 && before !== undefined) first.push(...follows(said, before).filter(isOwn));
   let found = merge([...first, ...company(list, first, isMarked)]).map((f) => withoutMark(text, f));
   const codes = signInCodes(text);
   // A value that a code of a sign-in is only a part of is no code of a sign-in.
   found = found.filter((f) => !codes.some((c) => c.start <= f.start && f.end <= c.end));
-  found = merge(names(list, found));
+  found = merge(atEdges(text, merge(names(list, found))));
   if (found.length === 0 && codes.length === 0) return found;
   // With one part out, what is left of the text can read as a secret again.
   for (let more = leftIn(text, [...found, ...codes]); more.length > 0;) {

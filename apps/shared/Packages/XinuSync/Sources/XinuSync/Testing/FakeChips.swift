@@ -10,7 +10,7 @@
 
     var standIn: String {
       let ending = chip.hint.ending.map { " ending \($0)" } ?? ""
-      return "[vault: \(chip.title)\(ending)]"
+      return "[vault: \(chip.title)\(ending)\(chip.hint.doubtful == true ? ", end in doubt" : "")]"
     }
   }
 
@@ -83,6 +83,18 @@
         }
         drop(item, .putBack)
         return try json(VaultPutBackAnswer())
+      case ("vault", "items", "edge"):
+        let request = try read(VaultEdgeRequest.self, body)
+        guard var item = chipped[words[2]] else { throw refusal(.notFound) }
+        guard item.chip.hint.edge != nil else { throw refusal(.conflict) }
+        let before = item
+        item.chip.hint.doubtful = nil
+        item.chip.hint.reads = .init(rawValue: request.reads.rawValue)
+        if let message = request.messageId {
+          try replace(before, in: message, with: item.standIn, as: .vault, still: item.chip)
+        }
+        chipped[words[2]] = item
+        return try json(VaultPutBackAnswer())
       case ("vault", "items", "forget"):
         guard let item = chipped[words[2]] else { throw refusal(.notFound) }
         for message in messages
@@ -110,7 +122,8 @@
     }
 
     private func replace(
-      _ item: FakeItem, in message: MessageId, with words: String, as kind: TextRange.Kind
+      _ item: FakeItem, in message: MessageId, with words: String, as kind: TextRange.Kind,
+      still chip: VaultChip? = nil
     ) throws {
       guard case .text(var block)? = messages.first(where: { $0.id == message })?.blocks.first,
         let range = block.ranges?.first(where: { $0.item == item.chip.item })
@@ -118,9 +131,10 @@
       block.text = (block.text as NSString).replacingCharacters(
         in: NSRange(location: range.start, length: range.end - range.start), with: words)
       block.ranges = [
-        TextRange(start: range.start, end: range.start + words.utf16.count, kind: kind)
+        TextRange(
+          start: range.start, end: range.start + words.utf16.count, kind: kind, item: chip?.item)
       ]
-      rewrite(message, block)
+      if let chip { rewrite(message, block, [chip]) } else { rewrite(message, block) }
     }
 
     private func drop(_ item: FakeItem, _ why: VaultRemoved.Why) {

@@ -54,6 +54,7 @@ const CLOSED: readonly string[] = [
     'DELETE /models/sign-ins/{id}',
     'POST /vault/items/{id}/put-back',
     'POST /vault/items/{id}/use',
+    'POST /vault/items/{id}/edge',
     'POST /vault/items/{id}/forget',
     'POST /vault/save',
     'GET /vault/items',

@@ -175,6 +175,7 @@ test('late.places: every column with content is in one list of what becomes of a
 test('late.places: the code of the late catch names each table of the first list', () => {
   const code = [
     'withdraw.ts',
+    'withdraw-files.ts',
     'withdraw-rows.ts',
     'withdraw-drafts.ts',
     'withdraw-space.ts',

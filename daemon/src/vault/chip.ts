@@ -43,6 +43,22 @@ export function standIn(kind: Kind, title: string, hint: VaultHint): string {
 export const placesOf = (ranges: readonly TextRange[], item: string): TextRange[] =>
   ranges.filter((r) => r.kind === 'vault' && r.item === item).sort((a, b) => a.start - b.start);
 
+/** Text in which the stand-ins of the item say no more that its end is in doubt, as the owner has said where it is. */
+export function settledIn(
+  text: string,
+  ranges: readonly TextRange[],
+  item: string,
+): { text: string; ranges: TextRange[] } {
+  const its = placesOf(ranges, item);
+  const done = put(
+    text,
+    its.map(({ start, end }) => ({ start, end, text: withoutDoubt(text.slice(start, end)) })),
+    ranges.filter((r) => !its.includes(r)),
+  );
+  const own = done.places.map((p, n): TextRange => ({ ...its[n], ...p, kind: 'vault', item }));
+  return { text: done.text, ranges: [...done.ranges, ...own].sort((a, b) => a.start - b.start) };
+}
+
 /** Text with the item's stand-ins replaced: by the owner's own words, or by the marker that the item is gone. */
 export function without(
   text: string,
