@@ -3440,6 +3440,7 @@ export interface StreamPresence {
 export interface StreamPing {
   type: "ping";
   at: Millis;
+  lookScreen?: string;
 }
 
 /** One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it. */
@@ -6548,9 +6549,10 @@ export interface HouseLookRequest {
   partRev: number;
   view: string;
   at: Millis;
+  lookScreen?: string;
 }
 
-/** id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old. replayed: this request was used already. */
+/** id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old or no longer on its original screen. replayed: this request was used already. */
 export interface HouseLookAnswer {
   id?: string;
   until?: Millis;

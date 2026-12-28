@@ -878,7 +878,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "at"],
-      "properties": { "type": { "const": "ping" }, "at": { "$ref": "common.json#/$defs/Millis" } }
+      "properties": {
+        "type": { "const": "ping" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "lookScreen": { "description": "Issued on entering the foreground. Valid only for that uninterrupted foreground session on this stream.", "type": "string", "maxLength": 64 }
+      }
     },
     "NoticeShow": {
       "description": "One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it.",
@@ -6065,11 +6069,12 @@
         "part": { "$ref": "common.json#/$defs/PartId" },
         "partRev": { "type": "integer", "minimum": 0 },
         "view": { "type": "string", "maxLength": 64 },
-        "at": { "$ref": "common.json#/$defs/Millis" }
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "lookScreen": { "description": "From the foreground ping at the tap. An absent or superseded value makes the tap stale.", "type": "string", "maxLength": 64 }
       }
     },
     "HouseLookAnswer": {
-      "description": "id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old. replayed: this request was used already.",
+      "description": "id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old or no longer on its original screen. replayed: this request was used already.",
       "type": "object",
       "additionalProperties": false,
       "required": [],

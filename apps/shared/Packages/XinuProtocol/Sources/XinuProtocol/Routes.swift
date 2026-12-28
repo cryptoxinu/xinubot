@@ -1706,14 +1706,16 @@ public struct StreamPresence: Codable, Sendable, Equatable {
 public struct StreamPing: Codable, Sendable, Equatable {
   public let type: String
   public var at: Millis
+  public var lookScreen: String?
 
-  public init(at: Millis) {
+  public init(at: Millis, lookScreen: String? = nil) {
     self.type = "ping"
     self.at = at
+    self.lookScreen = lookScreen
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, at
+    case type, at, lookScreen
   }
 
   public init(from decoder: any Decoder) throws {
@@ -1721,6 +1723,7 @@ public struct StreamPing: Codable, Sendable, Equatable {
     self.type = try values.decode(String.self, forKey: .type)
     try decoder.require(self.type == "ping", "type")
     self.at = try values.decode(Millis.self, forKey: .at)
+    self.lookScreen = try values.decodeIfPresent(String.self, forKey: .lookScreen)
   }
 }
 
@@ -11578,17 +11581,19 @@ public struct HouseLookRequest: Codable, Sendable, Equatable {
   public var partRev: Int
   public var view: String
   public var at: Millis
+  public var lookScreen: String?
 
-  public init(requestId: String, part: PartId, partRev: Int, view: String, at: Millis) {
+  public init(requestId: String, part: PartId, partRev: Int, view: String, at: Millis, lookScreen: String? = nil) {
     self.requestId = requestId
     self.part = part
     self.partRev = partRev
     self.view = view
     self.at = at
+    self.lookScreen = lookScreen
   }
 }
 
-/// id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old. replayed: this request was used already.
+/// id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old or no longer on its original screen. replayed: this request was used already.
 public struct HouseLookAnswer: Codable, Sendable, Equatable {
   public var id: String?
   public var until: Millis?

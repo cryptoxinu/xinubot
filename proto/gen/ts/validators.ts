@@ -91639,7 +91639,7 @@ return errors === 0;
 }
 
 const checkStreamPing = validate2196;
-const schema719 = {"type":"object","additionalProperties":false,"required":["type","at"],"properties":{"type":{"type":"string","const":"ping"},"at":{"$ref":"#/$defs/Millis"}}};
+const schema719 = {"type":"object","additionalProperties":false,"required":["type","at"],"properties":{"type":{"type":"string","const":"ping"},"at":{"$ref":"#/$defs/Millis"},"lookScreen":{"type":"string","maxLength":64}}};
 
 function validate2196(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -91654,7 +91654,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "type") || (key0 === "at"))){
+if(!(((key0 === "type") || (key0 === "at")) || (key0 === "lookScreen"))){
 validate2196.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -91688,6 +91688,28 @@ var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.lookScreen !== undefined){
+let data2 = data.lookScreen;
+const _errs5 = errors;
+if(errors === _errs5){
+if(typeof data2 === "string"){
+if(data2.length > 64){
+validate2196.errors = [{instancePath:instancePath+"/lookScreen",schemaPath:"#/properties/lookScreen/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
+return false;
+}
+}
+else {
+validate2196.errors = [{instancePath:instancePath+"/lookScreen",schemaPath:"#/properties/lookScreen/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -144639,7 +144661,7 @@ return errors === 0;
 }
 
 const checkHouseLookRequest = validate3471;
-const schema1203 = {"type":"object","additionalProperties":false,"required":["requestId","part","partRev","view","at"],"properties":{"requestId":{"type":"string","pattern":"^[A-Za-z0-9_-]{16,64}$","maxLength":64},"part":{"$ref":"#/$defs/PartId"},"partRev":{"type":"integer","minimum":0,"maximum":9007199254740991},"view":{"type":"string","maxLength":64},"at":{"$ref":"#/$defs/Millis"}}};
+const schema1203 = {"type":"object","additionalProperties":false,"required":["requestId","part","partRev","view","at"],"properties":{"requestId":{"type":"string","pattern":"^[A-Za-z0-9_-]{16,64}$","maxLength":64},"part":{"$ref":"#/$defs/PartId"},"partRev":{"type":"integer","minimum":0,"maximum":9007199254740991},"view":{"type":"string","maxLength":64},"at":{"$ref":"#/$defs/Millis"},"lookScreen":{"type":"string","maxLength":64}}};
 const pattern62 = new RegExp("^[A-Za-z0-9_-]{16,64}$", "u");
 
 function validate3471(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -144655,7 +144677,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "requestId") || (key0 === "part")) || (key0 === "partRev")) || (key0 === "view")) || (key0 === "at"))){
+if(!((((((key0 === "requestId") || (key0 === "part")) || (key0 === "partRev")) || (key0 === "view")) || (key0 === "at")) || (key0 === "lookScreen"))){
 validate3471.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -144759,6 +144781,28 @@ var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.lookScreen !== undefined){
+let data5 = data.lookScreen;
+const _errs10 = errors;
+if(errors === _errs10){
+if(typeof data5 === "string"){
+if(data5.length > 64){
+validate3471.errors = [{instancePath:instancePath+"/lookScreen",schemaPath:"#/properties/lookScreen/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
+return false;
+}
+}
+else {
+validate3471.errors = [{instancePath:instancePath+"/lookScreen",schemaPath:"#/properties/lookScreen/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

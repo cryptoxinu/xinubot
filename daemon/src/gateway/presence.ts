@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Clock } from '../ports.ts';
 import type { Presence } from './ports.ts';
 
@@ -8,7 +9,7 @@ export class PresenceBook implements Presence {
   /** For each device its open sockets, and since when each one has said `active`. */
   readonly #open = new Map<string, Map<object, number | null>>();
   /** Only an explicit active frame grants a screen. Device presence can outlive that socket. */
-  readonly #front = new Map<string, { socket: object; life: AbortController }>();
+  readonly #front = new Map<string, { socket: object; life: AbortController; id: string }>();
 
   constructor(o: { clock: () => Clock; canApprove: (deviceId: string) => boolean }) {
     this.#clock = o.clock;
@@ -21,8 +22,8 @@ export class PresenceBook implements Presence {
     this.#open.set(deviceId, sockets);
   }
 
-  /** A device has one state: the newest frame counts, whichever of its sockets brought it. */
-  set(deviceId: string, socket: object, active: boolean): void {
+  /** The newest frame counts. Only a new foreground session gets a new screen id. */
+  set(deviceId: string, socket: object, active: boolean): string | undefined {
     const sockets = this.#open.get(deviceId);
     if (sockets?.has(socket) !== true) return;
     const since = this.#since(deviceId) ?? this.#clock().now();
@@ -30,14 +31,16 @@ export class PresenceBook implements Presence {
     if (active) sockets.set(socket, since);
     const previous = this.#front.get(deviceId);
     if (active && previous?.socket === socket) return;
-    if (active) this.#front.set(deviceId, { socket, life: new AbortController() });
+    const id = active ? randomUUID() : undefined;
+    if (id !== undefined) this.#front.set(deviceId, { socket, life: new AbortController(), id });
     else this.#front.delete(deviceId);
     previous?.life.abort();
+    return id;
   }
 
-  foreground(deviceId: string, socket: object): AbortSignal | undefined {
+  foreground(deviceId: string, socket: object): { id: string; signal: AbortSignal } | undefined {
     const front = this.#front.get(deviceId);
-    return front?.socket === socket ? front.life.signal : undefined;
+    return front?.socket === socket ? { id: front.id, signal: front.life.signal } : undefined;
   }
 
   closed(deviceId: string, socket: object): void {

@@ -361,6 +361,7 @@ export interface HealthParts {
 }
 /** One uninterrupted stretch in the foreground, on one socket. */
 export interface LookScreen {
+  id: string;
   signal: AbortSignal;
   show(frame: HouseFrame): void;
 }

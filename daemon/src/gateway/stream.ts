@@ -135,9 +135,9 @@ class Client {
       this.#ws.send(text, () => this.#sent(0));
   }
 
-  ping(at: number): void {
+  ping(at: number, lookScreen?: string): void {
     if (this.#closed) return;
-    this.#add(JSON.stringify({ type: 'ping', at }), false);
+    this.#add(JSON.stringify({ type: 'ping', at, lookScreen }), false);
     this.#pump();
   }
 
@@ -240,12 +240,12 @@ export class Streams implements DeltaSink {
   lookScreen(deviceId: string): LookScreen | undefined {
     for (const client of this.#clients) {
       if (client.device.id !== deviceId || !isApp(client.device.kind)) continue;
-      const signal = this.#presence.foreground(deviceId, client);
-      if (signal === undefined) continue;
+      const front = this.#presence.foreground(deviceId, client);
+      if (front === undefined) continue;
       return {
-        signal,
+        ...front,
         show: (payload) => {
-          if (signal.aborted && payload.over === undefined) return;
+          if (front.signal.aborted && payload.over === undefined) return;
           const text = JSON.stringify({ type: 'house.frame', payload, at: this.#h.clock.now() });
           client.look(payload, text);
         },
@@ -309,7 +309,8 @@ export class Streams implements DeltaSink {
       return false;
     }
     if (!validateStreamPresence(frame)) return false;
-    this.#presence.set(client.device.id, client, frame.presence === 'active');
+    const screen = this.#presence.set(client.device.id, client, frame.presence === 'active');
+    if (screen !== undefined) client.ping(this.#h.clock.now(), screen);
     if (isTimeZone(frame.timeZone)) {
       try {
         this.#devices.setTimeZone(client.device.id, frame.timeZone);

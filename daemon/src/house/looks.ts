@@ -79,6 +79,7 @@ export class Looks {
     const screen = this.#o.screen(device);
     if (screen === undefined || screen.signal.aborted)
       throw new XinuError('house_refused', 'a camera is shown only in an app that is in front');
+    if (q.lookScreen !== screen.id) return { refused: 'stale' };
     const camera = readPart(r, q.part)?.look;
     if (camera?.picture !== true || camera.rev !== q.partRev) return { refused: 'conflict' };
     // It throws where the server is not at home.

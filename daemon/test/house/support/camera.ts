@@ -23,27 +23,33 @@ export const seen = ({ picture, sound, over }: HouseFrame): string =>
 /** A house with a camera, the owner's phone in front of them, and what each device was shown. */
 export async function cameraLab(t: TestContext, has: (d: FakeDriver) => void = (d) => d.has(CAMERA, PORCH)) {
   const shown: { device: string; frame: HouseFrame }[] = [];
-  const screens = new Map([[PHONE, new AbortController()]]);
+  let next = 0;
+  const screen = () => ({ id: `screen-${++next}`, life: new AbortController() });
+  const screens = new Map([[PHONE, screen()]]);
   const front = {
-    add: (device: string) => screens.set(device, new AbortController()),
+    add: (device: string) => screens.set(device, screen()),
     delete(device: string) {
-      screens.get(device)?.abort();
+      screens.get(device)?.life.abort();
       screens.delete(device);
     },
   };
   const h = await fakeHouse(t, {
     ...{ has, named: true },
     screen(device) {
-      const signal = screens.get(device)?.signal;
-      if (signal === undefined) return undefined;
-      return { signal, show: (frame) => void shown.push({ device, frame }) };
+      const current = screens.get(device);
+      if (current === undefined) return undefined;
+      return {
+        id: current.id,
+        signal: current.life.signal,
+        show: (frame) => void shown.push({ device, frame }),
+      };
     },
   });
   let requests = 0;
   const rev = (): number => h.part(CAMERA)?.look?.rev ?? -1;
-  const tap = (o: Partial<HouseLookRequest> = {}): HouseLookRequest => ({
+  const tap = (o: Partial<HouseLookRequest> = {}, device = PHONE): HouseLookRequest => ({
     ...{ requestId: `request-number-${++requests}`, part: prt(CAMERA), partRev: rev(), view: 'view_1' },
-    ...{ at: h.clock.now(), ...o },
+    ...{ at: h.clock.now(), lookScreen: screens.get(device)?.id ?? '', ...o },
   });
   const signs = (kind: OwnerHouseCamera['kind'] | 'house_camera_sound', on: boolean, name = NAME): void => {
     const body = { v: 1, expiresAt: 0, epoch: 1, deviceId: PHONE, nonce: 'n' } as const;
@@ -51,7 +57,7 @@ export async function cameraLab(t: TestContext, has: (d: FakeDriver) => void = (
     h.house.looks.again();
   };
   const looks = (o: Partial<HouseLookRequest> = {}, device = PHONE) =>
-    h.store.tx((x) => h.house.looks.start(x, tap(o), device));
+    h.store.tx((x) => h.house.looks.start(x, tap(o, device), device));
   const camera = (): FakeLook => {
     const last = h.driver.looks.at(-1);
     if (last === undefined) throw new Error('nobody has asked the camera');
