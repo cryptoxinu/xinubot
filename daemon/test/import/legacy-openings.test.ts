@@ -260,6 +260,34 @@ test('chats.legacy: competing extensions of a restored answer stay out in either
   }
 });
 
+test('chats.legacy: an unrelated answer cannot settle two competing continuations', async (t) => {
+  const { x, root, blank } = await restoredAnswer(t);
+  const north = ['Dusk.', 'Which pier?', 'North pier.'];
+  const east = ['Dusk.', 'Which beach?', 'East beach.'];
+  const other = ['Noon.', 'Which road?', 'West road.'];
+  for (const answers of [
+    [other, north, east],
+    [east, other, north],
+    [north, east, other],
+  ]) {
+    writeFileSync(join(root, path), file(...answers));
+    const { id, report } = await x.bring({ root });
+    const item = report.items.find((i) => i.source === path);
+    assert.ok(item);
+    assert.match(item.notes.join(' '), /3 conversations because .*earlier deletions/);
+    assert.equal((await x.list(id)).conversations, undefined);
+    assert.deepEqual(
+      x.d
+        .rows('SELECT chat, position, text FROM imported_chats ORDER BY position')
+        .map((r) => [r['chat'], r['position'], r['text']]),
+      [
+        [blank, 0, question],
+        [blank, 1, 'Dusk.'],
+      ],
+    );
+  }
+});
+
 test('chats.legacy: identical saved answers cannot identify which one continued', async (t) => {
   const { x, root } = await restoredAnswer(t, 2);
   const north = ['Dusk.', 'Which pier?', 'North pier.'];
