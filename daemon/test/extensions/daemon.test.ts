@@ -143,5 +143,5 @@ test('plug_in.leans: what is left when it goes is named before, a routine by its
   assert.equal(extensions[0]?.routines, undefined, 'a routine of a private talk is told to no other device');
 
   await d.phone.change('DELETE', '/extensions/garden-helper');
-  assert.deepEqual(d.rows("SELECT label FROM accounts WHERE label = 'Beds'"), [{ label: 'Beds' }]);
+  assert.equal(d.rows("SELECT id FROM accounts WHERE label = 'Beds'").length, 1, 'its connection stays');
 });
