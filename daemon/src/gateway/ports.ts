@@ -10,6 +10,7 @@ import type {
   DeviceRecord,
   HealthComponent,
   HealthResult,
+  HouseFrame,
   HouseNow,
   Json,
   JsonObject,
@@ -365,6 +366,8 @@ export interface DeltaSink {
   restart(d: { threadId: string; messageId: string }): void;
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
   house(key: string, make: () => HouseNow | null): void;
+  /** One piece of a look at a camera, or its end, to the one device that looks. */
+  look(deviceId: string, frame: HouseFrame): void;
 }
 
 /** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone. */

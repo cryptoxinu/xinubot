@@ -5,6 +5,7 @@ import type {
   HouseKind,
   HouseLimits,
   HouseLink,
+  HouseLookable,
   HouseName,
   HousePart,
   HouseReach,
@@ -48,9 +49,10 @@ export interface Via {
 const IS_NEAR = `(d.driver = 'described.sonos' OR EXISTS (SELECT 1 FROM meta m WHERE m.key = 'house_connector:' || substr(d.driver, 11)
     AND m.value ->> '$.origin' GLOB 'near:*'))`;
 const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since, d.account_id, d.ref, d.maker,
-    a.state AS account_state, a.paused AS account_paused,
+    c.rev AS look_rev, c.picture, c.sound, a.state AS account_state, a.paused AS account_paused,
     a.config ->> '$.connection.reason' AS account_reason, ${IS_NEAR} AS is_near
-  FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id`;
+  FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id
+    LEFT JOIN house_cameras c ON c.part_id = p.id`;
 function viaOf(row: Row): Via | undefined {
   if (row['account_id'] === null) return undefined;
   const [account, ref] = [text(row['account_id']), text(row['ref'] ?? '')];
@@ -83,11 +85,16 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
     ...(runs === undefined ? {} : { runs }),
     ...(via === undefined ? {} : { via }),
+    ...(via === undefined && abilities.includes('camera') ? { look: lookOf(row) } : {}),
     ...(via !== undefined && row['tried_at'] === null && canBeMoved(abilities, limits)
       ? { untried: true }
       : {}),
   };
 }
+/** A camera that the owner has never switched on has no row. */
+const lookOf = (row: Row): HouseLookable => ({
+  ...{ rev: Number(row['look_rev'] ?? 0), picture: row['picture'] === 1, sound: row['sound'] === 1 },
+});
 const canBeMoved = (abilities: readonly HouseAbility[], { tellsOnly = [] }: HouseLimits): boolean =>
   abilities.some((a) => a !== 'sensor' && a !== 'energy' && !tellsOnly.includes(a));
 /**

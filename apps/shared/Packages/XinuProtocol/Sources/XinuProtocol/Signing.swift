@@ -1436,6 +1436,108 @@ public struct OwnerHouseNoHeat: Codable, Sendable, Equatable {
   }
 }
 
+/// Whether the picture of this camera may be looked at, by the owner alone and one look at a time. name is what the owner read: the daemon refuses it when the camera has another name by then. It says nothing of sound. off takes the sound along.
+public struct OwnerHouseCamera: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var part: String
+  public var name: String
+  public var on: Bool
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, part: String, name: String, on: Bool) {
+    self.v = 1
+    self.kind = "house_camera"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.part = part
+    self.name = name
+    self.on = on
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, part, name, on
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name", "on"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "house_camera", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.part = try values.decode(String.self, forKey: .part)
+    try decoder.require(self.part.utf16.count <= 128, "part")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 64, "name")
+    self.on = try values.decode(Bool.self, forKey: .on)
+  }
+}
+
+/// Whether a look at this camera has sound too. It is good only for a camera whose picture is on already.
+public struct OwnerHouseCameraSound: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var part: String
+  public var name: String
+  public var on: Bool
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, part: String, name: String, on: Bool) {
+    self.v = 1
+    self.kind = "house_camera_sound"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.part = part
+    self.name = name
+    self.on = on
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, part, name, on
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name", "on"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "house_camera_sound", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.part = try values.decode(String.self, forKey: .part)
+    try decoder.require(self.part.utf16.count <= 128, "part")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 64, "name")
+    self.on = try values.decode(Bool.self, forKey: .on)
+  }
+}
+
 /// One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.
 public struct OwnerSiteFill: Codable, Sendable, Equatable {
   public let v: Int
@@ -2911,6 +3013,8 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case mandate(MandateBody)
   case houseRemove(OwnerHouseRemove)
   case houseNoHeat(OwnerHouseNoHeat)
+  case houseCamera(OwnerHouseCamera)
+  case houseCameraSound(OwnerHouseCameraSound)
   case linkRelay(OwnerLinkRelay)
   case siteFill(OwnerSiteFill)
   case takeover(OwnerTakeover)
@@ -2938,6 +3042,8 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "mandate": self = .mandate(try MandateBody(from: decoder))
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
+    case "house_camera": self = .houseCamera(try OwnerHouseCamera(from: decoder))
+    case "house_camera_sound": self = .houseCameraSound(try OwnerHouseCameraSound(from: decoder))
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
     case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
@@ -2967,6 +3073,8 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .mandate(let value): try value.encode(to: encoder)
     case .houseRemove(let value): try value.encode(to: encoder)
     case .houseNoHeat(let value): try value.encode(to: encoder)
+    case .houseCamera(let value): try value.encode(to: encoder)
+    case .houseCameraSound(let value): try value.encode(to: encoder)
     case .linkRelay(let value): try value.encode(to: encoder)
     case .siteFill(let value): try value.encode(to: encoder)
     case .takeover(let value): try value.encode(to: encoder)

@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseNow, JsonObject } from '@xinu/proto';
+import type { HouseFrame, HouseNow, JsonObject } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -123,6 +123,16 @@ class Client {
     this.#pump();
   }
 
+  /**
+   * Of the pictures of a look only the newest waits, and its end takes their place. Sound never waits: late it would be
+   * the sound of a moment that has passed, so a slow client goes without it.
+   */
+  look({ look, sound }: HouseFrame, text: string): void {
+    if (sound === undefined) this.latest(`look ${look}`, text);
+    else if (this.#live && !this.#closed && this.#waiting === 0 && this.#size() <= GAP_AHEAD)
+      this.#ws.send(text, () => this.#sent(0));
+  }
+
   ping(at: number): void {
     if (this.#closed) return;
     this.#add(JSON.stringify({ type: 'ping', at }), false);
@@ -220,6 +230,13 @@ export class Streams implements DeltaSink {
     if (payload === null) return;
     const text = JSON.stringify({ type: 'house.now', payload, at: this.#h.clock.now() });
     for (const client of apps) client.latest(`house ${key}`, text);
+  }
+
+  /** To the device that looks, and to nobody when it has gone. It goes from here into the socket and nowhere else. */
+  look(deviceId: string, payload: HouseFrame): void {
+    const text = JSON.stringify({ type: 'house.frame', payload, at: this.#h.clock.now() });
+    for (const client of this.#clients)
+      if (client.device.id === deviceId && isApp(client.device.kind)) client.look(payload, text);
   }
 
   /** To one device alone, and to nobody when it has gone. */

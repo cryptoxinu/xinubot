@@ -90,6 +90,44 @@ extension Workspace {
     return words
   }
 
+  // MARK: A look at a camera
+
+  /// Asks for one look, for a tap of this moment. `id` is good for one: the pieces of the look carry it.
+  public func look(
+    _ part: PartId, rev: Int, view: String, id: String
+  ) async throws -> HouseLookAnswer {
+    let body: JSONObject = [
+      "requestId": .string(id), "part": .string(part), "partRev": .integer(Int64(rev)),
+      "view": .string(view),
+    ]
+    return try JSONDecoder().decode(
+      HouseLookAnswer.self, from: await once("POST /house/look", body, tapped: .now))
+  }
+
+  /// The view is still open. Without this word every few seconds the server ends the look.
+  public func keepLooking(_ id: String) async throws {
+    _ = try await once("POST /house/look/\(id)/open")
+  }
+
+  /// When this does not arrive the look ends by itself a moment later.
+  public func endLook(_ id: String) async {
+    _ = try? await once("DELETE /house/look/\(id)")
+  }
+
+  private func once(
+    _ route: String, _ body: JSONObject? = nil, tapped: ContinuousClock.Instant? = nil
+  ) async throws -> Data {
+    do {
+      return try await engine.once(route, body, tapped: tapped)
+    } catch let error as DaemonError {
+      throw error.body.map { HouseError.refused($0.code) } ?? HouseError.noWord
+    } catch TransportError.hostSilent {
+      throw HouseError.notSent
+    } catch is TransportError {
+      throw HouseError.noWord
+    }
+  }
+
   /// It is not shown again.
   public func putAway(candidate key: String) async throws {
     let name = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key

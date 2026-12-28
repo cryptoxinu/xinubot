@@ -626,7 +626,7 @@ public actor SyncEngine {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "place.asked":
+    case "message.delta", "state.changed", "house.now", "house.frame", "place.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -645,6 +645,8 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    // To the one view that looks, and to no table either.
+    case .houseFrame(let frame): await house.show(frame)
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .placeAsked(let ask): Task { await answer(ask) }
     case .unknown: break
@@ -1018,6 +1020,21 @@ public actor SyncEngine {
     let daemon = daemon.over(other)
     return try await daemon.send(
       method, path, daemon.bytes(body, for: method, path), mutation: true)
+  }
+
+  /// For what is good for this moment only and is never repeated: it goes once, on a live, verified link, or not at all.
+  /// `tapped` goes with it as `at`, in the daemon's own time.
+  func once(
+    _ route: String, _ body: JSONObject? = nil, tapped: ContinuousClock.Instant? = nil
+  ) async throws -> Data {
+    guard isProven, takes(route) else { throw TransportError.hostSilent }
+    let (method, path) = Self.split(route)
+    guard var body else { return try await daemon.send(method, path) }
+    if let tapped {
+      guard let time = daemonClock.time(at: tapped) else { throw TransportError.hostSilent }
+      body["at"] = .integer(Int64(time))
+    }
+    return try await daemon.send(method, path, daemon.bytes(body, for: method, path))
   }
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the

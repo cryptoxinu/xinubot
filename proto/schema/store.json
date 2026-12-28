@@ -2848,6 +2848,18 @@
       },
       "primaryKey": ["part_id", "day"]
     },
+    "house_cameras": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "picture": { "type": "flag", "mark": "metadata" },
+        "sound": { "type": "flag", "mark": "metadata" },
+        "by_device": { "type": "text", "mark": "metadata" },
+        "changed_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id"]
+    },
     "house_presence": {
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },

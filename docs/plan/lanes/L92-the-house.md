@@ -380,6 +380,12 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     the model once with the schema of the faulty part. Then `Automations.propose`.
 38. **The sentence.** The card shows `sentence(rule)` and never the model's words. Every pill edits one field
     through `PATCH` of the automation, which makes a new version with no model request.
+    **For the screens (CHANGES 1407):** a pill (`PATCH /house/rules/{bot}/{slug}`) and "Try it now" (`POST .../try`)
+    must send `version`, the one that the app shows: `ProposedRule.version` of the card, or the version of the
+    sheet of the rule. The answer `conflict` with the reason `changed` holds the version that is there by now: the
+    app draws the card or the sheet anew and says "This routine has changed." It never sends the act again by
+    itself. A card made before 1407 has no `version`, so its pills and its "Try it now" are not shown. No app calls
+    these two routes yet.
 39. **Free or signed.** A rule whose acts are all `open` or `safer` is installed with `Authority` `free` when he
     taps "Turn it on". A rule with a `guarded` act is signed as an `AutomationRef`.
 40. **The cost line** is `{ form: 'code', modelRunsPerMonthMax: 0 }` with the words "Runs as code. No model." A

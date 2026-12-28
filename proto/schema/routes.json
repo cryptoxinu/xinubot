@@ -6055,6 +6055,31 @@
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
     },
+    "HouseLookRequest": {
+      "description": "One tap of the owner on a camera. requestId is good for one look. partRev: the rev that its tile was drawn with. view: the open view on this device. at: the time of the tap by the clock of the daemon, as the app knows it from the pings of the stream; after 10 seconds it is stale.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId", "part", "partRev", "view", "at"],
+      "properties": {
+        "requestId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$", "maxLength": 64, "examples": ["4f6b0d1e-6c1a-4d0e-9a57-2f6f3c1f7a10"] },
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "partRev": { "type": "integer", "minimum": 0 },
+        "view": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HouseLookAnswer": {
+      "description": "id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old. replayed: this request was used already.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "refused": { "type": "string", "enum": ["conflict", "stale", "replayed"] }
+      },
+      "x-exactlyOne": ["id", "refused"]
+    },
     "HouseRuleTry": {
       "description": "Try it now: the first acts of a rule once. version: as in HouseRulePatch.",
       "type": "object",
@@ -7453,6 +7478,29 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/HouseSceneRequest" },
       "response": { "$ref": "#/$defs/HouseSceneAnswer" }
+    },
+    "POST /house/look": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/HouseLookRequest" },
+      "response": { "$ref": "#/$defs/HouseLookAnswer" }
+    },
+    "POST /house/look/{id}/open": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "x-json": true }
+    },
+    "DELETE /house/look/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "x-json": true }
+    },
+    "POST /house/parts/{id}/camera": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_camera", "house_camera_sound"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
     },
     "POST /house/presence": {
       "auth": "device",

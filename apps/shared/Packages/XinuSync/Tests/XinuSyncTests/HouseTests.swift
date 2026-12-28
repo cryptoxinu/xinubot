@@ -86,6 +86,33 @@ private struct Story: Decodable {
     #expect(await daemon.house?.acts.count == 1)
   }
 
+  /// A tap goes with the time of the daemon and is asked for once. What the camera shows comes to who listens to this
+  /// look, and with its end nothing follows.
+  @Test func aLookAtACameraIsAskedForOnceAndEnds() async throws {
+    let workspace = try await open()
+    await daemon.houseChanged {
+      $0.parts[0].look = HouseLookable(rev: 3, picture: true, sound: false)
+    }
+    let id = "look-of-this-test-1"
+    var frames = workspace.house.frames(of: id).makeAsyncIterator()
+    let answer = try await workspace.look(lamp, rev: 3, view: "view", id: id)
+    #expect(answer.id == id && answer.refused == nil)
+    let asked = try #require(await daemon.house?.looks.first)
+    #expect(asked.requestId == id && asked.partRev == 3 && asked.at > 0)
+    await daemon.show(HouseFrame(look: "another", n: 1, picture: "AAAA"))
+    await daemon.show(HouseFrame(look: id, n: 1, picture: "BBBB"))
+    #expect(await frames.next()?.picture == "BBBB")
+    try await workspace.keepLooking(id)
+    await workspace.endLook(id)
+    #expect(
+      await daemon.house?.lookWords == ["POST /house/look/\(id)/open", "DELETE /house/look/\(id)"])
+    await daemon.show(HouseFrame(look: id, n: 2, over: .closed))
+    #expect(await frames.next()?.over == .closed)
+    #expect(await frames.next() == nil)
+    let old = try await workspace.look(lamp, rev: 2, view: "view", id: "look-of-this-test-2")
+    #expect(old.refused == .conflict)
+  }
+
   @Test func aChangeAndANewLinkAreSaid() async throws {
     let workspace = try await open()
     var news = workspace.house.news.makeAsyncIterator()

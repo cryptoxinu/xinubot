@@ -25,6 +25,10 @@ enum OwnerWords {
       resume.only == nil ? "Let Xinu Bot work again" : "Do not restart the Mac"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .houseCamera(let camera):
+      "Switch \(camera.on ? "on" : "off") the picture of \(camera.name)"
+    case .houseCameraSound(let camera):
+      "Switch \(camera.on ? "on" : "off") the sound of \(camera.name)"
     case .siteFill(let fill): "Sign in to \(site(fill))"
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
@@ -64,6 +68,8 @@ enum OwnerWords {
     case .resume(let resume): resume.only == nil ? "Let it work" : "Do not restart it"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
+    case .houseCamera(let camera): camera.on ? "Switch on" : "Switch off"
+    case .houseCameraSound(let camera): camera.on ? "Switch on" : "Switch off"
     case .siteFill: "Sign in"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .export: "Export"
@@ -90,6 +96,9 @@ enum OwnerWords {
     }
   }
 
+  private static let others =
+    "Other people may be seen and heard here. In many places they must know of it, above all where there is sound."
+
   /// As the address itself has it: letters of another alphabet would pass for the site that they imitate.
   private static func site(_ fill: OwnerSiteFill) -> String {
     URLComponents(string: fill.address)?.encodedHost ?? fill.address
@@ -114,6 +123,19 @@ enum OwnerWords {
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .houseCamera(let camera):
+        camera.on
+          ? [
+            ("Camera", camera.name),
+            ("Who can look", "You, with a tap, for 5 minutes at most. None of your bots"),
+            ("Sound", "Stays off. It has a signature of its own"), ("Other people", others),
+          ] : [("Camera", camera.name), ("Sound", "Goes off too")]
+      case .houseCameraSound(let camera):
+        camera.on
+          ? [
+            ("Camera", camera.name), ("When", "Only while you look at its picture"),
+            ("Other people", others),
+          ] : [("Camera", camera.name), ("Picture", "Stays on")]
       case .siteFill(let fill):
         [
           ("Page", fill.address),

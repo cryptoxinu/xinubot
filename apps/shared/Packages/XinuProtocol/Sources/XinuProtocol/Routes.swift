@@ -11571,6 +11571,75 @@ public struct HouseRulePatch: Codable, Sendable, Equatable {
   }
 }
 
+/// One tap of the owner on a camera. requestId is good for one look. partRev: the rev that its tile was drawn with. view: the open view on this device. at: the time of the tap by the clock of the daemon, as the app knows it from the pings of the stream; after 10 seconds it is stale.
+public struct HouseLookRequest: Codable, Sendable, Equatable {
+  public var requestId: String
+  public var part: PartId
+  public var partRev: Int
+  public var view: String
+  public var at: Millis
+
+  public init(requestId: String, part: PartId, partRev: Int, view: String, at: Millis) {
+    self.requestId = requestId
+    self.part = part
+    self.partRev = partRev
+    self.view = view
+    self.at = at
+  }
+}
+
+/// id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old. replayed: this request was used already.
+public struct HouseLookAnswer: Codable, Sendable, Equatable {
+  public var id: String?
+  public var until: Millis?
+  public var refused: Refused?
+
+  public init(id: String? = nil, until: Millis? = nil, refused: Refused? = nil) {
+    self.id = id
+    self.until = until
+    self.refused = refused
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, until, refused
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try values.decodeIfPresent(String.self, forKey: .id)
+    self.until = try values.decodeIfPresent(Millis.self, forKey: .until)
+    self.refused = try values.decodeIfPresent(Refused.self, forKey: .refused)
+    try decoder.require([self.id != nil, self.refused != nil].count { $0 } == 1, "not exactly one of id, refused")
+  }
+
+  public enum Refused: OpenEnum {
+    case conflict
+    case stale
+    case replayed
+    case unknown(String)
+
+    public static let known: [Self] = [.conflict, .stale, .replayed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "conflict": self = .conflict
+      case "stale": self = .stale
+      case "replayed": self = .replayed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .conflict: "conflict"
+      case .stale: "stale"
+      case .replayed: "replayed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// Try it now: the first acts of a rule once. version: as in HouseRulePatch.
 public struct HouseRuleTry: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -11880,6 +11949,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/look", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/house/look/{id}/open", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "DELETE", path: "/house/look/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/house/parts/{id}/camera", auth: .device, approvalKey: ["house_camera", "house_camera_sound"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/presence", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rules/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/rules/{bot}/{slug}/try", auth: .device, approvalKey: nil, mutation: true, transient: false),

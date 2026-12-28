@@ -7,6 +7,8 @@ import type {
   HouseFindAnswer,
   HouseGoneAnswer,
   HouseGroupPatch,
+  HouseLookAnswer,
+  HouseLookRequest,
   HousePairAnswer,
   HousePairRequest,
   HousePartPatch,
@@ -28,6 +30,7 @@ import type { CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { OpAnswer, Store, Tx } from '../store/index.ts';
 import { CONFIRM_MS } from './acts.ts';
+import { switchCamera } from './cameras.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
 import { KEYS_LEFT, PAIRING, STILL_LISTED, WHY_FAILED, type WhyFailed } from './words.ts';
@@ -216,6 +219,34 @@ export function mountHouse(o: {
         throw new XinuError('approval_mismatch', 'the signature is for another thing');
       house().edits.doesNotHeat(t, id, signed.name);
       return ok({ ok: true });
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, Done>('POST /house/parts/{id}/camera', {
+    handle(t, q, { signed, deviceId }) {
+      const isOfCamera = signed?.kind === 'house_camera' || signed?.kind === 'house_camera_sound';
+      if (!isOfCamera || signed.part !== idOf(q))
+        throw new XinuError('approval_mismatch', 'the signature is for another thing');
+      switchCamera(t, signed, deviceId, clock.now());
+      return ok({ ok: true });
+    },
+    // A look that goes on ends with the switch, also when no picture comes that would ask.
+    after: () => house().looks.again(),
+  });
+  // No mutations: what a mutation answers is kept, and that the owner looks belongs in no table.
+  mount<RouteInput<HouseLookRequest>, HouseLookAnswer>('POST /house/look', {
+    handle: (t, { body }, c) => ok(house().looks.start(t, body, c.deviceId)),
+  });
+  mount<RouteInput, object>('POST /house/look/{id}/open', {
+    handle(_t, q, c) {
+      house().looks.open(idOf(q), c.deviceId);
+      return ok({});
+    },
+  });
+  mount<RouteInput, object>('DELETE /house/look/{id}', {
+    handle(_t, q, c) {
+      house().looks.close(idOf(q), c.deviceId);
+      return ok({});
     },
   });
 

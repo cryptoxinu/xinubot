@@ -10179,6 +10179,13 @@ sign-in; one with a line missing, "not seen" or bad does not), `antigravity.lock
 picture that asks for sound too is refused), `house.camera_nowhere` (no byte in a file, log or backup),
 `house.camera_no_bot`, `house.homekit_guarded`. Not proven: point 7 on a phone.
 
+*As built (CHANGES 1401):* points 1 to 5, with a fake camera. Each of the two signed bodies names the camera as the sheet
+showed it, and the picture takes the sound along when it goes off, so that it never comes back unasked. The revision of
+a camera rises in the database itself with every change of the camera, its room, its device and its switches. Used
+requests are held in memory, and a daemon that has just begun takes no tap from before its start. "In front" is what
+the app says on its stream. A camera that shows nothing for 10 seconds has stopped. After a restore every camera is off.
+No driver of a maker shows a picture yet: the first one gets it when a house needs it (point 6). Point 7 waits.
+
 **R-640. Apple's Notes are read through the owner's own Mac (W31).** Replaces point 4 of R-520, which said that Apple
 gives no way in. On a Mac there is one: the scripting dictionary that Notes ships with has accounts, folders and notes
 with name, text, dates, "shared" and "password protected". It was looked at and not tried. The host has no iCloud account,

@@ -107,8 +107,19 @@ export interface Requests {
    * would seem to be alone.
    */
   where: { params: { key: string; known?: string }; result: Where };
+  /**
+   * The owner looks at a camera (R-639). `until`: the end time by the clock of this computer. `sound`: its sound is
+   * switched on, with a signature of its own. `again`: the view is still open. That renews a look which goes on, and begins
+   * none. The program ends one by its own clock, and when it was not renewed for 5 seconds.
+   */
+  look: {
+    params: { look: string; part: PartId; until: number; sound: boolean; again?: true };
+    result: Nothing;
+  };
+  look_end: { params: { look: string }; result: Nothing };
   stop: { params: Record<string, never>; result: Record<string, never> };
 }
+type Nothing = Record<string, never>;
 /**
  * `none`: nothing answered. `twice`: the same key came from two addresses, and nobody can say which one is the owner's.
  * `interface`: the one of the home, or null where it has none.
@@ -138,6 +149,11 @@ export type HouseEvent =
   | { event: 'reach'; reach: Reach }
   /** Something came or went behind a bridge that is ours already. */
   | { event: 'paired'; paired: Paired }
+  /** One piece of a look, in base64. A picture is a JPEG. It is handed on at once, and is in no file and no log. */
+  | { event: 'frame'; look: string; picture: string }
+  | { event: 'frame'; look: string; sound: string }
+  /** `camera`: it did not answer, or stopped. */
+  | { event: 'look_end'; look: string; why: 'time' | 'unseen' | 'camera' }
   /** What it holds could be read after all, so `xinud` asks for all of it again. */
   | { event: 'anew' };
 
@@ -169,6 +185,8 @@ const EVENTS: ReadonlySet<unknown> = new Set([
   'state',
   'reach',
   'paired',
+  'frame',
+  'look_end',
   'anew',
   'ready',
 ]);
@@ -181,12 +199,20 @@ const OPS: ReadonlySet<unknown> = new Set([
   'read',
   'describe',
   'where',
+  'look',
+  'look_end',
   'stop',
 ]);
 
 function parsed(line: string): JsonObject {
   if (line.length > MAX_LINE) throw new TypeError('the line is too long');
-  const v: unknown = JSON.parse(line);
+  let v: unknown;
+  try {
+    v = JSON.parse(line);
+  } catch {
+    // The parser quotes what it could not read, and that may be a piece of a picture.
+    throw new TypeError('a line is no JSON');
+  }
   if (!isObject(v)) throw new TypeError('a line holds one object');
   return v;
 }

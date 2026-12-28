@@ -18,6 +18,7 @@ public enum HouseNews: Sendable, Equatable {
 @MainActor
 public final class HouseFeed {
   private var listeners: [UUID: AsyncStream<HouseNews>.Continuation] = [:]
+  private var looks: [String: AsyncStream<HouseFrame>.Continuation] = [:]
 
   public init() {}
 
@@ -33,5 +34,23 @@ public final class HouseFeed {
 
   public func say(_ news: HouseNews) {
     for listener in listeners.values { listener.yield(news) }
+  }
+
+  /// What the look with this id shows, until it is over. Of what a screen is too slow for, the oldest is left out: the
+  /// end is always the newest.
+  public func frames(of look: String) -> AsyncStream<HouseFrame> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: HouseFrame.self, bufferingPolicy: .bufferingNewest(16))
+    looks[look] = continuation
+    continuation.onTermination = { [weak self] _ in
+      Task { @MainActor in self?.looks[look] = nil }
+    }
+    return stream
+  }
+
+  /// A piece of a look that nobody listens to goes nowhere.
+  public func show(_ frame: HouseFrame) {
+    looks[frame.look]?.yield(frame)
+    if frame.over != nil { looks[frame.look]?.finish() }
   }
 }

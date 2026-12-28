@@ -53,7 +53,11 @@ struct PartView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.bottom, Space.page)
-      controls(look)
+      if let camera = part.look {
+        CameraView(model: model, part: part, camera: camera, look: look)
+      } else {
+        controls(look)
+      }
       Text(verbatim: model.line(of: part)).font(Letters.second).foregroundStyle(Tint.text2)
         .multilineTextAlignment(.center)
         .padding(.top, Space.l)

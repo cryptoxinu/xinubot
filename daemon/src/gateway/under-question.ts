@@ -162,6 +162,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/pair': 'refused',
   'DELETE /house/devices/{id}': 'refused',
   'POST /house/scenes': 'refused',
+  // What a camera sees is for the owner's eyes. That a view has closed is said by whoever had it open.
+  'POST /house/look': 'refused',
+  'POST /house/look/{id}/open': 'refused',
+  'DELETE /house/look/{id}': 'own',
+  'POST /house/parts/{id}/camera': 'refused',
   // Who is home, what a rule says and a try of it are the owner's own.
   'POST /house/presence': 'refused',
   'PATCH /house/rules/{bot}/{slug}': 'refused',

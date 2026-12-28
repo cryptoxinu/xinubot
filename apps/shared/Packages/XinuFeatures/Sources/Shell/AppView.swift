@@ -230,7 +230,7 @@ struct WorkspaceView: View {
       await roster.setUp.read(from: workspace)
     }
     .onChange(of: client.destination, initial: true) { follow(client.destination) }
-    .modifier(HouseLayer(rooms: rooms, scanner: scanner))
+    .modifier(HouseLayer(rooms: rooms, scanner: scanner, stage: stage))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
     .environment(rooms)
@@ -280,6 +280,7 @@ struct WorkspaceView: View {
 struct HouseLayer: ViewModifier {
   @Bindable var rooms: RoomsModel
   let scanner: CodeScanner
+  let stage: Stage
 
   private struct Held: Identifiable { let id: PartId }
   private struct Adding: Identifiable { let id = 0 }
@@ -294,12 +295,17 @@ struct HouseLayer: ViewModifier {
         }
         .tint(Tint.ink)
       }
+      .onAppear {
+        rooms.signs = { [stage] body in
+          Task { await stage.perform(.sign(.owner(body)), card: nil) }
+        }
+      }
   }
 
   private var held: Binding<Held?> {
     Binding(
-      // The window of the Mac shows it under its tile.
-      get: { Compat.isPhone ? rooms.opened.map(Held.init) : nil },
+      // The window of the Mac shows it under its tile. On the phone it makes room for a signature and comes back after it.
+      get: { Compat.isPhone && stage.signing == nil ? rooms.opened.map(Held.init) : nil },
       set: { rooms.opened = $0?.id })
   }
 
