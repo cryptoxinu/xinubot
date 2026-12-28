@@ -35,6 +35,14 @@ const things = (d: FakeDriver): void => {
   d.has(FISH, { name: 'Fish tank', kind: 'plug', told: { power: 'on' } });
 };
 const lab = (t: TestContext): Promise<RulesLab> => rulesLab(t, things);
+const reportFrom =
+  (l: RulesLab) =>
+  (device: string, state: 'home' | 'away', at = l.b.clock.now()) =>
+    l.b.route(
+      'POST /house/presence',
+      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at } },
+      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+    );
 const power = (n: number, value: 'on' | 'off') => ({ part: prt(n), ability: 'power' as const, value });
 const MOTION = { sensor: prt(SENSOR), what: 'motion' as const, value: true };
 const moves = (motion: boolean): Value => ({ motion, temperature: 205 });
@@ -228,12 +236,7 @@ test('K55: when the last of us leaves everything goes off but the fish tank, and
   const l = await lab(t);
   const mine = l.enrolled('My phone');
   const hers = l.enrolled('The other phone');
-  const says = (device: string, state: 'home' | 'away') =>
-    l.b.route(
-      'POST /house/presence',
-      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
-      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
-    );
+  const says = reportFrom(l);
   await says(mine, 'home');
   await says(hers, 'home');
   const rule: HouseRule = {
@@ -366,12 +369,7 @@ test('house.rules: what the owner turned on with a tap is theirs, and no bot put
 test('house.presence: the last of us leaves only when nobody is unknown, and the log of the rule says that it was in doubt', async (t) => {
   const l = await lab(t);
   const [mine, other] = [l.enrolled('My phone'), l.enrolled('The other phone')];
-  const says = (device: string, state: 'home' | 'away') =>
-    l.b.route(
-      'POST /house/presence',
-      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
-      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
-    );
+  const says = reportFrom(l);
   await says(mine, 'home');
   await says(other, 'home');
   const slug = await l.on('Leaving', { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] });
@@ -513,12 +511,7 @@ for (const { days, delay, renew } of [
     const l = await lab(t);
     const mine = l.enrolled('Mine');
     const other = l.enrolled('Other');
-    const says = (device: string, state: 'home' | 'away', at = l.b.clock.now()) =>
-      l.b.route(
-        'POST /house/presence',
-        { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at } },
-        { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
-      );
+    const says = reportFrom(l);
     await l.tells(HALL, 'power', 'on', 'switch');
     await says(mine, 'away');
     l.b.clock.set(days * DAY - MINUTE);
@@ -545,4 +538,32 @@ for (const { days, delay, renew } of [
     }
     const kept = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
     assert.deepEqual(replay(rule, kept), { looked: 7, runs: [] });
+  });
+
+for (const day of [28, 31])
+  test(`house.replay: an arrival on day ${day} is not the first without a known empty house`, async (t) => {
+    const l = await lab(t);
+    const mine = l.enrolled('Mine');
+    const other = l.enrolled('Other');
+    const says = reportFrom(l);
+    await l.tells(HALL, 'power', 'on', 'switch');
+    await says(mine, 'home');
+    l.b.clock.set(27 * DAY);
+    await says(other, 'away');
+    const rule: HouseRule = { when: { presence: 'first_arrives' }, do: [power(READING, 'off')] };
+    await l.on('First home', rule);
+    l.b.clock.set((day - 27) * DAY);
+    const arrival = l.b.clock.now();
+    await says(other, 'home');
+    await l.passes(5_000, 500);
+    assert.deepEqual(l.acts(), []);
+    const check = (): void => {
+      const past = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
+      assert.deepEqual(replay(rule, past).runs, []);
+      assert.deepEqual(replay({ ...rule, when: { presence: 'i_arrive' } }, past).runs, [arrival]);
+    };
+    check();
+    if (day < 31) l.b.clock.set((31 - day) * DAY);
+    l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    check();
   });

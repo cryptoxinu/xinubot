@@ -22,7 +22,7 @@ export function meansOf(before: Phones, device: string, state: Known): Presence[
   if (was === undefined || was === 'unknown' || state === 'unknown' || was === state) return [];
   const after = new Map([...before, [device, state] as const]);
   if (state === 'home')
-    return ['i_arrive', ...(isSomebodyHome(before) === true ? [] : (['first_arrives'] as const))];
+    return ['i_arrive', ...(isSomebodyHome(before) === false ? (['first_arrives'] as const) : [])];
   return ['i_leave', ...(isSomebodyHome(after) === false ? (['last_leaves'] as const) : [])];
 }
 
