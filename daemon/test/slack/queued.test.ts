@@ -129,7 +129,10 @@ for (const first of ['live', 'paused']) {
     assert.notEqual(account, second);
     const info = 'slack.com/api/conversations.info';
     // An unanswered check lets the next account's message fold into the same waiting occurrence.
-    web.set(info, { type: 'application/json', body: JSON.stringify({ ok: true, channel: { id: 'C0PLAN' } }) });
+    web.set(info, {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, channel: { id: 'C0PLAN' } }),
+    });
     const a = there.say('C0PLAN', DANA, '<@U0SAM> First question', { at: d.host.clock.now() + 1000 });
     await d.waited(LOOK);
     await until('the first check to wait', () => rows().some((r) => typeof r['unknown_since'] === 'number'));
@@ -167,17 +170,25 @@ for (const first of ['live', 'paused']) {
     await d.phone.change('POST', `/accounts/${account}/pause`, {});
     await until('paused answer', () => finished.includes(0));
     release.resolve();
-    await until('the check to end', () => rows().every((r) => r['started_at'] === null || r['state'] !== 'due'));
+    await until('the check to end', () =>
+      rows().every((r) => r['started_at'] === null || r['state'] !== 'due'),
+    );
     assert.deepEqual(finished, first === 'live' ? [1, 0] : [0, 1]);
     assert.deepEqual(replies(), [b.ts]);
     const keys = [`m0:slack:${account}:C0PLAN:${a.ts}`, `m1:slack:${second}:C0TEAM:${b.ts}`];
     const states = () => rows().map((r) => [r['trigger_key'], r['state']]);
-    assert.deepEqual(states(), keys.map((key) => [key, 'due']));
+    assert.deepEqual(
+      states(),
+      keys.map((key) => [key, 'due']),
+    );
     assert.equal(d.rows("SELECT id FROM runs WHERE automation = 'watch'").length, 0);
     back = true;
     await setting(d, `connection.${account}.paused`, false);
     await until('the combined run', () => rows().some((r) => r['state'] === 'done'));
-    assert.deepEqual(states(), keys.map((key) => [key, 'done']));
+    assert.deepEqual(
+      states(),
+      keys.map((key) => [key, 'done']),
+    );
     assert.deepEqual(replies().slice(1).sort(), [a.ts, b.ts]);
     assert.match(x.given(), /First question/);
     assert.match(x.given(), /Second question/);

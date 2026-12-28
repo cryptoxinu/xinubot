@@ -74,3 +74,30 @@ test('confirmation.hold: a pause during confirmation keeps the whole batch ahead
     [[{ key: 'deferred' }, { key: 'live' }]],
   );
 });
+
+test('confirmation.hold: a script that already ran is not repeated with the deferred key', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'message:slack': feed });
+  const { b } = lab;
+  await lab.make(watches('waiting', bySlack));
+  const holds = b.port('accountHolds');
+  feed.confirm = () => Promise.resolve({ keys: ['live'], later: ['deferred'] });
+  lab.scripts.answer = () => {
+    b.tx((tx) => holds.hold(tx, ACCOUNTS.slack));
+    return { result: 'nothing' };
+  };
+  feed.add('deferred');
+  feed.add('live');
+  await lab.tell('message:slack');
+  const state = (key: string) => lab.all('waiting').find((o) => o.key === key)?.state;
+  assert.deepEqual([state('live'), state('deferred')], ['skipped', 'due']);
+  feed.confirm = (_, keys) => Promise.resolve({ keys });
+  lab.scripts.answer = () => ({ result: 'nothing' });
+  b.tx((tx) => holds.release(tx, ACCOUNTS.slack));
+  await rest();
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'live' }], [{ key: 'deferred' }]],
+  );
+  assert.deepEqual([state('live'), state('deferred')], ['skipped', 'nothing_to_do']);
+});
