@@ -63,7 +63,7 @@ test('chats.earlier: a waiting archive and its report follow a legacy prefix pur
 });
 
 /** The waiting input itself held four fields per conversation before 0176. */
-function earlierCount(x: ImportLab, id: string, oldKey?: string): void {
+function earlierCount(x: ImportLab, id: string, oldKey?: (name: string) => string): void {
   const blobs = x.d.host.port('blobs');
   const [row] = x.d.rows('SELECT source_blob FROM imports WHERE id = ?', id);
   const blob = String(row?.['source_blob']);
@@ -74,7 +74,7 @@ function earlierCount(x: ImportLab, id: string, oldKey?: string): void {
   const counted = Object.fromEntries(
     [...files].map(([path, { chats, beyond }]) => [
       path,
-      { chats: chats.map((c) => [oldKey ?? c.key, c.count, c.digest, c.name]), beyond },
+      { chats: chats.map((c) => [oldKey?.(c.name) ?? c.key, c.count, c.digest, c.name]), beyond },
     ]),
   );
   x.d.store.tx((tx) => {
@@ -159,7 +159,7 @@ test('chats.earlier: a four-field count distinguishes equal transcripts with dif
   // Before 1405 even a timed id was counted under the file's path.
   const opening = JSON.stringify(['main', '2026-05-02T07:00:00Z', 'owner', 'When is the tide?']);
   const oldKey = x.d.store.readTx((r) => new Keys('', () => 0).of(r, renamed, opening, 'chat:work'));
-  earlierCount(x, a.id, oldKey);
+  earlierCount(x, a.id, () => oldKey);
   earlierCount(x, b.id);
   earlierReports(x);
   await bringAgain(x, { root: oldFolder(t, { [path]: same }) });
@@ -319,4 +319,112 @@ test('import.earlier: a note-only report loses its old Markdown attachment after
     1,
   );
   assert.equal(x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', String(file['blob'])), 0);
+});
+
+function keyOfAnswer(x: ImportLab, text: string): string {
+  const rows = x.d.rows('SELECT chat FROM imported_chats WHERE text = ?', text);
+  assert.equal(rows.length, 1, text);
+  return String(rows[0]?.['chat']);
+}
+
+test('chats.earlier: an old purge with only the key still bars the same answer after upgrade', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [path]: file('Noon.', 'Dusk.') });
+  await bringAgain(before, { root });
+  const noon = keyOfAnswer(before, 'Noon.');
+  const dusk = keyOfAnswer(before, 'Dusk.');
+  await purge(before, 'och:' + noon);
+  // The writer before 0176 cleared the transcript digest and left just the short key in the purge table.
+  before.d.store.tx((tx) => {
+    tx.prepare('UPDATE import_items SET said_begins = NULL').run([]);
+    tx.prepare('DELETE FROM imported_chats_gone WHERE chat <> ?').run([noon.slice(0, 24)]);
+  });
+  earlierReports(before);
+  await before.d.stop();
+  const x = await importStart(t, { root: before.d.root });
+  assert.equal(x.count('SELECT count(*) FROM imported_chats_gone'), 1);
+  assert.equal(x.count('SELECT count(*) FROM import_items WHERE said_digest IS NOT NULL'), 1);
+  for (const answers of [['Noon.', 'Dusk.'], ['Dusk.', 'Noon.'], ['Dusk.'], ['Noon.']]) {
+    writeFileSync(join(root, path), file(...answers));
+    await bringAgain(x, { root });
+    assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+    assert.equal(keyOfAnswer(x, 'Dusk.'), dusk);
+    assert.equal(x.count('SELECT count(*) FROM imported_chats'), 2);
+  }
+});
+
+test('chats.earlier: failed old taps with no rows use their list for each file after restart', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [moved]: talkOf(5), [first]: talkOf(3, 'the yard') });
+  const list = await before.bring({ root });
+  earlierCount(before, list.id);
+  rmSync(root, { recursive: true });
+  const attempts = [await before.keepChats(list.id), await before.keepChats(list.id)];
+  for (const attempt of attempts) {
+    assert.equal(attempt.report.partial, true);
+    assert.equal(before.count('SELECT count(source_blob) FROM imports WHERE id = ?', attempt.id), 0);
+  }
+  assert.equal(before.count('SELECT count(source_blob) FROM imports WHERE id = ?', list.id), 1);
+  assert.equal(before.count('SELECT count(*) FROM imported_chats'), 0);
+  earlierReports(before);
+  await before.d.stop();
+  const x = await importStart(t, { root: before.d.root });
+  await bringAgain(x, { root: oldFolder(t, { [first]: talkOf(5) }) });
+  await purge(x, 'och:' + keyOfAnswer(x, 'Line 4 of the log.'));
+  for (const { id } of [list, ...attempts]) {
+    const files = (await ended(x.d, id)).report.items.map((item) => item.source);
+    assert.ok(files.includes(first));
+    assert.ok(!files.includes(moved));
+  }
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+});
+
+test('chats.earlier: a four-field count loses its path on the second changed-key purge', async (t) => {
+  const x = await importStart(t);
+  const source = 'sessions/Zorvelin.json';
+  const both = file('Noon.', 'Dusk.').replace('"main"', '"Marinel"').replace('"main"', '"Pieron"');
+  const list = await x.bring({ root: oldFolder(t, { [source]: both, [first]: talkOf(3) }) });
+  earlierCount(x, list.id, (name) => {
+    const opening = name
+      ? [name, '2026-05-02T07:00:00Z', 'owner', 'When is the tide?']
+      : [null, null, 'owner', 'Line 0 of the log.'];
+    return x.d.store.readTx((r) =>
+      new Keys('', () => 0).of(r, name ? source : first, JSON.stringify(opening), 'chat:work'),
+    );
+  });
+  earlierReports(x);
+  const input = () => {
+    const [row] = x.d.rows('SELECT source_blob FROM imports WHERE id = ?', list.id);
+    const handed = handedIn(x.d.host.port('blobs'), String(row?.['source_blob']));
+    assert.ok(handed);
+    return JSON.stringify(handed.more);
+  };
+  await bringAgain(x, { root: oldFolder(t, { [path]: both }) });
+  await purge(x, 'och:' + keyOfAnswer(x, 'Noon.'));
+  assert.doesNotMatch(input(), /Marinel/);
+  assert.match(input(), /Pieron/);
+  assert.match(input(), /Zorvelin/);
+  await purge(x, 'och:' + keyOfAnswer(x, 'Dusk.'));
+  assert.doesNotMatch(input(), /Zorvelin|Pieron|Marinel/);
+  assert.match(input(), /first.jsonl/);
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+  await x.keepChats(list.id);
+  assert.equal(linesOf(x), 3);
+});
+
+test('chats.earlier: a shorter surviving answer keeps the longer branch in either order', async (t) => {
+  const x = await importStart(t);
+  const longer = file('Noon.', 'Dusk.').replace('"Dusk."}', '"Dusk."},{"role":"user","content":"Thanks."}');
+  const root = oldFolder(t, { [path]: longer });
+  await bringAgain(x, { root });
+  const dusk = keyOfAnswer(x, 'Dusk.');
+  await purge(x, 'och:' + keyOfAnswer(x, 'Noon.'));
+  for (const answers of [['Dusk.'], ['Noon.', 'Dusk.'], ['Dusk.', 'Noon.']]) {
+    writeFileSync(join(root, path), file(...answers));
+    const { id } = await x.bring({ root });
+    assert.equal((await x.list(id)).conversations, undefined);
+    assert.equal(keyOfAnswer(x, 'Dusk.'), dusk);
+    assert.equal(keyOfAnswer(x, 'Thanks.'), dusk);
+    assert.equal(x.count('SELECT count(*) FROM imported_chats'), 3);
+  }
 });
