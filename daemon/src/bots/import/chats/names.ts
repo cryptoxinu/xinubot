@@ -68,7 +68,7 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
   };
 }
 /** Without the names of the files of which nothing is left. */
-function withoutFiles(item: ReportItem, isGone: IsGone, waiting: ReadonlySet<string>): ReportItem {
+function withoutFiles(item: ReportItem, isGone: IsGone, hasUnseen: boolean): ReportItem {
   const { talks, of, ...rest } = item;
   if (of === undefined && talks !== undefined && isGone(talks)) return { ...rest, source: REMOVED_FILE };
   if (of?.some(isGone) !== true) return item;
@@ -76,7 +76,6 @@ function withoutFiles(item: ReportItem, isGone: IsGone, waiting: ReadonlySet<str
   const shown = Math.min(of.length, MOST_FILE_NAMES);
   const notes = item.notes.map((note, n) => (n < shown && isGone(of[n] ?? []) ? REMOVED_FILE : note));
   const isAll = of.every((x, n) => isGone(x) || (n < shown && notes[n] === REMOVED_FILE));
-  const hasUnseen = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
   if (isAll && !hasUnseen) return { ...rest, notes, source: REMOVED_FILE };
   return notes.every((note, n) => note === item.notes[n]) ? item : { ...item, notes };
 }
@@ -98,7 +97,13 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     for (const { source, of, talks } of was.items) {
       if (of !== undefined && talks !== undefined && !isGone(talks)) waiting.add(source);
     }
-    const items = was.items.map((i) => withoutFiles(withoutNames(i, names), isGone, waiting));
+    const arrivals = was.earlierKeys !== undefined && (was.chats?.since ?? 0) > 0;
+    const items = was.items.map((item) => {
+      // The keys of a partial keep cannot speak for a new file that it left out.
+      const unknown = arrivals && item.reason === 'changed' && item.of?.[MOST_FILE_NAMES] === 'many';
+      const shared = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
+      return withoutFiles(withoutNames(item, names), isGone, shared || unknown);
+    });
     const changed = items.some((item, n) => item !== was.items[n]);
     const allGone = isGone('many');
     const update = (was.chatsClosed === true && allGone) || (was.chatsGone === true && !allGone);
