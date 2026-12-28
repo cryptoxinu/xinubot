@@ -1,5 +1,9 @@
 [
-  { "name": "Desk: Lamp", "called": "“Desk Lamp”" },
+  {
+    "name": "Desk: Lamp",
+    "called": "“Desk Lamp”",
+    "away": "The server is not at home. “Desk Lamp” still answers."
+  },
   { "name": "West”. Check! Now", "called": "“West' Check Now”" },
   { "name": "A.『B』。C：D", "called": "“A 'B' C D”" },
   { "name": "Lamp ˈˉ⹂“” 2", "called": "“Lamp ' 2”" },

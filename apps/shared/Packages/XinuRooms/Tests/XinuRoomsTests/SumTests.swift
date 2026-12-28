@@ -288,10 +288,18 @@ import XinuProtocol
   @Test func namesInTheSentenceAndStripAgreeWithTheServer() throws {
     struct Example: Decodable {
       let name, called: String
+      let away: String?
     }
     let file = Story.fixtures.appending(path: "house-names.json")
     let names = try JSONDecoder().decode([Example].self, from: Data(contentsOf: file))
-    try #require(!names.isEmpty)
+    let maker = try #require(names.first { $0.away != nil })
+    var away = SampleHouse()
+    away.part("Local", .light, [(.power, .string("off"))])
+    away.part(maker.name, .light, [(.power, .string("on"))])
+    away.change("Local") { $0.reach = .away }
+    away.change(maker.name) { $0.nameBy = .device }
+    away.change { $0.place = .away }
+    #expect(sum(away).sentence == maker.away)
     for example in names {
       for by in [HousePart.NameBy.device, .owner] {
         var house = SampleHouse()
