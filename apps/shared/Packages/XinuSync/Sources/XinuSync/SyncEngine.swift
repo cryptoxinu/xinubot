@@ -404,6 +404,15 @@ public actor SyncEngine {
     paused = link.paused
     set(paused ? .paused : .live)
     await house.say(.linked)
+    do {
+      try await follow(socket)
+    } catch {
+      await house.endLooks()
+      throw error
+    }
+  }
+
+  private func follow(_ socket: any Socket) async throws {
     try await tellPresence()
     for work in onLive { Task { await work() } }
     Task {
@@ -938,6 +947,9 @@ public actor SyncEngine {
 
   /// Whether the Mac is new enough for this route. A screen that needs it says so in its own place.
   func has(_ route: String) -> Bool { daemon.spoken.has(route) }
+
+  /// Camera deadlines use the same clock as the tap that opened the look.
+  func lookTime() -> Millis? { daemonClock.time(at: .now) }
 
   #if DEBUG
     /// For a test, since what ships has nothing yet that is newer than its daemon.

@@ -359,6 +359,12 @@ export interface HealthParts {
   components(): HealthComponent[];
   dates(): DateRow[];
 }
+/** One uninterrupted stretch in the foreground, on one socket. */
+export interface LookScreen {
+  signal: AbortSignal;
+  show(frame: HouseFrame): void;
+}
+
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
@@ -366,8 +372,7 @@ export interface DeltaSink {
   restart(d: { threadId: string; messageId: string }): void;
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
   house(key: string, make: () => HouseNow | null): void;
-  /** One piece of a look at a camera, or its end, to the one device that looks. */
-  look(deviceId: string, frame: HouseFrame): void;
+  lookScreen(deviceId: string): LookScreen | undefined;
 }
 
 /** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone. */

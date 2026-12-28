@@ -403,8 +403,13 @@ test('house.camera_look, stream.look: a look goes to the one device, of its pict
   }
   event(g);
   await until(() => phone.frames().length > 0 && mac.frames().length > 0);
+  phone.presence('active');
+  const deltas = g.host.port('deltas');
+  await until(() => deltas.lookScreen(phone.id) !== undefined);
+  const screen = deltas.lookScreen(phone.id);
+  assert.ok(screen);
   const look = (n: number, piece: Pick<HouseFrame, 'picture' | 'sound' | 'over'>): void =>
-    g.host.port('deltas').look(phone.id, { look: 'look-1', n, ...piece });
+    screen.show({ look: 'look-1', n, ...piece });
   phone.ws?.pause();
   // Far more than any buffer of the system between the two takes.
   const big = 'A'.repeat(512 * 1024);

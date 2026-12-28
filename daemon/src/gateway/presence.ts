@@ -7,6 +7,8 @@ export class PresenceBook implements Presence {
   readonly #canApprove: (deviceId: string) => boolean;
   /** For each device its open sockets, and since when each one has said `active`. */
   readonly #open = new Map<string, Map<object, number | null>>();
+  /** Only an explicit active frame grants a screen. Device presence can outlive that socket. */
+  readonly #front = new Map<string, { socket: object; life: AbortController }>();
 
   constructor(o: { clock: () => Clock; canApprove: (deviceId: string) => boolean }) {
     this.#clock = o.clock;
@@ -26,6 +28,16 @@ export class PresenceBook implements Presence {
     const since = this.#since(deviceId) ?? this.#clock().now();
     for (const s of sockets.keys()) sockets.set(s, null);
     if (active) sockets.set(socket, since);
+    const previous = this.#front.get(deviceId);
+    if (active && previous?.socket === socket) return;
+    if (active) this.#front.set(deviceId, { socket, life: new AbortController() });
+    else this.#front.delete(deviceId);
+    previous?.life.abort();
+  }
+
+  foreground(deviceId: string, socket: object): AbortSignal | undefined {
+    const front = this.#front.get(deviceId);
+    return front?.socket === socket ? front.life.signal : undefined;
   }
 
   closed(deviceId: string, socket: object): void {
@@ -37,6 +49,11 @@ export class PresenceBook implements Presence {
     // Active until the end of its last socket.
     const other = sockets.keys().next().value;
     if (typeof since === 'number' && other !== undefined) sockets.set(other, since);
+    const front = this.#front.get(deviceId);
+    if (front?.socket === socket) {
+      this.#front.delete(deviceId);
+      front.life.abort();
+    }
   }
 
   of(deviceId: string): 'active' | 'idle' | 'offline' {

@@ -23,12 +23,20 @@ export const seen = ({ picture, sound, over }: HouseFrame): string =>
 /** A house with a camera, the owner's phone in front of them, and what each device was shown. */
 export async function cameraLab(t: TestContext, has: (d: FakeDriver) => void = (d) => d.has(CAMERA, PORCH)) {
   const shown: { device: string; frame: HouseFrame }[] = [];
-  const front = new Set([PHONE]);
+  const screens = new Map([[PHONE, new AbortController()]]);
+  const front = {
+    add: (device: string) => screens.set(device, new AbortController()),
+    delete(device: string) {
+      screens.get(device)?.abort();
+      screens.delete(device);
+    },
+  };
   const h = await fakeHouse(t, {
     ...{ has, named: true },
-    screen: {
-      isInFront: (d) => front.has(d),
-      show: (device, frame) => void shown.push({ device, frame }),
+    screen(device) {
+      const signal = screens.get(device)?.signal;
+      if (signal === undefined) return undefined;
+      return { signal, show: (frame) => void shown.push({ device, frame }) };
     },
   });
   let requests = 0;

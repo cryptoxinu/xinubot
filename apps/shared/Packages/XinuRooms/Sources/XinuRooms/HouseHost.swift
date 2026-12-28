@@ -21,15 +21,20 @@ public protocol HouseHost: AnyObject, Sendable {
   func putAway(candidate key: String) async throws
   func removeDevice(_ id: String) async throws -> HouseRemoveAnswer
   /// What the look with this id shows. Listened to before the look is asked for.
-  func frames(of look: String) -> AsyncStream<HouseFrame>
+  func frames(of look: String, onLoss: @escaping @MainActor () -> Void) -> AsyncStream<HouseFrame>
   func look(_ part: PartId, rev: Int, view: String, id: String) async throws -> HouseLookAnswer
+  func lookTime() async -> Millis?
   func keepLooking(_ id: String) async throws
   func endLook(_ id: String) async
 }
 
 extension Workspace: HouseHost {
   public var houseNews: AsyncStream<HouseNews> { house.news }
-  public func frames(of look: String) -> AsyncStream<HouseFrame> { house.frames(of: look) }
+  public func frames(
+    of look: String, onLoss: @escaping @MainActor () -> Void
+  ) -> AsyncStream<HouseFrame> {
+    house.frames(of: look, onLoss: onLoss)
+  }
   public func keptHouse() async -> HouseView? { try? await store.house() }
   /// When it cannot be kept, the next start begins without tiles, and nothing else is lost.
   public func keep(_ house: HouseView) async { try? await store.keepHouse(house) }

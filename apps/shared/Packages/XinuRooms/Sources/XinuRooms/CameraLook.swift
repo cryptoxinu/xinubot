@@ -45,7 +45,7 @@ final class CameraLook {
     end()
     let id = UUID().uuidString.lowercased()
     // It listens before it asks: a picture can come before the answer.
-    let frames = host.frames(of: id)
+    let frames = host.frames(of: id) { [weak self] in self?.close(id, .over(Self.lost)) }
     state = .opening
     now = (
       id,
@@ -67,9 +67,20 @@ final class CameraLook {
     do {
       let answer = try await host.look(part, rev: rev, view: view, id: id)
       if let refused = answer.refused { return close(id, .over(Self.words(refused))) }
+      guard answer.id == id, let until = answer.until, let at = await host.lookTime(), at >= 0
+      else { return close(id, .over(Self.lost)) }
+      guard now?.id == id else { return }
+      guard until > at else { return close(id, Self.state(after: .time)) }
+      // The heartbeat can still be waiting for an answer when the look expires.
+      now?.work.append(Task { await heartbeat(id) })
+      try await clock.sleep(for: .milliseconds(min(until - at, 300_000)))
+      close(id, Self.state(after: .time))
     } catch {
       return close(id, .over(Self.words(error)))
     }
+  }
+
+  private func heartbeat(_ id: String) async {
     while (try? await clock.sleep(for: Self.beat)) != nil, now?.id == id {
       // Without a word back nobody knows whether it goes on, and an old picture must not pass for one of now.
       do { try await host.keepLooking(id) } catch { return close(id, .over(Self.lost)) }
@@ -86,6 +97,7 @@ final class CameraLook {
       else { continue }
       (picture, state) = (image, .showing)
     }
+    close(id, .over(Self.lost))
   }
 
   private func close(_ id: String, _ state: State) {

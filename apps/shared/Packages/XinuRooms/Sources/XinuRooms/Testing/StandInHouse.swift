@@ -41,7 +41,10 @@
       .success(nil)
     /// How the word that the view is open ends.
     @ObservationIgnored public var keeping: HouseError?
-    @ObservationIgnored private let feed = HouseFeed()
+    @ObservationIgnored var keepWait: CheckedContinuation<Void, Never>?
+    @ObservationIgnored var holdsKeep = false
+    @ObservationIgnored var lookUntil = SampleHouse.evening + 300_000
+    @ObservationIgnored let feed = HouseFeed()
 
     public init(_ view: HouseView) { self.view = view }
 
@@ -103,17 +106,23 @@
       return pairing
     }
     public func putAway(candidate key: String) async throws { putAway.append(key) }
-    public func frames(of look: String) -> AsyncStream<HouseFrame> { feed.frames(of: look) }
+    public func frames(
+      of look: String, onLoss: @escaping @MainActor () -> Void
+    ) -> AsyncStream<HouseFrame> {
+      feed.frames(of: look, onLoss: onLoss)
+    }
     public func show(_ frame: HouseFrame) { feed.show(frame) }
     public func look(
       _ part: PartId, rev: Int, view: String, id: String
     ) async throws -> HouseLookAnswer {
       looks.append((part, rev, id))
       if let refused = try looking.get() { return HouseLookAnswer(refused: refused) }
-      return HouseLookAnswer(id: id, until: SampleHouse.evening + 300_000)
+      return HouseLookAnswer(id: id, until: lookUntil)
     }
+    public func lookTime() async -> Millis? { SampleHouse.evening }
     public func keepLooking(_ id: String) async throws {
       kepts.append(id)
+      if holdsKeep { await withCheckedContinuation { keepWait = $0 } }
       if let keeping { throw keeping }
     }
     public func endLook(_ id: String) async { closed.append(id) }

@@ -113,6 +113,19 @@ private struct Story: Decodable {
     #expect(old.refused == .conflict)
   }
 
+  @Test func aNewLinkCannotResumeACameraFeed() async throws {
+    let workspace = try await open()
+    let id = "one-look"
+    var frames = workspace.house.frames(of: id).makeAsyncIterator()
+    var news = workspace.house.news.makeAsyncIterator()
+    await daemon.show(HouseFrame(look: id, n: 1, picture: "AAAA"))
+    #expect(await frames.next()?.n == 1)
+    await daemon.cut()
+    #expect(await news.next() == .linked)
+    await daemon.show(HouseFrame(look: id, n: 2, picture: "BBBB"))
+    #expect(await frames.next() == nil)
+  }
+
   @Test func aChangeAndANewLinkAreSaid() async throws {
     let workspace = try await open()
     var news = workspace.house.news.makeAsyncIterator()

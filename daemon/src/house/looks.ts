@@ -2,6 +2,7 @@ import type { HouseFrame, HouseLookAnswer, HouseLookRequest } from '@xinu/proto'
 import type { HouseEvent } from '@xinu/proto/house';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import type { LookScreen } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
@@ -28,6 +29,8 @@ type LookEvent = Extract<HouseEvent, { event: 'frame' | 'look_end' }>;
 interface Look {
   id: string;
   device: string;
+  screen: LookScreen;
+  lost: () => void;
   part: string;
   rev: number;
   view: string;
@@ -47,10 +50,7 @@ export interface LooksOptions {
   log: () => Logger;
   store: () => Store;
   keeper: () => Pick<Keeper, 'client' | 'changes'>;
-  /** Whether the app of this device is in front of the owner: not in the background, and its screen not locked. */
-  isInFront: (device: string) => boolean;
-  /** To this device alone, live. */
-  show: (device: string, frame: HouseFrame) => void;
+  screen: (device: string) => LookScreen | undefined;
 }
 
 /**
@@ -76,7 +76,8 @@ export class Looks {
     const age = clock.now() - q.at;
     // What was asked before this daemon began may have been used then.
     if (age > Math.min(FRESH_MS, now - this.#begun) || age < -AHEAD_MS) return { refused: 'stale' };
-    if (!this.#o.isInFront(device))
+    const screen = this.#o.screen(device);
+    if (screen === undefined || screen.signal.aborted)
       throw new XinuError('house_refused', 'a camera is shown only in an app that is in front');
     const camera = readPart(r, q.part)?.look;
     if (camera?.picture !== true || camera.rev !== q.partRev) return { refused: 'conflict' };
@@ -89,9 +90,12 @@ export class Looks {
       // The app knows it before the answer, and a picture may come first.
       ...{ id: q.requestId, device, part: q.part, rev: q.partRev, view: q.view, until, turn, n: 0 },
       ...{ sound: camera.sound, endsAt: now + LOOK_MS, seenUntil: now + UNSEEN_MS },
+      screen,
+      lost: () => this.#end(look, 'device'),
       timer: { cancel: () => undefined },
     };
     this.#on.set(look.id, look);
+    screen.signal.addEventListener('abort', look.lost, { once: true });
     this.#wait(look);
     client.ask('look', asked(look), ASK_MS).catch((e: unknown) => {
       this.#o.log().error('house.look', e);
@@ -120,7 +124,7 @@ export class Looks {
     const isSound = 'sound' in e;
     if (isSound && !look.sound) return;
     const piece = isSound ? { sound: e.sound } : { picture: e.picture };
-    this.#o.show(look.device, { look: look.id, n: ++look.n, ...piece });
+    look.screen.show({ look: look.id, n: ++look.n, ...piece });
   }
 
   /** A switch or a camera is another now. */
@@ -152,11 +156,11 @@ export class Looks {
     if (why !== null) this.#end(look, why);
     return why !== null;
   }
-  #whyOver({ device, part, rev, endsAt, seenUntil, turn }: Look): Over | null {
+  #whyOver({ screen, part, rev, endsAt, seenUntil, turn }: Look): Over | null {
     const now = this.#o.clock.elapsed();
     if (now >= endsAt) return 'time';
     if (now >= seenUntil) return 'unseen';
-    if (!this.#o.isInFront(device)) return 'device';
+    if (screen.signal.aborted) return 'device';
     if (this.#o.keeper().changes !== turn) return 'away';
     const camera = this.#o.store().readTx((r) => readPart(r, part))?.look;
     return camera?.picture === true && camera.rev === rev ? null : 'changed';
@@ -169,8 +173,9 @@ export class Looks {
   /** `isAsked`: the program of the house goes on until it is told. */
   #end(look: Look, over: Over, isAsked = true): void {
     if (!this.#on.delete(look.id)) return;
+    look.screen.signal.removeEventListener('abort', look.lost);
     look.timer.cancel();
-    this.#o.show(look.device, { look: look.id, n: ++look.n, over });
+    look.screen.show({ look: look.id, n: ++look.n, over });
     if (isAsked) this.#tell((c) => c.ask('look_end', { look: look.id }, ASK_MS));
   }
   /** Where nothing is told, the look ends there by itself. */
