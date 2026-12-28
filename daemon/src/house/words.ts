@@ -52,8 +52,14 @@ export const ofAccount = (maker: string): string =>
   `This comes from your ${maker} account. Take it out there, or remove ${maker} in Connections.`;
 export const tryFirst = (name: string): string =>
   `Nobody has tried ${outsideName(name)} yet. Switch it once yourself, and then I can do it too.`;
-const inOneSentence = (name: string): string =>
-  `Say it in one sentence that begins with its name, such as "${outsideName(name)} switches a lamp".`;
+const inOneSentence = (name: string): string => {
+  // A colon is a word in the name that the owner has to say back. Keep it inside the example only.
+  const example = name
+    .split(': ')
+    .map((part) => outsideName(part))
+    .join(': ');
+  return `Say it in one sentence that begins with its name, such as "${example} switches a lamp".`;
+};
 /** Only a bot has said what kind of thing it is (R-631). */
 export const sayWhat = (name: string): string =>
   `You have not said yet what ${outsideName(name)} moves, so I leave it alone. ${inOneSentence(name)}`;
