@@ -4,8 +4,11 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { asCounted, countedIn } from '../../src/bots/import/chats/counted.ts';
 import { recoverReports } from '../../src/bots/import/chats/earlier-reports.ts';
+import { forgetNames } from '../../src/bots/import/chats/names.ts';
 import { handedIn, putInput } from '../../src/bots/import/handed.ts';
+import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { ImportReport } from '../../src/bots/import/types.ts';
+import type { Row, Tx } from '../../src/store/index.ts';
 import { type ImportLab, bringAgain, ended, importStart, purge, talkOf } from '../support/import-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 
@@ -147,6 +150,9 @@ async function replacementAtRestart(t: TestContext, extra?: number): Promise<voi
   const replacement = 'sessions/2025-11-01 inlet.jsonl';
   const inlet = talkOf(2, 'the inlet');
   await bringAgain(before, { root: oldFolder(t, { ...original, [replacement]: inlet }) });
+  if (extra === undefined) {
+    await bringAgain(before, { root: oldFolder(t, { [fresh]: talkOf(2, 'the buoy') }) });
+  }
   const missing = 'sessions/2025-12-01 quay.jsonl';
   const root = oldFolder(t, { ...original, [missing]: talkOf(2, 'the quay') });
   const list = await before.bring({ root });
@@ -187,9 +193,20 @@ async function replacementAtRestart(t: TestContext, extra?: number): Promise<voi
       linked.id,
     ]);
   });
+  if (extra === undefined) {
+    // The first extra key already disproves coverage, even in a much larger space.
+    let largest = 0;
+    before.d.store.tx((tx) => {
+      const measured = watching(tx, (rows) => {
+        largest = Math.max(largest, rows.length);
+      });
+      assert.equal(recoverReports(measured, before.d.host.port('blobs')), true);
+    });
+    assert.ok(largest <= 202, `read ${largest} rows for 201 candidates`);
+  }
   const x = await restart(t, before);
   const counted = chats(x, 'Line 0 of the inlet.');
-  assert.equal(counted.length, extra === undefined ? 201 : 200 + extra);
+  assert.equal(counted.length, extra === undefined ? 202 : 200 + extra);
   await purge(x, ...counted);
   assert.equal(chats(x).length, 1);
   for (const { id } of [linked, keep]) {
@@ -263,25 +280,27 @@ test('chats.earlier: a visible unchanged path can hold another stored conversati
   }
 });
 
-async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
+async function unreadSiblings(t: TestContext, partial: 'none' | 'here' | 'elsewhere'): Promise<void> {
   const before = await importStart(t);
   const old = piers(201);
   await bringAgain(before, { root: oldFolder(t, old) });
   const later = Object.fromEntries(
     Object.keys(old).map((path, n) => [path.replace('pier', 'boat'), talkOf(2, `boat ${n}`)]),
   );
-  const root = oldFolder(t, { ...old, ...later, 'sessions/empty.jsonl': '' });
+  const other = 'history/2026-02-01 shore.jsonl';
+  const elsewhere = partial === 'elsewhere' ? { [other]: talkOf(2, 'the shore') } : {};
+  const root = oldFolder(t, { ...old, ...later, ...elsewhere, 'sessions/empty.jsonl': '' });
   const list = await before.bring({ root });
-  assert.equal(list.report.files, 403);
-  if (partial) {
-    // One of the two hidden files has more conversations than fitted in the count.
+  assert.equal(list.report.files, partial === 'elsewhere' ? 404 : 403);
+  if (partial !== 'none') {
+    // A file has more conversations than fitted in the count.
     const blobs = before.d.host.port('blobs');
     const [row] = before.d.rows('SELECT source_blob FROM imports WHERE id = ?', list.id);
     const blob = String(row?.['source_blob']);
     const handed = handedIn(blobs, blob);
     assert.ok(handed);
     const files = new Map(countedIn(handed.more ?? {}));
-    const path = 'sessions/2026-02-01 boat 0.jsonl';
+    const path = partial === 'here' ? 'sessions/2026-02-01 boat 0.jsonl' : other;
     const seen = files.get(path);
     assert.ok(seen);
     files.set(path, { ...seen, beyond: 1 });
@@ -294,25 +313,27 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
   rmSync(root, { recursive: true });
   const failed = await before.keepChats(list.id);
   assert.ok(failed.report.error);
-  assert.deepEqual(
-    failed.report.items.map((i) => i.files),
-    [201, 201],
-  );
+  const siblings = (report: ImportReport) => report.items.filter((i) => i.files === 201);
+  assert.equal(siblings(failed.report).length, 2);
+  assert.equal(failed.report.chats?.leftOut, partial === 'none' ? 0 : 1);
   const linked = await before.keepChats(list.id);
   const upgraded = await before.keepChats(list.id);
+  const originalReport = await before.keepChats(list.id);
+  earlier(before, originalReport.id);
   // The first recovery shared the fully counted marks and added an empty slot to each group.
   before.d.store.tx((tx) => {
     const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([failed.id]);
     const report = JSON.parse(String(row?.['report'])) as ImportReport;
     report.earlierKeys = [];
-    const [first] = report.items;
+    const groups = siblings(report);
+    const [first] = groups;
     assert.ok(first);
-    first.talks = report.items.flatMap((i) => {
+    first.talks = groups.flatMap((i) => {
       const mark = i.of?.[200];
       return Array.isArray(mark) ? mark : [];
     });
-    assert.equal(first.talks.length, partial ? 1 : 2);
-    for (const item of report.items) {
+    assert.equal(first.talks.length, partial === 'here' ? 1 : 2);
+    for (const item of groups) {
       assert.ok(item.of);
       item.of[200] = [];
     }
@@ -322,15 +343,15 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
     first.of?.pop();
     put.run([JSON.stringify({ ...report, importId: linked.id }), linked.id]);
     // Another recovery already dropped the slot on both siblings.
-    report.items[1]?.of?.pop();
+    groups[1]?.of?.pop();
     put.run([JSON.stringify({ ...report, importId: upgraded.id }), upgraded.id]);
   });
   const x = await restart(t, before);
   const original = chats(x);
   assert.equal(original.length, 201);
-  await bringAgain(x, { root: oldFolder(t, later) });
+  await bringAgain(x, { root: oldFolder(t, { ...later, ...elsewhere }) });
   await purge(x, ...original);
-  const waiting = (await ended(x.d, failed.id)).report.items;
+  const waiting = siblings((await ended(x.d, failed.id)).report);
   assert.deepEqual(
     waiting.map((i) => i.source),
     ['sessions/', 'sessions/'],
@@ -341,13 +362,16 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
   ]);
   const y = await restart(t, x);
   const remaining = chats(y);
-  assert.equal(remaining.length, 201);
+  assert.equal(remaining.length, partial === 'elsewhere' ? 202 : 201);
   await purge(y, ...remaining);
-  for (const { id } of [failed, linked, upgraded]) {
-    const done = (await ended(y.d, id)).report.items;
+  for (const { id } of [failed, linked, upgraded, originalReport]) {
+    const { report } = await ended(y.d, id);
+    assert.doesNotMatch(JSON.stringify(report), /"earlierKeys"|"talks"|"of"/);
+    if (partial === 'elsewhere') assert.ok(report.items.some((i) => i.source === other));
+    const done = siblings(report);
     assert.deepEqual(
       done.map((i) => i.source),
-      partial ? ['sessions/', 'sessions/'] : [removed, removed],
+      partial === 'here' ? ['sessions/', 'sessions/'] : [removed, removed],
     );
     for (const item of done) {
       assert.deepEqual(item.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
@@ -356,7 +380,71 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
 }
 
 test('chats.earlier: unread siblings share hidden marks across restarts and successive purges', (t) =>
-  unreadSiblings(t, false));
+  unreadSiblings(t, 'none'));
 
 test('chats.earlier: a partial hidden file keeps unread siblings open across restarts', (t) =>
-  unreadSiblings(t, true));
+  unreadSiblings(t, 'here'));
+
+test('chats.earlier: a partial file elsewhere leaves confirmed sibling coverage intact', (t) =>
+  unreadSiblings(t, 'elsewhere'));
+
+/** Observe what actually crosses the database boundary without substituting a query result. */
+function watching(tx: Tx, observe: (rows: Row[]) => void): Tx {
+  return {
+    ...tx,
+    prepare(sql) {
+      const statement = tx.prepare(sql);
+      if (!/\bimported_chats\b/.test(sql)) return statement;
+      return {
+        ...statement,
+        all(params) {
+          const rows = statement.all(params);
+          observe(rows);
+          return rows;
+        },
+        get(params) {
+          const row = statement.get(params);
+          if (row) observe([row]);
+          return row;
+        },
+      };
+    },
+  };
+}
+
+test('chats.earlier: cleanup leaves oversized openings in storage and keeps uncertain names', async (t) => {
+  const before = await importStart(t);
+  const files = { [hidden]: talkOf(2, 'the cove') };
+  await bringAgain(before, { root: oldFolder(t, files) });
+  const root = oldFolder(t, { ...files, [fresh]: talkOf(2, 'the buoy') });
+  const list = await before.bring({ root });
+  rmSync(join(root, fresh));
+  const keep = await before.keepChats(list.id);
+  earlier(before, keep.id);
+  const x = await restart(t, before);
+  const original = chats(x);
+  assert.equal(original.length, 1);
+  await bringAgain(x, { root: oldFolder(t, { [fresh]: talkOf(2, 'the buoy') }) });
+  x.d.store.tx((tx) => {
+    tx.prepare("UPDATE imported_chats SET text = ? WHERE text = 'Line 0 of the buoy.'").run([
+      '波'.repeat(Math.ceil(LIMITS.file / 3)),
+    ]);
+  });
+  await purge(x, ...original);
+  const path = async () => (await ended(x.d, keep.id)).report.items.find((i) => i.outcome === 'unchanged');
+  assert.equal((await path())?.source, hidden);
+  let bytes = 0;
+  x.d.store.tx((tx) => {
+    const measured = watching(tx, (rows) => {
+      for (const row of rows) bytes += Buffer.byteLength(JSON.stringify(row));
+    });
+    forgetNames(measured, x.d.host.port('blobs'));
+  });
+  assert.ok(bytes < LIMITS.file, `read ${bytes} bytes of surviving rows`);
+  const remaining = chats(x);
+  assert.equal(remaining.length, 1);
+  await bringAgain(x, { root: oldFolder(t, files), space: 'personal' });
+  await purge(x, ...remaining);
+  assert.equal(chats(x).length, 1);
+  assert.equal((await path())?.source, removed);
+});
