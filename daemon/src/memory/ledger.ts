@@ -192,7 +192,9 @@ export class Ledger {
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
-      const isNews = !older && (hasNews(there, clean) || (owner && this.#isBehind(t, there)));
+      const isNews =
+        (owner && !clean.unsure && !isTheirWord(there)) ||
+        (!older && (hasNews(there, clean) || (owner && this.#isBehind(t, there))));
       const kept = isNews ? this.#replace(t, there, renewed(there, clean)) : this.#again(t, there, clean);
       if (owner && clean.instead !== undefined) this.end(t, clean.instead, kept.id, clean.runId);
       this.#tieAll(t, rivals, kept.id, clean);
@@ -384,10 +386,10 @@ export class Ledger {
     this.audit(t, { op: 'replace', target: id, after: first.by, origin: 'owner' });
   }
 
-  /** Whether this is among what holds of its key, also as one of two values that nobody has settled. */
-  isKnown(r: Reader, f: NewFact): boolean {
+  /** The row that says this already, among all that holds of its key: also one of two values that nobody has settled. */
+  known(r: Reader, f: NewFact): Fact | null {
     const there = this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f);
-    return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value);
+    return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value) ? there : null;
   }
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
   against(r: Reader, f: NewFact): Fact | null {
@@ -787,6 +789,11 @@ const hasNews = (there: Fact, f: NewFact): boolean =>
   (f.reason !== undefined && plain(f.reason) !== plain(there.reason ?? '')) ||
   (f.kind === 'promise' && there.open === false) ||
   (there.unsure && !f.unsure);
+/**
+ * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
+ * from. Once they say it, it is a row of their own.
+ */
+const isTheirWord = (f: Fact): boolean => f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
 /** The new saying of it, with what the old one knew beside. */
 function renewed(there: Fact, f: NewFact): NewFact {
   const reason = f.reason ?? there.reason;

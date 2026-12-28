@@ -35,6 +35,7 @@ import { MOST_JOBS, type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn }
 import { type OldFile, skillOf } from './convert/skill.ts';
 import type { PastedLine } from './pasted.ts';
 import { CLOSING, isReading } from './registry.ts';
+import { audienceFrom } from './brought.ts';
 import type { Counted } from './chats/counted.ts';
 import { OldChats, newestFirst } from './chats/read.ts';
 import { type OldChat, chatsIn } from './chats/recognise.ts';
@@ -728,12 +729,13 @@ export class Run {
         if (memory().isForgotten(r, fact)) return skip(said, 'forgotten');
         const key = this.#ask.known(r, said, { text: p.text, target: `fact:${space}` });
         if (typeof key !== 'string') return key;
-        if (memory().isKnown(r, fact)) return skip(said, 'duplicate', 'this is known already');
+        const known = memory().known(r, fact);
+        if (known !== null) return knownFrom(said, known.source);
         if (t === null) return { ...said, outcome: 'proposed' };
         try {
           return t.savepoint(() => {
             const kept = memory().propose(t, fact);
-            if (!kept.id.startsWith('prp_')) return skip(said, 'duplicate', 'this is known already');
+            if (!kept.id.startsWith('prp_')) return knownFrom(said);
             this.#ask.keys.put(t, key, kept.id);
             return kept.status === 'queued'
               ? { ...said, outcome: 'proposed', proposalId: kept.id }
@@ -894,7 +896,13 @@ export class Run {
         if (audience === null)
           return skip(item, 'not_converted', 'it does not say who this is to you in one of your words');
         const said: About = { ...item, as: 'person' };
-        if (person.confirmed) return { ...said, outcome: 'unchanged', notes: ['you have said who this is'] };
+        if (person.confirmed) {
+          const by = audienceFrom(r, person.id, audience);
+          return {
+            ...{ ...said, outcome: 'unchanged', notes: ['you have said who this is'] },
+            ...(by === null ? {} : { proposalId: by }),
+          };
+        }
         const handle = person.handles.find((h) => handles.some((x) => sameHandle(h, x))) ?? '';
         const key = this.#ask.known(r, said, { text: `${handle}\n${audience}`, target: `person:${space}` });
         if (typeof key !== 'string') return key;
@@ -1109,6 +1117,11 @@ const HEAD_OF_NEW = /^A new bot: ([a-z0-9-]+)\nIts name: (.+)\n/;
 function inOrder(items: readonly ReportItem[], parts: readonly (string | undefined)[]): ReportItem[] {
   const place = new Map(parts.map((part, n) => [part, n]));
   return items.toSorted((a, b) => (place.get(a.part) ?? 0) - (place.get(b.part) ?? 0));
+}
+/** With what an earlier import had asked for, where it is known from that: then both of them say it. */
+function knownFrom(said: About, source: string | null = null): ReportItem {
+  const item = skip(said, 'duplicate', 'this is known already');
+  return source?.startsWith('prp_') === true ? { ...item, proposalId: source } : item;
 }
 const isOther = (said: string | null, space: string): boolean => isSpace(said) && said !== space;
 

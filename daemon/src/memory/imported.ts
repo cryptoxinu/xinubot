@@ -29,8 +29,8 @@ export interface OldMemory {
   /** Waits for the owner's yes, whatever it says. Throws for a secret and for what was forgotten. */
   propose(t: Tx, f: NewFact): Kept;
   isForgotten(r: Reader, f: NewFact): boolean;
-  /** Whether a fact in force says the same of the same thing. */
-  isKnown(r: Reader, f: NewFact): boolean;
+  /** The fact in force that says the same of the same thing. */
+  known(r: Reader, f: NewFact): Fact | null;
   /** The fact in force that says something else of the same thing. */
   against(r: Reader, f: NewFact): Fact | null;
   /** Whether a text says something of the kinds of R-025, or a value that is known to be sensitive. */
@@ -102,7 +102,7 @@ export function oldMemory(o: { ledger: Ledger; retriever: Pick<HybridRetriever, 
       return ledger.write(t, wish);
     },
     isForgotten: (r, f) => isTombstoned(r, f),
-    isKnown: (r, f) => ledger.isKnown(r, f),
+    known: (r, f) => ledger.known(r, f),
     against: (r, f) => ledger.against(r, f),
     // Imported notes are not necessarily assertions. Even a fragment naming a sensitive predicate needs review.
     isSensitive: (r, text) =>

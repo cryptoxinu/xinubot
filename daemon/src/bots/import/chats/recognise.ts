@@ -189,17 +189,27 @@ function inJson(value: unknown, names: ReadonlySet<string>): OldChat[] | null {
   return known ? [chat] : null;
 }
 
-/** From here on a list is taken apart entry by entry, as a program can write all that was ever said into one file. */
-const LONG_LIST = 2_000_000;
+/** From here on a text is walked through before it is read, as a program can write all that was ever said into one file. */
+const LONG = 2_000_000;
+const LONG_LINE = 200_000;
 /** After so much of it the others get their turn. */
-const PART_OF_LIST = 500_000;
+const PART = 500_000;
+/** A conversation is no deeper than this, and has no more signs in one piece. A text that has more is none, and not read. */
+const [MOST_DEPTH, MOST_SIGNS] = [200, 6_000_000];
 const MARK = /["[\]{},]/g;
-/** The entries of a list, each as its text. Null at the end: it is no whole list. */
-function* entriesOf(text: string): Generator<string | null> {
+/** Time for the others. */
+const BREATH = Symbol('breath');
+/** The entries of a list, or of an object, each as its text. Null at the end: it is not whole, or nobody reads it. */
+function* entriesOf(text: string): Generator<string | null | typeof BREATH> {
   const mark = new RegExp(MARK);
-  let [depth, from] = [0, 0];
+  let [depth, from, signs, rested] = [0, 0, 0, 0];
   for (let found = mark.exec(text); found !== null; found = mark.exec(text)) {
     const [sign] = found;
+    if (++signs > MOST_SIGNS) break;
+    if (found.index - rested > PART) {
+      rested = found.index;
+      yield BREATH;
+    }
     if (sign === '"') {
       let end = text.indexOf('"', mark.lastIndex);
       const isEscaped = (at: number): boolean => {
@@ -207,38 +217,55 @@ function* entriesOf(text: string): Generator<string | null> {
         while (text[at - 1 - n] === '\\') n++;
         return n % 2 === 1;
       };
-      while (end >= 0 && isEscaped(end)) end = text.indexOf('"', end + 1);
+      while (end >= 0 && isEscaped(end)) {
+        end = text.indexOf('"', end + 1);
+        if (end - rested <= PART) continue;
+        rested = end;
+        yield BREATH;
+      }
       if (end < 0) break;
       mark.lastIndex = end + 1;
       continue;
     }
     if (sign === '[' || sign === '{') {
       if (++depth === 1) from = found.index + 1;
+      if (depth > MOST_DEPTH) break;
       continue;
     }
     if (sign !== ',') depth--;
     if (depth > 1 || (depth === 1 && sign !== ',')) continue;
     const entry = text.slice(from, found.index);
     if (entry.trim() !== '') yield entry;
-    from = found.index + 1;
+    [from, signs] = [found.index + 1, 0];
     if (depth <= 0) return;
   }
   yield null;
 }
-/** The conversations of such a list. Undefined: it is none, or is not whole. */
-async function inLongList(text: string, names: ReadonlySet<string>): Promise<OldChat[] | undefined> {
+/** Whether a long text can be read in one go. */
+async function isReadable(text: string): Promise<boolean> {
+  for (const entry of entriesOf(text)) {
+    if (entry === null) return false;
+    if (entry === BREATH) await othersFirst();
+  }
+  return true;
+}
+/** What a long list holds: conversations, or the messages of one. Undefined: it is not whole. */
+async function inLongList(text: string, names: ReadonlySet<string>): Promise<OldChat[] | null | undefined> {
   const chats: OldChat[] = [];
-  let read = 0;
+  const one: OldChat = { said: [], dropped: 0 };
+  let isOne = false;
   for (const entry of entriesOf(text)) {
     if (entry === null) return undefined;
-    const chat = chatIn(JSON.parse(entry), names);
+    if (entry === BREATH) {
+      await othersFirst();
+      continue;
+    }
+    const value: unknown = JSON.parse(entry);
+    const chat = chatIn(value, names);
     if (chat !== null) chats.push(chat);
-    read += entry.length;
-    if (read < PART_OF_LIST) continue;
-    read = 0;
-    await othersFirst();
+    else if (chats.length === 0 && add(one, value, names)) isOne = true;
   }
-  return chats.length === 0 ? undefined : chats;
+  return chats.length > 0 ? chats : isOne ? [one] : null;
 }
 
 /** One entry on each line: a message, or a whole conversation. */
@@ -248,12 +275,21 @@ async function inLines(text: string, names: ReadonlySet<string>): Promise<OldCha
   let known = false;
   let own = '';
   let lost = 0;
+  let read = 0;
   for (let at = 0, n = 0; at < text.length; n++) {
     const end = text.indexOf('\n', at);
     const line = text.slice(at, end < 0 ? text.length : end).trim();
     at = end < 0 ? text.length : end + 1;
-    if (n % AT_ONCE === AT_ONCE - 1) await othersFirst();
+    read += line.length;
+    if (n % AT_ONCE === AT_ONCE - 1 || read > PART) {
+      read = 0;
+      await othersFirst();
+    }
     if (line === '') continue;
+    if (line.length > LONG_LINE && !(await isReadable(line))) {
+      lost++;
+      continue;
+    }
     let entry: unknown;
     try {
       entry = JSON.parse(line);
@@ -347,8 +383,12 @@ export async function chatsIn(
   if (/\.md$/i.test(path)) return await inMarkdown(plain, names);
   if (/\.jsonl$/i.test(path)) return await inLines(plain, names);
   try {
-    const isLong = plain.length >= LONG_LIST && plain.trimStart().startsWith('[');
-    return (isLong ? await inLongList(plain, names) : undefined) ?? inJson(JSON.parse(plain), names);
+    if (plain.length < LONG) return inJson(JSON.parse(plain), names);
+    if (plain.trimStart().startsWith('[')) {
+      const all = await inLongList(plain, names);
+      if (all !== undefined) return all;
+    } else if (await isReadable(plain)) return inJson(JSON.parse(plain), names);
+    return await inLines(plain, names);
   } catch {
     // Some write one entry on each line and call it `.json` all the same.
     return await inLines(plain, names);

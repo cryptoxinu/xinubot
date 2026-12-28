@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { About } from './asking.ts';
+import { sayAlso } from './brought.ts';
 import { CLOSING, goesOn, isReading } from './registry.ts';
 import { putPart, savedOf } from './parts.ts';
 import { Ended, type ReportItem } from './types.ts';
@@ -128,6 +129,9 @@ export class Told {
     });
     const news = value as unknown as ReportItem[];
     putPart(t, importId, { items: news, open, closed }, clock.now());
+    // Taking back the import that asked for them first does not take away what this one says too.
+    const named = news.flatMap((i) => i.proposalId ?? []);
+    sayAlso(t, importId, named, clock.now());
     return news;
   }
   /** After the commit. */

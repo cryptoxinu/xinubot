@@ -131,7 +131,8 @@ export class OldChats {
       const room = bytes > LIMITS.chats ? 0 : LIMITS.chatCount - this.#met.size;
       this.counted.set(f.entry.path, NOTHING_SEEN);
       // Those without room are still counted, up to a point.
-      if (bytes > LIMITS.chatsCounted) return Promise.resolve(this.#beyond(f, 1));
+      const isLarge = bytes > LIMITS.chats && f.entry.size > LIMITS.chatFileCounted;
+      if (bytes > LIMITS.chatsCounted || isLarge) return Promise.resolve(this.#beyond(f, 1));
       return open(f, room);
     });
     // What is here under a key came from another file of this folder, as it turned out: so this one is one of its own.

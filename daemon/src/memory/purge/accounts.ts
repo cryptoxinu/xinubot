@@ -6,7 +6,6 @@ import { skillFolders } from '../../skills/vouch.ts';
 import { reaches } from '../forget.ts';
 import { staysWithout } from '../people.ts';
 import { plain } from '../tombstones.ts';
-import { ASKED_BY, goesWhole } from '../../bots/import/brought.ts';
 import type { Reader } from '../types.ts';
 import { type HomeHit, blobRef, homeRef, pathRef } from './files.ts';
 import type { Copied } from './copies.ts';
@@ -172,25 +171,19 @@ export const runsOf = (r: Reader, accounts: readonly string[]): string[] =>
         .all([JSON.stringify(accounts)])
         .map((x) => String(x['id']));
 
-/** Whose changes of `home/` go: those of these runs, and what these imports have asked for. */
-export interface Writers {
-  runs: readonly string[];
-  imports: readonly string[];
-}
-/** What they changed in `home/`, or suggested and the owner took; and the files in which somebody else wrote too. */
+/** What runs changed in `home/`, or suggested and the owner took; and the files in which somebody else wrote too. */
 function changesBy(
   r: Reader,
-  { runs, imports }: Writers,
+  runs: readonly string[],
 ): { theirs: Commit[]; ids: string[]; all: Commit[]; others: Set<string> } {
   const rows = r
     .prepare(
       `SELECT c.change_id, c.commit_id, p.path, c.actor = ?2 AS by_purge,
-           coalesce(c.run_id IN (SELECT value FROM json_each(?3)), 0) OR c.proposal_id IN (
-           SELECT id FROM proposals WHERE source ->> 'runId' IN (SELECT value FROM json_each(?3))
-           UNION ${ASKED_BY}) AS theirs
+           coalesce(c.run_id IN (SELECT value FROM json_each(?1)), 0) OR c.proposal_id IN (
+           SELECT id FROM proposals WHERE source ->> 'runId' IN (SELECT value FROM json_each(?1))) AS theirs
          FROM home_changes c JOIN home_paths p ON p.n = c.n ORDER BY c.n`,
     )
-    .all([JSON.stringify(imports), BY_PURGE, JSON.stringify(runs)]);
+    .all([JSON.stringify(runs), BY_PURGE]);
   const [theirs, all, ids] = [new Map<string, Commit>(), new Map<string, Commit>(), new Set<string>()];
   const put = (to: Map<string, Commit>, commit: string, path: string): void => {
     const known = to.get(commit) ?? { commit, paths: [] };
@@ -210,14 +203,15 @@ function changesBy(
 }
 
 const FRONT = /^---\n[\s\S]*?\n?---(?:\n|$)/;
-const linesIn = (path: string, text: string | null): string[] =>
+/** The lines of a file that say something. */
+export const linesIn = (path: string, text: string | null): string[] =>
   (isOfSkill(path) ? wordsOfSkill(text ?? '') : (text ?? '').replace(FRONT, '').split('\n')).filter(
     (line) => plain(line).length >= LEAST,
   );
 /** A bot without one begins as any other, so it stays when all of it goes. */
 const isSoul = (path: string): boolean => /^bots\/[^/]+\/SOUL\.md$/u.test(path);
 /** What stands behind the name of a field, as it stands in other places too. */
-const valueOf = (line: string): string =>
+export const valueOf = (line: string): string =>
   line
     .replace(/^\s*[\w-]+:\s+/u, '')
     .trim()
@@ -233,22 +227,21 @@ export interface Written {
   copied: Copied;
 }
 /**
- * What these runs and imports, or suggestions of theirs, have put into the texts of the bots, notes and skills: lines, and
- * in `BOT.yaml` and a task the fields. A file that nobody else wrote in goes whole. A skill that the owner has signed is
- * their own text, and stays as they signed it, unless all of it came with an import.
+ * What these runs, or suggestions of theirs, have put into the texts of the bots, notes and skills: lines, and in
+ * `BOT.yaml` and a task the fields. A file that nobody else wrote in goes whole. A skill that the owner has signed is
+ * their own text, and stays as they signed it.
  */
 export async function writtenBy(
   read: <T>(fn: (r: Reader) => T) => T,
   home: Pick<HomeRepo, 'sides' | 'versions'>,
-  by: Writers,
+  runs: readonly string[],
   digest: Digest,
 ): Promise<Written> {
   const nothing = { hits: [], undo: [], taskRuns: [], copied: { texts: [], skills: [] } };
-  if (by.runs.length + by.imports.length === 0) return nothing;
+  if (runs.length === 0) return nothing;
   const { lines, whole, undo, units, unitOf } = read((r) => {
     const put = new Map<string, Set<string>>();
-    const { theirs, ids, all: commits, others } = changesBy(r, by);
-    const made = new Set<string>();
+    const { theirs, ids, all: commits, others } = changesBy(r, runs);
     const undoes = undoneBy(r, home, ids);
     const touched = theirs.flatMap((c) => c.paths);
     const signed = signedSkills(r, home, touched, commits).texts;
@@ -256,9 +249,7 @@ export async function writtenBy(
       const { before, after } = home.sides(r, commit);
       const text = (v: HomeView | null, path: string): string[] => linesIn(path, v?.read(path) ?? null);
       for (const path of paths) {
-        const isMade = by.imports.length > 0 && goesWhole(path);
-        if (!isMade && !reaches(path, 'owner') && !isOfSkill(path) && !isSoul(path)) continue;
-        if (isMade && (before?.read(path) ?? null) === null) made.add(path);
+        if (!reaches(path, 'owner') && !isOfSkill(path) && !isSoul(path)) continue;
         if (/\/task\.json$/u.test(path) && undoes.unitOf(path) !== undefined) continue;
         const stays = linesIn(path, signed.get(path) ?? null);
         const old = new Set([...text(before, path), ...stays].map(digest));
@@ -271,7 +262,7 @@ export async function writtenBy(
       ![others.has(path), signed.has(path), isSoul(path)].includes(true) &&
       !(path.endsWith('/SKILL.md') && undoes.unitOf(path) !== undefined);
     return {
-      ...{ lines: put, whole: new Set([...put.keys()].filter((path) => made.has(path) || isAlone(path))) },
+      ...{ lines: put, whole: new Set([...put.keys()].filter(isAlone)) },
       ...{ undo: undoes.units.length === 0 ? [] : ids, ...undoes },
     };
   });
@@ -314,7 +305,12 @@ export async function writtenBy(
   const gone = units.filter((u) => u.whole);
   return {
     ...{ hits: [...hits.values()], undo },
-    taskRuns: read((r) => runsOfTasks(r, gone)),
+    taskRuns: read((r) =>
+      runsOfTasks(
+        r,
+        gone.flatMap((u) => u.ids),
+      ),
+    ),
     copied: {
       texts: [...texts],
       skills: skills.map(({ folder, name }) => ({
@@ -325,8 +321,8 @@ export async function writtenBy(
   };
 }
 const namedAs = (u: Undone): string => `The whole task ${u.at.slice(u.at.lastIndexOf('/') + 1)}`;
-const runsOfTasks = (r: Reader, tasks: readonly Undone[]): string[] =>
+export const runsOfTasks = (r: Reader, tasks: readonly string[]): string[] =>
   r
     .prepare('SELECT id FROM task_runs WHERE task IN (SELECT value FROM json_each(?)) ORDER BY id')
-    .all([JSON.stringify(tasks.flatMap((u) => u.ids))])
+    .all([JSON.stringify(tasks)])
     .map((x) => String(x['id']));

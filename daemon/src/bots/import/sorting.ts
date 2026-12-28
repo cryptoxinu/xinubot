@@ -16,6 +16,8 @@ export const LIMITS = {
   chats: 200_000_000,
   /** So much of them is opened to say how many had no room. A file after that counts as one. */
   chatsCounted: 1_000_000_000,
+  /** Beyond the room for them only a file of this size is opened to be counted. A larger one counts as one, too. */
+  chatFileCounted: 5_000_000,
   chatCount: 50_000,
 } as const;
 

@@ -10,7 +10,7 @@ import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
-import { GOES_WITH_IMPORT, bringBackReplaced } from '../../bots/import/brought.ts';
+import { FACTS_ASKED_BY, GOES_WITH_IMPORT, bringBackReplaced } from '../../bots/import/brought.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
@@ -133,7 +133,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'proposals.target proposals.diff proposals.diff_blob proposals.source proposals.change' },
     ...{ table: 'proposals', kind: 'proposal', ids: 'prp_', key: 'x.id', at: 'x.created_at' },
     blobs: ['diff_blob'],
-    goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
+    // What somebody else asks for in the place of what an import had brought is still asked for without it (`withoutKnown`).
+    goes: `SELECT id AS ref FROM proposals p WHERE (contradicts IN ${REFS} AND contradicts NOT IN (${FACTS_ASKED_BY}))
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
                AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR j.atom GLOB 'ent_*' OR p.kind = 'tracker_field'))`,

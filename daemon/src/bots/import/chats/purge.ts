@@ -5,7 +5,7 @@ import { OLD_CHAT } from '../../../memory/old-chats.ts';
 import type { PlaceItem, PurgePlace } from '../../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../../store/index.ts';
 import { purgeArchives } from '../archives.ts';
-import { forgetAudiences } from '../brought.ts';
+import { forgetAudiences, handOver } from '../brought.ts';
 import { dropParts } from '../parts.ts';
 import { namesByKey } from './begins.ts';
 import { recoverReports } from './earlier-reports.ts';
@@ -85,6 +85,7 @@ export function purgeImports(t: Tx, imports: string[]): void {
   }
   forget(t, chatsWhere(t, OF_IMPORTS, refs), refs);
   forgetMarks(t);
+  handOver(t, imports);
 }
 
 /**
