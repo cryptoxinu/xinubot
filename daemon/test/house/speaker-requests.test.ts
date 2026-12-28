@@ -19,7 +19,7 @@ async function rooms(t: TestContext, together: boolean) {
   kitchen.tracks.push({ title: 'Third song' }, { title: 'Fourth song' });
   const bath = speakers.speaker('Bath');
   if (together) speakers.joins(bath, kitchen);
-  const gate = { before: async (_action: string): Promise<void> => undefined };
+  const gate = { before: (_action: string): Promise<void> => Promise.resolve() };
   t.mock.method(ByNear.prototype, 'ask', async (thing: string, { soap }: NearQuestion) => {
     const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
     await gate.before(action);
@@ -32,8 +32,7 @@ async function rooms(t: TestContext, together: boolean) {
   await until('the kitchen is heard', () => now(d).candidates.some((c) => c.key === candidate));
   await d.phone.change('POST', '/house/pair', { candidate, proof: {} });
   await until('both rooms are here', () => now(d).parts.length === 2);
-  const part = (s: FakeSpeaker) =>
-    now(d).parts.find((p) => p.name.startsWith(s.name)) ?? assert.fail(s.name);
+  const part = (s: FakeSpeaker) => now(d).parts.find((p) => p.name.startsWith(s.name)) ?? assert.fail(s.name);
   const tap = (s: FakeSpeaker, value: Json, tTap = Date.now()) =>
     act<HouseActAnswer>(d, { part: part(s).id, ability: 'media', value, tTap });
   return { d, house, kitchen, bath, gate, part, tap };
@@ -57,7 +56,10 @@ test('daemon.speaker_requests: the title after Next survives a refused volume wi
   await until('the tile assumes 21', () => (media()?.value as { volume: number }).volume === 21);
   next.resolve();
   const answers = await Promise.all([first, volume]);
-  assert.deepEqual(answers.map((a) => a.outcomes[0]?.result), ['confirmed', 'refused']);
+  assert.deepEqual(
+    answers.map((a) => a.outcomes[0]?.result),
+    ['confirmed', 'refused'],
+  );
   const state = media()?.value as { title: string; volume: number };
   assert.deepEqual([state.title, state.volume, media()?.source], ['Second song', 20, 'set']);
 });
@@ -66,12 +68,18 @@ test('daemon.speaker_requests: two rooms tapped independently skip twice and a s
   const { d, house, kitchen, bath, part, tap } = await rooms(t, true);
   const at = Date.now();
   const answers = await Promise.all([tap(kitchen, 'next', at), tap(bath, 'next', at)]);
-  assert.deepEqual(answers.map((a) => a.outcomes[0]?.result), ['confirmed', 'confirmed']);
+  assert.deepEqual(
+    answers.map((a) => a.outcomes[0]?.result),
+    ['confirmed', 'confirmed'],
+  );
   assert.equal(kitchen.at, 2);
   const members = [part(kitchen).id, part(bath).id];
   const { id: group } = d.store.tx((x) => house.edits.group(x, 'Downstairs', members));
   const both = await act<HouseActAnswer>(d, { group, ability: 'media', value: 'next', tTap: at });
-  assert.deepEqual(both.outcomes.map((a) => a.result), ['confirmed', 'confirmed']);
+  assert.deepEqual(
+    both.outcomes.map((a) => a.result),
+    ['confirmed', 'confirmed'],
+  );
   assert.equal(kitchen.at, 3);
   assert.equal(kitchen.asked.filter((a) => a === 'Next').length, 3);
 });
