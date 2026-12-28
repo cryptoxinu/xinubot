@@ -534,6 +534,36 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   assert.deepEqual([asked?.['kind'], more], ['audience', []], x.heard());
   await d.phone.change('POST', `/proposals/${asked?.['id'] as string}/resolve`, { decision: 'accept' });
   assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], ['friend', true]);
+
+  // What the owner says themself needs no yes, and the question that is still open goes with it.
+  const suggests = (audience: string, more: JsonObject = {}) =>
+    use('contacts', 'set_audience_proposal', {
+      entityId: entityId(),
+      audience,
+      reason: 'You said so',
+      ...more,
+    });
+  const isOpen = async (): Promise<number> =>
+    ((await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[]).filter(
+      (p) => p['kind'] === 'audience' && p['state'] === 'open',
+    ).length;
+  next.push(
+    () => use('contacts', 'search', { query: 'kim' }),
+    () => suggests('logistics'),
+    () => says('Are they?'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'Who is Kim?'), 'succeeded');
+  assert.equal(await isOpen(), 1);
+  next.push(
+    () => use('contacts', 'search', { query: 'kim' }),
+    () => suggests('family', { ownerSaid: true }),
+    () => says('Noted.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'We are married since May'), 'succeeded');
+  assert.deepEqual(
+    [(await kim())?.['audience'], (await kim())?.['audienceConfirmed'], await isOpen()],
+    ['family', true, 0],
+  );
 });
 
 test('daemon.calendar_suite: beside a mail that works a calendar is added, and a refused address book takes nothing with it', async (t) => {

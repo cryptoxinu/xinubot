@@ -14,6 +14,7 @@ import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
 import { forAnswer } from '../cards/ask-owner.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { sayAudience } from './said-audience.ts';
 
 export const CONTACTS_TOOL = 'contacts';
 const TIMEOUT_MS = 120_000;
@@ -26,7 +27,8 @@ export interface ContactsParts {
   people: People;
   contacts: ContactsConnector;
   mask: MaskSecrets;
-  proposals: () => Pick<Proposals, 'queue'>;
+  proposals: () => Pick<Proposals, 'queue' | 'open' | 'lapse'>;
+  now: () => number;
   /** Who the owner may take somebody for in a space. Empty while the voices are switched off. */
   audiences: (r: Reader, space: string) => readonly string[];
   /** What the conversation has read until now. */
@@ -36,6 +38,7 @@ interface ProposalArgs {
   entityId: string;
   audience: string;
   reason: string;
+  ownerSaid?: boolean;
 }
 
 /** The ids of two people. */
@@ -153,6 +156,14 @@ export function contactsTool(p: ContactsParts): Tool {
         throw new XinuError('invalid_argument', `say one of: ${choices.join(', ')}`, { field: 'audience' });
       if (person.audienceConfirmed && person.audience === a.audience)
         return { ...said({ done: 'the owner has said so already' }), labels: own(ctx) };
+      if (
+        a.ownerSaid === true &&
+        sayAudience(t, p, { runId: ctx.runId, person, audience: a.audience, labels: own(ctx) })
+      )
+        return {
+          ...said({ done: 'it holds from now on', note: 'The owner sees one line about it, with Undo' }),
+          labels: own(ctx),
+        };
       const [first] = person.handles;
       if (first === undefined) throw new XinuError('unsupported', 'no address of this person is known');
       const change = {
@@ -303,7 +314,17 @@ export function contactsTool(p: ContactsParts): Tool {
       get: { ...reads, schema: object({ entityId: id }, ['entityId']) },
       set_audience_proposal: {
         ...{ effect: 'internal_write', labels: 'per_result' },
-        schema: object({ entityId: id, audience: words, reason: words }, ['entityId', 'audience', 'reason']),
+        schema: object(
+          {
+            ...{ entityId: id, audience: words, reason: words },
+            ownerSaid: {
+              type: 'boolean',
+              description:
+                'true: the owner has told you who this person is to them, in whatever words. It holds at once, and they can undo it. Without it this is what you suggest, and it waits for their yes',
+            },
+          },
+          ['entityId', 'audience', 'reason'],
+        ),
       },
       same_person: {
         ...{ effect: 'internal_write', labels: 'per_result' },
@@ -343,7 +364,7 @@ export function contactsTool(p: ContactsParts): Tool {
 
 const SUMMARIES: Readonly<Record<string, string>> = {
   ...{ search: 'Looking somebody up', get: 'Looking somebody up' },
-  set_audience_proposal: 'Suggesting who somebody is to you',
+  set_audience_proposal: 'Noting who somebody is to you',
   same_person: 'Asking whether two are one person',
 };
 const said = (out: JsonObject): Pick<ToolResult, 'content' | 'origin'> => ({

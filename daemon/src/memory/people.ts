@@ -135,8 +135,8 @@ export interface People {
     r: Reader,
     all: readonly Person[],
   ): ReadonlyMap<string, { state: string; handles: readonly SourcedHandle[] }>;
-  /** Who somebody is, as the owner says. Of several who are one it is said of all of them. */
-  says(t: Tx, entityId: string, audience: string): Person;
+  /** Who somebody is, as the owner says. Of several who are one it is said of all of them. Null: they take it back. */
+  says(t: Tx, entityId: string, audience: string | null): Person;
   /** The owner only. */
   pinVoice(t: Tx, entityId: string, voice: string | null): Person;
   narrow(r: Reader, ctx: PeopleContext, matches: readonly Person[], hints?: Hints): Person[];
@@ -618,7 +618,7 @@ export class StoredPeople implements People {
     return personOf(this.#row(t, otherId));
   }
 
-  says(t: Tx, entityId: string, audience: string): Person {
+  says(t: Tx, entityId: string, audience: string | null): Person {
     return this.#say(t, entityId, 'audience', audience);
   }
   pinVoice(t: Tx, entityId: string, voice: string | null): Person {

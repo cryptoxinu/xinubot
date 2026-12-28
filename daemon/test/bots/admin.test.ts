@@ -215,12 +215,12 @@ test('bot.right_said: what the owner lets a bot do is one sheet with exactly tha
   });
 
   // Nobody has said it in work that a schedule began.
-  const timed = await b.atWork({ words: 'Let Post use my calendar', source: 'automation' });
+  const timed = await b.atWork({ words: 'Post may look into my calendar', source: 'automation' });
   await assert.rejects(ask(timed, withTool), codeIs('policy_blocked'));
   await timed.end();
   assert.deepEqual(b.proposals('rule'), []);
 
-  const w = await b.atWork({ words: 'Let Post use my calendar' });
+  const w = await b.atWork({ words: 'Post may look into my calendar' });
   b.tx((x) => b.labels.add(x, w.run.threadId, TAINTED, 'stp_1'));
   const { said } = await ask(w, withTool.replace(/^name: Post$/m, 'name: Postmaster'));
   const { status, pendingId, left } = said as { status: string; pendingId: string; left: string };

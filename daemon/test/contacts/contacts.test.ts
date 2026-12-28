@@ -128,6 +128,49 @@ test('people.audience: a suggestion changes nothing before the owner takes it', 
   assert.deepEqual([row?.['audience'], row?.['audience_confirmed']], [null, 0]);
 });
 
+test('people.audience: who somebody is holds at once when the owner says it, with one line and Undo', async (t) => {
+  const audiences = () => ['customer', 'colleague'];
+  const x = await calendarStart(t, { wire: (h) => h.provide('voices', { audiences } as never) });
+  await x.linkBook('google', sam);
+  x.book(sam).people.push({ name: 'Dana Reed', mails: ['dana@acorn.example'] });
+  const [p] = peopleIn(await search(x, 'dana'));
+  const entityId = p?.['entityId'] as string;
+  const says = async (audience: string, more: JsonObject = { ownerSaid: true }, run = {}) => {
+    const w = await x.atWork(run);
+    const args = { entityId, audience, reason: 'You said so', ...more };
+    const c = await x.tool(w, 'set_audience_proposal', args, 'contacts');
+    await w.end();
+    return c;
+  };
+  const known = (): unknown[] => {
+    const row = x.read((r) => r.prepare('SELECT * FROM entities WHERE id = ?').get([entityId]));
+    return [row?.['audience'], row?.['audience_confirmed']];
+  };
+  const lines = () => x.cards('notice').filter((n) => n.body['code'] === 'person_audience');
+
+  // What the bot has only worked out, and what a schedule hands it as the word of the owner, is asked.
+  await says('customer', {});
+  await says('customer', { ownerSaid: true }, { source: 'automation' });
+  assert.deepEqual([known(), x.proposed.length, lines()], [[null, 0], 2, []]);
+
+  await says('customer');
+  assert.deepEqual([known(), x.proposed.length], [['customer', 1], 2]);
+  const first = lines()[0] ?? assert.fail('no line tells of it');
+  assert.equal(first.body['text'], 'Who Dana Reed is to you: customer.');
+  await says('colleague');
+  const second = lines().find((n) => n.id !== first.id) ?? assert.fail('no line tells of it');
+  // The older line does not take back what was said after it.
+  x.press(first.id, 'undo');
+  assert.deepEqual(known(), ['colleague', 1]);
+  x.press(second.id, 'undo');
+  assert.deepEqual(known(), ['customer', 1]);
+  await says('colleague');
+  const third = lines().findLast((n) => n.state === 'open') ?? assert.fail('no line tells of it');
+  x.press(third.id, 'undo');
+  assert.deepEqual(known(), ['customer', 1]);
+  assert.throws(() => x.press(third.id, 'undo'));
+});
+
 /** Two rows that the owner has, and the call that asks whether they are one. */
 async function two(t: TestContext) {
   const x = await calendarStart(t);
