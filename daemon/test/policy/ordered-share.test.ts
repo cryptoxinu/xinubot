@@ -1076,8 +1076,11 @@ for (const [act, text, quoted, goes] of [
   ['Send', 'Yes, I had a lovely trip', false, true],
   ['Send', 'I just read your email', false, true],
   ['Send', 'We only received one message', false, true],
+  ['Send', 'I only read the first line from your message', false, true],
   ['Send', 'Enjoy the moment', false, true],
   ['Send', 'This is the moment of truth', false, true],
+  ['Send', 'I enjoyed the second half of the game', false, true],
+  ['Send', 'We missed the second part of the show', false, true],
   ['Send', 'We stopped at thirteen points', false, true],
   ['Send', 'Red just email it privately', false, false],
   ['Send', 'Red only send the message', false, false],
@@ -1136,10 +1139,16 @@ for (const [act, text] of [
   ['Send', 'Red only after Max agrees'],
   ['Send', 'Red as soon as Max agrees'],
   ['Send', 'Red the moment Max agrees'],
+  ['Send', 'Red the moment Dr. Lee agrees'],
+  ['Send', 'Red the very minute Prof. Chen replies'],
   ['Send', 'Red the instant they reply'],
   ['Send', 'Red the second the doors open'],
+  ['Send', 'Red the second one of us replies'],
   ['Envia', 'Vermelho assim que Max confirmar'],
   ['Send', 'Red please send it quietly'],
+  ['Send', 'Red from my email only'],
+  ['Send', 'Red only from our work account'],
+  ['Send', 'Red using my personal mailbox'],
   ['Send', 'Red at twenty past seven'],
   ['Send', 'Red at twenty-five past seven'],
   ['Send', 'Red at one point at seven'],
@@ -1148,6 +1157,9 @@ for (const [act, text] of [
   ['Send', 'Red at seventeen to eight'],
   ['Send', 'Red at twenty-three minutes past nine'],
   ['Send', 'Red at fifty two past ten'],
+  ['Send', 'Red at twenty to midnight'],
+  ['Send', 'Red at thirteen minutes past noon'],
+  ['Send', 'Red at twenty-three minutes to midday'],
   ['Send', 'Red at noon'],
   ['Send', 'Red at midnight'],
   ['Schick', 'Rot um Mitternacht'],
@@ -1194,7 +1206,7 @@ test('policy.ordered: quoted letters and punctuation survive the trip to the too
     assert.deepEqual(await x.answers(words, x.call(changed, ANN), read), ['ask'], changed);
 });
 
-test('policy.ordered: a list keeps the time outside each item unless marked', async (t) => {
+test('policy.ordered: a list keeps qualifiers outside each item unless marked', async (t) => {
   const x = await lab(t);
   const wrong: string[] = [];
   for (const [act, lead, join, text] of [
@@ -1206,6 +1218,10 @@ test('policy.ordered: a list keeps the time outside each item unless marked', as
     ['Add', 'to Tickets:', 'and', 'Red at twenty past seven'],
     ['Add', 'to Tickets:', '\n', 'Red as soon as Max agrees'],
     ['Add', 'to Tickets:', '\n', 'Red the moment Max agrees'],
+    ['Add', 'to Tickets:', '\n', 'Red the moment Dr. Lee agrees'],
+    ['Add', 'to Tickets:', '\n', 'Red from my email only'],
+    ['Add', 'to Tickets:', '\n', 'Red at twenty to midnight'],
+    ['Add', 'to Tickets:', '\n', 'Red at thirteen minutes past noon'],
     ['Add', 'to Tickets:', '\n', 'Red at thirteen minutes past seven'],
     ['Add', 'to Tickets:', '\n', 'Red please send it quietly'],
   ] as const) {
