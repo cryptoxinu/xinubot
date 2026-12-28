@@ -274,7 +274,8 @@ export class SlackConnector {
     const rooms = this.#membership(a);
     const request = rooms.request();
     // A listed room speaks for its own page. An omission is only as fresh as the first successful page.
-    const seen = new Map<string, number>();
+    const own = configOf(a).workspaceId ?? '';
+    const listed: Conversation[] = [];
     let first: number | undefined;
     const page = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', OPEN, {
       ...o,
@@ -282,15 +283,17 @@ export class SlackConnector {
       onLine: request.onLine,
       onPage(items) {
         first ??= request.order;
-        for (const item of items) seen.set(textIn(item, 'id'), request.order);
+        for (const item of items) {
+          const of = conversationIn(item, own, true);
+          if (!of?.isMember || of.isArchived) continue;
+          rooms.joined(of.id, request.order);
+          listed.push(of);
+        }
       },
     });
-    const own = configOf(a).workspaceId ?? '';
-    const listed = page.items
-      .filter((x) => isConversation(textIn(x, 'id')))
-      .map((x) => conversationIn(x, own, true));
-    const all = listed.filter((of) => rooms.joined(of.id, seen.get(of.id) ?? request.order));
-    // Any unidentified row could be a room that would otherwise appear to have been left.
+    // Another check can report a departure while later pages are in flight.
+    const all = listed.filter((of) => rooms.isPresent(of.id));
+    // An unidentified or contradictory row leaves omissions unresolved.
     if (!page.isWhole || listed.length !== page.items.length) return { all, isWhole: false };
     const there = new Set(listed.map((x) => x.id));
     const current = rooms.inventory(there, first ?? request.order, (isThere, departed) =>
@@ -307,24 +310,15 @@ export class SlackConnector {
     o: MembershipOptions = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
-    const rooms = this.#membership(a);
     for (const id of new Set(ids)) {
-      const request = rooms.request();
       try {
-        const of = await this.conversation(c, a, id, o, request);
-        if (of.isMember && !of.isArchived) {
-          found.push(of);
-          continue;
-        }
+        const of = await this.conversation(c, a, id, o);
+        if (of.isMember && !of.isArchived) found.push(of);
       } catch (e) {
-        if (!(e instanceof XinuError)) throw e;
-        if (e.code === 'policy_blocked') {
-          refused?.add(id);
-          continue;
-        }
-        if (e.code !== 'not_found') throw e;
+        if (e instanceof SlackRoomGone) continue;
+        if (!(e instanceof XinuError) || (e.code !== 'policy_blocked' && e.code !== 'not_found')) throw e;
+        refused?.add(id);
       }
-      if (!this.#left(a, id, o, rooms, request.order)) refused?.add(id);
     }
     return found;
   }
@@ -333,22 +327,36 @@ export class SlackConnector {
     c: Credentials,
     a: Account,
     id: string,
-    o?: ReadOptions,
-    request = this.#membership(a).request(),
+    o: MembershipOptions = {},
   ): Promise<Conversation> {
     mustBeConversation(id);
     const rooms = this.#membership(a);
+    const request = rooms.request();
     const query = { channel: id, include_num_members: 'true' };
     const options = { ...o, onLine: request.onLine };
-    const said = await this.#p.api.read(c, a.id, 'conversations.info', query, options);
+    const left = (): void => {
+      c.signal?.throwIfAborted();
+      if (!this.#left(a, id, o, rooms, request.order)) throw new MembershipUncertain();
+    };
+    let said: JsonObject;
+    try {
+      said = await this.#p.api.read(c, a.id, 'conversations.info', query, options);
+    } catch (e) {
+      if (e instanceof SlackRoomGone) left();
+      throw e;
+    }
     const channel = objectIn(said, 'channel');
     if (channel === undefined || textIn(channel, 'id') !== id) throw new MembershipUncertain();
     const of = conversationIn(channel, configOf(a).workspaceId ?? '', false);
-    // Direct messages and the owner's own list can establish membership without a flag.
-    if (!of.isArchived && !of.kind.endsWith('dm') && typeof channel['is_member'] !== 'boolean')
-      throw new MembershipUncertain();
+    if (of === null) throw new MembershipUncertain();
+    if (!of.isMember || of.isArchived) {
+      left();
+      return of;
+    }
+    // A profile lookup can stall. Record membership now and check it again before returning.
+    if (!rooms.joined(id, request.order)) throw new MembershipUncertain();
     const [named = of] = await this.named(c, a, [of]);
-    if (of.isMember && !of.isArchived && !rooms.joined(id, request.order)) throw new MembershipUncertain();
+    if (!rooms.isPresent(id)) throw new MembershipUncertain();
     return named;
   }
   /** The same, for whoever wants to read it. */
@@ -699,7 +707,9 @@ function withThread(m: RawMessage): RawMessage {
 }
 
 /** `isListed`: from the list of what the owner is in, which says so by naming it. */
-function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversation {
+function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversation | null {
+  const id = textIn(x, 'id');
+  if (!isConversation(id)) return null;
   const is = (k: string): boolean => x[k] === true;
   const kind: Conversation['kind'] = is('is_im')
     ? 'dm'
@@ -708,6 +718,11 @@ function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversa
       : is('is_private') || is('is_group')
         ? 'private'
         : 'public';
+  // Direct messages and the owner's own list can establish membership without a flag.
+  const member = x['is_member'];
+  const implicit = isListed || kind.endsWith('dm');
+  if (member !== undefined && typeof member !== 'boolean') return null;
+  if (member === undefined && !implicit && !is('is_archived')) return null;
   const teams = ['connected_team_ids', 'shared_team_ids'].flatMap((k) => {
     const v = x[k];
     return Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string' && t !== own) : [];
@@ -715,12 +730,12 @@ function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversa
   const count = x['num_members'];
   return {
     ...{
-      id: textIn(x, 'id'),
+      id,
       kind,
       name: kind === 'group_dm' ? groupName(textIn(x, 'name')) : textIn(x, 'name'),
     },
     user: kind === 'dm' ? textIn(x, 'user') || null : null,
-    isMember: isListed || kind === 'dm' || (kind === 'group_dm' ? x['is_member'] !== false : is('is_member')),
+    isMember: member ?? implicit,
     isArchived: is('is_archived'),
     external: is('is_ext_shared') || (is('is_shared') && !is('is_org_shared')),
     memberCount: typeof count === 'number' ? count : null,

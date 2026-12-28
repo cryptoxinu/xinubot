@@ -264,7 +264,11 @@ export class SlackApi extends ApiReader {
       if (!got.isWhole) return { items, isWhole: false };
       const next = cursorIn(page);
       if (next === null) return { items, isWhole: false };
-      if (next === '') return { items, isWhole: true };
+      if (next === '') {
+        // Omissions can end signed access. Slack must not still be reporting another page.
+        const more = page['has_more'];
+        return { items, isWhole: method !== 'users.conversations' || more === undefined || more === false };
+      }
       // A cursor that comes back would go round for ever.
       if (next === cursor || items.length >= o.most) return { items, isWhole: false };
       cursor = next;

@@ -26,6 +26,10 @@ export class Membership {
     return true;
   }
 
+  isPresent(id: string): boolean {
+    return this.#present.has(id);
+  }
+
   /** Only the first negative after discovery needs to invalidate an unpositioned watch.
    * Repeated checks of an absent DM must let the watcher finish its next look. */
   left(id: string, order: number, end: (departed: string[]) => void): boolean {

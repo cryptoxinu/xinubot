@@ -78,7 +78,7 @@ for (const [reason, page] of [
   ['contradictory membership', { channels: [{ id: 'C0PLAN', is_member: false }] }],
   ['invalid membership', { channels: [{ id: 'C0PLAN', is_member: 'true' }] }],
 ] as const) {
-  test(`slack.partial_inventory: a ${reason} leaves missing rooms unresolved`, async (t) => {
+  test(`slack.partial_inventory: ${reason} leaves omitted rooms unresolved`, async (t) => {
     const x = await slackDaemon(t);
     const { account, d, web } = x;
     await x.sign({ in: 'C0TEAM' }, 'write');
