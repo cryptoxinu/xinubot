@@ -687,3 +687,124 @@ test('chats.branches: an incomplete opening lookup is explained at count and kee
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Later.'"), 0);
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Tomorrow.'"), 1);
 });
+
+test('chats.branches: a verified continuation leaves a restored position for its original after restart', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [path]: file(sibling) });
+  await bringAgain(before, { root });
+  const kept = ordinal(before, 0);
+  const removed = ordinal(before, 2);
+  assert.equal(chatOf(before, 'Dusk.'), kept);
+  await replay(before, 'och_01JZ0000000000000000000002', [removed], '1-1');
+  writeFileSync(join(root, path), file([...sibling, 'And tomorrow?']));
+  await bringAgain(before, { root });
+  const continuation = chatOf(before, 'And tomorrow?');
+  await before.d.stop();
+
+  const x = await importStart(t, { root: before.d.root });
+  writeFileSync(join(root, path), file(full));
+  await bringAgain(x, { root });
+  assert.deepEqual(
+    [continuation, x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'")],
+    [kept, 0],
+  );
+  assert.equal(chatOf(x, 'Which pier?'), removed);
+  assert.equal(chatOf(x, 'North pier.'), removed);
+  assert.equal(x.count('SELECT count(*) FROM imported_chats WHERE chat = ?', ordinal(x, 1)), 0);
+  assert.equal(history(x).length, 6);
+});
+
+for (const whole of [true, false]) {
+  test(`chats.branches: two restored positions leave ${whole ? 'all' : 'part'} of a file unresolved`, async (t) => {
+    const x = await importStart(t);
+    await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0), ordinal(x, 2)], '1-1');
+    const safe = ['Tomorrow.'];
+    const root = oldFolder(
+      t,
+      whole
+        ? { [path]: file(full), 'sessions/safe.json': file(safe).replace('"main"', '"other"') }
+        : { [path]: file(safe, full).replace('"main"', '"other"') },
+    );
+    const count = await x.bring({ root });
+    assert.equal((await x.list(count.id)).conversations?.count, 1);
+    const tap = await x.keepChats(count.id);
+    for (const { report } of [count, tap]) {
+      const item = report.items.find((i) => i.source === path);
+      assert.ok(item);
+      assert.equal(report.chats?.leftOut, 1);
+      assert.match(item.notes.join(' '), /earlier deletions/);
+      assert.doesNotMatch(item.notes.join(' '), /room|older/);
+    }
+    assert.equal(tap.report.partial, true);
+    assert.equal(history(x).length, 2);
+    assert.ok(chatOf(x, 'Tomorrow.'));
+  });
+}
+
+test('chats.branches: exhausted prefix checks explain the missing branch at count and keep', async (t) => {
+  const x = await importStart(t);
+  const answers = Array.from({ length: 24 }, (_, i) => [`Answer ${i}.`, ...Array<string>(24).fill('More.')]);
+  const root = oldFolder(t, { [path]: file(...answers) });
+  await bringAgain(x, { root });
+  await purge(x, 'och:' + chatOf(x, 'Answer 23.'));
+  const pending = ['Later.', ...Array<string>(22).fill('Still later.')];
+  writeFileSync(join(root, path), file(['Tomorrow.'], pending).replace('"main"', '"other"'));
+  const count = await x.bring({ root });
+  assert.equal((await x.list(count.id)).conversations?.count, 1);
+  const tap = await x.keepChats(count.id);
+  for (const { report } of [count, tap]) {
+    const item = report.items.find((i) => i.source === path);
+    assert.ok(item);
+    assert.equal(report.chats?.leftOut, 1);
+    assert.match(item.notes.join(' '), /earlier deletions/);
+    assert.doesNotMatch(item.notes.join(' '), /room|older/);
+  }
+  assert.equal(tap.report.partial, true);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Later.'"), 0);
+  assert.ok(chatOf(x, 'Tomorrow.'));
+});
+
+test('chats.branches: the tap remembers both an unresolved branch and an older one without room', async (t) => {
+  const x = await importStart(t);
+  await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0), ordinal(x, 2)], '1-1');
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const safe = (extra: string[][]) =>
+    file(['Tomorrow.'], ['Later.'], ...extra)
+      .replace('"main"', '"first"')
+      .replace('"main"', '"second"');
+  const root = oldFolder(t, { [path]: safe([full]) });
+  const count = await x.bring({ root });
+  assert.equal((await x.list(count.id)).conversations?.count, 1);
+  // The omitted branch is absent at the tap. Only the saved count can explain it.
+  writeFileSync(join(root, path), safe([]));
+  const tap = await x.keepChats(count.id);
+  for (const { report } of [count, tap]) {
+    const item = report.items.find((i) => i.source === path);
+    assert.ok(item);
+    assert.equal(report.chats?.leftOut, 2);
+    assert.match(item.notes.join(' '), /one conversation because .*earlier deletions/);
+    assert.match(item.notes.join(' '), /1 older had no room/);
+  }
+  assert.equal(tap.report.partial, true);
+  assert.equal(history(x).length, 2);
+  assert.ok(chatOf(x, 'Tomorrow.'));
+});
+
+test('chats.branches: a retained ending before a restored blank cannot resolve the continuation', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(sibling) });
+  await bringAgain(x, { root });
+  const kept = history(x);
+  const removed = ordinal(x, 2);
+  await replay(x, 'och_01JZ0000000000000000000002', [removed], '2-2');
+  writeFileSync(join(root, path), file([...sibling, 'And tomorrow?']));
+  await bringAgain(x, { root });
+  const after = history(x);
+  writeFileSync(join(root, path), file(full));
+  await bringAgain(x, { root });
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Which pier?'"), 0);
+  assert.deepEqual(after, kept);
+  assert.equal(chatOf(x, 'North pier.'), removed);
+});
