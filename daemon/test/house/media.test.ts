@@ -260,8 +260,10 @@ test('house.media.said: every word of a sentence about music is accounted for, a
     assert.deepEqual(said?.place, place === 'all' ? [...speakers] : place, words);
     assert.equal(said?.isLoose, false, words);
   }
-  for (const words of ['quieter', 'next', 'pause', 'louder please'])
+  for (const words of ['quieter', 'next', 'pause', 'louder please', 'turn it up a bit'])
     assert.equal(read(words)?.isLoose, true, words);
+  for (const words of ['turn it up a bit', 'please turn that down', 'much louder', 'turn the music up'])
+    assert.equal(read(words)?.isVague, /it|that/.test(words) ? true : undefined, words);
   for (const words of [
     ...['turn off the kitchen', 'turn it off', 'turn on the kitchen lamp', 'what is playing in the kitchen?'],
     ...['play the radio in the garden', 'play the radio in the kitchen at seven', 'stop', ''],
@@ -316,6 +318,35 @@ test('house.media.talk: a word that can mean anything is about music only where 
   assert.deepEqual(h.did.splice(0), [[BATH, 'next']]);
   await h.clock.advance(31 * 60_000);
   assert.equal(await h.hears('next'), false, 'and after half an hour it is not');
+});
+
+test('house.media.talk: "turn it up" is about the music only where nothing else at home was spoken of last', async (t) => {
+  const h = await musicHouse(t, (d) => {
+    speaker(1, 'Kitchen')(d);
+    d.has(4, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on', level: 30 }, room: 'Kitchen' });
+    d.has(5, { name: 'Heating', kind: 'thermostat', told: { target: 200 } });
+  });
+  // One speaker, and nothing plays on it: it is not even thought of.
+  assert.equal(await h.hears('turn it up'), false);
+  h.is(1, { play: 'playing' });
+  await h.clock.advance(20);
+  // Of these words nothing tells it, and music is heard.
+  assert.equal(await h.hears('turn it up'), true);
+  assert.deepEqual(h.did.splice(0), [[KITCHEN, { step: 2 }]]);
+  // The heating was spoken of, or the last card shows a lamp.
+  for (const [before, by] of [
+    ['is the heating on?', 'model'],
+    ['turn on the kitchen lamp', 'code'],
+  ] as const) {
+    if (by === 'code') assert.equal(h.says(before), true);
+    else assert.equal(await h.hears(before), false);
+    h.did.length = 0;
+    assert.equal(await h.hears('turn it up a bit'), false, before);
+    assert.deepEqual(h.did, [], before);
+  }
+  // A word for sound can only mean the music.
+  assert.equal(await h.hears('louder'), true);
+  assert.deepEqual(h.did, [[KITCHEN, { step: 2 }]]);
 });
 
 test('house.media.talk: once something else was said, "next one" and "continue" are about that', async (t) => {

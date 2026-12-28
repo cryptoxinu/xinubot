@@ -19,6 +19,8 @@ export interface MediaSaid {
   isEverywhere: boolean;
   /** "Next" by itself can mean anything. It is about music where music was just spoken of. */
   isLoose: boolean;
+  /** "Turn it up" has no word for sound: it can be the heating or a lamp just as well. */
+  isVague?: true;
 }
 
 /** A sentence of these is short. */
@@ -35,8 +37,11 @@ export function mediaSaid(text: string, view: HouseView, speakers: ReadonlySet<s
   const { words, isAlso } = plain;
   const names = new Names(view, l);
   const whole = wishOf(words, l);
-  if (whole !== null)
-    return { wish: whole, place: null, isEverywhere: false, isLoose: l.of(en.loose).has(joined(words)) };
+  if (whole !== null) {
+    const isVague = whole.do === 'step' && l.of(en.vague).has(joined(sized(words, l).rest));
+    const isLoose = isVague || l.of(en.loose).has(joined(words));
+    return { ...{ wish: whole, place: null, isEverywhere: false, isLoose }, ...(isVague ? { isVague } : {}) };
+  }
   const found: MediaSaid[] = [];
   for (let at = 0; at < words.length; at++) {
     const [front, back] = [words.slice(0, at), words.slice(at)];
@@ -167,6 +172,13 @@ function wishOf(words: Words, l: Language): MediaWish | null {
 }
 /** "Quieter", "a bit louder", "turn it down a lot". */
 function stepOf(words: Words, l: Language): MediaWish | null {
+  const { rest, size } = sized(words, l);
+  const said = joined(rest);
+  if (l.of(en.quieter).has(said)) return { do: 'step', by: -size };
+  return l.of(en.louder).has(said) ? { do: 'step', by: size } : null;
+}
+/** By how much, and the words without that. */
+function sized(words: Words, l: Language): { rest: Words; size: number } {
   let [rest, size] = [words, 2];
   for (const [list, n] of [
     [en.a_bit, 1],
@@ -175,9 +187,7 @@ function stepOf(words: Words, l: Language): MediaWish | null {
     const [front, back] = [l.of(list).at(rest, 0), l.of(list).atEnd(rest)];
     if (front > 0 || back > 0) [rest, size] = [front > 0 ? rest.slice(front) : rest.slice(0, -back), n];
   }
-  const said = joined(rest);
-  if (l.of(en.quieter).has(said)) return { do: 'step', by: -size };
-  return l.of(en.louder).has(said) ? { do: 'step', by: size } : null;
+  return { rest, size };
 }
 function volumeOf(words: Words, l: Language): MediaWish | null {
   const rest = words.slice(0, -l.of(en.percent).atEnd(words) || undefined);

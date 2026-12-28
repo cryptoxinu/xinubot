@@ -265,5 +265,6 @@
     "softer",
     "turn up",
     "turn down"
-  ]
+  ],
+  "vague": ["turn up", "turn down", "turn it up", "turn it down", "turn that up", "turn that down"]
 }

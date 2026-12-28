@@ -1,12 +1,13 @@
+import type { MessageBlock } from '@xinu/proto';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
-import { worksByMode } from '../../policy/access.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Clock } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import type { House } from '../house.ts';
 import { type Value, isOfNow, stateOf } from '../model.ts';
+import { namedIn } from '../orders.ts';
 import { groupOf } from '../plays-with.ts';
 import { type PartRow, readParts } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
@@ -43,6 +44,8 @@ type Plan =
   | { ask: string[]; value: Value }
   | { line: string };
 
+const textIn = (blocks: string): string =>
+  (JSON.parse(blocks) as MessageBlock[]).flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
 const mediaOf = (p: PartRow): { play?: unknown } =>
   (stateOf(p.state, 'media')?.value ?? {}) as { play?: unknown };
 const isPlaying = (p: PartRow): boolean => isOfNow(p.reach) && mediaOf(p).play === 'playing';
@@ -89,6 +92,8 @@ export class MediaTalk {
     // the name of a service it means music.
     const isAlone = said?.isLoose === true && last === null && bare === null;
     if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
+    // The music plays, and the heating was just spoken of: which of the two "it" is, a model reads from the talk.
+    if (isAlone && said.isVague && ctx.read((r) => this.#isOfOther(r, m, ids))) return 'pass';
     await this.#look(speakers);
     const found = ctx.read((r) => {
       const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
@@ -99,7 +104,6 @@ export class MediaTalk {
             : planOf(said, readParts(r).filter(isSpeaker), last),
         cause: `you:${String(row?.['device_id'])}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
-        isFree: worksByMode(r, { bot: m.bot }),
       };
     });
     const { plan } = found;
@@ -142,6 +146,30 @@ export class MediaTalk {
         .get([m.threadId, last.message, m.id, last.runId]) !== undefined;
     if (isOver) this.#last.delete(m.threadId);
     return isOver ? null : last;
+  }
+  /**
+   * Whether this talk was last about a thing at home that is no speaker. What the owner and the bot said last counts, and
+   * where they name nothing, the last card of the house.
+   */
+  #isOfOther(r: Reader, m: FirstMessage, speakers: ReadonlySet<string>): boolean {
+    const since = this.#p.clock.now() - REMEMBERED_MS;
+    const lastOf = r.prepare(
+      `SELECT blocks FROM messages WHERE thread_id = ?1 AND role = ?2 AND created_at >= ?3
+         AND n < (SELECT n FROM messages WHERE id = ?4) ORDER BY n DESC LIMIT 1`,
+    );
+    const said = ['owner', 'bot'].flatMap((role) => {
+      const row = lastOf.get([m.threadId, role, since, m.id]);
+      return row === undefined ? [] : [...namedIn(this.#p.house, r, textIn(String(row['blocks'])))];
+    });
+    if (said.length > 0) return !said.some((id) => speakers.has(id));
+    const card = r
+      .prepare(
+        `SELECT body ->> '$.parts' AS parts FROM cards WHERE thread_id = ? AND kind = 'house' AND created_at >= ?
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get([m.threadId, since]);
+    const shown = card === undefined ? [] : (JSON.parse(String(card['parts'])) as string[]);
+    return shown.length > 0 && !shown.some((id) => speakers.has(id));
   }
   #remember(thread: string, last: Last): void {
     this.#last.delete(thread);
