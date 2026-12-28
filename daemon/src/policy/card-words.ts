@@ -169,7 +169,10 @@ function ofRule(r: Reader, ruleId: string): string {
     ? 'You gave a rule for this work that asks first.'
     : 'sentence' in said
       ? `For ${quoted(said.work)}: ${said.sentence}.`
-      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+      : [
+          `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+          ...(said.unsure === undefined ? [] : [said.unsure]),
+        ].join(' ');
 }
 
 /** What does not even ask. */

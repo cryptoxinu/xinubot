@@ -1,3 +1,4 @@
+import { onQuestion, putQuestion } from '../gateway/asked.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Reader, isOwnersTurn, shownAt } from './rows.ts';
@@ -84,12 +85,20 @@ function askedOf(t: Reader, runId: string): Asked | null {
 export function askToGoOn(t: Tx, run: Run, when: string): string {
   const asked = askedOf(t, run.id);
   if (asked?.state === 'open') return asked.id;
-  return t.putCard({
-    ...{ kind: 'question', threadId: run.threadId, runId: run.id, createdBy: 'engine', labels: NONE },
-    body: {
-      prompt: `I was interrupted ${when}. Shall I go on?`,
-      ...{ options: [GO_ON, STOP], allowFreeText: false },
-    },
+  return putQuestion(t, {
+    ...{ kind: AFTER_BREAK, asks: run.id, threadId: run.threadId, runId: run.id, labels: NONE },
+    ...{ prompt: `I was interrupted ${when}. Shall I go on?`, options: [GO_ON, STOP] },
+  });
+}
+const AFTER_BREAK = 'after_break';
+/** In `wire`. The run itself waits for the answer, so nothing is asked any more once it has ended. */
+export function onAfterBreak(): void {
+  onQuestion(AFTER_BREAK, {
+    over: (r, { runId, answer }) =>
+      answer === STOP ||
+      r.prepare('SELECT 1 AS n FROM runs WHERE id = ? AND ended_at IS NULL').get([runId]) !== undefined
+        ? null
+        : 'That work has ended, so I did not go on with it. Say it once more if you still want it.',
   });
 }
 

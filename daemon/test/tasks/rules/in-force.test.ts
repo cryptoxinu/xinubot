@@ -314,3 +314,17 @@ test('in force: what the owner sends with their own hand is asked for and not re
   const card = { ...d.posts(), tool: 'fixture_card_send' };
   assert.equal(await answer(d, card), 'ask');
 });
+
+test('in force: a follow-up still asks before acting on a doubtful value despite a grant', async (t) => {
+  const d = await day(t, taskWith(), { isTaken: false });
+  takes(d.p, d.w, {
+    inputs: [{ name: 'home airport', value: 'Lisbon', from: 'memory', isOpen: true }],
+    missing: [],
+  });
+  assert.equal(await answer(d, look(KESTREL)), 'allow');
+  const { run, ctx } = await d.follows();
+  assert.equal(await answer(d, look(WAYLINE), run), 'allow');
+  const { decision, action } = await d.p.propose(ctx, d.posts());
+  assert.equal(decision.answer, 'ask');
+  assert.match(d.p.card(action?.id ?? '').body.rule, /goes by Lisbon for "home airport".* not settled/);
+});

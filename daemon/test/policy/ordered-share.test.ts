@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { registerAudience, registerServerTools } from '../../src/policy/index.ts';
+import { type WorkSays, setWorkRules } from '../../src/policy/registries.ts';
 import { type OrderAsked, orderIn, orderReader } from '../../src/policy/order-reader.ts';
 import type { OrderRead } from '../../src/policy/types.ts';
 import type { CardContent } from '../../src/store/index.ts';
@@ -41,7 +42,7 @@ const SCHEMA: JsonObject = {
 type Quoted = Pick<OrderRead, 'act' | 'receivers' | 'content'>;
 const [ANN, ANNA] = ['ann@example.com', 'anna@example.com'];
 
-async function lab(t: TestContext, o: { group?: boolean } = {}) {
+async function lab(t: TestContext, o: { group?: boolean; work?: () => WorkSays | null } = {}) {
   /** What the model says when it is asked, and what it was asked. */
   const model: { says: (q: OrderAsked) => OrderRead | null; asked: OrderAsked[] } = {
     says: () => null,
@@ -57,6 +58,12 @@ async function lab(t: TestContext, o: { group?: boolean } = {}) {
         const its = { recipients: [], group: o.group, public: false };
         registerAudience('mcp:tickets:create', 'call', () => its);
       }
+      const { work } = o;
+      if (work !== undefined)
+        setWorkRules({
+          ...{ holds: () => true, of: () => work(), came: () => undefined, stands: () => null },
+          wordsOf: () => ({ work: 'Tickets', rule: 'ask me before a ticket' }),
+        });
       registerServerTools({
         schemaOf: () => SCHEMA,
         settingOf: () => 'allow',
@@ -245,6 +252,25 @@ for (const [why, rows] of Object.entries(mustAsk))
 
 const RED: Quoted = { act: 'Send', receivers: ['Tickets'], content: ['Red'] };
 const WORDS = 'Send Red to Tickets.';
+
+test('policy.ordered: what the owner has ruled for a task comes before an order of theirs', async (t) => {
+  let says: WorkSays | null = null;
+  const x = await lab(t, { work: () => says });
+  const answer = async (): Promise<string> => (await x.answers(WORDS, x.call('Red'), truth(RED))).join();
+  assert.equal(await answer(), 'allow', 'an order, and no rule speaks of it');
+  const asked = x.model.asked.length;
+  assert.ok(asked > 0);
+  for (const [rule, expected] of [
+    ['block', 'block'],
+    ['ask', 'ask'],
+  ] as const) {
+    says = { answer: rule, ruleIds: ['work.trn_1.r1'] };
+    assert.equal(await answer(), expected, rule);
+  }
+  assert.equal(x.model.asked.length, asked, 'nobody even looks for an order');
+  says = null;
+  assert.equal(await answer(), 'allow');
+});
 
 test('policy.ordered: each part of what a model says is held against the message and the act', async (t) => {
   const x = await lab(t);

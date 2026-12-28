@@ -1,12 +1,14 @@
 import { noticeThread } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
+import { onQuestion, putQuestion } from '../gateway/asked.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { askedOf, askedOn, atRest, bringBack, putAway } from '../trackers/at-rest.ts';
+import { aimsIn } from '../trackers/aims/rows.ts';
 import { collectionsIn, liveRows } from '../trackers/rows.ts';
 import type { Collection } from '../trackers/types.ts';
-import { aboutOf, remember, settled } from './behind.ts';
+import { aboutOf, remember, settled, trackerBehind } from './behind.ts';
 import { dayWords, isLog, isShipped, labelsOf, nameOf } from './entry.ts';
 import {
   type Entry,
@@ -35,6 +37,43 @@ interface Over {
   days: number;
 }
 
+const TRACKER_END = 'tracker_end';
+type Tracker = Pick<Collection, 'space' | 'slug'>;
+const timed = (r: Reader, c: Tracker): boolean =>
+  aimsIn(r, { space: c.space, collection: c.slug }).some(
+    ({ what }) => what.until !== undefined || what.every !== undefined,
+  );
+const silencePrompt = (slug: string): string => `Still tracking ${nameOf(slug)}?`;
+
+/** The aim answers a silence, but not an end the owner named or a choice already made. */
+export function withdrawSilence(t: Tx, c: Tracker, now: number): void {
+  const { card } = askedOf(t, c);
+  if (card === null || !timed(t, c)) return;
+  if (openEnd(t, card, c.slug) === 'silence') bringBack(t, c, now);
+}
+
+/** Older questions have only the words of the prompt to tell the two reasons apart. */
+function openEnd(r: Reader, card: string, slug: string): 'silence' | 'named' | null {
+  const row = r
+    .prepare(
+      `SELECT coalesce(q.position ->> 'silence', c.body ->> 'prompt' = ?) AS silence
+       FROM cards c LEFT JOIN cursors q ON q.stream = 'card:' || c.id AND q.account_id = 'question:${TRACKER_END}'
+       WHERE c.id = ? AND c.state = 'open'`,
+    )
+    .get([silencePrompt(slug), card]);
+  return row === undefined ? null : row['silence'] === 1 ? 'silence' : 'named';
+}
+
+/** In `wire`. It is over when the tracker is gone, or was put away or kept by other means (`trackers/at-rest.ts`). */
+export function onTrackerEnd(): void {
+  onQuestion(TRACKER_END, {
+    over: (r, { cardId }) => {
+      const c = trackerBehind(r, cardId);
+      return c !== null && askedOf(r, c).card === cardId ? null : 'That log is not there any more.';
+    },
+  });
+}
+
 /** A tracker ends itself (rule 59): one row asks, and with no answer it is put away. Its rows stay. */
 export class TrackerEnds {
   readonly #clock: Pick<Clock, 'now'>;
@@ -55,8 +94,9 @@ export class TrackerEnds {
       const { at, card } = askedOf(t, c);
       if (card !== null) {
         if (answered.has(card)) continue;
-        const isOpen = t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([card]);
-        if (isOpen === undefined || touchedAt(t, c) > (at ?? now)) bringBack(t, c, now);
+        const reason = openEnd(t, card, c.slug);
+        if (reason === null || touchedAt(t, c) > (at ?? now) || (reason === 'silence' && timed(t, c)))
+          bringBack(t, c, now);
         else if (now - (at ?? now) >= WAITS_MS) putAway(t, c, now);
         continue;
       }
@@ -64,15 +104,15 @@ export class TrackerEnds {
       if (over !== null) found.push({ c, over });
     }
     found.sort((a, b) => Number(b.over.isNamed) - Number(a.over.isNamed) || b.over.days - a.over.days);
-    for (const { c, over } of found) if (this.#ask(t, c, over.prompt, now)) return;
+    for (const { c, over } of found) if (this.#ask(t, c, over, now)) return;
   }
 
-  #ask(t: Tx, c: Collection, prompt: string, now: number): boolean {
+  #ask(t: Tx, c: Collection, { prompt, isNamed }: Over, now: number): boolean {
     const threadId = threadOf(t, c) ?? noticeThread(t, [c.space]);
     if (threadId === null) return false;
-    const cardId = t.putCard({
-      ...{ kind: 'question', threadId, createdBy: 'engine', labels: labelsOf(c) },
-      body: { prompt, options: [KEEP, CLOSE], allowFreeText: false },
+    const cardId = putQuestion(t, {
+      ...{ kind: TRACKER_END, asks: aboutOf(c), threadId, labels: labelsOf(c) },
+      ...{ prompt, options: [KEEP, CLOSE], kept: { silence: !isNamed } },
     });
     askedOn(t, c, cardId, now);
     remember(t, { cardId, about: aboutOf(c), now });
@@ -123,6 +163,8 @@ export function overOf(r: Reader, c: Collection, asked: number | null, now: numb
       };
   }
   if (!endsBySilence(c)) return null;
+  // While the owner wants to reach a number with it by a day, silence is what they hear of when the aim falls behind.
+  if (timed(r, c)) return null;
   const last = Math.max(
     numberAt(touchedAt(r, c)),
     ...entries.map((e) => Math.max(e.day <= today ? e.day : 0, numberAt(e.at))),
@@ -132,7 +174,7 @@ export function overOf(r: Reader, c: Collection, asked: number | null, now: numb
   // Whoever has kept it through a silence is not asked again before one that is as long.
   const silence = today - since;
   return silence >= Math.max(usual, since - last)
-    ? { prompt: `Still tracking ${name}?`, isNamed: false, days: silence }
+    ? { prompt: silencePrompt(c.slug), isNamed: false, days: silence }
     : null;
 }
 

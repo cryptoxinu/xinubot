@@ -55,6 +55,7 @@ export class Consult {
     const p = this.#p;
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
+      p.taskBlock()?.(r, run.id);
       const { tells, about } = p.telling.said(r, this.#saying(a, run, ctx));
       if (!tells) return null;
       this.#check(r, a, run.bot, run.space);
@@ -75,6 +76,7 @@ export class Consult {
     const p = this.#p;
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
+      p.taskBlock()?.(r, run.id);
       this.#check(r, a, run.bot, run.space);
       return { labels: labelsOfCaller(r, run), space: run.space };
     });

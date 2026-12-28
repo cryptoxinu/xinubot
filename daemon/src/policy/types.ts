@@ -147,6 +147,11 @@ export interface StoredFacts extends EffectFacts {
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
+  /**
+   * Whether something that the owner has is gone after it, by what it does and not by what it is called. Missing: nobody
+   * can say, and then a rule against deleting asks (R-606, point 9).
+   */
+  deletes?: boolean;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -267,6 +272,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.plain === undefined ? {} : { plain: p.plain }),
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
+    ...(p.deletes === undefined ? {} : { deletes: p.deletes }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),

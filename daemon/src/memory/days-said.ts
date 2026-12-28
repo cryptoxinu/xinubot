@@ -59,6 +59,17 @@ export function namesDay(text: string, day: Day, from: Day): boolean {
   );
 }
 
+/** Whether this month, 1 to 12, is named there. */
+export const namesMonth = (text: string, month: number): boolean =>
+  new RegExp(`(?<!\\p{L})${MONTHS[month - 1] ?? '(?!)'}(?!\\p{L})`, 'u').test(plain(text));
+/** Whether this day of the week, 1 for Monday, is named there. */
+export function namesWeekday(text: string, weekday: number): boolean {
+  // The 3rd of January 2000 was a Monday.
+  const day = Temporal.PlainDate.from('2000-01-02').add({ days: weekday });
+  const names = LANGUAGES.map((language) => plain(day.toLocaleString(language, { weekday: 'long' })));
+  return new RegExp(`(?<!\\p{L})(?:${names.map(escaped).join('|')})s?(?!\\p{L})`, 'u').test(plain(text));
+}
+
 /** Whether this time of the day, `14:05`, stands there, on a clock of 24 hours or of twice twelve. */
 export function namesTime(text: string, time: string): boolean {
   const [hour = 0, minute = 0] = time.split(':').map(Number);

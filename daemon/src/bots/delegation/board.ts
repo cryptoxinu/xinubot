@@ -6,6 +6,7 @@ import type { Run } from '../../engine/types.ts';
 import { WORD_WAITS } from '../../engine/word-waits.ts';
 import { Wakes } from '../../engine/wakes.ts';
 import { fault, defineFaultPoints } from '../../engine/fault.ts';
+import { NO_RULES } from '../../prompt/built-in-sources.ts';
 import { isGuest } from '../../store/guests.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
@@ -69,6 +70,8 @@ export class Board implements LinkHooks {
     const { state, stateReason } = run;
     if (stateReason === RESTORE) return this.#takenBack(t, task, run);
     const stopped = wasStopped({ state, reason: stateReason });
+    // Without the owner's rules for it nothing was begun, and a second try would find the same.
+    if (stateReason === NO_RULES && task.state !== 'done') return this.#stuck(t, task, run, 'no_rules');
     const broke = state === 'failed' || (state === 'cancelled' && !stopped);
     if (broke && task.state !== 'done') return this.#lapsed(t, task, run);
     if (stateReason === BROKEN && task.state !== 'done') return this.#stuck(t, task, run);
@@ -185,23 +188,25 @@ export class Board implements LinkHooks {
     if (isGivenUp(open)) return this.#givenUp(t, open);
     this.wake(t, open);
   }
-  /** How far that run came is not known, so nobody does it a second time unless the owner says so. */
-  #stuck(t: Tx, task: Task, run: Run): void {
+  /** How far that run came is not known, or it may not begin, so nobody does it again unless the owner says so. */
+  #stuck(t: Tx, task: Task, run: Run, why: Why = 'unclear'): void {
     const open = tried(t, task, run, Math.max(task.body.attempts + 1, MOST_ATTEMPTS));
     writeTask(t, open, open.threadId ?? null);
-    this.#givenUp(t, open, true);
+    this.#givenUp(t, open, why);
   }
-  #givenUp(t: Tx, task: Task, isUnclear = false): void {
+  #givenUp(t: Tx, task: Task, why: Why = 'tried'): void {
     const sender = this.#sender(t, task);
     const who = task.toBot === undefined ? 'A bot' : nameOfBot(this.#p, t, task.toBot);
-    const why = isUnclear
-      ? `${who} was at work on "${task.title}" and broke off, so part of it, or all of it, may be done. It is not tried again by itself. Look at what is there, then tell ${who} to go on, or end the task.`
-      : `${who} could not finish "${task.title}" and has tried twice. It is not tried again by itself. Tell ${who} to try again, or end the task.`;
+    const says: Readonly<Record<Why, string>> = {
+      unclear: `${who} was at work on "${task.title}" and broke off, so part of it, or all of it, may be done. It is not tried again by itself. Look at what is there, then tell ${who} to go on, or end the task.`,
+      tried: `${who} could not finish "${task.title}" and has tried twice. It is not tried again by itself. Tell ${who} to try again, or end the task.`,
+      no_rules: `${who} has not begun with "${task.title}": your rules for this work could not be read whole, and without them nothing of it is done. Look at the rules of the work, then tell ${who} to go on, or end the task.`,
+    };
     putNotice(t, {
-      ...{ code: 'task_stuck', labels: task.labels, text: why },
+      ...{ code: 'task_stuck', labels: task.labels, text: says[why] },
       ...(sender === null || sender.space !== task.space ? threadOf(task) : { threadId: sender.threadId }),
     });
-    this.tellState(t, task, sender, isUnclear ? 'broke off. It is still open' : howItIs(task));
+    this.tellState(t, task, sender, why === 'tried' ? howItIs(task) : LEFT[why]);
   }
 
   /**
@@ -310,6 +315,13 @@ export class Board implements LinkHooks {
   }
 }
 
+/** Why nobody tries a task again by itself: two tries, one of which nobody knows how far it came, or no rules to go by. */
+type Why = 'tried' | 'unclear' | 'no_rules';
+const LEFT: Readonly<Record<Exclude<Why, 'tried'>, string>> = {
+  unclear: 'broke off. It is still open',
+  no_rules:
+    "was not begun: the owner's rules for it could not be read whole, and without them it is not done. It is still open",
+};
 const NO_WORDS = 'has ended: what it was about is not there any more';
 function howItIs({ state, body }: Task): string {
   if (state === 'done') return 'is done';

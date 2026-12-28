@@ -25,8 +25,9 @@ const FIELD: readonly [RegExp, string][] = [
   [/(?<!\p{L})(?:rating|best rated|stars?)(?!\p{L})/iu, 'rating'],
 ];
 const fieldIn = (words: string): string | undefined => FIELD.find(([form]) => form.test(words))?.[1];
+// A currency and its amount share a line. A count on the next line starts a separate answer.
 const MONEY =
-  /(?:(€|\$|£)\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf)?)(?![\d\p{L}])/giu;
+  /(?:(€|\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf))[\p{Zs}\t]*(\d[\d.,]*)|(\d[\d.,]*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf))?)(?![\d\p{L}])/giu;
 const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:€|euros?|eur)$/i, 'EUR'],
   [/^(?:\$|dollars?|usd)$/i, 'USD'],

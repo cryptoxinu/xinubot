@@ -4,18 +4,20 @@ import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import { putQuestion } from '../gateway/asked.ts';
 import { isInTheirHand } from '../gateway/owner-act.ts';
-import type { NoticeAct } from '../gateway/ports.ts';
+import type { NoticeAct, QuestionKind } from '../gateway/ports.ts';
 import { staysInside } from '../memory/rounds.ts';
 import type { Clock } from '../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { askedOf, bringBack, putAway } from '../trackers/at-rest.ts';
+import { askedOf, atRest, bringBack, putAway } from '../trackers/at-rest.ts';
 import type { Trackers } from '../trackers/module.ts';
-import { findCollection, findRow } from '../trackers/rows.ts';
+import { findCollection, findRow, liveRows } from '../trackers/rows.ts';
 import { saidOn, wordsOf } from '../trackers/said.ts';
 import type { Collection, Values } from '../trackers/types.ts';
+import { same } from '../trackers/values.ts';
 import { aboutOf, behind, forget, postponed, remember, trackerBehind } from './behind.ts';
 import { type Last, correction, lastEntry } from './correct.ts';
 import { CLOSE } from './end.ts';
@@ -39,6 +41,8 @@ import { type Wish, meantBy, wishOf } from './words.ts';
 /** A tracker was put away, or is kept again, by the owner's own words. */
 export const TRACKER_STOPPED = 'tracker_stopped';
 export const TRACKER_AGAIN = 'tracker_again';
+/** The question where an entry goes that fits more than one of them. */
+export const WHERE_TO = 'capture_where';
 /** The owner has chosen, and it could not be written. */
 const NOT_WRITTEN = 'I could not write that down. Say it once more, please.';
 const NOT_DONE = 'I could not do that with your log. Say it once more, please.';
@@ -201,15 +205,51 @@ export class CaptureTalk {
     const labels = { ...NONE, spaces: [m.space], private: fits.some((f) => f.c.schema.private) };
     // The question outlives its run, so the run itself has one line of its own.
     this.tells(t, m, 'That fits more than one of your logs.');
-    const cardId = t.putCard({
-      ...{ kind: 'question', threadId: m.threadId, createdBy: 'engine', labels },
-      body: {
-        ...{ prompt: 'Where does it go?', options: fits.map((f) => nameOf(f.c.slug)) },
-        allowFreeText: false,
-      },
+    const day = dayOf(this.#p.clock.now(), ownerZone(t)).name;
+    const cardId = putQuestion(t, {
+      // The same words of the same day are the same question.
+      ...{ kind: WHERE_TO, asks: JSON.stringify([m.threadId, day, m.words.trim().toLowerCase()]) },
+      ...{ threadId: m.threadId, labels },
+      ...{ prompt: 'Where does it go?', options: fits.map((f) => nameOf(f.c.slug)) },
     });
     remember(t, { cardId, about: `message:${m.id}`, now: this.#p.clock.now() });
   }
+
+  /** Over when the message is gone, no log takes it any more, or the owner has written the same down since. */
+  readonly where: QuestionKind = {
+    ...{ tells: true, inTalk: true },
+    over: (r, { cardId, askedAt }) => {
+      const [, messageId = ''] = /^message:(.+)$/.exec(behind(r, cardId) ?? '') ?? [];
+      const said = r
+        .prepare(
+          `SELECT m.created_at, m.thread_id, t.space, c.body FROM messages m JOIN threads t ON t.id = m.thread_id, cards c
+           WHERE m.id = ? AND c.id = ?`,
+        )
+        .get([messageId, cardId]);
+      const space = String(said?.['space']);
+      if (said === undefined || saidOn(r, messageId, space) === null) return NOT_WRITTEN;
+      const at = Number(said['created_at']);
+      const { options = [] } = JSON.parse(String(said['body'])) as { options?: string[] };
+      const w = {
+        ...{ id: messageId, words: wordsOf(r, messageId), threadId: String(said['thread_id']), space, at },
+        templates: this.#p.trackers().templates(),
+      };
+      const fits = options.flatMap((o) => fittingIn(r, w, (c) => nameOf(c.slug) === o) ?? []);
+      // A tap can bring a log back, but there is nothing left to ask once every option is at rest.
+      const resting = atRest(r, space);
+      if (fits.every(({ c }) => resting.has(c.slug))) return CHANGED;
+      const today = dayOf(at, ownerZone(r)).name;
+      const isThere = fits.some(({ c, values }) => {
+        const all = isLog(c.schema)
+          ? filled(c, values, { today, kind: 'said', of: messageId }).values
+          : values;
+        return liveRows(r, c).some(
+          (x) => x.updatedAt > askedAt && Object.entries(all).every(([f, v]) => same(x.data[f], v)),
+        );
+      });
+      return isThere ? IS_THERE : null;
+    },
+  };
 
   /** The owner has chosen. The sentence is read once more, as the trackers may be others by now. */
   answered(t: Tx, cardId: string): void {

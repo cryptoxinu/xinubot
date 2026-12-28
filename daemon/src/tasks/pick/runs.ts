@@ -35,6 +35,8 @@ interface Plan extends Resolved, Partial<Reached> {
   card?: string;
   /** Of a part that another run was given: what the end of the whole has still to say of it. */
   say?: string;
+  /** The run is over and others to whom it gave work away are not: how it ended is told once they are ready. */
+  waits?: true;
   told?: number;
 }
 const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
@@ -63,6 +65,16 @@ export const taskRunsOf = (r: Reader, runId: string): (TaskRun & { asked: boolea
   r
     .prepare(`SELECT * FROM task_runs WHERE run_id IN ${runsOfOrder(orderRun('?1'))} ORDER BY rowid`)
     .all([runId])
+    .map(read);
+
+/** What runs of this talk have left to others, and what is still to be told of it. */
+export const waitingIn = (r: Reader, threadId: string): TaskRun[] =>
+  r
+    .prepare(
+      `SELECT t.* FROM task_runs t JOIN runs x ON x.id = t.run_id
+       WHERE x.thread_id = ? AND t.plan ->> '$.waits' IS NOT NULL ORDER BY t.rowid`,
+    )
+    .all([threadId])
     .map(read);
 
 export function taskRunAt(r: Reader, id: string): (TaskRun & { asked: boolean }) | null {
@@ -165,7 +177,7 @@ export function writeEnd(
 export function writeNote(
   t: Tx,
   row: Pick<TaskRun, 'id' | 'runId'>,
-  more: Pick<Change, 'card' | 'say' | 'told'>,
+  more: Pick<Change, 'card' | 'say' | 'told' | 'waits'>,
 ): void {
   writePlan(t, row, more);
 }

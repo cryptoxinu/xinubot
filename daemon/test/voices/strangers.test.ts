@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
-import { calledIn, ownerWords } from '../../src/voices/relations.ts';
+import { ledgerLab } from '../support/memory-lab.ts';
+import { audienceFor, calledIn, ownerWords } from '../../src/voices/relations.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { voicesStart } from '../support/voices-start.ts';
 import { SHIPPED } from '../support/voices-lab.ts';
@@ -427,4 +428,20 @@ test('voice.thread_people: what was chosen for a thread is over once it goes to 
   const target = { ...(g.target as object), to: [ivo.handle] };
   const moved = await x.tap(g, { action: 'edit', rev: g.rev, text: x.card(g).body.text, target });
   assert.deepEqual([moved.voice, moved.threadAudience], ['work-investor', null]);
+});
+
+test('voice.relation: a role in doubt does not choose a voice for a person', (t) => {
+  const s = ledgerLab(t);
+  const about = () =>
+    s.store.readTx((r) =>
+      audienceFor(r, {
+        ...{ space: 'work', said: '', isOnly: true, audiences: SHIPPED.audiences, account: '' },
+        whom: { handle: 'reader@example.test', name: 'Ilse Brandt' },
+        now: s.clock.now(),
+      }),
+    );
+  s.keep({ value: 'landlord' });
+  assert.deepEqual(about(), { by: 'fact', audience: 'logistics' });
+  s.keep({ value: 'friend', source: 'msg_2' });
+  assert.equal(about(), null);
 });

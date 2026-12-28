@@ -46,8 +46,7 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     ...{ trigger: every('25 7 * * 1-5'), gate: { builtin: 'slack.unread', params: { account } } },
     delivery: { space: 'personal', notify: 'inbox' },
   });
-  const made = await app.put(digest);
-  if (!made.free) await app.enable(made.ref);
+  await app.on(digest);
 
   const item = (title: string, ref: string, summary: string, asksOwner = false): JsonObject => ({
     ...{ title, summary, source: { kind: 'slack', ref }, asksOwner, actions: ['open', 'dismiss'] },

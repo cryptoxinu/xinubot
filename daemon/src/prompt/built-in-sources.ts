@@ -22,8 +22,12 @@ const read = (...path: string[]): string => readFileSync(join(import.meta.dirnam
 
 /** Recall keeps to its own 150 ms. This is no wait for it, only the end of one by a module that hangs. */
 const RECALL_MS = 5_000;
-/** The most that the owner's rules for a job may take (R-388). */
-export const TASK_TOKENS = 700;
+/** The most that the note about the tasks of a run itself may take (R-388). */
+export const NOTE_TOKENS = 700;
+/** The most that the rules may take which come with work that another run has given (R-376). They are never cut. */
+export const GIVEN_TOKENS = 4_000;
+/** The most that the owner's rules for a job may take. */
+export const TASK_TOKENS = NOTE_TOKENS + GIVEN_TOKENS;
 /** The reason of a run that ended because its rules could not be had. */
 export const NO_RULES = 'task_rules';
 

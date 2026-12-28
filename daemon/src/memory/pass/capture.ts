@@ -28,6 +28,7 @@ import { type Decision, type Turn, byCode, decide } from './decide.ts';
 import { UNANSWERED } from '../retrieve/unsettled.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
+import { whyMoot } from './moot.ts';
 import { choicesOf, justKept, near, pointedAt, recalled, shownTo, speaksOf } from './pointed.ts';
 import { heard } from '../retrieve/together.ts';
 import { askWhatEnds, settledBy, toSettle } from './settle.ts';
@@ -578,7 +579,10 @@ export class Capture {
       const p = JSON.parse(String(asked['after'])) as Pending;
       // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
       if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return [];
+      const isMoot = whyMoot(t, cardId, answer) !== null;
       ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
+      // The owner has read why with their answer (`gateway/asked.ts`).
+      if (isMoot) return [];
       if (p.do === 'replace') {
         if (answer !== REPLACE) return [];
         const kept = ledger.write(t, p.fact);
