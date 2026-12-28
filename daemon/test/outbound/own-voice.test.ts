@@ -78,7 +78,7 @@ test('own_voice.others: a second private source beside the voice asks', async (t
   await x.draft({ ...review, thread: talk, recipients: [{ handle: ANN }] }, { thread });
   x.writes(WORDS);
   const d = await x.draft(IF_ALLOWED, { thread });
-  assert.deepEqual(sourcesOf(x, d), [`${toMira.account}/c9`, VOICE]);
+  assert.deepEqual(sourcesOf(x, d), [`${toMira.account}/c9`, VOICE, `${VOICE}:free`]);
   assert.equal(d.context.freeOf, 'work-partner');
   await waits(x, d);
 });
@@ -100,7 +100,7 @@ test('own_voice.another: the voice of an earlier draft is not the one that this 
     { thread },
   );
   assert.deepEqual([d.voice, d.context.freeOf], ['work-partner', 'work-partner']);
-  assert.deepEqual(sourcesOf(x, d), [VOICE, 'voice:work-team']);
+  assert.deepEqual(sourcesOf(x, d), [VOICE, 'voice:work-team:free']);
   await waits(x, d);
 });
 
@@ -143,4 +143,21 @@ test('own_voice.inherited: a free draft cannot explain a voice label that arrive
   const d = await x.mail({ ...IF_ALLOWED, brief }, { thread, said: 'Answer Mira.' });
   assert.deepEqual([d.context.freeOf, d.context.quoted], [undefined, true]);
   await waits(x, d);
+});
+
+test('own_voice.free_again: a free draft alone leaves the next brief usable', async (t) => {
+  const x = await start(t);
+  const thread = x.chat({ space: 'work' });
+  const free = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+  x.writes(QUOTES);
+  const d = await x.mail(
+    {
+      ...IF_ALLOWED,
+      brief: 'the plan comes tomorrow, leave the side door open',
+      replaces: { draftId: free.id, rev: free.rev },
+    },
+    { thread, said: 'Send it.' },
+  );
+  assert.equal(d.context.freeOf, 'work-partner');
+  assert.deepEqual([...x.states(d), uses(x)], ['sent', 'confirmed', 'resolved', 1]);
 });
