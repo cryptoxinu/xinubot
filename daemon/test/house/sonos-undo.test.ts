@@ -7,12 +7,12 @@ import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
-for (const report of ['missing room', 'unknown companion', 'standalone'] as const) {
-  test(`daemon.house_speakers: Undo after a night join with a ${report} report`, async (t) => {
+for (const report of ['missing room', 'unknown companion', 'missing coordinator', 'standalone'] as const) {
+  test(`daemon.house_speakers: Undo after a night join, ${report}`, async (t) => {
     const { d, home } = await withHouse(t, [], nearHere());
     const sonos = new FakeHousehold();
     t.after(sonos.close);
-    const kitchen = sonos.speaker('Kitchen', { volume: 40 });
+    const kitchen = sonos.speaker('Kitchen');
     const hall = sonos.speaker('Hall');
     for (const speaker of [kitchen, hall]) home.others.add(await sonos.on(speaker));
     const house = d.host.port('house');
@@ -23,7 +23,8 @@ for (const report of ['missing room', 'unknown companion', 'standalone'] as cons
     );
     await d.phone.change('POST', '/house/pair', { candidate: `sonos:${kitchen.ref}`, proof: {} });
     await until('both speakers are in Rooms', () => now(d).parts.length === 2);
-    const id = (name: string) => now(d).parts.find((p) => p.name === `${name} speaker`)?.id ?? assert.fail(name);
+    const id = (name: string) =>
+      now(d).parts.find((p) => p.name === `${name} speaker`)?.id ?? assert.fail(name);
     const play = { part: id('Hall'), ability: 'media', value: 'playing', tTap: d.host.clock.now() };
     assert.equal((await act<HouseActAnswer>(d, play)).outcomes[0]?.result, 'confirmed');
 
@@ -31,6 +32,10 @@ for (const report of ['missing room', 'unknown companion', 'standalone'] as cons
     const night = () => d.store.readTx((r) => quietUntil(r, d.host.clock.now())) !== null;
     for (let i = 0; i < 24 && !night(); i++) d.setClock(60 * 60_000);
     assert.ok(night());
+    // A volume readback omits the group. The confirmed standalone membership must survive that tap.
+    const loud = { part: id('Kitchen'), ability: 'media', value: { volume: 40 }, tTap: d.host.clock.now() };
+    assert.equal((await act<HouseActAnswer>(d, loud)).outcomes[0]?.result, 'confirmed');
+    const beforeJoin = kitchen.asked.length;
     const targets = [{ part: id('Kitchen'), ability: 'media' as const, value: { with: id('Hall') } }];
     const started = d.store.tx((x) => d.host.port('houseTalk').do(x, { threadId }, targets, 'rule:night'));
     const [join] = await house.ended(started);
@@ -46,6 +51,8 @@ for (const report of ['missing room', 'unknown companion', 'standalone'] as cons
       const told = answer(ref, action, body);
       if (action !== 'GetZoneGroupState' || !kitchen.asked.includes(separate) || report === 'standalone')
         return told;
+      if (report === 'missing coordinator')
+        return { ...told, body: told.body.replace(`UUID=&quot;${hall.ref}&quot;`, '') };
       const omitted = report === 'missing room' ? kitchen.ref : hall.ref;
       return { ...told, body: told.body.replaceAll(omitted, unknown) };
     };
@@ -62,7 +69,7 @@ for (const report of ['missing room', 'unknown companion', 'standalone'] as cons
     });
     await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
     assert.ok(kitchen.asked.includes(separate));
-    const writes = kitchen.asked.filter((a) => a.startsWith('SetVolume '));
+    const writes = kitchen.asked.slice(beforeJoin).filter((a) => a.startsWith('SetVolume '));
     if (report === 'standalone') {
       assert.deepEqual(writes, ['SetVolume 25', 'SetVolume 40']);
       assert.deepEqual([kitchen.lead, kitchen.volume], [kitchen.ref, 40]);
