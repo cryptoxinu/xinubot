@@ -71,7 +71,7 @@ export async function besidePages(bytes: Buffer, gone: readonly string[]): Promi
       continue;
     }
     if (!/\/Filter\b/.test(own)) {
-      look(packed);
+      look(packed, !IS_FONT.test(own));
       continue;
     }
     const isPlain = /\/Filter\s*(?:\/FlateDecode\b|\[\s*\/FlateDecode\s*\])/.test(own);
