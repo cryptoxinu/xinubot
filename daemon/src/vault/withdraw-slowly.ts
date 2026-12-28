@@ -2,7 +2,7 @@ import type { MessageBlock } from '@xinu/proto';
 import { dropFromIndex, indexAgain, isIndexed } from '../bots/import/chats/index.ts';
 import { put } from '../redact/edits.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
-import type { TextRange } from './chip.ts';
+import { REMOVED, type TextRange } from './chip.ts';
 import { type IsKept, findersOf, openAt } from './elsewhere.ts';
 import { type SealedItem, type Source, type Taking } from './items.ts';
 import { type Said, readSaid } from './source.ts';
@@ -158,18 +158,21 @@ function withStandIns(
   { values }: Job,
   { items }: Waiting,
 ): Pick<Rewritten, 'blocks' | 'items'> {
-  const standIns = new Map(values.map((v) => [v.item, v.standIn]));
+  const standIns = new Map(
+    values.flatMap((v): [string, string][] => (v.isForgotten === true ? [] : [[v.item, v.standIn]])),
+  );
   const at = new Map<string, SealedItem['at']>();
   const blocks = said.blocks.map((b, blockIndex): MessageBlock => {
     const its = places.filter((p) => p.block === blockIndex).sort((x, y) => x.start - y.start);
     if (b.type !== 'text' || its.length === 0) return b;
-    const puts = its.map((p) => ({ ...p, text: standIns.get(p.item) ?? '[vault: removed]' }));
+    const puts = its.map((p) => ({ ...p, text: standIns.get(p.item) ?? REMOVED }));
     const done = put(b.text, puts, b.ranges ?? []);
-    const own = done.places.map((p, i): TextRange => ({ ...p, kind: 'vault', item: its[i]?.item ?? '' }));
-    for (const range of own) {
-      const { item = '' } = range;
-      if (!at.has(item)) at.set(item, { blockIndex, range });
-    }
+    const own = done.places.map((p, i): TextRange => {
+      const { item = '' } = its[i] ?? {};
+      return { ...p, kind: 'vault', ...(standIns.has(item) ? { item } : {}) };
+    });
+    for (const range of own)
+      if (range.item !== undefined && !at.has(range.item)) at.set(range.item, { blockIndex, range });
     return { ...b, text: done.text, ranges: [...done.ranges, ...own].sort((x, y) => x.start - y.start) };
   });
   return {

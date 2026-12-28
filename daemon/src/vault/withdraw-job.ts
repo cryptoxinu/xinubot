@@ -1,5 +1,6 @@
 import type { Swap } from '../redact/withheld.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
+import { REMOVED } from './chip.ts';
 import type { Other, Value } from './elsewhere.ts';
 import type { SealedItem, Source } from './items.ts';
 import type { StaysKind } from './withdraw-signed.ts';
@@ -15,6 +16,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 
 /** How a value was found, for the log of the audit. */
 export type By = 'reader' | 'model' | 'intake' | 'owner';
+/** `isForgotten`: the owner wants it kept nowhere, so its words go all the same and only the marker stands there. */
+export type JobValue = Value & { isForgotten?: true };
 export interface Job {
   /** Of the removal that it ends with. */
   tombstone: string;
@@ -26,7 +29,7 @@ export interface Job {
   was: string[];
   /** The words are of a device that may be a stranger's: see `Words`. */
   isInQuestion?: boolean;
-  values: Value[];
+  values: JobValue[];
   by: By;
   sealed: Pick<SealedItem, 'item' | 'how'>[];
   /** What is done of it: what the owner said and is written anew, or is still to be. */
@@ -56,7 +59,9 @@ const parsed = <T>(x: Row): T => parsedOf<T>(x['value']);
 export const wordsOfJob = ({ threadId, space, source, since, was, isInQuestion, values }: Job): Words => ({
   ...{ threadId, space, source, since: since ?? Infinity, was, others: [] },
   isInQuestion: isInQuestion === true,
-  swaps: values.map(({ words, item, standIn }): Swap => ({ words, item, standIn })),
+  swaps: values.map(({ words, item, standIn, isForgotten }): Swap =>
+    isForgotten === true ? { words, item: '', standIn: REMOVED, named: standIn } : { words, item, standIn },
+  ),
 });
 /** `others`: with how often each value stands there. */
 export function begin(t: Tx, job: Job, others: readonly Other[], now: number): void {
@@ -80,7 +85,7 @@ export const allJobs = (r: Reader): Job[] =>
   r
     .prepare(`SELECT value FROM meta WHERE key GLOB '${KEY}*' AND key NOT GLOB '${KEY}*:*' ORDER BY key`)
     .all()
-    .map((x) => parsed<Job>(x));
+    .map((x) => asItStands(r, parsed<Job>(x)));
 export const waitingOf = (r: Reader, { tombstone }: Job): string[] =>
   r
     .prepare("SELECT key FROM meta WHERE key GLOB ? || ':*' ORDER BY key")
@@ -115,17 +120,37 @@ export function sealAnew(t: Tx, { key, said }: Sealed, next: string): boolean {
   t.prepare('UPDATE meta SET value = ? WHERE key = ?').run([JSON.stringify(now), key]);
   return true;
 }
-/** Whether each item is still in the vault. The owner can say meanwhile that it is no secret. */
-export const areThere = (r: Reader, { values }: Job): boolean => goneOf(r, values).size === 0;
-export function goneOf(r: Reader, values: readonly Value[]): Set<string> {
-  const items = [...new Set(values.map((v) => v.item))];
-  const there = new Set(
-    r
-      .prepare(
-        "SELECT id FROM vault_items WHERE state <> 'removed' AND id IN (SELECT value FROM json_each(?))",
-      )
-      .all([JSON.stringify(items)])
-      .map((x) => String(x['id'])),
+/** Nothing has become of its items since the job was read. */
+export const isAsItStands = (r: Reader, job: Job): boolean =>
+  isSameStanding(job.values, asItStands(r, job).values);
+export const isSameStanding = (a: readonly JobValue[], b: readonly JobValue[]): boolean =>
+  a.length === b.length && a.every((v, i) => v.item === b[i]?.item && v.isForgotten === b[i]?.isForgotten);
+/**
+ * The job with what the owner has said of its items meanwhile. One that is no secret after all is none of its business
+ * any more, and one that was purged is: of that nothing may stay, in the vault or in older words.
+ */
+export function asItStands(r: Reader, job: Job): Job {
+  const items = JSON.stringify([...new Set(job.values.map((v) => v.item))]);
+  const those = (sql: string): Set<string> =>
+    new Set(
+      r
+        .prepare(sql)
+        .all([items])
+        .map((x) => String(x['item'])),
+    );
+  const there = those(
+    "SELECT id AS item FROM vault_items WHERE state <> 'removed' AND id IN (SELECT value FROM json_each(?))",
   );
-  return new Set(items.filter((item) => !there.has(item)));
+  const purged = those(
+    `SELECT match ->> '$.item' AS item FROM tombstones WHERE kind = 'vault_item' AND mode = 'purge'
+       AND match ->> '$.item' IN (SELECT value FROM json_each(?))`,
+  );
+  return {
+    ...job,
+    values: job.values.flatMap(({ words, item, standIn, title }): JobValue[] => {
+      const value = { words, item, standIn, title };
+      return purged.has(item) ? [{ ...value, isForgotten: true }] : there.has(item) ? [value] : [];
+    }),
+    sealed: job.sealed.filter((s) => !purged.has(s.item)),
+  };
 }

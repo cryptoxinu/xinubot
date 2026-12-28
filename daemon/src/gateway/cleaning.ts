@@ -6,7 +6,16 @@ import type { Tx } from '../store/index.ts';
 import type { Other } from '../vault/elsewhere.ts';
 import { leftOf } from '../vault/space-scan.ts';
 import { type Held, type WithdrawParts, again, isLate } from '../vault/withdraw-files.ts';
-import { type Job, allJobs, areThere, begin, end, goneOf, keep, wordsOfJob } from '../vault/withdraw-job.ts';
+import {
+  type Job,
+  allJobs,
+  begin,
+  end,
+  isAsItStands,
+  isSameStanding,
+  keep,
+  wordsOfJob,
+} from '../vault/withdraw-job.ts';
 import { type Rewritten, Slowly, type Step } from '../vault/withdraw-slowly.ts';
 import { endSpace } from '../vault/withdraw-space.ts';
 import type { Withdrawals, Withdrawn } from '../vault/withdraw.ts';
@@ -92,10 +101,9 @@ export class Cleaning {
         // What a slice did that was not stored has to be done again, so what is stored of the job counts.
         const stored = this.#left().find((x) => x.tombstone === job.tombstone);
         if (stored === undefined) return 0;
+        const isSame = isSameStanding(job.values, stored.values);
         Object.assign(job, stored);
-        const gone = this.#o.host().store.readTx((r) => goneOf(r, job.values));
-        job.values = job.values.filter((v) => !gone.has(v.item));
-        if (held === null || gone.size > 0) {
+        if (held === null || !isSame) {
           const next = await withdrawals.hold(wordsOfJob(job), undefined, job.tombstone);
           held?.release();
           held = next;
@@ -123,7 +131,7 @@ export class Cleaning {
     const left = await leftOf(store, job.space, held.reach);
     this.#mustGoOn();
     store.tx((t) => {
-      if (!areThere(t, job)) throw again();
+      if (!isAsItStands(t, job)) throw again();
       endSpace({ ...this.#slowly.partsOf(t, job), stays: job.stays });
       const { memory } = held;
       if (memory !== null && memory.named.length > 0) parts.purger().begin(t, memory, false);
@@ -149,7 +157,7 @@ export class Cleaning {
     while (next.done !== true) {
       this.#mustGoOn();
       store.tx((t) => {
-        if (!areThere(t, job)) throw again();
+        if (!isAsItStands(t, job)) throw again();
         const from = clock.elapsed();
         while (next.done !== true && clock.elapsed() - from < SLICE_MS) {
           next.value(t);

@@ -120,6 +120,27 @@ test('vault.slices: "that is no secret" while the history is cleaned ends it, an
     assert.match(blocksOf(d, id), /they call it (?:Copper#Kettle9|\[vault: [^\]]+\]) there/);
 });
 
+test('vault.slices: what is not to be kept while the history is cleaned is left nowhere', async (t) => {
+  const { d, thread, before, old } = await lab(t, [says('Kept.'), says('Fine.')]);
+  const { messageId, runId } = (await d.phone.send(thread, `my netflix password is ${VALUE}`)) as {
+    messageId: string;
+    runId: string;
+  };
+  assert.ok(left(d) > 0);
+  const item = String(items(d)[0]?.['id']);
+  await d.phone.change('POST', `/vault/items/${item}/forget`, {});
+  assert.ok(left(d) > 0, 'there was nothing left to do');
+  await done(d);
+  await d.settled(runId);
+  for (const id of [messageId, ...old]) {
+    assert.match(blocksOf(d, id), /\[vault: removed\]/);
+    assert.doesNotMatch(blocksOf(d, id), new RegExp(`Netflix|${item}`));
+  }
+  assert.match(textsOf(d, before, 'bot').join('\n'), /They call the boat \[vault: removed\] at the pier\./);
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  assert.deepEqual(d.rows('SELECT source FROM vault_takes WHERE item_id = ?', item), []);
+});
+
 test('vault.slices: the vault is set up while older messages wait, and the owner still opens what stood in them', async (t) => {
   const x = await vaultLab(t);
   const [thread, newId] = [x.g.thread(), idMaker(systemClock)];
