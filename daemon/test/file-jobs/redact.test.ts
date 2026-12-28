@@ -343,7 +343,9 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
   }
   const isOver = (x: JobLab): boolean => ['done', 'failed', 'cancelled'].includes(String(stateOf(x)));
   const asLate = (x: JobLab, what: string): void =>
-    x.p.tx((tx) => tx.prepare('UPDATE file_jobs SET outputs = json_set(outputs, ?, 1)').run([what]));
+    x.p.tx((tx) => {
+      tx.prepare('UPDATE file_jobs SET outputs = json_set(outputs, ?, 1)').run([what]);
+    });
   const notices = (x: JobLab): string[] => x.p.cards('notice').map((c) => c.body['code'] as string);
 
   it('the run is still there: it hears of the file, and the owner sees it once', async (t) => {

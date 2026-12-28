@@ -393,14 +393,15 @@ describe('template.proposed', () => {
     const x = await docLab(t);
     const w = await x.p.atWork();
     await x.placed(w, 'offer.pdf', await textPdf(['Dear Heron Works,', LAW]));
-    for (const [more, why] of [
+    const wrong: readonly (readonly [JsonObject, RegExp])[] = [
       [
         { tree: [para('to', { field: 'client' }), para('law', 'The law of another place applies.')] },
         /do not stand/,
       ],
       [{ fixed: ['other'] }, /no block other/],
       [{ fields: [] }, /has no type/],
-    ] as const)
+    ];
+    for (const [more, why] of wrong)
       refusedWith(await x.doc(w, 'propose_template', args(more)), 'invalid_argument', why);
     assert.deepEqual(x.proposed, []);
   });

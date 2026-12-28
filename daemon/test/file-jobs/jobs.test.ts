@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, test } from 'node:test';
+import { type TestContext, describe, it, test } from 'node:test';
 import type { JsonObject, RedactReviewCard } from '@xinu/proto';
 import { openPdf } from '../../src/documents/pdf/read.ts';
 import { withWords } from '../../src/documents/pdf/words.ts';
