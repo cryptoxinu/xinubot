@@ -820,3 +820,27 @@ for (const words of [
     assert.deepEqual(plan.requests, []);
   });
 }
+
+test('tasks.scope: a question after the comma leaves the repeated amount private', async (t) => {
+  const plan = await answer(t, 'passengers', 'number', '150 euros, right? 2 passengers.');
+  checkDispute(plan, [passengers, hotel], []);
+  assert.deepEqual(plan.requests, []);
+});
+
+test('tasks.scope: both alternatives belong to the passenger count', async (t) => {
+  const plan = await answer(t, 'passengers', 'number', 'Passengers: 3, or maybe just 2', '2', false);
+  checkReply(plan, {}, bothMissing);
+  assert.deepEqual(plan.requests, []);
+});
+
+for (const proposal of ['180 EUR', '150 EUR']) {
+  test(`tasks.scope: a punctuated correction belongs to the hotel, writer offers ${proposal}`, async (t) => {
+    const words = 'Hotel budget:\nActually, 180 EUR instead of 150 EUR.';
+    const plan = await answer(t, 'flight budget', 'money', words, proposal);
+    if (proposal === '180 EUR') checkReply(plan, { 'hotel budget': proposal }, ['flight budget']);
+    else checkDispute(plan, [hotel], ['flight budget']);
+    assert.equal(plan.requests.length, 1);
+    assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+    assert.ok(plan.requests[0]?.includes(words.slice(0, -1)));
+  });
+}
