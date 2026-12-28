@@ -84,6 +84,11 @@ import XinuProtocol
       #expect(place.correct(KeptPlace.Row(id: "read", at: 4700)) == -56)
     }
 
+    @Test func aPartialStepWhileWaitingDoesNotPushTheTargetFurtherDown() {
+      let partway = KeptPlace.Look(y: 746, length: 7900)
+      #expect(moves([(Self.grown, "m1"), (partway, "m1"), (Self.landed, "m1")]) == [4600, 4600, nil])
+    }
+
     /// The first measurement and its correction can both precede the final layout of a long answer.
     @Test func aSecondMeasurementKeepsTheSameLineUntilTheReaderMoves() {
       var place = KeptPlace()
