@@ -66,9 +66,9 @@ export interface OldChatsParts {
 type Became = 'kept' | 'there' | 'forgotten' | 'secret_only' | 'changed';
 /** `name`: what the file calls it, as a report may say it. */
 type Named = OldChat & Pick<SeenChat, 'key' | 'name' | 'begins'> & { last: number | null };
-/** What becomes of the conversations of one file, the newest first. */
 const UNCHECKED = 'I could not check all earlier deletions within the search limit, so I left this file out';
 
+/** What becomes of the conversations of one file, the newest first. */
 type Take = (f: Sorted, chats: Named[], beyond: number, omitted: number) => Promise<ReportItem>;
 
 /** The conversations of an earlier assistant (R-518): counted by the first import, and kept by the one after the tap. */

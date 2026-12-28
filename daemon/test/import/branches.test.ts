@@ -3,7 +3,7 @@ import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { matchBranches } from '../../src/bots/import/chats/claims.ts';
-import { type Counted, asCounted, countedIn } from '../../src/bots/import/chats/counted.ts';
+import { type SeenFile, asCounted, countedIn } from '../../src/bots/import/chats/counted.ts';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
 import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
@@ -749,7 +749,7 @@ test('chats.remember: removing a name preserves why other conversations stayed o
   await bringAgain(x, { root });
   const key = chatOf(x, 'Dusk.');
   const chat = { key, count: 2, digest: 'known', name: 'At the pier' };
-  const counted: Counted = new Map([
+  const counted = new Map<string, SeenFile>([
     [path, { chats: [chat], beyond: 2, omitted: 1 }],
     ['sessions/more.json', { chats: [], beyond: 3, unchecked: true }],
   ]);
