@@ -153,7 +153,8 @@ private let makers: [String: [String]] = {
     #expect(pieces.count == 7)
     #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
     let span = rule.spans[4]
-    let change = try #require(RuleText.change(rule, span, to: try #require(span.choices?.last)))
+    let other = try #require(span.choices?.last)
+    let change = try #require(RuleText.change(rule, span, to: other))
     #expect(change.route == "PATCH /house/rules/primary/hall-light")
     #expect(
       change.body
