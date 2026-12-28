@@ -41,17 +41,13 @@ export const ENDED_BY_ANSWER = 'ended_by_answer';
  */
 const IN_DOUBT = 'in_doubt';
 /**
- * What holds now in the place of a row, also under another key. A purge deletes the successor without changing
- * history. Only across that gap, follow the restored copy of the very same statement, never a later saying of it.
+ * What holds now in the place of a row, also under another key. Where a purge removed an intermediate row, its
+ * replacement is still recorded by id. Never infer succession from a later statement with the same value.
  */
-export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?)
-  UNION SELECT coalesce(n.id, (
-    SELECT b.id FROM facts b WHERE b.source_msg = f.source_msg AND b.source_msg <> '' AND b.n > f.n
-      AND b.scope = f.scope AND b.subject = f.subject AND b.predicate = f.predicate AND b.value = f.value
-      AND EXISTS (SELECT 1 FROM memory_audit WHERE op = '${IN_DOUBT}' AND target = b.id)
-    ORDER BY b.n LIMIT 1
-  )) FROM line JOIN facts f ON f.id = line.id LEFT JOIN facts n ON n.id = f.superseded_by
-  WHERE f.superseded_by IS NOT NULL)
+export const CURRENT = `WITH RECURSIVE line(id) AS (SELECT id FROM facts WHERE id = ?
+  UNION SELECT f.superseded_by FROM line JOIN facts f ON f.id = line.id WHERE f.superseded_by IS NOT NULL
+  UNION SELECT a.after FROM line JOIN memory_audit a ON a.target = line.id AND a.op = 'replace'
+    WHERE NOT EXISTS (SELECT 1 FROM facts f WHERE f.id = line.id))
   SELECT f.id FROM line JOIN facts f ON f.id = line.id WHERE f.valid_to IS NULL`;
 /** Which of these came back like that. */
 export const inDoubt = (r: Reader, ids: readonly string[]): ReadonlySet<string> =>

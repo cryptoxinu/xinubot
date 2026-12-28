@@ -374,3 +374,17 @@ test('settled.repeated_place: another trip to the same city cannot date an airpo
     assert.deepEqual(airport(s), taken('Lisbon', { isOpen: true }), quote);
   }
 });
+
+test('settled.other_clause: a trip in the same sentence cannot delay a present correction', async (t) => {
+  const change = 'My home airport is Lisbon now';
+  const words = `${change} and my sister flies to Lisbon on 1 May 2027`;
+  for (const quote of [change, words]) {
+    const s = await lab(
+      t,
+      () => ({ answer: 'later', from: '2027-05-01', quote }),
+      ['My home airport is Porto', fact('home_airport', 'Porto')],
+      [words, fact('home_airport', 'Lisbon', { span: change, updates: row('Porto') })],
+    );
+    assert.deepEqual(airport(s), taken('Lisbon', { isOpen: true }), quote);
+  }
+});

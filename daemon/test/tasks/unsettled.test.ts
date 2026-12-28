@@ -22,7 +22,7 @@ const FINDS: Record<string, JsonObject> = {
   'I might live in Porto': item({ predicate: 'lives_in', value: 'Porto', stance: 'guessed' }),
 };
 /** What the whole daemon does with a task once the owner has told of two places. */
-async function day(t: TestContext, settles: Settles, news = false) {
+async function day(t: TestContext, settles: Settles, news: 'same' | 'guess' | false = false) {
   const title = news ? 'Local news' : 'Flight search';
   const when = news ? 'Whenever I ask for local news' : 'Whenever I ask for a flight';
   const input = news ? { name: 'lives in', type: 'place' } : { name: 'home airport', type: 'airport' };
@@ -76,12 +76,13 @@ async function day(t: TestContext, settles: Settles, news = false) {
       signed(tx, { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything', at: Date.now() }),
     );
     await tell(`${when}, look at Wayline for the place the owner lives in.`);
-    await tell('I live in Porto.');
-    await tell('My sister thinks I live in Bonn.');
+    const here = news === 'same' ? thread : undefined;
+    await tell('I live in Porto.', here);
+    await tell('My sister thinks I live in Bonn.', here);
     const [bonn] = d.rows("SELECT id FROM facts WHERE value = 'Bonn'");
     assert.ok(typeof bonn?.['id'] === 'string');
     await d.phone.change('POST', '/memory/forget', { refs: [bonn['id']], reason: '' });
-    await tell('I might live in Porto.', thread);
+    if (news === 'guess') await tell('I might live in Porto.', thread);
   } else {
     await tell(`${when}, look at Wayline, from my home airport.`);
     await tell('My home airport is Porto.');
@@ -98,7 +99,13 @@ async function day(t: TestContext, settles: Settles, news = false) {
 const tail = (d: TeachDay): string => d.lines.slice(-8).join('');
 
 test('tasks.guess: a guess in this thread leaves the restored place in doubt on the approval', async (t) => {
-  const { note, rule } = await day(t, (_, words) => isOver(words), true);
+  const { note, rule } = await day(t, (_, words) => isOver(words), 'guess');
+  assert.match(rule, /goes by Porto for "lives in".* not settled/);
+  assert.match(note, /lives in: Porto \(from: memory; [^)]*not settled/);
+});
+
+test('tasks.forgotten: the same thread cannot supply a forgotten place or settle the old one', async (t) => {
+  const { note, rule } = await day(t, (_, words) => isOver(words), 'same');
   assert.match(rule, /goes by Porto for "lives in".* not settled/);
   assert.match(note, /lives in: Porto \(from: memory; [^)]*not settled/);
 });
@@ -116,7 +123,14 @@ test('tasks.settled: once the owner has said that the first is over, the task ta
 });
 
 /** The phone answers the question that code asked. Only a requested fallback contributes a model value. */
-async function answer(t: TestContext, name: string, type: string, text: string, fallback?: string) {
+async function answer(
+  t: TestContext,
+  name: string,
+  type: string,
+  text: string,
+  fallback?: string,
+  remembered = true,
+) {
   const requests: string[] = [];
   const d = await teachDay(t, {
     writes: () =>
@@ -131,7 +145,7 @@ async function answer(t: TestContext, name: string, type: string, text: string, 
     reads(request) {
       if (request.includes('<names>')) {
         requests.push(request);
-        return { [name]: fallback ?? null };
+        return { [name]: fallback ?? null, ...(remembered ? {} : { 'hotel budget': fallback ?? null }) };
       }
       const over = settledIn(request, NOT_SAID);
       if (over instanceof Error) throw over;
@@ -161,8 +175,7 @@ async function answer(t: TestContext, name: string, type: string, text: string, 
   });
   for (const said of [
     `Whenever I ask for a flight, look at Wayline, with a ${name} and hotel budget.`,
-    'My hotel budget is 120 euros.',
-    'My hotel budget is 150 euros.',
+    ...(remembered ? ['My hotel budget is 120 euros.', 'My hotel budget is 150 euros.'] : []),
   ]) {
     assert.equal(await d.ask(await d.thread(), said), 'succeeded', tail(d));
     await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
@@ -171,16 +184,30 @@ async function answer(t: TestContext, name: string, type: string, text: string, 
   assert.equal(await d.ask(thread, 'Flight search, please.'), 'needs_owner', tail(d));
   const card = d.question(thread);
   assert.ok(card !== null);
-  assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
+  if (remembered) assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
   const [run] = d.rows('SELECT run_id FROM cards WHERE id = ?', card.id);
   await d.phone.answer(card.id, { text });
   assert.equal(await d.settled(String(run?.['run_id']), 'needs_owner'), 'succeeded', tail(d));
   if (fallback !== undefined) {
     assert.equal(requests.length, 1);
-    assert.doesNotMatch(requests[0] ?? '', /hotel budget/i);
+    if (remembered) assert.doesNotMatch(requests[0] ?? '', /hotel budget/i);
   }
   const [plan] = d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1');
-  return JSON.parse(String(plan?.['plan'])) as { inputs: JsonObject[]; missing: string[] };
+  const result = () => {
+    const [step] = d.rows(
+      "SELECT result_blob FROM steps WHERE tool = 'ask_owner' AND run_id = ? ORDER BY n DESC LIMIT 1",
+      String(run?.['run_id']),
+    );
+    const raw = d.host.port('blobs').readNow(String(step?.['result_blob']));
+    assert.ok(raw);
+    const { result } = JSON.parse(new TextDecoder().decode(raw)) as {
+      result: { content: { text: string }[]; labels: JsonObject };
+    };
+    const { task } = JSON.parse(result.content[0]?.text ?? '') as { task: JsonObject };
+    return { task, labels: result.labels };
+  };
+  const saved = JSON.parse(String(plan?.['plan'])) as { inputs: JsonObject[]; missing: string[] };
+  return { ...saved, result, requests };
 }
 
 const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
@@ -237,3 +264,38 @@ test('tasks.fallback: a separate flight amount can equal the hotel amount', asyn
   ]);
   assert.deepEqual(plan.missing, []);
 });
+
+test('tasks.excluded: a parenthetical exclusion leaves the remembered budget in doubt', async (t) => {
+  const plan = await answer(t, 'flight budget', 'money', 'Flight budget: 180 EUR (not hotel budget)');
+  assert.deepEqual(plan.inputs, [{ name: 'flight budget', value: '180 EUR', from: 'answer' }, hotel]);
+  assert.deepEqual(plan.missing, []);
+});
+
+test('tasks.resumed: the result keeps the source, uncertainty and private labels of a memory', async (t) => {
+  const plan = await answer(t, 'flight budget', 'money', '900 euros');
+  const { task, labels } = plan.result();
+  assert.deepEqual(task['provenance'], {
+    'flight budget': { from: 'answer' },
+    'hotel budget': { from: 'memory', notSettled: true },
+  });
+  assert.deepEqual(labels, {
+    spaces: [],
+    private: true,
+    untrusted: false,
+    privateSources: ['memory:personal'],
+  });
+});
+
+for (const model of [false, true]) {
+  test(`tasks.equal_missing: both labelled answers count via ${model ? 'model' : 'rules'}`, async (t) => {
+    const amount = model ? 'now 180 EUR instead of 220 EUR' : '180 EUR';
+    const words = `Flight budget: ${amount}. Hotel budget: ${amount}.`;
+    const plan = await answer(t, 'flight budget', 'money', words, model ? '180 EUR' : undefined, false);
+    assert.deepEqual(plan.inputs, [
+      { name: 'flight budget', value: '180 EUR', from: 'answer' },
+      { name: 'hotel budget', value: '180 EUR', from: 'answer' },
+    ]);
+    assert.deepEqual(plan.missing, []);
+    assert.equal(plan.requests.length, model ? 1 : 0);
+  });
+}

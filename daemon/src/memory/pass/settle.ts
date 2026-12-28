@@ -16,7 +16,7 @@ import {
   request,
   weekday,
 } from './ask.ts';
-import type { Decision, Statement, Turn } from './decide.ts';
+import { type Decision, type Statement, type Turn, timeClause } from './decide.ts';
 import { bears, placeIn } from './evidence.ts';
 import { isMoney, isTheirs } from './matter.ts';
 import { NEXT_WORD, clausesOf, sentencesOf } from './own-words.ts';
@@ -171,7 +171,12 @@ function saysIt(
     const start = message.start + s.start;
     const sentence = { start, end: message.start + s.end };
     if (!about(sentence)) continue;
-    if (answer === 'later' && !withIsoDays(s.text, today).includes(from)) continue;
+    // A trip to the same place can have its own date in the very same sentence.
+    if (answer === 'later') {
+      if (own === null) continue;
+      const clause = timeClause(s.text, { start: own.start - start, end: own.end - start });
+      if (!withIsoDays(clause, today).includes(from)) continue;
+    }
     const clauses = [
       sentence,
       ...clausesOf(s.text).map((c) => ({ start: start + c.start, end: start + c.end })),

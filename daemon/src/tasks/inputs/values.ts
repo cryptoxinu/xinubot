@@ -167,7 +167,7 @@ function numberIn(name: string, words: string, today: Day): Read {
 }
 
 /** "Not Sixt", "Hertz instead of Sixt": what is named after these words is not wanted. */
-const NOT_THIS =
+export const NOT_THIS =
   /(?<!\p{L}|(?:why|if) )(?:not|never|without|except|neither|instead of|than|nicht|kein\p{L}*|ohne|statt)(?:\s+(?:at|with|from|the|a|an|or|nor|and|oder|und)(?!\p{L}))*\s+$/iu;
 /** The one of the fixed choices that is named. Of two nobody but the owner can say which. */
 function choiceIn(choices: readonly string[], words: string): Read {
