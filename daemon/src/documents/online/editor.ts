@@ -254,7 +254,9 @@ export class OnlineEditor {
       : [];
     const all = [...lost, ...same].map((e) => e.id);
     const last = all.at(-1);
-    if (last === undefined || last === named) return all;
+    if (last === named) return all;
+    if (last === undefined)
+      throw new XinuError('conflict', 'there is nothing to repeat by that name. Nothing was sent');
     const found = same.at(-1);
     throw new XinuError('conflict', found === undefined ? whyNotBlindly(last) : whyNotAgain(found, true));
   }
