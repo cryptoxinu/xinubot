@@ -49,7 +49,7 @@ import XinuVaultBox
   /// The list says how many, and one signature shows just those (R-691).
   @Test func whatNoDeviceSeesIsShownWithOneSignature() async throws {
     let (device, workspace) = try await first()
-    let desk = workspace.secrets
+    let desk: VaultDesk = workspace.secrets
     #expect(desk.content.elsewhere == 0 && desk.content.unseen == nil)
     await daemon.turn {
       $0.room.elsewhere = [login("itm_8")]

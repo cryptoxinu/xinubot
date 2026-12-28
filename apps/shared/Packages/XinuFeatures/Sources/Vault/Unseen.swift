@@ -62,7 +62,7 @@ struct UnseenView: View {
   let mayShow: Bool
   var problem: String?
 
-  static func title(_ count: Int) -> String {
+  nonisolated static func title(_ count: Int) -> String {
     count == 1
       ? "One thing can’t be seen on any device" : "\(count) things can’t be seen on any device"
   }
