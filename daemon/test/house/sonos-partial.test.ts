@@ -63,7 +63,7 @@ test('daemon.house_speakers: an approved start that only turned down another roo
   const outcome = d.host.port('house').acts.outcomeOf(Number(row?.['id']));
   assert.equal(outcome?.result, 'failed');
   assert.match(outcome.words ?? '', /turned down Study speaker/);
-  assert.match(outcome.words ?? '', /Still too loud: Bath speaker/);
+  assert.match(outcome.words ?? '', /Bath speaker stayed too loud/);
 
   // The study is now within its limit. This time nothing changed.
   const refused = await start();
@@ -81,7 +81,10 @@ test('daemon.house_speakers: an approved start that only turned down another roo
   assert.equal(response.words, response.outcomes[0]?.words);
   assert.match(response.words ?? '', /Study speaker/);
   assert.match(response.words ?? '', /Kitchen speaker/);
-  assert.equal(kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')), false);
+  assert.equal(
+    kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')),
+    false,
+  );
   assert.equal(study.volume, 50);
 });
 

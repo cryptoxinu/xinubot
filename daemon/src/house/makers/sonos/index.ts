@@ -81,15 +81,18 @@ class PartialStart extends Error {}
 
 /** Leave room in the 300 characters of an outcome for both what changed and why nothing began. */
 function partialStart(lower: string[], unsure: string[], loud: string[], silent: string[]): string {
+  const groups = [lower, unsure, loud, silent].filter((names) => names.length > 0);
+  // The five sentences below use at most 130 characters besides the names.
+  const space = (300 - 130) / groups.length;
   const rooms = (names: string[]): string => {
     const all = listed(names);
-    return all.length <= 48 ? all : `${names.length} speaker${names.length === 1 ? '' : 's'}`;
+    return all.length <= space ? all : `${names.length} speaker${names.length === 1 ? '' : 's'}`;
   };
   const lines = ['Playback did not start.'];
   if (lower.length > 0) lines.push(`I turned down ${rooms(lower)}.`);
-  if (unsure.length > 0) lines.push(`I may have turned down ${rooms(unsure)}.`);
-  if (loud.length > 0) lines.push(`Still too loud: ${rooms(loud)}.`);
-  if (silent.length > 0) lines.push(`Volume unknown: ${rooms(silent)}.`);
+  if (unsure.length > 0) lines.push(`I may have turned down ${rooms(unsure)} but couldn't check.`);
+  if (loud.length > 0) lines.push(`${rooms(loud)} stayed too loud.`);
+  if (silent.length > 0) lines.push(`I couldn't check ${rooms(silent)}.`);
   return lines.join(' ');
 }
 
@@ -401,7 +404,7 @@ export class Sonos {
     });
     if (unsure.length > 0 || (lower.length > 0 && tooLoud.length + unheard.length > 0))
       throw new PartialStart(partialStart(lower, unsure, tooLoud, unheard));
-    if (ownError !== undefined) throw ownError;
+    if (ownError instanceof Error) throw ownError;
     if (tooLoud.length + unheard.length > 0) throw new CannotDo(notTurnedDown(tooLoud, unheard));
   }
   /** What it does once it has made up its mind. */
