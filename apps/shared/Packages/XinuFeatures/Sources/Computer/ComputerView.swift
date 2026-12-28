@@ -86,7 +86,7 @@ struct ComputerView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .safeAreaInset(edge: .top, spacing: Space.m) { if !isBeside, !isTakenOnMac { header } }
     .overlay {
-      if isBeside { layers.clipShape(.rect(cornerRadius: Corner.panel)) } else { layers }
+      if isBeside { layers.panelShape() } else { layers }
     }
     .background(isBeside ? Color.clear : Tint.camera, ignoresSafeAreaEdges: .all)
     .environment(\.colorScheme, isBeside ? scheme : .dark)

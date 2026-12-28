@@ -9,11 +9,11 @@ import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
 import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
-import { visible } from './odd-characters.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 import { sendIfAllowed } from '../voices/ports.ts';
+import { insideQuotes, outsideName } from './outside-name.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -31,7 +31,7 @@ const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 /** The names that stand in a value, each marked, on one line. */
 const listed = (v: Json | undefined): string =>
   Array.isArray(v) && v.length > 0 ? v.map((x) => quote(typeof x === 'string' ? x : '?')).join(', ') : '';
-const quote = (s: string): string => `"${visible(s).replaceAll('"', "'")}"`;
+const quote = (s: string): string => `"${insideQuotes(s)}"`;
 const fields = (v: Json): JsonObject => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
 
 /**
@@ -267,7 +267,7 @@ function ofSkill(
   value: Json,
 ): string[] {
   const from = bot !== undefined ? ` of the bot ${bot}` : source === 'shared' ? '' : ` from ${source}`;
-  const name = `The skill "${skill}"${from}`;
+  const name = `The skill "${outsideName(skill)}"${from}`;
   if (value === null) return [`${name} has no setting any more.`];
   const { enabled, bots, scripts, vouched, localSummary } = fields(value);
   if (enabled !== true) return [`${name} is off.`];

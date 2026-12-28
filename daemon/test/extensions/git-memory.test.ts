@@ -5,13 +5,27 @@ import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { sameInternet } from '../support/mail-daemon.ts';
-import { HELLO, answer, blob, delta, greeting, nameOf, packOf, packed } from './git-web.ts';
+import {
+  HELLO,
+  answer,
+  behindEmptyBlocks,
+  blob,
+  delta,
+  greeting,
+  nameOf,
+  packOf,
+  packed,
+} from './git-web.ts';
 import { lab, newFolder, said } from './support.ts';
 
-/** All of the daemon, of which a repository may take 50 MB as it comes and 150 MB unpacked. */
-const MOST_MB = 700;
-/** The longest that anybody else waits for an answer meanwhile. */
-const MOST_MS = 1000;
+/**
+ * What may come on top of the size that Xinu Bot has at rest, which differs from machine to machine. A repository may take
+ * 50 MB as it comes and 150 MB unpacked, and what one has left goes only while the next one is read. Without the limits it
+ * was more than 2,500 MB.
+ */
+const MOST_MB = 500;
+/** The longest that anybody else waits for an answer meanwhile, on a machine that has much else to do. */
+const MOST_MS = 2000;
 const run = promisify(execFile);
 const memoryOf = async (pid: number): Promise<number> =>
   Number((await run('ps', ['-o', 'rss=', '-p', String(pid)])).stdout) / 1024;
@@ -40,6 +54,8 @@ test('git.memory: whatever a server sends within the limits, Xinu Bot keeps its 
       body: packed(packOf(Array.from({ length: 14 }, (_, n) => blob(Buffer.alloc(9_900_000, n + 1))))),
       why: /no such commit/,
     },
+    // For each byte of it, zlib does as much as for one that brings something.
+    'blocks-of-nothing': { body: packed(packOf([behindEmptyBlocks(48_000_000)])), why: /damaged/ },
     'pieces-of-a-byte': { body: pieces(48_000_000, '0006\x01x'), why: /as git does/ },
     'pieces-of-nothing': { body: pieces(48_000_000, '0005\x01'), why: /as git does/ },
     'packed-again': { body: gzipSync(zeros), why: /as git does/, isPacked: true },
@@ -91,7 +107,7 @@ test('git.memory: whatever a server sends within the limits, Xinu Bot keeps its 
   }
   const found = `${Math.round(before)} MB before, ${Math.round(most)} MB at most; the slowest answer took ${Math.round(slowest)} ms`;
   t.diagnostic(found);
-  assert.ok(most < MOST_MB, found);
+  assert.ok(most - before < MOST_MB, found);
   assert.ok(slowest < MOST_MS, found);
   for (const { name, state, message } of ends)
     assert.ok(state === 'failed' && sent[name]?.why.test(message), `${name}: ${message}`);

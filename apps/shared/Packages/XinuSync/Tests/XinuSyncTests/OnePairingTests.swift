@@ -11,13 +11,12 @@ import XinuVerify
 @testable import XinuSync
 
 /// ST-174. Everything on the device belongs to one pairing. Nothing that was made for one Mac reaches another.
-@MainActor @Suite struct OnePairingTests {
+@MainActor @Suite(.closesFirst) struct OnePairingTests {
   let mac = FakeDaemon(host: "a.example.net")
   let other = FakeDaemon(host: "b.example.net")
-  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let folder = Opened.folder()
 
   private func phone() -> Phone { Phone([mac, other], folder: folder) }
-  private func clean() { try? FileManager.default.removeItem(at: folder) }
 
   /// Pairs with the first Mac and leaves unsent words, a file and a half-written text behind.
   private func pairedWithWork() async throws -> Phone {
@@ -50,7 +49,6 @@ import XinuVerify
 
   /// A Mac from before the link refuses a claim with a field that it does not know.
   @Test func aMacWithANameHearsNothingOfTheLink() async throws {
-    defer { clean() }
     let phone = phone()
     await phone.client.start()
     _ = try await phone.pair(.first, mac)
@@ -63,7 +61,6 @@ import XinuVerify
   }
 
   @Test func newKeysAreOnlyForTheSameMac() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     phone.vault.state.withLock { $0.changeFaces() }
     phone.client.beginPairing(.newKeys)
@@ -80,7 +77,6 @@ import XinuVerify
 
   /// R-544. Without the proof nothing is said to it, nothing is handed over, and what was not sent is here to be copied.
   @Test func aMacWithoutTheProofGetsANewDevice() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     var old = try #require(phone.identity)
     // How far the log of the first Mac was read, and that something in it was not right.
@@ -148,7 +144,6 @@ import XinuVerify
 
   /// A phone that was paired before the secret was there gives it at the next opening, once.
   @Test func anOlderPairingGivesItsSecretToo() async throws {
-    defer { clean() }
     let phone = phone()
     await phone.client.start()
     let workspace = try await phone.pair(.first, mac)
@@ -170,7 +165,6 @@ import XinuVerify
   }
 
   @Test func anotherMacBeginsWithNothing() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     // Nobody answers, and removing the pairing works all the same.
     await phone.client.wipe()
@@ -195,7 +189,6 @@ import XinuVerify
   }
 
   @Test func aFailedRemovalBlocksTheNextPairing() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     phone.mirror.breaks.withLock { $0 = true }
     await phone.client.wipe()
@@ -221,7 +214,6 @@ import XinuVerify
 
   /// The system's service for notices can stand still. The keys must not wait for it, and neither must the next pairing.
   @Test func aRemovalDoesNotWaitForTheNotices() async throws {
-    defer { clean() }
     let (vault, notifier) = (SoftwareVault(), SilentNotifier())
     let keys = KeyRef(with: mac.publicKey)
     _ = vault.makeDeviceKey(keys)
@@ -247,7 +239,6 @@ import XinuVerify
 
   /// A reminder that was set for later would still show its words on a phone that was removed.
   @Test func aRemovalTakesWhatWasScheduled() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     phone.notifier.show(Notice(id: "shown", title: "", body: "canary"))
     phone.notifier.schedule(
@@ -259,7 +250,6 @@ import XinuVerify
   }
 
   @Test func aSecondCodeMeansUnpairFirst() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     #expect(phone.client.beginPairing(.first) == .alreadyPaired)
     // Twice at once, with the other Mac's valid code.
@@ -289,7 +279,6 @@ import XinuVerify
 
   /// The journal says what comes before it is done. The last word is that the Mac has the secret of this device.
   @Test func everyStepIsWrittenDownFirst() async throws {
-    defer { clean() }
     let phone = phone()
     await phone.client.start()
     phone.end.forget()
@@ -318,7 +307,6 @@ import XinuVerify
   }
 
   @Test func aRefusedPairingLeavesTheJournalAsItWas() async throws {
-    defer { clean() }
     await mac.turn { $0.macSaysYes = false }
     let phone = phone()
     await phone.client.start()
@@ -337,7 +325,6 @@ import XinuVerify
 
   /// Keys and data were made for one daemon key. A record that names another opens nothing.
   @Test func anotherKeyOpensNothing() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     if case .open(let workspace) = phone.client.phase { await workspace.close() }
     let old = try #require(phone.identity)
@@ -358,7 +345,6 @@ import XinuVerify
 
   /// Unpaired without a network. A notification and a copy in the viewer are data of the pairing too.
   @Test func unpairingLeavesNothing() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     let workspace = try opened(phone.client)
     phone.notifier.show(Notice(id: "canary", title: "Plans", body: "canary"))
@@ -373,7 +359,6 @@ import XinuVerify
   }
 
   @Test func lateWordsOfTheOldMacChangeNothing() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     let old = try opened(phone.client)
     await phone.client.wipe()
@@ -388,7 +373,6 @@ import XinuVerify
   }
 
   @Test func onePairingAtATime() async throws {
-    defer { clean() }
     let phone = phone()
     await phone.client.start()
     phone.client.beginPairing(.first)
@@ -403,7 +387,6 @@ import XinuVerify
   }
 
   @Test func whatWasCancelledNeverCounts() async throws {
-    defer { clean() }
     await mac.turn { $0.macSaysYes = nil }
     let phone = phone()
     await phone.client.start()
@@ -441,7 +424,6 @@ import XinuVerify
       let mac = FakeDaemon(host: "a.example.net")
       let folder = folder.appending(path: "\(steps)")
       let phone = Phone([mac], folder: folder)
-      defer { clean() }
       await mac.add(thread: plainThread())
       await phone.client.start()
       let first = try await phone.pair(.first, mac)
@@ -489,7 +471,6 @@ import XinuVerify
       let (mac, other) = (FakeDaemon(host: "a.example.net"), FakeDaemon(host: "b.example.net"))
       let folder = folder.appending(path: "\(steps)")
       let phone = Phone([mac, other], folder: folder)
-      defer { clean() }
       await phone.client.start()
       let first = try await phone.pair(.first, mac)
       await first.pauseSync()
@@ -529,7 +510,6 @@ import XinuVerify
 
   /// A store that an earlier version or a restored disk left under the present name.
   @Test func anOldQueueOnDiskIsNeverOpened() async throws {
-    defer { clean() }
     let phone = phone()
     await phone.client.start()
     let workspace = try await phone.pair(.first, other)
@@ -557,7 +537,6 @@ import XinuVerify
   }
 
   @Test func aRestoredMacGetsNothing() async throws {
-    defer { clean() }
     let phone = try await pairedWithWork()
     let workspace = try opened(phone.client)
     // The same address, another key.

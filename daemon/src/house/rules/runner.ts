@@ -30,6 +30,7 @@ import { NO_ANSWER } from './still.ts';
 import { ruleIn } from './triggers.ts';
 import { type HouseRule, WINDOW, isSame } from './types.ts';
 import { holds } from './when.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 /** An act that nobody answers is tried again, so often and this far apart (R-482, point 4). */
 const TRIES = 3;
@@ -40,7 +41,7 @@ export const NOT_SAFE = 'house_not_safe';
 const STARTS = ['calendar', 'tracker', 'bot'];
 
 const keyOf = ({ part, ability }: Pick<Target, 'part' | 'ability'>): string => `${part}|${ability}`;
-export const quoted = (name: string): string => `“${name}”`;
+export const quoted = (name: string): string => `“${insideQuotes(name)}”`;
 export const timeAt = (at: number, zone: string): string =>
   Temporal.Instant.fromEpochMilliseconds(at)
     .toZonedDateTimeISO(zone)

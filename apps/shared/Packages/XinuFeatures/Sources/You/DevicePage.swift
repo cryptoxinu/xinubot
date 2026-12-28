@@ -120,6 +120,7 @@ struct SidePage<Content: View, Buttons: View, Tools: View>: View {
             .frame(height: Space.xxl).offset(y: -Space.xxl)
             .allowsHitTesting(false).accessibilityHidden(true)
           }
+          .accessibilityElement(children: .contain).accessibilityIdentifier("page.foot")
       }
     }
   }

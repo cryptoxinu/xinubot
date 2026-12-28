@@ -18,8 +18,8 @@ export interface ImportJob {
   /** What this program has written beside the body: by `prepare`, or by the import that this one follows. */
   more: JsonObject;
   /**
-   * Writes what the owner sees of it. `also`: after that, in the same transaction. `keepsInput`: another import of the
-   * same thing can follow, so what names it stays, with this beside it.
+   * Writes what the owner sees. In the same transaction, `also` can then queue a proposal and set its id on the
+   * report. With `keepsInput` another import of the same thing can follow, so what names it stays, with this beside it.
    */
   report(
     r: JsonObject,
@@ -65,7 +65,7 @@ export interface Importers {
   tidy(kind: ImportKind): void;
 }
 /** So often one that takes long begins without having come to an end or to a stop in good order. */
-const MOST_STARTS = 2;
+export const MOST_STARTS = 2;
 /** The reason of a signal that a stop of the program has aborted, and not the owner. */
 export const CLOSING = 'closing';
 declare module '../../host.ts' {
@@ -172,7 +172,8 @@ export class Imports implements Importers {
     // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
     const row = r
       .prepare(
-        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items', '$.starts'), report) AS report
+        `SELECT id, kind, state,
+           iif(state = 'reading', json_remove(report, '$.items', '$.starts'), json_remove(report, '$.fetches')) AS report
          FROM imports WHERE id = ?`,
       )
       .get([id]);
@@ -347,7 +348,17 @@ export class Imports implements Importers {
           ...[JSON.stringify(value), state, id],
         ]);
         if (state !== 'reading') dropParts(t, id);
+        const before = r['proposalId'];
         also?.(t);
+        const proposalId = r['proposalId'];
+        if (typeof proposalId === 'string' && proposalId !== before) {
+          // The offer needs the stored report first. Preserve any changes made to that row by the callback.
+          const patch = this.#o.redactor().redactJson({ proposalId }, 'store', { thread: null });
+          t.prepare('UPDATE imports SET report = json_patch(report, ?) WHERE id = ?').run([
+            JSON.stringify(patch.value),
+            id,
+          ]);
+        }
         if (importer?.readOnce !== true || state === 'reading') return;
         forgetInput(t, this.#o.blobs(), id);
         if (keepsInput !== undefined && handed !== null) {

@@ -388,10 +388,14 @@ import XinuSync
 
   @Test func aBotThatOnlyLooksThingsUpHasNothingTurnedOn() async throws {
     let (demo, workspace) = try await open(.empty)
+    let bot = "poppy"
+    await demo.daemon.turn {
+      $0.bots = [
+        BotRecord(slug: bot, name: "Poppy", state: .active, primary: true, spaces: ["personal"])
+      ]
+    }
     let access = AccessModel(workspace: workspace)
     try await turnedOn(access, workspace)
-    let bots = await demo.daemon.bots
-    let bot = try #require(bots.first?.slug)
     #expect(access.isFull(bot) && !access.waitsForMode(bot))
     let mode = Rules.Item(
       kind: "bot_permission", key: "\(bot).mode", value: .string("read_only"))

@@ -75,6 +75,8 @@ test('tg.token_check: each setting that is missing has its sentence, and nothing
   assert.ok(asks?.diff.includes(SETUP_WORDS) === true, asks?.diff);
   assert.match(asks.diff, /This is for the Telegram connection ".+" in Personal\./);
   await allow(x, id);
+  const signed = await x.phone.view(id);
+  assert.deepEqual([signed?.step?.n, signed?.next, signed?.pendingId], [6, 'signature', undefined]);
   assert.equal((await look(x, id)).step?.n, 7);
   const [, secret = ''] = bot.token.split(':');
   assert.ok(!everything(x).includes(secret), 'the token stands in a row or in the log');

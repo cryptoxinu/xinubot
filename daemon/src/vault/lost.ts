@@ -5,6 +5,7 @@ import type { FirstMessage, HandlerAnswer } from '../runtime/turn-handlers.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { paperIs } from './asks.ts';
 import { PAPER, hadKey, openers, ownerKeyOf, wrapFor } from './setup.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -69,7 +70,11 @@ function meant(r: Reader, kind: Kind | null, own: string | null): Device[] {
        ORDER BY state = 'revoked', revoked_at DESC, created_at DESC`,
     )
     .all([own, kind])
-    .map((d) => ({ id: String(d['id']), name: String(d['name']), isGone: d['state'] === 'revoked' }));
+    .map((d) => ({
+      id: String(d['id']),
+      name: insideQuotes(String(d['name'])),
+      isGone: d['state'] === 'revoked',
+    }));
 }
 
 const list = (names: readonly string[]): string =>

@@ -10,7 +10,7 @@ import XinuVerify
 @testable import XinuSync
 
 /// Pairing with a code that names the link. The host lets a key in only while it is on the list, as `xinu-link` does.
-@MainActor @Suite("link.code_key") struct LinkPairingTests {
+@MainActor @Suite("link.code_key", .closesFirst) struct LinkPairingTests {
   private let daemon: FakeDaemon
   private let mac: Mac
   private let vault = SoftwareVault()
@@ -35,17 +35,18 @@ import XinuVerify
 
   private func client(_ mirror: any MirrorVault = MemoryVault()) -> Client {
     let (mac, door, place, line) = (mac, door, place, line)
-    return Client(
-      platform: Platform(
-        keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
-        session: TestSession()),
-      identities: identities,
-      transport: { asked, secret in
-        guard asked == .link(place), let key = secret.flatMap(LinkKeys.publicKey(of:)) else {
-          return nil
-        }
-        return Listed(inner: mac.daemon.transport, key: key, door: door, line: line)
-      }, clock: QuickClock())
+    return Opened.note(
+      Client(
+        platform: Platform(
+          keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
+          session: TestSession()),
+        identities: identities,
+        transport: { asked, secret in
+          guard asked == .link(place), let key = secret.flatMap(LinkKeys.publicKey(of:)) else {
+            return nil
+          }
+          return Listed(inner: mac.daemon.transport, key: key, door: door, line: line)
+        }, clock: QuickClock()))
   }
 
   private func pairing(_ client: Client) async throws -> Pairing {
@@ -100,8 +101,7 @@ import XinuVerify
 
   @Test("what is here can be read without the key of the link, and pairing again brings it back")
   func withoutTheKey() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let mirror = FolderVault(folder: folder)
     let code = try await code()
     door.list([code.key])

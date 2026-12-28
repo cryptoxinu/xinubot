@@ -51,6 +51,18 @@ import XinuProtocol
     #expect(try await !store.thread(otherThread, limit: 3).more)
   }
 
+  @Test func anOrderCanOnlyLinkToItsOwnThread() async throws {
+    let by = OrderedBy(messageId: ulid("msg", 3), text: "Ordered")
+    let act = ActionStateChanged(actionId: ulid("act", 7), state: .confirmed, ordered: by)
+    try await store.apply(two() + [event(7, .actionState(act), in: otherThread)])
+    let page = try await store.thread(otherThread)
+    #expect(page.earlier.last?.id == by.messageId)
+    let order = try #require(page.orders.first)
+    #expect(order.message == nil && order.back == 0)
+    #expect(try await store.messagesBack(to: by.messageId, in: otherThread) == 0)
+    #expect(try await store.messagesBack(to: by.messageId, in: thread) == 2)
+  }
+
   @Test func aThirdOneShowsWhatWasSaidInBoth() async throws {
     try await store.apply(
       two() + [

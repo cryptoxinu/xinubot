@@ -253,7 +253,7 @@ import XinuVerify
     let part = { (component: String, state: String) in
       HealthLine(
         HealthComponent(
-          component: component, state: state, title: "New messages in Slack",
+          component: component, title: "New messages in Slack", state: state,
           detail: "Every conversation was read within the last minute."))
     }
     let reading = part("reading/acc_1", "ok")

@@ -69,13 +69,23 @@ export async function* readPack(pack: Uint8Array): AsyncGenerator<GitObject> {
   if (at !== end) throw damaged('the pack');
 }
 
-/** Unpacks what starts here and says how many bytes that took: a pack does not name the packed size. */
+/**
+ * What so many bytes can take at most once they are packed, by far: whatever does not shrink grows by an eighth where it is
+ * packed worst, and a head, a sum and some empty blocks come on top.
+ */
+const mostPacked = (size: number): number => size + Math.ceil(size / 4) + 1024;
+
+/**
+ * Unpacks what starts here and says how many bytes that took: a pack does not name the packed size. No more than such an
+ * object can need is looked at, for a stranger can put millions of blocks without a byte before the one that is stated.
+ */
 export function inflated(data: Buffer, size: number): { body: Buffer; used: number } {
   if (size > MAX_OBJECT_BYTES) throw damaged('the pack');
+  const own = data.subarray(0, mostPacked(size));
   // One buffer, with room for one byte too many, so that a larger one is seen and nothing is put together from pieces.
   const how = { info: true, chunkSize: Math.max(size + 1, LEAST_CHUNK), maxOutputLength: Math.max(size, 1) };
   try {
-    const { buffer, engine } = inflateSync(data, how) as unknown as Unpacked;
+    const { buffer, engine } = inflateSync(own, how) as unknown as Unpacked;
     if (buffer.length === size) return { body: buffer, used: engine.bytesWritten };
   } catch {
     // Falls through: whatever went wrong, the pack cannot be used.

@@ -38,6 +38,7 @@ let package = Package(
         .product(name: "XinuSync", package: "XinuSync"),
         .product(name: "DaemonHost", package: "DaemonHost"),
         .product(name: "HelperCore", package: "HelperCore"),
+        .product(name: "HelperTestSupport", package: "HelperCore"),
       ]),
   ],
   swiftLanguageModes: [.v6]

@@ -25,7 +25,7 @@ enum SuggestionWords {
     case .recipe: return "Add this bot?"
     case .trackerField: return "Change this list?"
     case .homeEdit: return "Take over what was changed on disk?"
-    case .extension: return "Add this connector?"
+    case .extension: return "Install this plug-in?"
     case .unknown: return "Is this change right?"
     }
   }

@@ -19,56 +19,74 @@ final class AccessibilityUITests: DemoCase {
     let above = [element("header.back"), element("roster.you")]
     let below = ["composer.text", "signing.scroll", "signing.approve"].map(element)
     // Over the button at the foot of a page the words fade out.
-    let foot = ["rules.allow", "allow.sign", "file.save", "memory.add"].map(element)
+    let foot = ["page.foot", "rules.allow", "allow.sign", "file.save", "memory.add"].map(element)
     let top = above.first(where: \.exists)?.frame.maxY ?? 0
     let ends =
       below.filter(\.exists).map(\.frame.minY) + foot.filter(\.exists).map { $0.frame.minY - 44 }
     return top...(ends.min() ?? app.frame.maxY)
   }
 
-  /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first. `bars`
-  /// are the controls that lie on a bar of glass themselves: each has to be there, and is judged where it lies.
+  /// Words that the audit named and that are looked at once more by themselves.
+  private struct Named {
+    let type: XCUIElement.ElementType
+    let label: String
+    let size: CGSize
+  }
+
+  /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first.
+  /// `bars` are the controls that lie on a bar of glass themselves: each has to be there, and is judged where it lies.
+  /// `over` are those that lie over the words of the page: their contrast is read from the picture. `again`: what leads
+  /// from the start of the app to this screen, so that growing text can be measured on one that began with larger letters.
   private func audit(
-    _ screen: String, with part: String, bars: [String] = [],
-    without left: XCUIAccessibilityAuditType = [],
-    small: ((_ label: String, _ height: CGFloat) -> Void)? = nil
+    _ screen: String, with part: String, bars: [String] = [], over: [String] = [],
+    without left: XCUIAccessibilityAuditType = [], again: (() -> Void)? = nil
   ) throws {
     comesToRest(part)
+    var (faint, small): ([Named], [Named]) = ([], [])
     // The look at growing text moves everything, so contrast is measured before it.
-    try audit(screen, for: .contrast, bars: bars)
-    try audit(screen, for: .all.subtracting(.contrast).subtracting(left), bars: bars, small: small)
+    try audit(screen, for: .contrast, bars: bars, over: over) { faint.append($0) }
+    try audit(
+      screen, for: .all.subtracting(.contrast).subtracting(left), bars: bars, over: over,
+      small: again == nil ? nil : { small.append($0) })
+    for words in faint { standsOut(words, on: screen) }
+    if let again, !small.isEmpty { grow(small, on: screen, again) }
   }
 
   private func audit(
-    _ screen: String, for types: XCUIAccessibilityAuditType, bars: [String],
-    small: ((_ label: String, _ height: CGFloat) -> Void)? = nil
+    _ screen: String, for types: XCUIAccessibilityAuditType, bars: [String], over: [String],
+    faint: ((Named) -> Void)? = nil, small: ((Named) -> Void)? = nil
   ) throws {
     let clear = clear
     let controls = bars.map { id in
       let control = see(id)
       return (id: id, label: control.label, frame: control.frame.insetBy(dx: -1, dy: -1))
     }
-    let pill = element("allow.bot").exists ? element("allow.bot").frame : nil
+    let pills = (["allow.bot"] + over).map(element).filter(\.exists).map(\.frame)
     let seen = types.contains(.contrast) ? app.screenshot() : nil
     try app.performAccessibilityAudit(for: types) { issue in
       guard let element = issue.element else { return true }
       let frame = element.frame
+      let named = Named(type: element.elementType, label: element.label, size: frame.size)
       let isOnBar = controls.contains {
         $0.id == element.identifier || $0.label == element.label && $0.frame.contains(frame)
       }
       if isOnBar {
         // A bar keeps its height: its words stop growing on purpose, and a long name shows its beginning.
         if [.dynamicType, .textClipped].contains(issue.auditType) { return true }
-      } else {
-        guard clear.contains(frame.minY), clear.contains(frame.maxY) else { return true }
+      } else if !clear.contains(frame.minY) || !clear.contains(frame.maxY) {
+        // Under a bar, or where the words fade out over a button. It is looked at again where nothing lies over it.
+        if issue.auditType == .contrast, element.isEnabled, element.label.count > 1 {
+          faint?(named)
+        }
+        return true
       }
       // The letter in a face and the mark of a list are decoration that VoiceOver passes over.
       if element.label.count == 1 { return true }
-      let hasFace = element.identifier == "allow.bot" || frame == pill
+      let isPill = pills.contains { $0.insetBy(dx: -1, dy: -1).contains(frame) }
       switch issue.auditType {
       case .contrast where !element.isEnabled: return true
       // The audit can mistake the face in a pill or glass behind the words for lettering.
-      case .contrast where (isOnBar || hasFace) && (seen?.contrast(in: frame) ?? 0) >= 4.5:
+      case .contrast where (isOnBar || isPill) && (seen?.contrast(in: frame) ?? 0) >= 4.5:
         return true
       // Its words are ink on grey. What is measured there is the face of the bot beside them.
       case .contrast where screen == Self.item && element.label == "Poppy": return true
@@ -81,7 +99,7 @@ final class AccessibilityUITests: DemoCase {
       // An address is what it is.
       case .sufficientElementDescription where Self.addresses.contains(element.label): return true
       case .dynamicType where small != nil:
-        small?(element.label, frame.height)
+        small?(named)
         return true
       default:
         XCTFail("\(screen): \(issue.compactDescription): \(element.label.prefix(60)) \(frame)")
@@ -90,42 +108,98 @@ final class AccessibilityUITests: DemoCase {
     }
   }
 
+  /// Brings the words to where nothing lies over them, and reads from the picture how far they stand out. What does not
+  /// move lies on a bar itself, and is read where it is.
+  private func standsOut(_ words: Named, on screen: String) {
+    let there = element(like: words)
+    guard there.exists else {
+      return XCTFail("\(screen): “\(words.label.prefix(60))” is gone")
+    }
+    for _ in 0..<12 {
+      let (frame, clear) = (there.frame, clear)
+      if clear.contains(frame.minY), clear.contains(frame.maxY) { break }
+      let way =
+        frame.maxY > clear.upperBound
+        ? clear.upperBound - frame.maxY - 8 : clear.lowerBound - frame.minY + 8
+      let most = (clear.upperBound - clear.lowerBound) / 2
+      let from = app.coordinate(withNormalizedOffset: .zero).withOffset(
+        CGVector(dx: app.frame.midX, dy: (clear.lowerBound + clear.upperBound) / 2))
+      from.press(
+        forDuration: 0.05,
+        thenDragTo: from.withOffset(CGVector(dx: 0, dy: min(max(way, -most), most))),
+        withVelocity: .slow, thenHoldForDuration: 0.2)
+      if abs(there.frame.minY - frame.minY) < 1 { break }
+    }
+    let seen = app.screenshot().contrast(in: there.frame.intersection(app.frame)) ?? 0
+    XCTAssertGreaterThanOrEqual(
+      seen, 4.5, "\(screen): “\(words.label.prefix(60))” does not stand out at \(there.frame)")
+  }
+
+  /// The audit changes the letters and looks a moment later. By then the words can have been pushed off the screen, or a
+  /// busy computer has not drawn them anew, and the audit names all of them. So what it names is measured on a screen that
+  /// began with larger letters.
+  private func grow(_ all: [Named], on screen: String, _ again: () -> Void) {
+    let letters = app.launchArguments
+    let wereLarge = letters == Self.largeText
+    app.launchArguments = wereLarge ? Self.largestText : Self.largeText
+    defer { app.launchArguments = letters }
+    app.launch()
+    again()
+    for words in all {
+      let large = element(like: words)
+      // A talk begins at its end and a page at its beginning.
+      for _ in 0..<6 where !large.exists { app.swipeDown() }
+      for _ in 0..<12 where !large.exists { app.swipeUp() }
+      guard large.exists else {
+        XCTFail("\(screen): with larger letters there is no “\(words.label.prefix(60))”")
+        continue
+      }
+      let grown = large.frame.size
+      XCTContext.runActivity(named: "“\(words.label.prefix(30))”: \(words.size), then \(grown)") {
+        _ in
+      }
+      // A line that has room grows in both. One that breaks anew can keep its width, and one that is cut its height.
+      let ratio = max(grown.height / words.size.height, grown.width / words.size.width)
+      // The system lets the largest titles grow less.
+      let least = !wereLarge ? 1.25 : words.size.height < 40 ? 1.6 : 1.3
+      XCTAssertGreaterThan(ratio, least, "\(screen): “\(words.label.prefix(60))” does not grow")
+    }
+  }
+
+  /// The numbers may have changed since: a talk says the time, and how long an answer still counts.
+  private func element(like words: Named) -> XCUIElement {
+    let pattern = NSRegularExpression.escapedPattern(for: words.label)
+      .replacingOccurrences(of: "[0-9]+", with: "[0-9]+", options: .regularExpression)
+    return app.descendants(matching: words.type)
+      .matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
+  }
+
   func testBotsAndTalk() throws {
     start("talks", ["XINU_FACTS": "0"])
     try audit(
       "bots", with: "bot.poppy", bars: ["roster.you", "roster.search", "roster.new_bot"])
     open("poppy")
-    var small: [String: CGFloat] = [:]
-    let bars = ["header.back", "thread.title", "thread.menu", "composer.add", "composer.text"]
-    try audit("talk", with: "composer.text", bars: bars) { small[$0] = $1 }
-    guard !small.isEmpty else { return }
-    // The audit changes the letters and looks a moment later. A busy computer has not drawn the whole talk anew by then,
-    // and the audit names all of it. So what it names is measured in a talk that began with large letters.
-    app.launchArguments = Self.largeText
-    start("talks", ["XINU_FACTS": "0"])
-    open("poppy")
-    comesToRest("composer.text")
-    for (label, height) in small {
-      let large = text(like: label)
-      // The talk is longer than the screen now. First back to its beginning, then to its end.
-      for _ in 0..<6 where !large.exists { app.swipeDown() }
-      for _ in 0..<6 where !large.exists { app.swipeUp() }
-      guard large.exists else {
-        XCTFail("talk: with large letters there is no “\(label.prefix(60))”")
-        continue
-      }
-      let grown = large.frame.height
-      XCTContext.runActivity(named: "“\(label.prefix(30))” is \(height), then \(grown) high") { _ in
-      }
-      XCTAssertGreaterThan(grown, height * 1.25, "talk: “\(label.prefix(60))” does not grow")
+    try audit(
+      "talk", with: "composer.text",
+      bars: ["header.back", "thread.title", "thread.menu", "composer.add", "composer.text"],
+      over: ["composer.beside"]
+    ) {
+      self.open("poppy")
+      self.comesToRest("composer.text")
     }
   }
 
-  /// The numbers may have changed since: a talk says the time, and how long an answer still counts.
-  private func text(like label: String) -> XCUIElement {
-    let pattern = NSRegularExpression.escapedPattern(for: label)
-      .replacingOccurrences(of: "[0-9]+", with: "[0-9]+", options: .regularExpression)
-    return app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
+  /// What stands over the field covers no word of a talk that rests at its end.
+  func testTheTalkEndsAboveWhatStandsOverTheField() {
+    for (name, letters) in [("usual", []), ("large", Self.largeText)] {
+      app.launchArguments = letters
+      start("talks", ["XINU_FACTS": "0"])
+      open("poppy")
+      comesToRest("composer.beside")
+      let (last, pill) = (see("thread.working").frame, element("composer.beside").frame)
+      XCTAssertLessThanOrEqual(last.maxY, pill.minY, "\(name): the pill lies over the last words")
+      picture("talk-above-the-pill-\(name)")
+    }
   }
 
   /// The system draws a sheet of part of the height a little smaller, and the audit then takes its letters for too small.
@@ -155,7 +229,7 @@ final class AccessibilityUITests: DemoCase {
   func testMemory() throws {
     start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "memory"])
     tap("memory.thing")
-    try audit("memory", with: "memory.search")
+    try audit("memory", with: "memory.search") { self.tap("memory.thing") }
   }
 
   /// The pages on which the owner changes something: each with a part that is there when it is loaded.
@@ -189,7 +263,7 @@ final class AccessibilityUITests: DemoCase {
       start("scene.suggestions", ["XINU_FACTS": "0", "XINU_OPEN": place])
       comesToRest(part)
       picture("audit-\(place.replacingOccurrences(of: "/", with: "-"))")
-      try audit(place, with: part, without: left)
+      try audit(place, with: part, without: left) { self.comesToRest(part) }
     }
   }
 
@@ -203,11 +277,13 @@ final class AccessibilityUITests: DemoCase {
   private func shelf(without left: XCUIAccessibilityAuditType) throws {
     start("scene.shelf", ["XINU_FACTS": "0", "XINU_OPEN": "bot.poppy"])
     goDown(to: "talks.away")
-    try audit("shelf", with: "talks.away", without: left)
+    try audit("shelf", with: "talks.away", without: left) { self.see("header.back") }
     start(
       "scene.shelf",
       ["XINU_FACTS": "0", "XINU_OPEN": "thread.thr_01JZ0000000000000000000081"])
-    try audit("beside", with: "aside.atlas", without: left)
+    try audit("beside", with: "aside.atlas", over: ["composer.beside"], without: left) {
+      self.see("aside.atlas")
+    }
   }
 
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so
@@ -239,7 +315,7 @@ final class AccessibilityUITests: DemoCase {
 
   private static func height(of words: String, width: CGFloat) -> CGFloat {
     let font = UIFont.preferredFont(
-      forTextStyle: .body,
+      forTextStyle: .callout,
       compatibleWith: UITraitCollection(
         preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
     let room = CGSize(width: width + 1, height: .greatestFiniteMagnitude)
