@@ -28,6 +28,8 @@ import XinuProtocol
   var lingers = false
   var isHeld = true
   private var length: CGFloat = 0
+  /// What the talk said last. Like the system, it says nothing while nothing has changed.
+  private var told: (y: CGFloat, length: CGFloat)?
   /// Where the row lay when the list last laid it out.
   private var laid: [String: CGFloat] = [:]
   private var said: [String: RowsInView.Span] = [:]
@@ -127,7 +129,8 @@ import XinuProtocol
         }
         let row = rows.first { $0.id == id }
         let span = RowsInView.Span(
-          top: at - y, bottom: at - y + (row?.height ?? 0), at: at, stays: row?.isMoment != true)
+          top: at - y, bottom: at - y + (row?.height ?? 0), at: at, stays: row?.isMoment != true,
+          oldest: shown.contains(id) ? oldest : nil)
         guard said[id] != span else { continue }
         said[id] = span
         inView.moved(id, to: span)
@@ -136,8 +139,11 @@ import XinuProtocol
     if tellsRowsFirst { tellRows() }
     let grew = tall - length
     length = tall
-    _ = inView.line.looked(oldest: oldest, grew: grew, room: Self.room, isHeld: isHeld) {
-      inView.inView(room: Self.room)
+    if told?.y != y || grew != 0 {
+      told = (y, length)
+      _ = inView.line.looked(oldest: oldest, grew: grew, room: Self.room, isHeld: isHeld) {
+        inView.inView(room: Self.room)
+      }
     }
     if !tellsRowsFirst { tellRows() }
   }

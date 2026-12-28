@@ -45,8 +45,8 @@ import XinuProtocol
         expectStill(talk, by: way) {
           talk.add(FakeTalk.page(page, Self.heights(seed * 5 + page)), as: "page \(page)")
         }
-        // On to the next page, past rows that nobody has drawn yet. While the page finds its place, one step of the
-        // reader can be lost. Then the text stands still, which nobody takes for a jump.
+        // On to the next page, past rows that nobody has drawn yet. While the page finds its place, a few steps of
+        // the reader can be lost. Then the text stands still for some frames, which nobody takes for a jump.
         var lost = 0
         while talk.y > 600 {
           let (read, was) = (talk.read, talk.top(talk.read))
@@ -54,7 +54,7 @@ import XinuProtocol
           let way = talk.top(read) - was
           if abs(way) < 1 { lost += 1 } else { #expect(abs(way - 90) < 1, "\(read) went \(way)") }
         }
-        #expect(lost <= 1, "\(lost) steps were lost")
+        #expect(lost <= 3, "\(lost) steps were lost")
       }
     }
   }
@@ -99,7 +99,7 @@ import XinuProtocol
   @Test func aRowThatWasMissedIsFoundByItsName() {
     let still = StillTalk(y: 500)
     let line = KeptPlace(still)
-    let read = RowsInView.Span(top: 100, bottom: 300, at: 600)
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, oldest: "b")
     #expect(!line.looked(oldest: "b", grew: 0, room: 700, isHeld: true) { ["read": read] })
     #expect(line.missing() == nil)
     #expect(line.looked(oldest: "a", grew: 4000, room: 700, isHeld: true) { [:] })
@@ -107,7 +107,7 @@ import XinuProtocol
     #expect(line.missing() == "read")
     // It is found a good deal further down, at the top of the window.
     still.y = 6600
-    line.heard("read", .init(top: 0, bottom: 200, at: 6600))
+    line.heard("read", .init(top: 0, bottom: 200, at: 6600, oldest: "a"))
     #expect(still.y == 6500)
     #expect(line.missing() == nil)
   }
@@ -115,12 +115,12 @@ import XinuProtocol
   @Test func whoeverWentElsewhereIsNotFetchedBack() {
     let still = StillTalk(y: 500)
     let line = KeptPlace(still)
-    let read = RowsInView.Span(top: 100, bottom: 300, at: 600)
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, oldest: "b")
     _ = line.looked(oldest: "b", grew: 0, room: 700, isHeld: true) { ["read": read] }
     _ = line.looked(oldest: "a", grew: 4000, room: 700, isHeld: true) { [:] }
     still.y = 0
     #expect(line.missing() == nil)
-    line.heard("read", .init(top: 4600, bottom: 4800, at: 4600))
+    line.heard("read", .init(top: 4600, bottom: 4800, at: 4600, oldest: "a"))
     #expect(still.y == 0)
   }
 

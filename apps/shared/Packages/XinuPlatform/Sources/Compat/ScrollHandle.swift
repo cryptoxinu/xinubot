@@ -22,9 +22,9 @@ import SwiftUI
   #if canImport(UIKit)
     private var scroll: UIScrollView? {
       if found == nil {
-        found =
-          sequence(first: inside, next: { $0?.superview })
-          .lazy.compactMap { $0 as? UIScrollView }.first
+        var view = inside?.superview
+        while let one = view, !(one is UIScrollView) { view = one.superview }
+        found = view as? UIScrollView
       }
       return found
     }

@@ -16,9 +16,9 @@ import XinuProtocol
 /// what is told first. Outside of a page the system does this by itself, and nothing here acts.
 @MainActor final class KeptPlace {
   private let scroller: any TalkScroller
-  /// How the rows in view lay before the page.
+  /// How the rows in view lay before the page. Each word of a row says with which page it was laid out.
   private var before: [String: RowsInView.Span] = [:]
-  /// What these rows said since then.
+  /// What these rows said with the page.
   private var since: [String: RowsInView.Span] = [:]
   /// Where the talk lay when the page came, and how far it was moved from here since.
   private var start: CGFloat = 0
@@ -39,6 +39,12 @@ import XinuProtocol
   private var rest: CGFloat = 0
   /// A row lies elsewhere in the talk than at the last look.
   private var hasNews = false
+  /// The rows stand where they stood before the page.
+  private var hasLanded = false
+  /// So often the talk is set right after that. What is measured later is left to the system: a reader who goes on through
+  /// rows that nobody has drawn would be held back.
+  private static let most = 3
+  private var repairs = 0
 
   init(_ scroller: any TalkScroller) { self.scroller = scroller }
 
@@ -50,9 +56,13 @@ import XinuProtocol
 
   /// A row says where it lies now.
   func heard(_ id: String, _ span: RowsInView.Span) {
+    guard isHolding || isDue || span.oldest != oldest else {
+      before[id] = span.isInView(room) ? span : nil
+      return
+    }
     guard let old = before[id] else { return }
     // The list can keep a row that it no longer lays out. That one still says where it lay before the page.
-    if waits, abs(span.at - old.at) < 1, span.bottom <= 0 || span.top >= room { return }
+    if waits, abs(span.at - old.at) < 1, !span.isInView(room) { return }
     if abs(span.at - (since[id] ?? old).at) >= 0.5 { hasNews = true }
     since[id] = span
     guard isHolding else { return }
@@ -73,7 +83,7 @@ import XinuProtocol
       return false
     }
     if isDue, grew >= 1 {
-      isDue = false
+      (isDue, hasLanded, repairs) = (false, false, 0)
       let isFirst = !waits
       if !isHolding { (isHolding, start, moved) = (true, scroller.y, 0) }
       // The rows may have told of the page before the talk did.
@@ -128,7 +138,20 @@ import XinuProtocol
     if isHolding, hasLeft { return letGo() }
     hasNews = false
     let owed = owed
-    if !isMoving, abs(owed) >= 0.5 { move(by: owed) }
+    guard !isMoving else { return }
+    guard abs(owed) >= 0.5 else {
+      if !since.isEmpty { hasLanded = true }
+      return
+    }
+    if hasLanded {
+      repairs += 1
+      // What the rows said last is how they lie now.
+      if repairs > Self.most {
+        (isHolding, before, since) = (false, since, [:])
+        return
+      }
+    }
+    move(by: owed)
   }
 
   private func move(by way: CGFloat) {

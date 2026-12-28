@@ -220,7 +220,7 @@ public struct ThreadScreen: View {
             face: face, goOn: goOn
           )
           .background { if (model.sought ?? desk?.find.hit)?.row == item.id { FoundMark() } }
-          .told(as: item.id, stays: !item.row.isMoment, to: inView)
+          .told(as: item.id, stays: !item.row.isMoment, oldest: oldest, to: inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
         }
