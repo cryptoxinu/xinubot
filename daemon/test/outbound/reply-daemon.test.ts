@@ -280,6 +280,9 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
 const ON_APPROVAL = 'Red, be sure to send it upon approval';
 const EMAIL_DANA = 'Red, be sure to email Dana upon approval';
 const DIRECT_EMAIL = 'Red, email Dana upon approval';
+const DO_EMAIL = 'Red, do email Dana upon approval';
+const AND_EMAIL = 'Red & email Dana upon approval';
+const HABIT = 'I remember that you email Dana every week';
 const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
 const REMEMBER_EMAIL = 'Red, remember that you email Dana';
 const MAKE_SURE = 'Red, make sure you send it upon approval';
@@ -297,12 +300,23 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   [`“${EMAIL_DANA}”`, true, EMAIL_DANA],
   [DIRECT_EMAIL, false],
   [`“${DIRECT_EMAIL}”`, true, DIRECT_EMAIL],
+  [DO_EMAIL, false],
+  [`“${DO_EMAIL}”`, true, DO_EMAIL],
+  [AND_EMAIL, false],
+  [`“${AND_EMAIL}”`, true, AND_EMAIL],
   [HYPHENATED_EMAIL, false],
   [`“${HYPHENATED_EMAIL}”`, true, HYPHENATED_EMAIL],
   [REMEMBER_EMAIL, false],
   [`“${REMEMBER_EMAIL}”`, true, REMEMBER_EMAIL],
-  ['I remember that you email Dana every week', true],
+  [HABIT, true],
+  [HABIT, true, HABIT, ' with '],
+  [`${HABIT}, tomorrow`, false, `${HABIT}, tomorrow`, ' with '],
+  [`${HABIT} upon approval`, false, `${HABIT} upon approval`, ' with '],
   ['Thanks, email is working', true],
+  ['Thanks, email will work', true],
+  ['Thanks, email notifications are working', true],
+  ['Thanks, email Will upon approval', false],
+  ['Thanks, email notifications to Dana', false],
   ['I read your e-mail this morning', true],
   [MAKE_SURE, false],
   [`“${MAKE_SURE}”`, true, MAKE_SURE],
@@ -317,6 +331,10 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   ['The deal is on', true, 'The deal is on', ' with '],
   ['Count me in', false, 'Count me', ' with the '],
   ['Count me in', true, 'Count me in', ' with the '],
+  ['The deal is on', false, 'The deal is', ' '],
+  ['The deal is on', true, 'The deal is on', ' '],
+  ['Count me in', false, 'Count me', ' '],
+  ['Count me in', true, 'Count me in', ' '],
   ['The deal is on', false, 'The deal is', '\n'],
   ['The deal is on', true, 'The deal is on', '\n'],
   ['Count me in', false, 'Count me', '\n'],

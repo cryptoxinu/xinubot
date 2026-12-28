@@ -1115,6 +1115,11 @@ for (const [act, text, quoted, goes] of [
   ['Send', 'I read your e-mail this morning', false, true],
   ['Send', 'Thanks, e-mail is working', false, true],
   ['Send', 'Thanks, email delivery has resumed', false, true],
+  ['Send', 'Thanks, email will work', false, true],
+  ['Send', 'Thanks, email notifications are working', false, true],
+  ['Send', 'Thanks, e-mail alerts have resumed', false, true],
+  ['Send', 'Thanks, mail delivery should resume', false, true],
+  ['Send', 'I do email Dana every week', false, true],
   ['Send', 'Thanks, you email Dana', false, true],
   ['Send', 'I have access to email', false, true],
   ['Send', 'I remember to use my work account to send it', false, true],
@@ -1192,6 +1197,13 @@ const DISPATCH = [
   'Red, be sure to send it upon approval',
   'Red, be sure to email Dana upon approval',
   'Red, email Dana upon approval',
+  'Red, do email Dana upon approval',
+  'Red & email Dana upon approval',
+  'Red & do e-mail Sam on receipt',
+  'Red and do text Sam',
+  'Thanks, email Will upon approval',
+  'Thanks, email notifications to Dana',
+  'Thanks, email will work, do send it upon approval',
   'Red, be sure to e-mail Dana upon approval',
   'Red, text Sam on receipt',
   'Red and e-mail sam on receipt',
@@ -1338,6 +1350,12 @@ for (const [order, body, answer] of [
   ['The deal is on with subject: Travel', 'The deal is on', 'allow'],
   ['Count me in with the subject: Travel', 'Count me', 'ask'],
   ['Count me in with the subject: Travel', 'Count me in', 'allow'],
+  ['Count me in subject: Travel', 'Count me', 'ask'],
+  ['Count me in subject: Travel', 'Count me in', 'allow'],
+  ['The deal is on subject: Travel', 'The deal is', 'ask'],
+  ['The deal is on subject: Travel', 'The deal is on', 'allow'],
+  ['Come on the subject: Travel', 'Come', 'ask'],
+  ['Count me in with subject: Travel', 'Count me in', 'allow'],
   ['The deal is on\nsubject: Travel', 'The deal is', 'ask'],
   ['The deal is on\nsubject: Travel', 'The deal is on', 'allow'],
   ['Count me in\nsubject: Travel', 'Count me', 'ask'],
@@ -1350,6 +1368,21 @@ for (const [order, body, answer] of [
 ] as const) {
   test(`policy.ordered: ${answer} sending ${body} from ${order}`, async (t) => {
     await checkMail(t, `Send ${ANN}: ${order}`, body, answer === 'allow', 'Travel');
+  });
+}
+
+for (const [body, goes] of [
+  ['I remember that you email Dana every week', true],
+  ['We remember you text Sam every month', true],
+  ['Red every week', false],
+  ['I remember that you email Dana tomorrow', false],
+  ['I remember that you email Dana every week at seven', false],
+  ['I remember that you email Dana every week upon approval', false],
+  ['I remember that you email Dana every week, wait for me', false],
+  ['I remember that you email Dana every week, do email Sam', false],
+] as const) {
+  test(`policy.ordered: reported wording before the subject in ${body}`, async (t) => {
+    await checkMail(t, `Send ${ANN}: ${body} with subject: Travel`, body, goes, 'Travel');
   });
 }
 
