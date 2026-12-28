@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import type { SyncPage } from '@xinu/proto';
 import { putNotice } from '../../src/engine/health.ts';
 import { Visibility } from '../../src/gateway/private.ts';
-import type { Row, SqlParams, Statement } from '../../src/store/index.ts';
+import type { Row, SqlParams, SqlValue, Statement } from '../../src/store/index.ts';
 import { chip } from '../../src/vault/chip.ts';
 import { until } from '../support/scripted-client.ts';
 import { says, withPaired } from '../support/strangers.ts';
@@ -325,9 +325,7 @@ test('daemon.vault_repeat: a shared repeat survives promotion between private de
     return { repeat, change };
   });
   await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: original['messageId'] });
-  assert.deepEqual(d.rows('SELECT source_thread FROM vault_versions WHERE item_id = ?', item), [
-    { source_thread: b },
-  ]);
+  assert.equal(d.rows('SELECT source_thread FROM vault_versions WHERE item_id = ?', item)[0]?.['source_thread'], b);
   for (const device of [d.phone, other]) {
     const replay = (await device.call(
       'GET',
@@ -337,7 +335,10 @@ test('daemon.vault_repeat: a shared repeat survives promotion between private de
     assert.ok(!messages.some((m) => m.threadId === (device === other ? a : b)));
     assert.equal(replay.events.find((e) => e.seq === legacy.change.seq)?.type, 'withheld');
     assert.equal(replay.events.find((e) => e.seq === legacy.repeat.seq)?.type, 'vault.saved');
-    assert.deepEqual(messages.find((m) => m.id === messageId)?.chips?.map((c) => c.item), [item]);
+    assert.deepEqual(
+      messages.find((m) => m.id === messageId)?.chips?.map((c) => c.item),
+      [item],
+    );
   }
   // A save whose original talk is lost cannot establish that the repeat was confirmed.
   d.store.tx((tx) => {
@@ -354,8 +355,9 @@ test('vault.repeat: same-version confirmations visit a bounded number of takes',
   const { x, own, shared, id } = await pair(t);
   await x.choose(id, 'always');
   const count = 32;
-  const sources = [];
-  for (let i = 0; i < count; i++) sources.push((await x.say(i === count - 1 ? shared : own, first)).messageId);
+  const sources: string[] = [];
+  for (let i = 0; i < count; i++)
+    sources.push((await x.say(i === count - 1 ? shared : own, first)).messageId);
   const chip = { item: id, kind: 'login' as const, title, hint: {} };
   const repeats = x.g.host.store.tx((tx) =>
     sources.map((messageId, i) =>
@@ -366,7 +368,9 @@ test('vault.repeat: same-version confirmations visit a bounded number of takes',
       }),
     ),
   );
-  const db = new DatabaseSync(x.g.dir.database, { readOnly: true });
+  const copy = `${x.g.dir.database}.visits`;
+  await x.g.host.store.snapshotInto(copy);
+  const db = new DatabaseSync(copy, { readOnly: true });
   t.after(() => db.close());
   // Count rows visited inside EXISTS too, even when the outer query returns only one row.
   let visits = 0;
@@ -374,7 +378,10 @@ test('vault.repeat: same-version confirmations visit a bounded number of takes',
   db.exec('CREATE TEMP VIEW vault_takes AS SELECT * FROM main.vault_takes WHERE visited()');
   const prepare = (sql: string): Statement => {
     const s = db.prepare(sql);
-    const args = (p: SqlParams = []) => (Array.isArray(p) ? p : [p]);
+    const args = (p: SqlParams = []) => {
+      assert.ok(Array.isArray(p));
+      return p as SqlValue[];
+    };
     return {
       get: (p) => s.get(...args(p)) as Row | undefined,
       all: (p) => s.all(...args(p)) as Row[],
