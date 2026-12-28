@@ -48,6 +48,7 @@ export class FakeNotes {
   says: NotesAnswer['reason'] | 'silent' = undefined;
   /** It forgets where it may look, and says all that it has. */
   isLoose = false;
+  more = false;
   readonly asked: NotesAsked[] = [];
   readonly device: ScriptedDevice;
   #seen = 0;
@@ -79,6 +80,7 @@ export class FakeNotes {
       return {
         askId,
         folders,
+        ...(this.more ? { more: true } : {}),
         accounts: this.accounts.filter((a) => this.isLoose || (q.accounts?.includes(a.id) ?? true)),
       };
     const open = this.notes.filter((n) => isOpen(n.account, n.folder));
