@@ -239,8 +239,7 @@ test('daemon.house_speakers: an excluded follower cannot be turned down or start
     assert.equal((await h.taps(bath, value))?.result, 'refused', value);
   assert.deepEqual([hall.asked, hall.volume, kitchen.play, kitchen.at], [[], 90, 'STOPPED', 0]);
   kitchen.play = 'PLAYING';
-  for (const value of ['next', 'paused'])
-    assert.equal((await h.taps(bath, value))?.result, 'refused', value);
+  for (const value of ['next', 'paused']) assert.equal((await h.taps(bath, value))?.result, 'refused', value);
   assert.deepEqual([hall.asked, kitchen.play, kitchen.at], [[], 'PLAYING', 0]);
   h.sonos.parts(hall);
   kitchen.play = 'STOPPED';

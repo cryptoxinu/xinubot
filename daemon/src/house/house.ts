@@ -568,7 +568,10 @@ export class House {
   view(r: Reader, deviceId?: string): HouseView {
     const rows = readParts(r);
     const parts = this.shown(rows);
-    const candidates = this.#heard.list(r, rows.some((p) => speakerOf(p).length > 0));
+    const candidates = this.#heard.list(
+      r,
+      rows.some((p) => speakerOf(p).length > 0),
+    );
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
     const held = this.#held(r, deviceId);
