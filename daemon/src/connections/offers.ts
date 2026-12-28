@@ -172,7 +172,11 @@ const SINCE_THE_RESET = `SELECT m.blocks, d.kind FROM events e
  * The own words of the owner, by where he said them: messages, and answers to questions of the bot. What he picks there
  * was written by the bot, so in a strict talk it says nothing. A Reset begins anew: what was said before it is over.
  */
-function saidBy(r: Reader, run: Run, strict: boolean): { onScreen: string[]; onCommandLine: string[] } {
+export function saidBy(
+  r: Reader,
+  run: Run,
+  strict: boolean,
+): { onScreen: string[]; onCommandLine: string[] } {
   const messages = r
     .prepare(strict ? BEGAN_THE_RUN : SINCE_THE_RESET)
     .all(strict ? [run.id] : [run.threadId, MESSAGES_BACK])

@@ -37,6 +37,8 @@ export type Risk =
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
+  /** Something from outside that this bot has not had before, and that the owner has not ordered by its name (R-700). */
+  | 'install'
   | 'bulk_trash'
   | 'permanent_delete'
   | 'lint_failed_twice'

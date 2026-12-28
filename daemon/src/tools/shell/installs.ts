@@ -100,19 +100,23 @@ export const hadBefore = (
     )
     .get([bot, p.manager, p.name, p.integrity]) !== undefined;
 
-/** What this command would bring, frozen for the card: every package with its version, its digest and its day. */
+/**
+ * What this command would bring, frozen for the card: every package with its version, its digest and its day. `wanted`:
+ * those that the command and its lists name, without what these need themselves.
+ */
 export async function comingWith(
   o: { parts: FileParts; parse: ShellParser; fetcher: PackageFetcher; developer: string | null },
   plan: JobPlan,
   ctx: ToolContext,
-): Promise<Coming> {
+): Promise<Coming & { wanted: Wanted[] }> {
   const wanted = await wantedBy(o.parts, o.parse, plan, ctx);
   if (wanted.length === 0) throw cannot('the list names no package', 'invalid_argument');
   const store = o.parts.store();
-  return o.fetcher.resolve(wanted, {
+  const coming = await o.fetcher.resolve(wanted, {
     ...{ signal: ctx.signal, runId: ctx.runId, python: pythonHere(o.developer) },
     has: (p) => store.readTx((r) => hadBefore(r, ctx.bot, p)),
   });
+  return { ...coming, wanted };
 }
 
 /** What a job needs besides the files to install them: where they lie, and that nobody is asked for more. */
