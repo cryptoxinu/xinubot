@@ -182,8 +182,7 @@ export class Sync {
           const open = "SELECT rowid AS n, * FROM cards WHERE state = 'open' AND";
           for (const [n, row] of rows(t, open, after, newest.cards)) {
             const entry = cardRecord(row);
-            if (seen.card(entry))
-              yield { list: 'cards', entry: seen.cardForDevice(entry), next: behind(n) };
+            if (seen.card(entry)) yield { list: 'cards', entry: seen.cardForDevice(entry), next: behind(n) };
           }
           break;
         }

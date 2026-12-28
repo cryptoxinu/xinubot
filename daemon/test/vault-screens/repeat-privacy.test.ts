@@ -197,9 +197,7 @@ test('vault.repeat: Put Back cannot widen a legacy pending event or its stand-in
   name();
   const { messageId } = await x.say(shared, next);
   await x.phone.sync();
-  const saved = x.phone
-    .applied()
-    .find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
+  const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
   assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'pending');
   const text = `Before [vault: ${title}] after`;
   const ranges = [{ kind: 'vault' as const, item: id, start: 7, end: text.indexOf(']') + 1 }];
@@ -231,9 +229,7 @@ test('vault.repeat: a confirmed shared repeat stays readable after shared replac
   await x.choose(id, 'always', { places: [{ kind: 'site', origin: 'https://netflix.com' }] });
   const { messageId } = await x.say(shared, first);
   await x.phone.sync();
-  const saved = x.phone
-    .applied()
-    .find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
+  const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
   assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'same');
   const legacy = x.g.host.store.tx((tx) =>
     tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload }),
