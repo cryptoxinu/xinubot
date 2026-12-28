@@ -105,7 +105,8 @@ struct PlugInPage: View {
         .disabled(!model.canAct)
     default:
       if let source = try? one.source?.json() {
-        let title: LocalizedStringKey = off.found == .importAgain ? "Import again" : "Look there again"
+        let title: LocalizedStringKey =
+          off.found == .importAgain ? "Import again" : "Look there again"
         Pill(title, size: .large, id: "plug_in.again") {
           Task { await model.bring(source) }
         }
