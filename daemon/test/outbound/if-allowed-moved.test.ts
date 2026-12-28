@@ -17,7 +17,8 @@ import {
   waiting,
   withThread,
 } from '../support/if-allowed.ts';
-import { MIRA, type OutboundTest, outboundStart, toMira } from '../support/outbound-start.ts';
+import { MIRA, type OutboundTest, UNDO_MS, outboundStart, toMira } from '../support/outbound-start.ts';
+import { race } from '../support/race.ts';
 
 /*
  * Between the draft and its send the outside is asked about it, and each question takes its time (rule 31). Whatever the owner
@@ -221,4 +222,77 @@ test('sia.held_copies: a draft that stays because an earlier one may have gone s
   await x.tap(second, { action: 'edit', rev: x.now(second).rev, text: 'Other words.' });
   assert.deepEqual([x.card(second).body.earlier, x.card(second).body.notSent], [[], undefined]);
   assert.ok(!told(x).includes('Other words'));
+});
+
+const signInAgain = (x: OutboundTest): void =>
+  account(
+    x,
+    `config = json_set(config, '$.connection', json_object('service', 'mail', 'inForce', 2, 'since', 0, 'deadlines', json_array()))`,
+  );
+
+const BETWEEN: [what: string, change: (x: OutboundTest, d: Draft) => void][] = [
+  ['binding', (x) => account(x, 'binding = binding + 1')],
+  ['sign-in', signInAgain],
+  ['restore', (x) => void x.store.bumpEpoch('restore', 2)],
+  [
+    'another revision',
+    (x, d) => void x.tx((tx) => tx.prepare('UPDATE drafts SET rev = rev + 1 WHERE id = ?').run([d.id])),
+  ],
+];
+for (const [what, change] of BETWEEN)
+  test(`sia.noted: ${what} while the account is being asked`, async (t) => {
+    const x = await outboundStart(t);
+    x.hasVoice();
+    const first = await x.mail(IF_ALLOWED);
+    x.grants(toMira);
+    const met = meanwhile(x, ['canSend', 1], (d) => change(x, d));
+    const heard = await again(x, first);
+    assert.ok(met.isDone);
+    assert.deepEqual(heard, { notSent: { code: 'conflict', why: 'the draft has changed since' } });
+    assert.deepEqual([x.states(first)[0], x.service.texts(), uses(x)], ['open', [], 0]);
+  });
+
+test('sia.reconnect: signing in again during the final conversation read leaves the grant unused', async (t) => {
+  const { x, thread } = await withThread(t);
+  const met = meanwhile(x, ['excerpt', 2], () => signInAgain(x));
+  const d = await answer(x, thread);
+  assert.ok(met.isDone);
+  assert.deepEqual([...x.states(d), x.service.texts(), uses(x)], ['open', null, 'open', [], 0]);
+});
+
+test('sia.reconnect: signing in again at dispatch leaves the grant unused', async (t) => {
+  const { x, thread } = await withThread(t);
+  const [sent, moved] = await race(
+    'before_dispatch_commit',
+    () => answer(x, thread),
+    () => signInAgain(x),
+  );
+  assert.deepEqual([sent.status, moved?.status], ['fulfilled', 'fulfilled']);
+  const [d] = x.drafts();
+  assert.ok(d);
+  assert.deepEqual([...x.states(d), x.service.texts(), uses(x)], ['open', null, 'open', [], 0]);
+});
+
+test('owner.reconnect: signing in again during undo keeps a signed message on its card', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d);
+  x.sign(p);
+  signInAgain(x);
+  await x.wait(UNDO_MS);
+  assert.deepEqual([...x.states(d, p.actionId), x.service.texts()], ['open', 'superseded', 'open', []]);
+});
+
+test('owner.reconnect: a different sign-in cannot take over between dispatch and the sender', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d);
+  x.sign(p);
+  const [sent, moved] = await race(
+    'after_dispatch_commit',
+    () => x.wait(UNDO_MS),
+    () => signInAgain(x),
+  );
+  assert.deepEqual([sent.status, moved?.status], ['fulfilled', 'fulfilled']);
+  assert.deepEqual([...x.states(d, p.actionId), x.service.texts()], ['open', 'failed', 'open', []]);
 });

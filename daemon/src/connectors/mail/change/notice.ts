@@ -3,7 +3,7 @@ import { findRow } from '../../../connections/rows.ts';
 import { putNotice } from '../../../engine/health.ts';
 import { byOwner } from '../../../engine/registry.ts';
 import { type Reader, actionsWhere, isBlanked, meta } from '../../../engine/rows.ts';
-import type { Action } from '../../../engine/types.ts';
+import { type Action, EffectNotApplied } from '../../../engine/types.ts';
 import { XinuError } from '../../../errors.ts';
 import type { NoticeAct } from '../../../gateway/ports.ts';
 import type { Logger } from '../../../log.ts';
@@ -19,11 +19,15 @@ import type { MailChanges } from './index.ts';
 export const MAIL_ARCHIVED = 'mail_archived';
 export const MAIL_BACK = 'mail_back';
 const MOST_NAMED = 5;
+const CHECK_AGAIN_MS = 60_000;
 
 /** What the Undo of a notice stands for, by the ids of the actions alone. It lasts until all of it is over. */
 interface Behind {
   ids: string[];
   asked?: true;
+  /** Once a move can have gone out, a restart may only look for it. */
+  sent?: string[];
+  uncertain?: string;
 }
 const PREFIX = 'mail_archived:';
 const behind = (r: Reader, cardId: string): Behind | null => {
@@ -62,6 +66,7 @@ export interface NoticeParts {
 export class ArchiveNotices {
   readonly #p: NoticeParts;
   readonly #stop = new AbortController();
+  #timer: { cancel(): void } | undefined;
   #work: Promise<void> = Promise.resolve();
 
   constructor(p: NoticeParts) {
@@ -119,6 +124,7 @@ export class ArchiveNotices {
   }
   async stop(): Promise<void> {
     this.#stop.abort();
+    this.#timer?.cancel();
     await this.#work;
   }
 
@@ -129,26 +135,39 @@ export class ArchiveNotices {
         .all([])
         .map((x) => String(x['key']).slice(PREFIX.length)),
     );
-    for (const cardId of cards) await this.#putBack(cardId);
+    for (const cardId of cards) {
+      if (this.#stop.signal.aborted) return;
+      await this.#putBack(cardId);
+    }
   }
   async #putBack(cardId: string): Promise<void> {
     const store = this.#p.store();
-    const all = store.readTx((r) => actionsOf(r, behind(r, cardId)?.ids ?? []));
+    const b = store.readTx((r) => behind(r, cardId));
+    if (b === null) return;
+    const all = store.readTx((r) => actionsOf(r, b.ids));
+    const sent = new Set(b.sent);
+    const pending: Action[] = [];
     const back: Action[] = [];
     const left: Action[] = [];
     const failed: Action[] = [];
     for (const a of all) {
+      if (this.#stop.signal.aborted) return;
+      const beforeMove = () => {
+        store.tx((t) => keep(t, cardId, { ...b, sent: [...sent, a.id] }, this.#p.clock.now()));
+        sent.add(a.id);
+      };
       try {
-        ((await this.#one(a)) ? back : left).push(a);
+        ((await this.#one(a, sent.has(a.id) ? null : beforeMove)) ? back : left).push(a);
       } catch (e) {
         // The next start goes on with it. What is back already is seen to be.
         if (this.#stop.signal.aborted) return;
-        this.#p.log().error('mail.put_back', e, { action: a.id });
-        failed.push(a);
+        if (!(e instanceof XinuError && e.code === 'outcome_unknown'))
+          this.#p.log().error('mail.put_back', e, { action: a.id });
+        if (sent.has(a.id) && !(e instanceof EffectNotApplied)) pending.push(a);
+        else failed.push(a);
       }
     }
     store.tx((t) => {
-      drop(t, cardId);
       const [first] = failed;
       if (first !== undefined)
         this.#tell(
@@ -159,19 +178,49 @@ export class ArchiveNotices {
         );
       const over = [...back, ...left];
       const threadId = t.prepare('SELECT thread_id FROM cards WHERE id = ?').get([cardId])?.['thread_id'];
+      if (pending.length === 0) {
+        drop(t, cardId);
+        if (
+          b.uncertain !== undefined &&
+          t.prepare("SELECT 1 FROM cards WHERE id = ? AND state = 'open'").get([b.uncertain]) !== undefined
+        )
+          t.updateCard(b.uncertain, { state: 'resolved', resolvedBy: null });
+      } else {
+        const ids = pending.map((a) => a.id);
+        const uncertain =
+          b.uncertain ??
+          putNotice(t, {
+            code: 'outcome_unknown',
+            text: 'I can’t confirm that all the mail is back in the inbox. I’ll check again without moving it twice.',
+            labels: labelsOf(pending),
+            ...(typeof threadId === 'string' ? { threadId } : {}),
+          });
+        keep(
+          t,
+          cardId,
+          { ids, sent: ids, asked: true, ...(uncertain === null ? {} : { uncertain }) },
+          this.#p.clock.now(),
+        );
+      }
       if (over.length > 0)
         putNotice(t, {
           ...{ code: MAIL_BACK, text: backText(back.length, left.length), labels: labelsOf(over) },
           ...(typeof threadId === 'string' ? { threadId } : {}),
         });
     });
+    if (pending.length > 0 && this.#timer === undefined && !this.#stop.signal.aborted)
+      this.#timer = this.#p.clock.setTimer(CHECK_AGAIN_MS, () => {
+        this.#timer = undefined;
+        void this.resume();
+      });
   }
   /** False for one that the owner has moved or deleted since, or that is in the mailbox of somebody else. */
-  async #one(a: Action): Promise<boolean> {
+  async #one(a: Action, beforeMove: (() => void) | null): Promise<boolean> {
     const id = movedIn(a);
     const row = this.#p.store().readTx((r) => findRow(r, a.account ?? ''));
     if (id === null || row === null || row.state === 'removing' || row.binding !== a.binding) return false;
-    return (await this.#p.changes.putBack(row, id, { signal: this.#stop.signal })) === 'back';
+    const under = { signal: this.#stop.signal, binding: a.binding, beforeMove };
+    return (await this.#p.changes.putBack(row, id, under)) === 'back';
   }
 }
 

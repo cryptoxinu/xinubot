@@ -1,3 +1,4 @@
+import type { JsonObject } from '@xinu/proto';
 import { type ApiParts, ApiReader } from '../shared/api-reader.ts';
 
 export {
@@ -18,4 +19,10 @@ export class MailClient extends ApiReader {
   constructor(o: ApiParts) {
     super(o, { service: 'the mail service', thing: 'mail', asker: 'mail' });
   }
+}
+
+/** An explicit empty list is evidence. An omitted or malformed list is not. */
+export function namesIn(x: JsonObject, field: string): string[] | null {
+  const all = x[field];
+  return Array.isArray(all) && all.every((n) => typeof n === 'string') ? all : null;
 }

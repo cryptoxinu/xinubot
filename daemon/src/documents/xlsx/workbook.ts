@@ -20,7 +20,8 @@ export interface NamedTable {
 /** One sheet by what the workbook says of it, before its cells are read. */
 export interface SheetEntry {
   name: string;
-  hidden: boolean;
+  /** Keep the workbook's distinction between hidden and veryHidden until the sheet is described. */
+  visibility: string;
   part: string | null;
 }
 /** What is on a sheet beside its cells. */
@@ -196,7 +197,7 @@ export async function openWorkbook(
   const entries = facts.sheets.map(({ name, state, rel }): SheetEntry => {
     const to = parts.get(rel);
     // A sheet that holds only a chart, or an old macro sheet, has no cells to read.
-    return { name, hidden: state !== 'visible', part: to?.type === 'worksheet' ? to.part : null };
+    return { name, visibility: state, part: to?.type === 'worksheet' ? to.part : null };
   });
   if (new Set(entries.map((e) => e.name.toLowerCase())).size !== entries.length)
     throw broken('two sheets have one name');

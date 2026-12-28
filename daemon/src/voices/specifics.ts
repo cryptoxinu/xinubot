@@ -46,7 +46,9 @@ const valueOf = (digits: string): number =>
     /[,'’\u00a0]\d{3}(?!\d)/.test(digits) ? digits.replace(/[,'’\u00a0]/g, '') : digits.replace(',', '.'),
   );
 const month = (name: string): number => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
-const dateKeys = (m: number, d: number): string[] => [`d:${m}-${d}`];
+const dateKeys = (m: number, d: number, year?: string): string[] => [
+  year === undefined ? `d:${m}-${d}` : `d:${m}-${d}-${year}`,
+];
 const timeKeys = (h: number, min: number): string[] => [
   `t:${h % 12}:${min}`,
   ...(min === 0 ? [`n:${h}`, `n:${h % 12 === 0 ? 12 : h % 12}`] : []),
@@ -66,7 +68,7 @@ const FORMS: readonly Form[] = [
         .replace(/[.,;:!?/]+$/, '')}`,
     ],
   ],
-  ['date', /\b(\d{4})-(\d{2})-(\d{2})\b/g, (m) => dateKeys(Number(m[2]), Number(m[3]))],
+  ['date', /\b(\d{4})-(\d{2})-(\d{2})\b/g, (m) => dateKeys(Number(m[2]), Number(m[3]), m[1])],
   [
     'date',
     new RegExp(`\\b${MONTH}\\.?\\s+(?:the\\s+)?${DAY}\\b(?![:.]\\d|\\d)`, 'giu'),
@@ -152,15 +154,16 @@ export function specificsOf(text: string): Specific[] {
 
 /** All that these texts state, for the question whether something is in one of them. */
 export function statedIn(texts: readonly string[]): ReadonlySet<string> {
-  const keys = texts.flatMap((t) => specificsOf(t)).flatMap((s) => [...s.keys, ...monthOf(s)]);
+  const keys = texts.flatMap((t) => specificsOf(t)).flatMap((s) => [...s.keys, ...partsOfDate(s)]);
   return new Set(keys);
 }
 /** A date names its month and its day too: "the 3rd" is the "3 March" of the brief. */
-const monthOf = ({ kind, keys }: Specific): string[] =>
+const partsOfDate = ({ kind, keys }: Specific): string[] =>
   kind === 'date'
     ? keys.flatMap((k) => {
-        const [m = '', d = ''] = k.slice(2).split('-');
-        return [`m:${m}`, `n:${d}`];
+        const [m = '', d = '', year] = k.slice(2).split('-');
+        // A full date supplies the shorter form, but a month and day cannot supply a year.
+        return [`m:${m}`, `n:${d}`, ...(year === undefined ? [] : [`d:${m}-${d}`, `n:${year}`])];
       })
     : [];
 

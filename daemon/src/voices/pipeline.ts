@@ -8,6 +8,7 @@ import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { ModelChoice } from '../model-control/module.ts';
+import { toldTo } from '../policy/disclosure.ts';
 import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -26,6 +27,7 @@ import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
 import { type TargetBuilder, type ThreadSource, isBuilt, targetBuilder, threadSource } from './ports.ts';
+import { isOwners, lastEvent, mayBeReplaced, wantsToSee } from './owner-acts.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
@@ -132,14 +134,19 @@ export class Pipeline {
     const answersTo = thread === undefined ? [] : ((await builder.answersTo?.(thread)) ?? []);
     const seen = await this.#p.answersSeen(by.threadId);
     this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
-    const handles = place.recipients.map((x) => x.handle);
+    // A Slack name or user id can mean a channel or a DM. Resolve it once, before reading prior messages.
+    const post =
+      builder.channel === 'slack'
+        ? await builder.build(account, place.recipients, undefined, thread, place.files)
+        : null;
+    const handles = readersOf(post, place.recipients);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const recipients = await withNames(builder, account, place.recipients);
     const isNamedThere = recipients.some((p, n) => p.name !== place.recipients[n]?.name);
     const labels = around(
       unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }),
       excerpt,
-      ownLast.length > 0 || isNamedThere ? ownLabels(source, account, handles) : NONE,
+      ownLabels(source, account, handles, ownLast, isNamedThere),
     );
 
     const ask = {
@@ -163,7 +170,7 @@ export class Pipeline {
       by,
     );
     const subject = excerpt === null ? (a.subject ?? written.subject) : excerpt.subject;
-    const target = await builder.build(account, place.recipients, subject, thread, place.files);
+    const target = post ?? (await builder.build(account, place.recipients, subject, thread, place.files));
     const block = (await builder.signature?.(account)) ?? null;
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
@@ -342,6 +349,12 @@ export class Pipeline {
     if (d.space !== by.space || d.threadId !== by.threadId)
       throw new XinuError('not_found', 'there is no such draft in this chat');
     this.#p.drafts.mustBeAt(r, d, q.rev);
+    if (!mayBeReplaced(r, d, by.runId))
+      throw new XinuError(
+        'policy_blocked',
+        'the owner has had a hand in this draft on its card, and has not asked for another text since. Leave it as it is',
+        { reason: 'owners' },
+      );
     return d;
   }
   /**
@@ -421,8 +434,16 @@ export class Pipeline {
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
       ...samplesIn(w, place.old),
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
+      ...(excerpt?.newest.own === true ? { afterOwn: true as const } : {}),
     };
-    const people = withPeople(t, account.id, base, target, place.resolved);
+    // A request of the owner binds later drafts too. A review chosen by the bot only binds this draft.
+    const hold = wantsToSee(t, by.runId, { space: by.space, context: base });
+    const seen = {
+      ...base,
+      ...(hold ? { acted: lastEvent(t) } : {}),
+      ...(a.intent === 'send_if_allowed' ? {} : { shown: lastEvent(t) }),
+    };
+    const people = withPeople(t, account.id, seen, target, place.resolved);
     const { claims, context, needs } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
       const [what] = needs;
@@ -449,9 +470,11 @@ export class Pipeline {
       return made(d);
     }
     // The owner may have changed it while the model wrote. Then their words stay and this text goes.
-    const seen = drafts.read(t, place.old.id);
-    drafts.mustBeAt(t, seen, place.old.rev);
-    const old = drafts.changes(t, seen, 'edit');
+    const old = drafts.changes(
+      t,
+      this.#replaced(t, { draftId: place.old.id, rev: place.old.rev }, by),
+      'edit',
+    );
     // What they said before they saw this text is what they asked for, and says nothing about it. Nor do the words with
     // which they send it to somebody else: those are about the people.
     const words = areSame(old.context.recipients, place.recipients)
@@ -476,6 +499,14 @@ export class Pipeline {
             ...(old.context.was === undefined ? {} : { was: old.context.was }),
             ...(old.context.askedOn === undefined ? {} : { askedOn: old.context.askedOn }),
             ...(old.context.seeFirst === true ? { seeFirst: true as const } : {}),
+            // What the owner did with it before holds for this text too, until words of theirs ask for it (rule 32).
+            ...(isOwners(old) ? { touched: true as const } : {}),
+            ...(kept.acted === undefined && old.context.acted !== undefined
+              ? { acted: old.context.acted }
+              : {}),
+            ...(kept.shown === undefined && old.context.shown !== undefined
+              ? { shown: old.context.shown }
+              : {}),
           },
           rev: old.rev + 1,
         },
@@ -573,7 +604,7 @@ export class Pipeline {
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
     const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
-    const handles = recipients.map((x) => x.handle);
+    const handles = readersOf(d.target as unknown as SendTarget, recipients);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const w = await compose(
       this.#p,
@@ -587,7 +618,7 @@ export class Pipeline {
           quiet: true,
         },
         ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
-        labels: around(labels, excerpt, ownLast.length > 0 ? ownLabels(source, account, handles) : NONE),
+        labels: around(labels, excerpt, ownLabels(source, account, handles, ownLast)),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
       signal,
@@ -687,11 +718,27 @@ function chosenBefore(r: Reader, account: string, conversation: string | null): 
   const { recipients } = JSON.parse(String(row['context'])) as DraftContext;
   return { audience: String(row['thread_audience']), recipients };
 }
+const readersOf = (target: SendTarget | null, recipients: Recipient[]): string[] =>
+  target?.channel === 'slack' ? [target.conversation] : recipients.map((r) => r.handle);
+
 /** The labels of a chat, with those of the thread and of the owner's own messages that are read for a draft. */
 const around = (chat: Labels, excerpt: Excerpt | null, own: Labels): Labels =>
   [excerpt?.labels ?? NONE, own].reduce(unionLabels, chat);
-const ownLabels = (source: ThreadSource | null, account: Account, to: string[]): Labels =>
-  source?.ownLabels?.(account, to) ?? { ...NONE, private: true, privateSources: [sourceRef(account.id)] };
+/** The exact readers of earlier messages do not replace the channel's own labels, including for a name alone. */
+function ownLabels(
+  source: ThreadSource | null,
+  account: Account,
+  to: string[],
+  messages: readonly string[],
+  named = false,
+): Labels {
+  if (messages.length === 0 && !named) return NONE;
+  const channel = source?.ownLabels?.(account, to);
+  if (messages.length === 0)
+    return channel ?? { ...NONE, private: true, privateSources: [sourceRef(account.id)] };
+  const told = { ...NONE, private: true, privateSources: [toldTo(account.id, to)] };
+  return channel === undefined ? told : unionLabels(channel, told);
+}
 /** The people, and what the channel calls each of them that nobody here has a name for. */
 const withNames = (
   builder: TargetBuilder,
