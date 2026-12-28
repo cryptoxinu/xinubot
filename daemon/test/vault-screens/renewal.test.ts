@@ -127,6 +127,32 @@ test('choice.missing_source: a missing private message does not make the replace
   assert.ok(!mac.applied().some((e) => e.type === 'vault.changed' && e.payload.version === 2));
 });
 
+test('choice.pending_chip: a pending direct save still shows the private chip in force', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  const mac = await x.add('mac');
+  const own = x.g.thread({ privateTo: x.phone.id });
+  await x.say(own, 'netflix.com sam@example.com / Trout77!x');
+  const id = x.items()[0]?.id ?? '';
+  const saved = await x.phone.change('POST', '/secrets/vault', {
+    item: {
+      kind: 'login',
+      space: 'work',
+      site: 'https://netflix.com',
+      fields: [
+        { name: 'user', value: 'sam@example.com' },
+        { name: 'password', value: 'Salmon88!y' },
+      ],
+    },
+  });
+  assert.deepEqual([itemOf(saved), saved['version'], x.items()[0]?.version], [id, 2, 1]);
+  await x.phone.sync();
+  await mac.sync();
+  const change = x.phone.applied().find((e) => e.type === 'vault.changed' && e.payload.version === 2);
+  assert.ok(change);
+  assert.equal(mac.applied().find((e) => e.seq === change.seq)?.type, 'withheld');
+});
+
 test('choice.keep_ask: a stale signed version with the right count cannot clear a new reminder', async (t) => {
   const x = await vaultLab(t);
   await x.setUp();
