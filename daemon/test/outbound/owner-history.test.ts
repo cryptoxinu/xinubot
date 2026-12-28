@@ -37,7 +37,17 @@ test('owner.history: decisions from before the upgrade come after all the old re
 // The published build at f1f8e9b32f ended at 0072. Six lower numbers joined after it.
 const later = [26, 49, 55, 56, 64, 66];
 
-for (const last of ['discard', 'approval', 'unchanged', 'unknown', 'undo', 'missing discard'] as const)
+for (const last of [
+  'discard',
+  'approval',
+  'unchanged',
+  'unknown',
+  'undo',
+  'missing discard',
+  'missing approval',
+  'missing event',
+  'tied',
+] as const)
   test(`owner.upgrade: the last decision counts across 0177 (${last})`, async (t) => {
     const x = await outboundStart(t);
     x.hasVoice();
@@ -45,10 +55,11 @@ for (const last of ['discard', 'approval', 'unchanged', 'unknown', 'undo', 'miss
     const second = await x.mail();
     assert.ok(first.id < second.id);
     // The older draft gets the last tap. When evidence is lost the newer id belongs to the send.
-    const yes = last === 'approval' || last === 'unchanged';
-    const [sent, discarded] = yes ? [first, second] : [second, first];
+    const yes = last === 'approval' || last === 'unchanged' || last === 'missing event';
+    const signLast = yes || last === 'missing approval' || last === 'tied';
+    const [sent, discarded] = signLast ? [first, second] : [second, first];
     const discard = () => x.tap(discarded, { action: 'discard', rev: discarded.rev });
-    if (yes) await discard();
+    if (signLast) await discard();
     const edit = { text: 'The plan will be ready tomorrow.' };
     if (last === 'undo') {
       x.sign(await x.prepare(sent, edit));
@@ -56,7 +67,7 @@ for (const last of ['discard', 'approval', 'unchanged', 'unknown', 'undo', 'miss
       await x.wait(UNDO_MS);
     } else {
       await x.send(sent, last === 'unchanged' ? {} : edit);
-      if (!yes) await discard();
+      if (!signLast) await discard();
     }
     assert.deepEqual([x.now(sent).state, x.now(discarded).state], ['sent', 'discarded']);
     const next = await x.mail();
@@ -75,12 +86,17 @@ for (const last of ['discard', 'approval', 'unchanged', 'unknown', 'undo', 'miss
       db.exec(`
         INSERT INTO threads SELECT * FROM sample.threads;
         INSERT INTO actions SELECT * FROM sample.actions;
+        INSERT INTO approvals SELECT * FROM sample.approvals;
         INSERT INTO drafts SELECT * FROM sample.drafts;
         INSERT INTO events SELECT * FROM sample.events;
         DETACH sample;
         UPDATE drafts SET context = json_remove(context, '$.touched', '$.acted', '$.shown');
       `);
-      if (last === 'unknown')
+      if (last === 'unknown' || last === 'missing approval') db.exec('DELETE FROM approvals');
+      if (last === 'tied')
+        db.exec(`UPDATE approvals SET seq = (SELECT max(seq) FROM events
+          WHERE type = 'draft.changed' AND payload ->> 'state' = 'discarded')`);
+      if (last === 'unknown' || last === 'missing event')
         db.exec(
           "UPDATE events SET payload = '{}' WHERE type = 'action.state' AND payload ->> 'state' = 'approved'",
         );

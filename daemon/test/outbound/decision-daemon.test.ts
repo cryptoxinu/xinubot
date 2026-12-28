@@ -11,7 +11,7 @@ import { samAtWork } from '../support/fake-auth/profiles.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { allowMail, mailDaemon } from '../support/mail-daemon.ts';
-import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
+import { DANA, UNDO_MS, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -24,7 +24,7 @@ async function letters(t: TestContext) {
     (seen) => {
       if (/^BRIEF /m.test(textOf(seen)))
         return says(JSON.stringify({ text: 'The plan comes tomorrow.', missing: [] }));
-      if (!seen.tools.length || seen.blocks.at(-1)?.type === 'tool_result') return says('Done.');
+      if (seen.tools.length === 0 || seen.blocks.at(-1)?.type === 'tool_result') return says('Done.');
       const args = {
         op: 'draft',
         channel: 'mail',
@@ -42,8 +42,8 @@ async function letters(t: TestContext) {
   await allowMail(x, 'google', samAtWork, account);
   knowsDana(d);
   await mayAnswerDana(d, account, 't-3');
-  const draft = async () => {
-    number++;
+  const draft = async (n: number, said = 'What is new?') => {
+    number = n;
     mails.box(samAtWork).put({
       id: `m-${number}`,
       thread: `t-${number}`,
@@ -54,7 +54,7 @@ async function letters(t: TestContext) {
     });
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     const { id } = thread as { id: string };
-    const state = await d.ask(id, 'What is new?');
+    const state = await d.ask(id, said);
     const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     assert.ok(row, `${state} ${d.lines.slice(-6).join('')}`);
     return { ...(JSON.parse(String(row['body'])) as DraftCard), cardId: String(row['id']) };
@@ -62,12 +62,27 @@ async function letters(t: TestContext) {
   return { d, mails, draft };
 }
 
+for (const said of [
+  'Email Dana only with my approval.',
+  'Email Dana only after I have explicitly approved it.',
+])
+  test(`daemon.conditional: ${said}`, async (t) => {
+    const { d, mails, draft } = await letters(t);
+    const card = await draft(3, said);
+    const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
+    assert.deepEqual([card.state, mails.taken.length, d.rows('SELECT id FROM actions'), uses], ['open', 0, [], 0]);
+  });
+
 // Recreate the old editor's context and let 0177 and 0192 do their own backfills before the next upgrade.
 function upgraded(root: string, next: Draft, loseFirst: boolean, loseProof = false) {
   const db = openDatabase(':memory:', { waitMs: 0 });
   try {
     const all = shippedMigrations();
-    migrate(db, all.filter((m) => m.version < 177), 0);
+    migrate(
+      db,
+      all.filter((m) => m.version < 177),
+      0,
+    );
     db.prepare('ATTACH ? AS sample').run([dataDir(root).database]);
     db.exec(`
       INSERT INTO threads SELECT * FROM sample.threads;
@@ -90,7 +105,11 @@ function upgraded(root: string, next: Draft, loseFirst: boolean, loseProof = fal
     }
     if (loseProof) db.exec('DELETE FROM approvals');
     const boundary = lastEvent(db);
-    migrate(db, all.filter((m) => m.version <= 192), 1);
+    migrate(
+      db,
+      all.filter((m) => m.version <= 192),
+      1,
+    );
     migrate(db, all, 2);
     return actsOn(db, next).map((a) => {
       assert.equal(a.n, boundary);
@@ -104,8 +123,8 @@ function upgraded(root: string, next: Draft, loseFirst: boolean, loseProof = fal
 for (const later of ['signature', 'discard'] as const)
   test(`daemon.decisions: ${later} came last, live and after upgrade`, async (t) => {
     const { d, mails, draft } = await letters(t);
-    const a = await draft();
-    const b = await draft();
+    const a = await draft(1);
+    const b = await draft(2);
     const p = (await d.phone.change('POST', `/drafts/${a.draftId}/prepare`, {
       rev: a.rev,
       text: a.text,
@@ -117,16 +136,19 @@ for (const later of ['signature', 'discard'] as const)
       >[0]);
     if (later === 'discard') await sign();
     await d.phone.answer(b.cardId, { action: 'discard', rev: b.rev });
-    if (later === 'signature') await sign();
-    else {
+    if (later === 'signature') {
+      await sign();
+      await d.waited(UNDO_MS + 500);
+    } else {
       await d.phone.change('POST', '/pause');
-      await d.phone.change('POST', '/resume', { authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject });
+      const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;
+      await d.phone.change('POST', '/resume', { authority });
+      await d.phone.answer(a.cardId, { action: 'send_now', actionId: p.actionId });
     }
-    await d.phone.answer(a.cardId, { action: 'send_now', actionId: p.actionId });
     const drafts = d.host.port('drafts');
     await until('the signed draft has gone', () => drafts.get(a.draftId).state === 'sent');
     assert.equal(mails.taken.length, 1);
-    const next = drafts.get((await draft()).draftId);
+    const next = drafts.get((await draft(3)).draftId);
     const live = d.store.readTx((r) => actsOn(r, next).map((act) => act.draftId));
     const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
     await d.stop();
