@@ -22,7 +22,7 @@ import { accessOf, configOf, startsWork } from './access.ts';
 import { SlackBusy, SlackRefused } from './api.ts';
 import { timesOf } from './coverage.ts';
 import { type SlackConnector, isSlack, reasonIn } from './index.ts';
-import { newsOf, olderReplies } from './reading.ts';
+import { type ReplyPlace, olderReplies, watchNews } from './reading.ts';
 import {
   type Conversation,
   type Range,
@@ -32,7 +32,6 @@ import {
   isConversation,
   isTs,
   newestOf,
-  oldestOf,
   tsAt,
 } from './types.ts';
 
@@ -71,14 +70,8 @@ interface State extends Armed {
   /** Bursts are read from newest to oldest in bounded slices. Never move the live place backwards. */
   pending?: Record<string, Range[]>;
   /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
-  older?: Record<string, Older>;
+  older?: Record<string, ReplyPlace>;
 }
-type Older = {
-  /** Up to here no reply in any of its older threads was missed. */
-  since: string;
-  /** The round that goes on: which starts are still to be looked at, and what `since` is after it. */
-  round?: { before: string; next: string };
-};
 interface Under {
   a: Account;
   binding: number;
@@ -207,6 +200,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
             if (!wanted.joined.has(id)) {
               delete places[id];
               pending.delete(id);
+              older.delete(id);
             }
         for (const of of all) {
           const { id } = of;
@@ -230,48 +224,26 @@ export class SlackSource implements TriggerSource<ByMessage> {
           const { afterTs } = window;
           const at = clock.now();
           try {
-            const news = await newsOf(slack, c, a, of, {
+            const news = await watchNews(slack, c, a, of, {
               window,
+              replies: older.get(of.id),
               now: at,
               pages: PAGES,
               back: BACK,
             });
             refused.delete(of.id);
             for (const m of news.messages) if (!m.isOwn) found.push({ of, m });
-            if (gap !== undefined) {
-              const left = news.gaps.flatMap(({ why, afterTs, untilTs }) =>
-                why === 'limit' ? [{ afterTs, untilTs }] : [],
-              );
-              if (left.length + rest.length === 0) pending.delete(of.id);
-              else pending.set(of.id, [...left, ...rest]);
-              looked[of.id] = at;
-              turn += 1;
-              continue;
-            }
             if (compareTs(news.from, afterTs) > 0) {
               const range = { afterTs, untilTs: news.from };
-              pending.set(of.id, [range]);
-              missed.push({ name: of.name, range });
-            }
-            // Written down also where nothing came: a conversation that is new to the owner begins with what is new in it.
-            const place = news.covered?.untilTs ?? news.from;
-            places[of.id] = place;
-            const behind = older.get(of.id);
-            if (news.threadsFrom !== null)
-              older.set(of.id, {
-                round: { before: news.threadsFrom, next: place },
-                ...(behind ?? { since: news.from }),
-              });
-            else if (behind !== undefined) {
-              // Every start is in reach again. What came before that, in those that were not, is read once more.
-              if (compareTs(place, behind.since) > 0) {
-                const window = { afterTs: behind.since, untilTs: place };
-                const rest = await newsOf(slack, c, a, of, {
-                  ...{ window, now: clock.now(), pages: PAGES, back: PAGES },
-                });
-                for (const m of rest.messages) if (!m.isOwn && m.threadTs !== null) found.push({ of, m });
-              }
-              older.delete(of.id);
+              pending.set(of.id, [range, ...rest]);
+              if (gap === undefined) missed.push({ name: of.name, range });
+            } else if (rest.length > 0) pending.set(of.id, rest);
+            else pending.delete(of.id);
+            if (news.replies !== undefined) {
+              places[of.id] = news.place;
+              if (news.replies.since === news.place && !news.replies.round && !news.replies.ahead)
+                older.delete(of.id);
+              else older.set(of.id, news.replies);
             }
           } catch (e) {
             const isShut = e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code);
@@ -334,12 +306,11 @@ export class SlackSource implements TriggerSource<ByMessage> {
     c: Credentials,
     a: Account,
     all: readonly Conversation[],
-    older: Map<string, Older>,
+    older: Map<string, ReplyPlace>,
     found: { of: Conversation; m: Read }[],
     refused: Set<string>,
   ): Promise<void> {
     const there = new Map(all.map((of) => [of.id, of]));
-    for (const id of [...older.keys()]) if (!there.has(id)) older.delete(id);
     for (let n = 0; n < OLDER_PAGES; n += 1) {
       const [first] = [...older]
         .toSorted(([, x], [, y]) => compareTs(x.since, y.since))
@@ -347,17 +318,14 @@ export class SlackSource implements TriggerSource<ByMessage> {
           const of = there.get(id);
           return of === undefined || refused.has(id) || x.round === undefined
             ? []
-            : [{ of, since: x.since, round: x.round }];
+            : [{ of, known: { ...x, round: x.round } }];
         });
       if (first === undefined) return;
-      const { of, since, round } = first;
+      const { of, known } = first;
       try {
-        const got = await olderReplies(this.#p.slack, c, a, of, {
-          ...{ before: round.before, since, now: this.#p.clock.now() },
-        });
+        const got = await olderReplies(this.#p.slack, c, a, of, known, this.#p.clock.now());
         for (const m of got.replies) if (!m.isOwn) found.push({ of, m });
-        const next = got.upTo === null ? round.next : oldestOf(round.next, got.upTo);
-        older.set(of.id, got.next === null ? { since: next } : { since, round: { before: got.next, next } });
+        older.set(of.id, got.place);
       } catch (e) {
         // The place stays, and the next look goes on from there.
         if (e instanceof SlackBusy) return;
