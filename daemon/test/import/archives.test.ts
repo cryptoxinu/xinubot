@@ -287,7 +287,7 @@ test('chats.archives: an expired preview identifies a refreshed upload after rec
   // Another upload forgets old receipts before the next sweep of the files.
   const separate = await x.upload(oldZip({ [other]: file(safe) }));
   assert.equal(x.count(receipt, archive), 0);
-  const marked = "SELECT count(*) FROM imports WHERE id = ? AND known_by ->> '$.root' IS NOT NULL";
+  const marked = 'SELECT count(*) FROM imports WHERE id = ? AND came_from IS NOT NULL';
   assert.equal(x.count(marked, preview.id), 1);
   assert.deepEqual(hasArchive(x, archive), [1, true]);
   await purge(x, answer(x, 0));

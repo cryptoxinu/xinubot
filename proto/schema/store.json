@@ -1413,7 +1413,8 @@
         "report": { "type": "json", "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "archive": { "type": "text", "optional": true, "mark": "metadata" },
-        "known_by": { "type": "text", "optional": true, "mark": "metadata" }
+        "known_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "came_from": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

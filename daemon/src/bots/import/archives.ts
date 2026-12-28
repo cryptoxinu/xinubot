@@ -3,6 +3,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { OLD_CHAT } from '../../memory/old-chats.ts';
 import { digests } from '../../memory/tombstones.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
+import { BROUGHT_BY } from './brought.ts';
 import { isOneOf, namesByKey, namesOf } from './chats/begins.ts';
 import { countedIn } from './chats/counted.ts';
 import { shortOf } from './chats/gone.ts';
@@ -10,8 +11,9 @@ import { forgetInput, handedIn } from './handed.ts';
 import type { ImportReport, ReportItem } from './types.ts';
 
 /*
- * The archives that were sent for an import. An import names its own (`imports.archive`) for as long as it reads it, or
- * somebody may still ask for what is in it. The file goes when the last one lets go, or at once with a purge.
+ * The archives that were sent for an import. An import owns the bytes that it reads: `imports.archive` names them for as
+ * long as it may, and with the last one that lets go the file goes. `imports.came_from` says the same for good, until the
+ * import itself is purged. So a purge finds the bytes by what came out of them, whoever has sent them once more.
  */
 
 type Blobs = Pick<BlobStore, 'addRef' | 'dropNow' | 'readNow'>;
@@ -25,33 +27,18 @@ function dropArchive(t: Tx, blobs: Blobs, sha256: string): void {
   blobs.dropNow(t, sha256);
 }
 
-/** Close the whole batch before checking which uploads survive. Tidy leaves the
- * bytes for the daily sweep, even when the latest upload has already expired. */
-export function clearArchives(t: Tx, imports: readonly string[], drop: 'now' | 'sweep'): Set<string> {
-  const ids = JSON.stringify(imports);
-  const rows = t
-    .prepare(
-      `SELECT id, archive, report ->> '$.dryRun' AS preview FROM imports
-       WHERE archive IS NOT NULL AND id IN ${REFS}`,
-    )
-    .all([ids]);
-  t.prepare(`UPDATE imports SET archive = NULL WHERE id IN ${REFS}`).run([ids]);
-  // Only archivesWith can use this exact mark. Without a space it cannot identify
-  // an earlier assistant, and it gives the preview no way to reopen the upload.
-  for (const { id, archive, preview } of rows) {
-    if (preview !== 1 || typeof archive !== 'string') continue;
-    t.prepare(
-      `UPDATE imports SET known_by = json_object('root', ?1) WHERE id = ?2 AND known_by IS NULL
-         AND (EXISTS (SELECT 1 FROM imports WHERE archive = ?3)
-           OR EXISTS (SELECT 1 FROM blobs WHERE sha256 = ?3 AND (refs > 0 OR ?4 = 'sweep')))`,
-    ).run([digests(t)(sha256Hex(archive)), String(id), archive, drop]);
-  }
-  return new Set(rows.map(({ archive }) => String(archive)));
+/** These read theirs no more. A file that nobody else reads goes with the sweep of the uploads. */
+export function closeArchives(t: Tx, imports: readonly string[]): void {
+  t.prepare(`UPDATE imports SET archive = NULL WHERE id IN ${REFS}`).run([JSON.stringify(imports)]);
 }
-function letGo(t: Tx, blobs: Blobs, imports: readonly string[], matched: readonly string[] = []): void {
-  const archives = clearArchives(t, imports, 'now');
-  for (const archive of matched) archives.add(archive);
-  for (const archive of archives) dropArchive(t, blobs, archive);
+/** The same, and the files go now. All of them let go first, as two can have had the same one. */
+function letGo(t: Tx, blobs: Blobs, imports: readonly string[], more: readonly string[] = []): void {
+  const theirs = t
+    .prepare(`SELECT archive FROM imports WHERE archive IS NOT NULL AND id IN ${REFS}`)
+    .all([JSON.stringify(imports)])
+    .map((x) => String(x['archive']));
+  closeArchives(t, imports);
+  for (const archive of new Set([...theirs, ...more])) dropArchive(t, blobs, archive);
 }
 
 /**
@@ -108,13 +95,11 @@ export function fillArchives(t: Tx, blobs: Blobs): void {
     if (archive === undefined) continue;
     const isThere =
       archive !== null && t.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([archive]) !== undefined;
-    if (isThere) t.prepare('UPDATE imports SET archive = ? WHERE id = ?').run([archive, id]);
+    if (isThere)
+      t.prepare('UPDATE imports SET archive = ?1, came_from = ?1 WHERE id = ?2').run([archive, id]);
     else forgetInput(t, blobs, id);
   }
 }
-
-/** In SQL, of a proposal `p`: the import that has asked for it. */
-const BROUGHT_BY = "coalesce(p.source ->> '$.importId', p.source ->> '$.sourceId')";
 
 /** What imports have asked for and is named here: itself, as the fact that it became, or by a file that it has written. */
 function askedFor(r: Reader, refs: readonly string[]): string[] {
@@ -247,7 +232,7 @@ function sourcesOf(r: Reader, refs: readonly string[]): string[] {
        UNION SELECT import_id FROM imported_chats WHERE id IN ${REFS} OR '${OLD_CHAT}' || chat IN ${REFS}
        UNION SELECT ${BROUGHT_BY} FROM proposals p WHERE p.id IN (SELECT value FROM json_each(?2))
        UNION SELECT i.id FROM imports i, json_each(i.report, '$.items') x
-         WHERE i.archive IS NOT NULL AND x.value ->> '$.proposalId' IN (SELECT value FROM json_each(?2))
+         WHERE i.came_from IS NOT NULL AND x.value ->> '$.proposalId' IN (SELECT value FROM json_each(?2))
        UNION SELECT s.import_id FROM import_parts s, json_each(s.report, '$.items') x
          WHERE x.value ->> '$.proposalId' IN (SELECT value FROM json_each(?2))`,
     )
@@ -276,63 +261,18 @@ function mentions(report: string, chats: ReadonlySet<string>): boolean {
   );
 }
 
-/** A receipt can expire before the file is swept. Walk the unused files in batches
- * by the blobs_unused index, keeping only exact matches for retained roots. */
-function unusedArchives(r: Reader, wanted: Set<string>, roots: Map<string, string>): void {
-  const keyed = digests(r);
-  const batch = 256;
-  const next = r.prepare(
-    `SELECT created_at, rowid AS n, sha256 FROM blobs WHERE refs = 0 AND (created_at, rowid) > (?, ?)
-     ORDER BY created_at, rowid LIMIT ${batch}`,
-  );
-  let at = Number.MIN_SAFE_INTEGER;
-  let after = 0;
-  while (wanted.size > 0) {
-    const rows = next.all([at, after]);
-    for (const { created_at, n, sha256 } of rows) {
-      const archive = String(sha256);
-      const root = keyed(sha256Hex(archive));
-      if (wanted.delete(root)) roots.set(root, archive);
-      at = Number(created_at);
-      after = Number(n);
-    }
-    if (rows.length < batch) break;
-  }
-}
-
-/** Settlement clears the input and archive. Run.#from keeps a keyed mark of the
- * exact upload in known_by.root. The assistant mark can cover other exports too. */
-function archivesWith(
-  r: Reader,
-  refs: readonly string[],
-  chats: ReadonlySet<string>,
-  uploads: readonly string[],
-): string[] {
-  const keyed = digests(r);
-  const roots = new Map(uploads.map((archive) => [keyed(sha256Hex(archive)), archive]));
-  const sources = JSON.stringify(sourcesOf(r, refs));
-  const marked = r
-    .prepare(
-      `SELECT DISTINCT known_by ->> '$.root' AS root FROM imports
-       WHERE archive IS NULL AND known_by IS NOT NULL AND (id IN ${REFS} OR ?2 > 0)`,
-    )
-    .all([sources, chats.size]);
-  const wanted = new Set(marked.map(({ root }) => String(root)));
-  for (const root of roots.keys()) wanted.delete(root);
-  if (wanted.size > 0) unusedArchives(r, wanted, roots);
+/** The uploads that are still here, or that an import waits for, out of which one of these came. */
+function archivesWith(r: Reader, refs: readonly string[], chats: ReadonlySet<string>): string[] {
   const rows = r
     .prepare(
-      `SELECT archive, known_by ->> '$.root' AS root, iif(id IN ${REFS}, NULL, report) AS report
-       FROM imports WHERE (archive IS NOT NULL AND id IN ${REFS})
-         OR (archive IS NULL AND known_by ->> '$.root' IN (SELECT value FROM json_each(?2))
-           AND (id IN ${REFS} OR ?3 > 0))`,
+      `SELECT came_from, iif(id IN ${REFS}, NULL, report) AS report FROM imports
+       WHERE came_from IS NOT NULL AND (id IN ${REFS} OR ?2 > 0)
+         AND (archive IS NOT NULL OR came_from IN (SELECT sha256 FROM blobs))`,
     )
-    .all([sources, JSON.stringify([...roots.keys()]), chats.size]);
-  return rows.flatMap(({ archive, root, report }) => {
-    if (typeof archive === 'string') return archive;
-    if (typeof report === 'string' && !mentions(report, chats)) return [];
-    return roots.get(String(root)) ?? [];
-  });
+    .all([JSON.stringify(sourcesOf(r, refs)), chats.size]);
+  return rows.flatMap(({ came_from: archive, report }) =>
+    typeof report === 'string' && !mentions(report, chats) ? [] : [String(archive)],
+  );
 }
 
 export const PICK_AGAIN =
@@ -351,16 +291,11 @@ export const withPickAgain = (items: readonly ReportItem[]): ReportItem[] =>
  */
 export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tombstoneId: string): void {
   fillArchives(t, blobs);
-  const uploads = t
-    .prepare('SELECT DISTINCT archive FROM imports WHERE archive IS NOT NULL')
-    .all()
-    .map((x) => String(x['archive']));
   const { keys, spaces } = conversationsOf(t, refs, tombstoneId);
   const affected = archiveScope(t, tombstoneId, spaces);
-  if (uploads.length === 0 && !t.prepare('SELECT 1 FROM blobs WHERE refs = 0 LIMIT 1').get()) return;
   const chats = new Set([...namesByKey(t, keys)].flat(2));
   const { known, ids } = archivesHolding(t, blobs, chats, affected);
-  const archives = [...archivesWith(t, refs, chats, uploads), ...known];
+  const archives = [...archivesWith(t, refs, chats), ...known];
   const rows = t
     .prepare(
       `SELECT id, state, report FROM imports

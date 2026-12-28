@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import { readBot } from '../../bots/bot-file.ts';
+import { readBot, withRights } from '../../bots/bot-file.ts';
 import type { HomeFile, HomeRepo } from '../../bots/home-repo.ts';
 import { XinuError } from '../../errors.ts';
 import { NotPlain, plainDocument } from '../../plain-yaml.ts';
@@ -105,6 +105,33 @@ export function filesUndone(
       return text === undefined || text === now ? [] : [{ path, text }];
     }),
   );
+}
+
+/**
+ * The same files, with each bot put away that these changes had made: without its words nobody would know what it is for.
+ * The first bot stays, as there has to be one.
+ */
+export function putAwayMade(
+  r: Reader,
+  home: Pick<HomeRepo, 'sides' | 'view'>,
+  undo: readonly string[],
+  undone: readonly HomeFile[],
+): HomeFile[] {
+  const theirs = new Set(undo);
+  const files = new Map(undone.map((f) => [f.path, f.text]));
+  const view = home.view(r);
+  for (const { changeId, commit, paths } of theirs.size === 0 ? [] : changesOfTyped(r)) {
+    if (!theirs.has(changeId)) continue;
+    const { before } = home.sides(r, commit);
+    for (const path of paths) {
+      const text = files.get(path) ?? view?.read(path) ?? null;
+      if (!BOT.test(path) || (before?.read(path) ?? null) !== null || text === null) continue;
+      const { says, file } = readBot(text);
+      if (!says.primary && !file.archived)
+        files.set(path, withRights(text, { rights: says, archived: true }));
+    }
+  }
+  return [...files].map(([path, text]) => ({ path, text }));
 }
 
 interface Changed extends Commit {

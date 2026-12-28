@@ -7,7 +7,7 @@ import { Registry } from '../../registry.ts';
 import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { clearArchives, fillArchives, settleArchives } from './archives.ts';
+import { closeArchives, fillArchives, settleArchives } from './archives.ts';
 import { recoverReports } from './chats/earlier-reports.ts';
 import { forgetNames } from './chats/names.ts';
 import { type Handed, forgetInput, putInput } from './handed.ts';
@@ -164,8 +164,8 @@ export class Imports implements Importers {
     // An id without its prefix is a ULID.
     const id = `imp_${this.#o.newId('prp').slice('prp_'.length)}`;
     t.prepare(
-      `INSERT INTO imports (id, kind, state, source_blob, report, created_at, archive)
-       VALUES (?, ?, 'reading', ?, '{}', ?, ?)`,
+      `INSERT INTO imports (id, kind, state, source_blob, report, created_at, archive, came_from)
+       VALUES (?1, ?2, 'reading', ?3, '{}', ?4, ?5, ?5)`,
     ).run([id, kind, sha256, this.#o.clock.now(), importer.archiveOf?.(input) ?? null]);
     prepared?.write(t, id);
     return id;
@@ -275,7 +275,7 @@ export class Imports implements Importers {
     store().tx((t) => {
       const ids = old.map(({ id }) => String(id));
       for (const id of ids) forgetInput(t, blobs(), id);
-      if (ids.length > 0) clearArchives(t, ids, 'sweep');
+      closeArchives(t, ids);
       settleArchives(t, blobs());
     });
   }

@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { takenIn } from '../bots/import/brought.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Clock } from '../ports.ts';
 import { dayIn } from './dates.ts';
@@ -87,9 +88,11 @@ function page(r: Reader, q: SheetQuery): JsonObject {
   const lines =
     q.before === undefined ? knownLines(r, q).map((l): JsonObject => ({ ...l, undo: { ...l.undo } })) : [];
   const oldChats = q.before === undefined ? oldChatsOf(r, q.space) : null;
+  const imports = q.before === undefined ? takenIn(r, q.space) : [];
   return {
     items: shown.map((f) => item(r, f)),
     ...(oldChats === null ? {} : { oldChats }),
+    ...(imports.length === 0 ? {} : { imports }),
     ...(lines.length === 0 ? {} : { lines }),
     ...(rows.length > PAGE ? { next: String(shown.at(-1)?.n) } : {}),
   };

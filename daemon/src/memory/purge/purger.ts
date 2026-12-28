@@ -86,7 +86,7 @@ import {
 } from './rows.ts';
 import { askedAbout, pathShownTo, shownTo } from './shown.ts';
 import { finderOf, isOwnText, isShown, preview, soughtIn } from './texts.ts';
-import { PURGE, filesUndone, undoneBy } from './undo.ts';
+import { PURGE, filesUndone, putAwayMade, undoneBy } from './undo.ts';
 
 const POINTS = ['record', 'ledger', 'places', 'rows', 'undo', 'history', 'compact'] as const;
 FAULT: defineFaultPoints('purge', [...POINTS.map((p) => `purge_after_${p}`), 'purge_before_rows_commit']);
@@ -108,7 +108,9 @@ export interface PurgerParts {
   engine: () => EngineControl | null;
   states: () => ActionStates;
   actions: () => ActionPurge;
-  others: Omit<Others, 'action'> & { told: (t: Tx, o: { tombstoneId: string; things: number }) => void };
+  others: Omit<Others, 'action' | 'newFact' | 'now'> & {
+    told: (t: Tx, o: { tombstoneId: string; things: number }) => void;
+  };
   revocations: () => RevocationLedger | null;
   /** The parts that this start is without. What one of them keeps would stay, and nobody would say so. */
   without: () => readonly string[];
@@ -146,8 +148,10 @@ interface Going {
   short: string[];
   /** Of the index. No line of a file is found by them, unless the owner named the passage itself. */
   passages: string[];
-  /** Runs that have read in an account that was named. Null: none was named. */
-  runs: string[] | null;
+  /** Runs that have read in an account that was named. */
+  runs: string[];
+  /** Only accounts or imports were named: what goes is known by where it came from. */
+  isBySource: boolean;
   /** What facts among them say. That is in none of the other texts. */
   facts: string[];
 }
@@ -215,6 +219,8 @@ export class DataPurger implements Purger {
     this.#rows = rowPlaces({
       ...p.others,
       action: (t, id, tombstoneId) => void p.actions().blank(t, id, tombstoneId),
+      newFact: () => p.newId('fct'),
+      now: () => p.clock.now(),
     });
   }
 
@@ -275,6 +281,8 @@ export class DataPurger implements Purger {
     const theirs = new Map<string, PlaceItem>();
     const accounts = accountsIn(given);
     const runs = read((r) => runsOf(r, accounts));
+    const isBySource =
+      accounts.length > 0 || (given.length > 0 && given.every((ref) => ref.startsWith('imp_')));
     const stay = read(askedAbout);
     const going = (some: Iterable<string>): string[] => [...new Set(some)].filter((ref) => !stay.has(ref));
     let refs = going([...given, ...filesOfRuns(this.#p.root, runs, digest)]);
@@ -311,7 +319,7 @@ export class DataPurger implements Purger {
     const shown = [...unread].map((ref) => theirs.get(ref)?.preview ?? '');
     return {
       ...{ refs, items: [...rows.map((x) => x.item), ...theirs.values()], others: [...others], passages },
-      ...{ runs: accounts.length > 0 ? runs : null, facts },
+      ...{ runs, isBySource, facts },
       texts: [...sought.flatMap((x) => (x.isShort ? [] : [x.text])), ...shown],
       short: sought.flatMap((x) => (x.isShort ? [x.text] : [])),
     };
@@ -329,10 +337,11 @@ export class DataPurger implements Purger {
     // A passage that the owner names goes out of its own file, and no line beside it.
     const cut = isRepeated ? [] : read((r) => passagesOf(r, home().view(r), given, digest));
     const own = { ...going, refs: [...new Set([...going.refs, ...cut.flatMap((x) => x.ref ?? [])])] };
-    // What came from an account is known by where it came from. The same words elsewhere are somebody else's.
-    const isAccount = own.runs !== null;
-    const [texts, short, passages] = isAccount ? [[], [], []] : [own.texts, own.short, own.passages];
-    const facts = isAccount ? [] : own.facts;
+    // What came from an account or with an import is known by where it came from. The same words elsewhere are somebody
+    // else's.
+    const { isBySource } = own;
+    const [texts, short, passages] = isBySource ? [[], [], []] : [own.texts, own.short, own.passages];
+    const facts = isBySource ? [] : own.facts;
     const [long, brief] = [true, false].map((is) =>
       cut.map((x) => x.text).filter((x) => isOwnText(x) === is && (is || isShown(x))),
     ) as [string[], string[]];
@@ -360,7 +369,7 @@ export class DataPurger implements Purger {
     const pathsInHome = [...hits, ...lines].map((x) => x.path);
     // What was made of a message stands elsewhere without the rest of it. A few words of it, such as the title "Travel",
     // are its own only where code has written of that task.
-    const made = isAccount && !isTaught ? [] : [...taught.words, ...inHome.tasks];
+    const made = isBySource && !isTaught ? [] : [...taught.words, ...inHome.tasks];
     const few = made.filter((x) => !isOwnText(x));
     const sought = [...texts, ...facts, ...passages, ...made.filter(isOwnText)];
     const there = await this.#search(sought, {
@@ -369,7 +378,17 @@ export class DataPurger implements Purger {
     });
     const vague = [...short, ...few.filter((x) => !isFewWords(x))];
     const near = vague.length === 0 ? null : await this.#search(vague);
-    const { hits: written, undo, taskRuns, copied } = await writtenBy(read, home(), own.runs ?? [], digest);
+    const {
+      hits: written,
+      undo,
+      taskRuns,
+      copied,
+    } = await writtenBy(
+      read,
+      home(),
+      { runs: own.runs, imports: own.refs.filter((ref) => ref.startsWith('imp_')) },
+      digest,
+    );
     const copies = await copiesOf({ read, blobs: blobs(), root, digest }, copied);
     const { files, notOpened, closed, links } = there;
     const found = this.#withPassages(there.found, sought, pathsInHome, digest);
@@ -431,7 +450,7 @@ export class DataPurger implements Purger {
     };
     const { left, shown } = rest(
       found,
-      isAccount && !isTaught ? [] : hits.flatMap((h) => (h.needsTick ? [{ item: homeItem(h) }] : [])),
+      isBySource && !isTaught ? [] : hits.flatMap((h) => (h.needsTick ? [{ item: homeItem(h) }] : [])),
     );
     const may = rest(close, lines).shown;
     const goesToo = may.length === 0 ? null : await this.#ifTicked(given, shown, own, digest);
@@ -774,7 +793,11 @@ export class DataPurger implements Purger {
           const { unitOf } = undoneBy(r, home(), undo);
           const view = home().view(r);
           const bots = view === null ? [] : botsWithout(view, { refs, lines, digest });
-          return [...filesUndone(r, home(), undo), ...bots.filter((f) => unitOf(f.path) === undefined)];
+          const undone = filesUndone(r, home(), undo);
+          const fields = refs.some((ref) => ref.startsWith('imp_'))
+            ? putAwayMade(r, home(), undo, undone)
+            : undone;
+          return [...fields, ...bots.filter((f) => unitOf(f.path) === undefined)];
         });
         if (files.length > 0) await home().commit({ verb: 'forget', files, actor: PURGE, origin: 'owner' });
       }

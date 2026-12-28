@@ -5,6 +5,7 @@ import { OLD_CHAT } from '../../../memory/old-chats.ts';
 import type { PlaceItem, PurgePlace } from '../../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../../store/index.ts';
 import { purgeArchives } from '../archives.ts';
+import { forgetAudiences } from '../brought.ts';
 import { dropParts } from '../parts.ts';
 import { namesByKey } from './begins.ts';
 import { recoverReports } from './earlier-reports.ts';
@@ -72,7 +73,8 @@ const forgetMarks = (t: Tx): void =>
 /** What goes with an import, also while the module that reads such folders is off. The keys stay: nothing comes back. */
 export function purgeImports(t: Tx, imports: string[]): void {
   const mark = t.prepare(
-    `UPDATE imports SET source_blob = NULL, report = '{}', known_by = NULL, state = iif(state = 'reading', 'failed', state)
+    `UPDATE imports SET source_blob = NULL, report = '{}', known_by = NULL, came_from = NULL,
+       state = iif(state = 'reading', 'failed', state)
      WHERE id = ?`,
   );
   const refs = JSON.stringify(imports);
@@ -215,6 +217,7 @@ export function chatPlace(o: {
       store().tx((t) => {
         // Before the rows go that say what came out of which.
         purgeArchives(t, blobs(), given, tombstoneId);
+        forgetAudiences(t, given);
         const chats = touched(t, refs);
         t.prepare(`DELETE FROM imported_chats WHERE '${OLD_CHAT}' || chat IN ${REFS}`).run([refs]);
         // An empty row holds the place of a message, so that no later import brings it back.
