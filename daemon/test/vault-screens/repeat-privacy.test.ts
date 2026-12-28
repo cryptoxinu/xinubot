@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { SyncPage } from '@xinu/proto';
+import { Visibility } from '../../src/gateway/private.ts';
+import type { Statement } from '../../src/store/index.ts';
 import { until } from '../support/scripted-client.ts';
+import { says, withPaired } from '../support/strangers.ts';
 import { chipsOf, vaultLab } from '../support/vault-lab.ts';
+import { vaultOwner } from '../support/vault-owner.ts';
 
 const first = 'netflix.com sam@example.com / Trout77!x';
 const next = 'netflix.com sam@example.com / Salmon88!y';
@@ -221,6 +225,126 @@ test('vault.repeat: Put Back cannot widen a legacy pending event or its stand-in
   assert.equal(await sees(), 200);
   assert.deepEqual(await read(x.phone), ['vault.saved', true]);
   assert.deepEqual(await read(mac), ['withheld', false]);
+});
+
+test('vault.repeat: a pending take promoted alone keeps its original label audience', async (t) => {
+  const { x, mac, shared, id, original, path, name, sees } = await pair(t);
+  name();
+  const { messageId } = await x.say(shared, next);
+  const text = `Before [vault: ${title}] after`;
+  const ranges = [{ kind: 'vault' as const, item: id, start: 7, end: text.indexOf(']') + 1 }];
+  x.g.host.store.tx((tx) => tx.rewriteMessage(messageId, [{ type: 'text', text, ranges }]));
+  await x.phone.change('POST', `${path}/put-back`, { messageId: original.messageId });
+  assert.equal(await sees(), 200);
+  assert.deepEqual(x.g.rows('SELECT version, how FROM vault_takes WHERE item_id = ?', id), [
+    { version: 2, how: 'new' },
+  ]);
+  for (const device of [x.phone, mac]) {
+    const message = (await device.snapshot()).messages.find((m) => m.id === messageId);
+    const file = (await device.call('GET', `/threads/${shared}/file`))['text'];
+    for (const part of [message, file]) {
+      assert.match(JSON.stringify(part), /Before .* after/u);
+      assert.equal(JSON.stringify(part).includes(title), device === x.phone);
+    }
+  }
+});
+
+test('daemon.vault_repeat: a shared pending label follows the shared replacement in a snapshot and file', async (t) => {
+  const { d, other, threadId } = await withPaired(t, [says('Kept.'), says('Kept.'), says('Kept.')]);
+  const owner = vaultOwner(d.phone, d.mac.vault);
+  await owner.setUp();
+  const own = await d.thread();
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
+  await d.ask(own, first);
+  const id = String(d.rows('SELECT id FROM vault_items')[0]?.['id']);
+  await owner.choose(id, 'always');
+  await d.ask(threadId, next);
+  d.store.tx((tx) =>
+    tx.prepare("UPDATE vault_items SET title = ?, title_by = 'owner' WHERE id = ?").run([title, id]),
+  );
+  await d.ask(threadId, 'netflix.com sam@example.com / Heron99!z');
+  await other.sync();
+  const saved = other.applied().find((e) => e.type === 'vault.saved' && e.payload.version === 3);
+  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'pending');
+  assert.equal(saved.payload.chip.title, title);
+  const message = (await other.snapshot()).messages.find((m) => m.id === saved.payload.messageId);
+  const file = (await other.call('GET', `/threads/${threadId}/file`))['text'];
+  assert.ok(typeof file === 'string' && file.includes(title));
+  assert.deepEqual(
+    message?.chips?.map((c) => c.item),
+    [id],
+  );
+});
+
+test('vault.repeat: a confirmed legacy repeat survives promotion to the original take', async (t) => {
+  const { x, mac, shared, id, original, path } = await pair(t);
+  await x.choose(id, 'always');
+  const { messageId } = await x.say(shared, first);
+  await x.phone.sync();
+  const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
+  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'same');
+  const legacy = x.g.host.store.tx((tx) =>
+    tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload }),
+  );
+  await x.phone.change('POST', `${path}/put-back`, { messageId: original.messageId });
+  assert.deepEqual(x.g.rows('SELECT how FROM vault_takes WHERE source = ?', messageId), [{ how: 'new' }]);
+  await mac.sync();
+  const event = mac.applied().find((e) => e.seq === legacy.seq);
+  const message = (await mac.snapshot()).messages.find((m) => m.id === messageId);
+  assert.deepEqual([event?.type, message?.chips?.map((c) => c.item)], ['vault.saved', [id]]);
+});
+
+test('vault.repeat: the same read serves two devices and a missing origin ends the evidence', async (t) => {
+  const { x, mac, shared, id } = await pair(t);
+  const { messageId } = await x.say(shared, next);
+  await x.phone.sync();
+  const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
+  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'pending');
+  x.g.host.store.tx((tx) => {
+    const legacy = tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload });
+    const read = () => [x.phone, mac].map((device) => new Visibility(tx, device.id).event(legacy));
+    assert.deepEqual(read(), [true, false]);
+    tx.prepare('UPDATE vault_versions SET source_thread = NULL WHERE item_id = ? AND version = 1').run([id]);
+    assert.deepEqual(read(), [false, false]);
+  });
+});
+
+test('vault.repeat: projecting legacy changes reads a bounded number of rows per version', async (t) => {
+  const { x, mac, id } = await pair(t, false);
+  const count = 32;
+  const changes = x.g.host.store.tx((tx) => {
+    const add = tx.prepare(
+      `INSERT INTO vault_versions (item_id, version, envelope, fields, hint, plain, created_at, source_thread)
+       VALUES (?, ?, '{}', '[]', '{}', '{}', 5, '')`,
+    );
+    return Array.from({ length: count }, (_, i) => {
+      const version = i + 2;
+      add.run([id, version]);
+      const chip = { item: id, kind: 'login' as const, title, hint: {} };
+      return tx.append({ type: 'vault.changed', payload: { chip, version } });
+    });
+  });
+  x.g.host.store.readTx((r) => {
+    let rows = 0;
+    const prepare = (sql: string): Statement => {
+      const s = r.prepare(sql);
+      return {
+        ...s,
+        get(p) {
+          rows++;
+          return s.get(p);
+        },
+        all(p) {
+          const result = s.all(p);
+          rows += result.length;
+          return result;
+        },
+      };
+    };
+    const seen = new Visibility({ prepare }, mac.id);
+    for (const e of changes) assert.ok(seen.event(e));
+    assert.ok(rows <= count * 8, `${rows} rows for ${count} changes`);
+  });
 });
 
 test('vault.repeat: a confirmed shared repeat stays readable after shared replacement', async (t) => {
