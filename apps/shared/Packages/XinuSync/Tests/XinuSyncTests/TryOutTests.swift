@@ -145,9 +145,10 @@ import XinuStore
         threadId: "thr_copy"))
     try await eventually("it closed") { device.client.tryOut == nil }
     #expect(device.client.tryOutEnd == .gone)
-    #expect(await mac.seen.contains {
-      $0.method == "POST" && $0.path == "/try/on/\(id)/threads/thr_copy/messages"
-    })
+    #expect(
+      await mac.seen.contains {
+        $0.method == "POST" && $0.path == "/try/on/\(id)/threads/thr_copy/messages"
+      })
     #expect(await next.seen.isEmpty)
     #expect(try await real.store.outbox().isEmpty)
     // The next visit is of the new one, and brings nothing along.
