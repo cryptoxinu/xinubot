@@ -4,7 +4,6 @@ import type { JsonObject, WaysAnswer } from '@xinu/proto';
 import { calendarDaemon } from '../support/calendar-daemon.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
 const ZONE = 'Europe/Vienna';
@@ -114,8 +113,8 @@ test('daemon.ways_killed: the first talk goes on after a kill, and no answer is 
   await child.ended;
   await assert.rejects(d.phone.answer(second, { text: 'Never after five' }));
   const again = await x.asProcess();
-  await until('the module works', async () => (await x.page()).talk === 'open');
-  const { ways } = await x.page();
+  const { talk, ways } = await x.page();
+  assert.equal(talk, 'open');
   assert.deepEqual(ways.map((w) => w.text).toSorted(), [
     'How late a meeting may begin: Never after five',
     'I take no meetings before 09:00',

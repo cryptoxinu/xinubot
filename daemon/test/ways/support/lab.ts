@@ -1,14 +1,14 @@
-import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../../../src/engine/rows.ts';
+import type { SqlDriver } from '../../../src/store/driver.ts';
+import { openDatabase } from '../../../src/store/driver-node-sqlite.ts';
 import type { People } from '../../../src/memory/people.ts';
 import { StoredPeople } from '../../../src/memory/people.ts';
 import { type Known, knownIn, peopleIn } from '../../../src/ways/known.ts';
 import type { Look } from '../../../src/ways/signs.ts';
 import type { NameOf } from '../../../src/ways/words.ts';
 import { type LedgerLab, ledgerLab } from '../../support/memory-lab.ts';
-import { onEnd } from '../../support/on-end.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
 
 export const PHONE = 'dev_01JZ00000000000000000000A1';
@@ -62,18 +62,18 @@ const TEXT = (v: Json): string | number | null =>
 
 /** The real store with people, and the acts of an invented owner. */
 export function waysLab(t: TestContext): WaysLab {
-  const s = ledgerLab(t) as WaysLab;
+  // Rows of tables that the store alone writes, past its guard. It holds its file for itself, so on its own connection.
+  let db: SqlDriver | undefined;
+  const s = ledgerLab(t, { openDriver: (path, o) => (db = openDatabase(path, o)) }) as WaysLab;
+  const driver = db as SqlDriver;
+  driver.exec('PRAGMA synchronous = OFF');
   const { store, clock, newId } = s;
   s.people = new StoredPeople({ clock, newId, own: () => [], divided: () => undefined });
-  // Rows of tables that the store alone writes, on a connection of its own.
-  const db = new DatabaseSync(s.dir.database);
-  db.exec('PRAGMA synchronous = OFF');
-  onEnd(t, () => db.close());
-  s.sql = (text, ...values) => void db.prepare(text).run(...values);
+  s.sql = (text, ...values) => void driver.prepare(text).run(values);
   s.put = (table, row) => {
-    const columns = db
+    const columns = driver
       .prepare('SELECT name, type, "notnull", dflt_value FROM pragma_table_info(?)')
-      .all(table);
+      .all([table]);
     const full: Row = { ...row };
     for (const c of columns) {
       const name = String(c['name']);
@@ -104,7 +104,7 @@ export function waysLab(t: TestContext): WaysLab {
   s.person = (name, mail, space = 'work') => {
     const id = newId('ent');
     s.put('entities', {
-      ...{ id, space, kind: 'person', name, origin: 'owner', labels: { ...NO_LABELS } as unknown as Json },
+      ...{ id, space, kind: 'person', name, origin: 'owner', labels: { ...NO_LABELS } },
       ...{ handles: [{ kind: 'email', value: mail }], card_names: {} },
     });
     return id;
@@ -169,7 +169,7 @@ export function waysLab(t: TestContext): WaysLab {
         ...(o.answer === undefined ? {} : { answer: o.answer }),
         ...o.more,
       },
-      labels: { ...NO_LABELS, untrusted: o.untrusted === true } as unknown as Json,
+      labels: { ...NO_LABELS, untrusted: o.untrusted === true },
       ...(o.answer === undefined ? {} : { resolved_by: o.by ?? PHONE, resolved_at: at }),
     });
     return id;

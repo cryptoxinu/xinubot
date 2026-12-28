@@ -87,7 +87,12 @@ function clause(w: Way, whom: string): string | null {
         : `${yes ? 'accept' : 'reject'} it when a bot suggests ${SUGGESTS[part]}`;
     case 'takes':
       return 'take over the computer themselves when it gets difficult';
-    default:
+    // Only the owner says these, in words of their own.
+    case 'gaps':
+    case 'first':
+    case 'waits':
+    case 'always':
+    case 'unsure':
       return null;
   }
 }

@@ -96,7 +96,7 @@ const acts: Take = (l, since) => {
     const what = `${text(row['tool'])}.${text(row['operation'])}`;
     const { choices = [] } = parsed<{ choices?: string[] }>(row['offer']) ?? {};
     return [
-      ...(row['tool'] === 'calendar' ? eventSigns(l, target as Aimed, isYes, by) : []),
+      ...(row['tool'] === 'calendar' ? eventSigns(l, target, isYes, by) : []),
       ...(DOES[what] === undefined
         ? []
         : [{ key: { name: 'do' as const, part: what }, side: isYes ? 'yes' : 'no', ...by }]),

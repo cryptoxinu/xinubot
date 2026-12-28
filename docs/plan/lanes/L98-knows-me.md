@@ -129,3 +129,22 @@ another; to get past a card with one; to bring back what was removed or purged.
 
 The numbers of 4, 5, 7 and 12 are named constants in `daemon/src/ways/`. They are choices and not measurements; `ways.foresee`
 is where to look when one is changed.
+
+## What the evaluation measured (December 28, 2026)
+
+`evals/test/ways/foresee.test.ts`: five invented owners, 30 acts each of which 3 go against their own way, then 180 new
+decisions that the acts can teach. The lines are derived, chosen and cut as in the daemon. A fixed reader follows them in
+the place of a model, so the figure is about what reaches a run and not about how well a model follows it.
+
+| Kind | With | Without |
+|---|---|---|
+| Time of a meeting | 67 % | 27 % |
+| Day of a meeting | 80 % | 30 % |
+| Length | 100 % | 27 % |
+| Which of three prices | 100 % | 37 % |
+| Yes or no to a price | 80 % | 57 % |
+| Whom to answer first | 100 % | 47 % |
+| All of them | 88 % | 37 % |
+| What no act has shown | 40 % | 40 % |
+
+In 8 of the 180 a line led away from what the owner would have done.

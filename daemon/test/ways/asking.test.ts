@@ -81,7 +81,7 @@ test('ways.question: acts that go two ways are asked about once, and the answer 
   answer(s, 'split', q.options[1] ?? '');
   assert.deepEqual(said(s), ['I take the dearest when there are several prices.']);
   assert.ok(!s.known().ways.some((w) => w.key.name === 'price'), 'their word stands in its place');
-  s.clock.advance(30 * DAY);
+  void s.clock.advance(30 * DAY);
   assert.equal(ask(s), null, 'never twice for one key');
 });
 
@@ -136,8 +136,6 @@ test('ways.talk: ten questions one by one, each answer a fact of theirs, and it 
     'I take no meetings before 09:00',
     'How long a meeting is: As short as it can be',
   ]);
-  answer(s, 'talk', fake('sk-ant-api03-', 90));
-  assert.equal(said(s).length, 2, 'a secret is no way to decide');
   answer(s, 'talk', "That's enough");
   assert.deepEqual(open(s), []);
   assert.deepEqual(
@@ -169,14 +167,17 @@ test('ways.question: a correction takes the place of the one before, and stays i
       }),
     );
   assert.ok(put('I take no meetings before 10:00'));
-  s.clock.advance(1000);
+  void s.clock.advance(1000);
   assert.ok(put('I take no meetings before 11:00'));
   assert.deepEqual(said(s), ['I take no meetings before 11:00']);
   assert.deepEqual(s.known('personal').said, []);
   assert.equal(s.facts("predicate LIKE 'way/%' AND valid_to IS NULL").length, 1, 'one row of memory');
-  s.sql('UPDATE facts SET known_to = \'["other"]\' WHERE valid_to IS NULL');
-  assert.deepEqual(s.known('work', 'main').said, [], 'a bot that may not know it');
-  assert.equal(s.known('work', 'other').said.length, 1);
+  assert.equal(put(fake('sk-ant-api03-', 90)), false, 'a secret is no way to decide');
+  assert.deepEqual(said(s), ['I take no meetings before 11:00']);
+  const late = 'I take no meetings that begin at 18:00 or later';
+  s.keep({ kind: 'preference', subject: 'owner', predicate: 'way/end', value: late, knownTo: ['other'] });
+  assert.equal(s.known('work', 'main').said.length, 1, 'a bot that may not know it');
+  assert.equal(s.known('work', 'other').said.length, 2);
   const nothing: Json[] = s.facts("predicate LIKE 'way/%'").map((f) => f.space);
   assert.ok(nothing.every((x) => x === 'work'));
 });

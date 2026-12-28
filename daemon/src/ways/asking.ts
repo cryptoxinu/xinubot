@@ -98,6 +98,11 @@ export function chatFor(t: Pick<Tx, 'prepare'>, space: string, threadId?: string
   return row === undefined ? null : String(row['id']);
 }
 
+const wordIn = (kept: JsonObject, name: string): string => {
+  const word = kept[name];
+  return typeof word === 'string' ? word : '';
+};
+
 export function onSplit(
   t: Tx,
   write: WriteFact,
@@ -106,8 +111,8 @@ export function onSplit(
   c: CallContext,
   now: number,
 ): void {
-  const space = String(a.kept['space']);
-  const key = keyIn(String(a.kept['key']));
+  const space = wordIn(a.kept, 'space');
+  const key = keyIn(wordIn(a.kept, 'key'));
   if (key === null || a.answer === DEPENDS || a.answer === HOLDS) return;
   const text = a.answer === OVER ? NONE_VALUE : a.answer;
   say(t, write, said(t, space), { space, key, text, source: sourceOf(c, a.cardId), now });
@@ -255,7 +260,7 @@ export function onTalk(
   c: CallContext,
   now: number,
 ): void {
-  const space = String(a.kept['space']);
+  const space = wordIn(a.kept, 'space');
   const at = Number(a.kept['step']);
   const step = STEPS[at];
   if (step === undefined || a.answer === ENOUGH) return endTalk(t, space, now);

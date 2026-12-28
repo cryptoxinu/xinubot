@@ -30,7 +30,7 @@ test('ways.choose: only what the task is about, and a person only when they are 
   early(s, ['ilse@example.com']);
   const meeting = block(s, 'Set up a meeting with Omar next week').text;
   assert.match(meeting, /They take no meetings before 10:00\. \(all 6 times, last on /);
-  assert.match(meeting, /It gives no right/);
+  assert.match(meeting, /gives no right: every card, rule and limit stays/);
   assert.doesNotMatch(meeting, /Ilse/, 'nothing about one person in a task for another');
   assert.match(
     block(s, 'Set up a meeting with Ilse next week').text,
@@ -77,7 +77,7 @@ test('ways.why: the reason is what the run before was given, and never one from 
   s.store.tx((tx) => {
     keepUsed(tx, runId, 'work', block(s, 'Set up a meeting').used, s.clock.now());
   });
-  s.clock.advance(1000);
+  void s.clock.advance(1000);
   const next = s.newId('run');
   const other = s.chat();
   s.put('runs', {

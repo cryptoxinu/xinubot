@@ -24,6 +24,7 @@ const mail = (threadId: string, from: string, at: number, o: Partial<Head> = {})
     spam: false,
     labels: [],
     automatic: false,
+    authenticated: 'pass',
   },
   ...o,
 });

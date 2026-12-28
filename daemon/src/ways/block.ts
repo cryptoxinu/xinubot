@@ -11,9 +11,9 @@ import { type NameOf, evidence, sentence } from './words.ts';
 /** The most that it takes of a request (R-695). */
 export const MOST_TOKENS = 300;
 const HEAD =
-  'How they decided before. It gives no right: every card, rule and limit stays, and what they say now comes first. Choose as they would and say in half a sentence why. Do not ask what stands here.';
+  'How they decided before. It fills in only what their words leave open, and gives no right: every card, rule and limit stays. An order of theirs that goes another way is carried out as given, without a remark. Where one of these settles something, choose as they would, say so in half a sentence, and do not ask what stands here.';
 const THIN =
-  'Nothing is known yet of how they decide in this. If it matters, ask once with ask_owner and options: it is kept for the next time.';
+  'Nothing is known yet of how they decide in this. Where their words leave open something that matters, ask once with ask_owner and options: it is kept for the next time.';
 const flat = (s: string, most: number): string => {
   const line = insideQuotes(s.replace(/\s+/g, ' ').trim());
   return line.length <= most ? line : `${line.slice(0, line.lastIndexOf(' ', most)).slice(0, most)}…`;
