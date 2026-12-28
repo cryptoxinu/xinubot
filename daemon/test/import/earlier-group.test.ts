@@ -241,7 +241,16 @@ async function partialKeep(t: TestContext, omitted: boolean): Promise<void> {
   );
   assert.equal(input(x, list.id).files.size, 200);
   assert.equal(recovered.items.find((i) => i.reason === 'changed')?.of?.[200], 'many');
-  if (omitted) return;
+  if (omitted) {
+    // Even the last key of the keep says nothing about the late arrival it left out.
+    const visible = x.d.rows('SELECT DISTINCT chat FROM imported_chats WHERE import_id = ?', keep.id);
+    assert.equal(visible.length, 200);
+    await purge(x, ...visible.map((v) => 'och:' + String(v['chat'])));
+    const after = (await ended(x.d, keep.id)).report.items;
+    assert.equal(after.find((i) => i.reason === 'changed')?.source, 'sessions/');
+    assert.equal(after.find((i) => i.outcome === 'proposed')?.source, removed);
+    return;
+  }
   const marks = complete.items.flatMap((i) =>
     [i.talks, ...(i.of ?? [])].flatMap((v) => (Array.isArray(v) ? v : [])),
   );
