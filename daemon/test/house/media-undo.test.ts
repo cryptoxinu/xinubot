@@ -91,3 +91,33 @@ test('house.media.undo: a restart during separation finds no volume to send', as
     await again.end();
   }
 });
+
+test('house.media.undo: a newer volume wins while separation is pending', async (t) => {
+  const h = await byNight(t, 'alone', 'sent');
+  h.act(1, 'media', { volume: 15 });
+  await h.clock.advance(20);
+  await h.confirms();
+  assert.deepEqual(h.asked, ['alone', { volume: 15 }]);
+  assert.match(h.last().body.line, /something else was asked/);
+});
+
+test('house.media.undo: the restored volume stays within the current limit', async (t) => {
+  const h = await byNight(t, 'paused', 'sent');
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { loudest: 30 }));
+  await h.confirms();
+  assert.deepEqual(h.asked, ['paused', { volume: 30 }]);
+  assert.match(h.last().body.line, /no higher than 30/);
+});
+
+test('house.media.undo: the card waits for the volume and reports its refusal', async (t) => {
+  const h = await byNight(t, 'alone', 'sent');
+  const answer = Promise.withResolvers<'refused'>();
+  h.driver.answers.set(prt(1), () => answer.promise);
+  await h.confirms();
+  assert.deepEqual(h.asked, ['alone', { volume: 40 }]);
+  assert.equal(h.last().body.line, 'Setting it back.');
+  answer.resolve('refused');
+  await h.clock.advance(20);
+  assert.match(h.last().body.line, /did not take that/);
+  assert.doesNotMatch(h.last().body.line, /Set back as it was/);
+});
