@@ -4,6 +4,7 @@ import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
+import { KINDS, isSecretField } from '../vault/kinds.ts';
 import type { Typed } from '../vault/left-out.ts';
 import { type Source, asTold, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
 import { tellReplaced } from '../vault/replaced.ts';
@@ -95,6 +96,52 @@ export class OwnerWords {
   /** The same for the fields of a form, which stood in no message. */
   takeTyped(o: { space: string; threadId: string; op: string }, typed: Typed): Promise<Taken> {
     return this.#intake.takeTyped({ space: o.space, thread: o.threadId, op: o.op }, typed);
+  }
+
+  /**
+   * The same for what stood on a photo that goes out of its message (R-705). `read`: what was written down of the photo,
+   * which goes out of the conversation as a whole with the values that it holds.
+   */
+  async takeOffPhoto(
+    o: {
+      space: string;
+      threadId: string;
+      op: string;
+      messageId: string;
+      at: number;
+      read: readonly string[];
+    },
+    typed: Typed,
+  ): Promise<Taken> {
+    const { space, threadId, messageId, at, read } = o;
+    const secret = typed.fields.filter((f) => isSecretField(typed.kind, f.name)).map((f) => f.value);
+    const title = typed.title === '' ? KINDS[typed.kind].title : typed.title;
+    // The longest first: a value is a part of the text in which it stands.
+    const all = [...new Set([...read, ...secret])].sort((a, b) => b.length - a.length);
+    const whose = { threadId, space, source: { messageId }, since: at, was: [] };
+    const looked = await this.#late.look(
+      whose,
+      all.map((words) => ({ words, title })),
+    );
+    let taken: Taken | undefined;
+    try {
+      taken = await this.takeTyped(o, typed);
+      const [its] = taken.items;
+      if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+      const standIn = `[vault: ${title}]`;
+      taken = { ...taken, values: all.map((words) => ({ words, item: its.item, standIn })) };
+      this.#plans.set(taken, await this.#late.plan(whose, looked, taken));
+      return taken;
+    } catch (e) {
+      looked.release();
+      await this.#intake.undo(taken);
+      throw e;
+    }
+  }
+  /** With what was taken off a photo, after its message says so. The photo is gone, so nothing can be put back. */
+  notePhoto(t: Tx, messageId: string, taken: Taken): void {
+    const plan = this.#plans.get(taken);
+    if (plan !== undefined) this.#late.carryOut(t, plan, { messageId }, taken, 'owner');
   }
 
   /**

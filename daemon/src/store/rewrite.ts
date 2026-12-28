@@ -15,7 +15,10 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
   const isOwners = row['role'] === 'owner';
   const threadId = text(row, 'thread_id');
   const next = blocks.map((b) => (isOwners ? ownBlock(o, b) : cleanBlock(o, b, { thread: threadId })));
-  if (next.length !== old.length || next.some((b, i) => b.type !== old[i]?.type))
+  // A photo that went into the vault leaves words in its place, and nothing else becomes another block (R-705).
+  const isKept = (b: MessageBlock, i: number): boolean =>
+    b.type === old[i]?.type || (isOwners && b.type === 'text' && old[i]?.type === 'attachment');
+  if (next.length !== old.length || !next.every(isKept))
     fail('invalid_argument', 'a message keeps the blocks it has');
   o.db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([JSON.stringify(next), id]);
   mirrorMessage(o.db, id, next);

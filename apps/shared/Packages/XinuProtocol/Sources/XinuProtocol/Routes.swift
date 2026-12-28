@@ -10876,19 +10876,59 @@ public struct VaultGivenWords: Codable, Sendable, Equatable {
   }
 }
 
+/// A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place.
+public struct VaultGivenPhoto: Codable, Sendable, Equatable {
+  public var messageId: MessageId
+  public var blob: Sha256
+  public var takeOut: Bool
+
+  public init(messageId: MessageId, blob: Sha256, takeOut: Bool) {
+    self.messageId = messageId
+    self.blob = blob
+    self.takeOut = takeOut
+  }
+}
+
+/// The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`.
+public struct VaultGivenScan: Codable, Sendable, Equatable {
+  public var text: String
+  public var photo: VaultGivenPhoto?
+  public var space: Slug?
+
+  public init(text: String, photo: VaultGivenPhoto? = nil, space: Slug? = nil) {
+    self.text = text
+    self.photo = photo
+    self.space = space
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text, photo, space
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.text = try values.decode(String.self, forKey: .text)
+    self.photo = try values.decodeIfPresent(VaultGivenPhoto.self, forKey: .photo)
+    self.space = try values.decodeIfPresent(Slug.self, forKey: .space)
+    try decoder.require([self.photo != nil, self.space != nil].count { $0 } == 1, "not exactly one of photo, space")
+  }
+}
+
 public struct VaultAddRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var item: VaultGivenItem?
   public var words: VaultGivenWords?
+  public var scan: VaultGivenScan?
 
-  public init(clientOpId: ClientOpId, item: VaultGivenItem? = nil, words: VaultGivenWords? = nil) {
+  public init(clientOpId: ClientOpId, item: VaultGivenItem? = nil, words: VaultGivenWords? = nil, scan: VaultGivenScan? = nil) {
     self.clientOpId = clientOpId
     self.item = item
     self.words = words
+    self.scan = scan
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, item, words
+    case clientOpId, item, words, scan
   }
 
   public init(from decoder: any Decoder) throws {
@@ -10896,24 +10936,27 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
     self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
     self.item = try values.decodeIfPresent(VaultGivenItem.self, forKey: .item)
     self.words = try values.decodeIfPresent(VaultGivenWords.self, forKey: .words)
-    try decoder.require([self.item != nil, self.words != nil].count { $0 } == 1, "not exactly one of item, words")
+    self.scan = try values.decodeIfPresent(VaultGivenScan.self, forKey: .scan)
+    try decoder.require([self.item != nil, self.words != nil, self.scan != nil].count { $0 } == 1, "not exactly one of item, words, scan")
   }
 }
 
-/// `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
+/// `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
 public struct VaultAddAnswer: Codable, Sendable, Equatable {
   public var chip: VaultChip
   public var version: Int?
   public var messageId: MessageId?
   public var runId: RunId?
   public var leftOut: [String]?
+  public var isChecked: Bool?
 
-  public init(chip: VaultChip, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
+  public init(chip: VaultChip, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil, isChecked: Bool? = nil) {
     self.chip = chip
     self.version = version
     self.messageId = messageId
     self.runId = runId
     self.leftOut = leftOut
+    self.isChecked = isChecked
   }
 }
 

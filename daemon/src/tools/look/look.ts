@@ -12,7 +12,7 @@ import { XinuError } from '../../errors.ts';
 import type { ModelClient, ModelRef } from '../../models/types.ts';
 import type { PictureDesk } from '../../pictures/desk.ts';
 import type { PictureIndex } from '../../pictures/index.ts';
-import { VAULT, faultOf, isBare, isEnough, secretsOf } from '../../pictures/note.ts';
+import { faultOf, isBare, isEnough, secretsOf, vaultLine } from '../../pictures/note.ts';
 import { lookedAt, parted } from '../../pictures/reader.ts';
 import { type PictureRows, asData } from '../../pictures/rows.ts';
 import { PAGE_QUESTION, type Scan, pagesOf, readScan } from '../../pictures/scan.ts';
@@ -107,7 +107,7 @@ export function lookTool(p: LookParts): Tool {
     if (note.hides.length > 0)
       return answer({
         ...(note.careful ? words : {}),
-        withheld: `It shows ${secretsOf(note)}, so no model may see it. ${VAULT}`,
+        withheld: `It shows ${secretsOf(note)}, so no model may see it. ${vaultLine()}`,
       });
     if (args.question === undefined && isEnough(note)) return answer({ ...words });
     const got = await byModel(at, [{ page, note }], args.question ?? QUESTION);

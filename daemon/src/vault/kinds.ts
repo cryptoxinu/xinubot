@@ -47,7 +47,7 @@ export const KINDS: Readonly<Record<Kind, KindRow>> = {
     title: 'Identity number',
     short: 'an identity number',
     secret: ['number'],
-    plain: [],
+    plain: ['expiry'],
     ending: 'number',
   },
   bank: {

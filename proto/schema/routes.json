@@ -5628,19 +5628,43 @@
         "after": { "type": "string", "maxLength": 100000 }
       }
     },
+    "VaultGivenPhoto": {
+      "description": "A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "blob", "takeOut"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "takeOut": { "type": "boolean" }
+      }
+    },
+    "VaultGivenScan": {
+      "description": "The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "x-exactlyOne": ["photo", "space"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 65536 },
+        "photo": { "$ref": "#/$defs/VaultGivenPhoto" },
+        "space": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
     "VaultAddRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
-      "x-exactlyOne": ["item", "words"],
+      "x-exactlyOne": ["item", "words", "scan"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "item": { "$ref": "#/$defs/VaultGivenItem" },
-        "words": { "$ref": "#/$defs/VaultGivenWords" }
+        "words": { "$ref": "#/$defs/VaultGivenWords" },
+        "scan": { "$ref": "#/$defs/VaultGivenScan" }
       }
     },
     "VaultAddAnswer": {
-      "description": "`version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "`isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": ["chip"],
@@ -5649,7 +5673,8 @@
         "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
-        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
+        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 },
+        "isChecked": { "type": "boolean" }
       }
     },
     "SecretRequest": {
