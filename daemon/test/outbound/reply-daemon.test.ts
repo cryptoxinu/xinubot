@@ -209,7 +209,7 @@ async function orderedMail(t: TestContext, discardOpen = false) {
   const offer = await sheets.stage({ space: 'work', everyday: true, add: [grant] });
   await sheets.confirm(sheets.sign(offer));
 
-  const send = async (words: string, output = words, message = words, subjectLink?: string) => {
+  const send = async (words: string, output = words, message = words, subjectLink?: string, held = false) => {
     ownerText = words;
     text = output;
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
@@ -232,9 +232,17 @@ async function orderedMail(t: TestContext, discardOpen = false) {
     assert.ok(draft, `missing draft for ${order} (${state})`);
     const shown = JSON.parse(String(draft['body'])) as DraftCard;
     assert.equal(shown.text, text);
-    assert.equal(questions.length, before + 1, JSON.stringify([shown.notSent, shown.noGrant, shown.flags]));
-    assert.ok(questions.at(-1)?.includes(text));
-    assert.ok(questions.at(-1)?.includes(order));
+    // An explicit owner condition stops dispatch before the order reader. Policy tests
+    // independently check the reader on these same words with and without quotation marks.
+    if (held) {
+      assert.equal(questions.length, before);
+      assert.match(shown.notSent ?? '', /wanted to see it first/);
+      assert.ok(shown.grantMaySend);
+    } else {
+      assert.equal(questions.length, before + 1, JSON.stringify([shown.notSent, shown.noGrant, shown.flags]));
+      assert.ok(questions.at(-1)?.includes(text));
+      assert.ok(questions.at(-1)?.includes(order));
+    }
     if (state === 'needs_owner') {
       assert.equal(shown.state, 'open');
       // Another open draft for this recipient would itself require review on the next turn.
@@ -284,16 +292,16 @@ const DO_EMAIL = 'Red, do email Dana upon approval';
 const AND_EMAIL = 'Red & email Dana upon approval';
 const HABIT = 'I remember that you email Dana every week';
 const ambiguous = [
-  `${HABIT} upon approval`,
-  'Red, email Will work & travel receipts upon approval',
-  'Red, email Will work & travel receipts',
-  'Red, pending my verbal approval',
-  'Red, email Will work, school and travel receipts',
-  'Red, pending legal, finance and board approval',
-  'Red, pending legal, I should add, and board approval',
-  'Red, email Will work, I should add, and travel receipts',
-  'Red, email Will work (and travel) receipts',
-];
+  [`${HABIT} upon approval`],
+  ['Red, email Will work & travel receipts upon approval'],
+  ['Red, email Will work & travel receipts'],
+  ['Red, pending my verbal approval', true],
+  ['Red, email Will work, school and travel receipts'],
+  ['Red, pending legal, finance and board approval'],
+  ['Red, pending legal, I should add, and board approval'],
+  ['Red, email Will work, I should add, and travel receipts'],
+  ['Red, email Will work (and travel) receipts'],
+] as const;
 const statements = [
   'We agreed on approval criteria',
   'We agreed on the budget and received approval',
@@ -307,7 +315,7 @@ const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
 const REMEMBER_EMAIL = 'Red, remember that you email Dana';
 const MAKE_SURE = 'Red, make sure you send it upon approval';
 const REMEMBER_ACCOUNT = 'Red, remember to use my work account to send it';
-for (const [dictated, goes, read = dictated, subjectLink] of [
+for (const [dictated, goes, read = dictated, subjectLink, held = false] of [
   ['Call US!', false, 'Call US'],
   ['Call US!', true],
   ['I need help with my account, I want you to send it upon approval', false],
@@ -331,9 +339,9 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   [HABIT, true],
   [HABIT, true, HABIT, ' with '],
   [`${HABIT}, tomorrow`, false, `${HABIT}, tomorrow`, ' with '],
-  ...ambiguous.flatMap((body) => [
-    [body, false] as const,
-    [body, false, body, ' with '] as const,
+  ...ambiguous.flatMap(([body, ownerHold = false]) => [
+    [body, false, body, undefined, ownerHold] as const,
+    [body, false, body, ' with ', ownerHold] as const,
     [`“${body}”`, true, body] as const,
     [`“${body}”`, true, body, ' with '] as const,
   ]),
@@ -369,7 +377,7 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   const link = subjectLink === undefined ? '' : ` before ${JSON.stringify(subjectLink)}subject`;
   test(`daemon.ordered_mail: grant with ${dictated} read as ${read}${link}`, async (t) => {
     const { d, mails, send } = await orderedMail(t);
-    const state = await send(read, read, dictated, subjectLink);
+    const state = await send(read, read, dictated, subjectLink, held);
     const [grant] = d.rows('SELECT id, uses FROM grants');
     const drafts = d.rows('SELECT state FROM drafts').map((row) => row['state']);
     const actions = d

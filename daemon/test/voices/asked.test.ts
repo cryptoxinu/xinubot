@@ -193,6 +193,25 @@ test('owner.reader: coordinated infinitives keep the same recipient', () => {
 });
 
 const dana = { names: ['Dana'], handle: 'dana@firm.example' };
+test('owner.dictation: a quoted field leaves conditions outside it in force', () => {
+  for (const text of [
+    'Email Dana: “Red, pending my verbal approval” with subject: Travel.',
+    'Send Dana subject: Travel: "Blue, only with my written consent".',
+  ]) {
+    assert.ok(!wishOf(text, [], true).isHeld, text);
+    assert.ok(isAsked(wishOf(text, [dana], false), [dana.handle]), text);
+  }
+  for (const text of [
+    'Email Dana: Red, pending my verbal approval with subject: Travel.',
+    'Email Dana: “Red”, pending my verbal approval with subject: “Travel”.',
+    'Email Dana only with my consent: “Red”.',
+    'Email Dana: “Red, pending my verbal approval.',
+  ]) {
+    assert.ok(wishOf(text, [], true).isHeld, text);
+    assert.ok(wishOf(text, [dana], false).isHeld, text);
+  }
+});
+
 for (const text of [
   ...waitForApproval,
   'Email Dana and ask if she got the dates before lunch, then ask if she received my consent and the file before the reply can go out.',
