@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { standingOf } from '../../src/policy/standing-order.ts';
+import { actsView, checkActs, newActs, withAccounts } from '../../src/scheduler/acts.ts';
+import type { Act, Automation } from '../../src/scheduler/automation.ts';
+import { LOCK } from '../../src/unlock/open.ts';
+import { WHY, automation } from '../support/automations.ts';
+import { type SchedulerLab, id, schedulerLab } from '../support/scheduler-lab.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+// R-707: a routine names what it does to others each time. Whoever orders or signs it gives the right to exactly that.
+
+LOCK.open = true;
+const SEND: Act = { tool: 'draft_message', operation: 'send', to: ['mira@example.com'] };
+const friday = (acts: Act[] | undefined, o: Partial<Automation> = {}): Automation =>
+  automation({
+    ...{ slug: 'friday', name: 'Friday report', prompt: 'Write the report.', why: WHY },
+    ...{ tools: ['draft_message'], delivery: { space: 'work', notify: 'push' } },
+    ...(acts === undefined ? {} : { acts }),
+    ...o,
+  });
+const FRIDAY = { bot: 'primary', automation: 'friday' };
+const rights = (lab: SchedulerLab): string[] =>
+  lab.b.read((r) => standingOf(r, FRIDAY)).map((x) => `${x.operation} ${x.people.join(' ')}`);
+/** Saved, and signed on its sheet as an app does it. */
+async function signs(lab: SchedulerLab, a: Automation): Promise<void> {
+  const { ref } = lab.propose(a);
+  await lab.b.signedRoute(
+    'POST /automations/enable',
+    { kind: 'automation', items: [ref], purpose: 'enable' } as never,
+    { beside: { clientOpId: `op-${String(ref.version)}` } },
+  );
+}
+
+test('acts.sheet: the signature on a sheet that names an act gives the right to it, and another version takes it away', async (t) => {
+  const lab = await schedulerLab(t);
+  const acts = [{ ...SEND, account: lab.b.mail }];
+  const { ref } = lab.propose(friday(acts));
+  assert.deepEqual(rights(lab), [], 'a version that waits gives none');
+  assert.match(
+    lab.b.read((r) => lab.versions.sheetText(r, friday(acts), 'primary', ref.version)),
+    /Each time, without asking you: Write to mira@example\.com from mail/,
+  );
+  await signs(lab, friday(acts));
+  assert.deepEqual(rights(lab), ['send mira@example.com']);
+  const seen = lab.b.read((r) => actsView(r, id('friday'), { acts }));
+  assert.deepEqual(seen, [{ words: 'Write to mira@example.com from mail', asks: false }]);
+
+  // What it may do already is no new question, and one more person is.
+  const more = { ...SEND, account: lab.b.mail, to: ['mira@example.com', 'sam@known.example'] };
+  assert.deepEqual(
+    lab.b.read((r) => newActs(r, id('friday'), { acts: [...acts, more] })).map((x) => x.people),
+    [more.to],
+  );
+  await signs(lab, friday(undefined, { prompt: 'Write the report for me alone.' }));
+  assert.deepEqual(rights(lab), []);
+});
+
+test('acts.back: the owner takes the right back, and the routine goes on and asks', async (t) => {
+  const lab = await schedulerLab(t);
+  const acts = [{ ...SEND, account: lab.b.mail }];
+  await signs(lab, friday(acts));
+  lab.b.tx((x) => {
+    lab.versions.askFirst(x, id('friday'));
+  });
+  assert.deepEqual(rights(lab), []);
+  assert.equal(lab.stored('friday').enabled, true);
+  assert.equal(lab.b.read((r) => actsView(r, id('friday'), { acts }))[0]?.asks, true);
+});
+
+test('acts.bot_change: a change of its bot that the owner signs keeps the right, and one that they did not sign does not', async (t) => {
+  const lab = await schedulerLab(t);
+  await signs(lab, friday([{ ...SEND, account: lab.b.mail }]));
+  const [ref] = lab.versions.affected('primary', { tools: ['draft_message'], mode: 'ask' });
+  assert.ok(ref !== undefined, 'the list of its tools is a part of what was signed');
+  lab.b.tx((x) => {
+    lab.versions.approve(x, [ref]);
+  });
+  assert.deepEqual(rights(lab), ['send mira@example.com']);
+  lab.b.tx((x) =>
+    x.prepare("UPDATE automations SET approved_digest = 'another' WHERE slug = 'friday'").run(),
+  );
+  assert.deepEqual(rights(lab), []);
+});
+
+test('acts.check: what could never fit an act of its runs is refused while the owner is there', async (t) => {
+  const lab = await schedulerLab(t);
+  const account = lab.b.mail;
+  const wrong: [Act, string][] = [
+    [{ ...SEND, tool: 'calendar', operation: 'create', account }, 'acts.tool'],
+    [{ ...SEND, operation: 'draft', account }, 'acts.operation'],
+    [{ ...SEND, to: ['Mira <mira@example.com>'], account }, 'acts.to'],
+    [{ tool: 'draft_message', operation: 'send', account }, 'acts.to'],
+    [SEND, 'acts.account'],
+  ];
+  for (const [act, field] of wrong)
+    assert.throws(
+      () => {
+        checkActs(friday([act]));
+      },
+      (e) => codeIs('invalid_argument')(e) && (e as { details?: { field?: string } }).details?.field === field,
+      field,
+    );
+  checkActs(friday([{ ...SEND, account }]));
+});
+
+test('acts.account: the bot names the account as the owner does, or not at all where only one fits', async (t) => {
+  const { b } = await schedulerLab(t);
+  const found = (act: Act, space = 'work'): (string | undefined)[] =>
+    b.read((r) => withAccounts(r, [act], space)).map((x) => x.account);
+  assert.deepEqual(found(SEND), [b.mail]);
+  assert.deepEqual(found({ ...SEND, account: 'Mail' }), [b.mail]);
+  assert.deepEqual(found({ ...SEND, account: b.mail }), [b.mail]);
+  assert.deepEqual(found({ ...SEND, to: ['C0123'] }), [b.slack]);
+  assert.throws(() => found({ ...SEND, account: 'other' }), /name one of these: mail \(/);
+  assert.throws(() => found(SEND, 'personal'), /it is connected first/);
+  b.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         SELECT 'acc_SECOND', space, kind, 'second', state, paused, binding, generation, rev, config, created_at
+         FROM accounts WHERE id = ?`,
+      )
+      .run([b.mail]),
+  );
+  assert.throws(() => found(SEND), /name one of these: .*second \(acc_SECOND\)/);
+});

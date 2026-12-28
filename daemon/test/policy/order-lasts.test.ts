@@ -4,7 +4,8 @@ import { setAutomationGate } from '../../src/engine/registry.ts';
 import type { AutomationWork } from '../../src/engine/types.ts';
 import { setClosedHold } from '../../src/policy/closed-app.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
-import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
+import { endStanding, giveStanding, moveStanding, standingOf } from '../../src/policy/standing-order.ts';
+import { sessionKeyOf } from '../../src/policy/session-key.ts';
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, send } from '../fakes/fixture-tools.ts';
@@ -142,10 +143,11 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   assert.equal((await p.judge(made.ctx, create(stranger))).answer, 'ask');
   const { action } = await p.act(made.ctx, create(acts));
   assert.equal(action?.authorisedBy, 'policy');
-  assert.equal(
-    p.tx((x) => giveStanding(x, routine, p.action(action?.id ?? ''), p.clock.now())),
-    true,
-  );
+  const by = p.action(action?.id ?? '');
+  p.tx((x) => {
+    const message = by.facts.own?.message ?? '';
+    giveStanding(x, routine, { acts, key: sessionKeyOf(x, by), message }, p.clock.now());
+  });
   assert.deepEqual(
     p.read((r) => standingOf(r, routine)),
     acts,
@@ -175,6 +177,14 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
     mcp(p.server, { do: 'delete' }),
   ])
     assert.match(await asks(other), /^ask /);
+  // It names no sum, nothing to install and no login.
+  const mira = to('mira@example.com');
+  for (const more of [
+    { pays: { names: ['Mira'], minor: 4200, currency: 'EUR' } },
+    { installs: ['a-package'] },
+    { kept: { savedFor: 'https://power.example', at: 'https://power.example', isOnly: true, isFilled: true } },
+  ])
+    assert.doesNotMatch(await asks(mira, more), /order\.routine/, JSON.stringify(more));
   const sent = await p.act(w.ctx, to('mira@example.com'));
   assert.equal(sent.action?.state, 'confirmed');
   assert.match(await asks(to('mira@example.com', 'one more')), /^ask /, 'once each time');
@@ -195,6 +205,12 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   assert.equal(await may(), false, 'a lost phone');
   set("UPDATE devices SET state = 'enrolled'");
   assert.equal(await may(), true);
+  // The owner has signed a change of its bot, and this plan with it.
+  set("UPDATE automations SET approved_digest = 'plan-2'");
+  p.tx((x) => {
+    moveStanding(x, routine, 'plan-1', 'plan-2');
+  });
+  assert.equal(await may(), true, 'the same plan under a new digest');
   p.tx((x) => {
     endStanding(x, routine, p.clock.now());
   });

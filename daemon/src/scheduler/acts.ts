@@ -88,17 +88,13 @@ export interface ActView {
   /** The owner is asked for it each time. */
   asks: boolean;
 }
-/** Each act of the version in force, and whether the right to it stands. */
-export function actsView(r: Reader, { bot, slug }: AutomationId, a: Pick<Automation, 'acts'>): ActView[] {
-  const { acts = [] } = a;
-  if (acts.length === 0) return [];
-  const same = (x: StandingAct): string =>
-    JSON.stringify([x.tool, x.operation, x.account, x.people.map((p) => p.toLowerCase()).sort()]);
-  const given = givesStanding()
-    ? standingOf(r, { bot, automation: slug }).map(same)
-    : [];
-  return standingIn(a).map((x, i) => ({
-    words: actWords(r, acts[i] as Act),
-    asks: !given.includes(same(x)),
-  }));
+/** The acts of this version to which its routine has no right yet. */
+export function newActs(r: Reader, { bot, slug }: AutomationId, a: Pick<Automation, 'acts'>): StandingAct[] {
+  const same = ({ tool, operation, account, people }: StandingAct): string =>
+    JSON.stringify([tool, operation, account, people.map((p) => p.toLowerCase()).sort()]);
+  const given = new Set(givesStanding() ? standingOf(r, { bot, automation: slug }).map(same) : []);
+  return standingIn(a).filter((x) => !given.has(same(x)));
 }
+/** Each act of the version in force, and whether the right to it stands. */
+export const actsView = (r: Reader, id: AutomationId, { acts = [] }: Pick<Automation, 'acts'>): ActView[] =>
+  acts.map((act) => ({ words: actWords(r, act), asks: newActs(r, id, { acts: [act] }).length > 0 }));

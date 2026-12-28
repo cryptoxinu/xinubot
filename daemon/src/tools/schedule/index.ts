@@ -10,7 +10,7 @@ import { sessionKeyOf } from '../../policy/session-key.ts';
 import { countingValue } from '../../policy/signed-items.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
 import { SEND } from '../../outbound/facts.ts';
-import { standingIn, withAccounts } from '../../scheduler/acts.ts';
+import { newActs, withAccounts } from '../../scheduler/acts.ts';
 import type { AlarmDesk } from '../../scheduler/alarms.ts';
 import {
   AUTOMATION,
@@ -453,7 +453,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
       shown = text;
       made = a;
     }
-    const standing = standingIn(made);
+    // What it may do already is no new question, as when the owner moves it to another hour.
+    const standing = read((r) => newActs(r, { bot: ctx.bot, slug }, made));
     const payload = new TextEncoder().encode(shown);
     if (payload.byteLength > MAX_SHOWN_BYTES)
       throw new XinuError('invalid_argument', 'this is too long to show to the owner. Make it shorter');
