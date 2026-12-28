@@ -322,6 +322,11 @@ test('house.camera_stream: another socket of the same device receives neither pi
   await phone.connect();
   const second = phone.ws;
   assert.ok(second);
+  const received: JsonObject[] = [];
+  second.on('message', (data) => {
+    const frame = JSON.parse((data as Buffer).toString()) as JsonObject;
+    if (frame['type'] === 'house.frame') received.push(frame);
+  });
   await until('both streams are live', () => phone.frames('ping').length > before);
   camera.tell({ jpeg: picture() });
   await until('the picture arrived', () => frames().some((f) => f.picture !== undefined));
@@ -341,6 +346,7 @@ test('house.camera_stream: another socket of the same device receives neither pi
   await until('closing the first releases the camera', () => camera.signal.aborted);
   await assert.rejects(phone.call('POST', `/house/look/${id}/open`), /not_found/);
   await assert.rejects(look(await tap()), /house_refused/, 'the other socket never said active');
+  assert.deepEqual(received, []);
   assert.equal(frames().length, 2, 'no end frame goes to the other socket');
 });
 

@@ -4,7 +4,6 @@ import type {
   HouseActOutcome,
   HouseAsk,
   HouseCandidatePatch,
-  HouseFrame,
   HouseHeld,
   HouseNow,
   HousePairAnswer,
@@ -47,7 +46,7 @@ import { Edits } from './edits.ts';
 import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
-import { Looks } from './looks.ts';
+import { Looks, type LooksOptions } from './looks.ts';
 import { type Ability, type Value, dangersIn, isAct, isOfNow, isOn, isWatched } from './model.ts';
 import { isSpoken, makerNamed } from './makers/index.ts';
 import { HEARD_AS, SONOS, SONOS_PLAYS } from './makers/sonos/index.ts';
@@ -111,7 +110,7 @@ export interface HouseOptions {
   /** Who looks at the house now. `make` is called only when somebody does. */
   live?: (key: string, make: () => HouseNow | null) => void;
   /** Where the owner looks at a camera, and whether that app is in front. Without it no camera is shown. */
-  screen?: { isInFront: (device: string) => boolean; show: (device: string, frame: HouseFrame) => void };
+  screen?: LooksOptions['screen'];
   /** A new thing stands ready to be added. */
   onReady?: (t: Tx) => void;
   /** The owner has added one. */
@@ -210,7 +209,7 @@ export class House {
           });
     this.looks = new Looks({
       ...{ clock, log, store, keeper: () => this.keeper },
-      ...(o.screen ?? { isInFront: () => false, show: () => undefined }),
+      screen: o.screen ?? (() => undefined),
     });
     this.keeper = new Keeper({
       ...{ host: o.host, clock, log },

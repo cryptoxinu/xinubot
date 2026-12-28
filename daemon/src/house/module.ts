@@ -149,14 +149,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     newId: idMaker(clock),
     onRooms: (t) => rooms(h, t),
     live: (key, make) => h.optional('deltas')?.house(key, make),
-    screen: {
-      isInFront: (device) =>
-        h
-          .optional('presence')
-          ?.active()
-          .some((a) => a.deviceId === device) === true,
-      show: (device, frame) => h.optional('deltas')?.look(device, frame),
-    },
+    screen: (device) => h.optional('deltas')?.lookScreen(device),
     connections: () => h.port('connections'),
     up: () => h.optional('upRecord'),
     onReady: (t) => helped.ready(t),

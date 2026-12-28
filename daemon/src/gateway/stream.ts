@@ -6,7 +6,7 @@ import type { Host } from '../host.ts';
 import { Coalescer, type Delta } from './coalesce.ts';
 import type { Device, Devices } from './devices.ts';
 import { isApp } from './permissions.ts';
-import type { DeltaSink } from './ports.ts';
+import type { DeltaSink, LookScreen } from './ports.ts';
 import type { PresenceBook } from './presence.ts';
 import { Visibility, frameFor } from './private.ts';
 import { stateEntry } from './state.ts';
@@ -58,10 +58,12 @@ class Client {
   #live = false;
   #closed = false;
   readonly #joined: () => void;
+  readonly #left: () => void;
 
   /** `joined` is called when it turns live. */
-  constructor(h: Host, ws: WebSocket, device: Device, after: number, joined: () => void) {
+  constructor(h: Host, ws: WebSocket, device: Device, after: number, joined: () => void, left: () => void) {
     this.#joined = joined;
+    this.#left = left;
     this.#h = h;
     this.#ws = ws;
     this.device = device;
@@ -185,11 +187,13 @@ class Client {
   }
 
   ended(): void {
+    if (this.#closed) return;
     this.#closed = true;
     this.#queue = [];
     this.#states.clear();
     this.#waiting = 0;
     this.#stateBytes = 0;
+    this.#left();
   }
 }
 
@@ -232,11 +236,22 @@ export class Streams implements DeltaSink {
     for (const client of apps) client.latest(`house ${key}`, text);
   }
 
-  /** To the device that looks, and to nobody when it has gone. It goes from here into the socket and nowhere else. */
-  look(deviceId: string, payload: HouseFrame): void {
-    const text = JSON.stringify({ type: 'house.frame', payload, at: this.#h.clock.now() });
-    for (const client of this.#clients)
-      if (client.device.id === deviceId && isApp(client.device.kind)) client.look(payload, text);
+  /** Resolve the recipient once, at the tap. Even the end belongs only to that stream. */
+  lookScreen(deviceId: string): LookScreen | undefined {
+    for (const client of this.#clients) {
+      if (client.device.id !== deviceId || !isApp(client.device.kind)) continue;
+      const signal = this.#presence.foreground(deviceId, client);
+      if (signal === undefined) continue;
+      return {
+        signal,
+        show: (payload) => {
+          if (signal.aborted && payload.over === undefined) return;
+          const text = JSON.stringify({ type: 'house.frame', payload, at: this.#h.clock.now() });
+          client.look(payload, text);
+        },
+      };
+    }
+    return undefined;
   }
 
   /** To one device alone, and to nobody when it has gone. */
@@ -255,7 +270,17 @@ export class Streams implements DeltaSink {
       ws.close(CLOSE.snapshot);
       return;
     }
-    const client: Client = new Client(this.#h, ws, device, hello.after, () => this.#text.joined(client));
+    const client: Client = new Client(
+      this.#h,
+      ws,
+      device,
+      hello.after,
+      () => this.#text.joined(client),
+      () => {
+        this.#clients.delete(client);
+        this.#presence.closed(device.id, client);
+      },
+    );
     this.#clients.add(client);
     this.#presence.opened(device.id, client);
     let ping = clock.setTimer(PING_MS, function beat() {
@@ -268,8 +293,6 @@ export class Streams implements DeltaSink {
     ws.on('close', () => {
       ping.cancel();
       client.ended();
-      this.#clients.delete(client);
-      this.#presence.closed(device.id, client);
     });
     // Says that every change of owner state from here on arrives, so that the client can now read those before.
     client.ping(clock.now());
