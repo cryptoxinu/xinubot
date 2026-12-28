@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, readRun } from '../engine/rows.ts';
+import { theirMessages } from '../memory/pass/own-messages.ts';
 import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { isRentalDesk } from '../trackers/rental.ts';
@@ -27,23 +28,10 @@ export interface Known {
  * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
  * those since then.
  */
-export function ownerWords(r: Reader, runId: string, after = -1): string {
-  return r
-    .prepare(
-      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
-         AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
-       ORDER BY m.rowid`,
-    )
-    .all([runId, after])
-    .flatMap(
-      (row) => JSON.parse(String(row['blocks'])) as { type: string; text?: string; inputKind?: string }[],
-    )
-    .flatMap((b) =>
-      b.type === 'text' && ['typed', 'spoken'].includes(b.inputKind ?? '') ? [b.text ?? ''] : [],
-    )
+export const ownerWords = (r: Reader, runId: string, after = -1): string =>
+  theirMessages(r, { runs: [readRun(r, runId).rootId] })
+    .flatMap((m) => (m.at > after ? [m.text] : []))
     .join('\n');
-}
 
 type Word = { word: string; audience: string };
 /** The longest first: "sister-in-law" is no "sister". */

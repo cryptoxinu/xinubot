@@ -1,6 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { ownWords } from '../../memory/pass/own-words.ts';
 import { isSecretField } from '../../vault/kinds.ts';
 import { recognise } from '../../vault/recognise.ts';
@@ -113,9 +114,8 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   const rows = r
     .prepare(
       `SELECT m.id, m.n, m.created_at, m.blocks FROM messages m
-         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
-         LEFT JOIN runs x ON x.id = m.run_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
+         JOIN devices d ON d.id = m.device_id LEFT JOIN runs x ON x.id = m.run_id
+       WHERE m.thread_id = ? AND ${THEIR_MESSAGE}
          AND m.id IN (SELECT value FROM json_each(?))
          AND (m.run_id IS NULL OR x.source = 'owner' AND x.parent_id IS NULL AND x.automation IS NULL)
        ORDER BY m.n`,

@@ -1,5 +1,6 @@
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
 import { type Case, handleOf, sameJson } from './case.ts';
@@ -90,7 +91,7 @@ function saidInRun(c: Case): OwnersWords[] | null {
   const rows = c.t
     .prepare(
       `SELECT m.id, m.n, m.run_id, m.blocks,
-         m.source = 'owner' AND ifnull(d.kind, '') IN ('phone', 'mac') AND ifnull(d.is_owners, 0) = 1 AS is_theirs
+         ${THEIR_MESSAGE} AS is_theirs
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = (SELECT thread_id FROM runs WHERE id = ?2)
          AND m.n > (SELECT max(n) FROM messages WHERE run_id IN (?1, ?2) AND role = 'owner'))) ORDER BY m.n`,

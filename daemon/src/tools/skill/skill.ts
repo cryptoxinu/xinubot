@@ -1,5 +1,6 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { theirMessages } from '../../memory/pass/own-messages.ts';
 import { LEARN_LOOP } from '../../scheduler/offer.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
 import { loopRunOf } from '../../skills/learn/limits.ts';
@@ -208,22 +209,5 @@ export function skillTool(o: SkillToolParts): Tool {
  * so its words are not theirs.
  */
 function lastWords(r: Reader, threadId: string): string {
-  const row = r
-    .prepare(
-      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
-         AND d.is_owners = 1
-       ORDER BY m.rowid DESC LIMIT 1`,
-    )
-    .get([threadId]);
-  const blocks = JSON.parse(String(row?.['blocks'] ?? '[]')) as {
-    type: string;
-    text?: string;
-    inputKind?: string;
-  }[];
-  return blocks
-    .flatMap((b) =>
-      b.type === 'text' && ['typed', 'spoken'].includes(b.inputKind ?? '') ? [b.text ?? ''] : [],
-    )
-    .join('\n');
+  return theirMessages(r, { thread: threadId }, { most: 1 })[0]?.text ?? '';
 }

@@ -10534,3 +10534,20 @@ has not been told.
 
 *Tests:* `test/delegation/ordered.test.ts`, `test/delegation/kept-back.test.ts`, `test/delegation/sensitive.test.ts`,
 `test/delegation/told.test.ts`.
+
+**R-713. Whose words these are is answered in one place (AM).** `memory/pass/own-messages.ts` says which messages are the
+owner's own: from a phone or Mac that they have called theirs, no tap on a view, no command line. `ownWords` says what in
+them is theirs: nothing that was pasted, quoted or forwarded. `ownerSaid` adds what an order needs: a device that is still
+enrolled, and a work in which nobody else has a word. Each part that looks for a wish of the owner asks there.
+
+What differs is kept, and each has its reason:
+
+1. **The offer to connect a service hears a command line too,** where nothing from outside is in the talk: it does nothing by
+   itself.
+2. **An answer on a card is their word as well,** where the bot has asked: for the sites, a service, a bot in design, what
+   memory keeps.
+3. **A tracker counts no message that stands whole in marks of a quotation,** and for a photo the words beside it.
+4. **A message that ends a permission or puts something in question** counts from any device: what makes the bot more careful
+   needs no proof.
+
+*Test:* `test/policy/their-messages.test.ts`.

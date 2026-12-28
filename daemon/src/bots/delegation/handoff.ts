@@ -2,6 +2,7 @@ import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { intentOrNone } from '../../engine/intent.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
+import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { XinuError } from '../../errors.ts';
 import { messageParts } from '../../runtime/input.ts';
 import { labelsOfParts } from '../../runtime/history.ts';
@@ -203,7 +204,7 @@ function requireSame(x: Parcel, { approved }: Pick<ToolContext, 'approved'>): vo
 function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
   const row = r
     .prepare(
-      `SELECT m.id, m.source, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.source, m.blocks, ${THEIR_MESSAGE} AS theirs FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ?1 AND m.role = 'owner' AND (m.id = ?2 OR (?2 = 'last' AND m.run_id = ?3))
        ORDER BY m.n DESC LIMIT 1`,
     )
@@ -229,7 +230,7 @@ function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
   return {
     ...{ id, text: textOf(blocks), labels: labelsOfParts(messageParts(blocks)) },
     // A program can write as a command line (R-264), and a device that another one let in may not be theirs (R-541).
-    isPure: own && row['is_owners'] === 1 && (row['kind'] === 'phone' || row['kind'] === 'mac'),
+    isPure: own && row['theirs'] === 1,
   };
 }
 const textOf = (blocks: readonly MessageBlock[]): string =>

@@ -2,6 +2,7 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import { runsOfOrder } from '../../engine/again.ts';
 import { type Reader, atReset } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { isAcknowledgement } from '../../memory/pass/own-words.ts';
 import type { Day } from '../../memory/dates.ts';
 import { siteKey } from '../../policy/named-sites.ts';
@@ -160,9 +161,9 @@ export function wentWell(r: Reader, w: { threadId: string; bot: string; space: s
   return r
     .prepare(
       `SELECT m.id, m.blocks FROM messages m JOIN runs x ON x.id = m.run_id
-         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
+         JOIN devices d ON d.id = m.device_id
        WHERE x.bot = ?1 AND x.space = ?2 AND x.source = 'owner' AND x.parent_id IS NULL AND x.state = 'succeeded'
-         AND m.role = 'owner' AND m.origin = 'owner' AND m.n < (SELECT n FROM messages WHERE id = ?3)
+         AND ${THEIR_MESSAGE} AND m.n < (SELECT n FROM messages WHERE id = ?3)
          AND m.created_at > (SELECT created_at FROM messages WHERE id = ?3) - ${LATELY_MS}
        ORDER BY m.n DESC LIMIT 100`,
     )

@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { isStop, wordsOf } from '../../memory/retrieve/stems.ts';
 import { sentencesIn } from '../../tasks/route/read.ts';
 import { saidIn } from '../../tasks/teach/said.ts';
@@ -70,7 +71,7 @@ export function correctionsOf(r: Reader, bot: string, space: string, since: numb
       `SELECT m.id, m.thread_id, m.created_at, m.blocks FROM messages m
          JOIN threads h ON h.id = m.thread_id JOIN devices d ON d.id = m.device_id
        WHERE h.bot = ?1 AND h.space = ?2 AND h.private_to IS NULL AND m.created_at >= ?3
-         AND m.role = 'owner' AND m.origin = 'owner' AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
+         AND ${THEIR_MESSAGE}
          AND EXISTS (SELECT 1 FROM messages b WHERE b.thread_id = m.thread_id AND b.role = 'bot' AND b.n < m.n)
          AND NOT EXISTS (SELECT 1 FROM home_changes c WHERE c.run_id = m.run_id AND c.actor LIKE 'owner%')
        ORDER BY m.n`,

@@ -2,9 +2,10 @@ import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { type Day, dayIn } from '../../memory/dates.ts';
 import { standingOf } from '../../memory/now.ts';
+import { theirMessages } from '../../memory/pass/own-messages.ts';
 import { plain } from '../../memory/tombstones.ts';
 import type { Fact } from '../../memory/types.ts';
-import type { Labels, MessageBlock } from '@xinu/proto';
+import type { Labels } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
 import { saidIn } from '../teach/said.ts';
@@ -41,18 +42,13 @@ function wordsOf(
   runId: string,
 ): { now: Words[]; before: Words[]; today: Day | null } {
   const zone = ownerZone(r);
-  const rows = r
-    .prepare(
-      `SELECT m.id, m.blocks, m.run_id, m.created_at FROM messages m
-         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' ORDER BY m.n DESC LIMIT 20`,
-    )
-    .all([threadId])
+  const rows = theirMessages(r, { thread: threadId }, { most: 20 })
+    .reverse()
     .map((m) => ({
-      mine: m['run_id'] === null || m['run_id'] === runId,
-      at: Number(m['created_at']),
-      words: saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]).words,
-      day: dayIn(Number(m['created_at']), zone),
+      mine: m.runId === null || m.runId === runId,
+      at: m.at,
+      words: saidIn(m.id, m.blocks).words,
+      day: dayIn(m.at, zone),
     }));
   const now = rows.filter((x) => x.mine);
   const at = now[0]?.at ?? rows[0]?.at ?? 0;
