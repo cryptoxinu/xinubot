@@ -58,6 +58,8 @@ public struct RosterContent: Sendable, Equatable {
   public var rosterRev = 0
   /// Open cards that need an answer, the oldest first.
   public var waiting: [CardRecord] = []
+  /// Open approvals whose own run is still waiting for approval, even if the talk shows another run.
+  public var pendingApprovals: Set<CardId> = []
   /// Cards of the same kinds that were answered or ran out, the newest first.
   public var earlier: [CardRecord] = []
   /// Those that nobody answered in time, the newest first. One that is asked again leaves them.
@@ -210,6 +212,18 @@ extension Store {
         db, "SELECT opened(json) FROM cards WHERE state = 'open' AND \(waits) ORDER BY id"
       )
       .filter { (card: CardRecord) in shown.contains(card.threadId) }
+      for card in content.waiting {
+        guard case .approval(let approval) = card.body, let run = card.runId else { continue }
+        // Snapshots include open cards but no action history. A later decision can precede the card update.
+        let pending = try Bool.fetchOne(
+          db,
+          sql: """
+            SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND thread_id = ?
+              AND state = 'needs_owner' AND needs = 'approval')
+              AND NOT EXISTS (SELECT 1 FROM actions WHERE id = ? AND state != 'proposed')
+            """, arguments: [run, card.threadId, approval.actionId])
+        if pending == true { content.pendingApprovals.insert(card.id) }
+      }
       content.earlier = try rows(
         db,
         """

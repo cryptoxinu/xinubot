@@ -261,7 +261,7 @@
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
-    private var active: [RunId: RunState] = [:]
+    private var active: [RunId: RunStateChanged] = [:]
     private var startedAt: [RunId: Millis] = [:]
     /// What each device said of the owner, in order.
     public private(set) var presence: [StreamPresence] = []
@@ -724,12 +724,11 @@
       until: Millis? = nil, in thread: ThreadId
     ) {
       runs[id] = thread
-      active[id] = state
+      let change = RunStateChanged(
+        runId: id, state: state, reason: reason, needs: needs, until: until)
+      active[id] = change
       startedAt[id] = startedAt[id] ?? now().millis
-      append(
-        .runState(
-          RunStateChanged(runId: id, state: state, reason: reason, needs: needs, until: until)),
-        in: thread)
+      append(.runState(change), in: thread)
       if state == .succeeded { set { $0.hasAsked = true } }
     }
 
@@ -751,7 +750,7 @@
     public func thread(of run: RunId) -> ThreadId? { runs[run] }
 
     private func isActive(_ run: RunId) -> Bool {
-      [.queued, .running, .needsOwner].contains(active[run])
+      [.queued, .running, .needsOwner].contains(active[run]?.state)
     }
 
     // MARK: Requests
@@ -1924,9 +1923,7 @@
 
     private var activeRuns: [SnapshotRun] {
       runs.keys.filter(isActive).sorted().map {
-        SnapshotRun(
-          threadId: runs[$0]!, startedAt: startedAt[$0] ?? 0,
-          run: RunStateChanged(runId: $0, state: active[$0]!))
+        SnapshotRun(threadId: runs[$0]!, startedAt: startedAt[$0] ?? 0, run: active[$0]!)
       }
     }
 
