@@ -264,7 +264,7 @@ import XinuVerify
   @Test func whatBelongsToTheRealBotsHasNoPageInATryOut() {
     let real: [XinuFeatures.Place] = [
       .update, .mac, .connection, .device, .rooms, .setUp, .kept, .leftOver, .folder, .waiting,
-      .export, .fromPhone, .vault, .vaultItem("itm_1"), .vaultAdd,
+      .export, .fromPhone, .nearMe, .vault, .vaultItem("itm_1"), .vaultAdd,
     ]
     #expect(real.allSatisfy { $0.isRealOnly })
     let there: [XinuFeatures.Place] = [
