@@ -157,7 +157,9 @@ test('chats.earlier: two truncated groups cannot both claim the only hidden coun
   const root = oldFolder(t, { ...originals, ...group('kept'), [hidden]: talkOf(2, 'the berth') });
   const list = await before.bring({ root });
   for (const [path, text] of Object.entries(group('changed', 1))) writeFileSync(join(root, path), text);
-  writeFileSync(join(root, 'sessions/late.jsonl'), talkOf(2, 'the late arrival'));
+  const late = 'sessions/2025-12-01 late.jsonl';
+  const arrival = talkOf(2, 'the late arrival');
+  writeFileSync(join(root, late), arrival);
   const keep = await before.keepChats(list.id);
   assert.equal(keep.report.partial, true);
   assert.equal(keep.report.chats?.kept, 201);
@@ -209,4 +211,15 @@ test('chats.earlier: two truncated groups cannot both claim the only hidden coun
   );
   assert.equal(marks.length, 402);
   assert.equal(new Set(marks).size, 402);
+  const proposed = async () => {
+    const { report } = await ended(x.d, full.id);
+    return report.items.find((i) => i.outcome === 'proposed');
+  };
+  const waiting = await proposed();
+  assert.equal(waiting?.source, 'sessions/');
+  assert.deepEqual(waiting?.notes, remaining?.notes);
+  const last = await x.bring({ root: oldFolder(t, { [late]: arrival }) });
+  await purge(x, (await x.keepChats(last.id)).id);
+  assert.equal((await proposed())?.source, removed);
+  assert.equal(input(x, full.id).files.size, 200);
 });
