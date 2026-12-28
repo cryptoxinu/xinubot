@@ -21,6 +21,8 @@ public final class ThreadModel {
   private(set) var items: [TimelineItem] = []
   /// Grows each time older messages came in above the first one, and with nothing else.
   private(set) var page = 0
+  /// Hears of a page before the list has it.
+  @ObservationIgnored var pageComes: ((Int) -> Void)?
   /// What the store has of this talk, so that nothing has to look through all messages while a bot writes.
   private(set) var stored: Set<MessageId> = []
   /// The last word of the Mac in this talk about its model. What was typed can change the model as well as a tap can.
@@ -131,7 +133,10 @@ public final class ThreadModel {
     let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
     // The store may tell the same twice, and the second time nothing grew.
     if items != self.items {
-      if isOtherStart, let first, stored.contains(first) { page += 1 }
+      if isOtherStart, let first, stored.contains(first) {
+        pageComes?(page + 1)
+        page += 1
+      }
       // The talk may have crossed the threshold since the picker was read.
       let offer = items.reversed().lazy.compactMap { item -> MessageId? in
         guard case .answered(let id, let by) = item.row, by.offer == .strongToday else {

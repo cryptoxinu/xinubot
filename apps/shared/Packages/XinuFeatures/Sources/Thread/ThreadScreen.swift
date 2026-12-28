@@ -56,9 +56,9 @@ public struct ThreadScreen: View {
     openThread: @escaping (ThreadId) -> Void, go: @escaping (Place) -> Void = { _ in },
     openBot: @escaping () -> Void
   ) {
-    _model = State(
-      initialValue: ThreadModel(
-        id, workspace: workspace, catalog: stage.catalog, reach: reading?.reach ?? 0))
+    let model = ThreadModel(
+      id, workspace: workspace, catalog: stage.catalog, reach: reading?.reach ?? 0)
+    _model = State(initialValue: model)
     _wanted = State(initialValue: reading)
     _end = State(initialValue: KeptEnd(follows: reading == nil))
     _position = State(
@@ -66,7 +66,9 @@ public struct ThreadScreen: View {
         ? ScrollPosition(edge: .bottom) : ScrollPosition(idType: String.self))
     let handle = ScrollHandle()
     _handle = State(initialValue: handle)
-    _inView = State(initialValue: RowsInView(handle))
+    let inView = RowsInView(handle)
+    model.pageComes = { [line = inView.line] in line.comes($0) }
+    _inView = State(initialValue: inView)
     self.bot = bot
     self.state = state
     self.openBot = openBot

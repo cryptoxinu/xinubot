@@ -203,9 +203,17 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.content.all.first?.id == start && model.content.all.count == 130)
     #expect(model.page == 0)
 
+    // Where the talk lies has to be noted before the list gets the page.
+    var (heard, rows) = ([Int](), [Int]())
+    model.pageComes = {
+      heard.append($0)
+      rows.append(model.items.count)
+    }
+    let shown = model.items.count
     await model.loadOlder()
     try await eventually("an older page") { model.content.all.count == 190 }
     #expect(model.stored.contains(start) && model.page == 1)
+    #expect(heard == [1] && rows == [shown] && model.items.count > shown)
 
     let end = try #require(await say(70, from: Date(timeIntervalSinceNow: -500)))
     try await eventually("more new ones") { model.stored.contains(end) }

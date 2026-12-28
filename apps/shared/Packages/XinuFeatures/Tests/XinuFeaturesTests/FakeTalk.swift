@@ -94,6 +94,8 @@ import CoreGraphics
   /// The reader goes down by so much, and the list lays itself out until nothing changes.
   func frame(by way: CGFloat = 0) {
     y = min(max(0, y + way), max(0, tall - Self.room))
+    // The page is given to the list where the talk lies then, and no step of the reader falls into its layout.
+    if laid != pages { inView.line.comes(pages) }
     for _ in 0..<12 {
       let before = (y, length)
       draw()
