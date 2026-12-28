@@ -74,6 +74,24 @@ extension WindowTests {
     }
   }
 
+  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheMenuWithoutTheMac() async throws
+  {
+    defer { FloatingPanel.isUnseen = true }
+    for (scene, name) in [("quiet", "menu-away"), ("mac.work", "menu-away-several")] {
+      let app = try await TestWindow(scene)
+      let presence = try await presence(app, isUnseen: false)
+      defer { presence.stop() }
+      let workspace = try #require(presence.around.open?.workspace)
+      await app.demo.daemon.turn {
+        $0.unreachable = .hostSilent
+        $0.cut()
+      }
+      try await app.wait("the Mac is away") { !workspace.link.isLive }
+      presence.menuBar.show()
+      try await shoot(name, app) { presence.menuBar.panel.window }
+    }
+  }
+
   @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheQuickQuestion() async throws {
     defer { FloatingPanel.isUnseen = true }
     let app = try await TestWindow()
