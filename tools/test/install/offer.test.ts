@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
+import { endedName } from '../../src/owner-setup/github.ts';
 import { scratchDir } from '../helpers.ts';
 
 interface Flow {
@@ -22,6 +23,8 @@ interface GitHub {
   draft?: Record<string, string>;
   /** The release that is offered now. */
   latest?: string;
+  /** How the releases of this tag are called, when that is not one with its usual name. */
+  names?: string[];
   /** What `latest` answers once the draft is public, one try after the other. The last one stays. */
   answers: (string | null)[];
 }
@@ -37,6 +40,7 @@ function offer(t: TestContext, hub: GitHub): { status: number | null; said: stri
   hub.answers.forEach((text, i) => {
     if (text !== null) writeFileSync(at('answers', String(i + 1)), text);
   });
+  writeFileSync(at('names'), (hub.names ?? ['Xinu Host 1.10.0']).map((name) => `${name}\n`).join(''));
   writeFileSync(at('latest'), hub.latest === undefined ? '' : `${hub.latest}\n`);
   const program = (name: string, text: string): void => {
     writeFileSync(at('bin', name), `#!/bin/bash\necho "${name} $*" >> '${at('log')}'\n${text}\n`);
@@ -46,7 +50,10 @@ function offer(t: TestContext, hub: GitHub): { status: number | null; said: stri
     'gh',
     `case "$1 $2" in
   'release download') cp '${root}'/draft/* "\${@: -1}" ;;
-  'release list') cat '${at('latest')}' ;;
+  'release list') case "$*" in
+    *--exclude-drafts*) cat '${at('latest')}' ;;
+    *) cat '${at('names')}' ;;
+  esac ;;
   'release edit') : > '${at('public')}' ;;
   *) exit 1 ;;
 esac`,
@@ -131,6 +138,10 @@ test('release.draft: another file at the draft, or a newer release, and nothing 
     ],
     [{ draft: { 'more.dmg': 'one more' } }, /does not hold the files that the release workflow has signed/],
     [{ latest: 'mac-v1.11.0' }, /mac-v1\.11\.0 is offered already, and it is newer/],
+    // Let go of, laid once more after that, and gone.
+    [{ names: [endedName('1.10.0')] }, /this version was let go of/],
+    [{ names: ['Xinu Host 1.10.0', endedName('1.10.0')] }, /this version was let go of/],
+    [{ names: [] }, /this version was let go of/],
   ];
   for (const [change, why] of wrong) {
     const { status, said, log } = offer(t, { answers, ...change });

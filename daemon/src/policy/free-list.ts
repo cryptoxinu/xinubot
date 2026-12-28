@@ -46,7 +46,6 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['calendar.update', EVENT],
   ['calendar.delete', EVENT],
   ['reminders.create', { item: 'reminder' }],
-  ['notes.create', { item: 'note' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
   ...['sheet.create', 'doc.create', 'doc.pdf'].map((operation): [string, Item] => [

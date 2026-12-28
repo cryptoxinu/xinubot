@@ -45,6 +45,31 @@ final class ConnectionsUITests: DemoCase {
     connects()
   }
 
+  /// What bots may do in each conversation: one is changed, and what comes next is the sheet that signs.
+  private func choosesConversations() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_chat")
+    reach("connection.acc_chat")
+    comesToRest("connection.conversations")
+    tap("connection.conversations")
+    comesToRest("conversation.C2")
+    shot("conversations")
+    reach("conversation.C1")
+    app.buttons["Closed"].tap()
+    comesToRest("conversations.sign")
+    shot("conversations-changed")
+    tap("conversations.sign")
+    isGone("connection.sheet")
+  }
+  func testChoosesConversationsLight() { choosesConversations() }
+  func testChoosesConversationsDark() {
+    look = "dark"
+    choosesConversations()
+  }
+  func testChoosesConversationsLargest() {
+    look = "largest"
+    choosesConversations()
+  }
+
   /// The card in the talk says that a sign-in was lost, and one tap on it repairs it.
   func testALostSignInIsRepairedFromItsCard() {
     begin()
@@ -218,6 +243,78 @@ final class ConnectionsUITests: DemoCase {
     tap("tools.sign")
     comesToRest("signing.sheet")
     shot("signing-tools")
+  }
+
+  /// A bot of the owner's own at Telegram, from the list to the end: one signature, and the sheet comes back by itself.
+  private func setsUpTelegram() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_telegram_new")
+    reach("service.telegram")
+    comesToRest("connect.personal")
+    shot("telegram")
+    reach("connect.personal")
+    comesToRest("guide.open")
+    shot("telegram-botfather")
+    for step in ["guide.open", "guide.copy", "guide.copy"] {
+      comesToRest(step)
+      reach(step)
+      comesToRest("guide.done")
+      reach("guide.done")
+      isGone("guide.done")
+    }
+    comesToRest("entry.token")
+    shot("telegram-token")
+    tap("entry.token")
+    app.typeText("an-invented-token\n")
+    comesToRest("guide.sign")
+    shot("telegram-allow")
+    reach("guide.sign")
+    comesToRest("signing.sheet")
+    shot("telegram-signing")
+    approve()
+    comesToRest("guide.open")
+    shot("telegram-start")
+    reach("guide.open")
+    comesToRest("guide.done")
+    reach("guide.done")
+    seeText("That was Sam Rivera.")
+    comesToRest("guide.open")
+    shot("telegram-chats")
+    reach("guide.open")
+    comesToRest("guide.done")
+    reach("guide.done")
+    comesToRest("connection.done")
+    shot("telegram-connected")
+    tap("connection.done")
+    isGone("connection.sheet")
+  }
+  func testSetsUpTelegramLight() { setsUpTelegram() }
+  func testSetsUpTelegramDark() {
+    look = "dark"
+    setsUpTelegram()
+  }
+  func testSetsUpTelegramLargest() {
+    look = "largest"
+    setsUpTelegram()
+  }
+
+  /// The chats that are kept, and what forgetting one of them shows before anything is signed.
+  private func forgetsAChat() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_telegram")
+    tap("connection.acc_telegram")
+    comesToRest("chat.menu.tgc:0")
+    shot("telegram-detail")
+    reach("chat.menu.tgc:0")
+    app.buttons["Forget this chat"].firstMatch.tap()
+    isGone("connection.sheet")
+  }
+  func testForgetsATelegramChatLight() { forgetsAChat() }
+  func testForgetsATelegramChatDark() {
+    look = "dark"
+    forgetsAChat()
+  }
+  func testForgetsATelegramChatLargest() {
+    look = "largest"
+    forgetsAChat()
   }
 
   /// The window of the service was closed: it may have shown an error that leads nowhere.

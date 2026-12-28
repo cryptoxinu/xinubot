@@ -57,7 +57,8 @@ export function trackerSource(p: { store: () => Pick<Store, 'readTx'> }): Trigge
         const changed = changeOf(r, key, when).filter((x) => holds(r, w, c, x, at));
         return changed.length === 0 ? [] : [{ key, changed }];
       });
-      if (at === 'delivery' || still.length === 0) return { keys: still.map((s) => s.key) };
+      const eventKeys = still.map((s) => s.key);
+      if (at === 'delivery' || still.length === 0) return { keys: eventKeys };
       const changed = new Set(still.flatMap((s) => s.changed.map((x) => x.recordId)));
       const all = rowsNow(r, c, when);
       // Those that started it stand first, so that none of them is cut off.
@@ -65,6 +66,7 @@ export function trackerSource(p: { store: () => Pick<Store, 'readTx'> }): Trigge
       const rows = [...all.filter(isNew), ...all.filter((x) => !isNew(x))].slice(0, MOST_ROWS);
       return {
         keys: [],
+        eventKeys,
         events: [{ tracker: c.slug, op: when.op, count: all.length, rows: rows.map(toldOf(changed)) }],
         labels: labelsOfRows(r, c, rows),
       };

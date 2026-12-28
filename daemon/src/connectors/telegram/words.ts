@@ -5,6 +5,7 @@ export const SHEET =
 export const SECRETARY_MODE = 'Turn on Secretary Mode for the bot.';
 export const NO_GROUPS = 'Turn off joining groups for the bot.';
 export const OPEN_BOT = 'Open your bot from your own Telegram and press Start. The link works once.';
+export const NOT_STARTED = 'Nobody has pressed Start yet.';
 export const CONNECT_BOT =
   'In Telegram open Settings, Chat Automation. Add your bot, choose the chats, and allow only replying.';
 export const FROM_NOW_ON = 'Messages from now on are read.';

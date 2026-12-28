@@ -22,7 +22,6 @@ export const EMPTY: Readonly<Record<string, string>> = {
   invited_starts: 'only once an event that somebody else called has started work, and for two days',
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',
   import_parts: 'only until the report of an import is written',
-  imported_chats_gone: 'only once the owner has removed an old conversation, and that import is off',
   extensions: 'only once the owner has imported a plug-in, which the tests of the plug-ins do',
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
   plan_leaves: 'only once the owner signs a leave for a plan, which no kept installation has',

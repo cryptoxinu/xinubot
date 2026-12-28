@@ -189,7 +189,7 @@ enum HouseWords {
 
   /// A name that a device gave itself is its own word, and stands in quotation marks in a sentence of ours.
   static func called(_ part: HousePart) -> String {
-    part.nameBy == .device ? "“\(part.name)”" : part.name
+    part.nameBy == .device ? DeviceName.quoted(part.name) : part.name
   }
 
   /// "One", "One and Two", "One, Two and Three".
@@ -338,13 +338,13 @@ extension HouseWords {
   static func ownWords(_ thing: HouseCandidate) -> String {
     let how = thing.sign.hasPrefix("matter") ? "speaks Matter" : nil
     if thing.shown.isEmpty { return how.map { "It \($0)." } ?? "It has not said what it is." }
-    return "It calls itself “\(thing.shown)”" + (how.map { " and \($0)." } ?? ".")
+    return "It calls itself \(DeviceName.quoted(thing.shown))" + (how.map { " and \($0)." } ?? ".")
   }
 
   /// Of several that are added with one yes, by their own names.
   static func ownWords(_ things: [HouseCandidate]) -> String {
     if things.count == 1 { return ownWords(things[0]) }
-    let names = things.map(\.shown).filter { !$0.isEmpty }.map { "“\($0)”" }
+    let names = things.map(\.shown).filter { !$0.isEmpty }.map(DeviceName.quoted)
     return names.isEmpty ? "They have not said where they are." : "\(list(names))."
   }
 

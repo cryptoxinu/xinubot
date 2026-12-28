@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ClientEntry, MissedEntry, Proof } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { metaOf, putMeta } from '../backup/claim.ts';
@@ -14,7 +15,7 @@ import { proofHolds, signProof } from '../gateway/identity.ts';
 import { formerKeys } from '../gateway/meta.ts';
 import type { IdentityKey, LedgerPort } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
-import type { AuditSink, Clock, MemoryLedgerEntry, PurgeEntry, Purger } from '../ports.ts';
+import type { AuditSink, Clock, PurgeEntry, Purger, ServiceDeleteEntry, TombstoneEntry } from '../ports.ts';
 import { mustReplayAll, replayedAll } from '../restore/restored.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
 import { Clients } from './clients.ts';
@@ -119,7 +120,8 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
 
   // -- Adding
 
-  async append(e: MemoryLedgerEntry): Promise<number> {
+  /** Only for what has a tombstone in the database already: a kill after the line would lose anything else. */
+  async append(e: TombstoneEntry): Promise<number> {
     const known = this.#file.find(e);
     if (known !== null && this.#doing.has(nameOf(e))) return known;
     const n = this.#add({ entry: e }, this.#p.store().readTx(notedIn));
@@ -145,7 +147,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   }
 
   /** In the caller's transaction: the line stays when that is undone, and then the change is made by itself (rule 39). */
-  #inTx(t: Tx, entry: TrustEntry | PurgeEntry): void {
+  #inTx(t: Tx, entry: TrustEntry | PurgeEntry | ServiceDeleteEntry): void {
     const known = this.#file.find(entry);
     const n = this.#add({ entry }, notedIn(t));
     // Before anything else can fail: from here on the line is on the disk.
@@ -167,6 +169,34 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   }
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void {
     this.#inTx(t, { v: 1, kind: 'key', at: this.#p.clock.now(), keyId, deviceId, why });
+  }
+  serviceDeleted(
+    t: Tx,
+    { id, account, digests }: Pick<ServiceDeleteEntry, 'id' | 'account' | 'digests'>,
+  ): void {
+    // Before an upgrade the same delivery could name only the messages still on this Mac.
+    // Keep that line and append just what was missing, once even if the service changes the order.
+    const n = this.#file.numberOf('service_delete', id);
+    const old = n === null ? null : this.#file.line(n);
+    if (old?.kind === 'service_delete') {
+      const kept = new Set(old.account === account ? old.digests : []);
+      const more = [...new Set(digests)].filter((d) => !kept.has(d)).sort();
+      if (more.length > 0) {
+        const suffix = createHash('sha256')
+          .update(JSON.stringify([account, more]))
+          .digest('hex');
+        this.#inTx(t, {
+          v: 1,
+          kind: 'service_delete',
+          id: `${id}:${suffix}`,
+          at: this.#p.clock.now(),
+          account,
+          digests: more,
+        });
+        return;
+      }
+    }
+    this.#inTx(t, { v: 1, kind: 'service_delete', id, at: this.#p.clock.now(), account, digests });
   }
   /** What the caller removes in this transaction. A run of the backup that has a plain copy of it ends. */
   purged(t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof } {

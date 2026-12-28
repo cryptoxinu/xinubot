@@ -27,7 +27,6 @@ const ITEMS: readonly [tool: string, op: string, rule: string][] = [
   ['mail', 'archive', 'free.archive'],
   ['calendar', 'create', 'free.event'],
   ['reminders', 'create', 'free.reminder'],
-  ['notes', 'create', 'free.note'],
 ];
 const PRIVATE: Partial<Labels> = { private: true, privateSources: ['mail:box'] };
 
@@ -47,7 +46,6 @@ async function stores(t: TestContext, o: { reader?: false } = {}): Promise<Store
       setUnattendedGate(() => silent.mayAct);
     },
   });
-  s.takeOver(x.tools.all());
   account = x.p.mail;
   return Object.assign(x, { s, silent });
 }
@@ -103,7 +101,7 @@ test('free.items', async (t) => {
     }
     const y = await stores(t, { reader: false });
     const w = await y.p.atWork();
-    const c = await act(y, w, 'notes', 'create');
+    const c = await act(y, w, 'reminders', 'create');
     assert.equal(c.wait?.needs, 'approval');
     assert.deepEqual(rulesOf(y, c), ['store.unknown']);
   });
@@ -148,10 +146,10 @@ test('free.ask_me', async (t) => {
     const w = await x.p.atWork();
     x.s.answers = () => {
       // Between the first judgement and the dispatch.
-      if (x.s.reads === 2) x.p.item('thing_setting', '*/*/notes.create', 'always_ask');
+      if (x.s.reads === 2) x.p.item('thing_setting', '*/*/reminders.create', 'always_ask');
       return Promise.resolve({ ref: 'my list', access: 'only_owner', version: '1' });
     };
-    const c = await act(x, w, 'notes', 'create');
+    const c = await act(x, w, 'reminders', 'create');
     assert.equal(c.wait?.needs, 'approval');
     assert.deepEqual([x.s.writes, cards(x)], [[], 1]);
   });
@@ -163,22 +161,22 @@ test('free.ask_me', async (t) => {
   await t.test('a refusal that is remembered', async (t) => {
     const x = await stores(t);
     const w = await x.p.atWork();
-    x.p.item('thing_setting', '*/*/notes.create', 'always_ask');
-    const c = await act(x, w, 'notes', 'create');
+    x.p.item('thing_setting', '*/*/reminders.create', 'always_ask');
+    const c = await act(x, w, 'reminders', 'create');
     const { target } = x.actionOf(c);
-    x.p.item('thing_setting', '*/*/notes.create', null);
+    x.p.item('thing_setting', '*/*/reminders.create', null);
     const { exactTarget } = await import('../../src/policy/steps.ts');
     x.p.tx((t) =>
       t
         .prepare(
-          `INSERT INTO denials (id, tool, operation, subject, created_at) VALUES ('d', 'notes', 'create', ?, 0)`,
+          `INSERT INTO denials (id, tool, operation, subject, created_at) VALUES ('d', 'reminders', 'create', ?, 0)`,
         )
         .run([JSON.stringify(exactTarget(target))]),
     );
     await w.end();
     const title = textAt(target, 'title');
     const again = await x.p.atWork();
-    const refused = await act(x, again, 'notes', 'create', { title });
+    const refused = await act(x, again, 'reminders', 'create', { title });
     assert.match(words(refused), /denial\./);
     assert.deepEqual(x.s.writes, []);
   });
@@ -248,7 +246,7 @@ test('free.claims', async (t) => {
   await t.test('who has access is what the reader says, never the tool', async (t) => {
     const x = await stores(t);
     x.s.shared.add('my list');
-    const c = await act(x, await x.p.atWork(), 'notes', 'create');
+    const c = await act(x, await x.p.atWork(), 'reminders', 'create');
     assert.equal(c.wait?.needs, 'approval');
     assert.equal(x.actionOf(c).facts.store?.access, 'shared');
   });
@@ -340,7 +338,7 @@ test('free.effects_path', async (t) => {
     x.s.shared.add('my list');
     const w = await x.p.atWork();
     x.taint(w, PRIVATE);
-    await act(x, w, 'notes', 'create');
+    await act(x, w, 'reminders', 'create');
     assert.match(sentence(x), /tight\.untrusted.*Others can read "my list"/);
   });
 });
@@ -380,9 +378,9 @@ test('free.approved_then_shared', async (t) => {
   /** The owner has a card for something of their own, and signs it. */
   const signed = async (t: TestContext): Promise<{ x: Stores; w: AtWork; c: Called }> => {
     const x = await stores(t);
-    x.p.item('thing_setting', '*/*/notes.create', 'always_ask');
+    x.p.item('thing_setting', '*/*/reminders.create', 'always_ask');
     const w = await x.p.atWork();
-    const c = await act(x, w, 'notes', 'create');
+    const c = await act(x, w, 'reminders', 'create');
     assert.equal(c.wait?.needs, 'approval');
     return { x, w, c };
   };
@@ -411,7 +409,7 @@ test('free.approved_then_shared', async (t) => {
   });
   await t.test('also where the rules of now would let it go', async (t) => {
     const { x, w, c } = await signed(t);
-    x.p.item('thing_setting', '*/*/notes.create', null);
+    x.p.item('thing_setting', '*/*/reminders.create', null);
     x.p.tx((t) => t.prepare("UPDATE runs SET mode = 'run_everything'").run([]));
     x.p.item('bot_permission', 'primary.mode', 'run_everything');
     x.s.shared.add('my list');
@@ -422,7 +420,7 @@ test('free.approved_then_shared', async (t) => {
     const x = await stores(t);
     x.s.shared.add('my list');
     const w = await x.p.atWork();
-    const c = await act(x, w, 'notes', 'create');
+    const c = await act(x, w, 'reminders', 'create');
     x.s.shared.clear();
     await x.answer(w, c);
     assert.equal(x.s.writes.length, 1);

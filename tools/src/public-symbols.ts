@@ -71,6 +71,14 @@ function wordsIn(folder: string): string[] {
     .flatMap((file) => readFileSync(join(folder, file), 'utf8').match(/\w+/g) ?? []);
 }
 
+/** The folders of a framework's public headers, with those of each framework inside it: CoreServices holds Metadata. */
+function headersOf(framework: string): string[] {
+  const inside = join(framework, 'Frameworks');
+  const nested = existsSync(inside) ? readdirSync(inside).filter((name) => name.endsWith('.framework')) : [];
+  const own = join(framework, 'Headers');
+  return [...(existsSync(own) ? [own] : []), ...nested.flatMap((name) => headersOf(join(inside, name)))];
+}
+
 /** Looks at built programs with the tools and the headers of Xcode. Empty: they use only what Apple declares. */
 export function publicSymbolProblems(programs: readonly string[]): string[] {
   const run = (...args: string[]): string =>
@@ -83,8 +91,8 @@ export function publicSymbolProblems(programs: readonly string[]): string[] {
     // The classes of Foundation lie in CoreFoundation, so its headers always count.
     const names = [...new Set([...linked.map((o) => o.from), 'Foundation'])];
     const frameworks = new Set(names.filter((name) => existsSync(join(place, `${name}.framework`))));
-    const headers = [...frameworks].map((name) => join(place, `${name}.framework/Headers`));
-    const words = [...headers.filter((folder) => existsSync(folder)), join(sdk, 'usr/include/objc')];
+    const headers = [...frameworks].flatMap((name) => headersOf(join(place, `${name}.framework`)));
+    const words = [...headers, join(sdk, 'usr/include/objc')];
     const declared = new Set(words.flatMap(wordsIn));
     return [
       ...libraries.filter((line) => line.includes('/PrivateFrameworks/')).map((line) => line.trim()),

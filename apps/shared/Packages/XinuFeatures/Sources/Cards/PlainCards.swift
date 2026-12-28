@@ -11,40 +11,67 @@ public enum TextModule: CardModule {
   public static let look = CardLook.bubble
   private static let blocksInThread = 6
 
-  public static func model(_ card: CardRecord) throws -> String {
+  public static func model(_ card: CardRecord) throws -> TextCard {
     guard case .text(let body) = card.body else { throw WrongBody() }
-    return body.markdown
+    return body
   }
 
-  public static func actions(_ model: String, _ status: CardStatus) -> [CardAction] { [] }
+  public static func actions(_ model: TextCard, _ status: CardStatus) -> [CardAction] { [] }
 
   @ViewBuilder
-  public static func row(_ model: String, _ context: CardContext) -> some View {
-    if model.allSatisfy(\.isWhitespace) {
+  public static func row(_ model: TextCard, _ context: CardContext) -> some View {
+    if model.isBlank {
       nothing
     } else {
-      MarkdownView(model, limit: blocksInThread, more: context.open)
-        .contextMenu { menu(model) }
+      VStack(alignment: .leading, spacing: Space.m) {
+        MarkdownView(model.markdown, limit: blocksInThread, more: context.open)
+          .contextMenu { menu(model) }
+        if let words = model.wordsForNotes { NotesPill(words: words) }
+      }
     }
   }
 
   @ViewBuilder
-  public static func detail(_ model: String, _ context: CardContext) -> some View {
-    if model.allSatisfy(\.isWhitespace) {
+  public static func detail(_ model: TextCard, _ context: CardContext) -> some View {
+    if model.isBlank {
       nothing
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        MarkdownView(model)
-        SaveInNotes(words: model, isInMenu: false)
-          .buttonStyle(RowStyle()).font(Letters.small.medium).foregroundStyle(Tint.ink)
+        MarkdownView(model.markdown)
+        if let words = model.wordsForNotes {
+          NotesPill(words: words)
+        } else {
+          SaveInNotes(words: model.markdown, isInMenu: false)
+            .buttonStyle(RowStyle()).font(Letters.small.medium).foregroundStyle(Tint.ink)
+        }
       }
     }
   }
 
   /// The words are the bot's, as in a message, so the same way out is there.
-  @MainActor static func menu(_ model: String) -> some View { SaveInNotes(words: model) }
+  @MainActor static func menu(_ model: TextCard) -> some View { SaveInNotes(words: model.markdown) }
 
   private static var nothing: some View { Text("Nothing in it").foregroundStyle(Tint.text2) }
+}
+
+extension TextCard {
+  /// Share the original text, including anything beyond the thread's preview.
+  var wordsForNotes: String? { saveIn == .notes ? markdown : nil }
+  fileprivate var isBlank: Bool { markdown.allSatisfy(\.isWhitespace) }
+}
+
+/// On a card that a bot made for Notes. Bots write nothing there (R-640). The owner saves it with the share sheet, and nobody tells the app whether they did,
+/// so nothing here says that it was saved.
+private struct NotesPill: View {
+  let words: String
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: Space.xs) {
+      SharePill("Save in Notes", symbol: "note.text", id: "text.notes", words: words)
+      Text("Pick Notes in the list that opens.").font(Letters.small).foregroundStyle(Tint.text2)
+    }
+    .frame(maxWidth: .infinity, alignment: .trailing)
+  }
 }
 
 public enum TableModule: CardModule {

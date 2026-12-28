@@ -7,6 +7,7 @@ import type { Intake, Taken } from '../vault/intake.ts';
 import type { Typed } from '../vault/left-out.ts';
 import { type Source, asTold, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
 import { tellReplaced } from '../vault/replaced.ts';
+import { chipFits } from '../vault/visibility.ts';
 import { type Looked, type Plan, isLate } from '../vault/withdraw.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
@@ -163,7 +164,8 @@ export class OwnerWords {
       if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
     // A word that stops a run is heard whatever has become of the bot.
     if (m.stops === undefined) this.#requireBot(t, m.threadId);
-    const chips = this.write(t, c, space, taken);
+    // The event is a permanent copy. A private chip goes separately in the scoped vault.saved event.
+    const chips = this.write(t, c, space, taken).filter((chip) => chipFits(t, chip.item, m.threadId));
     const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
     this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
     // Whoever waits for this one goes on after the transaction, as that ends in the same turn.
@@ -182,13 +184,13 @@ export class OwnerWords {
     t: Tx,
     { deviceId }: Pick<CallContext, 'deviceId'>,
     space: string,
-    { items, stamp, isStill }: Taken,
+    { items, stamp, isStill, threadId }: Taken,
   ): ReturnType<typeof writeItems> {
     const { clock } = this.#h();
     // The owner has said a value somewhere else meanwhile, so that is to be sealed as well.
     if (!isStill(t)) moved();
     const heldBy = isHeld(t, deviceId) ? deviceId : undefined;
-    return writeItems(t, { space, items, stamp, heldBy, clock, audit: this.#h().port('audit') });
+    return writeItems(t, { space, items, stamp, heldBy, threadId, clock, audit: this.#h().port('audit') });
   }
   /** With what was taken, after it is stored. A reader that is not done is waited for from here on. */
   note(t: Tx, source: Source, threadId: string, taken: Taken, by: 'intake' | 'owner' = 'intake'): void {

@@ -10,6 +10,7 @@ export type Step =
   | { does: 'tag'; version: string; at: string }
   | { does: 'build'; version: string }
   | { does: 'phone'; version: string }
+  | { does: 'end'; version: string }
   | { does: 'wait' }
   | { does: 'refuse' };
 
@@ -61,24 +62,66 @@ export const draftLine = (version: string): string => `Still a draft. No Mac is 
 
 /** From everything that is known to the one thing that is done next. It decides alone, and asks nobody. */
 export function decide(f: Facts, isAnew = false): Answer {
+  if (f.unproven !== undefined) return unproven(f.unproven);
   const now = f.underWay;
-  // The owner lets go of a version that has its tag and could not be built. Its number is not used again.
-  if (now === undefined || (isAnew && canLeave(now))) return begins(f);
+  if (now === undefined) return begins(f);
+  // The owner lets go of a version that nobody was offered. Its number is not used again.
+  if (isAnew && mayLeave(now)) return now.hasDraft === true ? ends(now.version) : begins(f);
   const says = [draftLine(now.version)];
   const answer = (step: Step, ...more: string[]): Answer => ({ step, says: [...says, ...more] });
   if (isAnew)
     return answer(
       { does: 'refuse' },
-      `${now.version} is not left: a new number is for one that has its place on main and can never be built.`,
+      ...(isOffering(now)
+        ? [
+            `${now.version} is not left while its offer is under way: ${now.offer?.url ?? ''}`,
+            'Stop that run on GitHub first, and then: pnpm release anew.',
+          ]
+        : [
+            `${now.version} is not left: a new number is for one that is signed, or that has its place on main and can never be built.`,
+          ]),
       'Nothing was done. Where it stands: pnpm release state. The next step: pnpm release.',
     );
   if (now.tag !== undefined) return afterTag(f, now, answer);
   return beforeTag(now, answer);
 }
 
-/** A version that has its place in main or its tag, and can never be built as it was proved. */
-export const canLeave = (now: UnderWay): boolean =>
-  now.build?.state === 'red' || (now.isOld && now.pull?.state === 'merged');
+/** Whether a run looks at the trials of it, waits for the owner's word or has made it public. */
+const isOffering = ({ offer }: UnderWay): boolean => offer !== undefined && offer.state !== 'red';
+/** Signed, and the draft is gone. Only somebody at GitHub can have deleted it. */
+const isDraftGone = (now: UnderWay): boolean =>
+  isGreen(now.build) && now.hasDraft !== true && !isOffering(now);
+
+/** A version that has its place in main or its tag, and can never be offered as it was proved. */
+export const isStuck = (now: UnderWay): boolean =>
+  now.build?.state === 'red' || (now.isOld && now.pull?.state === 'merged') || isDraftGone(now);
+
+/** What is signed can be let go of too, as long as nothing of it is public: the trials may have found a fault in it. */
+const mayLeave = (now: UnderWay): boolean => !isOffering(now) && (isStuck(now) || isGreen(now.build));
+
+const ends = (version: string): Answer => ({
+  step: { does: 'end', version },
+  says: [
+    `${version} is let go of. Nobody was offered it, and nobody will be.`,
+    'Its draft stays, under a name that says so, and its number is not used again.',
+    'The next version begins with: pnpm release.',
+  ],
+});
+
+/** It is public, and the last step has not seen that a Mac gets it. Nothing else goes on before that. */
+function unproven({ version, offer }: NonNullable<Facts['unproven']>): Answer {
+  const now = `${version} is published, not proven: nobody has seen yet that a Mac gets it.`;
+  const back = `If a Mac still gets another one, take it back: pnpm release withdraw ${version}`;
+  if (offer?.state === 'running')
+    return { step: { does: 'wait' }, says: [now, `GitHub is on it: ${offer.url}`] };
+  if (offer?.state === 'waits')
+    return { step: { does: 'wait' }, says: [now, `It waits for your word: ${offer.url}`] };
+  const next =
+    offer === undefined
+      ? `No run of the offer is known. Hand in the trials: ${finishLine(version)}`
+      : `Failed: ${offer.failed.join(', ') || 'no job says why'}. Start the failed jobs again: ${offer.url}`;
+  return { step: { does: 'refuse' }, says: [now, next, back] };
+}
 
 type Says = (step: Step, ...more: string[]) => Answer;
 
@@ -222,16 +265,28 @@ function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
   if (build.state === 'waits')
     return answer({ does: 'wait' }, `It waits for your approval: ${build.url}`, ...beside);
   if (build.state !== 'green') return answer({ does: 'wait' }, `GitHub works on it: ${build.url}`, ...beside);
+  if (isDraftGone(now))
+    return answer(
+      { does: 'refuse' },
+      'It was signed, and its draft is gone from GitHub, so nobody can be offered it.',
+      'Go on with a new number: pnpm release anew.',
+      ...beside,
+    );
   return answer({ does: 'wait' }, ...offerLines(version, now.offer), ...beside);
 }
 
+const finishLine = (version: string): string =>
+  `scripts/owner-setup.sh ${tagOf(version)} finish <owner/name> ${tagOf(version)}`;
+const LET_GO = 'If our code is at fault, repair it on main, and let go of this version: pnpm release anew.';
+
 /** Both apps are signed and lie at a draft. The rest is the owner's: the trials by hand, and the word. */
 function offerLines(version: string, offer: Run | undefined): string[] {
-  const finish = `scripts/owner-setup.sh ${tagOf(version)} finish <owner/name> ${tagOf(version)}`;
+  const finish = finishLine(version);
   if (offer === undefined)
     return [
       'Everything is signed. It waits for the trials by hand: docs/operations/drills.md, drill 5.',
       `Then hand them in: ${finish}`,
+      LET_GO,
     ];
   if (offer.state === 'waits') return [`Every check passed. It waits for your word: ${offer.url}`];
   if (offer.state === 'running') return [`GitHub checks it with the trials by hand: ${offer.url}`];
@@ -239,6 +294,7 @@ function offerLines(version: string, offer: Run | undefined): string[] {
     return [
       `It was not offered: ${offer.failed.join(', ') || 'no job says why'}. The log says what is missing: ${offer.url}`,
       `If a service was away, start the failed jobs again. Else hand the trials in once more: ${finish}`,
+      LET_GO,
     ];
   return [`It was offered, and GitHub does not show it as the newest release yet: ${offer.url}`];
 }

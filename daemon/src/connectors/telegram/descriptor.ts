@@ -6,6 +6,7 @@ import type {
   ConnectionReason,
   Credentials,
   Identity,
+  OwnStep,
   Proved,
 } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -19,18 +20,22 @@ import type { BotClient } from './bot/client.ts';
 import { setPlace } from './bot/gaps.ts';
 import type { Linker } from './bot/link.ts';
 import type { Poller } from './bot/poller.ts';
-import { dropAccount, withholdAll } from './bot/store.ts';
-import { CONNECT_STEP, LINK_STEP, SIGN_STEP, TELEGRAM_BOT, TOKEN_STEP } from './guide.ts';
+import { chatsKept, dropAccount, withholdAll } from './bot/store.ts';
+import { CONNECT_STEP, LINK_STEP, PASTE_STEP, SIGN_STEP, TELEGRAM_BOT, TOKEN_STEP } from './guide.ts';
 import {
   FROM_NOW_ON,
   IN_USE,
+  NOT_STARTED,
   NO_GROUPS,
   REMOVE_BY,
   SECRETARY_MODE,
   SHEET,
   SIGN_FIRST,
   TAKEN,
+  TOO_MANY_RIGHTS,
   UNKNOWN_TOKEN,
+  thatWas,
+  wasAnother,
 } from './words.ts';
 
 export interface DescriptorParts {
@@ -42,6 +47,8 @@ export interface DescriptorParts {
   changes: () => Pick<PolicyChanges, 'offer' | 'offered'>;
 }
 const aboutOf = (account: string): string => `telegram:${account}`;
+/** Only another token helps. */
+const another = (missing: string): OwnStep => ({ missing, at: PASTE_STEP });
 const NO_SIGNAL = new AbortController().signal;
 
 export function telegramDescriptor(p: DescriptorParts): ConnectionDescriptor {
@@ -55,17 +62,38 @@ export function telegramDescriptor(p: DescriptorParts): ConnectionDescriptor {
     });
 
   /** Each setting that is missing has a sentence of its own (rule 14). */
-  async function checked(a: Account, c: Credentials): Promise<string | null> {
+  async function checked(a: Account, c: Credentials): Promise<OwnStep> {
     const [token, signal] = [tokenOf(c), signalOf(c)];
     try {
       const me = await client.me(token, signal);
-      if (!me.mayBeConnected) return SECRETARY_MODE;
-      if (me.mayJoinGroups) return NO_GROUPS;
-      if (await client.hasWebhook(token, signal)) return IN_USE;
-      return store().readTx((r) => servesAnother(r, a.id, me.id)) ? TAKEN : null;
+      if (!me.mayBeConnected) return { missing: SECRETARY_MODE };
+      if (me.mayJoinGroups) return { missing: NO_GROUPS };
+      if (await client.hasWebhook(token, signal)) return another(IN_USE);
+      return store().readTx((r) => servesAnother(r, a.id, me.id)) ? another(TAKEN) : {};
     } catch (e) {
-      if (e instanceof ConnectionError && e.reason === 'key_rejected') return UNKNOWN_TOKEN;
+      if (e instanceof ConnectionError && e.reason === 'key_rejected') return another(UNKNOWN_TOKEN);
       throw e;
+    }
+  }
+
+  /** The step of the link, by what has come from Telegram since it was opened. */
+  function linkedSoFar(a: Account): OwnStep {
+    const now = linker.standing(a.id);
+    // Of a connection that works, what it has is looked at in the next step.
+    if (now === null) return stateOf(a).inForce > 0 ? {} : { missing: NOT_STARTED, at: LINK_STEP };
+    switch (now.is) {
+      case 'trouble':
+        return another(now.why);
+      case 'unopened':
+        return { missing: NOT_STARTED, at: LINK_STEP };
+      case 'another':
+        return { missing: wasAnother(now.name, botOf(a)?.displayName ?? ''), at: LINK_STEP };
+      case 'opened':
+        return { found: thatWas(now.name) };
+      case 'too_many_rights':
+        return { missing: TOO_MANY_RIGHTS };
+      case 'ready':
+        return {};
     }
   }
 
@@ -90,39 +118,23 @@ export function telegramDescriptor(p: DescriptorParts): ConnectionDescriptor {
     entries: [{ name: 'token', label: "The bot's token", secret: true }],
     config: newConfig,
 
-    async ownStep(a, c, step): Promise<{ url?: string; missing?: string }> {
-      const saying = (missing: string | null): { missing?: string } => (missing === null ? {} : { missing });
-      const signed = (): boolean => store().readTx((r) => isSigned(r, a.id));
-      switch (step) {
-        case TOKEN_STEP: {
-          const missing = await checked(a, c);
-          if (missing === null) offer(a);
-          return saying(missing);
-        }
-        case SIGN_STEP:
-          if (signed()) return {};
-          offer(a);
-          return { missing: SIGN_FIRST };
-        case LINK_STEP: {
-          if (!signed()) return { missing: SIGN_FIRST };
-          const token = tokenOf(c);
-          return { url: linker.open(a.id, token, await client.me(token, signalOf(c))) };
-        }
-        case CONNECT_STEP: {
-          if (!signed()) return { missing: SIGN_FIRST };
-          if (!linker.has(a.id)) {
-            // Of a connection that works, what it has is looked at in the next step.
-            if (stateOf(a).inForce > 0) return {};
-            const token = tokenOf(c);
-            linker.open(a.id, token, await client.me(token, signalOf(c)));
-            // The link of before is over, so a new one stands in the sentence.
-            return saying(linker.missing(a.id, { withLink: true }));
-          }
-          return saying(linker.missing(a.id));
-        }
-        default:
-          return {};
+    async ownStep(a, c, step): Promise<OwnStep> {
+      const isAllowed = store().readTx((r) => isSigned(r, a.id));
+      if (step === TOKEN_STEP) {
+        const said = await checked(a, c);
+        if (said.missing === undefined) offer(a);
+        return said;
       }
+      if (step < SIGN_STEP || step > CONNECT_STEP) return {};
+      if (!isAllowed) {
+        offer(a);
+        return { missing: SIGN_FIRST, at: SIGN_STEP };
+      }
+      if (step === LINK_STEP) {
+        const token = tokenOf(c);
+        return { url: linker.open(a.id, token, await client.me(token, signalOf(c))) };
+      }
+      return step === CONNECT_STEP ? linkedSoFar(a) : {};
     },
 
     async identity(a, c): Promise<Identity> {
@@ -131,10 +143,11 @@ export function telegramDescriptor(p: DescriptorParts): ConnectionDescriptor {
       if (bot?.botId === me.id) return { service: TELEGRAM, principal: bot.userId, shown: bot.displayName };
       const linked = linker.linked(a.id, me.id);
       if (linked === null) {
-        // Another bot, or one whose user nobody has fixed: the guide goes on at the link (rule 14).
+        // Another bot, or one whose user nobody has fixed: the guide goes on right before the link, which it then shows
+        // for the token that was pasted (rule 14).
         store().tx((t) => {
           if (findRow(t, a.id) !== null)
-            changeRow(t, clock, a.id, { connection: { guide: TELEGRAM_BOT, setupStep: LINK_STEP } });
+            changeRow(t, clock, a.id, { connection: { guide: TELEGRAM_BOT, setupStep: SIGN_STEP } });
         });
         throw new ConnectionError('setup_incomplete');
       }
@@ -170,6 +183,14 @@ export function telegramDescriptor(p: DescriptorParts): ConnectionDescriptor {
       };
     },
 
+    /** The rows of the sheet, each with what forgets it. */
+    choices: (a) =>
+      Promise.try(() =>
+        store()
+          .readTx(chatsKept)
+          .filter((c) => c.account === a.id)
+          .map((c) => ({ id: c.ref, title: c.title, kind: 'chat' })),
+      ),
     async health(a, c): Promise<ConnectionReason | null> {
       const reason = await healthOf(a, c);
       // Polling goes on while the owner has something to put right in Telegram, so that it is heard of here (rule 16).

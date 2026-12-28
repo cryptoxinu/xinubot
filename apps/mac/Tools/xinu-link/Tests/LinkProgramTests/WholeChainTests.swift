@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HelperCore
+import HelperTestSupport
 import Testing
 import XinuPlatform
 import XinuProtocol
@@ -81,11 +82,11 @@ struct WholeChainTests {
     let host = try await Host()
     let daemon = try LinkedDaemon(host)
     do { try await pair(host, daemon, walk) } catch {
-      daemon.stop()
+      await daemon.stop()
       await host.end()
       throw error
     }
-    daemon.stop()
+    await daemon.stop()
     await host.end()
   }
 
@@ -122,10 +123,12 @@ struct WholeChainTests {
 private final class LinkedDaemon: Sendable {
   private let process = Process()
   private let input = Pipe()
+  private let exit: AsyncStream<Void>
   private let codes: AsyncStream<String>
 
   init(_ host: Host) throws {
     let output = Pipe()
+    exit = process.ending()
     process.executableURL = URL(filePath: "/usr/bin/env")
     process.arguments =
       try #require(command) + ["--link", "--data", host.folder.path(percentEncoded: false)]
@@ -157,8 +160,8 @@ private final class LinkedDaemon: Sendable {
     throw CancellationError()
   }
 
-  func stop() {
+  func stop() async {
     process.terminate()
-    process.waitUntilExit()
+    for await _ in exit {}
   }
 }

@@ -333,8 +333,12 @@ export class Watcher {
     const { holds, p } = this.#host();
     const now = p.clock.now();
     // Without a network nobody can look, and nothing is wrong with the source.
-    if (error instanceof XinuError && error.details?.['reason'] === 'offline')
-      return patchWatched(t, row, { nextAt: now + BACK_MS, failures: row.failures });
+    if (error instanceof XinuError && error.details?.['reason'] === 'offline') {
+      // A Slack workspace can be unreachable even while the rest of the network works.
+      // Let Health show persistent trouble without putting the automation on hold.
+      const failures = row.source === 'message:slack' ? Math.min(TOLD_AT, row.failures + 1) : row.failures;
+      return patchWatched(t, row, { nextAt: now + BACK_MS, failures });
+    }
     const failures = row.failures + 1;
     const back = Math.min(BACK_MS * 2 ** (failures - 1), LONGEST_BACK_MS);
     // The owner starts it again with a count that begins anew.

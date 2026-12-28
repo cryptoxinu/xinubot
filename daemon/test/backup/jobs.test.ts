@@ -122,6 +122,8 @@ test('destination.missing: health says so within the hour, a notice comes after 
   assert.equal(b.status().state, 'destination_missing');
   assert.equal(b.status().destination, 'destination_missing');
   assert.deepEqual(health(), ['running', 'ok', 'destination_missing']);
+  // A set there stays for as long as the disk is away, so no day is promised for its end.
+  assert.equal(b.holding(0)?.isAway, true);
   await lab.clock.advance(40 * HOUR);
   await hour();
   assert.deepEqual(notices(), []);
@@ -133,6 +135,7 @@ test('destination.missing: health says so within the hour, a notice comes after 
   lab.to.present = true;
   await hour();
   assert.equal(b.status().state, 'ok');
+  assert.equal(b.holding(0)?.isAway, undefined);
   assert.equal(lab.sets().length, 2);
   const calls = lab.to.calls.length;
   await hour();

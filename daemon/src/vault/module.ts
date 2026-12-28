@@ -17,7 +17,7 @@ import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { asksIn, checkPaper, noteAsk, noteHost } from './asks.ts';
 import { CATCH_TOOL, catchTool } from './catch.ts';
-import { type Wanted, withoutBot } from './choice.ts';
+import { type Wanted, isClosing, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import {
@@ -34,6 +34,7 @@ import {
 import { lostAnswer, openHere } from './lost.ts';
 import type { ReaderFault, VaultReader } from './reader/child.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
+import { reconcileReminders } from './restore.ts';
 import { inParts } from './sealing.ts';
 import {
   dropDevice,
@@ -45,6 +46,7 @@ import {
   openers,
   ownerKeyOf,
   paperLock,
+  setupWaits,
   wasSetUp,
 } from './setup.ts';
 
@@ -268,6 +270,8 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
   async function setUp(body: Setup, signed: OwnerSigned): Promise<void> {
     const helper = host.optional('helper');
     if (helper === null) throw away();
+    // The one before may only have lost its answer, and then the vault is set up.
+    await tryFinish();
     host.store.tx((t) => {
       if (noteSetup(t, body, host.clock) === 'waits') keyChanges(t);
     });
@@ -276,11 +280,15 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     try {
       keys = await helper.call('vault.setup', { owner: signed });
     } catch (e) {
-      // Only a clear no: after any other failure Xinu Host may hold the key, and the next start asks it.
+      // Only a clear no: after any other failure Xinu Host may hold the key, so it is asked in a moment.
       if (e instanceof XinuError && REFUSED.has(e.code)) host.store.tx((t) => dropSetup(t, body.ownerPub));
+      else later(WAITS[0]);
       throw e;
     }
-    if (keys.ownerPub !== body.ownerPub) throw away();
+    if (keys.ownerPub !== body.ownerPub) {
+      later(WAITS[0]);
+      throw away();
+    }
     noteHost(host.store, keys, host.clock.now());
     FAULT: fault('vault.setup_held');
     host.store.tx((t) => {
@@ -383,8 +391,28 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     });
   }
 
-  /** Whether a new key waits, which a stop or a lost answer has left so. It ends with one of the two in force. */
+  /** Which key of the owner Xinu Host has: what was written for that one is in force from now on. */
+  async function findKey(): Promise<void> {
+    const { ownerPub } = (await askKeys()) ?? {};
+    // A new Mac has no key of the owner until a device gives it, and the devices of before are paired again first.
+    if (ownerPub === undefined) return;
+    const how = host.store.tx((t) => {
+      const found = inUse(t, ownerPub, { ...parts(), by: 'start' });
+      sayWhoOpens(t);
+      return found;
+    });
+    if (how === 'new') host.log.info('vault.key_found', {});
+    else host.log.info('vault.same_key', { how });
+    if (how === 'lost')
+      host.log.error('vault.key_without_device', new Error('no device here opens the vault'));
+  }
+
+  /**
+   * Whether a set-up or a new key waits, which a stop or a lost answer has left so. A new key ends with one of the two in
+   * force. A set-up that Xinu Host does not hold may still be on its way there, so it stays.
+   */
   async function finishWaiting(): Promise<void> {
+    if (host.store.readTx(setupWaits)) await findKey();
     const waiting = host.store.readTx(waitingRekey);
     if (waiting === null) return;
     if (!host.store.readTx(opensNext)) {
@@ -420,15 +448,7 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     host.store.tx((t) => (wasSetUp(t) ? sayWhoOpens(t) : undefined));
     if (host.optional('helper') === null) return;
     await inTurn(finishWaiting);
-    const { ownerPub } = (await askKeys()) ?? {};
-    // A new Mac has no key of the owner until a device gives it, and the devices of before are paired again first.
-    if (ownerPub === undefined) return;
-    const how = host.store.tx((t) => inUse(t, ownerPub, { ...parts(), by: 'start' }));
-    if (how === 'new') host.log.info('vault.key_found', {});
-    else host.log.info('vault.same_key', { how });
-    if (how === 'lost')
-      host.log.error('vault.key_without_device', new Error('no device here opens the vault'));
-    host.store.tx(sayWhoOpens);
+    await findKey();
   }
 
   /** Only once the vault is set up. Before that it waits for the first signature, which is no fault. */
@@ -552,11 +572,18 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     reconcile(h) {
       const redactor = h.port('redactor');
       for (const words of h.store.readTx((r) => [...keptWords(r), ...keptInFiles(r)])) redactor.keep(words);
+      h.store.tx(reconcileReminders);
       return Promise.resolve();
     },
     async work(h) {
       if (isCopy) return;
-      if (!follows) h.store.onCommit((events) => health.saw(events));
+      if (!follows)
+        h.store.onCommit((events) => {
+          health.saw(events);
+          // A new value took an item off "Always", and Xinu Host has still to hear it.
+          const isOther = events.some((e) => e.type === 'vault.saved' || e.type === 'vault.changed');
+          if (isOther && h.store.readTx(isClosing)) later(0);
+        });
       follows = true;
       await sameKey().catch((e: unknown) => h.log.error('vault.keys_failed', e));
       await settle().catch((e: unknown) => {

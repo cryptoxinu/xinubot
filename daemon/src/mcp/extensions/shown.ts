@@ -1,6 +1,8 @@
 import type {
+  ExtensionCommit,
   ExtensionItem,
   ExtensionOff,
+  ExtensionRepository,
   ExtensionShown,
   ExtensionUpdate,
   ExtensionVariable,
@@ -39,6 +41,7 @@ export function shownPlugIns(
     const asked = open.get(id);
     const previous = mine.find((p) => p.state === 'previous');
     const report = reportOf(r, one.importId);
+    const found = one.state === 'files_changed' ? foundOf(r, one) : undefined;
     const isOnNow: IsOn = (key, digest) => one.state === 'installed' && isOn(key, digest);
     const update = asked === undefined ? null : updateOf(r, asked, { one, report, isOn: isOnNow });
     return [
@@ -46,21 +49,25 @@ export function shownPlugIns(
         ...{ id, digest: one.digest, state: one.state, importId: one.importId, since: one.createdAt },
         ...(report === null
           ? { name: id, items: [], unsupported: [], skipped: [] }
-          : wordsOf(report, isOnNow)),
+          : wordsOf(report, isOnNow, found)),
         ...(previous === undefined ? {} : { previousDigest: previous.digest }),
         ...(asked === undefined ? {} : { proposalId: asked.id }),
         ...(update === null ? {} : { update }),
-        ...(one.state === 'files_changed'
-          ? { off: { since: one.changedAt ?? one.createdAt, found: foundOf(r, one) } }
-          : {}),
+        ...(found === undefined ? {} : { off: { since: one.changedAt ?? one.createdAt, found } }),
       },
     ];
   });
 }
 
+// The app sends this source back for review. A restored catalogue may be gone and a tag may have moved.
+function pinned({ url, commit, subdir }: ExtensionCommit): ExtensionRepository {
+  return { kind: 'git', url, commit, ...(subdir === undefined ? {} : { subdir }) };
+}
+
 type Words = Omit<ExtensionShown, 'id' | 'digest' | 'state' | 'importId' | 'since'> & { files: number };
-function wordsOf(report: TrustReport, isOn: IsOn): Words {
-  const { name, files, items, unsupported, skipped, source, git, variables } = report;
+function wordsOf(report: TrustReport, isOn: IsOn, found?: ExtensionOff['found']): Words {
+  const { name, files, items, unsupported, skipped, git, variables } = report;
+  const source = found === 'import_again' && git !== undefined ? pinned(git) : report.source;
   const { version, description, author, homepage, license } = report;
   return {
     ...{ name, files, items: items.map((i) => itemOf(i, isOn)), unsupported, skipped },
