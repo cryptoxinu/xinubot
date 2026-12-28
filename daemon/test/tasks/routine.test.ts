@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Automation, Watch } from '../../src/scheduler/automation.ts';
+import type { TaskJson } from '../../src/tasks/schema/types.ts';
+import { filesOf } from '../../src/tasks/teach/files.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { automation, every } from '../support/automations.ts';
+import { calls, says } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import { logOf, reads, system, systemDay, tries } from '../systems/day.ts';
+import { PRICES, pricesOf, pull } from '../systems/samples.ts';
+
+const span = { messageId: 'msg_1', start: 0, end: 4 };
+/** What a bot was taught of the prices, which a system that it has built reads each time. */
+const task = (o: Partial<TaskJson> = {}): TaskJson => ({
+  ...{ v: 1, id: `tsk-${'1'.repeat(26)}`, name: 'grain', title: 'Grain prices', exact: false },
+  ...{ when: 'Whenever I ask for grain', notFor: [], inputs: [] },
+  sources: [
+    { id: 's1', label: 'the grain shop', route: 'tool', tool: { system: 'morning-prices', step: 'pull' } },
+  ],
+  steps: [{ n: 1, text: 'Look at the prices', source: 's1', from: [span] }],
+  rules: [],
+  result: { form: 'table', fields: ['price'] },
+  ...{ madeBy: 'owner', taughtAt: '2026-01-02T03:04:05.000Z' },
+  ...o,
+});
+const ofTask = (slug: string, watch?: Watch, o: Partial<Automation> = {}): Automation =>
+  automation({
+    ...{ slug, name: slug, task: { name: 'grain', inputs: {}, ...(watch === undefined ? {} : { watch }) } },
+    ...o,
+  });
+
+/** A daemon with a system that reads the prices of a page, and the task that asks it. */
+async function day(t: TestContext, more: Turn[] = []) {
+  const shop: { prices: Record<string, number>; isBroken: boolean } = {
+    prices: { Rye: 120, Oats: 130 },
+    isBroken: false,
+  };
+  const y = await systemDay(
+    t,
+    [reads(PRICES), tries(pull()), system('propose', { slug: 'morning-prices' }), says('It runs.'), ...more],
+    {
+      sites: (web, now) =>
+        web.set('example.com/prices.json', () => ({
+          type: 'application/json',
+          body: shop.isBroken
+            ? '{"lines":[]}'
+            : pricesOf(new Date(now()).toISOString().slice(0, 10), shop.prices),
+        })),
+    },
+  );
+  const { d } = y;
+  assert.equal(await d.host.need('task-routines'), 'ready', logOf(d));
+  const thread = await d.thread();
+  const words = `Pull ${PRICES} every morning and tell me only when something matters, say under 100.`;
+  assert.equal(await d.ask(thread, words), 'succeeded', logOf(d));
+  const teach = (x: TaskJson | null): void => {
+    d.store.tx((tx) =>
+      d.host.port('homeRepo').commitIn(tx, {
+        ...{ verb: x === null ? 'remove' : 'edit', origin: 'owner' },
+        actor: { kind: 'owner', deviceId: d.phone.id },
+        files: filesOf('primary', x ?? task(), 'personal').map((f) =>
+          x === null ? { ...f, text: null } : f,
+        ),
+      }),
+    );
+  };
+  teach(task());
+  const app = automationApp(d.phone);
+  const firings = (slug: string) =>
+    d.rows('SELECT state, reason, run_id FROM occurrences WHERE automation = ? ORDER BY rowid', slug);
+  return {
+    ...{ ...y, thread, shop, teach, app, firings },
+    /** The cards that a routine has put into its thread. */
+    told: (): string[] => y.cards().filter((c) => c.startsWith('**Grain prices**')),
+    /** One firing, until it is over. */
+    async fires(slug: string): Promise<Record<string, unknown>> {
+      const n = firings(slug).length;
+      await app.run(slug);
+      const over = () => firings(slug).filter((o) => !['due', 'running'].includes(String(o['state'])));
+      await until(`${slug} is over: ${JSON.stringify(firings(slug))}`, () => over().length > n, 60_000);
+      return over().at(-1) ?? {};
+    },
+  };
+}
+type Day = Awaited<ReturnType<typeof day>>;
+const holds = async (y: Day, slug: string): Promise<string> => JSON.stringify((await y.app.one(slug)).holds);
+const refusal = async (work: Promise<unknown>): Promise<string> => {
+  try {
+    await work;
+  } catch (e) {
+    return String(e) + JSON.stringify(e);
+  }
+  return 'not refused';
+};
+
+test('watch-change-by-code, tool-by-hand: only the named change is told, once, and no model is asked', async (t) => {
+  const y = await day(t);
+  const { shop, app } = y;
+  await app.on(ofTask('watch', { field: 'price', only: 'down' }));
+  const view = await app.one('watch');
+  assert.equal(view.form, 'code', JSON.stringify(view));
+  const requests = y.d.script.seen.length;
+
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(y.d));
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do');
+  assert.deepEqual(y.told(), [], 'the first time and a still time tell nothing');
+  shop.prices = { Rye: 90, Oats: 150 };
+  await y.fires('watch');
+  assert.equal(y.told().length, 1);
+  assert.match(y.told()[0] ?? '', /Rye \(the grain shop\): price went down to 90, before 120/);
+  assert.doesNotMatch(y.told()[0] ?? '', /Oats/, 'what went up was not asked for');
+  await y.fires('watch');
+  assert.equal(y.told().length, 1, 'the same price is told once');
+
+  // A system that stands still is no "nothing changed": it is said, and said once.
+  await y.state('morning-prices', 'pause');
+  await y.fires('watch');
+  assert.match(y.told().at(-1) ?? '', /Not checked: the grain shop/);
+  await y.fires('watch');
+  assert.equal(y.told().length, 2);
+  assert.equal(y.d.script.seen.length, requests);
+});
+
+test('the rows of a routine keep the limits that the owner taught', async (t) => {
+  const y = await day(t);
+  y.teach(
+    task({
+      rules: [
+        {
+          ...{ id: 'r1', words: 'The price is at most 125', from: span },
+          check: { kind: 'limit', field: 'price', op: 'max', value: '125' },
+        },
+      ],
+    }),
+  );
+  await y.app.on(ofTask('table'));
+  assert.equal((await y.fires('table'))['state'], 'done', logOf(y.d));
+  const [card = ''] = y.told();
+  assert.match(card, /Rye/);
+  assert.doesNotMatch(card, /Oats/);
+  assert.match(card, /left out 1 row/);
+});
+
+test('hand-back-once: a failure of the code makes one run of a model that day, and then it is held', async (t) => {
+  const y = await day(t);
+  const money = { budget: { perRunMicro: 50_000, perDayMicro: 250_000 } };
+  await y.app.on(ofTask('watch', {}, money));
+  await y.fires('watch');
+  const requests = y.d.script.seen.length;
+  y.shop.isBroken = true;
+  y.d.script.add(says('The shop gives another page today.'));
+  await y.fires('watch');
+  await until('one run was made of it', () => y.d.script.seen.length > requests, 60_000);
+  assert.equal(y.d.script.seen.length, requests + 1);
+  assert.match(JSON.stringify(y.d.script.seen.at(-1)), /The task “grain” failed/);
+  assert.deepEqual(await holds(y, 'watch'), '[]');
+  assert.equal((await y.fires('watch'))['state'], 'failed');
+  assert.match(await holds(y, 'watch'), /check_failed/);
+  assert.equal(y.d.script.seen.length, requests + 1, 'no second run on that day');
+  assert.ok(!y.told().some((c) => /Gone/.test(c)), 'a page that cannot be read has lost no row');
+});
+
+test('routine-class: one place that only a model can read makes it a prompt, which knows its task', async (t) => {
+  const y = await day(t);
+  const { app } = y;
+  const browsed = task({
+    sources: [{ id: 's1', label: 'the grain shop', origin: 'https://example.com', route: 'browser' }],
+  });
+  y.teach(browsed);
+  const money = { budget: { perRunMicro: 50_000, perDayMicro: 250_000 } };
+  assert.match(await refusal(app.put(ofTask('look'))), /needs a model each time/);
+  assert.match(
+    await refusal(app.put(ofTask('look', {}, money))),
+    /only a task that runs as code can be watched/,
+  );
+  assert.match(
+    await refusal(app.put(ofTask('look', undefined, { ...money, tools: ['mail.send'] }))),
+    /only what its task uses/,
+  );
+  await app.on(ofTask('look', undefined, { ...money, tools: ['web_fetch'] }));
+  assert.equal((await app.one('look')).form, 'model');
+  y.d.script.add(
+    calls({ name: 'send_card', args: { op: 'text', markdown: 'Rye is 120.' } }),
+    says('It is told.'),
+  );
+  assert.equal((await y.fires('look'))['state'], 'done', logOf(y.d));
+  const seen = JSON.stringify(y.d.script.seen.at(-2));
+  assert.match(seen, /Do the task `grain` that the owner has taught you/);
+  assert.match(seen, /Look at the prices/, 'its steps are with it');
+  assert.equal(y.d.rows('SELECT 1 FROM task_runs').length, 1);
+});
+
+test('a task that is gone holds its routine, and the same task brings it back', async (t) => {
+  const y = await day(t);
+  await y.app.on(ofTask('watch', {}));
+  assert.deepEqual(await holds(y, 'watch'), '[]');
+  y.teach(null);
+  assert.match(await holds(y, 'watch'), /task/);
+  y.teach(task({ id: `tsk-${'2'.repeat(26)}` }));
+  assert.match(await holds(y, 'watch'), /task/, 'another task of the same name is another task');
+  y.teach(task());
+  assert.deepEqual(await holds(y, 'watch'), '[]');
+});
+
+test('a still day with three routines of a task asks no model', async (t) => {
+  const y = await day(t);
+  await y.noon();
+  const at = { one: '0 14 * * *', two: '0 15 * * *', three: '0 16 * * *' };
+  for (const [slug, expr] of Object.entries(at)) await y.app.on(ofTask(slug, {}, { trigger: every(expr) }));
+  const requests = y.d.script.seen.length;
+  const next = (slug: string): number =>
+    Number(y.d.rows('SELECT next_due_at FROM automations WHERE slug = ?', slug)[0]?.['next_due_at']);
+  for (const slug of Object.keys(at)) {
+    await y.d.waited(Math.max(0, next(slug) - y.d.host.clock.now()) + 1000);
+    let looked = performance.now();
+    await until(
+      `${slug} has run`,
+      () => {
+        if (y.firings(slug).some((o) => o['state'] === 'nothing_to_do')) return true;
+        // To the daemon the computer has slept, so it lets two minutes go by before it makes up for a firing.
+        if (performance.now() - looked > 200) {
+          looked = performance.now();
+          void y.d.waited(121_000);
+        }
+        return false;
+      },
+      20_000,
+    );
+  }
+  assert.deepEqual(y.told(), []);
+  assert.equal(y.d.script.seen.length, requests);
+});

@@ -197,7 +197,14 @@ export function folderOf(
         throw new XinuError('invalid_argument', 'it has no SKILL.md');
       const json = all.find((f) => f.path === 'task.json')?.text;
       if (json !== undefined) {
-        const taken = takenTask(jsonOf(json), { name, at: recipe.exportedAt });
+        const at = recipe.exportedAt;
+        // The sheet of a task says since when it holds, and nothing else in the file does.
+        if (at === undefined)
+          throw new XinuError(
+            'invalid_argument',
+            'it is a task, and the file does not say when it was saved',
+          );
+        const taken = takenTask(jsonOf(json), { name, at });
         if (taken.left.length > 0)
           skipped.push({ what: `skill ${i + 1}`, why: `a task brings no ${taken.left.join(', no ')}` });
         return below(`${root}/skills/${name}`, [

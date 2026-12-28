@@ -3,6 +3,7 @@ import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
+import { idMaker } from '../ids.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerJob } from '../scheduler/registries.ts';
@@ -113,6 +114,7 @@ export function systemsModule(o: {
 
       const removed: ((t: Tx, id: SystemId) => void)[] = [];
       systems.onRemoved = (t, id) => removed.forEach((fn) => fn(t, id));
+      const newId = idMaker(h.clock);
       h.provide('systems', {
         paperDays: (r, id, digest) => paperDays(ledgerOf(r, id), digest),
         health(r, id) {
