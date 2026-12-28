@@ -482,6 +482,31 @@ test('gather.overflow: the thirty-first old thread is still waiting next time', 
   assert.equal(card.items[0]?.source.ref, `${mail}/t-0/m-0`);
 });
 
+test('gather.backlog: two accounts drain all 240 waiting threads before any is offered again', async (t) => {
+  const x = await desk(t);
+  const at = x.d.host.clock.now() - 3 * DAY;
+  const { mail } = await x.connect('google', sam);
+  await x.connect('google', alex);
+  for (let n = 0; n < 240; n += 1) {
+    const box = x.mails.box(n % 2 === 0 ? sam : alex);
+    box.put({ id: `m-${n}`, thread: `t-${n}`, at: at + n * MINUTE, subject: `Pending ${n}` });
+  }
+  await x.make(gather());
+  for (let n = 1; n <= 8; n += 1) {
+    x.next.push(digest(item('mail-30')), says('Done.'));
+    await x.app.run('post');
+    await over(x, 'post', n);
+    assert.equal(x.states('post')[n - 1], 'done', x.d.lines.slice(-8).join(''));
+  }
+  const [row] = x.d.rows("SELECT body FROM cards WHERE kind = 'digest' ORDER BY rowid DESC");
+  const last = JSON.parse(String(row?.['body'])) as DigestCard;
+  assert.equal(last.items[0]?.source.ref, `${mail}/t-0/m-0`, 'the oldest waiting thread must get a turn');
+  const asked = x.d.script.seen.length;
+  await x.app.run('post');
+  await over(x, 'post', 9);
+  assert.deepEqual([x.states('post')[8], x.d.script.seen.length], ['gated_out', asked]);
+});
+
 test('gather.coverage: a morning card carries the gaps and omissions of its source', async (t) => {
   const x = await desk(t);
   const now = x.d.host.clock.now();
