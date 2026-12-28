@@ -240,6 +240,8 @@ for (const reason of ['copy_only', 'not_called'] as const)
     const text = 'See https://garden.org/a';
     await x.d.phone.answer(s.cardId, { action: 'edit', rev: offered.rev, text });
     const edited = x.card(s);
+    // An older client can still ask to prepare the edited card.
+    await refused(x.prepare(edited), 'unsupported');
     assert.deepEqual([edited.canSend, edited.byHand, edited.x?.priceMicro], ['copy_only', 'x', undefined]);
     const page = new URL((await x.open(edited)).url ?? '');
     assert.equal(page.searchParams.get('text'), text);

@@ -359,8 +359,10 @@ test('x.correction: a sent correction immediately inherits replies and holds fro
   assert.throws(() => site.press('At dusk.', { url: `${COMPOSE}?in_reply_to=${latest}` }), isDoubt);
   const book = new Claims(systemClock);
   for (const id of first.history) {
-    assert.deepEqual(x.d.store.readTx((r) => book.versionsOf(r, id)), first.history);
-    assert.equal(x.d.store.readTx((r) => book.hasAnswered(r, id)), true);
+    const history = x.d.store.readTx((r) => book.versionsOf(r, id));
+    const answered = x.d.store.readTx((r) => book.hasAnswered(r, id));
+    assert.deepEqual(history, first.history);
+    assert.equal(answered, true);
   }
 });
 
@@ -370,13 +372,15 @@ for (const legacy of [false, true])
     const first = x.x.add({ by: x.me, text: 'Friday.' });
     const draft = await x.draft('At noon.', { answers: first.id });
     const correction = await x.post('Saturday.', { corrects: first.id });
-    const latest = first.history[1] ?? assert.fail('no correction');
+    const second = first.history[1] ?? assert.fail('no correction');
+    const next = await x.post('Sunday.', { corrects: second });
+    const latest = first.history[2] ?? assert.fail('no second correction');
     const site = new Website(x);
     const press = site.press('At dawn.', { url: `${COMPOSE}?in_reply_to=${latest}` });
     assert.equal(site.after(press), 'unknown');
     if (!legacy) await refused(x.open(draft), 'duplicate_unresolved');
     const purger = x.d.host.port('purger');
-    const all = await purger.gather([correction.draftId]);
+    const all = await purger.gather([correction.draftId, next.draftId]);
     x.d.store.tx((tx) => purger.begin(tx, all, false));
     await purger.resume();
     // Previously the only surviving record of a correction was its completed action hold.
@@ -385,5 +389,5 @@ for (const legacy of [false, true])
     await x.process();
     const e = await refused(x.open(draft), 'duplicate_unresolved');
     assert.match(e.message, /on X’s website/);
-    assert.equal(postings(x.x), 1);
+    assert.equal(postings(x.x), 2);
   });
