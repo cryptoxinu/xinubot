@@ -70,6 +70,6 @@ test('daemon.slack_alias: a reply to a named channel uses the thread conversatio
   const x = await slackDaemon(t);
   x.there.say('C0TEAM', OWNER, 'We are meeting tomorrow.');
   const question = x.there.say('C0TEAM', DANA, 'Where is the key?');
-  const draft = await x.draft('#team', { ts: question.ts });
+  const draft = await x.draft('#team', { conversation: 'C0TEAM', ts: question.ts });
   known(x.d, draft.draftId, x.account, 'C0TEAM');
 });

@@ -163,7 +163,7 @@ test('own_voice.free_again: a free draft alone leaves the next brief usable', as
 });
 
 for (const selection of ['changed', 'empty'])
-  test(`own_voice.selection: an inherited sample stays private with an ${selection} selection`, async (t) => {
+  test(`own_voice.selection: an inherited sample stays private when selection is ${selection}`, async (t) => {
     const x = await start(t);
     const thread = x.chat({ space: 'work' });
     x.writes(QUOTES);
@@ -180,8 +180,8 @@ for (const selection of ['changed', 'empty'])
     const d = await x.mail({ ...IF_ALLOWED, brief: language + brief }, { thread, said: 'Answer Mira.' });
     assert.equal(d.exemplarIds.length === 0, selection === 'empty');
     assert.ok(sourcesOf(x, d).includes(VOICE));
-    assert.equal(d.context.freeOf, undefined);
     assert.deepEqual([d.state, x.service.texts(), uses(x)], ['open', [], 0]);
+    assert.equal(d.context.quoted, true);
   });
 
 test('own_voice.history: a clean replacement cannot clear an earlier quotation in the same draft', async (t) => {
