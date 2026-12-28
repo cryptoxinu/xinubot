@@ -129,13 +129,14 @@ test('notes.one_at_a_time: a Mac gets the next question when it has answered the
   stop.abort();
   assert.equal(await first, 'stopped');
   assert.equal(await skipped, 'stopped');
-  assert.equal(await tail, undefined);
   await isAsked(x.mac, 2);
-  assert.equal(line.get(mac), last);
+  const current = line.get(mac);
   const { askId } = x.mac.asked[1] ?? assert.fail();
   await x.mac.answer({ askId });
   assert.deepEqual(await second, { askId });
   await last;
+  assert.equal(await tail, undefined);
+  assert.equal(current, last);
   assert.equal(line.has(mac), false);
 });
 
