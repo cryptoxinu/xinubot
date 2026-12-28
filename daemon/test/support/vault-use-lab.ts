@@ -44,12 +44,14 @@ export interface PlayedPage {
   typed: Record<string, string>[];
   /** Its sign-in looks as it did the last time. */
   flow: string[];
+  /** The site shows who is signed in, so nobody has to say it. */
+  showsWho: boolean;
   /** Runs when the login is in the page, before the site answers. */
   sent: () => Promise<void>;
 }
 
 const newPage = (): PlayedPage => ({
-  ...{ answers: 'ok', code: '', typed: [], flow: FLOW, sent: () => Promise.resolve() },
+  ...{ answers: 'ok', code: '', typed: [], flow: FLOW, showsWho: true, sent: () => Promise.resolve() },
 });
 
 /** As `Fill` goes about it: it looks, asks for the login, asks once more whether it may, tells, and types. */
@@ -78,6 +80,7 @@ function played(page: PlayedPage) {
         return next();
       };
       const isIn = (): Filled => {
+        if (!page.showsWho) return over({ result: { ok: false, reason: 'to_confirm' }, flow: page.flow });
         const { account, binding } = o.site;
         return over({
           result: { ok: true, how: 'owner' },

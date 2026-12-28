@@ -174,7 +174,7 @@ const isThere = (h: Host): boolean => (h.optional('hostStatus')?.health() ?? nul
 function isClosed(h: Host, account: string, { id, space }: Pick<Run, 'id' | 'space'>): boolean {
   const { sites } = h.port('signInBrowser');
   try {
-    return sites.isConfirmed(sites.need(account, { runId: id, space, signingIn: true }));
+    return sites.need(account, { runId: id, space, signingIn: true }).isSignedIn;
   } catch (e) {
     if (e instanceof XinuError) return true;
     throw e;
