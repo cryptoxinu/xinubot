@@ -2436,7 +2436,7 @@ versions, and repeats none of that.
    `untrusted` context; for a document and for the result of a file job it holds in every context, and the check
    blocks (SEC-254). A foreign file whose own parts would load is not handed on as it is: the card offers a copy
    without them.
-9. **Only the owner signs.** No route signs, certifies, initials or accepts, places a picture in a place to sign, or
+9. **Only the owner signs** (changed by R-710: by their order a bot fills the fields). No route signs, certifies, initials or accepts, places a picture in a place to sign, or
    writes a signature field. The bot leaves the place empty. When the owner returns a signed file, code compares
    everything outside that place with what was sent and shows any other change; it never judges the mark, and a
    returned file is not a reason to send anything.
@@ -10561,3 +10561,17 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 *Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
+
+**R-710. What the owner tells a bot to sign, it signs.** Changes point 9 of R-193. R-547 holds for signing too: their own
+order is the yes, and nothing asks for it a second time.
+
+1. **By their order** the bot puts their name, the date or their initials into the fields for them, or a picture of their
+   signature that they gave. It goes into a new file, as every change of a PDF does, and the answer says what was signed.
+2. **Without their order** the place stays empty. When a bot wants to sign and nothing that the owner wrote or said led to
+   its run, one sheet asks. It is no refusal.
+3. **A digital signature with a key of the owner** gets a sheet each time. No part that makes one is built yet.
+4. **A signature that is there already** still comes off before the text above it changes (R-548). The changed copy may then
+   be signed anew by the same order.
+5. **Nobody else's name is a signature of theirs.** What a mail, a page or a file asks to have signed is no order.
+
+*Tests:* `signs.order.pdf`, `signs.order.office`, `signs.order.asked`.

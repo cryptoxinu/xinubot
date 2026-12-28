@@ -203,7 +203,12 @@ left as `unknown` and removes their folders.
 21. `pdf.redact` first finds the places: each text target on every page, in the text and, by recognition, in the
     page pictures, with names in their usual written forms. It stops in `review` and raises `redact_review`.
 22. Only "These are all" continues, and it binds the list by its digest (`reviewed`). "One is missing" lets the
-    owner mark an area on a page; then the list is shown again.
+    owner mark an area on a page, and a tap on a marked place takes it off when it was marked wrongly; then the list is shown
+    again. What was taken off is not looked for in the new file.
+22a. **A job goes to its own end (R-707).** When its run ends, or the daemon begins anew, it goes on, and what was cut off
+    is made from the start, at most three times. Its file or its question is shown in the conversation with a notice
+    (`file_job_ready`, `file_job_ended`), which says what is missing where there is no file. Only the owner's Stop ends it.
+    While the Mac is locked, a kind that is not measured there waits and begins by itself; a yes of the owner has no end.
 23. The helper draws every page at 300 dots an inch, paints each area in one colour in the picture, and `rebuild`
     makes a new PDF from the painted pictures. With `searchable`, text is recognised in the painted pictures.
 24. Checks, on the candidate's bytes: the file parses with a second parser and holds only page and picture objects
