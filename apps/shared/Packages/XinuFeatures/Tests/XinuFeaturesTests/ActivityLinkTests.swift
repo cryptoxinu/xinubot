@@ -3,6 +3,7 @@ import Testing
 import XinuCards
 import XinuDemo
 import XinuProtocol
+import XinuStore
 
 @testable import XinuFeatures
 @testable import XinuSync
@@ -65,6 +66,11 @@ import XinuProtocol
       #expect(desk.stage?.signing == nil && !desk.isSigning)
       #expect(demo.client.destination == nil)
 
+      demo.client.destination = try tap(second, in: await demo.daemon.id("thr"))
+      try await eventually("a missing talk is ignored") { demo.client.destination == nil }
+      #expect(desk.spot == .thread(thread))
+      #expect(desk.panel == CardPanel.route(to: target.id, in: thread))
+
       func expectTalk(_ run: RunId, in talk: ThreadId) async throws {
         desk.go(.inbox)
         demo.client.destination = try tap(run, in: talk)
@@ -76,6 +82,20 @@ import XinuProtocol
 
       try await expectTalk(second, in: other)
       try await expectTalk(await demo.daemon.id("run"), in: thread)
+      var question = samples.card(Samples.question, id: await demo.daemon.id("crd"))
+      question.runId = second
+      await demo.daemon.add(card: question)
+      try await eventually("two requests in the same run are ambiguous") {
+        desk.roster?.needs.count { $0.runId == second } == 2
+      }
+      try await expectTalk(second, in: thread)
+      await demo.daemon.update(question.id) { $0.state = .resolved }
+      await demo.daemon.run(second, .cancelled, in: thread)
+      try await eventually("the run stopped before the approval was withdrawn") {
+        desk.roster?.threads[thread]?.run?.state == .cancelled
+          && desk.roster?.needs.count { $0.runId == second } == 1
+      }
+      try await expectTalk(second, in: thread)
       await demo.daemon.update(target.id) { $0.state = .resolved }
       try await eventually("the first approval still waits alone") {
         let waiting = desk.roster?.needs.filter { $0.runId == first || $0.runId == second }
