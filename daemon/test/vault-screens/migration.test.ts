@@ -194,6 +194,7 @@ for (const version of [197, 202])
     });
     old.close();
     const now = tempStore(t, { dir: old.dir });
-    const sees = (device: string, n: number) => now.store.readTx((r) => new Visibility(r, device).vault(item, n));
+    const sees = (device: string, n: number) =>
+      now.store.readTx((r) => new Visibility(r, device).vault(item, n));
     assert.deepEqual([sees(owner, 1), sees(other, 1), sees(other, 2)], [true, false, false]);
   });

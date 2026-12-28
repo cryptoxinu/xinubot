@@ -251,7 +251,9 @@ test('vault.repeat: acknowledging a renewal before Undo leaves it closed', async
   await x.choose(id, 'always');
   const { messageId } = await x.say(shared, next);
   const notices = () =>
-    x.g.rows("SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = 'vault_new_value'");
+    x.g.rows(
+      "SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = 'vault_new_value'",
+    );
   assert.equal(notices().length, 1);
   await x.phone.answer(String(notices()[0]?.['id']), { action: 'ack' });
   await x.phone.change('POST', `${path}/put-back`, { messageId, valueOnly: true });

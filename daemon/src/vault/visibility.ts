@@ -58,13 +58,19 @@ export function showsVaultEvent(
   how: unknown,
   shows: (thread: string) => boolean,
 ): boolean {
-  const saved = r.prepare('SELECT vault_chip_thread FROM events WHERE seq = ?').get([seq]);
+  const saved = r
+    .prepare(
+      `SELECT vault_chip_thread, coalesce(json_extract(payload, '$.messageId'),
+         json_extract(payload, '$.cardId')) AS source FROM events WHERE seq = ?`,
+    )
+    .get([seq]);
   const talk = saved?.['vault_chip_thread'];
   if (typeof talk === 'string') {
     if (talk === '') return true;
     return r.prepare('SELECT 1 FROM threads WHERE id = ?').get([talk]) !== undefined && shows(talk);
   }
-  return showsHistoricalChip(r, item, version, how, shows);
+  const source = saved?.['source'];
+  return showsHistoricalChip(r, item, version, how, typeof source === 'string' ? source : null, shows);
 }
 
 /** A stored stand-in may have been made for a pending take, before the value in force was shared. */
@@ -83,7 +89,7 @@ export function showsStandIn(
     .get([source, item]);
   if (take === undefined) return false;
   const how = take['offered'] === null ? take['how'] : 'offered';
-  return showsHistoricalChip(r, item, Number(take['version']), how, shows);
+  return showsHistoricalChip(r, item, Number(take['version']), how, source, shows);
 }
 
 function showsHistoricalChip(
@@ -91,33 +97,46 @@ function showsHistoricalChip(
   item: string,
   version: number,
   how: unknown,
+  source: string | null,
   shows: (thread: string) => boolean,
 ): boolean {
   if (how === 'new' || how === 'version') return true;
-  // A confirmed repeat of the version in force is itself evidence. A copy of a pending take is not.
-  if (how === 'same') {
+  // A confirmed repeat remains evidence after a replacement. A copy of a pending take is not.
+  if (how === 'same' && source !== null) {
     const confirmed = r
       .prepare(
-        `SELECT 1 FROM vault_items i JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
-         WHERE i.id = ? AND i.version = ? AND v.offered IS NULL AND NOT EXISTS (
-           SELECT 1 FROM vault_takes k WHERE k.item_id = i.id AND k.version = i.version AND k.how = 'pending')`,
+        `SELECT 1 FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
+         JOIN vault_items i ON i.id = k.item_id
+         WHERE k.source = ? AND k.item_id = ? AND k.version = ? AND k.how = 'same'
+           AND v.version <= i.version AND v.offered IS NULL AND v.held_by IS NULL AND NOT EXISTS (
+             SELECT 1 FROM vault_takes p WHERE p.item_id = k.item_id AND p.version = k.version
+               AND p.how = 'pending')`,
       )
-      .get([item, version]);
+      .get([source, item, version]);
     if (confirmed !== undefined) return true;
   }
+  // Put Back promotes a repeat and moves source_thread. The original save still names its own
+  // talk. Check both, including every possible original if a version number was reused.
   const versions = r
     .prepare(
-      `SELECT v.source_thread, h.id AS thread FROM vault_versions v
-       LEFT JOIN threads h ON h.id = v.source_thread WHERE v.item_id = ? AND v.version <= ? ORDER BY v.version`,
+      `SELECT v.version, v.source_thread, h.id AS thread, e.seq, original.id AS original
+       FROM vault_versions v LEFT JOIN threads h ON h.id = v.source_thread
+       LEFT JOIN events e ON e.type = 'vault.saved' AND json_extract(e.payload, '$.chip.item') = v.item_id
+         AND json_extract(e.payload, '$.version') = v.version AND json_extract(e.payload, '$.how') <> 'same'
+       LEFT JOIN threads original ON original.id = e.thread_id
+       WHERE v.item_id = ? AND v.version <= ? ORDER BY v.version`,
     )
     .all([item, version]);
   const named = versions.at(-1);
-  if (named === undefined) return false;
-  if (how === undefined && named['source_thread'] !== '')
-    return typeof named['thread'] === 'string' && shows(named['thread']);
-  if (versions.length !== version) return false;
+  if (named?.['version'] !== version) return false;
+  const onlyNamed = how === undefined && named['source_thread'] !== '';
+  if (!onlyNamed && new Set(versions.map((v) => v['version'])).size !== version) return false;
   return versions.every((v) => {
+    if (onlyNamed && v['version'] !== version) return true;
     const thread = v['thread'];
-    return v['source_thread'] === '' || (typeof thread === 'string' && shows(thread));
+    const original = v['original'];
+    if (v['source_thread'] !== '' && !(typeof thread === 'string' && shows(thread))) return false;
+    if (v['seq'] === null) return v['source_thread'] === '';
+    return typeof original === 'string' && shows(original);
   });
 }
