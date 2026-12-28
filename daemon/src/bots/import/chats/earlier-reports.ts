@@ -107,11 +107,16 @@ function summaries(
 function sharedCoverage(report: Earlier, { covered, leftOut }: ReturnType<typeof summaries>) {
   const { items } = report;
   const folders = new Map<string, boolean>();
-  const empty = new Set(items.filter((i) => i.of?.[MOST_FILE_NAMES]?.length === 0).map((i) => i.source));
+  // A shortened list could leave an unknown slot even when nothing was left out.
+  const uncertain = new Set<string>();
+  for (const item of items) {
+    const slot = item.of?.[MOST_FILE_NAMES];
+    if (slot === 'many' || slot?.length === 0) uncertain.add(item.source);
+  }
   for (const { kind, source, files, talks } of items) {
     // Earlier upgrades could have removed every slot. The unread total still
     // records conversations that never fitted in the count.
-    if (!empty.has(source) && !report.chats?.leftOut) continue;
+    if (!uncertain.has(source) && !report.chats?.leftOut) continue;
     if (kind !== 'conversation' || (files ?? 0) <= MOST_FILE_NAMES) continue;
     if (!Array.isArray(talks) || talks.length === 0) continue;
     const summary = covered.get(source);
@@ -238,9 +243,9 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
                AND ((source_blob IS NULL AND report ->> '$.error' IS NULL AND report ->> '$.chatsBy' IS NULL
                    AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, '$.talks') IS NULL
                    AND json_array_length(x.value, '$.of') > ?1)
-                 OR (report ->> '$.error' IS NOT NULL AND report ->> '$.chats.leftOut' > 0
-                   AND (json_array_length(x.value, '$.of') = ?1 OR x.value ->> ?2 = 'many')
-                   AND json_type(x.value, '$.talks') = 'array')
+                 OR (report ->> '$.error' IS NOT NULL AND json_type(x.value, '$.talks') = 'array'
+                   AND (x.value ->> ?2 = 'many' OR (report ->> '$.chats.leftOut' > 0
+                     AND json_array_length(x.value, '$.of') = ?1)))
                  OR (json_array_length(x.value, '$.of') = ?1 + 1 AND (
                    (report ->> '$.error' IS NOT NULL AND x.value -> ?2 = '[]')
                    OR (json_type(x.value, '$.talks') IS NULL AND x.value ->> ?2 = 'many'
