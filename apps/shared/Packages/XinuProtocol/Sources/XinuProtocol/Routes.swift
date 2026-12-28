@@ -2097,17 +2097,462 @@ public struct ThreadModelRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// `pub`: the public half of the key that the app made for this opening.
+public struct OpenedSession: Codable, Sendable, Equatable {
+  public var id: String
+  public var pub: String
+
+  public init(id: String, pub: String) {
+    self.id = id
+    self.pub = pub
+  }
+}
+
+public struct LockedDevice: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+
+  public init(id: DeviceId, name: String) {
+    self.id = id
+    self.name = name
+  }
+}
+
+/// Made while the app is open, with the key of its session, over the canonical JSON of `{at, kind: "order", op, session, thread, v: 1, words}`. `words` is the SHA-256 of the canonical JSON of the blocks. Without it the app counts as closed.
+public struct SessionProof: Codable, Sendable, Equatable {
+  public var id: String
+  public var at: Millis
+  public var signature: String
+
+  public init(id: String, at: Millis, signature: String) {
+    self.id = id
+    self.at = at
+    self.signature = signature
+  }
+}
+
+/// By which way a request came.
+public enum RequestWay: OpenEnum {
+  case app
+  case siri
+  case shortcut
+  case widget
+  case share
+  case notice
+  case telegram
+  case slack
+  case mail
+  case text
+  case device
+  case unknown(String)
+
+  public static let known: [Self] = [.app, .siri, .shortcut, .widget, .share, .notice, .telegram, .slack, .mail, .text, .device]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "app": self = .app
+    case "siri": self = .siri
+    case "shortcut": self = .shortcut
+    case "widget": self = .widget
+    case "share": self = .share
+    case "notice": self = .notice
+    case "telegram": self = .telegram
+    case "slack": self = .slack
+    case "mail": self = .mail
+    case "text": self = .text
+    case "device": self = .device
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .app: "app"
+    case .siri: "siri"
+    case .shortcut: "shortcut"
+    case .widget: "widget"
+    case .share: "share"
+    case .notice: "notice"
+    case .telegram: "telegram"
+    case .slack: "slack"
+    case .mail: "mail"
+    case .text: "text"
+    case .device: "device"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// `opened`: the signed `unlock`, by the approval key or by the key that the code of the device opens. Without it the PIN stands alone, and `session` names the key.
+public struct UnlockRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var opened: OwnerSigned?
+  public var session: OpenedSession?
+  public var pin: String?
+
+  public init(clientOpId: ClientOpId, opened: OwnerSigned? = nil, session: OpenedSession? = nil, pin: String? = nil) {
+    self.clientOpId = clientOpId
+    self.opened = opened
+    self.session = session
+    self.pin = pin
+  }
+}
+
+/// `left`: so many tries before the device is locked.
+public struct UnlockAnswer: Codable, Sendable, Equatable {
+  public var state: State
+  public var sessionId: String?
+  public var idleMinutes: Int?
+  public var waitUntil: Millis?
+  public var left: Int?
+
+  public init(state: State, sessionId: String? = nil, idleMinutes: Int? = nil, waitUntil: Millis? = nil, left: Int? = nil) {
+    self.state = state
+    self.sessionId = sessionId
+    self.idleMinutes = idleMinutes
+    self.waitUntil = waitUntil
+    self.left = left
+  }
+
+  public enum State: OpenEnum {
+    case open
+    case needsPin
+    case wrongPin
+    case wait
+    case locked
+    case unknown(String)
+
+    public static let known: [Self] = [.open, .needsPin, .wrongPin, .wait, .locked]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "open": self = .open
+      case "needs_pin": self = .needsPin
+      case "wrong_pin": self = .wrongPin
+      case "wait": self = .wait
+      case "locked": self = .locked
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .open: "open"
+      case .needsPin: "needs_pin"
+      case .wrongPin: "wrong_pin"
+      case .wait: "wait"
+      case .locked: "locked"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct SessionRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var sessionId: String
+
+  public init(clientOpId: ClientOpId, sessionId: String) {
+    self.clientOpId = clientOpId
+    self.sessionId = sessionId
+  }
+}
+
+/// The present proof is a signature of the kind `pin`, or the PIN of before. Without `pin` there is none from now on.
+public struct PinRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var owner: OwnerSigned?
+  public var old: String?
+  public var pin: String?
+
+  public init(clientOpId: ClientOpId, owner: OwnerSigned? = nil, old: String? = nil, pin: String? = nil) {
+    self.clientOpId = clientOpId
+    self.owner = owner
+    self.old = old
+    self.pin = pin
+  }
+}
+
+public struct PinAnswer: Codable, Sendable, Equatable {
+  public var state: State
+  public var waitUntil: Millis?
+  public var left: Int?
+
+  public init(state: State, waitUntil: Millis? = nil, left: Int? = nil) {
+    self.state = state
+    self.waitUntil = waitUntil
+    self.left = left
+  }
+
+  public enum State: OpenEnum {
+    case set
+    case off
+    case wrongPin
+    case wait
+    case locked
+    case unknown(String)
+
+    public static let known: [Self] = [.set, .off, .wrongPin, .wait, .locked]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "set": self = .set
+      case "off": self = .off
+      case "wrong_pin": self = .wrongPin
+      case "wait": self = .wait
+      case "locked": self = .locked
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .set: "set"
+      case .off: "off"
+      case .wrongPin: "wrong_pin"
+      case .wait: "wait"
+      case .locked: "locked"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// By the signature of another device, or by the recovery key.
+public struct LetBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var deviceId: DeviceId
+  public var owner: OwnerSigned?
+  public var recoveryKey: String?
+
+  public init(clientOpId: ClientOpId, deviceId: DeviceId, owner: OwnerSigned? = nil, recoveryKey: String? = nil) {
+    self.clientOpId = clientOpId
+    self.deviceId = deviceId
+    self.owner = owner
+    self.recoveryKey = recoveryKey
+  }
+}
+
+/// `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed.
+public struct LockAnswer: Codable, Sendable, Equatable {
+  public var idleMinutes: Int
+  public var alsoPin: Bool
+  public var passcode: Bool
+  public var pausesStanding: Bool
+  public var hasPin: Bool
+  public var isLocked: Bool
+  public var waitUntil: Millis?
+  public var lockedDevices: [LockedDevice]
+  public var harmless: [String]
+  public var goesOn: [String]
+
+  public init(idleMinutes: Int, alsoPin: Bool, passcode: Bool, pausesStanding: Bool, hasPin: Bool, isLocked: Bool, waitUntil: Millis? = nil, lockedDevices: [LockedDevice], harmless: [String], goesOn: [String]) {
+    self.idleMinutes = idleMinutes
+    self.alsoPin = alsoPin
+    self.passcode = passcode
+    self.pausesStanding = pausesStanding
+    self.hasPin = hasPin
+    self.isLocked = isLocked
+    self.waitUntil = waitUntil
+    self.lockedDevices = lockedDevices
+    self.harmless = harmless
+    self.goesOn = goesOn
+  }
+}
+
+public struct HeldRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var deviceId: DeviceId
+  public var seq: Int?
+  public var held: [HeldFiring]
+  public var shown: [String]?
+
+  public init(clientOpId: ClientOpId, deviceId: DeviceId, seq: Int? = nil, held: [HeldFiring], shown: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.deviceId = deviceId
+    self.seq = seq
+    self.held = held
+    self.shown = shown
+  }
+}
+
+/// The firings of held and shown that are wrong by now. The device takes them away.
+public struct HeldAnswer: Codable, Sendable, Equatable {
+  public var gone: [String]
+  public var stale: Bool?
+
+  public init(gone: [String], stale: Bool? = nil) {
+    self.gone = gone
+    self.stale = stale
+  }
+}
+
+/// The same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as the owner read them.
+public struct CarryRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var session: SessionProof
+
+  public init(clientOpId: ClientOpId, session: SessionProof) {
+    self.clientOpId = clientOpId
+    self.session = session
+  }
+}
+
+public struct CarryAnswer: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var messageId: MessageId
+
+  public init(threadId: ThreadId, messageId: MessageId) {
+    self.threadId = threadId
+    self.messageId = messageId
+  }
+}
+
+/// One try, or several alike: `count`, and `at` is that of the last. `done`: what became of it.
+public struct Attempt: Codable, Sendable, Equatable {
+  public var id: String
+  public var at: Millis
+  public var way: RequestWay
+  public var kind: Kind
+  public var who: String
+  public var asked: String?
+  public var deviceId: DeviceId?
+  public var done: String
+  public var count: Int
+  public var next: [Next]
+  public var heldId: String?
+
+  public init(id: String, at: Millis, way: RequestWay, kind: Kind, who: String, asked: String? = nil, deviceId: DeviceId? = nil, done: String, count: Int, next: [Next], heldId: String? = nil) {
+    self.id = id
+    self.at = at
+    self.way = way
+    self.kind = kind
+    self.who = who
+    self.asked = asked
+    self.deviceId = deviceId
+    self.done = done
+    self.count = count
+    self.next = next
+    self.heldId = heldId
+  }
+
+  public enum Kind: OpenEnum {
+    case held
+    case wrongPin
+    case faceFailed
+    case newDevice
+    case imitator
+    case harmful
+    case blocked
+    case unknown(String)
+
+    public static let known: [Self] = [.held, .wrongPin, .faceFailed, .newDevice, .imitator, .harmful, .blocked]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "held": self = .held
+      case "wrong_pin": self = .wrongPin
+      case "face_failed": self = .faceFailed
+      case "new_device": self = .newDevice
+      case "imitator": self = .imitator
+      case "harmful": self = .harmful
+      case "blocked": self = .blocked
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .held: "held"
+      case .wrongPin: "wrong_pin"
+      case .faceFailed: "face_failed"
+      case .newDevice: "new_device"
+      case .imitator: "imitator"
+      case .harmful: "harmful"
+      case .blocked: "blocked"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Next: OpenEnum {
+    case block
+    case unblock
+    case revoke
+    case changePin
+    case stop
+    case unknown(String)
+
+    public static let known: [Self] = [.block, .unblock, .revoke, .changePin, .stop]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "block": self = .block
+      case "unblock": self = .unblock
+      case "revoke": self = .revoke
+      case "change_pin": self = .changePin
+      case "stop": self = .stop
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .block: "block"
+      case .unblock: "unblock"
+      case .revoke: "revoke"
+      case .changePin: "change_pin"
+      case .stop: "stop"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct AttemptsAnswer: Codable, Sendable, Equatable {
+  public var attempts: [Attempt]
+
+  public init(attempts: [Attempt]) {
+    self.attempts = attempts
+  }
+}
+
+public struct BlockRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var blocked: Bool
+
+  public init(clientOpId: ClientOpId, blocked: Bool) {
+    self.clientOpId = clientOpId
+    self.blocked = blocked
+  }
+}
+
+/// Face ID or Touch ID was refused on this device, `heldId` when it was for that request.
+public struct FaceFailedRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var heldId: String?
+
+  public init(clientOpId: ClientOpId, heldId: String? = nil) {
+    self.clientOpId = clientOpId
+    self.heldId = heldId
+  }
+}
+
 public struct MessageRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var blocks: [MessageBlock]
   public var composerRev: Int?
   public var beside: Bool?
+  public var session: SessionProof?
+  public var way: RequestWay?
 
-  public init(clientOpId: ClientOpId, blocks: [MessageBlock], composerRev: Int? = nil, beside: Bool? = nil) {
+  public init(clientOpId: ClientOpId, blocks: [MessageBlock], composerRev: Int? = nil, beside: Bool? = nil, session: SessionProof? = nil, way: RequestWay? = nil) {
     self.clientOpId = clientOpId
     self.blocks = blocks
     self.composerRev = composerRev
     self.beside = beside
+    self.session = session
+    self.way = way
   }
 }
 
@@ -2410,10 +2855,14 @@ public struct MessageAccepted: Codable, Sendable, Equatable {
 public struct SteerRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var blocks: [MessageBlock]
+  public var session: SessionProof?
+  public var way: RequestWay?
 
-  public init(clientOpId: ClientOpId, blocks: [MessageBlock]) {
+  public init(clientOpId: ClientOpId, blocks: [MessageBlock], session: SessionProof? = nil, way: RequestWay? = nil) {
     self.clientOpId = clientOpId
     self.blocks = blocks
+    self.session = session
+    self.way = way
   }
 }
 
@@ -7365,33 +7814,6 @@ public struct HeldFiring: Codable, Sendable, Equatable {
   }
 }
 
-public struct HeldRequest: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
-  public var deviceId: DeviceId
-  public var seq: Int?
-  public var held: [HeldFiring]
-  public var shown: [String]?
-
-  public init(clientOpId: ClientOpId, deviceId: DeviceId, seq: Int? = nil, held: [HeldFiring], shown: [String]? = nil) {
-    self.clientOpId = clientOpId
-    self.deviceId = deviceId
-    self.seq = seq
-    self.held = held
-    self.shown = shown
-  }
-}
-
-/// The firings of held and shown that are wrong by now. The device takes them away.
-public struct HeldAnswer: Codable, Sendable, Equatable {
-  public var gone: [String]
-  public var stale: Bool?
-
-  public init(gone: [String], stale: Bool? = nil) {
-    self.gone = gone
-    self.stale = stale
-  }
-}
-
 /// One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it.
 public struct AlarmReport: Codable, Sendable, Equatable {
   public var firingId: String
@@ -11936,6 +12358,20 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/host", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/host/readiness/{id}/leave", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/host/restart/prepare", auth: .device, approvalKey: ["restart"], mutation: true, transient: false),
+    Route(method: "GET", path: "/lock", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/lock/unlock", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/used", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/end", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/settings", auth: .device, approvalKey: ["lock"], mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/pin", auth: .device, approvalKey: ["pin"], mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/let-back", auth: .device, approvalKey: ["let_back"], mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/device-code", auth: .device, approvalKey: ["unlock_key"], mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/face-failed", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/lock/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/lock/held/{id}/carry", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/held/{id}/not-me", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/lock/attempts", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/lock/attempts/{id}/block", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
