@@ -118,6 +118,22 @@ test('owner.separate: a second request can ask somebody else for approval', () =
   assert.ok(!asks('Email Mira after I give her the code and ask her when I give my approval.'));
 });
 
+test('owner.conditions: an owner decision still governs a list or a second owner action', () => {
+  for (const text of [
+    'Email Mira only after I give you the booking number, email address, and my explicit approval.',
+    'Email Mira only after I give her the itinerary and send you my written confirmation.',
+    'Email Mira only with my written confirmation.',
+  ]) {
+    assert.ok(wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+});
+
+test('owner.document: the confirmation PDF is a file', () => {
+  assert.ok(asks('Email Mira after I give her the flight confirmation PDF.'));
+  assert.ok(!asks('Email Mira after I give her the flight confirmation PDF and my approval.'));
+});
+
 test('owner.booking: a booking confirmation is an ordinary reference', () => {
   assert.ok(asks('Email Mira after I give her the hotel booking confirmation.'));
   assert.ok(asks('Email Mira after I give you the reservation confirmation.'));

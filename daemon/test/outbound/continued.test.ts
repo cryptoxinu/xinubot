@@ -38,6 +38,12 @@ for (const [kind, request] of [
   ['handoff', 'Email Dana only after I give my explicit approval.'],
   ['handoff', 'Email Dana only after I give it my explicit approval.'],
   ['handoff', 'Email Dana only after I give you my written confirmation to send it.'],
+  [
+    'handoff',
+    'Email Dana only after I give you the booking number, email address, and my explicit approval.',
+  ],
+  ['handoff', 'Email Dana only after I give her the itinerary and send you my written confirmation.'],
+  ['handoff', 'Email Dana only with my written confirmation.'],
   ['handoff', 'Email Dana only after I give this one my explicit approval.'],
   [
     'handoff',
