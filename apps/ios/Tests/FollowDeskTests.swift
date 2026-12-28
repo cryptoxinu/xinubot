@@ -14,9 +14,20 @@ import XinuStore
   private func defaults() throws -> UserDefaults { try #require(UserDefaults(suiteName: suite)) }
   private func clean() { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
+  @MainActor private final class Link: ActivityConnection {
+    let deviceId: DeviceId
+    var onActivityConnection: FollowDesk.Change?
+
+    init(_ device: DeviceId) { deviceId = device }
+  }
+
   /// The system may still show an activity after it has been asked to end it.
   @MainActor @Observable private final class Phone {
-    var device = "first"
+    var workspace = Link("first")
+    var device: DeviceId {
+      get { workspace.deviceId }
+      set { workspace = Link(newValue) }
+    }
     var live = true
     var trying = false
     var refuses = false
@@ -54,7 +65,7 @@ import XinuStore
       FollowDesk(defaults: defaults, screen: screen) {
         let device = self.device
         return .init(
-          device: device, isLive: self.live, isTryOut: self.trying,
+          workspace: self.workspace, isTryOut: self.trying,
           mac: .init(
             follow: {
               self.attempts += 1
@@ -114,6 +125,7 @@ import XinuStore
     while await registrations().count == 1, ContinuousClock.now < limit { await Task.yield() }
     let sent = await registrations()
     #expect(try await workspace.store.link().snapshotGeneration == generation + 1)
+    #expect(desk.followed == ["run_1"])
     #expect(before.isLive && workspace.link == before)
     let linkChanged = changed.withLock { $0 }
     #expect(!linkChanged)
@@ -144,10 +156,9 @@ import XinuStore
     #expect(reopened.followed == ["run_1"])
     let before = phone.attempts
     func changeLink(_ live: Bool) async {
-      let old = reopened.connection
+      guard phone.live != live else { return }
       phone.live = live
-      let new = reopened.connection
-      if old != new { await reopened.connectionChanged(from: old, to: new)?.value }
+      if live { await phone.workspace.onActivityConnection?() }
     }
     phone.refuses = true
     await changeLink(true)
@@ -161,6 +172,35 @@ import XinuStore
     await changeLink(false)
     await changeLink(true)
     #expect(phone.attempts == before + 2)
+    #expect(reopened.followed == ["run_1"])
+    #expect(phone.removals.isEmpty)
+  }
+
+  @Test func onlyTheCurrentWorkspaceRetriesEvenWhileVisitingACopy() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let desk = phone.desk(try defaults())
+    phone.refuses = true
+    phone.follow(desk, id: "old", token: "aa")
+    await desk.look().value
+    let old = phone.workspace
+    let before = desk.connection
+    phone.workspace = Link(old.deviceId)
+    #expect(desk.connection != before)
+    await desk.look().value
+    let attempts = phone.attempts
+    phone.trying = true
+    await old.onActivityConnection?()
+    #expect(phone.attempts == attempts)
+    let connected = try #require(phone.workspace.onActivityConnection)
+    await connected()
+    #expect(phone.attempts == attempts + 1)
+    phone.refuses = false
+    await connected()
+    await connected()
+    #expect(phone.attempts == attempts + 2)
+    #expect(desk.followed == ["run_1"])
+    #expect(phone.messages == ["first follow run_1 aa"])
     #expect(phone.removals.isEmpty)
   }
 
@@ -170,7 +210,7 @@ import XinuStore
     let desk = phone.desk(try defaults())
     phone.follow(desk, id: "old", token: "aa")
     await desk.look().value
-    let device = try #require(desk.openDevice)
+    let device = try #require(desk.connection?.device)
     phone.trying = true
     await desk.stop("run_1", on: device)
     desk.follow("run_2", on: device) {
@@ -269,13 +309,13 @@ import XinuStore
     await token()
     await confirmation("the open device is observed") { changed in
       let previous = withObservationTracking {
-        desk.openDevice
+        desk.connection?.device
       } onChange: {
         changed()
       }
       #expect(previous == "first")
       phone.device = "second"
-      #expect(desk.openDevice == "second")
+      #expect(desk.connection?.device == "second")
     }
     await desk.look().value
     await token()

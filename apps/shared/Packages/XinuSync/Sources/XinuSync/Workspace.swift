@@ -104,6 +104,8 @@ public final class Workspace {
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
+  /// The phone can replace its listener without adding work to the engine on each foreground visit.
+  @ObservationIgnored public var onActivityConnection: (@MainActor @Sendable () async -> Void)?
   /// It never opens again. What was on its way to it may still arrive.
   @ObservationIgnored private var isClosed = false
   /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
@@ -237,6 +239,9 @@ public final class Workspace {
       // Also after a hole or a snapshot, for which the link never says that it was away.
       await engine.whenLive { [weak secrets] in await secrets?.refresh() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
+      if !isTryOut {
+        await engine.whenLive { [weak self] in await self?.onActivityConnection?() }
+      }
       if let secret {
         await engine.whenLive { [weak engine] in
           guard let engine else { return }
@@ -365,6 +370,7 @@ public final class Workspace {
 
   func close() async {
     isClosed = true
+    onActivityConnection = nil
     for task in watching { task.cancel() }
     connection.close()
     idling?.cancel()
