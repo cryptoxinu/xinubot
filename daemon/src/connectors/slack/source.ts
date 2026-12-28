@@ -7,7 +7,7 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
-import { findAutomation } from '../../scheduler/rows.ts';
+import { type Stored, findAutomation } from '../../scheduler/rows.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
@@ -22,7 +22,7 @@ import {
 import { accessOf, configOf, startsWork } from './access.ts';
 import { SlackBusy, SlackRefused } from './api.ts';
 import { timesOf } from './coverage.ts';
-import { MessageUncertain, type SlackConnector, isSlack, reasonIn } from './index.ts';
+import { MessageUncertain, type SlackConnector, type WatchRead, isSlack, reasonIn } from './index.ts';
 import { type ReplyPlace, olderReplies, watchNews } from './reading.ts';
 import {
   type Conversation,
@@ -47,6 +47,7 @@ const BACK = 1;
 const PAGES = 5;
 /** Of the starts that lie further back, in one look and of all conversations together. */
 const OLDER_PAGES = 5;
+const MINUTE_MS = 60_000;
 
 type ByMessage = Trigger & { kind: 'message' };
 interface Under {
@@ -54,6 +55,7 @@ interface Under {
   binding: number;
   signIn: string;
   activation: { id: string; at: number };
+  automation: Stored | null;
 }
 export interface SlackSourceParts {
   clock: Clock;
@@ -75,6 +77,7 @@ const orUnreachable = (e: unknown): unknown =>
 
 export class SlackSource implements TriggerSource<ByMessage> {
   readonly #p: SlackSourceParts;
+  readonly #retryHistory = new Map<string, number>();
 
   constructor(p: SlackSourceParts) {
     this.#p = p;
@@ -125,21 +128,40 @@ export class SlackSource implements TriggerSource<ByMessage> {
     }
   }
   /** Null: new messages start no work. Throws while the account cannot be read. */
-  #underNow(r: Reader, { trigger }: Watch<ByMessage>): Under | null {
-    const activation = startsWork(r, trigger.account);
-    const a = findRow(r, trigger.account);
+  #underNow(r: Reader, w: Watch<ByMessage>): Under | null {
+    const activation = startsWork(r, w.trigger.account);
+    const a = findRow(r, w.trigger.account);
     if (activation === null || a === null) return null;
     if (a.state !== 'ok' || a.paused) throw unreachable();
-    return { a, binding: rootOf(r, a).binding, signIn: signInOf(r, a), activation };
+    const automation = findAutomation(r, w);
+    return { a, binding: rootOf(r, a).binding, signIn: signInOf(r, a), activation, automation };
   }
 
-  async #look(
+  #beforeEnd(
     w: Watch<ByMessage>,
-    { a, signIn, activation }: Under,
-    known: State,
+    { a, signIn, activation, automation }: Under,
+    c: Credentials,
     signal: AbortSignal,
-  ): Promise<Look> {
+  ): (r: Reader) => void {
+    return (r) => {
+      signal.throwIfAborted();
+      c.signal?.throwIfAborted();
+      const live = this.#underNow(r, w);
+      if (
+        live?.signIn !== signIn ||
+        live.activation.id !== activation.id ||
+        live.a.generation !== a.generation ||
+        live.a.space !== w.space ||
+        live.automation?.version !== automation?.version ||
+        (live.automation !== null && (!live.automation.enabled || live.automation.holds.length > 0))
+      )
+        throw new XinuError('superseded', 'The Slack check is no longer current');
+    };
+  }
+
+  async #look(w: Watch<ByMessage>, under: Under, known: State, signal: AbortSignal): Promise<Look> {
     const { slack, clock, store } = this.#p;
+    const { a, signIn, activation } = under;
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const places = { ...known.places };
     let looked = known.looked;
@@ -155,14 +177,26 @@ export class SlackSource implements TriggerSource<ByMessage> {
     await slack.at(
       a,
       async (c) => {
-        const wanted = await this.#wanted(c, a, filter);
+        const beforeEnd = this.#beforeEnd(w, under, c, signal);
+        const wanted = await this.#wanted(c, a, filter, beforeEnd);
         // A refusal preserves even the absence of a position. It is neither a first look nor a rejoin.
         if (wanted.refused !== undefined) {
           refused.add(wanted.refused);
           return;
         }
         looked = {};
-        const { all } = wanted;
+        // A departure makes the watcher repeat this look immediately. If the list still includes
+        // the room, leave its cutoff in place and retry history on the next regular look.
+        const room = (id: string) => `${a.id}/${signIn}/${id}`;
+        const now = clock.now();
+        for (const [key, at] of this.#retryHistory) if (at <= now) this.#retryHistory.delete(key);
+        const all = wanted.all.filter(({ id }) => !this.#retryHistory.has(room(id)));
+        const watch = slack.watchRead(a, {
+          beforeEnd,
+          onLeft: (ids) => {
+            for (const id of ids) this.#retryHistory.set(room(id), clock.now() + MINUTE_MS);
+          },
+        });
         incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
         const since = known.looked === undefined ? atOf(known.began) : clock.now();
@@ -196,7 +230,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
         }
         // Give one waiting round first use of the shared reply allowance. The rest of
         // the same five-page budget follows the live posts, including any new rounds.
-        const resume = (pages: number) => this.#goBack(c, a, all, older, found, refused, pages);
+        const resume = (pages: number) => this.#goBack(c, a, all, older, found, refused, pages, watch);
         const used = await resume(1);
         const start = all.length === 0 ? 0 : turn % all.length;
         const some = [...all.slice(start), ...all.slice(0, start)].slice(0, MOST_LOOKED);
@@ -207,6 +241,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
           const at = clock.now();
           try {
             const news = await watchNews(slack, c, a, of, {
+              watch,
               window,
               replies: older.get(of.id),
               now: at,
@@ -296,6 +331,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     found: { of: Conversation; m: Read }[],
     refused: Set<string>,
     pages: number,
+    watch: WatchRead,
   ): Promise<number> {
     const there = new Map(all.map((of) => [of.id, of]));
     for (let n = 0; n < pages; n += 1) {
@@ -308,7 +344,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       if (first === undefined) return n;
       const { of, known } = first;
       try {
-        const got = await olderReplies(this.#p.slack, c, a, of, known, this.#p.clock.now());
+        const got = await olderReplies(this.#p.slack, c, a, of, known, this.#p.clock.now(), watch);
         for (const m of got.replies) if (!m.isOwn) found.push({ of, m });
         older.delete(of.id);
         older.set(of.id, got.place);
@@ -326,6 +362,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     c: Credentials,
     a: Account,
     filter: MessageFilter,
+    beforeEnd: (r: Reader) => void,
   ): Promise<{ all: Conversation[]; incomplete: boolean; joined: Set<string>; refused?: string }> {
     const { slack, store } = this.#p;
     const channels = filter.filter((e) => e.field === 'channel');
@@ -333,8 +370,8 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const refused = new Set<string>();
     const { all, isWhole } =
       id === undefined
-        ? await slack.joined(c, a)
-        : { all: await slack.byId(c, a, [id], refused), isWhole: true };
+        ? await slack.joined(c, a, { beforeEnd })
+        : { all: await slack.byId(c, a, [id], refused, { beforeEnd }), isWhole: true };
     const named = await slack.named(c, a, all);
     const wanted = store().readTx((r) => {
       const now = findRow(r, a.id) ?? a;
@@ -389,32 +426,15 @@ export class SlackSource implements TriggerSource<ByMessage> {
     onGone?: (key: string) => void,
   ): Promise<StillTrue> {
     const { slack, store } = this.#p;
-    const { under, version } = store().readTx((r) => ({
-      under: this.#underNow(r, w),
-      version: findAutomation(r, w)?.version,
-    }));
+    const under = store().readTx((r) => this.#underNow(r, w));
     if (under === null) return { keys: [] };
-    const { a, signIn, activation } = under;
+    const { a, signIn } = under;
     // Keep departures across a credential retry too. One departure settles every queued key of that room.
     const gone = new Set<string>();
     return slack.at(
       a,
       async (c) => {
-        const beforeEnd = (r: Reader): void => {
-          signal.throwIfAborted();
-          c.signal?.throwIfAborted();
-          const live = this.#underNow(r, w);
-          const automation = findAutomation(r, w);
-          if (
-            live?.signIn !== signIn ||
-            live.activation.id !== activation.id ||
-            live.a.generation !== a.generation ||
-            live.a.space !== w.space ||
-            automation?.version !== version ||
-            (automation !== null && (!automation.enabled || automation.holds.length > 0))
-          )
-            throw new XinuError('superseded', 'The Slack check is no longer current');
-        };
+        const beforeEnd = this.#beforeEnd(w, under, c, signal);
         const onLeft = (ids: readonly string[]): void => {
           // A stopped check cannot report keys to the scheduler, even if no room settings changed.
           store().readTx(beforeEnd);

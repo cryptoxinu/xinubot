@@ -66,20 +66,39 @@ async function restarted(t: TestContext, { d, web, next }: SlackDaemon) {
   return live;
 }
 
-for (const restart of [false, true]) {
+for (const [kind, id, restart] of [
+  ['DM', 'D0KIM', false],
+  ['DM', 'D0KIM', true],
+  ['channel', 'C0NEW', false],
+] as const) {
   const when = restart ? 'after restart' : 'after rejoin';
-  test(`daemon.slack_left: picker precedes the first DM position ${when}`, async (t) => {
+  test(`daemon.slack_left: picker precedes the first ${kind} position ${when}`, async (t) => {
     const x = await watching(t);
     const { d, there, account } = x;
-    const room = there.room('D0KIM', '', [OWNER, KIM]);
-    const old = there.say(room.id, KIM, '<@U0SAM> Old question', { at: d.host.clock.now() + 5000 });
+    const room = there.room(id, kind === 'DM' ? '' : 'new', [OWNER, KIM]);
+    let old = '';
+    const post = () => {
+      old = there.say(id, KIM, '<@U0SAM> Old question').ts;
+    };
+    if (kind === 'DM') {
+      d.later(5000);
+      post();
+    } else {
+      // Channels start at discovery. The message arrives while Slack reads the first page.
+      there.before = (method) => {
+        if (method !== 'conversations.history' || there.asked.at(-1)?.args['channel'] !== id) return;
+        there.mends();
+        d.later(1000);
+        post();
+      };
+    }
     const source = findSource('message:slack') ?? assert.fail();
     const poll = source.poll.bind(source);
     const resume = Promise.withResolvers<void>();
     let held = false;
     t.mock.method(source, 'poll', async (...args: Parameters<typeof poll>) => {
       const look = await poll(...args);
-      if (!held && look.firings.some((f) => f.key === `slack:${account}:D0KIM:${old.ts}`)) {
+      if (!held && look.firings.some((f) => f.key === `slack:${account}:${id}:${old}`)) {
         held = true;
         await resume.promise;
       }
@@ -88,11 +107,11 @@ for (const restart of [false, true]) {
     const picker = async () =>
       (await d.phone.call(
         'GET',
-        `/accounts?choices=${account}&conversation=D0KIM`,
+        `/accounts?choices=${account}&conversation=${id}`,
       )) as unknown as AccountsAnswer;
     try {
       await d.waited(LOOK);
-      await until('the first DM poll', () => held);
+      await until('the first poll of the room', () => held);
       assert.deepEqual(rows(d), []);
       room.members = [KIM];
       assert.deepEqual((await picker()).choices, []);
@@ -114,13 +133,105 @@ for (const restart of [false, true]) {
     const fresh = there.say(room.id, KIM, '<@U0SAM> New question', { at: d.host.clock.now() + 1000 });
     const live = restart ? await restarted(t, x) : d;
     if (!restart) await d.waited(LOOK);
-    await until('a new DM answer', () => rows(live).some((r) => r['state'] === 'done'));
+    await until('a new answer', () => rows(live).some((r) => r['state'] === 'done'));
     assert.deepEqual(
       rows(live).map((r) => r['trigger_key']),
-      [`slack:${account}:D0KIM:${fresh.ts}`],
+      [`slack:${account}:${id}:${fresh.ts}`],
     );
   });
 }
+
+for (const answer of ['departure', 'late departure', 'temporary refusal']) {
+  test(`daemon.slack_left: history reports a ${answer} during a retry`, async (t) => {
+    const x = await watching(t);
+    const { d, account, there } = x;
+    const picker = async (id: string) => {
+      const path = `/accounts?choices=${account}&conversation=${id}`;
+      return ((await d.phone.call('GET', path)) as unknown as AccountsAnswer).choices?.[0]?.access;
+    };
+    await x.sign({ in: 'C0TEAM' }, 'write');
+    await x.sign({ in: 'C0PLAN' }, 'write');
+    const old = there.say('C0TEAM', DANA, '<@U0SAM> Old question', { at: d.host.clock.now() + 5000 });
+    there.refuse({ error: 'access_denied' }, { when: /conversations\.info/, times: 2 });
+    await d.waited(LOOK);
+    await until('a deferred confirmation', () => typeof rows(d)[0]?.['unknown_since'] === 'number');
+    let asked = false;
+    const resume = Promise.withResolvers<void>();
+    there.before = async (method) => {
+      if (asked || method !== 'conversations.history' || there.asked.at(-1)?.args['channel'] !== 'C0TEAM')
+        return;
+      asked = true;
+      await resume.promise;
+      const error = answer === 'temporary refusal' ? 'channel_is_limited_access' : 'not_in_channel';
+      there.refuse({ error }, { when: /conversations\.history/ });
+    };
+    try {
+      await d.waited(LOOK);
+      await until('history after the inventory', () => asked);
+      await until('the second unresolved confirmation', () => there.refusals[0]?.times === 0);
+      if (answer === 'late departure') {
+        there.mends();
+        assert.equal(await picker('C0TEAM'), 'write');
+      }
+    } finally {
+      resume.resolve();
+    }
+    await until(
+      'the history poll to finish',
+      () =>
+        d.rows("SELECT member FROM watches WHERE automation = 'watch' AND next_at > ?", d.host.clock.now())
+          .length === 1,
+    );
+    there.mends();
+    const left = answer === 'departure';
+    assert.deepEqual(
+      [rows(d)[0]?.['state'], await picker('C0TEAM')],
+      [left ? 'gated_out' : 'due', left ? 'read' : 'write'],
+    );
+    assert.equal(await picker('C0PLAN'), 'write');
+    await d.waited(3 * LOOK);
+    if (!left) await until('the question to run', () => rows(d)[0]?.['state'] === 'done');
+    assert.deepEqual(
+      rows(d).map((r) => [r['trigger_key'], r['state'], r['run_id'] !== null]),
+      [[`slack:${account}:C0TEAM:${old.ts}`, left ? 'gated_out' : 'done', !left]],
+    );
+  });
+}
+
+test('daemon.slack_left: a room still listed after a history departure lets other mentions run', async (t) => {
+  const x = await watching(t);
+  const { d, there, account } = x;
+  await x.sign({ in: 'C0TEAM' }, 'write');
+  const fresh = there.say('C0PLAN', DANA, '<@U0SAM> Still here', { at: d.host.clock.now() + 5000 });
+  let denied = 0;
+  there.before = (method) => {
+    if (method !== 'conversations.history' || there.asked.at(-1)?.args['channel'] !== 'C0TEAM') return;
+    denied++;
+    there.refuse({ error: 'channel_not_found' }, { when: /conversations\.history/ });
+  };
+  await d.waited(LOOK);
+  await until('a surviving mention', () => rows(d)[0]?.['state'] === 'done');
+  assert.equal(rows(d)[0]?.['trigger_key'], `slack:${account}:C0PLAN:${fresh.ts}`);
+  assert.equal(denied, 1);
+  const path = `/accounts?choices=${account}&conversation=C0TEAM`;
+  const back = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+  assert.equal(back.choices?.[0]?.access, 'read');
+  there.mends();
+  x.next.push(call('send_card', { op: 'text', markdown: 'A new question.' }), says('Done.'));
+  const next = there.say('C0TEAM', DANA, '<@U0SAM> Back again', { at: d.host.clock.now() + 1000 });
+  await d.waited(LOOK);
+  await until('a fresh mention in the rejoined room', () => {
+    const state = rows(d)[1]?.['state'];
+    return state !== undefined && state !== 'due' && state !== 'running';
+  });
+  assert.deepEqual(
+    rows(d).map((r) => [r['trigger_key'], r['state']]),
+    [
+      [`slack:${account}:C0PLAN:${fresh.ts}`, 'done'],
+      [`slack:${account}:C0TEAM:${next.ts}`, 'done'],
+    ],
+  );
+});
 
 test('daemon.slack_left: an older inventory cannot retire the new membership', async (t) => {
   const x = await watching(t);
