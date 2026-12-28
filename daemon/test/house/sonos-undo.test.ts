@@ -14,6 +14,8 @@ const reports = [
   'standalone first',
   'standalone last',
   'contradictory refresh',
+  'grouped twice then singleton with follower source',
+  'rejoin by URI only',
   'singleton then follower source',
   'singleton then grouped',
   'overlapping volume',
@@ -27,15 +29,17 @@ for (const report of reports) {
     const kitchen = sonos.speaker('Kitchen');
     const own = kitchen.uri;
     const hall = sonos.speaker('Hall');
-    for (const speaker of [kitchen, hall]) home.others.add(await sonos.on(speaker));
+    const study = report === 'rejoin by URI only' ? sonos.speaker('Study') : undefined;
+    if (study) sonos.joins(kitchen, study);
+    for (const speaker of sonos.speakers) home.others.add(await sonos.on(speaker));
     const house = d.host.port('house');
     await house.find();
     await until(
-      'both speakers are heard',
-      () => now(d).candidates.filter((c) => c.driver === 'sonos').length === 2,
+      'all speakers are heard',
+      () => now(d).candidates.filter((c) => c.driver === 'sonos').length === sonos.speakers.length,
     );
     await d.phone.change('POST', '/house/pair', { candidate: `sonos:${kitchen.ref}`, proof: {} });
-    await until('both speakers are in Rooms', () => now(d).parts.length === 2);
+    await until('all speakers are in Rooms', () => now(d).parts.length === sonos.speakers.length);
     const id = (name: string) =>
       now(d).parts.find((p) => p.name === `${name} speaker`)?.id ?? assert.fail(name);
     const play = { part: id('Hall'), ability: 'media', value: 'playing', tTap: d.host.clock.now() };
@@ -45,7 +49,7 @@ for (const report of reports) {
     const night = () => d.store.readTx((r) => quietUntil(r, d.host.clock.now())) !== null;
     for (let i = 0; i < 24 && !night(); i++) d.setClock(60 * 60_000);
     assert.ok(night());
-    // A volume readback omits the group. The confirmed standalone membership must survive that tap.
+    // A volume readback omits the group. The confirmed membership must survive that tap.
     const loud = { part: id('Kitchen'), ability: 'media', value: { volume: 40 }, tTap: d.host.clock.now() };
     assert.equal((await act<HouseActAnswer>(d, loud)).outcomes[0]?.result, 'confirmed');
     const beforeJoin = kitchen.asked.length;
@@ -55,13 +59,28 @@ for (const report of reports) {
     assert.equal(join?.result, 'confirmed', join?.words);
     assert.deepEqual([kitchen.lead, kitchen.volume], [hall.ref, 25]);
 
-    // Only the separation is acknowledged without effect. A subsequent volume write would really sound.
+    // Only the group change is acknowledged without effect. A subsequent volume write would really sound.
     const separate = 'BecomeCoordinatorOfStandaloneGroup';
     const answer = sonos.answer.bind(sonos);
     const unknown = new FakeHousehold(2).speaker('Study').ref;
     let checked = false;
+    let groupReads = 0;
     sonos.answer = (ref, action, body) => {
+      if (study) {
+        kitchen.lies = action === 'SetAVTransportURI';
+        if (kitchen.lies) kitchen.uri = `x-rincon:${study.ref}`;
+        return answer(ref, action, body);
+      }
       kitchen.lies = action === separate && report !== 'standalone';
+      if (report === 'grouped twice then singleton with follower source' && kitchen.asked.includes(separate)) {
+        if (action === 'GetZoneGroupState' && ++groupReads > 2) {
+          kitchen.lead = kitchen.ref;
+          const solo = answer(ref, action, body);
+          kitchen.lead = hall.ref;
+          return solo;
+        }
+        return answer(ref, action, body);
+      }
       if (ref === kitchen.ref && kitchen.asked.includes(separate) && report.startsWith('singleton')) {
         if (action === 'GetZoneGroupState' && (!checked || report === 'singleton then follower source')) {
           checked = true;
@@ -119,7 +138,8 @@ for (const report of reports) {
       assert.equal((await act<HouseActAnswer>(d, quieter)).outcomes[0]?.result, 'confirmed');
     }
     await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
-    assert.ok(kitchen.asked.includes(separate));
+    assert.ok(kitchen.asked.includes(study ? `SetAVTransportURI x-rincon:${study.ref}` : separate));
+    if (report === 'grouped twice then singleton with follower source') assert.ok(groupReads > 2);
     if (report.startsWith('singleton')) assert.ok(checked);
     const writes = kitchen.asked.slice(beforeJoin).filter((a) => a.startsWith('SetVolume '));
     if (report === 'standalone') {

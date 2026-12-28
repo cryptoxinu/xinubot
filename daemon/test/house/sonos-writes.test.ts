@@ -159,3 +159,47 @@ test('house.sonos.writes: a late change to the destination blocks a join after t
   assert.deepEqual([done.result, done.others, hall.lead], ['failed', true, hall.ref]);
   assert.match(done.words ?? '', /turned down Hall/);
 });
+
+for (const when of ['before', 'after', 'on the last read'])
+  test(`house.sonos.writes: a matching URI without membership ${when} a join`, async () => {
+    const { kitchen, hall, writes, on, act } = rooms();
+    hall.volume = 20;
+    const uri = `x-rincon:${kitchen.ref}`;
+    if (when === 'before') hall.uri = uri;
+    on.ask = (action, ref) => {
+      if (ref !== hall.ref) return;
+      if (when === 'after' && action === 'SetAVTransportURI') {
+        hall.lies = true;
+        hall.uri = uri;
+      }
+      if (when === 'on the last read' && action === 'GetMute') hall.lead = hall.ref;
+    };
+    const done = await act({ with: kitchen.ref }, hall.ref);
+    assert.equal(hall.uri, uri);
+    assert.equal(hall.lead, hall.ref);
+    assert.notEqual(done.result, 'confirmed');
+    assert.deepEqual(writes, when === 'before' ? [] : ['SetAVTransportURI']);
+  });
+
+for (const report of ['missing', 'invalid', 'conflicting'])
+  test(`house.sonos.writes: ${report} CurrentMute after an ineffective unmute`, async () => {
+    const { kitchen, home, writes, on, act } = rooms();
+    kitchen.muted = true;
+    on.ask = (action) => {
+      kitchen.lies = action === 'SetMute';
+    };
+    const answer = home.answer.bind(home);
+    home.answer = (ref, action, body) => {
+      const told = answer(ref, action, body);
+      if (action !== 'GetMute' || !writes.includes('SetMute')) return told;
+      const mute = '<CurrentMute>1</CurrentMute>';
+      const invalid = report === 'invalid' ? '<CurrentMute>2</CurrentMute>' : '';
+      const reply = report === 'conflicting' ? '<CurrentMute>0</CurrentMute>' + mute : invalid;
+      return { ...told, body: told.body.replace(mute, reply) };
+    };
+    const done = await act({ volume: 12 });
+    assert.deepEqual(writes, ['SetVolume', 'SetMute']);
+    assert.deepEqual([kitchen.volume, kitchen.muted], [12, true]);
+    assert.equal(done.result, 'failed');
+    assert.match(done.words ?? '', /mute/);
+  });
