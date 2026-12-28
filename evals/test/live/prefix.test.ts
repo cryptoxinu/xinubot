@@ -73,10 +73,11 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   for (const e of all.slice(0, 3))
     assert.ok(e.dollars !== null && e.dollars > 0.01 && e.dollars < 2, e.model);
   assert.equal(traceLoad().requests, 30);
-  // The tasks go to the model of one bot. All of them take a cap of 3 dollars: K46 alone does a long job twice.
+  // The tasks go to the model of one bot. All of them take a cap of 4 dollars, since a run is planned to end with a fifth of
+  // its cap left (`runsFor`): eight tasks came after the cap of 3, and K46 alone does a long job twice.
   const [one, ...others] = estimate(tasksLoad());
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
-  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 3, String(one?.dollars));
+  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 4 * 0.8, String(one?.dollars));
   // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
   const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
   assert.equal(tasksLoad().cheap?.requests, looks);

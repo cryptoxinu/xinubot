@@ -47,6 +47,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ],
   ...['variant', 'what'],
   ...['tested', 'changes', 'overlaps'],
+  // The folder that a bot looks for in the Notes, by the name that the owner or the bot has said.
+  'within',
   // Behind a result: where a task stands, with the name that it has from the owner's words.
   'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
@@ -99,6 +101,8 @@ export const FORM: ReadonlySet<string> = new Set([
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',
+  // The ids of what the owner has signed for in the Notes. Their names never stand in the question.
+  ...['accounts', 'folders'],
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
 ]);

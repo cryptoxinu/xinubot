@@ -185,21 +185,9 @@ struct LinkHelp: View {
   var body: some View {
     switch workspace.link {
     case .daemonDown, .clock: retry(.main)
-    case .hostSilent, .unreachable:
-      if workspace.connection.view?.only != nil {
-        if let problem {
-          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.ink)
-            .multilineTextAlignment(.center).accessibilityIdentifier("link.problem")
-        }
-        Pill("Use Automatic", size: .large, id: "link.automatic", action: automatic)
-          .disabled(workspace.connection.trying != nil)
-        retry(.pale)
-      } else {
-        retry(.main)
-      }
-      // A Mac in its place has another address, and only its code leads there.
-      WordButton("My Mac was replaced or restored", id: "link.pair_again", action: pairAgain)
-        .frame(minHeight: Size.touch)
+    // A choice that got nowhere connects anew, and its page keeps what it says meanwhile.
+    case .connecting where problem != nil || workspace.connection.trying != nil: away
+    case .hostSilent, .unreachable: away
     case .notVerified, .notListed:
       Pill("Pair again", size: .large, id: "link.pair_again", action: pairAgain)
       retry(.pale)
@@ -210,6 +198,23 @@ struct LinkHelp: View {
       }
     default: EmptyView()
     }
+  }
+
+  @ViewBuilder private var away: some View {
+    if workspace.connection.view?.only != nil {
+      if let problem {
+        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).accessibilityIdentifier("link.problem")
+      }
+      Pill("Use Automatic", size: .large, id: "link.automatic", action: automatic)
+        .disabled(workspace.connection.trying != nil)
+      retry(.pale)
+    } else {
+      retry(.main)
+    }
+    // A Mac in its place has another address, and only its code leads there.
+    WordButton("My Mac was replaced or restored", id: "link.pair_again", action: pairAgain)
+      .frame(minHeight: Size.touch)
   }
 
   /// The other relay may take over from now on. It goes over the first one that leads to the Mac (R-355, point 4).
