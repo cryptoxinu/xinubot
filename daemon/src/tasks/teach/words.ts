@@ -1,5 +1,21 @@
 /** A comma that parts two things, as text of a pattern. The one in "1,200" stands between two digits and parts nothing. */
 export const COMMA = String.raw`(?:(?<!\d),|,(?!\d))`;
+/** What parts a thing from the place where it is: "Cars at Rondo". */
+export const PLACED = /\s(?:at|on|from|in|with|via|through|bei|auf|en|chez|sur)\s/iu;
+/** The place alone, of the owner's words for it. */
+export const placeNamed = (label: string): string => ` ${label}`.split(PLACED).at(-1)?.trim() ?? label;
+
+/** "Cars at Rondo", "Kestrel", "Wayline": names alone go with what stands before them. */
+export function together<T extends { label: string }>(places: readonly T[]): T[][] {
+  const groups: T[][] = [];
+  for (const p of places) {
+    const last = groups.at(-1);
+    if (last !== undefined && !PLACED.test(` ${p.label} `)) last.push(p);
+    else groups.push([p]);
+  }
+  return groups;
+}
+
 const LITTLE = new Set(
   `the a an and or of in on at to for with without me my i you your it its that this these those them they is are be do does
   don not no never always any anything from now future please also too more longer rule rules drop forget remove show give
@@ -26,6 +42,8 @@ const OF_ASKING = new Set(
     .split(' ')
     .map((w) => [...meant(w)][0] ?? w),
 );
+/** Whether a word only says that something is to be looked for. */
+export const isAsking = (word: string): boolean => [...meant(word)].every((w) => OF_ASKING.has(w));
 /** The name of an input, as in "hotels in [place]", says nothing of what a task is about. */
 const topic = (s: string): string =>
   [...meant(s.replace(/\[[^\]]*\]/gu, ' '))].filter((w) => !OF_ASKING.has(w)).join(' ');

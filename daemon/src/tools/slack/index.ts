@@ -93,7 +93,7 @@ export function slackTool(p: SlackToolParts): Tool {
       },
       search: { ...reads, schema: object({ account: id, query: words, limit: upTo(50) }, ['query']) },
       react: {
-        ...changes,
+        ...{ ...changes, deletes: false },
         schema: object(
           {
             ...{ account: id, channelId: id, ts },
@@ -102,7 +102,10 @@ export function slackTool(p: SlackToolParts): Tool {
           ['channelId', 'ts', 'emoji'],
         ),
       },
-      delete_own: { ...changes, schema: object({ account: id, channelId: id, ts }, ['channelId', 'ts']) },
+      delete_own: {
+        ...{ ...changes, deletes: true },
+        schema: object({ account: id, channelId: id, ts }, ['channelId', 'ts']),
+      },
     },
     notYet: {
       no_account: {

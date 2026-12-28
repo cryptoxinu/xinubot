@@ -82,6 +82,17 @@ export const answeredEnds = (r: Reader): string[] =>
     .all()
     .map((x) => String(x['id']));
 
+/** The owner did not mean what this run did, so nobody asks them to go on with it. */
+export function withdrawEnd(t: Tx, runId: string): void {
+  const open = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN task_runs x ON x.plan ->> '$.card' = c.id
+       WHERE x.run_id = ? AND c.kind = 'question' AND c.state = 'open'`,
+    )
+    .all([runId]);
+  for (const { id } of open) t.updateCard(String(id), { state: 'superseded' });
+}
+
 /** The talk has gone on: a button on what was before it would do nothing. */
 export function closeOldEnds(t: Tx, threadId: string): void {
   const open = t

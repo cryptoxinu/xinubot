@@ -987,6 +987,9 @@ interface Tool {
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
     reach?: 'own' | 'others';                            // the widest a call of it reaches, for the manifest of full access;
                                                          // none: `own` for a read or an internal write, else `others`
+    deletes?: boolean | 'by_call';                       // whether something is gone after it, by its effect and not by its
+                                                         // name; `by_call`: `facts` says it of each call. Only a read may
+                                                         // leave it out: the build fails for any other (R-606, point 9)
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
     waits?: true;                                        // a read whose result may have `wait`: it runs alone, and the
                                                          // wait of any other read is dropped
@@ -2173,7 +2176,7 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L89a | port | `taskPlaces(r, bot, space)`: `{siteOf(name)}`, which gives `{origin, connection?, isGuess?}` | The address of a site that the owner named. `isGuess`: only a search has found it, so nothing is bound and the owner reads "Not sure: is X y.example?" (R-498). L89d answers it, in the order of R-498; until then only an address that he said is bound |
 | L89a | port | `tasks.itemToChange(r, {thread, kind, before})`: `{title, corrects?, site?}` or null | "Change Award fares: the password is ...": which item of the vault such a value is the next version of, or the place that a new one is for. The intake (L80) asks it and hands over only the words before the value, never the value |
 | L12 | interface, phrase class | `MemoryService.onTeaching`; class `task` in `triggers.yaml`; pass kinds `rule`, `procedure` | Sentences that teach are handed over with their span and stored by memory nowhere (R-374) |
-| L05 | prompt | `PromptSources.volatile().task` | The block of the owner's rules for this job: at most 700 tokens, set by code, never shortened, never given to a compaction (R-376) |
+| L05 | prompt | `PromptSources.volatile().task` | The block of the owner's rules for this job: a note of at most 700 tokens on the task of the run itself, and the whole rules of the work that was given to it, at most 4,000. Set by code, never shortened, never given to a compaction (R-376) |
 | L27a | prompt | `PromptSources.volatile().skills` | At most 150 tokens beside the message: up to two skills that fit the owner's own words, and which became new, changed or gone since the last message (entry 380) |
 | L27a | port | `skills` (`Library`) | `listFor`, `resolve`, `materialise`, `find`, `index`, `states`, `show`, `addSource` (entry 383) |
 | L12 | port, optional | `similar` (`Similar`) | Provided by memory (R-574). `near(said, texts, signal)`: for each text a number from 0 to 1, seen from the middle of `talk`, or null for one it does not know yet; null in place of all when it cannot tell now. `know(texts, {soon, talk})`: all sentences by which a skill can be found, and which of them ask for nothing, handed over at the start and after each save, so that no question makes one. 50 ms at most; without it, late or wrong, words alone decide (entries 380, 843 and 938) |
@@ -2211,7 +2214,7 @@ Defaults that come with them:
 |---|---|---|
 | Tasks for a bot; saved by itself | 40; at most one a day, and not again for 90 days after an Undo | L89a |
 | The answer after a teaching message | within 5 seconds | L89a |
-| The task block | at most 700 tokens | L05, L89b |
+| The task block | at most 700 tokens for the run's own task, and 4,000 for the rules of work that was given to it. Work whose rules need more is not given away | L05, L89b |
 | Questions in a run | 1 | L89a |
 | Sources in work at once for a run; time for a source; time in line | 2; 3 minutes; 15 minutes | L89d, L17 |
 | Tabs while another run waits; the other space's turn | 2; within 5 minutes | L17 |

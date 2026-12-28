@@ -26,14 +26,14 @@ import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wish, known } from './keep.ts';
 import { isTainted } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
-import type { Proposal } from './proposal.ts';
+import { type Proposal, missedBy } from './proposal.ts';
 import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
 import { type Did, wentWell } from './from-run.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
 import { type TaughtRow, askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
 import { wordsAt } from './evidence.ts';
 import { pointsAtWork, savesWork } from './undoing.ts';
-import { type Brief, type WriterParts, isOfUse, writeUp } from './writer.ts';
+import { type Brief, WRITER_MS, type WriterParts, isOfUse, writeUp } from './writer.ts';
 
 /** The homes that this part writes. The others have an owner of their own: memory, the vault, the routines. */
 const OURS = new Set<Home>(['task', 'task_rule', 'bot_rule', 'all_bots_rule']);
@@ -57,6 +57,17 @@ export interface Taught {
 export type Doubted = Doubt & { messageId: string; words: string };
 
 const REDO_MS = 7 * 86_400_000;
+/** In less than this no model answers. */
+const LEAST_MS = 500;
+/** The words of a statement alone, as the writer sees them. */
+function partOf(s: Said, { start, end }: Pick<Placed, 'start' | 'end'>): Said {
+  const moved = <T extends { start: number; end: number }>(all: readonly T[]): T[] =>
+    all
+      .filter((x) => x.start >= start && x.end <= end)
+      .map((x) => ({ ...x, start: x.start - start, end: x.end - start }));
+  return { ...s, words: s.words.slice(start, end), items: moved(s.items), masked: moved(s.masked) };
+}
+const lettersIn = (parts: readonly string[]): number => parts.join('').length;
 /** After the transaction that is under way, which no promise can cut into. */
 const later = (work: () => Promise<void>): void => void Promise.resolve().then(work);
 
@@ -178,22 +189,36 @@ export class Teacher {
             did === null || did.task !== null ? null : await this.#ofDone(w, did, names, signal),
           ] as const;
         }
-        const own = said
-          .filter((x) => x.messageId === s.messageId)
-          .map((x) => ({ ...x, words: x.words.slice(s.start, s.end) }));
+        const own = said.filter((x) => x.messageId === s.messageId).map((x) => partOf(x, s));
         const task = this.#p
           .store()
           .readTx((r) => this.#p.keep.around(r, w).tasks.find((t) => t.name === s.task) ?? null);
-        const p = await writeUp(this.#p.writer, { ...w, said: own, task, ...names }, signal).catch(
-          (e: unknown) => {
-            this.#p.log().error('tasks.writer', e, { run: w.runId });
-            return null;
-          },
-        );
-        return [s, p !== null && isOfUse(p) ? p : null] as const;
+        return [s, await this.#wholly({ ...w, said: own, task, ...names }, signal)] as const;
       }),
     );
     return new Map(found);
+  }
+
+  /**
+   * What the writer makes of a statement. Words of the owner that are not in it go back to it once, within the same time,
+   * and the answer that holds more of them counts. What is missing even then is kept as it was said (`madeOf`).
+   */
+  async #wholly(brief: Brief, signal: AbortSignal): Promise<Proposal | null> {
+    const { clock, writer, log } = this.#p;
+    const ask = async (b: Brief): Promise<Proposal | null> => {
+      const p = await writeUp(writer, b, signal).catch((e: unknown) => {
+        log().error('tasks.writer', e, { run: b.runId });
+        return null;
+      });
+      return p !== null && isOfUse(p) ? p : null;
+    };
+    const began = clock.elapsed();
+    const first = await ask(brief);
+    const missed = first === null ? [] : missedBy(first, brief.said);
+    const ms = WRITER_MS - (clock.elapsed() - began);
+    if (missed.length === 0 || ms < LEAST_MS) return first;
+    const second = await ask({ ...brief, missed, ms: Math.min(ms, WRITER_MS) });
+    return second !== null && lettersIn(missedBy(second, brief.said)) < lettersIn(missed) ? second : first;
   }
 
   /** The proposal for work that is done: of the words that asked for it, and with no item of the vault to name. */

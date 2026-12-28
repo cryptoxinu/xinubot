@@ -8,7 +8,7 @@ const text = (maxLength: number): Json => ({ type: 'string', minLength: 1, maxLe
 function op(effect: Operation['effect'], properties: Record<string, Json>, required: string[]): Operation {
   return {
     schema: { type: 'object', properties, required, additionalProperties: false },
-    ...{ effect, labels: 'per_result', notYet: ROW },
+    ...{ effect, deletes: false, labels: 'per_result', notYet: ROW },
   };
 }
 

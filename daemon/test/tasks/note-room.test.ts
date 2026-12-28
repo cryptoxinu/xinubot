@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { TASK_TOKENS } from '../../src/prompt/built-in-sources.ts';
+import { NOTE_TOKENS } from '../../src/prompt/built-in-sources.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
 import { blockOf, doubtLines } from '../../src/tasks/note.ts';
 import { type TeachDay, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 import { TRAVEL, made, typed } from './words.ts';
 
-// What stands beside a message about tasks and rules has a size over which its run does not begin (TASK_TOKENS).
+// What stands beside a message about tasks and rules has a size over which its run does not begin (NOTE_TOKENS).
 
 const HEAD = 'Notes from Xinu Bot, the task block. The rules of the owner for this job:\n';
 const THINGS = ['tides', 'kites', 'maps', 'clocks', 'boats', 'lamps', 'wells', 'gates'];
@@ -51,7 +51,7 @@ test('note.room: six long rules and a sentence that may teach leave the message 
   await tell(d, thread, DOUBTFUL);
   assert.equal(d.said(thread).text, 'All right.');
   const note = d.note();
-  assert.ok(textTokens(note) <= TASK_TOKENS, `${textTokens(note)} tokens`);
+  assert.ok(textTokens(note) <= NOTE_TOKENS, `${textTokens(note)} tokens`);
   assert.ok(note.includes(DOUBTFUL), note);
   // The newest are there, and of the others it says that there are some.
   assert.ok(note.includes(long('lamps')), note);
@@ -73,7 +73,7 @@ test('note.rules: a rule of a task is there to its last word, and the news make 
   await tell(d, other, 'Wine for tomorrow, please.');
   assert.ok(d.note().includes(EXCEPT), d.note());
   assert.match(d.note(), /more of the owner's rules changed/);
-  assert.ok(textTokens(d.note()) <= TASK_TOKENS);
+  assert.ok(textTokens(d.note()) <= NOTE_TOKENS);
 });
 
 test('note.news: of more changes than it shows it says how many there are (BO-32)', async (t) => {

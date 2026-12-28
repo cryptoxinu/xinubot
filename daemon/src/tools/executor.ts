@@ -371,8 +371,10 @@ export class Executor implements ToolExecutor {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
         payload: new TextEncoder().encode(argsText(at.args)),
       };
+      const { deletes } = tool.operations[at.operation] ?? {};
       p = {
         ...facts,
+        ...(typeof deletes === 'boolean' ? { deletes } : {}),
         ...{ runId: run.id, stepId: at.stepId, tool: tool.name, operation: at.operation, effect },
         labels: unionLabels(labels.read(run.threadId).labels, { ...NONE, spaces: [run.space] }),
       };

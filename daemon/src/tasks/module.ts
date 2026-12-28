@@ -7,6 +7,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
+import { isGuest } from '../store/guests.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import type { QuestionPort } from '../tools/cards/ask-owner.ts';
 import type { TaskPort } from '../tools/skill/skill.ts';
@@ -15,7 +16,7 @@ import { takeValueBack, useOffered } from '../vault/items.ts';
 import { usedLine } from '../vault/replaced.ts';
 import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
-import { answeredEnd, answeredEnds, closeOldEnds } from './ends/offer.ts';
+import { answeredEnd, answeredEnds, closeOldEnds, withdrawEnd } from './ends/offer.ts';
 import { valuesFrom } from './inputs/ask.ts';
 import {
   type InputValue,
@@ -176,11 +177,6 @@ export function tasksModule(): DaemonModule {
         },
         { ms: FIRST_MS },
       );
-      const blockForPart = (r: Reader, runId: string): string | null => {
-        const view = home().view(r);
-        return rulesForPart(taskRunsOf(r, runId).flatMap((x) => taskOf(view, x.bot, x.task) ?? []));
-      };
-      h.provide('taskBlock', (runId) => h.store.readTx((r) => blockForPart(r, runId)));
       promptPart(
         'volatile',
         async ({ runId }) => {
@@ -198,10 +194,11 @@ export function tasksModule(): DaemonModule {
             const read = doubtsIn(r, run, messageIds);
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
-            // Here and not in its order, so that they stand in each of its requests and no notes shorten them.
-            const giver = run.link === 'spawn' ? run.parentId : undefined;
+            // Here and not in its order, so that they stand in each of its requests and no notes shorten them. Whoever
+            // the owner has called into a talk does nothing of its work.
+            const above = isGuest(run) ? [] : h.port('taskRules').above(r, runId, clock.now());
             return {
-              task: giver === undefined ? note : noteOfPart(blockForPart(r, giver), note),
+              task: noteOfPart(rulesForPart(above), note),
               labels: labelsOfInputs(inputs, run.space),
             };
           });
@@ -230,8 +227,9 @@ export function tasksModule(): DaemonModule {
       function notThis(
         t: Tx,
         m: { id: string; threadId: string; bot: string; runId: string },
-        last: { task: string; words: string },
+        last: { runId: string; task: string; words: string },
       ): undefined {
+        withdrawEnd(t, last.runId);
         const deviceId = String(
           t.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id])?.['device_id'],
         );

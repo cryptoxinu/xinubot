@@ -6,7 +6,7 @@ import { actsNamed } from '../teach/bans.ts';
 import { stepIds } from '../teach/keep-parts.ts';
 import { type Proposed, doingOf } from './acts.ts';
 import { type Progress, isInOrder, isOfSource, isSeen, stepInFront, stepsOf } from './order.ts';
-import { hasPlace } from './places.ts';
+import { hasPlace, isNamedIn } from './places.ts';
 
 /** How far a run of a task is, as its row holds it: so a later leg and a new start of the daemon know the same. */
 export interface Reached {
@@ -102,7 +102,8 @@ export function reachedAfter(
   }
   if (!isAct && came.is !== 'unknown')
     for (const s of task.sources) {
-      if (!isOfSource(p, s, task.sources)) continue;
+      // Of a place without an address code knows only the name that the owner gave it.
+      if (!isOfSource(p, s, task.sources) && (hasPlace(s) || !isNamedIn(p, s))) continue;
       const was = next.sources.find((x) => x.id === s.id);
       if (came.is === 'done')
         next = { ...next, sources: withRow(next.sources, { id: s.id, state: 'read', rows: was?.rows ?? 0 }) };

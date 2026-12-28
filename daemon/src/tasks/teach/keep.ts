@@ -79,7 +79,8 @@ import {
 import { type Last, type Receipt, lastOf } from './last.ts';
 import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
 import { type Places, type Proposal, madeOf } from './proposal.ts';
-import { learntLine, listed } from './receipt.ts';
+import { codesOf } from './codes.ts';
+import { doubtedCodes, learntLine, listed } from './receipt.ts';
 import {
   type RuleLine,
   STANDING,
@@ -395,20 +396,25 @@ export class Keep {
       const isMore = this.#isBeingTaught(t, w, old);
       const info = this.#write(t, w, more, 'edit');
       const unchecked = uncheckedIn(old, more);
+      const codes = codesOf(t, w.space, more);
+      const open = [...notSure, ...doubtedCodes(codes)];
       if (isMore)
         return {
-          ...{ text: learntLine(more), home: 'task' as const, task: old.id },
-          receipt: receiptOf('learnt', info, more, notSure, unchecked),
+          ...{ text: learntLine(more, codes), home: 'task' as const, task: old.id },
+          receipt: receiptOf('learnt', info, more, open, unchecked),
         };
       return {
-        ...{ text: `Done. ${learntLine(more).replace(/^Learnt as /u, 'I changed ')}`, home: 'task' as const },
-        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure, unchecked) },
+        text: `Done. ${learntLine(more, codes).replace(/^Learnt as /u, 'I changed ')}`,
+        home: 'task' as const,
+        ...{ task: old.id, receipt: receiptOf('changed', info, more, open, unchecked) },
       };
     }
     const info = this.#write(t, w, task, 'create');
+    const codes = codesOf(t, w.space, task);
+    const open = [...notSure, ...doubtedCodes(codes)];
     return {
-      ...{ text: learntLine(task), home: 'task' as const, task: task.id },
-      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
+      ...{ text: learntLine(task, codes), home: 'task' as const, task: task.id },
+      receipt: receiptOf('learnt', info, task, open, uncheckedIn(null, task)),
     };
   }
 
@@ -425,9 +431,11 @@ export class Keep {
     const { task, notSure, old } = this.#fromRun(t, w, did, proposal, 'owner');
     if (old !== null) return iDoThat(old);
     const info = this.#write(t, w, task, 'create');
+    const codes = codesOf(t, w.space, task);
+    const open = [...notSure, ...doubtedCodes(codes)];
     return {
-      ...{ text: learntLine(task), home: 'task' as const, task: task.id },
-      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
+      ...{ text: learntLine(task, codes), home: 'task' as const, task: task.id },
+      receipt: receiptOf('learnt', info, task, open, uncheckedIn(null, task)),
     };
   }
   /**
@@ -483,7 +491,7 @@ export class Keep {
       this.#isBeingTaught(r, w, task);
     if (isMore)
       return (t) => ({
-        ...{ ...about, text: learntLine(now) },
+        ...{ ...about, text: learntLine(now, codesOf(t, w.space, now)) },
         receipt: receiptOf('learnt', this.#write(t, w, now, 'edit'), now, stricter, unchecked),
       });
     return (t) => ({

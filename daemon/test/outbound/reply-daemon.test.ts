@@ -49,14 +49,13 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
     },
   });
   const app = automationApp(d.phone);
-  const made = await app.put(
+  await app.on(
     automation({
       ...{ slug: 'post', name: 'The post', prompt: 'Gather the mail that needs the owner.', tools: ['mail'] },
       ...{ trigger: every('25 7 * * *'), gate: { builtin: 'mail.waiting', params: {} } },
       delivery: { space: 'work', notify: 'inbox' },
     }),
   );
-  if (!made.free) await app.enable(made.ref);
   const item = {
     ...{
       title: 'Dana asks for the plan',

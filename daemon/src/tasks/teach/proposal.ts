@@ -16,6 +16,7 @@ import { bannedActs, isOnlySites, siteBansIn } from './bans.ts';
 import { boundIn, checkFor, isPartlyOnly, isPartlyWithout, mayBeLimit } from './checks.ts';
 import {
   besideIt,
+  clauses,
   isNamed,
   isRule,
   leftOut,
@@ -28,7 +29,7 @@ import {
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
-import { COMMA } from './words.ts';
+import { COMMA, isAsking, meant } from './words.ts';
 
 /** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
 export interface Proposal {
@@ -55,6 +56,8 @@ export interface Made {
   task: TaskJson;
   /** What the owner's words do not hold, as they read it under the answer. */
   notSure: Doubted[];
+  /** Parts of the owner's words of which the proposal had nothing, or not all. They are kept as they were said. */
+  missed: string[];
 }
 /**
  * `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead.
@@ -136,6 +139,27 @@ export function titleFrom(said: string): string {
   return words === '' ? 'New task' : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * "I would like it if you kept to this: for a meal plan, check Ladle." The writer tells the moment in words of its own,
+ * and the owner says it right after the words that lead up to it. Both are kept together, so that nothing is lost.
+ */
+function momentAfterLead(said: readonly Said[], when: string): Span | null {
+  const [first] = said;
+  if (first === undefined) return null;
+  const { messageId, words } = first;
+  const [lead, next] = clauses(words, { messageId, start: 0, end: words.length });
+  if (lead === undefined || next === undefined) return null;
+  const at = { ...lead, end: next.end };
+  if (isRule(wordsAt(said, at))) return null;
+  return isToldBy(when, wordsAt(said, next)) ? at : null;
+}
+/** Whether what the writer says of the moment holds all that these words are about. */
+function isToldBy(when: string, words: string): boolean {
+  const told = meant(when);
+  const about = [...meant(words)].filter((w) => !isAsking(w));
+  return about.length > 0 && about.every((w) => told.has(w));
+}
+
 /** Makes a task of a proposal: only what the owner's words hold, with where each part stands in them (R-371, point 4). */
 export function madeOf(
   p: Proposal,
@@ -163,10 +187,12 @@ export function madeOf(
     if (at === null && clean(words) !== '') doubt(`${what} "${short(words, 60)}"`);
     return at;
   };
-  const whenAt = placeOf(said, p.when);
+  const whenAt = placeOf(said, p.when) ?? momentAfterLead(said, p.when);
   const when = short(whenAt === null ? firstWords(said) : wordsAt(said, whenAt), LIMITS.text);
   const title = titleOf(said, p.title, when);
-  used.push(whenAt ?? placeOf(said, when) ?? { messageId: '', start: 0, end: 0 });
+  // Where the writer quoted nothing, the first words stand in for the moment. A rule among them is still a rule.
+  const isOwnRule = whenAt === null && isRule(when) && !isToldBy(p.when, when);
+  used.push(...(isOwnRule ? [] : [whenAt ?? placeOf(said, when) ?? []].flat()));
 
   const sites = sitesSaid(said);
   const sources: TaskSource[] = [];
@@ -240,7 +266,8 @@ export function madeOf(
   for (const { messageId, items, masked } of said)
     used.push(...[...items, ...masked].map(({ start, end }) => ({ messageId, start, end })));
   const whole = o.whole === undefined ? [] : [...o.whole, ...besideIt(said, o.whole, placed)];
-  for (const at of leftOut(said, whole, used)) {
+  const missed = leftOut(said, whole, used);
+  for (const at of missed) {
     if (isRule(wordsAt(said, at)) && rules.length < LIMITS.rules)
       rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
     else if (steps.length < LIMITS.steps) {
@@ -294,8 +321,14 @@ export function madeOf(
     result: { form, ...(fields.length === 0 ? {} : { fields }) },
     ...{ madeBy: o.madeBy, taughtAt: new Date(o.at).toISOString() },
   };
-  return { task, notSure };
+  return { task, notSure, missed: missed.map((at) => wordsAt(said, at)) };
 }
+/** What of the words of a statement a proposal does not hold. */
+export const missedBy = (p: Proposal, said: readonly Said[]): string[] =>
+  madeOf(p, said, {
+    ...{ id: '', places: { siteOf: () => null }, at: 0, taken: new Set<string>(), madeBy: 'owner' },
+    whole: said.map((s) => ({ messageId: s.messageId, start: 0, end: s.words.length })),
+  }).missed;
 const overlap = (a: Span, b: Span): boolean =>
   a.messageId === b.messageId && a.start < b.end && b.start < a.end;
 const hostOf = (s: string): string =>

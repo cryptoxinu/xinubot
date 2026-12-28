@@ -1,5 +1,7 @@
 import type { HomeRepo } from '../bots/home-repo.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { GIVEN_TOKENS } from '../prompt/built-in-sources.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
@@ -13,7 +15,7 @@ import { taskOf, tasksOf } from './teach/files.ts';
 import { listed } from './teach/receipt.ts';
 import { taughtOf } from './teach/taught.ts';
 
-/** Below `TASK_TOKENS`, over which a run does not begin. */
+/** Below `NOTE_TOKENS`, over which no note may be. */
 const MOST_TOKENS = 650;
 const MOST_NEWS = 6;
 /** In one line. A long one ends with a whole word, as the half of a value that is found later would stay. */
@@ -118,26 +120,29 @@ export function blockOf(
   return text({ ...base, rules: kept });
 }
 /**
- * What a part of the work that a run gives away is told of the tasks of that run: all the rules of the owner, word for word
- * (R-376, point 2). What the part is to do stands in its order. Null: no rule holds.
+ * What a run is told of the work that another one has given it: all the rules of the owner for it, word for word (R-376,
+ * point 2). None is ever left out here. What there is to do stands in its order. Null: no rule holds.
  */
-export function rulesForPart(tasks: readonly TaskJson[], most = MOST_TOKENS): string | null {
-  const rules = tasks.flatMap((t) => t.rules);
-  if (rules.length === 0) return null;
-  const text = (shown: readonly TaskRule[]): string => {
-    const left = rules.length - shown.length;
-    return [
-      `You do a part of ${listed(tasks.map((t) => `"${flat(t.title, 60)}"`))}, which the owner has taught. Their rules for it hold for your part too:`,
-      ...shown.map(ruleLine),
-      // Never half a rule, as in the block of the run itself.
-      ...(left === 0
-        ? []
-        : [`${left} more rules have no room here. Say in your result that you have not read them.`]),
-    ].join('\n');
-  };
-  const kept: TaskRule[] = [];
-  for (const rule of rules) if (textTokens(text([...kept, rule])) <= most) kept.push(rule);
-  return text(kept);
+export function rulesForPart(tasks: readonly TaskJson[]): string | null {
+  const ruled = tasks.filter((t) => t.rules.length > 0);
+  if (ruled.length === 0) return null;
+  const rules = new Set(ruled.flatMap((t) => t.rules.map(ruleLine)));
+  return [
+    `This is a part of ${listed(ruled.map((t) => `"${flat(t.title, 60)}"`))}, which the owner has taught. All their rules for it hold here too:`,
+    ...rules,
+  ].join('\n');
+}
+/** The same for work that is about to go out. Without room for each rule it does not go. */
+export function rulesToGive(tasks: readonly TaskJson[]): string | null {
+  const rules = rulesForPart(tasks);
+  const tokens = rules === null ? 0 : textTokens(rules);
+  if (tokens > GIVEN_TOKENS)
+    throw new XinuError(
+      'policy_blocked',
+      `the owner's rules for this work take ${tokens} tokens and at most ${GIVEN_TOKENS} can go along, and no part of it goes to anybody without all of them. Do the work yourself, in this run`,
+      { reason: 'task_rules' },
+    );
+  return rules;
 }
 /** How a step that cannot be done is closed, so that the end says why. */
 const GIVE_UP = 'A step that cannot be done: close it with skill.close (step, why).';
@@ -353,8 +358,6 @@ export function taskNote(
   // No room is enough for all that was given, so nothing else goes for it.
   return isDone ? note : (ruled ?? note);
 }
-/** The rules for a part of the work with what else stands beside its order, when there is room for both. */
-export function noteOfPart(rules: string | null, note: string): string {
-  const both = [rules ?? '', note].filter((x) => x !== '').join('\n');
-  return rules === null || textTokens(both) <= MOST_TOKENS ? both : rules;
-}
+/** The rules for a part of the work with what else stands beside its order. Each has a room of its own. */
+export const noteOfPart = (rules: string | null, note: string): string =>
+  [rules ?? '', note].filter((x) => x !== '').join('\n');

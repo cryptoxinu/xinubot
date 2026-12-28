@@ -192,3 +192,16 @@ test('progress: the word of the bot closes a step that was tried, and makes none
   assert.equal(states(TASK, left), 'done, done, closed by_hand');
   assert.deepEqual(left.sources, looked.sources, 'what was read there stays read');
 });
+
+test('progress: a place without an address counts as looked at when a call names it, and never by what looks like it', () => {
+  const task = {
+    ...taskOf(step(1, 'Look at Rondo', 'rondo')),
+    sources: [{ id: 'rondo', label: 'Cars at Rondo', route: 'browser' as const }],
+  };
+  const reads = (p: Proposed): string[] =>
+    (reachedAfter(task, NONE, p, DONE)?.sources ?? []).map((s) => `${s.id} ${s.state}`);
+  assert.deepEqual(reads(look('https://www.rondo-cars.example/lisbon')), ['rondo read']);
+  assert.deepEqual(reads(look(KESTREL)), []);
+  // One with an address is known by that alone.
+  assert.deepEqual(reachedAfter(TASK, NONE, look('https://news.example/kestrel'), DONE)?.sources ?? [], []);
+});

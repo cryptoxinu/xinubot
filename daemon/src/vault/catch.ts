@@ -64,6 +64,7 @@ export function catchTool(o: CatchParts): Tool {
           additionalProperties: false,
         },
         effect: 'internal_write',
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: false },
         holdsValue: true,
       },

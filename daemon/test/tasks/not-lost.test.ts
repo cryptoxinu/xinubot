@@ -83,6 +83,9 @@ test('what a stop left open is worked after the next start: what is too long is 
   assert.match(told[0] ?? '', /Learnt as \*\*Meal plan\*\*/);
   // The run has ended long ago, and the model is asked to write it up all the same.
   assert.equal(after.writers().length, 1);
+  // It told the moment in its own words. Those of the owner are kept, and no part of them became a step.
+  const { when, steps } = after.task('meal-plan') ?? {};
+  assert.deepEqual([when, steps], ['I would like it if you kept to this: for a meal plan', []]);
   assert.equal(after.task('trip')?.rules.length, 0);
   assert.deepEqual(after.rows("SELECT 1 FROM taught WHERE state = 'open'"), []);
 });
