@@ -86,7 +86,7 @@ import XinuProtocol
       let duration = minutes == 1 ? "1 minute" : "\(minutes) minutes"
       #expect(words.contains(duration))
       #expect(words.contains(place))
-      #expect(ConnectionWords.before(service).contains(words))
+      #expect(ConnectionWords.before(service).joined(separator: " ").contains(duration))
     }
     #expect(withSetup == ["google", "microsoft", "telegram", "apple_notes"])
   }

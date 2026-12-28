@@ -30,7 +30,12 @@ enum ConnectionWords {
 
   static func setup(_ service: ServiceView) -> String? {
     if service.signIn == .macPermission {
-      return "Keep Xinu Bot open on the Mac where you use Notes."
+      let open = "Keep Xinu Bot open on the Mac where you use Notes."
+      guard service.setup == .once, let minutes = service.minutes, let place = service.place else {
+        return open
+      }
+      let duration = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+      return "\(place) needs about \(duration) for setup. \(open)"
     }
     guard service.setup == .once, let minutes = service.minutes, let place = service.place else {
       return nil
