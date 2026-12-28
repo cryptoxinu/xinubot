@@ -54,8 +54,11 @@ const THING = wordSet(
 );
 /** These are a thing with a number only where the word for the number stands right behind: "part number", "patient id". */
 const HAS_A_NUMBER = wordSet(
-  'member membership loyalty rewards flyer library patient student pupil employee staff part model product item article sku meter',
+  'patient student pupil employee staff part model product item article sku meter',
 );
+/** So is the number of a member, unless a bot is to use it: "use my frequent flyer number". */
+const OF_A_MEMBER = wordSet('member membership loyalty rewards flyer library');
+const FOR_USE = /^(?:use|using|enter|type)$/;
 /** Who brings a parcel, or sells what is in it. A shop that has members is none of them: "costco 111…" is a card. */
 const SENDER = wordSet(
   'dhl ups usps fedex hermes evri dpd gls tnt yodel postnl postnord bpost correos seur inpost colissimo chronopost parcelforce auspost ontrac',
@@ -124,8 +127,11 @@ function isOfAThing(before: readonly Token[], after: readonly Token[]): boolean 
   const lead = clauseBefore(before);
   const words = lead.map((t) => bare(t.text));
   // "Order number for the wifi box": it says itself what it is, whatever follows.
+  const isForUse = words.some((w) => FOR_USE.test(w));
   const own = words.findLastIndex(
-    (w, i) => (THING.has(w) || HAS_A_NUMBER.has(w)) && OF_A_THING.test(words[i + 1] ?? ''),
+    (w, i) =>
+      (THING.has(w) || HAS_A_NUMBER.has(w) || (OF_A_MEMBER.has(w) && !isForUse)) &&
+      OF_A_THING.test(words[i + 1] ?? ''),
   );
   if (own >= 0) return true;
   const end = after.findIndex(endsClause);

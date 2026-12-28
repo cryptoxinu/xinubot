@@ -6,7 +6,7 @@ import { opensNothing } from '../opens-nothing.ts';
 import { isOrdinary, isOtherFigure, isPlainThing } from '../ordinary.ts';
 import { hasPhoneForm, isPhone } from '../phone.ts';
 import { isNumberOfAThing } from '../reference.ts';
-import { ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
+import { NAMES_A_SERVICE, ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
 import { type Token, bare, endsClause, hasDigit, isAddress, span, tokens } from '../text.ts';
 import { mayBeOfAList } from '../word-list.ts';
 
@@ -51,7 +51,8 @@ function isOpen(text: string, list: readonly Token[], i: number, how: How): bool
     (how !== 'ask' && /\p{L}/u.test(said) && isPlainThing(said)) ||
     isPriceOrTown(said, list, i) ||
     isYear(said, list[i - 1]) ||
-    (hasDigit(t.text) && (isNumberOfAThing(text, t, list) || opensNothing(text, t)))
+    // Without the comma behind it, which is no part of the number.
+    (hasDigit(t.text) && [isNumberOfAThing, opensNothing].some((is) => is(text, span(list, i, i))))
   );
 }
 /** "What can somebody open with my MacBook": written so by who makes it. Behind an "is" it can be a value all the same. */
@@ -95,6 +96,8 @@ const REST =
   /^(?:u[hm]+m?|h?mm+|er|well|oh|ok|okay|right|yes|yeah|like|sorry|äh|ähm|also|pues|euh|after|that|next|it|ends?|ending|starts?|begins?|in|with|plus|the|rest|last|first|second|other|part|half|ones?|two|endet|auf|hinten|der|die|das|termina|empieza|en|el|la|lo|finit|par|le)$/;
 /** "Just say magnolia at the desk", "sag einfach Magnolie". */
 const TOLD = /^(?:say|says|sag|sagt|sagen|decir|decid|dis|dites|dire|dica|zeg)$/;
+/** "The printer says paper jam" tells what somebody or something said, and gives nobody a word to say. */
+const REPORTS = /^(?:says|sagt|dit|dice|zegt)$/;
 /** What leads on to the value behind either: "is still", "lautet immer noch", "sag einfach". */
 const isOnTheWay = (word: string): boolean =>
   !WHERE.test(word) && [LINK, TOLD, STILL, JUST].some((r) => r.test(word));
@@ -126,7 +129,8 @@ function behindName(
     // In a story the name of what it opens stands sentences before: "the account was locked, emil had set it to dinosaur".
     const said = text.slice(how === 'ask' ? 0 : list[begin]!.start, list[i]!.end);
     const isLink = i > from && LINK.test(word) && (isKnown || isNamed(said));
-    if (isLink || (TOLD.test(word) && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
+    const isTold = TOLD.test(word) && (how === 'ask' || !REPORTS.test(word));
+    if (isLink || (isTold && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
       let next = i + 1;
       while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
       if (how !== 'ask' && isWhereToSignIn(text.slice(list[from]!.start, list[i]!.end), list[next]!)) {
@@ -246,7 +250,12 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
       out.push({ start, end: start + single[0].length });
     }
     const isAbout = about.isKnown === true || about.follows === true || isNamed(blank);
-    if (how === 'ask' ? !isAbout : !isNamed(sentence) || out.length > before) continue;
+    // "The licence plate is": a word that else names a secret, and here another thing.
+    const isOther =
+      !isClear &&
+      !NAMES_A_SERVICE.test(sentence) &&
+      list.slice(from, to + 1).some((t) => cueOf(bare(t.text)) !== undefined);
+    if (how === 'ask' ? !isAbout : !isNamed(sentence) || isOther || out.length > before) continue;
     out.push(...behindName(blank, list, { from, to }, how, about).filter(isFree));
   }
   if (how === 'ask' && about.isKnown === true) out.push(...inAList(blank, list));

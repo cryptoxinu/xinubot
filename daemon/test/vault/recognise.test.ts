@@ -175,6 +175,7 @@ test('what is left once the finds are out holds nothing that the redactor finds,
 });
 
 test('intake.classes: values of words, signs, dials, programmes, papers, and the second of two messages', () => {
+  const left: unknown[] = [];
   for (const [text, values, before] of BY_CLASS) {
     const found = secretsAfter(text, before);
     let at = 0;
@@ -182,9 +183,10 @@ test('intake.classes: values of words, signs, dials, programmes, papers, and the
       const start = text.indexOf(value, at);
       at = start + value.length;
       const isTaken = found.some((f) => f.start <= start && at <= f.end);
-      assert.ok(isTaken, JSON.stringify([text, value, found.map((f) => text.slice(f.start, f.end))]));
+      if (!isTaken) left.push([text, value, found.map((f) => text.slice(f.start, f.end))]);
     }
   }
+  assert.deepEqual(left, []);
 });
 
 test('intake.classes: what only sounds like one of them is left alone', () => {

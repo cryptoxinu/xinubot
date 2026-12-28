@@ -153,10 +153,134 @@ Netflix pw «mossy.Stone21» in case you need it
 security code on the back of the card is «418»
 my amazon password is the same as before, «velvetcomet»`;
 
-export const DAILY: readonly Daily[] = [
-  ...ORDINARY.split('\n').map((text): Daily => ({ text, values: [] })),
-  ...SECRET.split('\n').map((line): Daily => ({
+/** Written after the first repair and before it was run on any of them. Whoever changes a rule for one of them says so. */
+const ORDINARY_LATER = `Our policy number is HM-20-448213, is the broken window covered?
+My passport runs out in May, what do I need for a new one?
+The boiler is a Vaillant VU246, where do I find its serial number?
+Her student id is 1184420, put it on the form for the museum
+The house is number 48, the bell says Kettle
+Batch 20419 was the bad one, throw it out
+I paid 1284.30 for the sofa, was that with delivery?
+The recipe says 180 degrees for 40 minutes
+My doctor says the results are back on Thursday
+The sign at the pool says no diving
+The account manager is called Dana Kettle, write to her
+The key is under the pot, tell the sitter
+I lost my keys again
+The key point is that nobody was asked
+The code review is at three, move it to four
+Our code of conduct needs a new date on the first page
+The alarm went off at five again, set it to six
+Set an alarm for 06:45
+The safe is too heavy to move by myself
+The garage is open until seven, call them about the brakes
+The garage said the clutch is worn, 640 with labour
+The door is stuck, find me a carpenter
+The gate at the end of the road is broken
+The lock on the shed is rusty, what do I put on it?
+The combination of basil and lemon was lovely
+My pin board is full, take a photo of it and make a list
+I need a new phone charger, the old one is dead
+The wifi was down all morning
+The router is from 2019, is it time for a new one?
+Is our network slow because of the neighbours?
+The printer is out of toner, order the TN2420
+Netflix is showing it from Friday
+Spotify made me a list called Autumn Drive, play it
+My laptop is a MacBook Air, does it take two screens?
+The tablet is for Emil, not for me
+Amazon says the parcel is at the neighbour's
+Steam is having a sale, what is good?
+The login page looks odd on my phone, make a screenshot
+Why do I have to log in twice at the bank?
+The app signs me out every day
+My account was charged twice for the same month
+The account is in both our names
+Which card gives the best rate abroad?
+The card for grandma should say thank you for the cake
+The gift card runs out in March, remind me in February
+Our insurance is with the one from the radio, who are they again?
+Is the licence for the photo app for one or two computers?
+The driving licence office is closed on Mondays
+The secret is to let the dough rest overnight
+What is the secret of a good stock?
+The token ring was a funny thing, tell me how it worked
+The question was how many chairs we need
+My maiden aunt is coming on Saturday, she likes tea
+Social is what I am worst at, find me a quiet table
+The tax office wants the form by the 30th
+The tax on it is 19 percent
+Our team is called Copper Kettles, make a banner
+The meeting id is 844 2210 9931, open it at ten
+Dial in at nine and tell me who is there
+The call number at the library is QA76.9
+Seat 14C, and please a vegetarian meal
+Platform 9 at 17:42, tell Mia
+Terminal 2, row K, and the car is on level P3
+Car park space 118, remember that for tonight
+The car takes 5W30, get two litres
+Tyres are 205/55 R16, compare three offers
+Shoe size 42, jacket 50, look for something in blue
+Paint colour is RAL7016, how much for 20 square metres?
+My blood pressure was 128 over 82 this morning
+I weigh 71.4 today, put it in the log
+Ran 8.2 km in 47:10, add it
+The score was 3:2 after extra time
+The temperature in the greenhouse is 27, open a window
+Chapter 12 is the one about the storm, sum it up
+The file is called final_v3_really.docx, where is it?
+Put everything into the folder Kitchen2027
+The branch is feature/new-menu, is it green?
+It fails with ECONNREFUSED on port 5432
+The test takes 14.2 seconds, make it faster
+Node 26.15.0 is out, do we need it?
+The id of the video is not what I need, I want the title
+The link is https://shop.example.com/lamps?page=2, which one is cheapest?
+Write to sam@example.org that I am late
+Call me on 020 7946 0018 after five
+Her number is 07700 900461, save it as Lena
+Use the good scissors for that, not the kitchen ones
+Use the blue folder and put a label on it
+Enter the race for me, the half marathon
+Type it up and send it to Mia
+Try the other shop, they had it last week
+Unlock the car, I am nearly there
+Open the garage and turn on the light
+Log in to the school portal and look when the holidays begin
+Sign in to the energy portal and compare this month with the last
+The guests come at seven and one is allergic to nuts
+The cabin is lovely in winter, book it for a week
+The locker room is being painted until Friday
+The word I was looking for is serendipity
+The phrase is from an old song, which one?
+Our word of the week is patience, put it on the board`;
+const SECRET_LATER = `my hulu password is «Lantern&Fox22»
+the alarm is «6620» from today on
+wifi password «birchwood-41-lane»
+the code for the gate is «3391#»
+use «Harbour_Tin_90» to get into the router
+My pin for the bank card is «7204»
+the password for the tax portal: «Ember!Quill77»
+log in to the gym site as dana with «Cobalt?Swan5»
+card «5555 5555 5555 4444», cvv «321», until 11/28
+The safe opens with «22-08-61»
+new code for the front door: «48105», the old one is dead
+the spare laptop unlocks with «Pebble.Moth3»
+the wifi for guests is «MapleRoof88»
+password of the shared drive is «violet-otter-12»
+github token «${fake('ghp_', 36, 62)}», put it in the vault
+netflix is dana@example.org and «Tundra*Mint6»
+my steam password is «quietriver»
+the pin of the sim is «9917»
+the recovery key of the disk is «T4XK-9QLM-2WPD-7HVB»
+Change the password for the shop to «Saffron#Gull40» please`;
+
+const setOf = (ordinary: string, secret: string): readonly Daily[] => [
+  ...ordinary.split('\n').map((text): Daily => ({ text, values: [] })),
+  ...secret.split('\n').map((line): Daily => ({
     text: line.replace(/[«»]/g, ''),
     values: [...line.matchAll(/«([^»]+)»/g)].map((m) => m[1] ?? ''),
   })),
 ];
+export const DAILY = setOf(ORDINARY, SECRET);
+export const DAILY_LATER = setOf(ORDINARY_LATER, SECRET_LATER);

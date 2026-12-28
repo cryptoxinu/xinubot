@@ -282,9 +282,12 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   return found;
 }
 
-/** "Use the membership number …", "our company code is …": it is given for a bot to use, or gives a price to who has it. */
+/**
+ * "Use the membership number …", "our company code is …": it is given for a bot to use, or gives a price to who has it. A
+ * gift card is money, and a green card a paper of a person.
+ */
 const IS_FOR_USE =
-  /(?<!\p{L})(?:(?:use|using|enter|type)(?!\p{L})[^.!?\n]{0,60}|(?:company|corporate|corp|discount) (?:rate )?(?:code|id)(?!\p{L})[^.!?\n]{0,40})$/iu;
+  /(?<!\p{L})(?:(?:use|using|enter|type|gift ?cards?|vouchers?|green card)(?!\p{L})[^.!?\n]{0,60}|(?:company|corporate|corp|discount) (?:rate )?(?:code|id)(?!\p{L})[^.!?\n]{0,40})$/iu;
 /**
  * The number of a member or of a programme is printed on letters and cards and opens nothing by itself. Beside the PIN or
  * the password that goes with it, it is the name in a login, and the two are kept together.
