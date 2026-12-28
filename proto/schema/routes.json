@@ -189,19 +189,30 @@
       "properties": { "commit": { "type": "string" } }
     },
     "TryFault": {
-      "description": "no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.",
+      "description": "no_room: too little is free on the Mac. no_memory: other work on the Mac needs its memory. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.",
       "type": "string",
-      "enum": ["no_room", "purge_running", "not_up", "fell", "failed", "not_reached", "not_ours", "macos_old"]
+      "enum": [
+        "no_room",
+        "no_memory",
+        "purge_running",
+        "not_up",
+        "fell",
+        "failed",
+        "not_reached",
+        "not_ours",
+        "macos_old"
+      ]
     },
     "TryStart": {
-      "description": "model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs.",
+      "description": "model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. id: the copy that is started again. When it is gone the answer is no_try, and no new one is made.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "model"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "model": { "type": "boolean" },
-        "version": { "type": "string", "maxLength": 40 }
+        "version": { "type": "string", "maxLength": 40 },
+        "id": { "type": "string", "maxLength": 40 }
       }
     },
     "TryEnd": {
@@ -429,6 +440,63 @@
       "properties": {
         "askId": { "type": "string", "maxLength": 64 },
         "place": { "$ref": "#/$defs/PhonePoint" }
+      }
+    },
+    "NotesAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "name": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "NotesFolder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "account"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "name": { "type": "string", "maxLength": 500 },
+        "account": { "type": "string", "maxLength": 512 },
+        "shared": { "type": "boolean" }
+      }
+    },
+    "FoundNote": {
+      "description": "excerpt: some words around what was looked for. A locked note has its title alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "account", "folder", "folderName", "changed"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "title": { "type": "string", "maxLength": 500 },
+        "account": { "type": "string", "maxLength": 512 },
+        "folder": { "type": "string", "maxLength": 512 },
+        "folderName": { "type": "string", "maxLength": 500 },
+        "changed": { "$ref": "common.json#/$defs/Millis" },
+        "created": { "$ref": "common.json#/$defs/Millis" },
+        "locked": { "type": "boolean" },
+        "shared": { "type": "boolean" },
+        "excerpt": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "NotesAnswer": {
+      "description": "askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "reason": {
+          "type": "string",
+          "enum": ["waiting", "refused", "closed", "gone", "failed"]
+        },
+        "accounts": { "type": "array", "items": { "$ref": "#/$defs/NotesAccount" }, "maxItems": 20 },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/NotesFolder" }, "maxItems": 500 },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/FoundNote" }, "maxItems": 50 },
+        "text": { "type": "string", "maxLength": 100000 },
+        "cut": { "type": "boolean" },
+        "more": { "type": "boolean" }
       }
     },
     "LedgerRequest": {
@@ -1345,6 +1413,11 @@
         },
         "mayHaveGone": { "description": "As on the card.", "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } },
+        "facts": {
+          "description": "As on the card. The yes is for these: when one of them has changed before it goes, nothing goes.",
+          "type": "array",
+          "items": { "$ref": "cards.json#/$defs/DraftFact" }
+        },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" }
       }
     },
@@ -2106,7 +2179,7 @@
       }
     },
     "ExtensionOff": {
-      "description": "Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `not_known`: nothing says any more where it came from.",
+      "description": "Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `import_again`: automatic fetching stopped after two interruptions. The owner can import it again. `not_known`: nothing says any more where it came from.",
       "type": "object",
       "additionalProperties": false,
       "required": ["since", "found"],
@@ -2121,6 +2194,7 @@
             "same_files",
             "other_files",
             "unreachable",
+            "import_again",
             "not_known"
           ]
         }
@@ -4326,7 +4400,10 @@
     "AccountsQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "choices": { "$ref": "common.json#/$defs/AccountId" } }
+      "properties": {
+        "choices": { "$ref": "common.json#/$defs/AccountId" },
+        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+      }
     },
     "ConnectionStep": {
       "type": "object",
@@ -4421,6 +4498,10 @@
         "bots": { "type": "array", "items": { "type": "string" } },
         "can": { "$ref": "#/$defs/ConnectionCan" },
         "canAdd": { "type": "array", "items": { "type": "string" } },
+        "hasConversations": {
+          "description": "The owner says for each of its conversations what bots may do there. They are the choices of this account.",
+          "type": "boolean"
+        },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionPart" } },
         "on": {
           "description": "The name of another device of the owner, where a sign-in of this row is open or was just finished.",
@@ -4528,7 +4609,20 @@
       "properties": {
         "id": { "type": "string" },
         "title": { "type": "string" },
-        "kind": { "type": "string" }
+        "kind": { "type": "string" },
+        "access": {
+          "description": "What bots may do there now: nothing, read, or read and write.",
+          "type": "string",
+          "enum": ["none", "read", "write"]
+        },
+        "setting": {
+          "description": "The key of the thing_setting with which the owner signs what bots may do there: none, write, or null for reading alone.",
+          "type": "string"
+        },
+        "external": {
+          "description": "Somebody of another company reads it too.",
+          "type": "boolean"
+        }
       }
     },
     "AccountsAnswer": {
@@ -4538,6 +4632,7 @@
       "properties": {
         "accounts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionView" } },
         "services": { "type": "array", "items": { "$ref": "#/$defs/ServiceView" } },
+        "choicesIncomplete": { "type": "boolean" },
         "choices": { "type": "array", "items": { "$ref": "#/$defs/ConnectionChoice" } }
       }
     },
@@ -5262,7 +5357,7 @@
       }
     },
     "VaultInBackups": {
-      "description": "The backup sets that still hold an item that was removed, and when they go. Without it there are none.",
+      "description": "The backup sets that still hold an item that was removed. Without it there are none. They go once a newer set was made and read back that no longer holds it, and not before `goBy`; while the disk with the backups is away they stay. `isAway`: it cannot be reached now.",
       "type": "object",
       "additionalProperties": false,
       "required": ["sets", "goBy"],
@@ -5272,7 +5367,8 @@
           "type": "array",
           "items": { "$ref": "common.json#/$defs/Millis" }
         },
-        "goBy": { "$ref": "common.json#/$defs/Millis" }
+        "goBy": { "$ref": "common.json#/$defs/Millis" },
+        "isAway": { "type": "boolean" }
       }
     },
     "VaultSaveRequest": {
@@ -5367,20 +5463,22 @@
       }
     },
     "VaultItemsAnswer": {
-      "description": "`setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off \"Always\".",
+      "description": "`setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off \"Always\" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them.",
       "type": "object",
       "additionalProperties": false,
       "required": ["items", "setUp", "opens"],
       "properties": {
         "items": { "type": "array", "items": { "$ref": "entities.json#/$defs/VaultItem" } },
         "setUp": { "type": "boolean" },
+        "closed": { "type": "boolean" },
         "opens": { "type": "boolean" },
         "key": { "type": "string", "maxLength": 64 },
         "ownerPub": { "type": "string", "maxLength": 128 },
         "paper": { "type": "string", "enum": ["ready", "waits", "none"] },
         "host": { "type": "string", "enum": ["same", "none", "other"] },
         "asks": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
-        "wereAlways": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } }
+        "wereAlways": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } },
+        "renewed": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } }
       }
     },
     "VaultItemAnswer": {
@@ -5510,11 +5608,12 @@
       "properties": { "open": { "$ref": "#/$defs/VaultEnvelopeAnswer" }, "said": { "type": "string" } }
     },
     "VaultEnvelopeAnswer": {
-      "description": "`ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer.",
+      "description": "`ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. `at`: when this version came into the vault.",
       "type": "object",
       "additionalProperties": false,
       "required": ["envelope", "ownerPub", "ownerWrap"],
       "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
         "envelope": { "$ref": "helper.json#/$defs/VaultEnvelope" },
         "ownerPub": { "type": "string", "maxLength": 128 },
         "ownerWrap": { "type": "string", "maxLength": 512 },
@@ -5585,12 +5684,13 @@
       }
     },
     "VaultAddAnswer": {
-      "description": "`leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "`version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": ["chip"],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
@@ -7264,6 +7364,12 @@
       "auth": "device",
       "mutation": false,
       "request": { "$ref": "#/$defs/PlaceAnswer" },
+      "response": { "x-json": true }
+    },
+    "POST /notes/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/NotesAnswer" },
       "response": { "x-json": true }
     },
     "GET /computers": {

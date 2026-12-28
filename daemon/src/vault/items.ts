@@ -22,6 +22,8 @@ import { isOpened } from './asks.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
+import { chosenSince, tellRenewed } from './restore.ts';
+import { chipFits, showsVault, vaultChanged, vaultTalk } from './visibility.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
 
@@ -298,6 +300,8 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
 export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultHint } {
   // The text goes on to others as it stands, so it says nothing that it did not say itself.
   if (isOffered(s)) return { title: s.titleSaid || KINDS[s.kind].title, hint: s.hint };
+  // A stand-in can also be copied to another message before the new take is committed.
+  if (s.how !== 'new' && vaultTalk(r, s.item) !== '') return { title: KINDS[s.kind].title, hint: {} };
   const { title, hint } = learnt(r, s);
   // A pending value may turn out to be the one that is there, so its item shows what it showed.
   return s.how === 'pending'
@@ -318,6 +322,8 @@ export function writeItems(
     items: readonly SealedItem[];
     stamp: string | null;
     heldBy?: string | undefined;
+    /** Empty for a direct save or file. A missing origin cannot establish visibility. */
+    threadId: string | undefined;
     clock: Clock;
     audit: AuditSink;
   },
@@ -350,13 +356,13 @@ export function writeItems(
       if (!mayWrite(t, s.envelope)) moved();
       t.prepare(
         `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, offered, created_at,
-           held_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           held_by, source_thread)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
         ...[s.item, s.version, JSON.stringify(s.envelope)],
         ...[s.hostWrap === undefined ? null : JSON.stringify(s.hostWrap)],
         ...[JSON.stringify(s.envelope.fields), ...shows, isOffered(s) ? 1 : null, at],
-        ...[s.how === 'new' ? null : (heldBy ?? null)],
+        ...[s.how === 'new' ? null : (heldBy ?? null), o.threadId ?? null],
       ]);
     }
     const what = cameAs(t, s);
@@ -371,8 +377,17 @@ export function writeItems(
   return items.map((s) => chip(t, s.item) ?? moved());
 }
 
-/** Makes a version the one in force, with what it showed. */
+/**
+ * Makes a version the one in force, with what it showed. "Always" was signed for one version (R-316), so with another one
+ * the item is at "Ask me", also at Xinu Host as soon as that is told, and the owner reads that it is.
+ */
 export function inForce(t: Tx, item: string, version: number): void {
+  const { changes } = t
+    .prepare(
+      `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
+         choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ? AND choice = 'always' AND version <> ?`,
+    )
+    .run([item, version]);
   t.prepare(
     `UPDATE vault_items SET version = v.version, hint = v.hint, plain = v.plain,
        state = CASE WHEN json_extract(v.envelope, '$.owner') IS NULL THEN 'provisional'
@@ -381,13 +396,14 @@ export function inForce(t: Tx, item: string, version: number): void {
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
+  tellRenewed(t, item, changes > 0);
 }
 
 /** Makes the version in force of an item the newest of these, and tells the clients. */
 function putInForce(t: Tx, item: string, version: number, clock: Clock): void {
   inForce(t, item, version);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([clock.now(), item]);
-  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
+  vaultChanged(t, chip(t, item) ?? moved(), version);
 }
 
 /**
@@ -496,7 +512,7 @@ function nameIt(
   keepNames(t, item, Object.fromEntries(waiting) as HeldNames);
   const shown = chip(t, item) ?? moved();
   const version = Number(row(t, item)?.['version']);
-  t.append({ type: 'vault.changed', payload: { chip: shown, version } });
+  vaultChanged(t, shown, version);
   return shown;
 }
 
@@ -525,8 +541,11 @@ export function noteTakes(
 ): void {
   writeTakes(t, { source: sourceId(o.source), items: o.items, clock: o.clock });
   for (const s of o.items) {
+    if (s.how === 'same') tellRenewed(t, s.item, false);
+    const talk = vaultTalk(t, s.item);
+    if (talk === null) continue;
     t.append({
-      ...{ type: 'vault.saved', threadId: o.threadId },
+      ...{ type: 'vault.saved', threadId: o.threadId, vaultChipThread: talk },
       payload: {
         ...{ chip: chip(t, s.item) ?? moved(), version: s.version, how: cameAs(t, s) },
         ...{ ...o.source, ...s.at },
@@ -654,14 +673,24 @@ export function putBack(
   t.prepare('DELETE FROM vault_takes WHERE source = ? AND item_id = ?').run([sourceId(source), item]);
   if (take['how'] !== 'same') {
     const other = t
-      .prepare('SELECT source FROM vault_takes WHERE item_id = ? AND version = ? ORDER BY created_at LIMIT 1')
+      .prepare(
+        `SELECT k.source, coalesce(m.thread_id, c.thread_id, iif(f.source IS NULL, NULL, '')) AS thread
+         FROM vault_takes k LEFT JOIN messages m ON m.id = k.source LEFT JOIN cards c ON c.id = k.source
+         LEFT JOIN vault_files f ON f.source = k.source AND f.item_id = k.item_id
+         WHERE k.item_id = ? AND k.version = ? ORDER BY k.created_at, k.rowid LIMIT 1`,
+      )
       .get([item, version]);
-    // The version belongs to the next place that gave the same value.
-    if (other !== undefined)
+    // The version belongs to the next place that gave the same value, including its visibility.
+    if (other !== undefined) {
       t.prepare('UPDATE vault_takes SET how = ? WHERE source = ? AND item_id = ?').run([
         ...[String(take['how']), String(other['source']), item],
       ]);
-    else t.prepare('DELETE FROM vault_versions WHERE item_id = ? AND version = ?').run([item, version]);
+      t.prepare('UPDATE vault_versions SET source_thread = ? WHERE item_id = ? AND version = ?').run([
+        typeof other['thread'] === 'string' ? other['thread'] : null,
+        item,
+        version,
+      ]);
+    } else t.prepare('DELETE FROM vault_versions WHERE item_id = ? AND version = ?').run([item, version]);
   }
   const kind = its['kind'] as Kind;
   const own = t
@@ -673,20 +702,21 @@ export function putBack(
     .get([item, Number(its['version'])])?.['n'];
   const last = typeof own === 'number' ? own : aloneNow(t, item);
   if (last !== null) inForce(t, item, last);
-  else drop(t, item);
+  else {
+    chosenSince(t, item, null);
+    drop(t, item);
+  }
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: o.by ?? 'owner', what: 'put_back', version } });
   const shown = chip(t, item);
   if (shown === null) t.append({ type: 'vault.removed', payload: { item, why: 'put_back' } });
-  else
-    t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row(t, item)?.['version']) } });
+  else vaultChanged(t, shown, Number(row(t, item)?.['version']));
 }
 
 /**
  * With the owner's own value gone nothing is left that one beside it could replace, so the newest of those holds, as if it
  * had come alone. Else it would go with the item, and its message would have a stand-in for words that are nowhere. One of
- * a device that the owner is still asked about comes last. "Always" was said for the value that is gone, so the item is at
- * "Ask me", also at Xinu Host as soon as that is told.
+ * a device that the owner is still asked about comes last.
  */
 function aloneNow(t: Tx, item: string): number | null {
   const newest = t
@@ -699,10 +729,6 @@ function aloneNow(t: Tx, item: string): number | null {
   t.prepare('UPDATE vault_versions SET offered = NULL, held_by = NULL WHERE item_id = ? AND version = ?').run(
     [item, newest],
   );
-  t.prepare(
-    `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
-       choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ? AND choice = 'always'`,
-  ).run([item]);
   t.prepare("UPDATE vault_takes SET how = 'new' WHERE item_id = ? AND version = ? AND how <> 'same'").run([
     ...[item, newest],
   ]);
@@ -753,7 +779,7 @@ export function takeValueBack(
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   const kind = row(t, item)?.['kind'] as Kind;
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'offered', version } });
-  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version: own } });
+  vaultChanged(t, chip(t, item) ?? moved(), own);
   return true;
 }
 
@@ -785,12 +811,14 @@ export function useOffered(
       'It came from a device that I asked you about. Say first whether it is yours.',
     );
   t.prepare('UPDATE vault_versions SET offered = 0 WHERE item_id = ? AND version = ?').run([item, version]);
-  t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ?").run([item, version]);
+  t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ? AND how <> 'same'").run(
+    [item, version],
+  );
   inForce(t, item, version);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   const kind = its['kind'] as Kind;
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'used', version } });
-  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
+  vaultChanged(t, chip(t, item) ?? moved(), version);
   return { item, kind, how: 'version' };
 }
 
@@ -800,7 +828,7 @@ function drop(t: Tx, item: string): void {
   t.prepare(
     `UPDATE vault_items SET title = '', person = NULL, places = '[]', hint = '{}', plain = '{}', choice = 'ask',
        choice_body = NULL, choice_key_id = NULL, choice_signature = NULL, card_limit = NULL, seen_by = NULL,
-       readable = NULL, signed_scope = NULL, held_names = NULL, state = 'removed',
+       readable = NULL, signed_scope = NULL, held_names = NULL, choice_reminder = NULL, state = 'removed',
        -- Until Xinu Host has its mark that nothing is chosen for this id any more.
        choice_state = 'closing' WHERE id = ?`,
   ).run([item]);
@@ -808,16 +836,9 @@ function drop(t: Tx, item: string): void {
 
 export const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
 
-/** Whether this device may know of the item: one that was given only in a thread that it does not see is not there. */
+/** The same version that the list shows is the one this device may open or choose for. */
 export function mustShow(r: Reader, item: string, shows: (threadId: string) => boolean): void {
-  const threads = r
-    .prepare(
-      `SELECT ifnull(m.thread_id, c.thread_id) AS thread FROM vault_takes t LEFT JOIN messages m ON m.id = t.source
-       LEFT JOIN cards c ON c.id = t.source WHERE t.item_id = ?`,
-    )
-    .all([item])
-    .map((x) => String(x['thread']));
-  if (row(r, item) === undefined || (threads.length > 0 && !threads.some(shows))) throw noItem();
+  if (!showsVault(vaultTalk(r, item), shows)) throw noItem();
 }
 
 const noteForgotten = (t: Tx, tombstoneId: string, item: string, at: number): void =>
@@ -967,7 +988,7 @@ export function writeSettled(t: Tx, open: readonly Open[], items: readonly Vault
     inForce(t, o.item, o.version);
     // The apps showed it as not closed yet, and nothing else would tell them.
     const shown = now['state'] === 'provisional' ? chip(t, o.item) : null;
-    if (shown !== null) t.append({ type: 'vault.changed', payload: { chip: shown, version: o.version } });
+    if (shown !== null) vaultChanged(t, shown, o.version);
   }
   return closed;
 }
@@ -1004,7 +1025,12 @@ export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): V
        WHERE d.disowned_at IS NULL AND m.id = ? AND m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
     )
     .get([o.messageId, o.threadId, String(its?.['space'])]);
-  if (its === undefined || said === undefined || !stoodIn(t, o.item, o.threadId))
+  if (
+    its === undefined ||
+    said === undefined ||
+    !stoodIn(t, o.item, o.threadId) ||
+    !chipFits(t, o.item, o.threadId)
+  )
     throw new XinuError('not_found', 'no such item or message in this thread');
   if (its['title_by'] === 'owner') throw new XinuError('policy_blocked', 'the owner has named this item');
   const words = ownWords(parsed<MessageBlock[]>(said['blocks']));

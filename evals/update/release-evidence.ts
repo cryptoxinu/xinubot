@@ -38,14 +38,14 @@ import {
   type App,
   BUILDS,
   BY_HAND,
-  LOGS,
-  PERMISSIONS,
+  FOR_NOTES,
   PLACES,
   PROGRAMS,
   type Program,
-  RIGHTS,
   STAND_INS,
   TRIES,
+  rightsOf,
+  textsOf,
 } from './evidence-lists.ts';
 import {
   type About,
@@ -65,7 +65,7 @@ import {
   timeOf,
 } from './evidence-record.ts';
 import { FLOWS, type Flow, type Tree, ourTree } from './evidence-tree.ts';
-import { BEFORE, checksWrong } from './evidence-flows.ts';
+import { BEFORE, checksWrong, logsOf } from './evidence-flows.ts';
 import { type CheckRun, GATES, type Line, UNKNOWN, checkBuild, gateWrong } from './release-check.ts';
 
 export interface Given {
@@ -87,6 +87,7 @@ export interface Result {
 }
 
 interface Case {
+  notes?: boolean;
   commit: string;
   now: number;
   tree: Tree;
@@ -201,23 +202,37 @@ const looked =
         ended(given[part], `${part === 'app' ? '' : 'the image of '}${APP_NAMES[app]} ${why}`);
   };
 
+/** The signed rights and the client’s permission text must tell the same story, in either order. */
+function notes(c: Case, present: boolean): void {
+  if (c.notes !== undefined && c.notes !== present)
+    throw new Refused('the rights and permission text for Notes do not agree');
+  c.notes = present;
+}
+
 /** { team, apps }, each { programs: { <path>: <its entitlements as JSON, {} without any> } }. */
 function entitlements(c: Case, id: string): void {
   const record = c.record(id);
   const [team, prefix] = [teamOf(record['team']), prefixOf(c)];
   for (const [app, given] of ofApps(record))
-    for (const [path, program, seen] of programsOf(app, given))
-      if (!isDeepStrictEqual({ ...seen }, { ...RIGHTS[program.rights](team, prefix) }))
+    for (const [path, program, seen] of programsOf(app, given)) {
+      if (!rightsOf(program.rights, team, prefix).some((all) => isDeepStrictEqual({ ...seen }, { ...all })))
         throw new Refused(`${path} of ${APP_NAMES[app]} has other rights than the fixed list`);
+      if (program.rights === 'Release.entitlements')
+        notes(
+          c,
+          Object.keys(FOR_NOTES.rights).every((key) => Object.hasOwn(seen, key)),
+        );
+    }
 }
 
 /** { apps }, each { texts: { <key>: <text> } }: every key of Info.plist that ends with UsageDescription. */
 function permissions(c: Case, id: string): void {
   for (const [app, given] of ofApps(c.record(id))) {
     const texts = fieldsOf(given['texts']);
-    if (!same(Object.keys(texts), PERMISSIONS[app]))
+    if (!textsOf(app).some((all) => same(Object.keys(texts), all)))
       throw new Refused(`${APP_NAMES[app]} has a permission text too many or too few`);
     Object.values(texts).forEach(textOf);
+    if (app === 'client') notes(c, Object.hasOwn(texts, FOR_NOTES.text));
   }
 }
 
@@ -258,15 +273,21 @@ function schema(c: Case, id: string): void {
     throw new Refused('the app has another schema version than its commit');
 }
 
-/** { packages: [{ name, version, shipped, licence }] }: the dependency list that goes with the release. */
+/**
+ * { packages: [{ name, version, shipped, licence }] }: the dependency list that goes with the release. What is no package of
+ * the lock file has its `source` and its `digest` too.
+ */
 function dependencies(c: Case, id: string): void {
   const rows = new Map<string, ResolvedPackage>();
+  const origins = new Map<string, string>();
+  const originOf = (source: unknown, digest: unknown): string => JSON.stringify([source, digest]);
   for (const v of listOf(c.record(id)['packages'])) {
     const row = fieldsOf(v);
     const one = { name: textOf(row['name']), version: textOf(row['version']) };
     const key = `${one.name}@${one.version}`;
     if (rows.has(key)) throw new Refused('the list names a package twice');
     rows.set(key, { ...one, shipped: flagOf(row['shipped']), licence: textOrNull(row['licence']) });
+    origins.set(key, originOf(row['source'], row['digest']));
   }
   const packages = c.tree.packages();
   if (packages.length === 0) throw new Unproven('the lock file names no package');
@@ -279,9 +300,12 @@ function dependencies(c: Case, id: string): void {
     if (row?.shipped !== p.shipped || row.licence !== p.licence)
       throw new Refused(`the list says something else of ${p.name}@${p.version} than its package`);
   }
-  for (const p of parts)
-    if (rows.get(`${p.name}@${p.version}`)?.shipped !== true)
-      throw new Refused(`the list does not say that ${p.name}@${p.version} is shipped`);
+  for (const p of parts) {
+    const key = `${p.name}@${p.version}`;
+    if (rows.get(key)?.shipped !== true) throw new Refused(`the list does not say that ${key} is shipped`);
+    if (origins.get(key) !== originOf(p.source, p.digest))
+      throw new Refused(`the list has another source or digest of ${key}`);
+  }
   const [bad] = checkLicences([...rows.values()], c.tree.licenceExceptions(), dayOf(c.now));
   if (bad !== undefined) throw new Refused(`the licence of ${bad.file} is missing or not allowed`);
 }
@@ -321,18 +345,20 @@ function leaks(c: Case, id: string): void {
 }
 
 /**
- * { logs: { <job>: { steps: [<how each step began>], ended, findings } } }: the same rules over the log of each job that ran
- * before the check. The workflow says which steps a whole log has, and `ended` is whether the runner's last words stand in it.
+ * { logs: { <job>: { steps: [<how each step began>], ended, findings } } }: the same rules over the log of each job of the
+ * workflow that signs, but for those in `UNREAD`. The workflow says which steps a whole log has, and `ended` is whether the
+ * runner's last words stand in it.
  */
 function logs(c: Case, id: string): void {
   const read = fieldsOf(c.record(id)['logs']);
-  const { jobs } = fieldsOf(parsed(c.tree.workflow('release-mac.yml')));
-  for (const job of LOGS) {
+  const flow = fieldsOf(parsed(c.tree.workflow('release-mac.yml')));
+  const jobs = fieldsOf(flow['jobs']);
+  for (const job of logsOf(flow)) {
     if (!Object.hasOwn(read, job)) throw new Unproven(`nobody read the log of ${job}`);
     const log = fieldsOf(read[job]);
     const seen = listOf(log['steps']).map(textOf);
     let at = 0;
-    for (const step of stepsOf(fieldsOf(fieldsOf(jobs)[job]))) {
+    for (const step of stepsOf(fieldsOf(jobs[job]))) {
       at = seen.indexOf(step, at) + 1;
       if (at === 0) throw new Unproven(`the log of ${job} was not read as a whole`);
     }

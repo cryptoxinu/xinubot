@@ -29,11 +29,19 @@ enum ConnectionWords {
   }
 
   static func setup(_ service: ServiceView) -> String? {
+    if service.signIn == .macPermission {
+      let open = "Keep Xinu Bot open on the Mac where you use Notes."
+      guard service.setup == .once, let minutes = service.minutes, let place = service.place else {
+        return open
+      }
+      let duration = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+      return "\(place) needs about \(duration) for setup. \(open)"
+    }
     guard service.setup == .once, let minutes = service.minutes, let place = service.place else {
       return nil
     }
-    return
-      "\(service.name) needs about \(minutes) minutes of set-up once, in \(place). After that, connecting is one sign-in."
+    let first = "\(service.name) needs about \(minutes) minutes of set-up once, in \(place)."
+    return service.signIn == .key ? first : "\(first) After that, connecting is one sign-in."
   }
 
   static func lasts(_ service: ServiceView) -> String? {
@@ -128,8 +136,30 @@ enum ConnectionWords {
   static func ahead(_ s: String, _ day: String) -> String {
     "\(s) will ask you to sign in again on \(day). Do it now to avoid a gap."
   }
-  static func connected(_ a: String, _ item: String) -> String {
-    item.isEmpty ? "Connected. \(a)." : "Connected. \(a). Latest: \(item)."
+  /// Said before the first tap, whenever there is more to it than a sign-in. Where no sign-in follows the set-up, the
+  /// note says by itself how long it takes.
+  static func before(_ service: ServiceView) -> [String] {
+    let saysItself = service.signIn == .key && service.note != nil
+    return [saysItself ? nil : setup(service)].compactMap(\.self)
+      + (service.note.map(paragraphs) ?? []) + [lasts(service)].compactMap(\.self)
+  }
+  /// A long note is read two sentences at a time.
+  static func paragraphs(_ note: String) -> [String] {
+    let sentences = note.components(separatedBy: ". ")
+    guard sentences.count > 4 else { return [note] }
+    return stride(from: 0, to: sentences.count, by: 2).map {
+      let end = min($0 + 2, sentences.count)
+      return sentences[$0..<end].joined(separator: ". ") + (end < sentences.count ? "." : "")
+    }
+  }
+  static func connected(_ a: String, _ item: String, of service: ServiceView? = nil) -> String {
+    guard !item.isEmpty else { return "Connected. \(a)." }
+    let latest = latest(item, of: service)
+    return "Connected. \(a). \(latest)\(latest.hasSuffix(".") ? "" : ".")"
+  }
+  /// A bot at Telegram sees nothing that was there before it, so what it says instead stands alone.
+  static func latest(_ item: String, of service: ServiceView?) -> String {
+    service?.id == "telegram" ? item : "Latest: \(item)"
   }
 
   /// What the sentence of a reason is about.
@@ -148,6 +178,8 @@ enum ConnectionWords {
     var keeps = false
     /// It never worked, so nobody tries it again but the owner.
     var isNew = false
+    /// An app on the owner's Mac, which macOS lets Xinu Bot into.
+    var isOnMac = false
     /// The host to which an address leads.
     var leadsTo: String?
   }
@@ -167,6 +199,8 @@ enum ConnectionWords {
     case "already_connected":
       x.space.map { "\(x.account) is already connected in \(Words.space($0))." }
         ?? "\(x.account) is already connected here."
+    case "setup_incomplete" where x.isOnMac:
+      "\(s) may have moved to another Mac, or an account or folder is missing. Check your choices again."
     case "setup_incomplete":
       x.account.isEmpty
         ? "This account needs its own set-up at \(s), once."
@@ -178,6 +212,8 @@ enum ConnectionWords {
     case "issuer_changed" where x.isNew: notAvailable(s)
     case "issuer_changed":
       "\(s) changed where it signs people in. Xinu Bot stopped until you have looked."
+    case "server_unreachable" where x.isOnMac:
+      "\(s) could not be reached on your Mac. Wake it, open Xinu Bot there, and try again."
     case "server_unreachable" where x.isNew: "\(s) does not answer. Try it again later."
     case "server_unreachable":
       x.since.map { "\(s) has not answered since \($0). Xinu Bot keeps trying." }
@@ -193,6 +229,8 @@ enum ConnectionWords {
     case "restore_not_proven": "Finish the backup step first. Then connect your accounts."
     case "drill_overdue":
       "Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test."
+    case "host_permission" where x.isOnMac:
+      "macOS does not let Xinu Bot into \(s). On that Mac open System Settings, Privacy & Security, Automation, and turn on \(s) under Xinu Bot."
     case "host_permission": "Click Grant once in Xinu Host, at the Mac."
     case "access_unknown": "Xinu Bot could not tell what \(s) allows."
     case "no_server": "There is no MCP server at this address. Look at the address again."

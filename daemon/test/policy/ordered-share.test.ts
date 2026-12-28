@@ -665,7 +665,12 @@ test('policy.ordered: a clock that is put back takes nothing away that has happe
       p.clock.set(-HOUR);
       assert.equal((await p.judge(w.ctx, x.call('Red'))).answer, 'allow', 'nothing has happened yet');
       if (what === 'question' || what === 'draft') {
-        const of = { threadId: w.run.threadId, runId: w.run.id, createdBy: 'bot' as const, labels: NO_LABELS };
+        const of = {
+          threadId: w.run.threadId,
+          runId: w.run.id,
+          createdBy: 'engine' as const,
+          labels: NO_LABELS,
+        };
         const card: CardContent =
           what === 'draft'
             ? { kind: 'draft', body: sample('DraftCard') }

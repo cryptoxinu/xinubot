@@ -7,7 +7,8 @@ import { Registry } from '../../registry.ts';
 import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { fillArchives, forgetInput, settleArchives } from './archives.ts';
+import { fillArchives, settleArchives } from './archives.ts';
+import { type Handed, forgetInput, putInput } from './handed.ts';
 import { dropParts, savedOf, withParts } from './parts.ts';
 
 export type ImportState = 'reading' | 'ready' | 'failed';
@@ -17,10 +18,14 @@ export interface ImportJob {
   /** What this program has written beside the body: by `prepare`, or by the import that this one follows. */
   more: JsonObject;
   /**
-   * Writes what the owner sees of it. `also`: in the same transaction. `keepsInput`: another import of the same thing can
-   * follow, so what names it stays, with this beside it.
+   * Writes what the owner sees. In the same transaction, `also` can then queue a proposal and set its id on the
+   * report. With `keepsInput` another import of the same thing can follow, so what names it stays, with this beside it.
    */
-  report(r: JsonObject, state: ImportState, o?: { also?: (t: Tx) => void; keepsInput?: JsonObject }): void;
+  report(
+    r: JsonObject,
+    state: ImportState,
+    o?: { also?: (t: Tx) => void; keepsInput?: (t: Tx) => JsonObject },
+  ): void;
   /** Aborted when the owner stops this import. */
   signal: AbortSignal;
 }
@@ -60,7 +65,7 @@ export interface Importers {
   tidy(kind: ImportKind): void;
 }
 /** So often one that takes long begins without having come to an end or to a stop in good order. */
-const MOST_STARTS = 2;
+export const MOST_STARTS = 2;
 /** The reason of a signal that a stop of the program has aborted, and not the owner. */
 export const CLOSING = 'closing';
 declare module '../../host.ts' {
@@ -96,12 +101,6 @@ export const isCutOff = (r: Reader, id: string): boolean =>
 /** What names the folder is there no more: it was purged, its day is over, or it was in no backup. */
 export const folderGone = (): XinuError =>
   new XinuError('conflict', 'the folder has to be picked once more', { reason: 'folder_gone' });
-/** What was handed over for an import, and what stands beside it. */
-interface Handed {
-  input: JsonObject;
-  deviceId: string;
-  more?: JsonObject;
-}
 /** What a report says of an error that has ended the import. */
 export const faultOf = (e: unknown): { error: string; message: string; details?: JsonObject } =>
   e instanceof XinuError
@@ -156,7 +155,7 @@ export class Imports implements Importers {
     const importer = importers.get(kind);
     if (importer === undefined) throw new XinuError('unsupported', 'this version cannot import this yet');
     importer.check(t, input, deviceId);
-    const sha256 = this.#putInput(t, {
+    const sha256 = putInput(t, this.#o.blobs(), {
       ...{ input: prepared?.input ?? input, deviceId },
       more: { ...more, ...prepared?.more },
     });
@@ -169,23 +168,12 @@ export class Imports implements Importers {
     prepared?.write(t, id);
     return id;
   }
-  /** With a reference. It gives the digest of the file. */
-  #putInput(t: Tx, { input, deviceId, more = {} }: Handed): string {
-    const blobs = this.#o.blobs();
-    const kept = { input, deviceId, ...(Object.keys(more).length === 0 ? {} : { more }) };
-    const { sha256 } = blobs.putIn(t, Buffer.from(JSON.stringify(kept)), {
-      ...{ mediaType: 'application/json', origin: 'imported' },
-      labels: { spaces: [], private: true, untrusted: true, privateSources: [] },
-    });
-    blobs.addRef(t, sha256);
-    return sha256;
-  }
-
   read(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: Json } {
     // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
     const row = r
       .prepare(
-        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items', '$.starts'), report) AS report
+        `SELECT id, kind, state,
+           iif(state = 'reading', json_remove(report, '$.items', '$.starts'), json_remove(report, '$.fetches')) AS report
          FROM imports WHERE id = ?`,
       )
       .get([id]);
@@ -355,16 +343,26 @@ export class Imports implements Importers {
       this.#o.store().tx((t) => {
         // Of one that was purged meanwhile nothing is told any more.
         if (!isReading(t, id) && !isCutOff(t, id)) return;
-        also?.(t);
         const { value } = this.#o.redactor().redactJson(r, 'store', { thread: null });
         t.prepare('UPDATE imports SET report = ?, state = ? WHERE id = ?').run([
           ...[JSON.stringify(value), state, id],
         ]);
         if (state !== 'reading') dropParts(t, id);
+        const before = r['proposalId'];
+        also?.(t);
+        const proposalId = r['proposalId'];
+        if (typeof proposalId === 'string' && proposalId !== before) {
+          // The offer needs the stored report first. Preserve any changes made to that row by the callback.
+          const patch = this.#o.redactor().redactJson({ proposalId }, 'store', { thread: null });
+          t.prepare('UPDATE imports SET report = json_patch(report, ?) WHERE id = ?').run([
+            JSON.stringify(patch.value),
+            id,
+          ]);
+        }
         if (importer?.readOnce !== true || state === 'reading') return;
         forgetInput(t, this.#o.blobs(), id);
         if (keepsInput !== undefined && handed !== null) {
-          const again = this.#putInput(t, { ...handed, more: keepsInput });
+          const again = putInput(t, this.#o.blobs(), { ...handed, more: keepsInput(t) });
           t.prepare('UPDATE imports SET source_blob = ? WHERE id = ?').run([again, id]);
         }
         settleArchives(t, this.#o.blobs());

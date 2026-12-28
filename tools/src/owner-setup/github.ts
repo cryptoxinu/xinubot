@@ -23,6 +23,9 @@ export const ENVIRONMENTS: Readonly<Record<string, Room>> = {
   // The word that offers a finished release to the Macs that have the app (R-566). It has waited in `release` already.
   offer: { name: 'mac-v*', type: 'tag', wait: 0, isBare: true },
 };
+/** How the draft of a version is called that the owner has let go of. `pnpm release anew` writes it, and nobody offers one. */
+export const endedName = (version: string): string => `Xinu Host ${version} (let go of, offered to nobody)`;
+
 /** What goes into each environment, by the name of the secret. */
 export type Rooms = Record<string, Record<string, string>>;
 

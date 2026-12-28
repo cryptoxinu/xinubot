@@ -50,7 +50,7 @@ export function writeFileItems(
   },
 ): VaultChip[] {
   const { source, path, space, items, clock, audit } = o;
-  const chips = writeItems(t, { space, items, stamp: null, clock, audit });
+  const chips = writeItems(t, { space, items, stamp: null, threadId: '', clock, audit });
   writeTakes(t, { source, items, clock });
   const add = t.prepare(
     'INSERT INTO vault_files (source, item_id, path, stand_in, created_at) VALUES (?, ?, ?, ?, ?)',

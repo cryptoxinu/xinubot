@@ -799,6 +799,45 @@ public struct VaultChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// Who opens the vault, or asks to, is no longer as it was, so each device reads its list again. asked: a device wants to be let in. let_in: a device or the recovery key was. left: one that opened it does so no more. new_key: the owner's key was set up or changed.
+public struct VaultOpeners: Codable, Sendable, Equatable {
+  public var change: Change
+
+  public init(change: Change) {
+    self.change = change
+  }
+
+  public enum Change: OpenEnum {
+    case asked
+    case letIn
+    case left
+    case newKey
+    case unknown(String)
+
+    public static let known: [Self] = [.asked, .letIn, .left, .newKey]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "asked": self = .asked
+      case "let_in": self = .letIn
+      case "left": self = .left
+      case "new_key": self = .newKey
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .asked: "asked"
+      case .letIn: "let_in"
+      case .left: "left"
+      case .newKey: "new_key"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct VaultRemoved: Codable, Sendable, Equatable {
   public var item: ItemId
   public var why: Why
@@ -949,6 +988,60 @@ public struct PlaceAsked: Codable, Sendable, Equatable {
   }
 }
 
+/// A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted".
+public struct NotesAsked: Codable, Sendable, Equatable {
+  public var askId: String
+  public var what: What
+  public var accounts: [String]?
+  public var folders: [String]?
+  public var text: String?
+  public var within: String?
+  public var since: Millis?
+  public var until: Millis?
+  public var limit: Int?
+  public var id: String?
+
+  public init(askId: String, what: What, accounts: [String]? = nil, folders: [String]? = nil, text: String? = nil, within: String? = nil, since: Millis? = nil, until: Millis? = nil, limit: Int? = nil, id: String? = nil) {
+    self.askId = askId
+    self.what = what
+    self.accounts = accounts
+    self.folders = folders
+    self.text = text
+    self.within = within
+    self.since = since
+    self.until = until
+    self.limit = limit
+    self.id = id
+  }
+
+  public enum What: OpenEnum {
+    case look
+    case find
+    case get
+    case unknown(String)
+
+    public static let known: [Self] = [.look, .find, .get]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "look": self = .look
+      case "find": self = .find
+      case "get": self = .get
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .look: "look"
+      case .find: "find"
+      case .get: "get"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct HousePartNow: Codable, Sendable, Equatable {
   public var id: PartId
   public var reach: HouseReach
@@ -1063,6 +1156,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
     case vaultChanged(VaultChanged)
+    case vaultOpeners(VaultOpeners)
     case vaultRemoved(VaultRemoved)
     case unknown(String, JSONValue)
 
@@ -1121,6 +1215,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
       case .vaultChanged: "vault.changed"
+      case .vaultOpeners: "vault.openers"
       case .vaultRemoved: "vault.removed"
       case .unknown(let tag, _): tag
       }
@@ -1200,6 +1295,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
     case "vault.changed": self.payload = .vaultChanged(try values.decode(VaultChanged.self, forKey: .payload))
+    case "vault.openers": self.payload = .vaultOpeners(try values.decode(VaultOpeners.self, forKey: .payload))
     case "vault.removed": self.payload = .vaultRemoved(try values.decode(VaultRemoved.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
@@ -1266,6 +1362,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)
     case .vaultChanged(let value): try values.encode(value, forKey: .payload)
+    case .vaultOpeners(let value): try values.encode(value, forKey: .payload)
     case .vaultRemoved(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
@@ -1285,6 +1382,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case stateChanged(OwnerStateEntry)
     case houseNow(HouseNow)
     case placeAsked(PlaceAsked)
+    case notesAsked(NotesAsked)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1293,6 +1391,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
       case .stateChanged: "state.changed"
       case .houseNow: "house.now"
       case .placeAsked: "place.asked"
+      case .notesAsked: "notes.asked"
       case .unknown(let tag, _): tag
       }
     }
@@ -1318,6 +1417,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case "state.changed": self.payload = .stateChanged(try values.decode(OwnerStateEntry.self, forKey: .payload))
     case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
     case "place.asked": self.payload = .placeAsked(try values.decode(PlaceAsked.self, forKey: .payload))
+    case "notes.asked": self.payload = .notesAsked(try values.decode(NotesAsked.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -1332,6 +1432,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case .stateChanged(let value): try values.encode(value, forKey: .payload)
     case .houseNow(let value): try values.encode(value, forKey: .payload)
     case .placeAsked(let value): try values.encode(value, forKey: .payload)
+    case .notesAsked(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

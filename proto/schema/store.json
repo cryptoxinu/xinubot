@@ -99,7 +99,8 @@
         "type": { "type": "text", "mark": "metadata" },
         "payload": { "type": "json", "mark": "content" },
         "at": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "vault_chip_thread": { "type": "text", "optional": true, "mark": "metadata" }
       }
     },
     "messages": {
@@ -1445,7 +1446,9 @@
         "key": { "type": "text", "mark": "metadata" },
         "import_id": { "type": "text", "mark": "metadata" },
         "proposal_id": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "said_count": { "type": "integer", "optional": true, "mark": "metadata" },
+        "said_digest": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["key"]
     },
@@ -2471,6 +2474,12 @@
         "choice_count": { "type": "integer", "mark": "metadata" },
         "choice_state": { "type": "text", "values": ["held", "closing", "asked"], "mark": "metadata" },
         "choice_asked": { "type": "integer", "mark": "metadata" },
+        "choice_reminder": {
+          "type": "text",
+          "values": ["vault_were_always", "vault_new_value"],
+          "optional": true,
+          "mark": "metadata"
+        },
         "signed_scope": { "type": "json", "optional": true, "mark": "content" },
         "held_names": { "type": "json", "optional": true, "mark": "content" },
         "card_limit": { "type": "json", "optional": true, "mark": "metadata" },
@@ -2504,7 +2513,8 @@
         "plain": { "type": "json", "mark": "content" },
         "offered": { "type": "integer", "values": [0, 1], "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "held_by": { "type": "text", "optional": true, "mark": "metadata" }
+        "held_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "source_thread": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["item_id", "version"]
     },

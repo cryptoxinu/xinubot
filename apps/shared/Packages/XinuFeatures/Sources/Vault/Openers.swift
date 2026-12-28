@@ -72,7 +72,6 @@ struct Opener: Equatable, Identifiable {
 
 private struct OpenersSheet: View {
   let lost: DeviceId?
-  @State private var isClosedForGood = false
   @State private var isBusy = false
   @State private var problem: String?
   @State private var removing: Opener?
@@ -84,18 +83,13 @@ private struct OpenersSheet: View {
       if let desk {
         OpenersView(
           openers: Opener.all(desk.devices, desk.content, own: desk.ownDevice, now: desk.now),
-          lost: lost, opens: desk.content.opens, isClosedForGood: isClosedForGood,
-          problem: problem, act: act, remove: { removing = $0 })
+          lost: lost, opens: desk.content.opens, isClosed: desk.content.isClosed,
+          mayBegin: desk.mayBegin, problem: problem, act: act, remove: { removing = $0 })
       }
     } foot: { _ in
       foot.disabled(isBusy).padding(.top, Space.page)
     }
-    .task {
-      try? await desk?.readDevices()
-      if desk?.content.opens == false {
-        isClosedForGood = (try? await desk?.isClosedForGood()) ?? false
-      }
-    }
+    .task { try? await desk?.readDevices() }
     .confirmationDialog(
       Text(verbatim: "Remove \(removing?.name ?? "it")?"), isPresented: isRemoving,
       titleVisibility: .visible, presenting: removing
@@ -130,7 +124,7 @@ private struct OpenersSheet: View {
         "Change the vault’s key", symbol: Compat.isPhone ? "faceid" : "touchid", size: .large,
         id: "openers.change"
       ) { run { try await $0.changeKey(reason: "Give your vault a new key") } }
-    } else if isClosedForGood {
+    } else if desk?.content.isClosed == true, desk?.mayBegin == true {
       Pill("Start again", size: .large, id: "openers.start_over") { isStartingOver = true }
     }
   }
@@ -156,10 +150,9 @@ private struct OpenersSheet: View {
     (isBusy, problem) = (true, nil)
     Task {
       defer { isBusy = false }
-      do {
-        try await work(desk)
-        isClosedForGood = false
-      } catch WorkspaceError.notSigned {} catch { problem = Words.problem(error) }
+      do { try await work(desk) } catch WorkspaceError.notSigned {} catch {
+        problem = Words.problem(error)
+      }
     }
   }
 }
@@ -169,7 +162,9 @@ struct OpenersView: View {
   let openers: [Opener]
   var lost: DeviceId?
   let opens: Bool
-  var isClosedForGood = false
+  var isClosed = false
+  /// Whether this build may give the vault a new beginning.
+  var mayBegin = true
   var problem: String?
   let act: (Opener) -> Void
   let remove: (Opener) -> Void
@@ -217,9 +212,11 @@ struct OpenersView: View {
     if opens {
       return "Each device needs your face or finger. Your Mac alone opens only what is on “Always”."
     }
-    return isClosedForGood
-      ? "No device and no recovery key opens it any more. What is in it stays closed."
-      : "This \(Compat.deviceWord) can’t yet. Let it in on a device that opens the vault."
+    guard !isClosed else {
+      return "No device and no recovery key opens it any more. What is in it stays closed."
+        + (mayBegin ? "" : " This version of Xinu Bot can’t start it again yet.")
+    }
+    return "This \(Compat.deviceWord) can’t yet. Let it in on a device that opens the vault."
   }
 
   private func row(_ opener: Opener) -> some View {

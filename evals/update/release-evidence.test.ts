@@ -5,11 +5,26 @@ import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, wr
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { because } from '../../daemon/src/update/release.ts';
 import { filled } from '../../tools/src/host-app.ts';
 import { ROOT } from '../../tools/src/lib.ts';
-import { type Body, PREFIX, TEAM, evidenceOf, run as runOf } from '../test/update/evidence-fixture.ts';
-import { type App, LOGS, PERMISSIONS, PROGRAMS, RIGHTS, STAND_INS, TRIES } from './evidence-lists.ts';
+import { parsed } from '../../tools/src/workflows.ts';
+import { type Body, LOGS, PREFIX, TEAM, evidenceOf, run as runOf } from '../test/update/evidence-fixture.ts';
+import { UNREAD, logsOf } from './evidence-flows.ts';
+import {
+  type App,
+  FOR_NOTES,
+  PERMISSIONS,
+  PROGRAMS,
+  RIGHTS,
+  type RightsFile,
+  STAND_INS,
+  TRIES,
+  rightsOf,
+  textsOf,
+} from './evidence-lists.ts';
+import { fieldsOf } from './evidence-record.ts';
 import type { Tree } from './evidence-tree.ts';
 import { type Given, REQUIREMENTS, type Result, checkEvidence, lineOf, mayGoOn } from './release-evidence.ts';
 
@@ -52,17 +67,17 @@ const PACKAGES = [
   { name: 'shipped-one', version: '1.0.0', shipped: true, licence: 'MIT' },
   { name: 'tool-one', version: '2.0.0', shipped: false, licence: 'ISC' },
 ];
-const PART = { name: 'a-model', version: '3' };
+const PART = { name: 'a-model', version: '3', source: 'https://example.com/a-model', digest: 'd1' };
 const FILES = (app: App): string[] => ['Contents/Info.plist', `Contents/MacOS/${app}`, 'Contents/PkgInfo'];
 const flowOf = (flow: string): string => readFileSync(join(ROOT, '.github/workflows', flow), 'utf8');
 
 /** The evidence of a release in which all is right, made anew for each test. */
-const evidence = (): Record<string, Body> =>
+const evidence = (workflow = flowOf('release-mac.yml')): Record<string, Body> =>
   evidenceOf({
     ...{ commit: COMMIT, ran: RAN, files: FILES, schemaVersion: 41, document: null },
     packages: [...PACKAGES, { ...PART, shipped: true, licence: 'MIT' }],
     services: { ids: ['one', 'two'], leftOut: [] },
-    workflow: flowOf('release-mac.yml'),
+    workflow,
   });
 const tree: Tree = {
   ...{ commit: () => COMMIT, isClean: () => true, schemaVersion: () => 41 },
@@ -221,6 +236,14 @@ const [RELEASE, OFFER, TESTFLIGHT] = ['release', 'offer', 'testflight'].map((r) 
   string[],
 ];
 
+/** Both rights that a bot needs for Notes, with the apps that the exception names. */
+const forNotes =
+  (programs: string[], program: string, names: string[]): Bend =>
+  (e) => {
+    for (const right of Object.keys(FOR_NOTES.rights))
+      put([...programs, program, right], right.includes('exception') ? names : true)(e);
+  };
+
 /** One thing that is wrong, in the evidence of the requirement. */
 const WRONG: Readonly<Record<string, Bend[]>> = {
   gates: [
@@ -253,9 +276,14 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put([...HOST, DAEMON, 'com.apple.security.get-task-allow'], true),
     put([...HOST, VM], {}),
     put(['team'], 'EXAMPLE123'),
+    // One of the two for Notes does nothing alone, and the exception is for no other app and for no other program.
+    ...Object.entries(FOR_NOTES.rights).map(([right, value]) => put([...CLIENT, BOT, right], value)),
+    forNotes(CLIENT, BOT, ['com.apple.Notes', 'com.apple.mail']),
+    forNotes(HOST, VM, ['com.apple.Notes']),
   ],
   'permission-texts': [
     put(['apps', 'client', 'texts', 'NSCameraUsageDescription'], 'Why.'),
+    cut('apps', 'client', 'texts', 'NSMicrophoneUsageDescription'),
     cut('apps', 'host', 'texts', 'NSContactsUsageDescription'),
   ],
   'stand-ins': [
@@ -273,6 +301,9 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put(['packages', 2, 'licence'], null),
     put(['packages', 2, 'licence'], 'GPL-3.0'),
     put(['packages', 2, 'shipped'], false),
+    put(['packages', 2, 'source'], 'https://example.com/another'),
+    put(['packages', 2, 'digest'], 'd2'),
+    cut('packages', 2, 'digest'),
   ],
   faults: [put(['audit', 'advisories'], HIGH), put(['relay'], [OF_RELAY])],
   leaks: [put(['apps', 'host', 'findings'], 1), add(['apps', 'host', 'files'], 'Contents/more')],
@@ -451,6 +482,15 @@ test('release_evidence: the checkout is held to the tag, and one that cannot be 
   assert.deepEqual(openOf(seen), {});
 });
 
+/** A job that somebody adds to a workflow of the release, and that nothing is wrong with. */
+const ONE_MORE = `  one_more:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo done
+
+`;
+
 test('release_evidence: a workflow that breaks rule 10 is refused', async (t) => {
   const [MAC, OFFER, PHONE] = ['release-mac.yml', 'release-offer.yml', 'testflight.yml'];
   const check = '      - run: >-\n          scripts/release-check.sh "$RUNNER_TEMP/out"';
@@ -463,7 +503,7 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
     [MAC, 'runs-on: ubuntu-24.04', 'runs-on: self-hosted'],
     [OFFER, 'environment: offer', 'environment: release'],
     [OFFER, '    environment: offer\n', ''],
-    [OFFER, 'needs: release_check\n', 'needs: release_facts\n'],
+    [OFFER, 'needs: release_check\n', 'needs: signed\n'],
     // Another program in the place of the check, and the right one that is asked or heard in another way.
     [MAC, check, other],
     [OFFER, check, other],
@@ -475,6 +515,9 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
     [OFFER, '\njobs:\n', '\nenv:\n  NODE_OPTIONS: --import=./other.ts\n\njobs:\n'],
     [OFFER, '\njobs:\n', '\ndefaults:\n  run:\n    shell: bash {0} || true\n\njobs:\n'],
     [OFFER, '  release_check:\n', '  release_check:\n    continue-on-error: true\n'],
+    // The check would read the log of a job that may still write into it, and nobody that of a new one.
+    [MAC, '    needs: publish\n', '    needs: host_app\n'],
+    [OFFER, '  release_check:\n', `${ONE_MORE}  release_check:\n`],
     // A second way out.
     [
       MAC,
@@ -489,8 +532,37 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
       assert.ok(text.includes(from), from);
       return text.replace(from, () => to);
     };
-    await blocks(t, 'workflows', 'FAIL', { tree: { workflow } });
+    // The logs are those of a run of the changed workflow, so that nothing but the change speaks against it.
+    const { logs } = evidence(workflow(MAC));
+    const bend = (lab: Lab): void => void Object.assign(lab.files['logs'] ?? {}, logs);
+    await blocks(t, 'workflows', 'FAIL', { tree: { workflow }, bend });
   }
+});
+
+test('release_evidence: every job of both workflows is in the evidence, or has a reason why it is not', async (t) => {
+  const jobsOf = (file: string): string[] => Object.keys(fieldsOf(fieldsOf(parsed(flowOf(file)))['jobs']));
+  const unread = {
+    'release-mac.yml': ['release_check'],
+    'release-offer.yml': ['signed', 'release_check', 'offer'],
+  };
+  // What the workflows have today, word by word. A new job is missing here until somebody has thought about its log.
+  assert.deepEqual(jobsOf('release-mac.yml'), [...LOGS, ...unread['release-mac.yml']]);
+  assert.deepEqual(jobsOf('release-offer.yml'), unread['release-offer.yml']);
+  assert.deepEqual(logsOf(fieldsOf(parsed(flowOf('release-mac.yml')))), LOGS);
+  for (const [file, names] of Object.entries(unread)) {
+    const reasons = Object.entries(UNREAD[file as keyof typeof UNREAD]);
+    assert.deepEqual(reasons.map(([name]) => name).sort(), [...names].sort());
+    for (const [name, reason] of reasons) assert.ok(reason.length > 20, name);
+  }
+
+  // The workflow itself says which logs there have to be: one more job that the check waits for, and its log is missing.
+  const more = (flow: string): string =>
+    flowOf(flow).replace('  release_check:\n', () => `${ONE_MORE}  release_check:\n`);
+  const workflow = (flow: string): string =>
+    flow === 'release-mac.yml'
+      ? more(flow).replace('    needs: publish\n', '    needs: [publish, one_more]\n')
+      : flowOf(flow);
+  await blocks(t, 'logs', 'NOT PROVEN', { tree: { workflow } }, /^nobody read the log of one_more$/);
 });
 
 test('release_evidence: before the trials only the two records of the owner may be missing', async (t) => {
@@ -523,6 +595,27 @@ test('release_evidence: a service that this build leaves out is not asked for, w
   await blocks(t, 'directory', 'FAIL', told('Another reason'));
 });
 
+test('release_evidence: Notes rights require the permission text', async (t) => {
+  const bend = (lab: Lab): void =>
+    forNotes(CLIENT, BOT, ['com.apple.Notes'])(lab.files['entitlements'] ?? {});
+  await blocks(t, 'permission-texts', 'FAIL', { bend }, /Notes/);
+});
+
+test('release_evidence: the Notes permission text requires both rights', async (t) => {
+  const bend = (lab: Lab): void =>
+    put(['apps', 'client', 'texts', FOR_NOTES.text], 'Why.')(lab.files['permission-texts'] ?? {});
+  await blocks(t, 'permission-texts', 'FAIL', { bend }, /Notes/);
+});
+
+test('release_evidence: the chat app may hold what a bot needs for Notes, and need not', async (t) => {
+  assert.deepEqual(openOf(await resultsOf(t)), {});
+  const bend = (lab: Lab): void => {
+    forNotes(CLIENT, BOT, ['com.apple.Notes'])(lab.files['entitlements'] ?? {});
+    put(['apps', 'client', 'texts', FOR_NOTES.text], 'Why.')(lab.files['permission-texts'] ?? {});
+  };
+  assert.deepEqual(openOf(await resultsOf(t, { bend })), {});
+});
+
 test('release_evidence: a line stays one line, whatever the evidence says', () => {
   const said = lineOf({ id: 'x', what: 'y', state: 'FAIL', why: 'a\n::error::b\u001b[2J' });
   assert.equal(said, 'FAIL        x: y (a?::error::b?[2J)');
@@ -542,11 +635,16 @@ test('release_evidence: the fixed lists are those that signing and the apps have
         yes !== undefined ? true : (text ?? [...list.matchAll(/<string>([^<]*)</g)].map((m) => m[1])),
       ]),
     );
-  for (const [file, rights] of Object.entries(RIGHTS)) {
+  const oneOf = (seen: unknown, all: unknown[], why: string): void =>
+    assert.ok(
+      all.some((one) => isDeepStrictEqual(seen, one)),
+      why,
+    );
+  for (const file of Object.keys(RIGHTS) as RightsFile[]) {
     if (file === 'none') continue;
     const folder = file === 'Release.entitlements' ? 'mac-client' : 'mac';
     const plist = filled(read(`apps/${folder}/Config/${file}`), us);
-    assert.deepEqual(valuesOf(plist), rights(TEAM, PREFIX), file);
+    oneOf(valuesOf(plist), rightsOf(file, TEAM, PREFIX), file);
   }
   const signed = [
     ...read('tools/src/host-app.ts').matchAll(
@@ -559,7 +657,12 @@ test('release_evidence: the fixed lists are those that signing and the apps have
 
   const keys = (text: string): string[] => [...text.matchAll(/NS\w+UsageDescription/g)].map((m) => m[0]);
   assert.deepEqual(keys(read('apps/mac/Config/Info.plist')).sort(), [...PERMISSIONS.host].sort());
-  assert.deepEqual(keys(read('apps/mac-client/project.yml')), PERMISSIONS.client);
+  const asked = keys(read('apps/mac-client/project.yml')).sort();
+  oneOf(
+    asked,
+    textsOf('client').map((all) => [...all].sort()),
+    asked.join(', '),
+  );
 
   // A word that nobody uses any more would never be found, and the search would say nothing.
   const sources = globSync('apps/{mac,mac-client,shared}/**/*.swift', { cwd: ROOT }).map(read);

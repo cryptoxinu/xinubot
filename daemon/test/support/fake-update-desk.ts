@@ -8,7 +8,7 @@ import { isNewer, isVersion } from '../../src/update/versions.ts';
 const CODES = {
   ...{ not_signed: 'bad_signature', wrong_digest: 'bad_signature', not_newer: 'conflict' },
   ...{ macos_old: 'unsupported', no_previous: 'not_found', signature_late: 'bad_signature' },
-  no_login_item: 'unsupported',
+  ...{ no_login_item: 'unsupported', no_quiet: 'conflict' },
 } as const;
 export type DeskReason = keyof typeof CODES;
 export class DeskRefusal extends Error {
@@ -48,7 +48,7 @@ export class FakeUpdateDesk {
   /** The next higher epoch counts: the owner has signed for the data of before. */
   #returns = false;
   readonly #used = new Set<string>();
-  #ordered: { release: ReleaseEntry; until: number; keyId: string } | null = null;
+  #ordered: { release: ReleaseEntry; until: number; keyId: string; night: number } | null = null;
   #isReady = false;
 
   constructor(p: DeskParts) {
@@ -69,7 +69,8 @@ export class FakeUpdateDesk {
     this.#returns = false;
   }
 
-  order(authority: OwnerSigned, r: ReleaseEntry): void {
+  /** `night`: the end of the one that it was given for. */
+  order(authority: OwnerSigned, r: ReleaseEntry, night = Infinity): void {
     this.#ordered = null;
     this.#isReady = false;
     this.#atLogin();
@@ -80,7 +81,7 @@ export class FakeUpdateDesk {
     if (r.bundleId !== bundleId) throw new DeskRefusal('not_signed');
     if (!isNewer(r.version, this.#p.version())) throw new DeskRefusal('not_newer');
     if (!isVersion(r.minMacos) || isNewer(r.minMacos, macos)) throw new DeskRefusal('macos_old');
-    this.#ordered = { release: r, until: now() + ORDER_MS, keyId: authority.keyId };
+    this.#ordered = { release: r, until: now() + ORDER_MS, keyId: authority.keyId, night };
   }
   forget(): void {
     this.#ordered = null;
@@ -108,6 +109,7 @@ export class FakeUpdateDesk {
       const { version } = this.#order(digest);
       if (!isReady) throw new DeskRefusal('not_signed');
       this.#atLogin();
+      if (this.#p.now() >= (this.#ordered?.night ?? Infinity)) throw new DeskRefusal('no_quiet');
       return version;
     } finally {
       this.#ordered = null;

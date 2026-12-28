@@ -209,7 +209,6 @@ private final class Bench: Sendable {
   @Test func besideAnotherWriterNothingIsDoneInTheDataFolder() async throws {
     let b = try Bench()
     let other = try await OtherWriter(in: b.scratch.url)
-    defer { other.end() }
     let before = try FileManager.default.subpathsOfDirectory(atPath: b.scratch.url.path).sorted()
     await #expect(
       throws: HelperFailure(.conflict, "another Xinu Bot is using this data folder")
@@ -226,7 +225,7 @@ private final class Bench: Sendable {
     #expect(b.box.notices.withLock { $0.isEmpty } && b.launcher.count == 0)
     // The other one has ended, and all goes on by itself.
     b.box.mayNotStart.withLock { $0 = nil }
-    other.end()
+    await other.end()
     b.clock.advance(10)
     while b.launcher.count == 0 {
       await b.supervisor.start()
@@ -238,7 +237,7 @@ private final class Bench: Sendable {
     #expect(ran.withLock { $0 })
     // The daemon takes the same lock, so none is left here.
     let next = try await OtherWriter(in: b.scratch.url)
-    next.end()
+    await next.end()
   }
 
   /// The builds are changed by another program, and that takes its time.

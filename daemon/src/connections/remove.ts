@@ -6,7 +6,7 @@ import { family, settleCards } from './cards.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import { endWithOthers, programWith } from './programs.ts';
-import { descriptorOf, suiteOf } from './registry.ts';
+import { descriptorNow, descriptorOf, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
 import {
   allRows,
@@ -86,6 +86,7 @@ export class Removals {
           reason: undefined,
         },
       });
+      descriptorNow(x)?.removing?.(t, x);
       this.#p.signals()?.bindingChanged(t, x.id);
       this.#p.grants()?.suspendAccount(t, x.id);
       this.#p.holds()?.hold(t, x.id);

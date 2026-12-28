@@ -7,6 +7,7 @@ import { HeardThings } from '../../src/house/heard.ts';
 import type { Kind } from '../../src/house/model.ts';
 import { readPart } from '../../src/house/rows.ts';
 import { type Moved, movedBy, saysWhatItMoves } from '../../src/house/runs.ts';
+import { sayWhatOf } from '../../src/house/words.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
@@ -81,6 +82,25 @@ test('house.unsaid: a bot can pick no word out of another sentence of the owner'
   ])
     assert.equal(says(own), false, own);
   assert.equal(says('Hall switch is a lamp', ''), false);
+});
+
+test('house.unsaid: the owner can use the suggested sentence with a colon in the name', async (t) => {
+  const name = 'Desk: Lamp';
+  const h = await chatHouse(t, (d) => {
+    d.has(1, { name: 'Light', kind: 'switch', told: { power: 'off' }, limits: UNSAID });
+  });
+  await h.calls('name', { part: prt(1), alias: name }, { said: `Call it ${name}` });
+  const part = h.part(1) ?? assert.fail('no switch');
+  assert.equal(part.nameBy, 'owner');
+  const refusal = h.act(1, 'power', 'on').outcomes[0]?.words ?? '';
+  const example = (line: string) => line.match(/such as "([^"]+)"/)?.[1] ?? assert.fail(line);
+  const said = example(refusal);
+  assert.equal(saysWhatItMoves(said, part.name, 'a lamp'), true, said);
+  assert.equal(said, 'Desk: Lamp switches a lamp');
+  assert.equal(example(sayWhatOf([part])), said);
+  assert.equal(saysWhatItMoves(said, 'Desk Lamp', 'a lamp'), false);
+  await h.calls('runs', { part: part.id, runs: 'a lamp' }, { said });
+  assert.equal(h.part(1)?.limits.unsaid, false);
 });
 
 test('house.unsaid: in the chat only a whole sentence of the owner opens a thing, and a garage stays shut', async (t) => {

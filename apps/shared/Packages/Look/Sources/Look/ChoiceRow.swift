@@ -11,6 +11,7 @@ public struct ChoiceRow: View {
   private let id: String
   private let action: () -> Void
   @SwiftUI.State private var picks = 0
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(
     key: String, text: Text, state: State = .open, id: String, action: @escaping () -> Void
@@ -46,6 +47,8 @@ public struct ChoiceRow: View {
           .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
+      // Large letters fill the height of a row, and one choice would run on into the next.
+      .padding(.vertical, textSize.isAccessibilitySize ? Space.s : 0)
       .frame(minHeight: Compat.isPhone ? Size.touch : Size.choice)
     }
     .buttonStyle(RowStyle())
@@ -136,6 +139,7 @@ public struct AnswerRow: View {
   private let id: String
   private let action: () -> Void
   @ScaledMetric(relativeTo: .callout) private var checkSize = Size.pointer
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(
     _ title: Text, line: Text? = nil, isPicked: Bool, prominentCheck: Bool = false,
@@ -150,14 +154,16 @@ public struct AnswerRow: View {
   }
 
   public var body: some View {
+    // Large letters are higher than a circle at the top of the row, which would stand above its own line then.
+    let isOnLine = prominentCheck || textSize.isAccessibilitySize
     Button(action: action) {
-      HStack(alignment: prominentCheck ? .firstTextBaseline : .top, spacing: Space.card) {
-        if prominentCheck {
+      HStack(alignment: isOnLine ? .firstTextBaseline : .top, spacing: Space.card) {
+        if isOnLine {
           let side = min(Size.touch, max(Size.pointer, checkSize))
           // One line in the title's font gives the circle its centre and its baseline at every size.
           Text(verbatim: "x").font(Letters.message.medium).hidden()
             .frame(width: side).frame(minHeight: side)
-            .overlay { RoundCheck(isPicked: isPicked, side: side, prominent: true) }
+            .overlay { RoundCheck(isPicked: isPicked, side: side, prominent: prominentCheck) }
             .accessibilityHidden(true)
         } else {
           RoundCheck(isPicked: isPicked).padding(.top, Size.line * 2)

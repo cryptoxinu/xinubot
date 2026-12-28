@@ -214,7 +214,7 @@ import XinuVerify
     let shown = try #require(model.grant)
     #expect(
       GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
-        $0.value == GrantWords.sentence(.tainted)
+        $0.value.hasPrefix("It also works after the bot has read outside text")
       }, "the page says what it lets in")
     model.end(of: model.reading, isVisible: true)
     await model.sign()
@@ -405,12 +405,15 @@ import XinuVerify
     }
     let narrow = lines()
     #expect(narrow.contains { $0.contains("C0123") && $0.contains("mara, tom") })
-    #expect(narrow.contains { $0.hasPrefix("It asks you first once the bot has read") })
-    #expect(narrow.contains { $0.hasPrefix("It asks you first before private") })
+    #expect(
+      narrow.contains { $0.hasPrefix("It asks you first once the bot has read outside text") })
+    #expect(narrow.contains { $0.hasPrefix("It asks you first before private information") })
     grant.coversTainted = true
     grant.coversDisclosure = true
-    #expect(lines().contains { $0.hasPrefix("It also works after the bot has read outside text") })
-    #expect(lines().contains("It may send private information along."))
+    let wide = lines()
+    #expect(wide.contains { $0.hasPrefix("It also works after the bot has read outside text") })
+    #expect(wide.contains("It may send private information along."))
+    #expect(!wide.contains { $0.hasPrefix("It asks you first") })
   }
 
   @Test func aFileIsShownAsItIsSigned() throws {

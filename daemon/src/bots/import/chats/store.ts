@@ -1,15 +1,15 @@
-import { createHash } from 'node:crypto';
 import type { Reader } from '../../../engine/rows.ts';
 import { ownerZone } from '../../../engine/zone.ts';
 import type { IdPrefix } from '../../../ids.ts';
 import type { Indexer } from '../../../memory/indexer.ts';
-import { digests } from '../../../memory/tombstones.ts';
 import type { Tx } from '../../../store/index.ts';
+import { KINDS } from '../../../vault/kinds.ts';
 import type { Keys } from '../keys.ts';
 import { goesOn } from '../registry.ts';
 import { Ended } from '../types.ts';
 import { goneOf, isIn, without } from './gone.ts';
 import { type KeptMessage, sourcesOf } from './index.ts';
+import { Reach } from './reach.ts';
 import type { OldMessage } from './recognise.ts';
 
 export interface ChatStoreParts {
@@ -21,6 +21,22 @@ export interface ChatStoreParts {
   keys: Keys;
 }
 
+/** What stands in a kept text for a value that was taken out of it: its stand-in, or without a vault the kind of it. */
+const KINDS_OF_VALUES = [...new Set(Object.values(KINDS).map((k) => k.short))].join('|');
+const TAKEN = new RegExp(String.raw`\[(?:removed|vault): [^\][\n]{0,400}\]|\b(?:${KINDS_OF_VALUES})\b`);
+/** Whether this can be what is left of a text: what stands between the values stands in it too, in the same order. */
+function isLeftOf(kept: string, text: string): boolean {
+  if (kept === text) return true;
+  if (!TAKEN.test(kept)) return false;
+  let at = 0;
+  for (const part of kept.split(TAKEN)) {
+    const found = text.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return true;
+}
+
 /** The conversations that are kept, each under its key, and with it in the index of the search. */
 export class ChatStore {
   readonly #p: ChatStoreParts;
@@ -29,15 +45,48 @@ export class ChatStore {
     this.#p = p;
   }
 
-  /** What a conversation is known by. `begins`: its name in the file, and its first message. */
+  /**
+   * What a conversation is known by. `begins`: its name in the file, and its first message. `path`: empty for one that the
+   * file gives an id, as the same one can stand in another file the next time.
+   */
   keyOf(r: Reader, path: string, begins: string): string {
     return this.#p.keys.of(r, path, begins, `chat:${this.#p.space}`);
   }
+  /** Whether something under this key was here before, or was removed. */
+  isKnown(r: Reader, chat: string): boolean {
+    return this.#p.keys.before(r, chat).was !== 'new' || goneOf(r, chat).length > 0;
+  }
   /** By which these messages are known again, with a key of this installation. */
   digestOf(r: Reader, said: readonly OldMessage[]): string {
-    const all = createHash('sha256');
-    for (const { on, who, text } of said) all.update(JSON.stringify([on ?? null, who, text]));
-    return digests(r)(all.digest('hex'));
+    return new Reach(said).to(said.length).digest(r);
+  }
+
+  /**
+   * Whether something else is here than what stands at the same places of the file. Then the file is no later state of
+   * what is here, and nothing of it may be put behind that.
+   */
+  isOther(r: Reader, chat: string, said: readonly OldMessage[]): boolean {
+    const mark = this.#p.keys.markOf(r, chat);
+    if (mark !== null && mark.count <= said.length)
+      return this.digestOf(r, said.slice(0, mark.count)) !== mark.digest;
+    // The file is shorter than what is here, or that is from before the digest was kept.
+    const rows = r
+      .prepare(
+        "SELECT position, speaker, text FROM imported_chats WHERE chat = ? AND position < ? AND text <> ''",
+      )
+      .all([chat, said.length]);
+    return rows.some((x) => {
+      const m = said[Number(x['position'])];
+      return m === undefined || m.who !== x['speaker'] || !isLeftOf(String(x['text']), m.text);
+    });
+  }
+  /** The same for one that is being written, which was looked at with its last write. */
+  #isOtherNow(t: Tx, chat: string, read: Reach): boolean {
+    const mark = this.#p.keys.markOf(t, chat);
+    if (mark !== null && mark.digest === read.agreed) return false;
+    const isOther = this.isOther(t, chat, read.said);
+    if (!isOther) read.agreed = mark?.digest ?? null;
+    return isOther;
   }
 
   /**
@@ -66,9 +115,14 @@ export class ChatStore {
   /**
    * Before each write, in its own transaction: throws once the import was stopped or removed, and says which of these are
    * still to be written. The owner may have had some removed since they were read, and another import that reads the same
-   * folder may have been faster with others.
+   * folder may have been faster with others. `other`: by now something else is here of these, so nothing of them is written.
+   * `reads`: how far each of them was read.
    */
-  look(t: Tx, messages: readonly KeptMessage[]): (m: KeptMessage) => boolean {
+  look(
+    t: Tx,
+    messages: readonly KeptMessage[],
+    reads: ReadonlyMap<string, Reach>,
+  ): { isOpen: (m: KeptMessage) => boolean; other: string[] } {
     if (!goesOn(t, this.#p.importId)) throw new Ended();
     const there = t.prepare(
       'SELECT position FROM imported_chats WHERE chat = ? AND position BETWEEN ? AND ?',
@@ -81,14 +135,24 @@ export class ChatStore {
         return [chat, { gone: goneOf(t, chat), here }];
       }),
     );
-    return ({ chat, position }) => {
-      const of = known.get(chat);
-      return of === undefined || !(of.here.has(position) || isIn(of.gone, position));
+    const other = new Set(
+      [...known.keys()].filter((chat) => {
+        const read = reads.get(chat);
+        return read !== undefined && this.#isOtherNow(t, chat, read);
+      }),
+    );
+    return {
+      isOpen({ chat, position }) {
+        const of = known.get(chat);
+        if (other.has(chat)) return false;
+        return of === undefined || !(of.here.has(position) || isIn(of.gone, position));
+      },
+      other: [...other],
     };
   }
 
   /** Messages that follow each other in their conversations. They are found from this transaction on. */
-  add(t: Tx, messages: readonly KeptMessage[]): void {
+  add(t: Tx, messages: readonly KeptMessage[], reads: ReadonlyMap<string, Reach>): void {
     const { newId, now, indexer, importId, space, keys } = this.#p;
     const put = t.prepare(
       `INSERT INTO imported_chats (id, chat, space, import_id, position, speaker, said_at, text, created_at)
@@ -98,7 +162,13 @@ export class ChatStore {
       put.run([newId('och'), m.chat, space, importId, m.position, m.who, m.at, t.clean(m.text, null), now()]);
     const chats = Map.groupBy(messages, (m) => m.chat);
     const zone = ownerZone(t);
-    for (const chat of chats.keys()) if (keys.before(t, chat).was === 'new') keys.put(t, chat, null);
+    for (const chat of chats.keys()) {
+      if (keys.before(t, chat).was === 'new') keys.put(t, chat, null);
+      const read = reads.get(chat);
+      if (read === undefined || read.count <= (keys.markOf(t, chat)?.count ?? 0)) continue;
+      read.agreed = read.digest(t);
+      keys.mark(t, chat, read.count, read.agreed);
+    }
     indexer().put(
       t,
       [...chats.values()].flatMap((all) =>

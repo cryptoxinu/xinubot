@@ -22,10 +22,11 @@ import { type Policy, type ProposedAction, storedFacts } from '../policy/types.t
 import type { CallContext, Clock } from '../ports.ts';
 import type { RouteHandler, RouteInput } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { flagsOf, restoredWords, warned } from '../voices/card.ts';
+import { flagsOf, restoredWords, warned, wholeText } from '../voices/card.ts';
 import { type Drafts, isReviewWarning } from '../voices/drafts.ts';
 import { type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import { retarget } from '../voices/retarget.ts';
+import { isAsStated } from '../voices/stated.ts';
 import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn } from './effect.ts';
@@ -265,6 +266,8 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     }
     const { action } = p.frozen;
     if (!sameJson(d.target, action.target)) return refuse(MOVED);
+    // The sheet that the owner signs shows what was stated when it was judged.
+    if (!isAsStated(t, d, wholeText(text.trim(), d), action.facts.shown)) return refuse(MOVED);
     const { id: actionId } = o.effects().insert(t, p.frozen);
     o.policy().offer(t, actionId);
     o.drafts().save(t, { ...d, state: 'prepared', actionId });
@@ -313,7 +316,7 @@ function answerOf(r: Reader, d: Draft, text: string, actionId: string): PrepareA
     ...{ floor: a.decision.floor || earlier.length > 0, rules: a.decision.rules },
     ...{ choices, covers, earlier, ...flagsOf(d) },
     ...restoredWords(d),
-    ...warned(d, text),
+    ...warned(d, text, a.facts.shown ?? []),
     ...(grant === undefined ? {} : { grant }),
   };
 }

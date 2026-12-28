@@ -11,6 +11,7 @@ import { developerTools } from '../../src/tools/shell/developer.ts';
 import { profile } from '../../src/tools/shell/profile.ts';
 import type { Job, MacSandbox } from '../../src/tools/shell/runner.ts';
 import { ownRuntime } from '../../src/tools/shell/runtime.ts';
+import { tryProfile } from '../../src/try/profile.ts';
 import { readerRules } from '../../src/web/fetch/page-process.ts';
 import { type Lab, ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
@@ -127,6 +128,16 @@ test('other_processes.embedder', ON_MAC, async (t) => {
   const [file, pid] = [lookIn(lab), await planted(t)];
   const rules = `${profileFor({ program: PY, file, socket: join(lab.tmp, 's') })}
     (allow file-read-metadata) (allow process-exec file-read* (subpath "${TOOLS}"))`;
+  assert.equal(await under(rules, file, pid), 'end\n');
+});
+
+test('other_processes.try', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const [file, pid] = [lookIn(lab), await planted(t)];
+  const [door, way] = [join(lab.root, 'model.sock'), join(lab.root, 'gateway.sock')];
+  const places = { program: lab.files, data: lab.tmp, door, way };
+  const rules = `${tryProfile({ runtime: { program: PY, libraries: [] }, ...places })}
+    (allow file-read-metadata file-test-existence) (allow process-exec file-read* (subpath "${TOOLS}"))`;
   assert.equal(await under(rules, file, pid), 'end\n');
 });
 

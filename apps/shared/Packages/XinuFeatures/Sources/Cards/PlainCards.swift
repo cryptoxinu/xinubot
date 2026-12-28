@@ -11,28 +11,55 @@ public enum TextModule: CardModule {
   public static let look = CardLook.bubble
   private static let blocksInThread = 6
 
-  public static func model(_ card: CardRecord) throws -> String {
+  public static func model(_ card: CardRecord) throws -> TextCard {
     guard case .text(let body) = card.body else { throw WrongBody() }
-    return body.markdown
+    return body
   }
 
-  public static func actions(_ model: String, _ status: CardStatus) -> [CardAction] { [] }
+  public static func actions(_ model: TextCard, _ status: CardStatus) -> [CardAction] { [] }
+
+  public static func row(_ model: TextCard, _ context: CardContext) -> some View {
+    words(of: model) { MarkdownView($0, limit: blocksInThread, more: context.open) }
+  }
+
+  public static func detail(_ model: TextCard, _ context: CardContext) -> some View {
+    words(of: model) { MarkdownView($0) }
+  }
 
   @ViewBuilder
-  public static func row(_ model: String, _ context: CardContext) -> some View {
-    if model.allSatisfy(\.isWhitespace) {
+  private static func words(
+    of model: TextCard, _ drawn: (String) -> MarkdownView
+  ) -> some View {
+    if model.markdown.allSatisfy(\.isWhitespace) {
       nothing
     } else {
-      MarkdownView(model, limit: blocksInThread, more: context.open)
+      VStack(alignment: .leading, spacing: Space.m) {
+        drawn(model.markdown)
+        if let words = model.wordsForNotes { SaveInNotes(words: words) }
+      }
     }
   }
 
-  @ViewBuilder
-  public static func detail(_ model: String, _ context: CardContext) -> some View {
-    if model.allSatisfy(\.isWhitespace) { nothing } else { MarkdownView(model) }
-  }
-
   private static var nothing: some View { Text("Nothing in it").foregroundStyle(Tint.text2) }
+}
+
+extension TextCard {
+  /// Share the original text, including anything beyond the thread's preview.
+  var wordsForNotes: String? { saveIn == .notes ? markdown : nil }
+}
+
+/// Bots write nothing in Notes (R-640). The owner saves it with the share sheet, and nobody tells the app whether they did,
+/// so nothing here says that it was saved.
+private struct SaveInNotes: View {
+  let words: String
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: Space.xs) {
+      SharePill("Save in Notes", symbol: "note.text", id: "text.notes", words: words)
+      Text("Pick Notes in the list that opens.").font(Letters.small).foregroundStyle(Tint.text2)
+    }
+    .frame(maxWidth: .infinity, alignment: .trailing)
+  }
 }
 
 public enum TableModule: CardModule {

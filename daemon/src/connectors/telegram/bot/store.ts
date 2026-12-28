@@ -12,10 +12,20 @@ import type { Attached, BotMessage } from './methods.ts';
 // mirror has no trigger of its own: whoever changes a row here changes both.
 
 const SEQ = 'telegram.seq';
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
+/** What all of it takes on the disk at the most, counted along with every change here. */
+const SIZE = 'telegram.size';
 /** Of all accounts together (rule 25). */
 export const MOST_KEPT = 200 * 1000 ** 2;
+/** So much is left when some had to go, so that not every message after that makes room anew. */
+const LEFT = 0.95;
+/**
+ * What one message takes at the most: its row, the copy of its words in the mirror, the index of them there, and the two
+ * indexes of the table. `tg.store_size` holds it against the pages of a real file.
+ */
+const BYTES = `(600 + octet_length(labels) + 3 * (octet_length(text) + octet_length(sender) + octet_length(chat_title))
+  + ifnull(octet_length(attachment), 0))`;
+/** What may be read: nothing that was set aside, and nothing whose words have gone. */
+const VISIBLE = "withheld = 0 AND chat_title <> ''";
 
 export interface StoredMessage {
   seq: number;
@@ -59,6 +69,29 @@ export const labelsOf = (space: string, account: string, chat: string): Labels =
   ...{ spaces: [space], private: true, untrusted: true },
   privateSources: [sourceRef(account, chat)],
 });
+/** Null while nobody has counted. */
+const sizeOf = (r: Reader): number | null => {
+  const known = meta(r, SIZE);
+  return known === null ? null : Number(known);
+};
+const bytesOf = (r: Reader, seqs: readonly number[]): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT ifnull(sum(${BYTES}), 0) AS n FROM telegram_messages WHERE seq IN (SELECT value FROM json_each(?))`,
+      )
+      .get([JSON.stringify(seqs)])?.['n'] ?? 0,
+  );
+const resize = (t: Tx, by: number): void =>
+  void t
+    .prepare('UPDATE meta SET value = CAST(max(0, CAST(value AS INTEGER) + ?) AS TEXT) WHERE key = ?')
+    .run([by, SIZE]);
+/** Where a message was written: never more than the limit is kept, not even until the night (rule 25). */
+function holdLimit(t: Tx, now: number, most: number): void {
+  const size = sizeOf(t);
+  if (size === null || size > most) shrink(t, now, most);
+}
+
 const attachmentText = (a: Attached | undefined, mask: MaskSecrets): string | null =>
   a === undefined
     ? null
@@ -72,7 +105,7 @@ export function keepMessage(
   t: Tx,
   a: { id: string; space: string },
   m: BotMessage,
-  o: { isOwn: boolean; mask: MaskSecrets; now: number },
+  o: { isOwn: boolean; mask: MaskSecrets; now: number; most?: number },
 ): boolean {
   const known = t.prepare(
     'SELECT 1 AS n FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ?',
@@ -84,7 +117,8 @@ export function keepMessage(
        labels, withheld, created_at, own, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
   ).run([
     ...[seq, a.id, m.chat.id, m.id, m.at, o.isOwn ? '' : o.mask(m.from.name).text],
-    ...[o.mask(m.chat.title).text, o.mask(m.text).text, attachmentText(m.attachment, o.mask)],
+    // A chat without a name is known by its number, as an empty name says that the words have gone.
+    ...[o.mask(m.chat.title).text || m.chat.id, o.mask(m.text).text, attachmentText(m.attachment, o.mask)],
     ...[JSON.stringify(labelsOf(a.space, a.id, m.chat.id)), o.now, o.isOwn ? 1 : 0, m.replyTo ?? null],
   ]);
   setMeta(t, SEQ, String(seq), o.now);
@@ -92,6 +126,8 @@ export function keepMessage(
   t.prepare(
     'UPDATE telegram_messages SET withheld = 0 WHERE account_id = ? AND chat_id = ? AND withheld = 1',
   ).run([a.id, m.chat.id]);
+  resize(t, bytesOf(t, [seq]));
+  holdLimit(t, o.now, o.most ?? MOST_KEPT);
   return true;
 }
 /**
@@ -102,7 +138,7 @@ export function editMessage(
   t: Tx,
   account: string,
   m: BotMessage,
-  o: { mask: MaskSecrets; now: number },
+  o: { mask: MaskSecrets; now: number; most?: number },
 ): void {
   const row = t
     .prepare(
@@ -111,14 +147,19 @@ export function editMessage(
     .get([account, m.chat.id, m.id]);
   if (row === undefined) return;
   const seq = Number(row['seq']);
+  const before = bytesOf(t, [seq]);
   take(t, seq);
   t.prepare('UPDATE telegram_messages SET text = ?, attachment = ?, edited_at = ? WHERE seq = ?').run([
     ...[o.mask(m.text).text, attachmentText(m.attachment, o.mask), m.editedAt ?? o.now, seq],
   ]);
   put(t, seq);
+  resize(t, bytesOf(t, [seq]) - before);
+  holdLimit(t, o.now, o.most ?? MOST_KEPT);
 }
 
 function drop(t: Tx, seqs: readonly number[]): void {
+  if (seqs.length === 0) return;
+  resize(t, -bytesOf(t, seqs));
   for (const seq of seqs) {
     take(t, seq);
     t.prepare('DELETE FROM telegram_messages WHERE seq = ?').run([seq]);
@@ -130,15 +171,6 @@ const seqsOf = (r: Reader, where: string, params: (string | number)[]): number[]
     .all(params)
     .map((x) => Number(x['seq']));
 
-/** Which of these are kept here, by their ids at the service. */
-export const keptOf = (r: Reader, account: string, chat: string, ids: readonly string[]): string[] =>
-  r
-    .prepare(
-      `SELECT message_id FROM telegram_messages WHERE account_id = ? AND chat_id = ?
-         AND message_id IN (SELECT value FROM json_each(?))`,
-    )
-    .all([account, chat, JSON.stringify(ids)])
-    .map((x) => String(x['message_id']));
 export const dropMessages = (t: Tx, account: string, chat: string, ids: readonly string[]): void =>
   drop(
     t,
@@ -147,6 +179,13 @@ export const dropMessages = (t: Tx, account: string, chat: string, ids: readonly
     ]),
   );
 export const dropAccount = (t: Tx, account: string): void => drop(t, seqsOf(t, 'account_id = ?', [account]));
+
+/** Those of these rows that are of this account. */
+export const dropOf = (t: Tx, account: string, seqs: readonly number[]): void =>
+  drop(
+    t,
+    seqsOf(t, 'account_id = ? AND seq IN (SELECT value FROM json_each(?))', [account, JSON.stringify(seqs)]),
+  );
 
 /** How the ledger names messages: nobody can tell from it which chat they were of. */
 export function digestsOf(r: Reader, account: string, chat: string, ids: readonly string[]): string[] {
@@ -173,12 +212,14 @@ export const withholdAll = (t: Tx, account: string): void =>
   void t.prepare('UPDATE telegram_messages SET withheld = 1 WHERE account_id = ?').run([account]);
 export const giveBackAll = (t: Tx, account: string): void =>
   void t.prepare('UPDATE telegram_messages SET withheld = 0 WHERE account_id = ?').run([account]);
-export const hasWithheld = (r: Reader, account: string): boolean =>
+export const hasWithheld = (r: Reader, account: string, chat: string): boolean =>
   r
-    .prepare('SELECT 1 AS n FROM telegram_messages WHERE account_id = ? AND withheld = 1 LIMIT 1')
-    .get([account]) !== undefined;
+    .prepare(
+      'SELECT 1 AS n FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND withheld = 1 LIMIT 1',
+    )
+    .get([account, chat]) !== undefined;
 
-// -- What may be read: nothing that is withheld
+// -- What may be read
 
 /** The words of a question as the index takes them. Null when there is no word in it. */
 function matchOf(query: string): string | null {
@@ -189,7 +230,7 @@ function matchOf(query: string): string | null {
 export const chatsIn = (r: Reader, account: string): { id: string; title: string; lastAt: number }[] =>
   r
     .prepare(
-      `SELECT chat_id, chat_title, max(at) AS last FROM telegram_messages WHERE account_id = ? AND withheld = 0
+      `SELECT chat_id, chat_title, max(at) AS last FROM telegram_messages WHERE account_id = ? AND ${VISIBLE}
        GROUP BY chat_id ORDER BY last DESC, chat_id`,
     )
     .all([account])
@@ -198,7 +239,7 @@ export function chatIn(r: Reader, account: string, chat: string): { title: strin
   const row = r
     .prepare(
       `SELECT chat_title, (SELECT min(at) FROM telegram_messages WHERE account_id = ?1 AND chat_id = ?2) AS since
-       FROM telegram_messages WHERE account_id = ?1 AND chat_id = ?2 AND withheld = 0
+       FROM telegram_messages WHERE account_id = ?1 AND chat_id = ?2 AND ${VISIBLE}
        ORDER BY at DESC, seq DESC LIMIT 1`,
     )
     .get([account, chat]);
@@ -222,7 +263,7 @@ export function messagesIn(
   if (place === undefined) return [];
   return r
     .prepare(
-      `SELECT * FROM telegram_messages WHERE account_id = ?1 AND chat_id = ?2 AND withheld = 0
+      `SELECT * FROM telegram_messages WHERE account_id = ?1 AND chat_id = ?2 AND ${VISIBLE}
          AND (?3 IS NULL OR (at, seq) < (?3, ?4)) ORDER BY at DESC, seq DESC LIMIT ?5`,
     )
     .all([account, chat, place === null ? null : Number(place['at']), Number(place?.['seq'] ?? 0), limit])
@@ -231,10 +272,25 @@ export function messagesIn(
 export function messageIn(r: Reader, account: string, chat: string, id: string): StoredMessage | null {
   const row = r
     .prepare(
-      `SELECT * FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND withheld = 0`,
+      `SELECT * FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND ${VISIBLE}`,
     )
     .get([account, chat, id]);
   return row === undefined ? null : messageOf(row);
+}
+/** The same where it matters why there is none. `gone_words`: it is known, and nothing of what it said is kept. */
+export function messageOrWhy(
+  r: Reader,
+  account: string,
+  chat: string,
+  id: string,
+): StoredMessage | 'gone_words' | null {
+  const row = r
+    .prepare(
+      `SELECT * FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND withheld = 0`,
+    )
+    .get([account, chat, id]);
+  if (row === undefined) return null;
+  return row['chat_title'] === '' ? 'gone_words' : messageOf(row);
 }
 export function searchIn(
   r: Reader,
@@ -247,7 +303,7 @@ export function searchIn(
   return r
     .prepare(
       `SELECT m.* FROM telegram_messages_fts f JOIN telegram_messages m ON m.seq = f.rowid
-       WHERE telegram_messages_fts MATCH ? AND m.account_id = ? AND m.withheld = 0 AND m.at >= ?
+       WHERE telegram_messages_fts MATCH ? AND m.account_id = ? AND m.withheld = 0 AND m.chat_title <> '' AND m.at >= ?
          AND m.chat_id IN (SELECT value FROM json_each(?)) ORDER BY m.at DESC, m.seq DESC LIMIT ?`,
     )
     .all([match, account, o.since, JSON.stringify(o.chats), o.limit])
@@ -257,11 +313,11 @@ export function searchIn(
 export const messagesSince = (r: Reader, account: string, seq: number, limit: number): StoredMessage[] =>
   r
     .prepare(
-      'SELECT * FROM telegram_messages WHERE account_id = ? AND withheld = 0 AND seq > ? ORDER BY seq LIMIT ?',
+      `SELECT * FROM telegram_messages WHERE account_id = ? AND ${VISIBLE} AND seq > ? ORDER BY seq LIMIT ?`,
     )
     .all([account, seq, limit])
     .map(messageOf);
-/** When the other person last wrote there. */
+/** When the other person last wrote there, also when the words of it have gone since. */
 export function lastFromThem(r: Reader, account: string, chat: string): number | null {
   const row = r
     .prepare(
@@ -273,35 +329,100 @@ export function lastFromThem(r: Reader, account: string, chat: string): number |
 
 // -- What goes by itself (rules 19 and 25)
 
-/** By the days of each account. With none, the words go after an hour and the bare row after a day. */
-export function expire(t: Tx, a: { id: string; keepDays: number }, now: number): void {
-  const old = (ms: number): number[] => seqsOf(t, 'account_id = ? AND at < ?', [a.id, now - ms]);
-  if (a.keepDays > 0) return drop(t, old(a.keepDays * DAY));
-  drop(t, old(DAY));
-  for (const seq of seqsOf(t, "account_id = ? AND created_at < ? AND text || sender || chat_title <> ''", [
-    ...[a.id, now - HOUR],
-  ])) {
+/** The words, the names and the search for them go. What stays says that the message is known, and when it came. */
+function blank(t: Tx, seqs: readonly number[]): void {
+  if (seqs.length === 0) return;
+  const before = bytesOf(t, seqs);
+  const clear = t.prepare(
+    "UPDATE telegram_messages SET text = '', sender = '', chat_title = '', attachment = NULL WHERE seq = ?",
+  );
+  for (const seq of seqs) {
     take(t, seq);
-    t.prepare(
-      "UPDATE telegram_messages SET text = '', sender = '', chat_title = '', attachment = NULL WHERE seq = ?",
-    ).run([seq]);
+    clear.run([seq]);
   }
+  resize(t, bytesOf(t, seqs) - before);
 }
-/** The oldest go first when there is more than `most`. */
-export function shrink(t: Tx, most = MOST_KEPT): void {
-  drop(
+const HAS_WORDS = "(text <> '' OR sender <> '' OR chat_title <> '' OR attachment IS NOT NULL)";
+/** What was kept so long ago goes. */
+export const dropOlder = (t: Tx, account: string, than: number): void =>
+  drop(t, seqsOf(t, 'account_id = ? AND at < ?', [account, than]));
+/** The same for the words alone, by when they came here. */
+export const blankOlder = (t: Tx, account: string, than: number): void =>
+  blank(t, seqsOf(t, `account_id = ? AND created_at < ? AND ${HAS_WORDS}`, [account, than]));
+/** The words of these messages of one account, given as `<chat>:<id>`. */
+export const blankThese = (t: Tx, account: string, names: readonly string[]): void =>
+  blank(
     t,
-    t
+    seqsOf(
+      t,
+      `account_id = ? AND ${HAS_WORDS} AND chat_id || ':' || message_id IN (SELECT value FROM json_each(?))`,
+      [account, JSON.stringify(names)],
+    ),
+  );
+/** Counts all of it, and the oldest go when it is more than `most`. */
+export function shrink(t: Tx, now: number, most = MOST_KEPT): void {
+  const count = (): number =>
+    Number(t.prepare(`SELECT ifnull(sum(${BYTES}), 0) AS n FROM telegram_messages`).get([])?.['n'] ?? 0);
+  if (count() > most) {
+    const over = t
       .prepare(
-        `SELECT seq FROM (
-           SELECT seq, sum(200 + 2 * octet_length(text) + octet_length(sender) + octet_length(chat_title)
-             + ifnull(octet_length(attachment), 0)) OVER (ORDER BY seq DESC) AS upto FROM telegram_messages)
+        `SELECT seq FROM (SELECT seq, sum(${BYTES}) OVER (ORDER BY seq DESC) AS upto FROM telegram_messages)
          WHERE upto > ?`,
       )
-      .all([most])
-      .map((x) => Number(x['seq'])),
-  );
+      .all([Math.floor(most * LEFT)]);
+    drop(
+      t,
+      over.map((x) => Number(x['seq'])),
+    );
+  }
+  setMeta(t, SIZE, String(count()), now);
 }
+
+// -- One chat as a thing that the owner takes away
+
+/** How the refs of chats begin. */
+export const CHAT = 'tgc:';
+/** What a chat is called where the owner forgets it. The number of a person does not stand in it. */
+export const chatRef = (r: Reader, account: string, chat: string): string =>
+  `${CHAT}${digests(r)(`telegram chat ${account} ${chat}`)}`;
+export interface KeptChat {
+  ref: string;
+  account: string;
+  chat: string;
+  title: string;
+  lastAt: number;
+  seqs: number[];
+}
+/** The chats behind these refs, with all that is kept of them, also what was set aside. */
+export function chatsBehind(r: Reader, refs: readonly string[]): KeptChat[] {
+  const wanted = new Set(refs.filter((ref) => ref.startsWith(CHAT)));
+  return wanted.size === 0 ? [] : chatsKept(r).filter((c) => wanted.has(c.ref));
+}
+/** For the owner alone: every chat of which something is kept, the newest first. */
+export function chatsKept(r: Reader): KeptChat[] {
+  return r
+    .prepare(
+      `SELECT account_id, chat_id, max(chat_title) AS title, max(at) AS last, json_group_array(seq) AS seqs
+       FROM telegram_messages GROUP BY account_id, chat_id ORDER BY last DESC, chat_id`,
+    )
+    .all([])
+    .map((x) => ({
+      ...{ ref: chatRef(r, String(x['account_id']), String(x['chat_id'])), account: String(x['account_id']) },
+      ...{ chat: String(x['chat_id']), title: String(x['title']), lastAt: Number(x['last']) },
+      seqs: JSON.parse(String(x['seqs'])) as number[],
+    }));
+}
+export const textsOf = (r: Reader, seqs: readonly number[]): { seq: number; at: number; text: string }[] =>
+  r
+    .prepare('SELECT seq, at, text FROM telegram_messages WHERE seq IN (SELECT value FROM json_each(?))')
+    .all([JSON.stringify(seqs)])
+    .map((x) => ({ seq: Number(x['seq']), at: Number(x['at']), text: String(x['text']) }));
+/** The rows go whole, and with them the name of the chat. */
+export const forgetChats = (t: Tx, refs: readonly string[]): void =>
+  drop(
+    t,
+    chatsBehind(t, refs).flatMap((c) => c.seqs),
+  );
 
 export const attachmentOf = (a: Attached): JsonObject => ({
   kind: a.kind,
