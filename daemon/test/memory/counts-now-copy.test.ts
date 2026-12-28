@@ -162,22 +162,30 @@ test('copy.chain: after a purge the owner can forget the restored middle value t
 test('copy.guess: a guess leaves a restored value in doubt for recall and a task', async (t) => {
   const s = await lab(t);
   await s.goes('forget', 'Bonn');
-  const home = () =>
-    s.x.store.readTx((r) =>
-      resolveInputs(
+  const threadId = s.x.chat();
+  const home = async () => {
+    await s.x.tell(threadId, 'Local news, please.');
+    return s.x.store.readTx((r) => {
+      const latest = r
+        .prepare("SELECT run_id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC LIMIT 1")
+        .get([threadId]);
+      const runId = latest?.['run_id'];
+      assert.ok(typeof runId === 'string');
+      return resolveInputs(
         r,
         { title: 'Local news', inputs: [{ name: 'lives in', type: 'place', required: true }] },
-        { bot: 'primary', space: 'work', threadId: 'thr_none', runId: 'run_none', at: s.x.clock.now() },
-      ),
-    );
+        { bot: 'primary', space: 'work', threadId, runId, at: s.x.clock.now() },
+      );
+    });
+  };
   const input = { name: 'lives in', value: 'Porto', from: 'memory' };
   const open = { inputs: [{ ...input, isOpen: true }], missing: [] };
-  assert.deepEqual(home(), open);
-  await s.x.tell(s.x.chat(), 'I might live in Porto.');
-  assert.deepEqual(home(), open);
+  assert.deepEqual(await home(), open);
+  await s.x.tell(threadId, 'I might live in Porto.');
+  assert.deepEqual(await home(), open);
   assert.match(await s.asked(), MAYBE);
   await s.x.tell(s.x.chat(), 'I live in Porto.');
-  assert.deepEqual(home(), { inputs: [input], missing: [] });
+  assert.deepEqual(await home(), { inputs: [input], missing: [] });
 });
 
 test('copy.standing: even a single surviving value can be in doubt for a task', async (t) => {
