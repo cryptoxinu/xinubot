@@ -152,7 +152,7 @@ function mayGoOn(word: string, after: string): boolean {
 
 /** So many words of a password nobody has linked to it are looked at for the job behind them. */
 const MOST_BEFORE_A_JOB = 6;
-const GIVES =
+export const GIVES =
   /^(?:with|using|use|via|enter|type|try|take|mit|nimm|gib|gebe|tippe?|benutze?|verwende|con|usa|usando|avec|utilise|com|use|met|gebruik)$/;
 /** "The password from the vault", "I gave you", "zurücksetzen": which password it is, or what is done with it. */
 const SAYS_WHICH =

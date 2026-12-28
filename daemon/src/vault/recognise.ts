@@ -10,6 +10,7 @@ import { alsoRead, atEdges } from './edges.ts';
 import { figures, withSigns } from './figures.ts';
 import { type Before, contextOf, follows } from './followup.ts';
 import { cardParts, forms } from './forms.ts';
+import { given } from './given.ts';
 import { type Found, type FoundBy, isSecretField } from './kinds.ts';
 import { isListed } from './listed.ts';
 export type { Before, Found };
@@ -241,6 +242,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
     ...phrases(said, list),
     ...more,
     ...nextSentence(said, list),
+    ...given(said, list),
   ];
   const named = [
     ...exact,

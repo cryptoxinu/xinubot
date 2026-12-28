@@ -315,7 +315,7 @@ function without(f: Found, start: number, end: number): Found {
   return { ...own, start, end };
 }
 
-const SIGNS_IN =
+export const SIGNS_IN =
   /(?<!\p{L})(?:log(?:ging|ged)?[ -]?(?:in|into|on)|sign(?:ing|ed)?[ -]?in(?:to)?|user(?:name)?|account|admin|anmeld\p{L}*|melde?|einlogg\p{L}*|zugang\p{L}*|konto|\p{L}*konto|benutzer\p{L}*|entra[r]?|inicia\p{L}*|sesión|cuenta|usuario|connexion|connecte\p{L}*|compte|identifiant|accedi|accesso|utente|entrare)(?!\p{L})/iu;
 /** Between a user name and its password. */
 const JOINS =
@@ -385,7 +385,7 @@ const endsWithCue = (lead: string): boolean => {
     TAKES.test(word)
   );
 };
-const TAKES =
+export const TAKES =
   /^(?:takes|wants|needs|with|use|enter|type|press|mit|nimmt|will|braucht|con|pide|lleva|avec|prend|demande)$/;
 /** "P 2250", "50317716 K", "b two six": the letter of a code that stands apart. */
 function withLetter(text: string, f: Found): Found {
