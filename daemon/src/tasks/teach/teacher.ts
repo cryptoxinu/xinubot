@@ -24,7 +24,6 @@ import { leftOver, saysNothingElse } from './items.ts';
 import { MAX_OWN } from '../../skills/library.ts';
 import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wish, known } from './keep.ts';
-import { isTainted } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
 import type { Proposal } from './proposal.ts';
 import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
@@ -336,10 +335,9 @@ export class Teacher {
         const read = this.read(r, w, ask.messageIds);
         const { tasks } = this.#p.keep.around(r, w);
         holdsTask(ask, tasks);
-        const isFromOutside = isTainted(r, w.threadId);
         const known = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
         const todo = read.said.flatMap((s) =>
-          meantIn(s, read.statements, known, ask, isFromOutside, tasks).map((x): Placed =>
+          meantIn(s, read.statements, known, ask, tasks).map((x): Placed =>
             s.announced === 'sure' ? { ...x, asks: true } : x,
           ),
         );
@@ -379,15 +377,14 @@ export class Teacher {
     const done = taughtOf(t, [m.messageId]);
     const now = this.#p.clock.now();
     let open = false;
-    const isFromOutside = isTainted(t, m.threadId);
     const isLate = waitedForOwner(t, m.messageId);
     const { tasks } = this.#p.keep.around(t, m);
     for (const s of statements) {
       if (!OURS.has(s.home) || s.setting === true) continue;
       if (done.some((d) => d.start < s.end && s.start < d.end)) continue;
       // What code doubts counts when the reading of the memory pass says so too: it has read the same words. It never
-      // takes anything away so, and where text from outside was read the owner says it or taps it (R-529).
-      const mayAgree = s.act === undefined && !isFromOutside && s.mayBeText !== true;
+      // takes anything away so. Where text from outside was read, `carryOut` asks the owner first (R-529, R-709).
+      const mayAgree = s.act === undefined && s.mayBeText !== true;
       const agreed =
         mayAgree &&
         !pointsAtWork(wordsAt(said, s)) &&
@@ -618,7 +615,6 @@ function meantIn(
   statements: readonly Placed[],
   known: readonly TaughtRow[],
   { as, task, sentence, change }: TeachAsk,
-  isFromOutside: boolean,
   tasks: readonly KnownTask[],
 ): Placed[] {
   const all = sentencesAsked(s.words, sentence);
@@ -640,16 +636,8 @@ function meantIn(
     as === undefined ||
     (x.home === HOME_OF[as].home && x.act === HOME_OF[as].act) ||
     (x.act !== undefined && x.act === HOME_OF[as].act);
-  // What an undo is of is held against the owner's words where it is done, whatever form they have.
-  if (isFromOutside && as !== 'undo') {
-    // A page can talk a model into it. Then the owner's own words have to say it (SEC-362), and they tap (R-529).
-    const own = ours.filter(isAs);
-    if (own.length > 0) return own;
-    throw new XinuError(
-      'policy_blocked',
-      'this chat has read text from outside, and these words of the owner do not say that they are to be kept: ask the owner',
-    );
-  }
+  // A page can talk a model into this call. It passes no words but the owner's own (SEC-362), and where text from outside
+  // was read, all that code is not sure of is a question to them before anything is kept (R-529, R-709: `carryOut`).
   const read = (x: Placed): Placed => {
     if (x.sure) return x;
     if (as === undefined) {

@@ -162,6 +162,8 @@ interface Way {
   isOneAsk?: boolean;
   /** An ordinary row edit from a device, without a proposal decision. */
   directEdit?: boolean;
+  /** The owner has tapped that this row goes, so what was read before does not matter. */
+  isTapped?: boolean;
   /** A correction by hand stays in the conversation of the figure being reviewed. */
   reviewThread?: string;
 }
@@ -492,6 +494,16 @@ export class RecordStore {
     if (c.slug === FIGURES && keepsDrafts(c)) restoreFigure(t, this.#p.proposals(), c, id, priorRev);
   }
 
+  /**
+   * Whether the owner is asked before a bot takes this row away: they have written in it, and something from outside was
+   * read (R-709). Of a booking and of an approved row no bot may ask, whatever was read.
+   */
+  asksToRemove(t: Tx, c: Collection, w: { recordId: string; origin: Origin; labels: Labels }): boolean {
+    if (isOwner(w.origin) || !(w.origin === 'untrusted' || w.labels.untrusted)) return false;
+    const row = this.#byId(t, c, w.recordId);
+    if (c.slug === TRIPS || (keepsDrafts(c) && isApproved(row.data))) return false;
+    return [...deciders(revisionsOf(t, row.id)).values()].some((x) => x.origin === 'owner');
+  }
   /** Rule 5: the row stays with its history, and Undo brings it back. */
   remove(
     t: Tx,
@@ -504,16 +516,15 @@ export class RecordStore {
       evidence: Evidence[];
       changeId?: string;
     } & By,
-    way: Pick<Way, 'directEdit'> = {},
+    way: Pick<Way, 'directEdit' | 'isTapped'> = {},
   ): Written {
     const row = this.#byId(t, c, w.recordId);
     if (w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
     if (way.directEdit === true && c.slug === FIGURES && keepsDrafts(c)) requireNoPendingFigure(t, row);
-    const fromOutside = w.origin === 'untrusted' || w.labels.untrusted;
-    const isTheirs = (): boolean =>
-      [...deciders(revisionsOf(t, row.id)).values()].some((x) => x.origin === 'owner');
     // Taking a row away would replace all that the owner wrote in it (rule 12).
-    if (!isOwner(w.origin) && ((fromOutside && isTheirs()) || (keepsDrafts(c) && isApproved(row.data))))
+    const isHeld =
+      (way.isTapped !== true && this.asksToRemove(t, c, w)) || (keepsDrafts(c) && isApproved(row.data));
+    if (!isOwner(w.origin) && isHeld)
       throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
         reason: 'owner_values',
       });

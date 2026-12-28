@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, QuestionCard } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { evidenceFor } from '../../src/trackers/evidence.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
 import type { Values } from '../../src/trackers/types.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { rest } from '../support/engine-start.ts';
+import { calls, says } from '../support/loop-lab.ts';
+import { DEVICE, codeIs } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { FROM_OUTSIDE, MONEY, byHand, eur, trackerLab } from './support/lab.ts';
 
@@ -150,15 +152,41 @@ test('origin.owner_wins: nothing from outside replaces what the owner wrote, pro
   const cleared = await x.use(thread, 'upsert', upsert({ firm: 'Birch' }, { amount: null }));
   assert.equal(cleared.value.proposals?.length, 1);
   assert.deepEqual(x.row(id).data['amount'], eur(100));
-  assert.equal(
-    await x.refused(thread, 'remove', { collection: 'pipeline', recordId: id, reason: 'The page says so' }),
-    'policy_blocked: owner_values',
-  );
   // A bot in a chat with nothing from outside may correct a value that is not protected; its Undo is one tap.
   const clean = x.chat();
   await x.tell(clean, 'Birch: next step is to write.');
   await x.use(clean, 'upsert', upsert({ firm: 'Birch' }, { next_step: 'Write' }));
   assert.equal(x.row(id).data['next_step'], 'Write');
+});
+
+test('origin.removed: after something from outside a row of the owner goes by their tap alone, and they are asked (R-709)', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  const { id } = (await x.edit(byHand({ firm: 'Birch', next_step: 'Wait' }))) as { id: string };
+  const thread = x.chat({ labels: FROM_OUTSIDE });
+  const args = { collection: 'pipeline', recordId: id, reason: 'It is over' };
+  const asked = async (words: string, answer: string): Promise<void> => {
+    x.script.add(
+      calls({ name: 'tool_call', args: { op: 'call', name: 'tracker', operation: 'remove', args } }),
+    );
+    x.script.add(says('All right.'));
+    const run = await x.ask(thread, words);
+    assert.equal(x.run(run).needs, 'question');
+    assert.equal(x.row(id).deletedAt, null, 'nothing before the tap');
+    const [card, ...more] = x.openCards('question');
+    assert.ok(card !== undefined && more.length === 0);
+    const body = card.body as unknown as QuestionCard;
+    assert.match(body.prompt, /Birch.*Pipeline.*something from outside/);
+    const now = { body: { ...body, answer }, state: 'resolved' as const, resolvedBy: DEVICE };
+    x.tx((tx) => tx.updateCard(card.id, now));
+    await rest();
+    await x.settled(run);
+    assert.equal(x.run(run).state, 'succeeded');
+  };
+  await asked('What does the page say?', 'Leave it');
+  assert.equal(x.row(id).deletedAt, null);
+  await asked('Take Birch out of the pipeline.', 'Take it out');
+  assert.notEqual(x.row(id).deletedAt, null);
 });
 
 test('evidence.fields: one place for each change, one more for each protected field, and nothing that the source does not say', async (t) => {

@@ -1,4 +1,5 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import { readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { OF_DRAFTS } from '../../voices/figure-question.ts';
@@ -109,6 +110,21 @@ export function askOwnerTool(o: {
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
     summary: (op) => (op === 'screen_help' ? 'Asking you for a hand' : 'Asking you a question'),
   };
+}
+
+/**
+ * What the owner has chosen in this run on the card with these words. Null: they have not. What a device in question says
+ * is no answer.
+ */
+export function chosenIn(t: Tx, runId: string, prompt: string): string | null {
+  const card = t
+    .prepare(
+      `SELECT c.body ->> 'answer' AS answer FROM cards c JOIN devices d ON d.id = c.resolved_by
+       WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
+         AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.rowid DESC LIMIT 1`,
+    )
+    .get([runId, t.clean(prompt, readRun(t, runId).threadId)]);
+  return typeof card?.['answer'] === 'string' ? card['answer'] : null;
 }
 
 /** How the wait for the question of this run ended, and what the model is told of it. Without an answer `answer` is null. */
