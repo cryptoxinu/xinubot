@@ -6808,9 +6808,10 @@ A man who says five words has no key, and the first thing he met was a sheet.
    the time, what was spent of what, and Stop. There is no other card while the work goes on.
 4. **The end reaches him.** The answer of a run that worked in more than one leg is his own request answered: it
    is delivered with a push, through R-437, and is held back only by quiet hours.
-5. **A child is one leg.** A run that another run began ends at its step limit as before (a task that was handed to another
-   bot goes on since R-707, point 3). A long build is the
-   work of the owner's run itself, and children do bounded parts (this corrects L41's rule 1).
+5. **A child is one leg.** A child and a question to another bot end at their step limit as before. A long build is the work of
+   the owner's run itself, and children do bounded parts (this corrects L41's rule 1). Changed by R-707, point 3 (2026-12-28):
+   a task that is handed to another bot goes on leg by leg as an order does, with its own money and talk, and so does each
+   time of a routine, within what one time of it may cost.
 6. **"Wishes" can be handed on.** The installation has no way to the builders' tracker. A row offers "Share",
    the system's own sheet with the list as text: the kind, the tool, the operation, the count. No word of the
    owner is in it.
@@ -10598,4 +10599,4 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 
 *Tests:* `schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.after_reading`, `calendar.floors`, `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
-`legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
+`legs.no_clock`, `legs.plan_busy`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
