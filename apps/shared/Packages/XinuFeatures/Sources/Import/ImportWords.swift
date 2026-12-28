@@ -102,17 +102,20 @@ enum ImportWords {
 
   /// What stands below the line of the conversations, as far as the Mac is with them.
   static func below(_ chats: ImportedChats) -> String {
-    switch chats.state {
+    let count = chats.leftOut ?? 0
+    let left = several(count, "conversation was left out", "conversations were left out").map {
+      "\($0). The import report explains why."
+    }
+    return switch chats.state {
     case .open where chats.pickAgain == true: pickAgain
     case .failed where chats.pickAgain == true:
-      "Not all of them came over. The folder has to be picked once more for the rest."
+      left.map { "\($0) Pick the folder again for a new count." }
+        ?? "Not all of them came over. The folder has to be picked once more for the rest."
     case .reading: "Your Mac reads them now. It goes on when you close this."
     case .kept:
       [
         "They are here. You find them in what your bots know.",
-        several(chats.leftOut ?? 0, "older one was left out", "older ones were left out").map {
-          "\($0)."
-        },
+        left,
         (chats.since ?? 0) == 0
           ? nil : "More has come since they were counted. Import the folder once more for it.",
       ].compactMap(\.self).joined(separator: " ")
