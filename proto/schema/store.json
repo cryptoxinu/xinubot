@@ -706,8 +706,8 @@
     "owner_pin": {
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },
-        "salt": { "type": "text", "mark": "content" },
-        "hash": { "type": "text", "mark": "content" },
+        "salt": { "type": "text", "mark": "metadata" },
+        "hash": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -748,10 +748,10 @@
     "blocked_ways": {
       "columns": {
         "way": { "type": "text", "mark": "metadata" },
-        "address": { "type": "text", "mark": "content" },
+        "digest": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["way", "address"]
+      "primaryKey": ["way", "digest"]
     },
     "device_deeds": {
       "columns": {

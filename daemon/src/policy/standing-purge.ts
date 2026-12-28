@@ -1,0 +1,65 @@
+import { putNotice } from '../engine/health.ts';
+import { entriesIn } from '../memory/people-handles.ts';
+import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Row, Tx } from '../store/index.ts';
+import { handleOf } from './case.ts';
+
+// What a routine may do without a question names the people whom it is for, and what a purge takes out of that. An order
+// counts for exactly the people who stand in it, so one that has nobody left ends: it must never read as one for anybody.
+
+const ENDED =
+  'A routine of yours asks you again before it writes, as somebody for whom you had ordered it was forgotten. Open your routines to look at it.';
+
+/** Rows of orders in force end, and one line says so for all of them. */
+function end(t: Tx, rows: readonly Row[]): void {
+  const gone = t.prepare('DELETE FROM standing_orders WHERE rowid = ?');
+  for (const row of rows) gone.run([Number(row['row_no'])]);
+  if (rows.some((row) => row['revoked_at'] === null))
+    putNotice(t, {
+      ...{ code: 'order_ended', text: ENDED, actions: ['open', 'ack'] },
+      opens: { place: 'routines' },
+    });
+}
+
+/** Told of all that a purge takes, while the people among it still have their addresses. */
+export function forgetInOrders(t: Tx, refs: readonly string[]): void {
+  const people = t
+    .prepare(
+      `SELECT handles FROM entities WHERE id IN (SELECT value FROM json_each(?1))
+         OR merged_into IN (SELECT value FROM json_each(?1))`,
+    )
+    .all([JSON.stringify(refs)]);
+  const gone = new Set(people.flatMap((e) => entriesIn(e['handles'])).map((h) => handleOf(h.value)));
+  if (gone.size === 0) return;
+  const rows = t
+    .prepare('SELECT rowid AS row_no, people, revoked_at FROM standing_orders')
+    .all()
+    .map((row) => ({ row, all: JSON.parse(String(row['people'])) as string[] }))
+    .map(({ row, all }) => ({ row, all, left: all.filter((who) => !gone.has(who)) }))
+    .filter(({ all, left }) => left.length < all.length);
+  const put = t.prepare('UPDATE standing_orders SET people = ? WHERE rowid = ?');
+  for (const { row, left } of rows)
+    if (left.length > 0) put.run([JSON.stringify(left), Number(row['row_no'])]);
+  end(
+    t,
+    rows.filter(({ left }) => left.length === 0).map(({ row }) => row),
+  );
+}
+
+/** Named by itself, or by the account that it acts with. */
+export const orderRows: readonly RowPlace[] = [
+  {
+    ...{ name: 'standing_orders.people', table: 'standing_orders', kind: 'permission', ids: 'sto:' },
+    // Without the people, as they can have changed by the time that it goes.
+    key: (row, digest) =>
+      digest(
+        ['bot', 'automation', 'own_id', 'digest', 'tool', 'operation', 'account', 'message_id']
+          .map((c) => String(row[c]))
+          .join('\n'),
+      ),
+    ...{ at: 'x.created_at', title: "'What a routine may do without a question'" },
+    remove: (t, _, __, rows) => {
+      end(t, rows);
+    },
+  },
+];

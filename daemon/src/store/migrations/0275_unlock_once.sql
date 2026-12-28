@@ -64,11 +64,13 @@ CREATE TABLE standing_orders (
 ) STRICT;
 CREATE INDEX standing_orders_routine ON standing_orders (bot, automation) WHERE revoked_at IS NULL;
 
+-- Whom the owner has blocked, as a digest with the key of this database: it is only ever compared, so a purge of whoever it
+-- was finds no address here, and the block holds on.
 CREATE TABLE blocked_ways (
   way TEXT NOT NULL,
-  address TEXT NOT NULL,
+  digest TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  PRIMARY KEY (way, address)
+  PRIMARY KEY (way, digest)
 ) STRICT;
 
 -- `session:<id>`: the owner proved that this order is theirs. `closed:<way>`: it came while the app was closed. Then `held:<id>`:
