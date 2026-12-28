@@ -50,7 +50,8 @@ const ANSWERS_AT_SITE: ReadonlySet<string> = new Set(['new_site', 'ends_login'])
 const ANSWERS_TO_BOT: ReadonlySet<string> = new Set(['sensitive', 'crossing']);
 const ANSWERS_START: ReadonlySet<string> = new Set([
   ...['mode.ask', 'mode.run_everything', 'ask_first', 'calendar.many'],
-  ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', WHILE_CLOSED],
+  ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', 'picture.unasked'],
+  WHILE_CLOSED,
 ]);
 const ANSWERS_TIGHT: ReadonlySet<string> = new Set(['tight.untrusted', 'tight.disclosure', 'tight.typed']);
 
