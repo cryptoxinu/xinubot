@@ -5,6 +5,7 @@ import {
   isSomebodyHome,
   keepPresenceSmall,
   readPhones,
+  reportsBefore,
   writePresence,
 } from '../../../src/house/rules/presence.ts';
 import { tempStore } from '../../support/temp-store.ts';
@@ -67,6 +68,52 @@ test('house.presence: a phone that says the same again stays known, with one row
   assert.equal(store.readTx((r) => readPhones(r, began + 50 * DAY)).get(PHONE), 'home');
   const rows = store.readTx((r) => r.prepare('SELECT * FROM house_presence').all([]));
   assert.equal(rows.length, 5, 'one a week, and nothing older than 30 days');
+});
+
+test('house.presence: a first delayed report counts only from receipt after cleanup', (t) => {
+  const { store, clock } = tempStore(t);
+  const start = clock.now();
+  const received = start + 28 * DAY;
+  store.tx((x) => {
+    phone(x);
+    writePresence(x, { device: PHONE, state: 'away', at: start }, received);
+    const renewal = received + DAY;
+    writePresence(x, { device: PHONE, state: 'home', at: renewal }, renewal);
+    keepPresenceSmall(x, start + 31 * DAY);
+    keepPresenceSmall(x, start + 32 * DAY);
+  });
+  const before = (at: number) => store.readTx((r) => reportsBefore(r, at).get(PHONE)?.state);
+  assert.equal(before(received), undefined, 'a departure before first contact still counts');
+  assert.equal(before(received + 1), 'unknown');
+  assert.equal(before(received + DAY + 1), 'home');
+});
+
+test('house.presence: a report exactly at the cutoff stays current after cleanup', (t) => {
+  const { store, clock } = tempStore(t);
+  const start = clock.now();
+  const at = start + DAY;
+  const now = at + 30 * DAY;
+  const report = { device: PHONE, state: 'away', at } as const;
+  store.tx((x) => {
+    phone(x);
+    writePresence(x, { device: PHONE, state: 'home', at: start }, start);
+    writePresence(x, report, now - HOUR);
+    keepPresenceSmall(x, now);
+    keepPresenceSmall(x, now);
+  });
+  assert.equal(
+    store.readTx((r) => readPhones(r, now).get(PHONE)),
+    'away',
+  );
+  assert.equal(
+    store.readTx((r) => reportsBefore(r, now).get(PHONE)?.state),
+    'away',
+  );
+  assert.equal(
+    store.tx((x) => writePresence(x, report, now)),
+    null,
+    'a repeat is still a repeat',
+  );
 });
 
 test('ST-313: what a phone has said goes when it is the owner’s no more', (t) => {
