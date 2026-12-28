@@ -289,6 +289,12 @@ const ambiguous = [
   'Red, email Will work & travel receipts',
   'Red, pending my verbal approval',
   'Red, email Will work, school and travel receipts',
+  'Red, pending legal, finance and board approval',
+  'Red, email Will work (and travel) receipts',
+];
+const statements = [
+  'We agreed on the budget and received approval',
+  'Thanks, email will work, I can join',
 ];
 const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
 const REMEMBER_EMAIL = 'Red, remember that you email Dana';
@@ -323,6 +329,10 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
     [body, false, body, ' with '] as const,
     [`“${body}”`, true, body] as const,
     [`“${body}”`, true, body, ' with '] as const,
+  ]),
+  ...statements.flatMap((body) => [
+    [body, true] as const,
+    [body, true, body, ' with '] as const,
   ]),
   ['We agreed on approval criteria', true],
   ['We agreed on approval criteria', true, 'We agreed on approval criteria', ' with '],

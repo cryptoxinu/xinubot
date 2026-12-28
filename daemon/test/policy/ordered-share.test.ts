@@ -1400,9 +1400,16 @@ for (const body of [
   'Red subject to legal and financial clearance',
   'Red, pending approval of the criteria',
   'We agreed on approval criteria, pending final approval',
+  'Red, pending legal, finance and board approval',
+  'Red, upon legal, finance, and board sign-off',
+  'Red, subject to legal (and finance) clearance',
+  'Red, pending legal and signed approval',
   'Red, email Will work, school, and travel receipts',
   'Red, email Will work, travel receipts',
   'Red, email Will work, school & travel receipts',
+  'Red, email Will work (and travel) receipts',
+  'Red, email Will work (and travel receipts)',
+  'Red, email Will work (travel), school and tax receipts',
 ]) {
   for (const marked of [false, true]) {
     const text = marked ? `“${body}”` : body;
@@ -1418,7 +1425,11 @@ for (const body of [
 for (const body of [
   'We agreed on approval criteria',
   'We agreed on the revised approval process',
+  'We agreed on the budget and received approval',
+  'They decided on a venue and got confirmation',
   'Thanks, email will work, I got approval',
+  'Thanks, email will work, I can join',
+  'Thanks, email will work, we should talk',
 ]) {
   for (const order of [`Send ${ANN} subject: Travel: ${body}`, `Send ${ANN}: ${body} with subject: Travel`]) {
     test(`policy.ordered: a statement in ${order}`, async (t) => {
