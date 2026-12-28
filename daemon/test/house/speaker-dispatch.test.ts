@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { HouseActAnswer, Json } from '@xinu/proto';
+import { FakeHousehold, type FakeSpeaker } from '../../../fakes/house/index.ts';
+import { type Aim, type Asked, Nears } from '../../src/house/nears.ts';
+import { until } from '../support/model-lab.ts';
+import { nearHere } from './support/near-here.ts';
+import { act, now, withHouse } from './support/with-daemon.ts';
+
+async function rooms(t: TestContext) {
+  const { d, home } = await withHouse(t, [], nearHere());
+  const speakers = new FakeHousehold();
+  t.after(speakers.close);
+  const kitchen = speakers.speaker('Kitchen');
+  const hall = speakers.speaker('Hall');
+  const study = speakers.speaker('Study');
+  speakers.joins(hall, kitchen);
+  for (const s of speakers.speakers) home.others.add(await speakers.on(s));
+  await d.host.port('house').find();
+  const candidate = `sonos:${kitchen.ref}`;
+  await until('the kitchen is heard', () => now(d).candidates.some((c) => c.key === candidate));
+  await d.phone.change('POST', '/house/pair', { candidate, proof: {} });
+  await until('all three rooms are here', () => now(d).parts.length === 3);
+
+  // ByNear has queued the request. Let the phone change the mark before the process writes its line.
+  const ask = Nears.prototype.ask;
+  const gate: { before?: (action: string) => Promise<void> } = {};
+  t.mock.method(Nears.prototype, 'ask', async function (this: Nears, key: string, aim: Aim, q: Asked) {
+    const soap = q.headers.find(([name]) => name === 'soapaction')?.[1];
+    const action = /#(\w+)"$/.exec(soap ?? '')?.[1];
+    if (action !== undefined) await gate.before?.(action);
+    return ask.call(this, key, aim, q);
+  });
+  const exclude = (s: FakeSpeaker) =>
+    d.phone.change('PATCH', `/house/candidates/${encodeURIComponent(`sonos:${s.ref}`)}`, { notMine: true });
+  const tap = async (value: Json, room = kitchen) => {
+    const part = now(d).parts.find((p) => p.name.startsWith(room.name)) ?? assert.fail(room.name);
+    const answer = await act<HouseActAnswer>(d, { part: part.id, ability: 'media', value, tTap: Date.now() });
+    return answer.outcomes[0];
+  };
+  return { kitchen, hall, study, gate, exclude, tap };
+}
+
+for (const [value, action] of [
+  ['playing', 'Play'],
+  ['paused', 'Pause'],
+  ['next', 'Next'],
+  ['radio', 'SetAVTransportURI'],
+] as const)
+  test(`daemon.speaker_dispatch: excluding a follower stops a queued ${action}`, async (t) => {
+    const { kitchen, hall, gate, exclude, tap } = await rooms(t);
+    if (value === 'paused' || value === 'next') kitchen.play = 'PLAYING';
+    const release = Promise.withResolvers<void>();
+    let waiting = false;
+    gate.before = async (name) => {
+      if (name !== action) return;
+      waiting = true;
+      await release.promise;
+    };
+    const pending = tap(value);
+    try {
+      await until(`${action} waits for dispatch`, () => waiting);
+      await exclude(hall);
+    } finally {
+      release.resolve();
+    }
+    const answer = await pending;
+    assert.deepEqual(kitchen.asked.filter((a) => a.startsWith(action)), []);
+    assert.equal(answer?.result, 'refused');
+    assert.match(answer.words ?? '', /Not mine/);
+    assert.equal((await tap({ volume: 17 }))?.result, 'confirmed');
+    assert.equal(kitchen.volume, 17);
+  });
+
+test('daemon.speaker_dispatch: a mark outside the group leaves its queued Next alone', async (t) => {
+  const { kitchen, study, gate, exclude, tap } = await rooms(t);
+  let changed = false;
+  gate.before = async (action) => {
+    if (action !== 'Next') return;
+    await exclude(study);
+    changed = true;
+  };
+  assert.equal((await tap('next'))?.result, 'confirmed');
+  assert.ok(changed);
+  assert.deepEqual(kitchen.asked.filter((a) => a === 'Next'), ['Next']);
+  assert.equal(kitchen.at, 1);
+});
