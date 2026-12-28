@@ -153,7 +153,8 @@ export class SlackConnector {
       async (c) => {
         const id = text.trim();
         const refused = new Set<string>();
-        const { all, isWhole } = isConversation(id)
+        const direct = isConversation(id);
+        const { all, isWhole } = direct
           ? { all: await this.byId(c, a, [id], refused), isWhole: refused.size === 0 }
           : await this.joined(c, a);
         const wanted = id.toLowerCase();
@@ -166,7 +167,9 @@ export class SlackConnector {
           .sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))
           .slice(0, limit)
           .map((x) => this.#channelOf(a, x));
-        return { items, isWhole: isWhole && current.length === named.length };
+        // A room confirmed while we waited is missing from this inventory. A lookup by id only speaks for itself.
+        const complete = isWhole && current.length === named.length;
+        return { items, isWhole: complete && (direct || rooms.covers(new Set(current.map((x) => x.id)))) };
       },
       o,
     );

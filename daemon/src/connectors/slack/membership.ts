@@ -30,6 +30,12 @@ export class Membership {
     return this.#present.has(id);
   }
 
+  /** Every room currently known to be present must occur in a complete list. */
+  covers(listed: ReadonlySet<string>): boolean {
+    for (const id of this.#present.keys()) if (!listed.has(id)) return false;
+    return true;
+  }
+
   /** Only the first negative after discovery needs to invalidate an unpositioned watch.
    * Repeated checks of an absent DM must let the watcher finish its next look. */
   left(id: string, order: number, end: (departed: string[]) => void): boolean {
