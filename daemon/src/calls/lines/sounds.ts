@@ -19,7 +19,8 @@ export class LineSounds {
   readonly #p: Parts;
   readonly #open = new Map<string, Wire>();
   /** Sound that came before the service had told us the name of its call. */
-  readonly #early = new Map<string, Media>();
+  readonly #early = new Map<string, { media: Media; late: { cancel(): void } }>();
+  readonly #wires = new Set<Wire>();
 
   constructor(speaks: Speaks, p: Parts) {
     this.#speaks = speaks;
@@ -39,8 +40,10 @@ export class LineSounds {
     const late = clock.setTimer(SAYS_MS, () => {
       if (call === null) wire.close();
     });
+    this.#wires.add(wire);
     wire.onClose(() => {
       late.cancel();
+      this.#wires.delete(wire);
       if (call !== null && this.#open.get(call) === wire) this.#open.delete(call);
       for (const end of enders.splice(0)) end();
     });
@@ -79,22 +82,30 @@ export class LineSounds {
     });
   }
   #waits(call: string, media: Media, wire: Wire): void {
-    this.#early.set(call, media);
-    this.#p.clock.setTimer(SAYS_MS, () => {
-      if (this.#early.get(call) !== media) return;
+    this.#forget(call);
+    const late = this.#p.clock.setTimer(SAYS_MS, () => {
       this.#early.delete(call);
       wire.close();
     });
+    this.#early.set(call, { media, late });
   }
   /** The name of a call is known now. */
   waitsFor(call: string): void {
-    const media = this.#early.get(call);
-    if (media === undefined) return;
-    this.#early.delete(call);
-    this.#p.joins(call, media);
+    const early = this.#early.get(call);
+    this.#forget(call);
+    if (early !== undefined) this.#p.joins(call, early.media);
   }
   ends(call: string): void {
-    this.#early.delete(call);
+    this.#forget(call);
     this.#open.get(call)?.close();
+  }
+  #forget(call: string): void {
+    this.#early.get(call)?.late.cancel();
+    this.#early.delete(call);
+  }
+  /** This process ends. */
+  stop(): void {
+    for (const call of [...this.#early.keys()]) this.#forget(call);
+    for (const wire of [...this.#wires]) wire.close();
   }
 }

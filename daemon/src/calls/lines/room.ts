@@ -1,3 +1,4 @@
+import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import type { LineNews, LineSound, VoiceUsed } from '../line.ts';
 import { FIRST } from '../line.ts';
@@ -20,7 +21,11 @@ const ASKS_MS = 6000;
 const NOTE_MS = 8000;
 const NEWS_KEPT = 5000;
 
-type News = LineNews extends infer N ? (N extends LineNews ? Omit<N, 'n' | 'at'> : never) : never;
+type News = LineNews extends infer N
+  ? N extends LineNews
+    ? Omit<N, 'n' | 'at'> & { at?: number }
+    : never
+  : never;
 
 export interface RoomParts {
   clock: Clock;
@@ -49,13 +54,20 @@ class Side {
   readonly #ear: Promise<Ear | null>;
   readonly pauses: Pauses;
   #n = 0;
-  #key = '';
+  #now = { key: '', at: 0, early: false };
   /** When the last words came, on the clock of the sound. */
   wordless = 0;
 
   constructor(
     p: RoomParts,
-    o: { who: 'them' | 'owner'; names: readonly string[]; tells: (news: News) => void; paused: () => void },
+    o: {
+      who: 'them' | 'owner';
+      names: readonly string[];
+      tells: (news: News) => void;
+      paused: () => void;
+      /** Whether the bot has said nothing yet. */
+      isEarly: () => boolean;
+    },
   ) {
     this.#p = p;
     this.#who = o.who;
@@ -68,7 +80,7 @@ class Side {
     this.pauses = new Pauses({
       begins: () => {
         this.#n += 1;
-        this.#key = `${o.who}-${String(this.#n)}`;
+        this.#now = { key: `${o.who}-${String(this.#n)}`, at: p.clock.now(), early: o.isEarly() };
         to((e) => e.begins());
       },
       hears: (pcm) => {
@@ -84,15 +96,16 @@ class Side {
   /** A connection that is lost is opened once more, and the text goes on with the next sentence. */
   async #open(names: readonly string[]): Promise<Ear | null> {
     /** The sentence that is being written, which can still be under way when the next one has begun. */
-    let writing: string | null = null;
+    let writing: { key: string; at: number; early: boolean } | null = null;
     const o: EarOrder = {
       names,
       heard: (text, isWhole) => {
         this.wordless = 0;
-        writing ??= this.#key;
-        const key = writing;
+        writing ??= this.#now;
+        const { key, at, early } = writing;
         if (isWhole) writing = null;
-        this.#tells({ is: 'heard', who: this.#who, key, text, whole: isWhole });
+        const news = { is: 'heard' as const, who: this.#who, key, text, whole: isWhole, at };
+        this.#tells(early ? { ...news, early } : news);
       },
       lost: () => this.#p.log('ear_lost'),
     };
@@ -121,7 +134,7 @@ export class Room {
   readonly #apps = new Set<App>();
   readonly #stop = new AbortController();
   #them: { media: Media; side: Side } | null = null;
-  #phone: { media: Media; side: Side; isOn: boolean } | null = null;
+  #phone: { media: Media; side: Side; isOn: boolean; asks: AbortController } | null = null;
   #appSide: Side | null = null;
   /** The app of the owner that speaks. */
   #speaker: App | null = null;
@@ -131,6 +144,7 @@ export class Room {
   /** What was thought and is not said yet: its sound waits here. */
   #held: Spoken | null = null;
   #waitsForGreeting = false;
+  #isBegun = false;
   #isMusic = false;
   #greeting: { cancel(): void } | null = null;
   #from: number | null = null;
@@ -195,6 +209,7 @@ export class Room {
       new Side(this.#p, {
         ...{ who: 'them', names: this.#o.names, tells: (n) => this.#heard(n) },
         paused: () => this.#greeted(),
+        isEarly: () => !this.#isBegun,
       });
     this.#them = { media, side };
     media.onSound((pcm) => this.#theySay(pcm));
@@ -217,6 +232,7 @@ export class Room {
     this.#waitsForGreeting = false;
     this.#greeting?.cancel();
     if (this.isOver) return;
+    this.#isBegun = true;
     this.#tell({ is: 'begins' });
     void this.say({ key: FIRST, text: this.#o.first }).catch(() => {
       this.#p.log('first_not_said');
@@ -308,21 +324,20 @@ export class Room {
   ownerJoins(media: Media, asks: string): void {
     if (this.isOver) return;
     const side = this.#ownerSide();
-    const phone = { media, side, isOn: false };
+    const phone = { media, side, isOn: false, asks: new AbortController() };
     this.#phone = phone;
     const ask = async (): Promise<void> => {
       const { sound } = await this.reads(asks);
       for (let n = 0; n < 4 && this.#phone === phone && !phone.isOn && !this.isOver; n += 1) {
         media.play(sound);
-        await new Promise<void>((resolve) =>
-          this.#p.clock.setTimer(msOf(sound.length) + ASKS_MS, () => resolve()),
-        );
+        await pause(this.#p.clock, msOf(sound.length) + ASKS_MS, phone.asks.signal);
       }
     };
     void ask().catch(() => this.#p.log('not_asked'));
     media.onKey(() => {
       if (phone.isOn || this.#phone !== phone) return;
       phone.isOn = true;
+      phone.asks.abort();
       media.clear();
       this.#tell({ is: 'owner', on: true });
     });
@@ -335,12 +350,14 @@ export class Room {
     const phone = this.#phone;
     if (phone === null || (media !== undefined && phone.media !== media)) return;
     this.#phone = null;
+    phone.asks.abort();
     phone.side.close();
     this.#tell({ is: 'owner', on: false });
   }
   #ownerSide(): Side {
     return new Side(this.#p, {
       ...{ who: 'owner', names: this.#o.names, tells: (n) => this.#tell(n), paused: () => undefined },
+      isEarly: () => false,
     });
   }
   #ownerSays(pcm: Uint8Array, side: Side, from: App | null): void {
@@ -380,8 +397,11 @@ export class Room {
 
   // -- The end
 
-  /** `asks`: what is asked of the voice once more, so that the owner reads in a sentence what came of it. */
-  end(how: How, asks: (lines: string) => string): void {
+  /**
+   * `asks`: what is asked of the voice once more, so that the owner reads in a sentence what came of it. Null: this process
+   * ends, and nothing is waited for.
+   */
+  end(how: How, asks: ((lines: string) => string) | null): void {
     if (this.isOver) return;
     if (this.#speaking !== null) this.#spoken(this.#speaking.key, true);
     const seconds = this.#from === null ? 0 : Math.ceil((this.#p.clock.now() - this.#from) / 1000);
@@ -392,7 +412,7 @@ export class Room {
     this.ownerLeaves();
     for (const app of this.#apps) app.end();
     this.#apps.clear();
-    this.#note = seconds === 0 ? Promise.resolve(null) : this.#writes(asks);
+    this.#note = seconds === 0 || asks === null ? Promise.resolve(null) : this.#writes(asks);
     void this.#note.finally(() => {
       this.#stop.abort();
       this.#p.mouth.close();

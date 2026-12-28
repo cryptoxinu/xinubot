@@ -122,6 +122,9 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
       });
       sends(c, { event: 'connected', version: '1.0.0' });
       sends(c, { event: 'start', start: { call_control_id: c.id } });
+      // Its sound never stops, whether or not anybody speaks.
+      const quiet = setInterval(() => plays(c, QUIET, 5), 100);
+      ws.on('close', () => clearInterval(quiet));
     },
     speaks(c, ms = 600) {
       plays(c, LOUD, ms / 20);
@@ -161,13 +164,15 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
     c.actions.push(action === 'send_dtmf' ? `${action} ${String(said['digits'])}` : action);
     if (action === 'answer') {
       c.order = said;
-      void x.picksUp(c);
+      later(x.picksUp(c));
     }
-    if (action === 'hangup') void x.hangsUp(c);
+    if (action === 'hangup') later(x.hangsUp(c));
     return json({ result: 'ok' });
   });
   return x;
 }
+/** The daemon may have ended meanwhile. */
+const later = (work: Promise<unknown>): void => void work.catch(() => undefined);
 const raise = (why: string): never => {
   throw new Error(why);
 };

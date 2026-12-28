@@ -91,8 +91,9 @@ async function real(t: TestContext, voice: CallVoice = 'gemini'): Promise<Real> 
     async lines() {
       const id = String(x.row()['action_id']);
       const { lines } = (await d.phone.call('GET', `/calls/${id}/text`)) as unknown as {
-        lines: { who: string; text: string }[];
+        lines: { n: number; at: number; who: string; text: string }[];
       };
+      lines.sort((a, b) => a.at - b.at || a.n - b.n);
       return lines.map((l) => `${l.who}: ${l.text}`);
     },
   };
@@ -123,11 +124,18 @@ for (const voice of ['gemini', 'openai', 'grok'] as const)
             say: 'Seven is perfect, thank you.',
             notes: { agrees: [{ line: 1, what: 'A table for two at seven.' }], ends: true },
           };
+    telnyx.isSlow = true;
     await telnyx.picksUp(c);
     telnyx.speaks(c);
     await isPlayed(() => c);
+    // Its hello is written down while the bot speaks already, and interrupts nothing.
+    const hello = "SELECT n FROM call_lines_now WHERE who = 'them' AND state = 'said'";
+    await until('its hello is written down', () => d.rows(hello).length === 1);
+    telnyx.isSlow = false;
+    telnyx.heard(c);
+    assert.equal(c.cleared, 0);
     telnyx.speaks(c);
-    await until(`it is over, after ${JSON.stringify(x.body()['step'])}`, () => x.body()['step'] === 'over');
+    await until(`it is over, after ${d.lines.slice(-8).join('')}`, () => x.body()['step'] === 'over');
     assert.ok(c.actions.includes('hangup'));
     assert.deepEqual(await x.lines(), [
       'them: Fennel Kitchen, hello.',
@@ -228,7 +236,7 @@ test('lines.misread: other words than those of the sheet are never spoken, and n
   await assert.rejects(x.calls());
   assert.equal(x.telnyx.calls.length, n);
   assert.equal(x.body()['step'], 'over');
-  assert.equal(x.body()['outcome'], 'not_called');
+  assert.equal(x.body()['outcome'], 'failed');
 });
 
 test('lines.closed: the service closes the account, so nothing is called and the owner is told once', async (t) => {

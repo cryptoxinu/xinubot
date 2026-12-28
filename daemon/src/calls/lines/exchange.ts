@@ -32,6 +32,8 @@ const STRANGE_MS = 6000;
 const KEPT_MS = 5 * 60_000;
 const RING_KEPT_MS = 60_000;
 const CODE_MOST_S = 60;
+/** So long a stop waits for the service to hang up. */
+const STOP_MS = 1500;
 
 export const ASKS_OWNER = 'Your call is here. Press any key to take it over.';
 
@@ -68,6 +70,8 @@ export class Exchange implements Phone {
   >();
   readonly #ringing = new Map<string, Ringing & { at: number }>();
   readonly #waiters = new Set<() => void>();
+  /** What ends each call at its time, and one that nobody here knows. */
+  readonly #timers = new Map<string, { cancel(): void }>();
   readonly #sounds: LineSounds;
   #n = 0;
   readonly line: PhoneLine;
@@ -133,6 +137,7 @@ export class Exchange implements Phone {
         return;
       case 'over':
         this.#ringing.delete(news.call);
+        this.#timer(news.call, null);
         if (leg === undefined) return;
         this.#legs.delete(news.call);
         this.#sounds.ends(news.call);
@@ -142,11 +147,39 @@ export class Exchange implements Phone {
   }
   /** Somebody would be on the line with nobody. */
   #strange(id: string): void {
-    this.#p.clock.setTimer(STRANGE_MS, () => {
+    this.#timer(id, STRANGE_MS, () => {
       if (this.#legs.has(id)) return;
       this.#p.log('strange_call');
       void this.#hangUp(id).catch(() => this.#p.log('not_hung_up'));
     });
+  }
+  /** One for each telephone. Null: none any more. */
+  #timer(id: string, ms: number | null, fn: () => void = () => undefined): void {
+    this.#timers.get(id)?.cancel();
+    this.#timers.delete(id);
+    if (ms === null) return;
+    const timer = this.#p.clock.setTimer(ms, () => {
+      this.#timers.delete(id);
+      fn();
+    });
+    this.#timers.set(id, timer);
+  }
+  /**
+   * This process ends. Whoever is on the line would hear nothing any more, so the service is asked to hang up; when that
+   * fails, the next start asks after each call.
+   */
+  async stop(): Promise<void> {
+    for (const id of [...this.#timers.keys()]) this.#timer(id, null);
+    const all = [...this.#legs];
+    for (const [, leg] of all) leg.room.end('failed', null);
+    this.#sounds.stop();
+    const late = new AbortController();
+    const time = this.#p.clock.setTimer(STOP_MS, () => late.abort());
+    const gone = Promise.withResolvers<void>();
+    late.signal.addEventListener('abort', () => gone.resolve(), { once: true });
+    await Promise.race([Promise.allSettled(all.map(([id]) => this.#hangUp(id))), gone.promise]);
+    time.cancel();
+    this.#legs.clear();
   }
   #wake(): void {
     for (const go of [...this.#waiters]) go();
@@ -220,7 +253,7 @@ export class Exchange implements Phone {
   }
   /** At the time that was signed it is over, whatever anybody else does. */
   #endsAt(id: string, seconds: number): void {
-    this.#p.clock.setTimer((seconds + 2) * 1000, () => {
+    this.#timer(id, (seconds + 2) * 1000, () => {
       if (this.#legs.has(id)) void this.#hangUp(id).catch(() => this.#p.log('not_hung_up'));
     });
   }

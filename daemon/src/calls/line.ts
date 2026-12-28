@@ -73,12 +73,17 @@ export type CallNews =
  */
 export type LineNews = { n: number; at: number } & (
   | {
-      /** `key`: the same for one utterance until it is `whole`. The owner speaks once they have taken the call over. */
+      /**
+       * `key`: the same for one utterance until it is `whole`. The owner speaks once they have taken the call over. `at` is
+       * when it began, as the text comes later than the sound.
+       */
       is: 'heard';
       who: 'them' | 'owner';
       key: string;
       text: string;
       whole: boolean;
+      /** They began it before the first words of the bot. Its text can come after those, and interrupts nothing. */
+      early?: true;
     }
   /** The first sentences begin now. Whoever is called has said hello before them, or nothing. */
   | { is: 'begins' }

@@ -73,6 +73,9 @@ export function adapters(h: Host, o: AdapterOptions): Adapters {
     ...{ phone: exchange, door },
     look: () => door.set(signed() !== null || exchange.isBusy),
     begin: () => noteCallPrices(h.store, clock, { line: carrier, voices }),
-    stop: () => door.set(false),
+    async stop() {
+      await exchange.stop();
+      await door.set(false);
+    },
   };
 }

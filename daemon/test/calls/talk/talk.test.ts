@@ -365,7 +365,7 @@ test('talk.closed_at_the_dial: the account is closed right after the signature, 
   const { sheet, id } = await x.sheet();
   x.line.dialAnswers = 'closed';
   await x.sign(sheet);
-  assert.equal((await x.shows('over', id)).body.outcome, 'not_called');
+  assert.equal((await x.shows('over', id)).body.outcome, 'failed');
   dialled(x, 0);
   assert.equal(notices(x, 'phone_line_closed').length, 1);
 });

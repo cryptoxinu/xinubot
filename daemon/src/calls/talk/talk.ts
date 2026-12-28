@@ -292,10 +292,12 @@ export class Talk {
   #one(x: LineNews): void {
     switch (x.is) {
       case 'heard':
-        if (x.who === 'them') this.#hear(x.text, x.whole);
+        if (x.who === 'them') this.#hear(x.text, x.whole, x.early === true);
         return;
       case 'begins':
         this.#isBegun = true;
+        // The owner reads along from the first word on.
+        if (this.#speaking?.key === FIRST) this.#write(FIRST, 'bot', this.#o.opening, 'hearing');
         return;
       case 'spoken':
         this.#isBegun = true;
@@ -319,7 +321,7 @@ export class Talk {
     }
   }
 
-  #hear(text: string, isWhole: boolean): void {
+  #hear(text: string, isWhole: boolean, isEarly: boolean): void {
     this.#clear('silence', 'filler');
     if (this.#waits && isWhole) {
       this.#waits = false;
@@ -330,7 +332,7 @@ export class Talk {
     if (hears.isVoicemail(text) && this.#o.way === 'out') return this.#isMachine(isWhole);
     if (this.#voicemail !== 'no') return;
     if (hears.isNod(text) && this.#speaking !== null) return;
-    if (!this.#isBegun && !hears.asksOutright(text) && !this.#end.wantsNoCalls) {
+    if ((!this.#isBegun || isEarly) && !hears.asksOutright(text) && !this.#end.wantsNoCalls) {
       this.#heardMenu ||= isWhole && hears.isMenu(text);
       return;
     }
