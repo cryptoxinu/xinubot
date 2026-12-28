@@ -169,8 +169,7 @@ export class Beside {
       ...(isBeside ? [] : ['the service let it lie only at the top of the drive, and not in that folder']),
       ...(read === null ? ['nobody could read it again afterwards'] : []),
       ...(read !== null && like === null ? ['nobody could compare it with what was sent'] : []),
-      ...(isPart ? ['what lies there now is not what was sent, so somebody has saved it since'] : []),
-      ...(like?.isSame === true && like.compared !== undefined ? [ALONE[like.compared]] : []),
+      ...(like?.compared === undefined ? [] : [comparison(like.compared, like.isSame)]),
     ].join('; ');
     const answer: JsonObject = {
       ...{
@@ -320,9 +319,13 @@ interface Likeness {
   compared?: Compared;
 }
 /** What was seen of a file into which the service has written something of its own, and no more than that. */
-const ALONE: Readonly<Record<Compared, string>> = {
-  cells:
-    'the service has written something of its own into the new file, so its cells alone were compared with what was sent: each value and formula is there in its place. Nobody has compared the rest, such as charts, pictures and the look',
-  text: 'the service has written something of its own into the new file, so the text that a bot can read in it was compared with what was sent, and nothing else. That is the same. Nobody has compared the rest, such as pictures and the look',
-};
+function comparison(what: Compared, isSame: boolean): string {
+  const scope =
+    what === 'cells'
+      ? 'its cells alone were compared with what was sent'
+      : 'the text that a bot can read in it was compared with what was sent, and nothing else';
+  const result = isSame ? 'That is the same' : 'That differs. It may be that somebody has saved it since';
+  const rest = what === 'cells' ? 'charts, pictures and the look' : 'pictures and the look';
+  return `${scope}. ${result}. Nobody has compared the rest, such as ${rest}`;
+}
 const MOST_SHOWN = 40;

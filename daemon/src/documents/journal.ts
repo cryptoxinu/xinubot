@@ -9,6 +9,7 @@ import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import type { SeenOf, StrayedInto } from './online/ends.ts';
 import type { Watched } from './online/steps.ts';
+import { REPEATED_ACTION, keepRepeats } from './purge.ts';
 
 export type EditKind = 'in_place' | 'copy' | 'new';
 export type EditState = 'staged' | 'settled' | 'conflict' | 'overwritten' | 'undone';
@@ -46,6 +47,8 @@ export interface OnlineEdit {
   strayed?: StrayedInto;
   /** Nobody had seen how it ended, and a look has found it. Whoever asks for the same once more has to name it. */
   isFound?: boolean;
+  /** A later edit used this id, and the conversation that held that edit has since gone. */
+  isRepeated?: boolean;
   /** The edits before it of which it does the same once more, as whoever asked for it has said. */
   again?: string[];
 }
@@ -206,6 +209,10 @@ export class EditJournal {
       if (fileId !== undefined) this.#set(t, id, '$.made.fileId', fileId);
     });
   }
+  /** The read succeeded before a stop, but only recovery is giving the action its receipt. */
+  found(id: string): void {
+    this.#online(id, '$.isFound', true);
+  }
   /** The id that a new file has at the service. */
   madeAs(id: string, fileId: string): void {
     this.#online(id, '$.made.fileId', fileId);
@@ -339,6 +346,7 @@ export class EditJournal {
         .prepare(
           `SELECT e.*, ${IS_OF_NOW} AS is_of_now FROM doc_edits e JOIN actions a ON a.id = e.action_id
            WHERE e.online ->> '$.fileId' = ?1 AND a.id <> ?2 AND e.state <> 'undone'
+             AND e.online ->> '$.isRepeated' IS NOT 1
              AND (${IS_OPEN} OR (a.state = 'confirmed'
                AND (e.online ->> '$.isUnseen' IS NOT 0 OR e.online ->> '$.isFound' = 1)))
            ORDER BY e.created_at, e.id`,
@@ -352,7 +360,8 @@ export class EditJournal {
         if (online == null || actionId === null || of === undefined || known.has(row.id)) return [];
         const a = actionOf(of);
         const isSeen = wasSeen(row);
-        if (isSeen && online.isFound === true) {
+        // Even before recovery gets its turn, the missing receipt cannot allow a second send.
+        if (isSeen && (online.isFound === true || isOpen(a))) {
           const isLess = online.isPart === true || (online.notWritten ?? []).length > 0;
           return [{ ...row, online, actionId, found: isLess ? 'part' : 'whole', looksBy: null }];
         }
@@ -377,6 +386,7 @@ export class EditJournal {
           `SELECT a.* FROM actions a WHERE NOT (${IS_OF_NOW}) AND (${IS_OPEN} OR a.state = 'confirmed')
              AND a.target ->> '$.online' = 1 AND a.target ->> '$.fileId' = ? AND a.created_at > ?
              AND NOT EXISTS (SELECT 1 FROM doc_edits e WHERE e.action_id = a.id)
+             AND NOT EXISTS (SELECT 1 FROM meta WHERE key = '${REPEATED_ACTION}' || a.id)
            ORDER BY a.created_at, a.id`,
         )
         .all([fileId, clock.now() - KEPT_DAYS * DAY_MS])
@@ -462,9 +472,8 @@ export class EditJournal {
         )
         .all() as { id: string }[];
       for (const { id } of over) this.#letGoOfBase(t, id);
-      const old = t
-        .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''")
-        .all([sureTime(t, clock.now())]);
+      const before = sureTime(t, clock.now());
+      const old = t.prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''").all([before]);
       for (const { id } of old as { id: string }[]) {
         this.#letGo(t, id);
         t.prepare(
@@ -480,10 +489,13 @@ export class EditJournal {
              AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.id = e.action_id AND ${IS_OPEN})`,
         )
         .all() as { id: string }[];
-      this.#remove(
-        t,
-        gone.map((r) => r.id),
-      );
+      const ids = gone.map((r) => r.id);
+      keepRepeats(t, ids);
+      this.#remove(t, ids);
+      t.prepare('DELETE FROM meta WHERE key GLOB ? AND created_at <= ?').run([
+        `${REPEATED_ACTION}*`,
+        before - KEPT_DAYS * DAY_MS,
+      ]);
     });
   }
 

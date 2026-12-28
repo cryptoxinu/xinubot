@@ -2,17 +2,26 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { documentsModule } from '../../src/documents/module.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
+import { makeWord, para, run } from '../fixtures/workbooks/docs.ts';
 import type { Typed } from '../support/fake-sheets.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { type SheetsWorld, connectSheets, sheetsWorld } from '../support/sheets-daemon.ts';
+import {
+  type SheetsWorld,
+  connectOneDrive,
+  connectSheets,
+  oneDriveWorld,
+  sheetsWorld,
+} from '../support/sheets-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import {
   BESIDE,
   BOOK,
   DONE,
+  GOOGLE_BOOK,
+  GOOGLE_SHEET,
   LOOKED_FOR,
   NO_UNDO,
   ONEDRIVE_BOOK,
@@ -123,6 +132,23 @@ const MILK = {
   ...{ op: 'append', table: { sheet: 'Data', range: 'A1:B3', headerRows: 1 } },
   rows: [{ Item: 'Milk', Price: { n: '3' } }],
 };
+
+const addMilk = { ...GOOGLE_SHEET, change: [MILK] };
+for (const [point, place] of [
+  ['online_ended', addMilk],
+  ['before_receipt_commit', addMilk],
+  ['online_copy_ended', GOOGLE_BOOK],
+] as const)
+  test(`online.repeat: after a successful read at ${point} a new conversation cannot repeat it silently`, async (t) => {
+    const x = await killedAt(t, point, place);
+    assert.deepEqual([x.atDeath.times, x.ends()], [1, ['confirmed']]);
+    assert.equal(await x.d.ask(await x.d.thread(), 'Make the same change.'), 'succeeded');
+    const reply = x.told().join(' ').replaceAll('\\', '');
+    assert.equal(x.written().times, 1, reply);
+    assert.match(reply, /it is there.*again: "dce_\w{26}"/);
+    assert.deepEqual(await x.rows(), ['settled']);
+  });
+
 /** Somebody puts a row in at the top in the moment in which a new row goes out for the end. */
 const crossed: Place = {
   ...{ source: { fileId: FILE }, back: NO_UNDO, change: [MILK] },
@@ -181,6 +207,49 @@ for (const point of ['online_copy_taken', 'online_copy_ended'])
 
 const tagIn = (result: string): string =>
   /"tag":"([0-9a-f]{64})"/.exec(result.replaceAll('\\', ''))?.[1] ?? assert.fail(result);
+
+for (const kind of ['cells', 'text'])
+  test(`online.repeat: the immediate answer names the limit when the copy differs in its ${kind}`, async (t) => {
+    const web = await startFixtureWeb(t);
+    const world = oneDriveWorld(web);
+    const letter = {
+      ...{ id: 'letter', name: 'Letter.docx', body: makeWord({ body: para(run('The rent is 900.')) }) },
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    };
+    const original = world.one.add(kind === 'cells' ? BOOK : letter);
+    world.one.marks = (f) => void (f.body = original.body);
+    const source = { fileId: original.id };
+    const script = (seen: Seen): Turn => {
+      const [read, edit] = resultsIn(seen);
+      if (read === undefined)
+        return kind === 'cells'
+          ? calls('sheet', { op: 'describe', source })
+          : calls('doc', { op: 'read', source, part: 'outline' });
+      if (edit !== undefined) return says('I checked the copy.');
+      const args = { op: 'edit', source, baseTag: tagIn(read) };
+      return kind === 'cells'
+        ? calls('sheet', { ...args, changes: [set(['B2', { n: '5' }])] })
+        : calls('doc', { ...args, edits: [{ find: '900', replace: '950' }] });
+    };
+    const d = await wholeDaemon(t, script, {
+      ...{ web, rules: mayConnect },
+      swap: (m, folder) =>
+        m.name === 'documents'
+          ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
+          : m,
+    });
+    await connectOneDrive(d, world);
+    assert.equal(await d.ask(await d.thread(), 'Make a changed copy.'), 'succeeded');
+    const reply = resultsIn(d.script.seen.at(-1)).at(-1)?.replaceAll('\\', '') ?? '';
+    assert.match(reply, /"state":"partial"/);
+    assert.match(
+      reply,
+      kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/,
+    );
+    assert.match(reply, /Nobody has compared the rest/);
+    assert.doesNotMatch(reply, /each value and formula is there|That is the same/);
+  });
+
 const describes = (fileId: string): Turn => calls('sheet', { op: 'describe', source: { fileId } });
 const edits = (fileId: string, baseTag: string): Turn =>
   calls('sheet', { op: 'edit', source: { fileId }, baseTag, changes: [set(['B2', { n: '5' }])] });

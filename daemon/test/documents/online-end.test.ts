@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { EditJournal } from '../../src/documents/journal.ts';
+import { REPEATED_ACTION, documentRows } from '../../src/documents/purge.ts';
+import { COUNTED } from '../../src/engine/nights.ts';
+import { removeRows } from '../../src/memory/purge/rows.ts';
 import type { SheetMade } from '../fixtures/workbooks/book.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
 import type { Typed } from '../support/fake-sheets.ts';
+import { tempStore } from '../support/temp-store.ts';
 import type { Called } from '../../src/tools/types.ts';
 import type { OnlineLab } from './support/online.ts';
 import { type Lab, ORDERS, PIECES, allowed, asBefore, done, lab } from './support/orders.ts';
@@ -332,12 +337,12 @@ test('online.end: after a stop a value in the row of a neighbour is not told as 
 });
 
 /** The service takes the edit, and nobody can read the sheet again. The run ends, as nobody knows what came of it. */
-async function unseen(x: Lab, change: JsonObject): Promise<string> {
+async function unseen(x: Lab, change: JsonObject, named?: string): Promise<string> {
   x.sheets.instead = (r, when) => {
     if (r.method === 'POST' && when === 'after') x.runner.isOpen = false;
     return null;
   };
-  const end = await x.unsure(x.edit(x.w, x.source, change));
+  const end = await x.unsure(named === undefined ? x.edit(x.w, x.source, change) : again(x, change, named));
   assert.ok(end === null || end.isError, end === null ? '' : words(end));
   answers(x);
   return String(x.edits().at(-1)?.['action_id']);
@@ -470,9 +475,7 @@ test('online.end: where the account of an edit cannot look, another one of the s
   }
 });
 
-test('online.end: an edit that a backup has as not sent yet is looked for all the same', async (t) => {
-  const x = await lab(t);
-  const id = await unseen(x, append);
+async function foundAfterRestore(x: Lab, id: string): Promise<void> {
   x.runner.isOpen = true;
   x.waits = () => undefined;
   // As after a restore: the set was made before it went out, and holds no bytes of the file.
@@ -480,11 +483,60 @@ test('online.end: an edit that a backup has as not sent yet is looked for all th
     tx.prepare('UPDATE actions SET epoch = epoch - 1 WHERE id = ?').run([id]);
     tx.prepare(
       `UPDATE doc_edits SET state = 'staged', earlier = NULL,
-         online = json_remove(json_set(online, '$.sentAt', NULL), '$.isTaken', '$.isUnseen')`,
-    ).run([]);
+         online = json_remove(json_set(online, '$.sentAt', NULL), '$.isTaken', '$.isUnseen')
+       WHERE action_id = ?`,
+    ).run([id]);
   });
   assert.equal(await looksAgain(x, id), 'confirmed');
   assert.equal(x.p.action(id).receipt?.ref['compared'], 'own', 'what is said of it is no more than was seen');
+}
+
+test('online.end: an edit that a backup has as not sent yet is looked for all the same', async (t) => {
+  const x = await lab(t);
+  await foundAfterRestore(x, await unseen(x, append));
+});
+
+test('online.end: purging a repeat found after restore leaves its original id used', async (t) => {
+  const x = await lab(t);
+  const first = await unseen(x, append);
+  x.runner.isOpen = true;
+  assert.equal(await looksAgain(x, first), 'confirmed');
+  const named = idOf(x);
+  await nextRun(x);
+  const second = await unseen(x, append, named);
+  assert.notEqual(second, first);
+  await foundAfterRestore(x, second);
+  const repeat = x.edits().find((e) => e['action_id'] === second) ?? assert.fail('no repeat');
+  const edits = documentRows.find((p) => p.table === 'doc_edits') ?? assert.fail('missing purge');
+  const refs = [String(repeat['id'])];
+  const now = x.p.clock.now();
+  x.p.tx((tx) => removeRows(tx, edits, { refs, tombstoneId: 'purge', now, digest: (s) => s }));
+  await nextRun(x);
+  refusedWith(await again(x, append, named), 'conflict', /nothing to repeat/);
+  assert.equal(x.sent(), 2);
+});
+
+test('online.end: a clock jump cannot expire a used action from an old backup', async (t) => {
+  const { store, blobs, clock, newId } = tempStore(t);
+  const journal = new EditJournal({ clock, newId, store: () => store, blobs: () => blobs });
+  const marker = `${REPEATED_ACTION}${newId('act')}`;
+  const put = (key: string, value: string): void =>
+    store.tx((tx) => {
+      tx.prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, ?)').run([
+        key,
+        value,
+        clock.now(),
+      ]);
+    });
+  const used = () => store.readTx((r) => r.prepare('SELECT value FROM meta WHERE key = ?').get([marker]));
+  put(marker, '1');
+  put(COUNTED, String(clock.now()));
+  clock.set(31 * 24 * 60 * 60_000);
+  await journal.tidy(() => Promise.resolve(null));
+  assert.ok(used());
+  put(COUNTED, String(clock.now()));
+  await journal.tidy(() => Promise.resolve(null));
+  assert.equal(used(), undefined);
 });
 
 test('online.end: rows that a look finds not there go out again', async (t) => {
