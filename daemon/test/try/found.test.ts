@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, TryStatus } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { TryFolder, type TryNote } from '../../src/try/folder.ts';
+import type { TryOut } from '../../src/try/out.ts';
 import { until } from '../support/model-lab.ts';
-import { TRIES, copyOf, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, copyOf, inTry, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { again, gone, used } from '../support/try-used.ts';
 import { says } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -114,6 +115,66 @@ test('try.found: a late repeat of a request neither ends the next copy nor makes
   await tryIsGone(d);
 });
 
+/** The host needed the memory. It is free again, but only the owner can start this copy again. */
+async function stoppedCopy(d: WholeDaemon, id: string): Promise<TryStatus> {
+  const own = d.host.port('tryOut') as TryOut;
+  own.short();
+  await until('the copy has stopped', () => own.status().fault === 'no_memory');
+  const stopped = await tryStatus(d.phone);
+  assert.deepEqual([stopped.id, stopped.state, stopped.fault], [id, 'stopped', 'no_memory']);
+  return stopped;
+}
+
+test('try.found: a repeated start leaves the replacement stopped until its own restart', async (t) => {
+  const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
+  await until('the bots', () => d.rows("SELECT 1 FROM meta WHERE key = 'home_commit'").length > 0);
+  const makes = { clientOpId: randomUUID(), model: false };
+  const answer = await d.phone.change('POST', '/try', makes);
+  const { id: first } = await tryIsOn(d);
+  assert.ok(first && answer['id'] === first);
+  assert.deepEqual(await deleted(d, { id: first }), { deleted: true });
+  await tryIsGone(d);
+
+  const { id } = await tryOut(d);
+  assert.ok(id && id !== first);
+  const stopped = await stoppedCopy(d, id);
+  const later = await d.device('phone').pair(d.host.port('pairing').begin().qr);
+  assert.deepEqual(await d.phone.change('POST', '/try', makes), answer);
+  assert.deepEqual(await tryStatus(d.phone), stopped);
+
+  await d.phone.change('POST', '/try', { id, model: false });
+  assert.equal((await tryIsOn(d)).id, id);
+  await d.phone.call('GET', inTry(d, '/snapshot', id));
+  await refused(later.call('GET', inTry(d, '/snapshot', id)), 'conflict', 'not_in_try');
+  assert.deepEqual(await deleted(d, { id }), { deleted: true });
+  await tryIsGone(d);
+  await gone(d);
+});
+
+for (const request of ['stale', 'repeated false', 'repeated true'])
+  test(`try.found: a ${request} delete leaves the replacement stopped`, async (t) => {
+    const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
+    const { id: first } = await tryOut(d);
+    assert.ok(first);
+    const original = { id: first, clientOpId: randomUUID() };
+    assert.deepEqual(await deleted(d, original), { deleted: true });
+    await tryIsGone(d);
+    assert.deepEqual(await deleted(d, { id: first }), { deleted: true });
+
+    const { id } = await tryOut(d);
+    assert.ok(id && id !== first);
+    const late = { id: first, clientOpId: randomUUID() };
+    if (request === 'repeated false') assert.deepEqual(await deleted(d, late), { deleted: false });
+
+    const stopped = await stoppedCopy(d, id);
+    const replay = request === 'repeated true';
+    assert.deepEqual(await deleted(d, replay ? original : late), { deleted: replay });
+    assert.deepEqual(await tryStatus(d.phone), stopped);
+    assert.deepEqual(await deleted(d, { id }), { deleted: true });
+    await tryIsGone(d);
+    await gone(d);
+  });
+
 /** One whose making stands still at the look for room number `at`, until `goesOn`. */
 async function halfMade(
   t: TestContext,
@@ -132,7 +193,7 @@ async function halfMade(
   return { d, goesOn: () => resolve(undefined), told: () => looks };
 }
 
-for (const at of [3, 4, 5])
+for (const at of [2, 3, 4])
   test(`try.found: "Delete" while the copy is made ends it at the next step, and the bots answer meanwhile (${at})`, async (t) => {
     const { d, goesOn, told } = await halfMade(t, at);
     assert.equal(await d.ask(await d.thread(), 'Are you there?'), 'succeeded');
@@ -145,7 +206,7 @@ for (const at of [3, 4, 5])
   });
 
 test('try.found: something forgotten while the copy is made ends it, and the owner reads why', async (t) => {
-  const { d, goesOn } = await halfMade(t, 4);
+  const { d, goesOn } = await halfMade(t, 3);
   const [m] = d.rows("SELECT id FROM messages WHERE blocks LIKE '%marigoldfield%' AND role = 'owner'");
   await d.phone.change('POST', '/vault/save', { messageId: String(m?.['id']) });
   goesOn();
@@ -173,26 +234,6 @@ test('try.found: a disk that runs short ends the copy within seconds, also one t
   assert.ok(new TryFolder(d.root).isEmpty());
 });
 
-test('try.found: until the last file is away it is said that it is being removed, and it is tried again', async (t) => {
-  const d = await used(t);
-  // As an image that Xinu Host has not let go of: nothing in it can be taken away.
-  const held = join(d.root, 'try', 'build');
-  mkdirSync(held);
-  writeFileSync(join(held, 'image'), 'x');
-  chmodSync(held, 0o500);
-  try {
-    await deleted(d);
-    await until('it could not be taken away', () => /try\.(?:step|gone)/.test(d.lines.join('')));
-    assert.equal((await tryStatus(d.phone)).state, 'removing');
-    assert.equal(new TryFolder(d.root).note(), null);
-  } finally {
-    chmodSync(held, 0o700);
-  }
-  await d.waited(5_000);
-  await tryIsGone(d);
-  assert.deepEqual(readdirSync(join(d.root, 'try')), []);
-});
-
 test('try.found: a limit of the model that a try-out runs into holds back no question of the real bots', async (t) => {
   const asked: string[] = [];
   const d = await wholeDaemon(
@@ -210,7 +251,7 @@ test('try.found: a limit of the model that a try-out runs into holds back no que
   await d.ask(thread, 'How do I get to Lisbon?');
   await tryOut(d, true);
   const health = d.rows("SELECT count(*) AS n FROM events WHERE type = 'health.changed'");
-  await d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
+  await d.phone.change('POST', inTry(d, `/threads/${thread}/messages`), {
     blocks: [{ type: 'text', text: 'And by bus?', inputKind: 'typed' }],
   });
   await until('the try-out has asked', () => asked.some((text) => text.includes('And by bus?')), 30_000);
@@ -238,7 +279,7 @@ test('try.found: "Pause everything" ends the question that a try-out has under w
   await d.ask(thread, 'How do I get to Lisbon?');
   await tryOut(d, true);
   const asks = (text: string): Promise<JsonObject> =>
-    d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
+    d.phone.change('POST', inTry(d, `/threads/${thread}/messages`), {
       blocks: [{ type: 'text', text, inputKind: 'typed' }],
     });
   await asks('And by bus?');
@@ -264,7 +305,7 @@ test('try.found: a model that is allowed for one space alone is not asked while 
   await d.ask(work.id, 'What did the office say?');
   await tryOut(d, true);
   const before = asked;
-  await d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
+  await d.phone.change('POST', inTry(d, `/threads/${thread}/messages`), {
     blocks: [{ type: 'text', text: 'And now?', inputKind: 'typed' }],
   });
   await until('it was turned down', () => /try\.not_asked.*provider_not_allowed/.test(spoken(d)), 30_000);

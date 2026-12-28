@@ -162,30 +162,50 @@ final class UpdateModel {
     await ask("POST /features/\(feature)", body)
   }
 
-  /// Makes one, or starts the one that is there with what was chosen for it.
   /// `version`: the one that is offered, to try it before it is installed.
   func makeTryOut(answering: Bool, version: String? = nil) async {
-    var body: JSONObject = ["model": .bool(tryStatus?.model ?? answering)]
+    var body: JSONObject = ["model": .bool(answering)]
     if let version { body["version"] = .string(version) }
     await ask("POST /try", body)
   }
 
-  /// The one that the page shows. Another device may have made a new one meanwhile, and that one stays.
-  func deleteTryOut() async {
-    await ask("DELETE /try", tryStatus?.id.map { ["id": .string($0)] } ?? [:])
+  /// With what was chosen for it. It is named, so that no new one, which costs anew, is made in the place of one that is
+  /// gone.
+  func startTryOut(_ id: String) async {
+    await ask("POST /try", ["model": .bool(tryStatus?.model ?? false), "id": .string(id)])
   }
+
+  /// The one that the owner was asked about. Another device may have made a new one meanwhile, and that one stays.
+  func deleteTryOut(_ id: String) async {
+    let answer = await ask("DELETE /try", ["id": .string(id)])
+    if case .object(let fields)? = answer, fields["deleted"] == .bool(false) {
+      problem = Self.anotherIsThere
+    }
+  }
+  static let anotherIsThere =
+    "That try-out was gone already. The one that is there now is another one, and it stays."
+  static let isGone = "This try-out is not there any more, so it cannot start again."
 
   func open(_ client: Client?) async {
     problem = nil
-    do { try await client?.openTryOut() } catch { problem = Words.problem(error) }
+    do {
+      try await client?.openTryOut()
+      if client?.tryOut == nil { await read() }
+    } catch { problem = Words.problem(error) }
   }
 
-  private func ask(_ route: String, _ body: JSONObject = [:]) async {
+  @discardableResult
+  private func ask(_ route: String, _ body: JSONObject = [:]) async -> JSONValue? {
     problem = nil
     do {
-      _ = try await stage.host.now(Mutation(kind: .other, route: route, body: body))
+      let answer = try await stage.host.now(Mutation(kind: .other, route: route, body: body))
       await read()
+      return answer
+    } catch DaemonError.refused(let body) where body.details?["reason"] == .string("no_try") {
+      await read()
+      problem = Self.isGone
     } catch { problem = Words.problem(error) }
+    return nil
   }
 
   private func sign(_ body: OwnerBody) async {
@@ -233,10 +253,12 @@ struct UpdateScreen: View {
         if let tryOut = model.tryOut(client?.tryOutEnd, of: client?.tryOutStatus?.id) {
           TryOutPart(look: tryOut) { answers, version in
             Task { await model.makeTryOut(answering: answers, version: version) }
+          } startAgain: { id in
+            Task { await model.startTryOut(id) }
           } open: {
             Task { await model.open(client) }
-          } delete: {
-            Task { await model.deleteTryOut() }
+          } delete: { id in
+            Task { await model.deleteTryOut(id) }
           }
         }
         ForEach(look.asides) { aside in

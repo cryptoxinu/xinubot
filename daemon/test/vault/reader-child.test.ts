@@ -284,13 +284,16 @@ test(
         without.includes(what),
         `the probe itself is wrong, as this answers without a sandbox: ${what}`,
       );
-    assert.ok(without.includes('the log of the system'));
+    const METAL = 'the program of a part of macOS';
+    for (const what of ['the log of the system', 'memory of the system', METAL])
+      assert.ok(without.includes(what), what);
     for (const graphics of [false, true]) {
       // Python reads its own library, which the program of a model does not have.
       const rules = `${profileFor({ program: python, file: main, socket: join(root, 'r.sock'), graphics })}
         (allow file-read* (subpath "${library}")) (allow file-read-metadata (path-ancestors "${library}"))`;
       const given = inside(rules);
-      assert.deepEqual(given, ['end'], `graphics: ${graphics}`);
+      // The one that makes the programs for the graphics part is asked on purpose.
+      assert.deepEqual(given, graphics ? [METAL, 'end'] : ['end'], `graphics: ${graphics}`);
     }
   },
 );

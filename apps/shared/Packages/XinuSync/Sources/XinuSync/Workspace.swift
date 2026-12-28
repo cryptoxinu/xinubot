@@ -157,9 +157,10 @@ public final class Workspace {
     onSecret: @escaping @Sendable () async -> Void,
     onLink: @escaping @Sendable (LinkView) async -> Void,
     hasHost: @escaping @MainActor @Sendable () -> Bool = { false },
-    onTryOutEnd: (@Sendable (TryOutEnd) async -> Void)? = nil
+    tryOut: String? = nil,
+    onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
   ) throws {
-    let isTryOut = onTryOutEnd != nil
+    let isTryOut = tryOut != nil
     self.isTryOut = isTryOut
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -199,11 +200,11 @@ public final class Workspace {
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
-        daemonPub: identity.daemonPub, epoch: identity.epoch, isTryOut: isTryOut, now: now),
+        daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
       whereabouts: platform.whereabouts, notes: platform.notes, clock: clock,
       onEpoch: onEpoch,
-      onRevoked: onRevoked, onTryOutEnd: onTryOutEnd ?? { _ in })
+      onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
