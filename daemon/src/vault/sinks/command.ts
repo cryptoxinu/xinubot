@@ -10,10 +10,14 @@ export interface CommandArgs {
   timeoutSeconds?: number;
 }
 
-/** The whole command is the place: "Always" covers these very words and no others. */
-export const commandPlace = (commands: Commands, { command }: CommandArgs): CommandPlace => ({
-  kind: 'command',
-  prefix: commands.wordsOf(command),
+/** The whole command is the place: "Always" covers these very words, started there, with these folders, and no others. */
+export const commandPlace = (
+  commands: Pick<Commands, 'wordsOf'>,
+  { command, cwd, folders = [] }: CommandArgs,
+): CommandPlace => ({
+  ...{ kind: 'command', prefix: commands.wordsOf(command) },
+  ...(cwd === undefined ? {} : { cwd }),
+  ...(folders.length === 0 ? {} : { folders: [...new Set(folders)].sort() }),
 });
 
 export const commandText = ({ command, cwd, folders }: CommandArgs, standIn: string): string =>
@@ -26,6 +30,6 @@ export const commandText = ({ command, cwd, folders }: CommandArgs, standIn: str
 
 /** Its standard input, and nothing else: an argument or a variable could be read by others on this Mac (rule 28). */
 export const commandSink =
-  (commands: Commands, args: CommandArgs, standIn: string, ctx: ToolContext): Sink =>
+  (commands: Commands, args: CommandArgs, ctx: ToolContext): Sink =>
   (value, begins) =>
-    commands.run(args, { value, standIn, begins }, ctx);
+    commands.run(args, { value, begins }, ctx);

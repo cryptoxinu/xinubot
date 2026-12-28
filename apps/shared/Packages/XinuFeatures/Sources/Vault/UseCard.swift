@@ -43,9 +43,16 @@ enum UseWords {
     case .service: "Xinu Bot puts it into this one request. No bot and no model sees it."
     case .person: "Xinu Bot puts it into this one message. No bot and no model sees it."
     case .command:
-      "The command reads it, without any network. It is taken out of what the bot sees, but a command "
-        + "can change what it prints, so allow only one that you know."
+      "The command reads it, without any network. The bot hears only how it ended: what it prints or "
+        + "writes is thrown away."
     }
+  }
+
+  /// Two addresses can look the same, so what the owner keeps the item for stands beside a place that is none of it.
+  static func elsewhere(_ use: VaultUseShown) -> String? {
+    guard let kept = use.keptFor, !kept.isEmpty else { return nil }
+    let names = kept.map(VaultWords.name).formatted(.list(type: .and))
+    return "You keep it for \(names). This is another place: \(VaultWords.name(use.place))."
   }
   static let notNow =
     "The vault on your Mac did not answer, so this can only be refused. Ask again later."
@@ -61,6 +68,13 @@ struct UseSheetPart: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
+      if let words = approval.vault.flatMap(UseWords.elsewhere) {
+        NoteLine(
+          symbol: "exclamationmark.triangle", text: Text(address: MarkedText.attributed(words)),
+          tint: Tint.danger
+        )
+        .accessibilityIdentifier("signing.use.elsewhere")
+      }
       if let use = approval.vault {
         Text(UseWords.unseen(use.place)).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)

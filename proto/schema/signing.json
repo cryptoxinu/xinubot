@@ -574,17 +574,7 @@
       "description": "Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492).",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "v",
-        "kind",
-        "expiresAt",
-        "epoch",
-        "deviceId",
-        "nonce",
-        "account",
-        "source",
-        "sender"
-      ],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "source", "sender"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "code_source" },
@@ -857,7 +847,9 @@
       "required": ["kind", "prefix"],
       "properties": {
         "kind": { "const": "command" },
-        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 }
+        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 },
+        "cwd": { "type": "string", "maxLength": 4096 },
+        "folders": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 4 }
       }
     },
     "VaultPlace": {

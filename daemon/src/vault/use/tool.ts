@@ -6,6 +6,7 @@ import { provably, wordsOnly } from '../../tools/files/parts.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Commands } from '../../tools/shell/tool.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../../tools/types.ts';
+import type { AddressRecord } from '../../web/address-record.ts';
 import type { Http } from '../../web/http.ts';
 import { standIn } from '../chip.ts';
 import { KINDS } from '../kinds.ts';
@@ -17,6 +18,8 @@ import { type ItemUse, type KeptItem, itemsFor, useOf } from './items.ts';
 export const VAULT_TOOL = 'vault';
 const MOST_FOUND = 40;
 const TIMEOUT_MS = 11 * 60_000;
+/** An answer is cut here, once the value has been looked for in all of it. */
+const MAX_CHARS = 60_000;
 
 export interface VaultToolParts {
   store: () => Store;
@@ -25,6 +28,7 @@ export interface VaultToolParts {
   commands: () => Commands | null;
   /** The part that runs commands starts only when somebody needs it. */
   commandsReady: () => Promise<unknown>;
+  addresses: () => Pick<AddressRecord, 'facts'>;
   giver: () => Giver;
 }
 interface UseArgs {
@@ -37,6 +41,8 @@ interface UseArgs {
 interface Planned {
   use: ItemUse;
   payload: Uint8Array;
+  /** Where a request goes. The model wrote it. */
+  url?: URL;
   /** Only looks at something there, or writes only here: then "Always" is all the leave that it needs. */
   isQuiet: boolean;
   sink: (ctx: ToolContext) => Sink;
@@ -66,7 +72,7 @@ export function vaultTool(p: VaultToolParts): Tool {
         ...{
           use: useAt(plan.place),
           payload: bytes(requestText(plan, name)),
-          isQuiet: plan.method === 'GET',
+          ...{ url: plan.url, isQuiet: plan.method === 'GET' },
         },
         sink: (ctx) => requestSink(p.http, plan, ctx),
       };
@@ -77,7 +83,7 @@ export function vaultTool(p: VaultToolParts): Tool {
     const use = useAt(commandPlace(commands, command));
     return {
       ...{ use, payload: bytes(commandText(command, name)), isQuiet: true },
-      sink: (ctx) => commandSink(commands, command, name, ctx),
+      sink: (ctx) => commandSink(commands, command, ctx),
     };
   }
   const plan = (args: unknown, runId: string): Planned =>
@@ -106,7 +112,7 @@ export function vaultTool(p: VaultToolParts): Tool {
   return {
     name: VAULT_TOOL,
     description:
-      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service or gives it to one plain `command` on its standard input; you do not see it. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
+      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service or gives it to one plain `command` on its standard input; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
     load: 'always',
     isOffered: p.isOpen,
     operations: {
@@ -126,6 +132,7 @@ export function vaultTool(p: VaultToolParts): Tool {
         },
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: TIMEOUT_MS,
+        maxChars: MAX_CHARS,
         schema: {
           type: 'object',
           properties: {
@@ -169,8 +176,14 @@ export function vaultTool(p: VaultToolParts): Tool {
     async facts(op, args, ctx): Promise<ActionFacts> {
       if (op === 'find') return wordsOnly(args);
       await isReady(args);
-      const { use, payload } = plan(args, ctx.runId);
+      const { use, payload, url } = plan(args, ctx.runId);
       return {
+        ...(url === undefined
+          ? {}
+          : {
+              address: await p.addresses().facts(ctx.threadId, url.href),
+              sink: { kind: 'other' as const, names: url.host },
+            }),
         ...{ subject: null, account: null, machine: 'host', payload, target: targetOf(use) },
         risks: use.isAlways ? [] : ['credential_release'],
       };

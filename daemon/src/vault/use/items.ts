@@ -1,4 +1,4 @@
-import type { VaultEnvelope, VaultHint, VaultKind, VaultPlace, VaultWrap } from '@xinu/proto';
+import type { Labels, VaultEnvelope, VaultHint, VaultKind, VaultPlace, VaultWrap } from '@xinu/proto';
 import { type Reader, findRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { sameJson } from '../../policy/case.ts';
@@ -6,6 +6,7 @@ import { doubtOf } from '../../policy/steps.ts';
 import type { Row } from '../../store/index.ts';
 import { choiceOf, scopeOf } from '../choice.ts';
 import { chipFits } from '../visibility.ts';
+import { elsewhere } from './elsewhere.ts';
 import { botsOf } from './plan.ts';
 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
@@ -28,7 +29,9 @@ export interface ItemUse extends Pick<KeptItem, 'item' | 'version' | 'kind' | 't
   place: VaultPlace;
   envelope: VaultEnvelope;
   hostWrap: VaultWrap | null;
-  /** The owner's "Always" holds for this run, this bot and this very place. */
+  /** What the owner keeps it for, when this place is none of it. */
+  keptFor: VaultPlace[];
+  /** The owner's "Always" holds for this run, this bot and this very place, and nobody else had a word in it. */
   isAlways: boolean;
 }
 
@@ -67,6 +70,12 @@ const itemOf = (r: Reader, row: Row): KeptItem => ({
 
 export const itemsFor = (r: Reader, run: Run): KeptItem[] => rowsFor(r, run).map((row) => itemOf(r, row));
 
+/** Whether this run has read anything that somebody else wrote. That is never an order (R-700), so the owner is asked. */
+function hasOutsideText(r: Reader, { threadId }: Run): boolean {
+  const row = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId]);
+  return row === undefined || parsed<Labels>(row['labels']).untrusted;
+}
+
 /** Null: there is no such item for this run, or it has no such field. */
 export function useOf(
   r: Reader,
@@ -83,9 +92,11 @@ export function useOf(
     typeof wrap === 'string' &&
     places.some((p) => sameJson(p, o.place)) &&
     run.origin === 'owner' &&
-    doubtOf(r, run) === null;
+    doubtOf(r, run) === null &&
+    !hasOutsideText(r, run);
   return {
     ...{ item, version, kind, title, hint, fields: [o.field], place: o.place, isAlways },
+    keptFor: elsewhere(places, o.place),
     envelope: parsed<VaultEnvelope>(row['envelope']),
     hostWrap: typeof wrap === 'string' ? parsed<VaultWrap>(wrap) : null,
   };

@@ -187,6 +187,8 @@ private struct Uses {
     let others: [VaultPlace] = [
       .service(.init(origin: "https://api.example", field: "x-other")),
       .command(.init(prefix: ["gpg"])), .command(.init(prefix: ["gpg", "--import", "x"])),
+      .command(.init(prefix: ["gpg", "--import"], cwd: "keys")),
+      .command(.init(prefix: ["gpg", "--import"], folders: ["fld_1"])),
     ]
     for (place, opens) in [(service, true), (command, true)] + others.map({ ($0, false) }) {
       let params = uses.params(

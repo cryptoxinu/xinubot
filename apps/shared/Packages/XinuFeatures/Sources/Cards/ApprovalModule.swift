@@ -134,6 +134,13 @@ private struct ApprovalRow: View {
       }
       .padding(.top, Space.m)
     }
+    if let words = approval.vault.flatMap(UseWords.elsewhere) {
+      NoteLine(
+        symbol: "exclamationmark.triangle", text: Text(address: MarkedText.attributed(words)),
+        tint: Tint.danger
+      )
+      .padding(.top, Space.m)
+    }
     if approval.vault != nil, !approval.choices.contains(.once) { problem(UseWords.notNow) }
     if !approval.earlier.isEmpty {
       NoteLine(

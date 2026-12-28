@@ -14,13 +14,15 @@ import { insideQuotes } from '../../policy/outside-name.ts';
 import { type Tx, openOf } from '../../store/index.ts';
 import type {} from '../../tools/shell/module.ts';
 import { SIGN_IN_TOOL } from '../../tools/sign-in/sign-in-tool.ts';
+import type { ToolResult } from '../../tools/types.ts';
+import type {} from '../../web/module.ts';
 import { Http } from '../../web/http.ts';
 import { Giver } from './give.ts';
 import { useOf } from './items.ts';
 import { type Offered, Offers } from './offers.ts';
 import { loginFor } from './plan.ts';
 import type {} from './port.ts';
-import { endLeftUses, holdsValues, usesSince } from './rows.ts';
+import { dropGoneUses, endLeftUses, holdsValues, usesSince } from './rows.ts';
 import { scrubbed } from './scrub.ts';
 import { type UseParts, VaultSignIn } from './sign-in.ts';
 import { VAULT_USE } from './switch.ts';
@@ -56,7 +58,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
     name: 'vault_use',
     core: false,
     requires: ['audit', 'policy'],
-    wants: ['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands'],
+    wants: ['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands', 'addressRecord'],
     wire(h) {
       begun = h.clock.now();
       const helper = () => h.optional('helper');
@@ -81,6 +83,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
           vaultTool({
             ...{ store: () => h.store, http, giver, commands: () => h.optional('commands') },
             commandsReady: () => h.need('core-shell'),
+            addresses: () => h.port('addressRecord'),
             // Without Xinu Host there is no vault.
             isOpen,
           }),
@@ -112,12 +115,17 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
           if (useIn(a) !== null) offers.take(a.id, wrap);
         },
         holds: (root) => h.store.readTx((r) => holdsValues(r, root)),
-        scrub: (root, content) => scrubbed(helper(), root, content),
+        scrub(root, content) {
+          dropPictures(h, content);
+          return scrubbed(helper(), root, content);
+        },
       });
 
       onRunEnd((t, runId) => {
         const run = findRun(t, runId);
-        if (run?.rootId !== runId || !holdsValues(t, runId)) return;
+        const isHeld = run?.rootId === runId && holdsValues(t, runId);
+        dropGoneUses(t, runId);
+        if (!isHeld) return;
         openOf(t).afterCommit.push(() => {
           // It forgets by itself after a day.
           helper()
@@ -131,10 +139,25 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       isTidy = true;
       h.store.tx((t) => {
         endLeftUses(t, h.clock.now(), begun);
+        dropGoneUses(t);
       });
       return Promise.resolve();
     },
   };
+}
+
+/** Nobody can look for a login in a picture, so one that is held back is not kept either (rule 35). */
+function dropPictures(h: Host, content: ToolResult['content']): void {
+  const pictures = new Set(content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])));
+  if (pictures.size === 0) return;
+  try {
+    h.store.tx((t) => {
+      for (const sha256 of pictures) h.blobs.dropUnused(t, sha256);
+    });
+  } catch (e) {
+    // Nothing names it any more, so the sweep takes it later.
+    h.log.error('vault.picture', e);
+  }
 }
 
 const isThere = (h: Host): boolean => (h.optional('hostStatus')?.health() ?? null) !== null;
