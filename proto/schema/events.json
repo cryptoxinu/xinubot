@@ -614,6 +614,29 @@
         "id": { "type": "string", "maxLength": 512 }
       }
     },
+    "MeetingAsked": {
+      "description": "The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "what"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "what": { "type": "string", "enum": ["start", "stop"] },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "sound": { "$ref": "entities.json#/$defs/MeetingSound" }
+      }
+    },
+    "MeetingChanged": {
+      "description": "A meeting has begun or ended, or its notes are written.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meetingId", "state"],
+      "properties": {
+        "meetingId": { "$ref": "common.json#/$defs/MeetingId" },
+        "state": { "$ref": "entities.json#/$defs/MeetingState" }
+      }
+    },
     "HousePartNow": {
       "type": "object",
       "additionalProperties": false,
@@ -714,6 +737,8 @@
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
     "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
     "notes.asked": { "payload": { "$ref": "#/$defs/NotesAsked" }, "live": true },
+    "meeting.asked": { "payload": { "$ref": "#/$defs/MeetingAsked" }, "live": true },
+    "meeting.changed": { "payload": { "$ref": "#/$defs/MeetingChanged" } },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
     "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
     "vault.openers": { "payload": { "$ref": "#/$defs/VaultOpeners" } },

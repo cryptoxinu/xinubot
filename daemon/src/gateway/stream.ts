@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseNow, JsonObject, NotesAsked, PlaceAsked } from '@xinu/proto';
+import type { HouseNow, JsonObject, MeetingAsked, NotesAsked, PlaceAsked } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -202,6 +202,7 @@ class Client {
 /** What one device is asked, live, and answers by a request of its own. */
 export type DeviceQuestion =
   | { type: 'place.asked'; payload: PlaceAsked }
+  | { type: 'meeting.asked'; payload: MeetingAsked }
   | { type: 'notes.asked'; payload: NotesAsked; canSend: () => boolean };
 
 /** All open streams. One commit goes to each, and none waits for another. */

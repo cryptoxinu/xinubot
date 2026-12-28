@@ -20,6 +20,8 @@ export type ActionId = string;
 
 export type ApprovalId = string;
 
+export type MeetingId = string;
+
 export type CardId = string;
 
 export type DraftId = string;
@@ -1806,6 +1808,59 @@ export interface VaultItem {
   updatedAt: Millis;
 }
 
+/** What a Mac listens to for the notes of a meeting. both: the microphone, and what the Mac itself plays, such as the others in a call. */
+export type MeetingSound = "microphone" | "both";
+
+/** taking: a Mac listens. ended: nothing is added any more. written: a bot has written the notes. */
+export type MeetingState = "taking" | "ended" | "written";
+
+/** lines: the numbers of the lines of the transcript in which it was said. */
+export interface MeetingPoint {
+  text: string;
+  lines: number[];
+}
+
+/** who and due as they were said, and left out where nobody said it. */
+export interface MeetingTask {
+  text: string;
+  who?: string;
+  due?: string;
+  lines: number[];
+}
+
+/** What a bot made of the transcript. Code has checked that each line that it names is there. */
+export interface MeetingNotes {
+  at: Millis;
+  summary: string;
+  decisions: MeetingPoint[];
+  tasks: MeetingTask[];
+  questions: MeetingPoint[];
+}
+
+/** at: milliseconds since the meeting began. who: room is what the microphone heard, mac what the Mac played. */
+export interface MeetingLine {
+  n: number;
+  at: number;
+  who: "room" | "mac";
+  text: string;
+}
+
+/** deviceId: the Mac that listens or listened. lines: how many there are. */
+export interface MeetingRecord {
+  id: MeetingId;
+  threadId: ThreadId;
+  deviceId: DeviceId;
+  bot: Slug;
+  space: Slug;
+  title: string;
+  state: MeetingState;
+  sound: MeetingSound;
+  startedAt: Millis;
+  endedAt?: Millis;
+  lines: number;
+  notes?: MeetingNotes;
+}
+
 /** Markdown. */
 export interface TextBlock {
   type: "text";
@@ -2793,6 +2848,21 @@ export interface NotesAsked {
   until?: Millis;
   limit?: number;
   id?: string;
+}
+
+/** The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to. */
+export interface MeetingAsked {
+  askId: string;
+  what: "start" | "stop";
+  threadId?: ThreadId;
+  title?: string;
+  sound?: MeetingSound;
+}
+
+/** A meeting has begun or ended, or its notes are written. */
+export interface MeetingChanged {
+  meetingId: MeetingId;
+  state: MeetingState;
 }
 
 export interface HousePartNow {
@@ -4126,6 +4196,60 @@ export interface PhonePoint {
 export interface PlaceAnswer {
   askId: string;
   place?: PhonePoint;
+}
+
+/** In the talk threadId, or in a new one with this bot. What this Mac still had open is over with it. */
+export interface MeetingStart {
+  clientOpId: ClientOpId;
+  threadId?: ThreadId;
+  bot?: Slug;
+  space?: Slug;
+  title?: string;
+  sound: MeetingSound;
+  startedAt: Millis;
+}
+
+export interface MeetingAnswer {
+  meeting: MeetingRecord;
+}
+
+/** A line whose number is there already stays as it is. */
+export interface MeetingLines {
+  clientOpId: ClientOpId;
+  lines: MeetingLine[];
+}
+
+export interface MeetingLinesAnswer {
+  lines: number;
+}
+
+/** From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away. */
+export interface MeetingEnd {
+  clientOpId: ClientOpId;
+  endedAt: Millis;
+}
+
+export interface MeetingsQuery {
+  before?: MeetingId;
+  limit?: number;
+}
+
+/** The newest first. */
+export interface MeetingsPage {
+  meetings: MeetingRecord[];
+  more: boolean;
+}
+
+export interface MeetingPage {
+  meeting: MeetingRecord;
+  transcript: MeetingLine[];
+}
+
+/** askId: that of the meeting.asked which it answers. meetingId: the one that has begun or ended. reason: why not. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed the microphone there; busy: another meeting is being noted; none: there is nothing to stop; unsupported: that Mac cannot write down what is said; failed: the sound did not start. */
+export interface MeetingSaid {
+  askId: string;
+  meetingId?: MeetingId;
+  reason?: "waiting" | "refused" | "busy" | "none" | "unsupported" | "failed";
 }
 
 export interface NotesAccount {
@@ -9068,6 +9192,7 @@ export type EventFrame =
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: "computer.changed"; payload: ComputerChanged })
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
+  | (EventFields & { type: "meeting.changed"; payload: MeetingChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
   | (EventFields & { type: "vault.changed"; payload: VaultChanged })
   | (EventFields & { type: "vault.openers"; payload: VaultOpeners })
@@ -9078,7 +9203,8 @@ export type LiveFrame =
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
-  | (LiveFields & { type: "notes.asked"; payload: NotesAsked });
+  | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
+  | (LiveFields & { type: "meeting.asked"; payload: MeetingAsked });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -9160,6 +9286,7 @@ export interface EventPayloads {
   "withheld": Withheld;
   "computer.changed": ComputerChanged;
   "house.changed": HouseChanged;
+  "meeting.changed": MeetingChanged;
   "vault.saved": VaultSaved;
   "vault.changed": VaultChanged;
   "vault.openers": VaultOpeners;
@@ -9174,9 +9301,10 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
   "place.asked": PlaceAsked;
   "notes.asked": NotesAsked;
+  "meeting.asked": MeetingAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","meeting.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -9400,6 +9528,12 @@ export const ROUTES = {
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /meetings": {"method":"GET","path":"/meetings","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /meetings/{id}": {"method":"GET","path":"/meetings/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /meetings": {"method":"POST","path":"/meetings","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /meetings/{id}/lines": {"method":"POST","path":"/meetings/{id}/lines","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /meetings/{id}/end": {"method":"POST","path":"/meetings/{id}/end","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /meetings/answers": {"method":"POST","path":"/meetings/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /computers/{id}/stop": {"method":"POST","path":"/computers/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

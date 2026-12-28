@@ -442,6 +442,98 @@
         "place": { "$ref": "#/$defs/PhonePoint" }
       }
     },
+    "MeetingStart": {
+      "description": "In the talk threadId, or in a new one with this bot. What this Mac still had open is over with it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "sound", "startedAt"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 200 },
+        "sound": { "$ref": "entities.json#/$defs/MeetingSound" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MeetingAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meeting"],
+      "properties": { "meeting": { "$ref": "entities.json#/$defs/MeetingRecord" } }
+    },
+    "MeetingLines": {
+      "description": "A line whose number is there already stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "lines"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/MeetingLine" },
+          "maxItems": 200
+        }
+      }
+    },
+    "MeetingLinesAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lines"],
+      "properties": { "lines": { "type": "integer", "minimum": 0 } }
+    },
+    "MeetingEnd": {
+      "description": "From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "endedAt"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "endedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MeetingsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "before": { "$ref": "common.json#/$defs/MeetingId" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "MeetingsPage": {
+      "description": "The newest first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meetings", "more"],
+      "properties": {
+        "meetings": { "type": "array", "items": { "$ref": "entities.json#/$defs/MeetingRecord" } },
+        "more": { "type": "boolean" }
+      }
+    },
+    "MeetingPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meeting", "transcript"],
+      "properties": {
+        "meeting": { "$ref": "entities.json#/$defs/MeetingRecord" },
+        "transcript": { "type": "array", "items": { "$ref": "entities.json#/$defs/MeetingLine" } }
+      }
+    },
+    "MeetingSaid": {
+      "description": "askId: that of the meeting.asked which it answers. meetingId: the one that has begun or ended. reason: why not. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed the microphone there; busy: another meeting is being noted; none: there is nothing to stop; unsupported: that Mac cannot write down what is said; failed: the sound did not start.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "meetingId": { "$ref": "common.json#/$defs/MeetingId" },
+        "reason": {
+          "type": "string",
+          "enum": ["waiting", "refused", "busy", "none", "unsupported", "failed"]
+        }
+      }
+    },
     "NotesAccount": {
       "type": "object",
       "additionalProperties": false,
@@ -7351,6 +7443,41 @@
       "auth": "device",
       "mutation": false,
       "request": { "$ref": "#/$defs/NotesAnswer" },
+      "response": { "x-json": true }
+    },
+    "GET /meetings": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/MeetingsQuery" },
+      "response": { "$ref": "#/$defs/MeetingsPage" }
+    },
+    "GET /meetings/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/MeetingPage" }
+    },
+    "POST /meetings": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MeetingStart" },
+      "response": { "$ref": "#/$defs/MeetingAnswer" }
+    },
+    "POST /meetings/{id}/lines": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MeetingLines" },
+      "response": { "$ref": "#/$defs/MeetingLinesAnswer" }
+    },
+    "POST /meetings/{id}/end": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MeetingEnd" },
+      "response": { "$ref": "#/$defs/MeetingAnswer" }
+    },
+    "POST /meetings/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/MeetingSaid" },
       "response": { "x-json": true }
     },
     "GET /computers": {

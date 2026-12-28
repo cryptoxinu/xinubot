@@ -14,6 +14,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   skills: 'What your bots learned',
   documents: 'Reading and writing documents',
   'file-jobs': 'Work on whole PDFs',
+  meetings: 'The notes of your meetings',
   pictures: 'Reading pictures',
   trackers: 'Your trackers',
   money: 'Your money at a glance',

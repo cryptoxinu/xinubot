@@ -14,6 +14,7 @@ import { engineModule } from './engine/module.ts';
 import { errandsModule } from './errands/module.ts';
 import { exportModule } from './export/module.ts';
 import { fileJobsModule } from './file-jobs/module.ts';
+import { meetingsModule } from './meetings/module.ts';
 import { waysIn } from './gateway/link.ts';
 import { featuresModule } from './features/module.ts';
 import { findModule } from './find/module.ts';
@@ -179,6 +180,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
     // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
     ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
+    // What the owner's Mac writes down of a meeting, and the notes of it (W8).
+    ...(o.waits === undefined ? [{ module: meetingsModule() }] : []),
     // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
     ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).

@@ -34,7 +34,8 @@ Stay in the space of this conversation. Of what is private you say nothing here 
 
 - What did the owner promise them, and is it done?
 - What did they promise, and has it come?
-- What was decided last time, and what has changed since?
+- What was decided last time, and what has changed since? If the owner's Mac took notes then, `meeting.list` names that
+  meeting and `meeting.read` gives its decisions, tasks and open questions. Say each with its time in the transcript.
 - Papers: the newest version of what will be talked about. `find_file` finds it. Read it, and say what is new in it.
 
 Each with its day and where it stands. If there is nothing, say "nothing found", and where you looked.

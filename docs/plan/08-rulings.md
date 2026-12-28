@@ -10515,3 +10515,26 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
 
 *Tests:* `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
 `theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `screen.clean`, `daemon.spoken`.
+
+**R-680. A meeting is written down on the owner's Mac, and its words are data (W8).**
+
+1. **One tap or one sentence begins and ends it.** The button is in the menu bar of the Mac app. A bot can begin it too,
+   on a Mac whose app is open, and only in a run that the owner or their own work began. macOS asks the owner once for
+   the microphone, and once more where they want the sound of the Mac as well.
+2. **For as long as it listens, a sign says so,** in the menu bar and in the app.
+3. **Speech becomes text on the Mac.** The sound is thrown away piece by piece as soon as its words are written down,
+   unless the owner wants it kept, and then it stays on that Mac. The daemon gets lines and never sound.
+4. **Nothing taken is lost.** Lines wait on the Mac until the daemon has them. After a crash or a long sleep the sound
+   that is left is written down first, and then the meeting goes on or ends. Lines that come after the end are taken,
+   and the bot brings its notes up to date.
+5. **The end is the owner's order.** It puts one ordinary message of theirs into the talk, and the bot writes the notes
+   in a run like any other, also with every app closed (R-707). What the owner writes in that talk before or during the
+   meeting are the instructions for it.
+6. **What was said there is outside text (R-700).** A bot reads it as `private` and `untrusted`, and nobody in the
+   meeting gives it an order.
+7. **Each point of the notes names its lines,** and the code looks whether the transcript has them. The app leads from
+   the point to the place.
+8. **It is content like a talk:** purged with it or by itself, exported as a page of the notes, in the backup, seen only
+   by the devices that see the talk, and a value of the vault that is noticed later is taken out of it.
+
+*Tests:* `daemon/test/meetings/meetings.test.ts`, the part `meetings` of `kept`, `content.every_table`.

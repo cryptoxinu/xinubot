@@ -136,6 +136,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
   'POST /notes/answers': 'own',
+  'POST /meetings/answers': 'own',
+  // What such a Mac says that it heard would be read by a bot. Its app keeps it until the owner has answered.
+  'POST /meetings': 'refused',
+  'POST /meetings/{id}/lines': 'refused',
+  'POST /meetings/{id}/end': 'refused',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.

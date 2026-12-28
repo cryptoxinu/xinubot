@@ -85,6 +85,9 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ system_runs: 'as_of because rows log', system_marks: 'instrument micro' },
     system_orders: 'intent instrument quantity limit_micro fill_micro cost_micro',
   },
+  'the meetings (W8, their own rows in the list of L12)': {
+    ...{ meetings: 'title notes', meeting_lines: 'text' },
+  },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },

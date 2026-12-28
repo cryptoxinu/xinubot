@@ -216,6 +216,18 @@
         "pdf": { "effect": "by_zone" }
       }
     },
+    "meeting": {
+      "load": "deferred",
+      "lane": "W8",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "read": { "effect": "read" },
+        "start": { "effect": "internal_write" },
+        "stop": { "effect": "internal_write" },
+        "write_up": { "effect": "internal_write" }
+      }
+    },
     "file_job": {
       "load": "deferred",
       "lane": "L50a",

@@ -741,6 +741,145 @@ public struct PlaceAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// In the talk threadId, or in a new one with this bot. What this Mac still had open is over with it.
+public struct MeetingStart: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var threadId: ThreadId?
+  public var bot: Slug?
+  public var space: Slug?
+  public var title: String?
+  public var sound: MeetingSound
+  public var startedAt: Millis
+
+  public init(clientOpId: ClientOpId, threadId: ThreadId? = nil, bot: Slug? = nil, space: Slug? = nil, title: String? = nil, sound: MeetingSound, startedAt: Millis) {
+    self.clientOpId = clientOpId
+    self.threadId = threadId
+    self.bot = bot
+    self.space = space
+    self.title = title
+    self.sound = sound
+    self.startedAt = startedAt
+  }
+}
+
+public struct MeetingAnswer: Codable, Sendable, Equatable {
+  public var meeting: MeetingRecord
+
+  public init(meeting: MeetingRecord) {
+    self.meeting = meeting
+  }
+}
+
+/// A line whose number is there already stays as it is.
+public struct MeetingLines: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var lines: [MeetingLine]
+
+  public init(clientOpId: ClientOpId, lines: [MeetingLine]) {
+    self.clientOpId = clientOpId
+    self.lines = lines
+  }
+}
+
+public struct MeetingLinesAnswer: Codable, Sendable, Equatable {
+  public var lines: Int
+
+  public init(lines: Int) {
+    self.lines = lines
+  }
+}
+
+/// From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away.
+public struct MeetingEnd: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var endedAt: Millis
+
+  public init(clientOpId: ClientOpId, endedAt: Millis) {
+    self.clientOpId = clientOpId
+    self.endedAt = endedAt
+  }
+}
+
+public struct MeetingsQuery: Codable, Sendable, Equatable {
+  public var before: MeetingId?
+  public var limit: Int?
+
+  public init(before: MeetingId? = nil, limit: Int? = nil) {
+    self.before = before
+    self.limit = limit
+  }
+}
+
+/// The newest first.
+public struct MeetingsPage: Codable, Sendable, Equatable {
+  public var meetings: [MeetingRecord]
+  public var more: Bool
+
+  public init(meetings: [MeetingRecord], more: Bool) {
+    self.meetings = meetings
+    self.more = more
+  }
+}
+
+public struct MeetingPage: Codable, Sendable, Equatable {
+  public var meeting: MeetingRecord
+  public var transcript: [MeetingLine]
+
+  public init(meeting: MeetingRecord, transcript: [MeetingLine]) {
+    self.meeting = meeting
+    self.transcript = transcript
+  }
+}
+
+/// askId: that of the meeting.asked which it answers. meetingId: the one that has begun or ended. reason: why not. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed the microphone there; busy: another meeting is being noted; none: there is nothing to stop; unsupported: that Mac cannot write down what is said; failed: the sound did not start.
+public struct MeetingSaid: Codable, Sendable, Equatable {
+  public var askId: String
+  public var meetingId: MeetingId?
+  public var reason: Reason?
+
+  public init(askId: String, meetingId: MeetingId? = nil, reason: Reason? = nil) {
+    self.askId = askId
+    self.meetingId = meetingId
+    self.reason = reason
+  }
+
+  public enum Reason: OpenEnum {
+    case waiting
+    case refused
+    case busy
+    case none
+    case unsupported
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.waiting, .refused, .busy, .none, .unsupported, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "waiting": self = .waiting
+      case "refused": self = .refused
+      case "busy": self = .busy
+      case "none": self = .none
+      case "unsupported": self = .unsupported
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .waiting: "waiting"
+      case .refused: "refused"
+      case .busy: "busy"
+      case .none: "none"
+      case .unsupported: "unsupported"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct NotesAccount: Codable, Sendable, Equatable {
   public var id: String
   public var name: String
@@ -12099,6 +12238,12 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/meetings", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/meetings/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/meetings", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/meetings/{id}/lines", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/meetings/{id}/end", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/meetings/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/computers/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),

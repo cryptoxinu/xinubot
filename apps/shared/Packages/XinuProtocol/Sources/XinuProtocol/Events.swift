@@ -1044,6 +1044,58 @@ public struct NotesAsked: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to.
+public struct MeetingAsked: Codable, Sendable, Equatable {
+  public var askId: String
+  public var what: What
+  public var threadId: ThreadId?
+  public var title: String?
+  public var sound: MeetingSound?
+
+  public init(askId: String, what: What, threadId: ThreadId? = nil, title: String? = nil, sound: MeetingSound? = nil) {
+    self.askId = askId
+    self.what = what
+    self.threadId = threadId
+    self.title = title
+    self.sound = sound
+  }
+
+  public enum What: OpenEnum {
+    case start
+    case stop
+    case unknown(String)
+
+    public static let known: [Self] = [.start, .stop]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "start": self = .start
+      case "stop": self = .stop
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .start: "start"
+      case .stop: "stop"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A meeting has begun or ended, or its notes are written.
+public struct MeetingChanged: Codable, Sendable, Equatable {
+  public var meetingId: MeetingId
+  public var state: MeetingState
+
+  public init(meetingId: MeetingId, state: MeetingState) {
+    self.meetingId = meetingId
+    self.state = state
+  }
+}
+
 public struct HousePartNow: Codable, Sendable, Equatable {
   public var id: PartId
   public var reach: HouseReach
@@ -1156,6 +1208,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case withheld(Withheld)
     case computerChanged(ComputerChanged)
     case houseChanged(HouseChanged)
+    case meetingChanged(MeetingChanged)
     case vaultSaved(VaultSaved)
     case vaultChanged(VaultChanged)
     case vaultOpeners(VaultOpeners)
@@ -1215,6 +1268,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .withheld: "withheld"
       case .computerChanged: "computer.changed"
       case .houseChanged: "house.changed"
+      case .meetingChanged: "meeting.changed"
       case .vaultSaved: "vault.saved"
       case .vaultChanged: "vault.changed"
       case .vaultOpeners: "vault.openers"
@@ -1295,6 +1349,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     case "computer.changed": self.payload = .computerChanged(try values.decode(ComputerChanged.self, forKey: .payload))
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
+    case "meeting.changed": self.payload = .meetingChanged(try values.decode(MeetingChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
     case "vault.changed": self.payload = .vaultChanged(try values.decode(VaultChanged.self, forKey: .payload))
     case "vault.openers": self.payload = .vaultOpeners(try values.decode(VaultOpeners.self, forKey: .payload))
@@ -1362,6 +1417,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .computerChanged(let value): try values.encode(value, forKey: .payload)
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
+    case .meetingChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)
     case .vaultChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultOpeners(let value): try values.encode(value, forKey: .payload)
@@ -1385,6 +1441,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case houseNow(HouseNow)
     case placeAsked(PlaceAsked)
     case notesAsked(NotesAsked)
+    case meetingAsked(MeetingAsked)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1394,6 +1451,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
       case .houseNow: "house.now"
       case .placeAsked: "place.asked"
       case .notesAsked: "notes.asked"
+      case .meetingAsked: "meeting.asked"
       case .unknown(let tag, _): tag
       }
     }
@@ -1420,6 +1478,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
     case "place.asked": self.payload = .placeAsked(try values.decode(PlaceAsked.self, forKey: .payload))
     case "notes.asked": self.payload = .notesAsked(try values.decode(NotesAsked.self, forKey: .payload))
+    case "meeting.asked": self.payload = .meetingAsked(try values.decode(MeetingAsked.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -1435,6 +1494,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case .houseNow(let value): try values.encode(value, forKey: .payload)
     case .placeAsked(let value): try values.encode(value, forKey: .payload)
     case .notesAsked(let value): try values.encode(value, forKey: .payload)
+    case .meetingAsked(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

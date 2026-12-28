@@ -26,6 +26,8 @@ const MAIL = 'Search and read the mail of the accounts you connected';
 const TELEGRAM =
   'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
 const NOTES = "Search and read the notes in Apple's Notes on the Mac you connected";
+const MEETINGS =
+  'Take notes of a meeting on your Mac when you ask, with a sign in its menu bar for as long as it listens, read what was said, and keep a summary of it';
 const SLACK = 'Read and search the Slack conversations you opened to your bots';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
@@ -150,6 +152,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'notes.folders': NOTES,
   'notes.choose': 'Ask you to sign which folders in Notes your bots may read',
   'notes.hand_over': 'Hand you a text that you save in Notes yourself',
+  'meetings.list': MEETINGS,
+  'meetings.read': MEETINGS,
+  'meetings.start': MEETINGS,
+  'meetings.stop': MEETINGS,
+  'meetings.write_up': MEETINGS,
   'slack.channels': SLACK,
   'slack.history': SLACK,
   'slack.thread': SLACK,
