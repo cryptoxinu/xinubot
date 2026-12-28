@@ -10546,7 +10546,7 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    covers the bare yes, no or perhaps to whoever invites, and an answer with words in it asks.
 
 *Tests:* `alone.sends`, `alone.sends_after`, `alone.sends_back`, `alone.sends_told`, `alone.closed`, `acts.*`, `policy.routine`,
-`schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.after_reading`, `calendar.floors`, `alone.order`, `alone.helpers`,
+`schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.after_reading`, `calendar.floors`, `calendar.ordered_answers`, `alone.order`, `alone.helpers`,
 `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
 `legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
