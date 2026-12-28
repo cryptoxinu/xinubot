@@ -4,11 +4,11 @@ import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import { facts } from '../files/parts.ts';
 import type { Operation, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer } from './answer-time.ts';
 
 /** So often may one run ask for the owner at its computer (L54, rule 39). */
 export const HELPS = 3;
 const QUESTION = 200;
-const ANSWER_MS = 24 * 60 * 60_000;
 
 /** The computer in which a run is at work, and its tab. */
 export interface HelpPort {
@@ -54,7 +54,7 @@ export function askForHelp(
   });
   return {
     ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-    wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+    wait: forAnswer(ctx),
   };
 }
 

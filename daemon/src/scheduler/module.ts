@@ -36,6 +36,7 @@ import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
+import { endOldHolds } from './goes-on.ts';
 import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
@@ -310,7 +311,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
       });
       // A restore ends devices while nothing of this runs.
-      lookAtLeft = () => h.store.tx((t) => pauseLeft(t, holds, p.clock.now()));
+      lookAtLeft = () =>
+        h.store.tx((t) => {
+          endOldHolds(t, holds, (s) => inForce(p, t, s)?.name ?? s.slug);
+          pauseLeft(t, holds, p.clock.now());
+        });
       h.extend('devices', (d) => {
         d.onRevoked((t, _, { approvalOnly }) => {
           if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
@@ -392,6 +397,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
+    cancel: (runId, by) => h.port('engine').cancel(runId, by),
     firstCost: () => h.optional('firstCost'),
   };
 }

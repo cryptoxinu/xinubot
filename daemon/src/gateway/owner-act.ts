@@ -27,11 +27,17 @@ export const isInTheirHand = (r: Pick<Tx, 'prepare'>, messageId: string): boolea
     )
     .get([messageId]) !== undefined;
 
+/** When the last sign of the owner came. */
+export function lastOwnerAct(r: Pick<Tx, 'prepare'>): number | null {
+  const at = r.prepare(`SELECT max(last_owner_act_at) AS at FROM devices WHERE ${IN_HAND}`).get()?.['at'];
+  return typeof at === 'number' ? at : null;
+}
+
 /** A sign of the owner: a message, an answer, a decision. Work that nobody attends goes on for so long after the last. */
 export function ownerActed(t: Tx, deviceId: string, now: number): void {
-  const last = t.prepare(`SELECT max(last_owner_act_at) AS at FROM devices WHERE ${IN_HAND}`).get()?.['at'];
+  const last = lastOwnerAct(t);
   t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([now, deviceId]);
-  if (typeof last === 'number' && now - last >= AWAY_MS && isInHand(t, deviceId))
+  if (last !== null && now - last >= AWAY_MS && isInHand(t, deviceId))
     backs.get('back')?.(t, last);
 }
 

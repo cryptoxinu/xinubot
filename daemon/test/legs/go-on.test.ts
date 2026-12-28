@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { MessageBlock, NoticeCard } from '@xinu/proto';
 import { LegEnded, type RunContext, type RunOutcome } from '../../src/engine/types.ts';
-import { type AtWork, allRuns, atWork, queueRun, rest, until } from '../support/engine-start.ts';
+import { type AtWork, allRuns, atWork, queueRun, rest } from '../support/engine-start.ts';
 import { DOLLAR, HOUR, type LegsTest, legsLab, legsOfRun, waits } from '../support/legs-lab.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -85,6 +85,9 @@ test('legs.lines: a run of one leg has no line', async (t) => {
   assert.deepEqual(x.lines(w.run.id), []);
 });
 
+/** As if the owner had said until when it may work. */
+const naming = (x: LegsTest, { run }: RunContext): void =>
+  x.tx((tx) => void tx.prepare('UPDATE runs SET until_at = deadline_at WHERE id = ?').run([run.id]));
 /** The first leg of a run in which one condition is false, and what became of the run. */
 async function refused(
   t: TestContext,
@@ -135,8 +138,9 @@ test('legs.go_on: each reason not to go on is a wait with one card', async (t) =
     assert.deepEqual(stands(x, id), ['needs_owner', 'limit', 'budget', 'budget_spent', 1]);
     assert.equal(x.events('run.state').at(-1)?.['reason'], 'budget_spent');
   });
-  await t.test('its time is over', async (t) => {
+  await t.test('the hour that the owner named is over', async (t) => {
     const { x, id } = await refused(t, async (x, { ctx }) => {
+      naming(x, ctx);
       await x.clock.advance(8 * HOUR);
       assert.equal(ctx.signal.aborted, false, 'it may still write down how far it came');
       assert.equal(x.toEnd(ctx), 'deadline');
@@ -212,6 +216,7 @@ test('legs.wait: what the owner says to work that waits', async (t) => {
   });
   await t.test('“Go on” gives eight hours more', async (t) => {
     const { x, id } = await refused(t, async (x, { ctx }) => {
+      naming(x, ctx);
       await x.clock.advance(8 * HOUR);
       x.toEnd(ctx);
       x.write(ctx);
@@ -283,17 +288,6 @@ test('legs.wait: what the owner says to work that waits', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => x.leg(ctx, { micro: 3 * DOLLAR }));
     const again = await atWork(x, () => x.say(x.run(id).threadId, 'Go on. Take up to 20 dollars.'));
     assert.deepEqual([again.run.id, x.run(id).budgetMicro], [id, 20 * DOLLAR]);
-  });
-  await t.test('after a day without a word it ends with its reason', async (t) => {
-    const { x, id } = await refused(t, (x, { ctx }) => repeated(x, ctx));
-    await x.clock.advance(23 * HOUR);
-    assert.equal(x.run(id).state, 'needs_owner');
-    await x.clock.advance(HOUR);
-    await until('it ends', () => x.run(id).state === 'out_of_budget');
-    assert.deepEqual(
-      x.holds(id).map((c) => c.state),
-      ['resolved'],
-    );
   });
   await t.test('it waits on over a restart, with the same card', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => repeated(x, ctx));

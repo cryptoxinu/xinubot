@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Today } from '@xinu/proto';
+import type { Automation } from '../../src/scheduler/automation.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { WHY, automation } from '../support/automations.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { proofLines } from '../support/fake-mail/index.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
+import { calls, says } from '../support/loop-lab.ts';
+import { connectMail, mailWorld, mayConnect, switchMail } from '../support/mail-daemon.ts';
+import { until } from '../support/model-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
+import { type Alone, DAY, HOUR, MINUTE, alone } from './lab.ts';
+
+// What begins by itself does so with no device connected (R-707): by the clock, by what comes, and after a time at which this
+// Mac was asleep or off.
+
+const FOUND = 'The shop has three lamps left.';
+/** Each piece of work shows one card, and is over. */
+function shows(markdown = FOUND): () => Turn {
+  let asked = 0;
+  return () => (asked++ % 2 === 0 ? calls({ name: 'send_card', args: { op: 'text', markdown } }) : says('Done.'));
+}
+const daily = (o: Partial<Automation> = {}): Automation =>
+  automation({ prompt: 'Look at the shop.', why: WHY, ...o });
+/** With a routine that the owner has signed in the app, which is gone since. */
+async function routine(t: TestContext, o: Partial<Automation> = {}): Promise<Alone> {
+  const x = await alone(t, shows());
+  await automationApp(x.d.phone).on(daily(o));
+  x.d.phone.close();
+  return x;
+}
+const notices = (x: Alone, code: string): string[] =>
+  x.d
+    .rows("SELECT body ->> '$.text' AS text FROM cards WHERE kind = 'notice' AND body ->> '$.code' = ?", code)
+    .map((c) => String(c['text']));
+
+test('alone.clock: a routine works at each of its times though nobody opens a result, each comes as a push, and all is there on opening', async (t) => {
+  const x = await routine(t);
+  const DAYS = 12;
+  for (let day = 1; day <= DAYS; day += 1) assert.equal(await x.comes('shop'), 'done', `day ${day}`);
+  const results = async () => (await x.heard()).filter((p) => p.body === FOUND);
+  await x.hears((p) => p.body === FOUND);
+  await until('the last went out', () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0);
+  assert.equal((await results()).length, DAYS, 'one for each');
+  assert.equal(notices(x, 'automation_unread').length, 1, 'it is asked once whether it is still wanted');
+
+  await x.d.phone.resume();
+  const shop = await automationApp(x.d.phone).one('shop');
+  assert.deepEqual([shop.enabled, shop.holds, shop.unread], [true, [], DAYS]);
+  const cards = x.d.phone.applied().filter((e) => e.type === 'card.created' && JSON.stringify(e).includes(FOUND));
+  assert.equal(cards.length, DAYS, 'and each is in the talk');
+  const today = (await x.d.phone.call('GET', '/today')) as unknown as Today;
+  assert.deepEqual(
+    today.parts.find((p) => p.name === 'done')?.rows.map((r) => r.title),
+    [`${DAYS} pieces of work were done by itself since you were last here`],
+  );
+});
+
+for (const [name, sleeps] of [
+  ['asleep', (x: Alone, ms: number) => x.d.waited(ms)],
+  ['off', (x: Alone, ms: number) => x.restarts(ms)],
+] as const)
+  test(`alone.${name}: times that came while the Mac was ${name} are made up for once and told of, and the next comes as usual`, async (t) => {
+    const x = await routine(t);
+    assert.equal(await x.comes('shop'), 'done');
+    await sleeps(x, 3 * DAY + 5 * HOUR);
+    assert.deepEqual(await x.over('shop', 2), ['done', 'done'], x.why());
+    await x.hears((p) => p.body.includes('could not start then'));
+    assert.equal(notices(x, 'automation_late').length, 1);
+    assert.match(notices(x, 'automation_late')[0] ?? '', /It runs now, once for all 3 times\./);
+    assert.equal(await x.comes('shop'), 'done');
+    assert.deepEqual(await x.over('shop', 3), ['done', 'done', 'done']);
+    assert.equal(notices(x, 'automation_late').length, 1);
+  });
+
+test('alone.mail: a mail that comes starts the work for it, and its result reaches the closed phone', async (t) => {
+  const web = await startFixtureWeb(t);
+  const world = mailWorld(web);
+  const x = await alone(t, shows('Dana wants the key.'), { web, rules: mayConnect });
+  const { d } = x;
+  assert.equal(await d.host.need('triggers'), 'ready');
+  const { mail: account } = await connectMail(d, world, 'google', sam);
+  await switchMail(d, account, 'starts_work');
+  await automationApp(d.phone).on(
+    automation({
+      ...{ slug: 'dana', name: 'Mail of Dana', prompt: 'Say in one line what Dana wants.', tools: ['mail'] },
+      trigger: {
+        ...{ kind: 'message', account },
+        filter: [{ field: 'from', op: 'equals', value: 'dana@firm.example' }],
+      },
+    }),
+  );
+  await until(
+    'it knows its place',
+    () => d.rows("SELECT 1 FROM watches WHERE source = 'message:mail' AND state ->> '$.at' > 0").length > 0,
+  );
+  d.phone.close();
+  world.mails.box(sam).put({
+    ...{ at: d.host.clock.now() + 10_000, subject: 'The key', text: 'Where is the key?' },
+    headers: proofLines('google', 'firm.example'),
+  });
+  await d.waited(MINUTE + 1000);
+  assert.deepEqual(await x.over('dana', 1), ['done'], x.why());
+  await x.hears((p) => p.body === 'Dana wants the key.');
+});
+
+test('alone.reminder: a reminder and an alarm that no phone has set come to the closed phone, also when the Mac was off at their time', async (t) => {
+  const x = await alone(t, []);
+  const app = automationApp(x.d.phone);
+  await app.remind({ text: 'Water the plants', at: '20m' });
+  await app.remind({ text: 'Catch the flight', at: '40m', alarm: true });
+  x.d.phone.close();
+  await x.d.waited(19 * MINUTE);
+  await x.d.waited(MINUTE + 1000);
+  await x.hears((p) => p.body === 'Water the plants');
+  await x.restarts(HOUR);
+  const isThere = (): boolean => x.d.rows("SELECT 1 FROM cards WHERE kind = 'reminder'").length === 2;
+  for (const end = performance.now() + 30_000; !isThere() && performance.now() < end; ) await x.d.waited(5000);
+  await x.hears((p) => p.body === 'Catch the flight');
+  assert.deepEqual(
+    (await x.heard()).filter((p) => p.kind === 'reminder').map((p) => p.body),
+    ['Water the plants', 'Catch the flight'],
+    'each once',
+  );
+});
+
+test('alone.told: the end of an order reaches a closed phone and a sleeping Mac once each, good or bad, and stands in the talk', async (t) => {
+  const x = await alone(t, [says('The room is free.'), { events: [{ error: { code: 'provider_auth' } }] }]);
+  const mac = await x.mac();
+  const good = await x.orders('Is the room free?');
+  assert.equal(await x.d.settled(good), 'succeeded', x.why());
+  await x.hears((p) => p.body === 'The room is free.');
+  const bad = await x.orders('And the other room?');
+  assert.equal(await x.d.settled(bad), 'failed', x.why());
+  await until('all went out', () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0);
+  const ends = (shown: Awaited<ReturnType<typeof mac>>): string[] =>
+    shown.filter((p) => p.kind === 'answer').map((p) => p.body);
+  const phone = ends(await x.heard());
+  assert.equal(phone.length, 2, JSON.stringify(await x.heard()));
+  assert.deepEqual(ends(await mac()), phone);
+  await x.d.phone.resume();
+  const said = JSON.stringify(x.d.phone.applied().filter((e) => e.type === 'message.created'));
+  assert.match(said, /The room is free\./);
+  assert.match(said, /This could not be finished/);
+});
+
+test('alone.stops: “stop everything” ends the order at work and holds each routine at once, and a routine is paused at once', async (t) => {
+  let done = 0;
+  const desk = fakeTool('desk', { read: { does: () => words(`Part ${++done} is read.`) } });
+  const x = await alone(t, () => calls({ name: 'desk', args: { op: 'read', n: done } }), { tools: [desk] });
+  const app = automationApp(x.d.phone);
+  await app.on(daily());
+  const id = await x.orders('Read on until I stop you.');
+  await until('it is at work', () => done >= 2);
+  await x.d.phone.change('POST', '/pause', {});
+  await until('it stands', () => !['queued', 'running'].includes(x.run(id).state)).catch(() => assert.fail(x.why()));
+  const stood = done;
+  await x.d.waited(2 * DAY);
+  assert.deepEqual([done, x.d.rows("SELECT 1 FROM runs WHERE source = 'automation'").length], [stood, 0]);
+  await x.d.phone.change('POST', '/resume', {
+    authority: x.d.phone.own({ kind: 'resume' }) as never,
+  });
+  await app.state('shop', 'pause');
+  await x.d.waited(2 * DAY);
+  assert.equal(x.d.rows("SELECT 1 FROM runs WHERE source = 'automation'").length, 0, 'the owner holds it');
+  assert.deepEqual((await app.one('shop')).holds.map((h) => h.cause), ['owner']);
+});
+
+test('alone.killed: the daemon is killed in the middle of an order, and the next one brings it to its end, each part once', async (t) => {
+  let hangs = true;
+  let shown = 0;
+  const x = await alone(
+    t,
+    (seen) => {
+      if (seen.blocks.some((b) => b.type === 'tool_result')) {
+        if (hangs) return { events: [{ stall_ms: 1000 }, { stop: 'end' }] };
+        return says('It is all there.');
+      }
+      shown += 1;
+      return calls({ name: 'send_card', args: { op: 'text', markdown: 'The first half.' } });
+    },
+    // It stands still, so what waits for it is never answered.
+    { modelClock: new FakeClock() },
+  );
+  const { d } = x;
+  const thread = await d.thread();
+  const first = await d.asProcess();
+  const { runId } = await d.phone.send(thread, 'Show me the first half, then the rest.');
+  d.phone.close();
+  await until('it is in the middle', () => d.script.seen.length >= 2, 60_000);
+  first.child.kill('SIGKILL');
+  assert.equal((await first.ended).signal, 'SIGKILL');
+  hangs = false;
+  const before = d.script.seen.length;
+  const second = await d.asProcess();
+  // Nobody has opened the app, and it goes on.
+  await until('it has gone on', () => d.script.seen.length > before, 60_000);
+  await d.phone.resume();
+  assert.equal(await d.settled(runId as string), 'succeeded', second.lines().slice(-8).join('\n'));
+  await second.helper.call('daemon.shutdown', {});
+  await second.ended;
+  assert.equal(shown, 1);
+  assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'text'").length, 1, 'the first half is not shown twice');
+  assert.equal(d.rows("SELECT 1 FROM messages WHERE role = 'bot' AND blocks LIKE '%It is all there%'").length, 1);
+});

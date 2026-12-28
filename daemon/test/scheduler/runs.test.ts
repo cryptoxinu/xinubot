@@ -158,10 +158,14 @@ test('run.session: each firing begins anew, and has the tools that its version n
   assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
 });
 
-test('run.model: the one for the background, the first one when it says so, or its own; and it stands still when that is gone', async (t) => {
-  const { x, make, daily, fires } = await lab(t, [says('a'), says('b'), says('c')], {
-    signIns: [BACKGROUND],
-  });
+test('run.model: the one for the background, the first one when it says so, or its own; and it goes on with those of its bot when that is gone', async (t) => {
+  const { x, make, daily, fires } = await lab(
+    t,
+    [...'abcde'].map((text) => says(text)),
+    {
+      signIns: [BACKGROUND],
+    },
+  );
   const asked = (): string | undefined => x.script.seen.at(-1)?.model;
   make(daily());
   await fires('n:1');
@@ -178,39 +182,29 @@ test('run.model: the one for the background, the first one when it says so, or i
   // Its sign-in is taken away.
   x.store.tx((tx) => tx.prepare("DELETE FROM accounts WHERE label = 'Another'").run([]));
   x.later(25 * HOUR);
-  const last = await fires('n:4');
-  assert.deepEqual([last['occurrence'], last['why'], x.script.seen.length], ['skipped', 'model', 3]);
-  const [held] = x.rows("SELECT holds FROM automations WHERE slug = 'morning'");
-  assert.match(String(held?.['holds']), /"model"/);
+  await fires('n:4');
+  assert.deepEqual([asked(), x.script.seen.length], ['main', 4]);
+  x.later(25 * HOUR);
+  await fires('n:5');
+  assert.deepEqual([asked(), x.script.seen.length], ['main', 5]);
+  assert.equal(x.rows("SELECT holds FROM automations WHERE slug = 'morning'")[0]?.['holds'], '[]');
   const told = x.rows(
     "SELECT id, body FROM cards WHERE kind = 'notice' AND body LIKE '%model that was chosen%'",
   );
-  assert.equal(told.length, 1);
-  // The card says it, and once that is put away the inbox still has it.
-  const items = async () => (await x.phone.call('GET', '/inbox'))['items'] as Record<string, unknown>[];
-  assert.deepEqual(await items(), []);
-  x.store.tx((tx) => tx.updateCard(String(told[0]?.['id']), { state: 'resolved', resolvedBy: null }));
-  const [item, ...others] = await items();
-  assert.deepEqual(
-    [item?.['kind'], item?.['slug'], item?.['text'], others],
-    ['automation', 'morning', 'The model that was chosen for it is gone.', []],
-  );
+  assert.equal(told.length, 1, 'told once');
   assert.throws(
     () => make(daily({ models: [{ provider: 'other', model: 'small' }] })),
     /no work without the owner can use/,
   );
 });
 
-test('run.unattended_ask: what goes out asks, nobody answers, and it never goes', async (t) => {
+/** A routine that sends something, asks for each time, and is started by its clock as often as the test says. */
+async function asking(t: TestContext, turns: Turn[]) {
   const sent: string[] = [];
   const outbox = fakeTool('outbox', {
     send: { effect: 'external_effect', does: () => (sent.push('sent'), words('sent')) },
   });
-  const { x, make, daily } = await lab(
-    t,
-    [calls({ name: 'outbox', args: { op: 'send' } }), says('It did not go.')],
-    { tools: [outbox] },
-  );
+  const { x, make, daily } = await lab(t, turns, { tools: [outbox] });
   // The widest right that a bot has does not reach work that nobody watches.
   const wide = { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' };
   const { pendingId, diffDigest, policyVersion } = (await x.phone.change('POST', '/policy/pending', {
@@ -219,40 +213,64 @@ test('run.unattended_ask: what goes out asks, nobody answers, and it never goes'
   const authority = x.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
   await x.phone.change('POST', '/policy/confirm', { authority: authority as unknown as Json });
   make(daily({ tools: ['outbox'] }));
-  x.store.tx((tx) => {
-    const id = { bot: 'primary', slug: 'morning' };
-    x.host.port('fire')(tx, id, { key: 'n:1', labels: NO_LABELS });
-  });
-  const run = () => x.rows('SELECT * FROM runs')[0];
-  await until('it asks', () => run()?.['state'] === 'needs_owner').catch((e: unknown) => {
-    const at = [run(), x.rows('SELECT * FROM occurrences'), x.rows('SELECT * FROM actions')];
-    throw new Error(`${JSON.stringify(at)}\n${x.lines.slice(-6).join('')}`, { cause: e });
-  });
-  assert.deepEqual([run()?.['attended'], run()?.['mode']], [0, 'ask']);
-  assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length, 1);
+  const runs = () => x.rows('SELECT * FROM runs ORDER BY id');
+  return {
+    ...{ x, sent, runs },
+    /** It fires, and its run rests in this state. */
+    async fires(key: string, state: string): Promise<string> {
+      const { length } = runs();
+      const id = { bot: 'primary', slug: 'morning' };
+      x.store.tx((tx) => x.host.port('fire')(tx, id, { key, labels: NO_LABELS }));
+      await until(`${key} is ${state}`, () => runs()[length]?.['state'] === state).catch((e: unknown) => {
+        const at = [runs(), x.rows('SELECT * FROM occurrences'), x.rows('SELECT * FROM actions')];
+        throw new Error(`${JSON.stringify(at)}\n${x.lines.slice(-6).join('')}`, { cause: e });
+      });
+      return String(runs()[length]?.['id']);
+    },
+    open: () => x.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length,
+    acts: () => x.rows('SELECT state FROM actions ORDER BY id').map((a) => a['state']),
+  };
+}
+const sends = calls({ name: 'outbox', args: { op: 'send' } });
+
+test('run.unattended_ask: what goes out asks, a yes on the next day still does it, once, and one that nobody gives in a week is over', async (t) => {
+  const { x, sent, runs, fires, open, acts } = await asking(t, [
+    ...[sends, says('It went.'), sends, says('It did not go.')],
+  ]);
+  const first = await fires('n:1', 'needs_owner');
+  assert.deepEqual([runs()[0]?.['attended'], runs()[0]?.['mode']], [0, 'ask']);
   x.later(25 * HOUR);
-  x.host.port('engine').notify(String(run()?.['thread_id']));
-  await until('its time is over', () => run()?.['state'] !== 'needs_owner');
-  await x.settled(String(run()?.['id']));
-  assert.deepEqual(sent, []);
-  assert.deepEqual(
-    x.rows('SELECT state FROM actions').map((a) => a['state']),
-    ['expired'],
-  );
-  assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length, 0);
+  x.host.port('engine').notify(String(runs()[0]?.['thread_id']));
+  assert.equal(open(), 1);
+  await x.approve();
+  assert.equal(await x.settled(first, 'needs_owner'), 'succeeded');
+  assert.deepEqual([sent, acts()], [['sent'], ['confirmed']]);
+
+  const second = await fires('n:2', 'needs_owner');
+  x.later(7 * 24 * HOUR);
+  x.host.port('engine').notify(String(runs()[1]?.['thread_id']));
+  await x.settled(second, 'needs_owner');
+  assert.deepEqual([sent, acts(), open()], [['sent'], ['confirmed', 'expired'], 0]);
   assert.match(x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '', /expired|nobody/);
-  assert.equal(x.script.seen.length, 2);
+  assert.equal(x.script.seen.length, 4);
 });
 
-test('budget.asks_first: a run that cannot pay its first request costs nothing and says what it needs', async (t) => {
-  const { x, make, daily, fires } = await lab(t, []);
-  make(daily({ budget: { perRunMicro: 1, perDayMicro: 5 } }));
-  const run = await fires('n:1');
-  assert.equal(run['state'], 'out_of_budget');
-  assert.equal(x.script.seen.length, 0);
-  const [row] = x.rows("SELECT budget_hits FROM automations WHERE slug = 'morning'");
-  assert.equal(row?.['budget_hits'], 0);
-  const [told] = x.rows("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%automation_budget%'");
-  const [, needs] = /Give it (0\.\d\d) dollars a run/.exec(String(told?.['body'])) ?? [];
-  assert.ok(Number(needs) >= 0.05, String(told?.['body']));
+test('run.goes_on_beside: a question that nobody has answered holds up no other time, and a newer one takes its place', async (t) => {
+  const { x, sent, runs, fires, open, acts } = await asking(t, [
+    ...[sends, says('Nothing today.'), sends, says('It went.')],
+  ]);
+  const first = await fires('n:1', 'needs_owner');
+  x.later(25 * HOUR);
+  await fires('n:2', 'succeeded');
+  assert.deepEqual([runs()[0]?.['state'], open()], ['needs_owner', 1], 'the question stands');
+  assert.notEqual(runs()[0]?.['thread_id'], runs()[1]?.['thread_id']);
+
+  x.later(25 * HOUR);
+  const third = await fires('n:3', 'needs_owner');
+  await until('the older question is over', () => open() === 1 && runs()[0]?.['state'] === 'cancelled');
+  assert.equal(x.rows('SELECT reason FROM occurrences WHERE run_id = ?', first)[0]?.['reason'], 'newer');
+  assert.equal(runs()[2]?.['thread_id'], runs()[1]?.['thread_id'], 'a talk that is free is taken again');
+  await x.approve();
+  assert.equal(await x.settled(third, 'needs_owner'), 'succeeded');
+  assert.deepEqual([sent, acts()], [['sent'], ['superseded', 'confirmed']]);
 });

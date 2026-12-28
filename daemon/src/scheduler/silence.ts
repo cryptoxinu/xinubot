@@ -1,15 +1,20 @@
 import { countingTime } from '../engine/periods.ts';
-import { type Reader, meta } from '../engine/rows.ts';
+import { type Reader, findRun, meta } from '../engine/rows.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import type { Run } from '../engine/types.ts';
 import { forRun } from '../policy/mandates/audience.ts';
 import { everydayOf, readMandate } from '../policy/mandates/rows.ts';
+import { isFromOwner } from '../policy/steps.ts';
 import type { Tx } from '../store/index.ts';
+import { findAutomation } from './rows.ts';
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
-/** How long unattended work may have effects outside without a sign of the owner (R-084). */
+/**
+ * How long unattended work that no word of the owner's stands behind may have effects outside without a sign of them (R-084).
+ * What they have ordered, or put in force themself, goes on (R-707).
+ */
 export const SILENCE_MS = 72 * HOUR_MS;
 
 /**
@@ -30,9 +35,19 @@ function limitOf(r: Reader, run: Run): number {
   return Math.min(SILENCE_MS, ...sheets.flatMap((m) => (m === null ? [] : [m.awayDays * DAY_MS])));
 }
 
+/** Whether the owner's own order stands behind it: a message of theirs, or a routine that they have put in force. */
+function isOrdered(r: Reader, run: Run): boolean {
+  const root = run.rootId === run.id ? run : findRun(r, run.rootId);
+  if (root === null) return false;
+  if (root.automation === undefined) return isFromOwner(r, root);
+  const by = findAutomation(r, { bot: root.bot, slug: root.automation })?.authority?.by;
+  return by === 'signed' || by === 'full_access';
+}
+
 /** Whether a run that nobody attends may have an effect outside now (rule 31 of L19). */
 export function mayAct(r: Reader, run: Run, now: number): boolean {
   const last = lastSign(r);
+  if (last !== null && run.mandate === undefined && isOrdered(r, run)) return true;
   return last !== null && countingTime(r, now) - last <= limitOf(r, run);
 }
 

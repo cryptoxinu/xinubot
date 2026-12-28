@@ -1,5 +1,5 @@
 import type { CardRecord, Json, Labels, NoticeAction, NoticeCard } from '@xinu/proto';
-import { inForce } from '../policy/mandates/rows.ts';
+import { inForce, readMandate } from '../policy/mandates/rows.ts';
 import { sameJson } from '../policy/case.ts';
 import { ceilingOf, findItem } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
@@ -40,10 +40,11 @@ import { ownerZone } from './zone.ts';
 type Reader = Pick<Tx, 'prepare'>;
 
 const HOUR_MS = 60 * 60_000;
-/** What long work has without a word of the owner, and what "Go on" gives it again. */
+/** After so long it is looked at whether long work still brings something new. What "Go on" gives it again. */
 export const LEG_DEADLINE_MS = 8 * HOUR_MS;
-/** So long it waits for the owner, and then it is over. */
+/** So long work of nobody's own order waits for the owner, and then it is over. */
 export const LIMIT_WAIT_MS = 24 * HOUR_MS;
+const NO_END = Number.MAX_SAFE_INTEGER;
 /** The code of the one card with which it waits. */
 export const LONG_WORK = 'long_work_waits';
 const TASK_CHARS = 60;
@@ -59,6 +60,20 @@ function deadlineNow(r: Reader, run: Run, now: number): number {
   return Math.min((run.deadlineAt ?? Infinity) + waited, run.untilAt ?? Infinity);
 }
 export const isOverdue = (r: Reader, run: Run, now: number): boolean => deadlineNow(r, run, now) <= now;
+/**
+ * The hours of long work are ours and not the owner's, so they end nothing (R-707): it has as many again, up to the day on
+ * which the mandate behind it ends. An hour that the owner has named stays. Whether it still brings something new, and what
+ * it may cost, is asked at each leg all the same (`whyNot`).
+ */
+export function takeTime(t: Tx, run: Run, now: number): Run {
+  if (run.leg === undefined || run.untilAt !== undefined || !isOverdue(t, run, now)) return run;
+  const ends = run.mandate === undefined ? Infinity : readMandate(t, run.mandate).notAfter;
+  if (ends <= now) return run;
+  t.prepare(
+    'UPDATE runs SET deadline_at = ?, waiting_since = iif(waiting_since IS NULL, NULL, ?) WHERE id = ?',
+  ).run([Math.min(now + LEG_DEADLINE_MS, ends), now, run.id]);
+  return readRun(t, run.id);
+}
 
 /**
  * What the refused request, or one more leg like the dearest so far, would take. A leg that waited for money kept nothing
@@ -456,7 +471,9 @@ export function waitFor(e: Engine, t: Tx, run: Run, w: { ref: string; until: num
 }
 /** It waits for the owner, with the one card. */
 export function hold(e: Engine, t: Tx, run: Run, why: HoldReason): void {
-  waitFor(e, t, run, { ref: why, until: e.clock.now() + LIMIT_WAIT_MS });
+  // What the owner has ordered waits for them, however long they are away. A firing makes room for the next one.
+  const isTheirs = run.attended && run.automation === undefined;
+  waitFor(e, t, run, { ref: why, until: isTheirs ? NO_END : e.clock.now() + LIMIT_WAIT_MS });
   showHold(e, t, readRun(t, run.id), why);
 }
 /**
@@ -492,7 +509,7 @@ export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy 
   takeSaid(e, t, was, unread);
   const asked = unread.length > 0 || hasAsked(t, was.id);
   if (asked && isOverdue(t, readRun(t, was.id), now)) moreTime(t, was, now);
-  const run = readRun(t, was.id);
+  const run = takeTime(t, readRun(t, was.id), now);
   // Those at work since yesterday come before one that waits.
   e.budget.renew(t);
   const why = whyNot(e, t, run, asked);

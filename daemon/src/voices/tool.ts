@@ -1,7 +1,7 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/ask-owner.ts';
+import { forAnswer } from '../tools/cards/answer-time.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';

@@ -1,6 +1,7 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { refusedTo } from '../bots/delegation/rights.ts';
+import { LONGEST_MS } from '../engine/freeze.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
@@ -461,10 +462,12 @@ export class Executor implements ToolExecutor {
   #newAction(j: { p: ProposedAction; binding: number; epoch: number; decision: Decision }): NewAction {
     const { runId, stepId, tool, operation, target, machine, payload, labels, intentId } = j.p;
     const short = j.p.risks.includes('credential_release');
+    // What the policy allows goes at once. What the owner is asked for they may allow as long as it is worth doing.
+    const time = short ? CREDENTIAL_MS : j.decision.answer === 'ask' ? LONGEST_MS : HOUR_MS;
     return {
       ...{ runId, stepId, tool, operation, target, machine, payload, facts: storedFacts(j.p) },
       ...{ labels: labels ?? NONE, decision: j.decision, binding: j.binding, epoch: j.epoch },
-      expiresAt: this.#p.clock.now() + (short ? CREDENTIAL_MS : HOUR_MS),
+      expiresAt: this.#p.clock.now() + time,
       ...(intentId === undefined ? {} : { intentId }),
     };
   }

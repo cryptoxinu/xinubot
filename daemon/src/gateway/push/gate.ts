@@ -41,6 +41,9 @@ const WORTH_KNOWING = new Set([
   ...['sandbox_off', 'held_summary', 'away_report'],
   // Asked while the app was closed: nothing is done before the owner says so.
   'held_request',
+  // Work that the owner has ordered did not start, stopped or stands still, and they may be far from the app (R-707).
+  ...['automation_failed', 'automation_missed', 'automation_budget', 'automation_changed', 'automation_held'],
+  'silence_limit',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
 ]);

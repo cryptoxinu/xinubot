@@ -5,11 +5,12 @@ import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Automation, type AutomationId, runsADay, runsWithoutTools } from './automation.ts';
+import { isOvertaken } from './beside.ts';
 import { threadFor } from './delivery.ts';
-import { labelsOfAll, move, stateAccount } from './occurrences.ts';
+import { labelsOfAll, move, saveState, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { causeOf } from './registries.ts';
-import type { Occurrence, Stored } from './rows.ts';
+import { type Occurrence, type Stored, occurrencesWhere } from './rows.ts';
 
 const ALONE =
   'This work began by itself, and nobody is here. What the owner should read goes on a card, with `send_card`: nobody sees what you write besides. When there is nothing worth their time, end without one.';
@@ -36,7 +37,7 @@ export function queueRun(
 ): string {
   const [o] = all;
   if (o === undefined) throw new Error('a run needs what fired it');
-  const threadId = threadFor(p, t, s, a);
+  const threadId = threadFor(p, t, s, a, { isRun: true });
   const id = p.newId('run');
   // Fix the limit at the firing. A changed version or a restart must not give this work tools.
   const isPlain = runsWithoutTools(a.trigger);
@@ -102,19 +103,28 @@ export function pendingOf(r: Reader, run: { id: string }): Json | null {
     )
     .get([run.id]);
   if (o === undefined) return null;
-  const id = { bot: String(o['bot']), slug: String(o['automation']) };
+  return readPending(r, { bot: String(o['bot']), slug: String(o['automation']) }, String(o['id'])) ?? null;
+}
+function readPending(r: Reader, id: AutomationId, occurrenceId: string): Json | undefined {
   const row = r
     .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
-    .get([stateAccount(id), pendingKey(String(o['id']))]);
-  return row === undefined ? null : (JSON.parse(String(row['position'])) as Json);
+    .get([stateAccount(id), pendingKey(occurrenceId)]);
+  return row === undefined ? undefined : (JSON.parse(String(row['position'])) as Json);
 }
 /** What was to be saved when that run ended well, and takes it away. */
 export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json | undefined {
-  const at = [stateAccount(id), pendingKey(occurrenceId)];
-  const row = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at);
-  if (row === undefined) return undefined;
-  t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run(at);
-  return JSON.parse(String(row['position'])) as Json;
+  const state = readPending(t, id, occurrenceId);
+  t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([
+    ...[stateAccount(id), pendingKey(occurrenceId)],
+  ]);
+  return state;
+}
+/** What a check has found stands before the owner as a question, so it is told: the next one looks for what is new since. */
+export function keepAsked(p: Parts, t: Tx, id: AutomationId): void {
+  const newest = 'due_at DESC, id DESC LIMIT 1';
+  const [o] = occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'running'", [id.bot, id.slug], newest);
+  const state = o === undefined || isOvertaken(t, o) ? undefined : readPending(t, id, o.id);
+  if (state !== undefined) saveState(p, t, id, state);
 }
 
 /** A firing whose run is over, or gone, and that is not yet. */

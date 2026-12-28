@@ -5,6 +5,7 @@ import { standIn } from '../../vault/chip.ts';
 import { KINDS, isSecretField } from '../../vault/kinds.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Tool, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer } from './answer-time.ts';
 
 interface SecretArgs {
   kind: VaultKind;
@@ -13,7 +14,6 @@ interface SecretArgs {
 }
 /** Forms of one run, once the owner has said "Not now" to one of them (VK-12). */
 const FORMS_AFTER_NO = 2;
-const ANSWER_MS = 24 * 60 * 60_000;
 /** What a form asks for when the bot names no field. */
 const USUAL: Partial<Record<VaultKind, readonly string[]>> = {
   login: ['user', 'password'],
@@ -101,7 +101,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: forAnswer(ctx),
       });
     },
     resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {
