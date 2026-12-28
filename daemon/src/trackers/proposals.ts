@@ -34,10 +34,16 @@ const whereOf = (all: readonly Evidence[]): string =>
   [
     ...new Set(
       all.map((e) =>
-        e.senderDomain === undefined ? KIND[e.kind] : `${KIND[e.kind]} from ${e.senderDomain}`,
+        e.isGuess === true
+          ? GUESS
+          : e.senderDomain === undefined
+            ? KIND[e.kind]
+            : `${KIND[e.kind]} from ${e.senderDomain}`,
       ),
     ),
   ].join(', ');
+/** Of a day that the bot worked out. */
+export const GUESS = 'a guess, as the source gives no such day';
 export const KIND: Readonly<Record<Evidence['kind'], string>> = {
   ...{
     mail: 'a mail',

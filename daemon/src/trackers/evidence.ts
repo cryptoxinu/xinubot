@@ -1,16 +1,18 @@
 import type { Json, Labels, Origin } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { compare, parse } from '../documents/decimal.ts';
-import { numberText } from '../documents/numbers.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { BlobStore } from '../store/index.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall, StoredResult } from '../tools/stored.ts';
 import { FIGURES } from '../voices/claims.ts';
+import { readingsOf, whyNotSaid } from './amounts.ts';
 import { metricMail, requireMailFigure } from './metric-mail.ts';
 import { isReceipts, receiptAccount, receiptSentAt } from './receipts.ts';
 import { askedBy } from './said.ts';
 import { refuse } from './schema.ts';
+import { givesDay } from './source-days.ts';
+import { partOf } from './source-parts.ts';
 import { type Collection, type Evidence, type FieldDef, type Values, isEmpty, textOf } from './types.ts';
 import { digitsOf, folded } from './values.ts';
 
@@ -39,6 +41,8 @@ interface Source {
   /** Of a mail with a receipt. */
   sentAt?: number;
   text: string;
+  /** Of that text what belongs to the thing that the reference names. */
+  part: string;
   at: number;
 }
 /** The result of this run in which a reference stands, the newest first. */
@@ -53,7 +57,7 @@ function resultWith(
   for (const { tool, result, at } of resultsOf(r, blobs, runId)) {
     if (figure && tool === 'mail') {
       const mail = metricMail(result, ref);
-      if (mail !== null) return { kind: 'mail', ...mail };
+      if (mail !== null) return { kind: 'mail', ...mail, part: mail.text };
       continue;
     }
     const text = result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
@@ -61,12 +65,13 @@ function resultWith(
     if (receipt?.digest !== undefined && (tool !== 'mail' || sha256Hex(text) !== receipt.digest)) continue;
     let account: string | undefined;
     let sentAt: number | undefined;
+    const whole = result.full === undefined ? null : blobs.readNow(result.full);
+    const full = whole === null ? null : new TextDecoder().decode(whole);
     if (tool === 'mail' && receipt !== undefined) {
       const first = result.content[0];
       if (first?.type !== 'text') continue;
       // A shortened result joins all blocks. Its saved whole starts with one line of JSON facts.
-      const full = result.full === undefined ? null : blobs.readNow(result.full);
-      const facts = full === null ? first.text : (new TextDecoder().decode(full).split('\n', 1)[0] ?? '');
+      const facts = full === null ? first.text : (full.split('\n', 1)[0] ?? '');
       const matched = receiptAccount(facts, ref, receipt.digest !== undefined);
       if (matched === null) continue;
       account = matched;
@@ -76,6 +81,7 @@ function resultWith(
       ...(account === undefined ? {} : { account }),
       ...(sentAt === undefined ? {} : { sentAt }),
       ...{ kind: KINDS.find(([form]) => form.test(tool))?.[1] ?? 'text', text },
+      part: partOf(result, full, ref),
       at,
     };
   }
@@ -130,52 +136,61 @@ export const givenIn = (r: Reader, runId: string, blob: string): string | null =
       m.blocks.some((b) => b.type === 'attachment' && b.blob === blob && isPictureFile(b.name, b.mediaType)),
   )?.id ?? null;
 
-/** Whether a text says this value. Only what can be compared is: a day has too many forms to say that it does not. */
-function says(text: string, f: FieldDef, v: Json): boolean {
+const NOT_HELD = 'is a value that the source does not hold';
+/** A list of what comes back, such as deposits and claims: there a refund is what it counts. */
+const OF_RETURNS = /refund|credit|return|back|claim|reimburs|deposit/i;
+const isWholeSum = (f: FieldDef): boolean =>
+  !/sub|net|tax|vat|tip|fee|shipping/i.test(f.name) &&
+  [f.name, ...(f.also ?? [])].some((n) => /total|amount|paid|sum/i.test(n));
+/** Why a text does not say this value, or null. Only what can be compared is: a day that it does not give is marked. */
+function whyNot(text: string, c: Collection, f: FieldDef, v: Json): string | null {
   switch (f.type) {
     case 'number':
-      return numbersIn(text).some((n) => sameNumber(n, textOf(v)));
+      return numbersIn(text).some((n) => sameNumber(n, textOf(v))) ? null : NOT_HELD;
     case 'money': {
-      const { minor, currency } = v as { minor: number; currency: string };
-      const digits = parse(String(minor));
-      if (digits === null) return false;
-      const whole = numbersIn(text);
-      const places = digitsOf(currency);
-      return whole.some((n) => {
-        const x = parse(n);
-        return x !== null && compare({ c: x.c * 10n ** BigInt(places), e: x.e }, digits) === 0;
+      const amount = v as { minor: number; currency: string };
+      return whyNotSaid(text, amount, digitsOf(amount.currency), {
+        isTotal: isWholeSum(f),
+        countsReturns: !isReceipts(c) && OF_RETURNS.test(`${c.slug} ${f.name}`),
       });
     }
     case 'url':
-      return text.includes(textOf(v)) || text.includes(textOf(v).replace(/\/$/, ''));
+      return text.includes(textOf(v).replace(/\/$/, '')) ? null : NOT_HELD;
     case 'text':
     case 'select':
     case 'date':
     case 'datetime':
     case 'person':
-      return true;
+      return null;
   }
 }
+const dayIn = (f: FieldDef, v: Json): string | null =>
+  f.type === 'date'
+    ? textOf(v)
+    : f.type === 'datetime'
+      ? String((v as { local?: Json }).local ?? '').slice(0, 10)
+      : null;
 const sameNumber = (a: string, b: string): boolean => {
   const [x, y] = [parse(a), parse(b)];
   return x !== null && y !== null && compare(x, y) === 0;
 };
 /** Every number in a text, in each way that it can be read. */
 export const numbersIn = (text: string): string[] =>
-  [...text.matchAll(/[-−]?\d[\d.,'’\u00a0\u202f ]*\d|\d/gu)].flatMap(([m]) => {
-    const all = [m, ...m.split(/\s+/)];
-    return all.flatMap((x) => {
-      const n = numberText(x.trim());
-      return [n?.point, n?.comma].flatMap((d) => (d == null ? [] : [d]));
-    });
-  });
+  [...text.matchAll(/[-−]?\d[\d.,'’\u00a0\u202f ]*\d|\d/gu)].flatMap(([m]) =>
+    [...new Set([m, ...m.split(/\s+/)])].flatMap((x) => readingsOf(x)),
+  );
 
+const ALL_SAID = { unsaid: [], why: {}, guessed: [] };
 /** Where the values of one write are from, and whose word they are. */
 export interface Found {
   origin: Origin;
   evidence: Evidence[];
   /** Values that the named place does not hold. They are not written. */
   unsaid: string[];
+  /** Of each of those why, where a place was named. */
+  why: Record<string, string>;
+  /** Days that the named place does not give. They are written and marked. */
+  guessed: string[];
 }
 
 /**
@@ -214,7 +229,7 @@ export function evidenceFor(
     const message = photo === null ? null : givenIn(r, runId, source);
     const found: Source | null =
       message !== null && photo !== null
-        ? { kind: 'picture', text: photo, at: now }
+        ? { kind: 'picture', text: photo, part: photo, at: now }
         : resultWith(
             r,
             blobs,
@@ -233,7 +248,7 @@ export function evidenceFor(
         digest: sha256Hex(found.text),
         observedAt: Math.min(now, found.at),
       };
-      return { origin: 'untrusted', evidence: [of, ...protectedOnes(of, () => true)], unsaid: [] };
+      return { origin: 'untrusted', evidence: [of, ...protectedOnes(of, () => true)], ...ALL_SAID };
     }
     const of: Evidence = {
       ...{ kind: found.kind, ref: source, digest: sha256Hex(found.text) },
@@ -241,32 +256,48 @@ export function evidenceFor(
       ...(found.sentAt === undefined ? {} : { sentAt: found.sentAt }),
       observedAt: found.at === 0 ? now : found.at,
     };
-    const unsaid = fields.flatMap(({ f, v }) => (says(found.text, f, v) ? [] : [f.name]));
+    const why = Object.fromEntries(
+      fields.flatMap(({ f, v }) => {
+        const reason = whyNot(found.part, collection, f, v);
+        return reason === null ? [] : [[f.name, reason]];
+      }),
+    );
+    const guessed = fields.flatMap(({ f, v }) => {
+      const day = dayIn(f, v);
+      return day === null || givesDay(found.part, day) ? [] : [f.name];
+    });
+    const guesses: Evidence[] = guessed.map((field) => ({
+      ...{ kind: 'text', ref: runId, digest: '', observedAt: now, field, isGuess: true },
+    }));
     // What was read in a picture goes with the message that brought it.
     const brought: Evidence[] =
       message === null ? [] : [{ kind: 'owner', ref: message, digest: '', observedAt: now }];
     return {
       // What a model or this Mac has read in a picture is nobody's word, so a protected value waits for the owner.
       origin: message === null ? origin : 'untrusted',
-      evidence: [of, ...brought, ...protectedOnes(of, () => true)],
-      unsaid,
+      evidence: [
+        ...[of, ...brought, ...protectedOnes(of, () => true).filter((e) => !guessed.includes(e.field ?? ''))],
+        ...guesses,
+      ],
+      ...{ unsaid: Object.keys(why), why, guessed },
     };
   }
   const asked = askedBy(r, runId).filter((m) => m.isTheirs);
   const last = asked.at(-1);
   const words = asked.map((m) => m.words).join('\n');
+  const says = (f: FieldDef, v: Json): boolean => whyNot(words, collection, f, v) === null;
   const strange = labels.untrusted
-    ? fields.filter(({ f, v }) => (f.type === 'number' || f.type === 'money') && !says(words, f, v))
+    ? fields.filter(({ f, v }) => (f.type === 'number' || f.type === 'money') && !says(f, v))
     : [];
   const unsaid = strange.length > 0 && hasReadOutside(r, blobs, runId) ? strange.map(({ f }) => f.name) : [];
   const ofRun: Evidence = { kind: 'text', ref: runId, digest: '', observedAt: now };
-  if (last === undefined) return { origin, evidence: [ofRun], unsaid };
+  if (last === undefined) return { origin, evidence: [ofRun], ...ALL_SAID, unsaid };
   const of: Evidence = { kind: 'owner', ref: last.id, digest: sha256Hex(last.words), observedAt: now };
   const isTheirWord = (f: FieldDef, v: Json): boolean =>
     f.type === 'text' || f.type === 'select'
       ? folded(words).includes(folded(textOf(v)))
       : f.type === 'number' || f.type === 'money' || f.type === 'url'
-        ? says(words, f, v)
+        ? says(f, v)
         : false;
   // It came up earlier in the talk, so it is not said to be the word of the owner.
   const notTheirs = strange.flatMap(({ f }) =>
@@ -275,6 +306,7 @@ export function evidenceFor(
   return {
     origin,
     evidence: [of, ...protectedOnes(of, labels.untrusted ? isTheirWord : () => true), ...notTheirs],
+    ...ALL_SAID,
     unsaid,
   };
 }

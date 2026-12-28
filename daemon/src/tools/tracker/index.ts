@@ -172,6 +172,7 @@ const SHOWN =
 /** So many of them are named beside a new receipt. */
 const MOST_TWINS = 5;
 const NO_TWIN: readonly RowOf[] = [];
+const GUESSED = 'The source gives no such day. Say in your answer that it is a guess, and of which row.';
 const PERHAPS_SAME =
   'Both rows stay, and both count in sums. Tell the owner once, in one sentence, that this may be the same purchase. Remove one only when they say that it is';
 /** Receipts that may be the one just written, as the invoice of an order, or a photo of what came by mail. */
@@ -431,7 +432,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const odd = from.unsaid.find((f) => c.schema.key.includes(f));
     // A row that is there already is found by its number, and nothing is made up by that.
     if (odd !== undefined && (source !== undefined || new Keys(t, c).find(key) === null))
-      refuse(odd, source === undefined ? NEEDS_SOURCE : 'is a value that the source does not hold');
+      refuse(odd, source === undefined ? NEEDS_SOURCE : (from.why[odd] ?? NEEDS_SOURCE));
     const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
     const mail = c.slug === FIGURES && from.evidence[0]?.kind === 'mail';
     const keys = mail ? new Keys(t, c) : undefined;
@@ -494,6 +495,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
           ...(source === undefined && from.unsaid.length > 0
             ? { note: `Left empty: ${from.unsaid.join(', ')}. A number ${NEEDS_SOURCE}.` }
             : {}),
+          ...(Object.keys(from.why).length === 0 ? {} : { leftEmpty: from.why }),
+          ...(from.guessed.length === 0 ? {} : { guessed: from.guessed, sayIt: GUESSED }),
           ...(line === null ? {} : { shown: line, note: SHOWN }),
           ...(twice.length === 0
             ? {}

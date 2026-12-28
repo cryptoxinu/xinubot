@@ -114,8 +114,10 @@ export interface Evidence {
   /** Of what stood there. */
   digest: string;
   observedAt: number;
-  /** Of a protected field alone. */
+  /** Of a protected field, and of a day that the source does not give. */
   field?: string;
+  /** The bot worked this day out. */
+  isGuess?: true;
 }
 
 /** The values of a row by their fields. A field that is not here is empty. */
