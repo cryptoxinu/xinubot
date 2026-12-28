@@ -194,17 +194,21 @@ function matchKept(
     for (const { key, count, digest, counted } of slot.marks) {
       if (counted) continue;
       const gone = slot.positions.get(key) ?? [];
-      if (!free.has(slot) && !gone.length) continue;
+      // Even a full match cannot consume the proof for shorter copies. Only
+      // prefixes reaching through every orphaned blank can share this sibling.
+      const canShare = unknown.size > 0 && count > unknownThrough;
+      if (!free.has(slot) && !gone.length && !canShare) continue;
       const original = originals.get(digest);
       const complete = prefixes.match(r, key, count, gone, original, (b, lastBlank) => {
         const crosses = lastBlank !== undefined;
-        if (assigned.has(b) || (!crosses && !free.has(slot))) return;
+        const shared = crosses || (canShare && b.said.length >= unknownThrough);
+        if (assigned.has(b) || (!shared && !free.has(slot))) return;
         if (crosses && !original && extensions.has(b)) {
           if ((wildcard.get(b)?.count ?? 0) <= lastBlank)
             wildcard.set(b, { slot, key, count: lastBlank + 1 });
           return;
         }
-        assigned.set(b, crosses ? only(key) : slot);
+        assigned.set(b, shared ? only(key) : slot);
         free.delete(slot);
       });
       if (!complete) {
