@@ -192,7 +192,10 @@ for (const change of ['departure', 'arrival']) {
       await until('the name lookup', () => naming);
       const direct = await connector.channelList(a, left ? 'D0DANA' : 'C0PLAN');
       assert.equal(direct.isWhole, true);
-      assert.deepEqual(direct.items.map((item) => item.id), left ? [] : ['C0PLAN']);
+      assert.deepEqual(
+        direct.items.map((item) => item.id),
+        left ? [] : ['C0PLAN'],
+      );
     } finally {
       name.resolve();
     }
