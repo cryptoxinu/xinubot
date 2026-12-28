@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { matchBranches } from '../../src/bots/import/chats/claims.ts';
 import { type SeenFile, asCounted, countedIn } from '../../src/bots/import/chats/counted.ts';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
@@ -9,7 +9,7 @@ import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
-import { type ImportLab, bringAgain, ended, importStart, purge } from '../support/import-lab.ts';
+import { type ImportLab, bringAgain, ended, importStart, isKept, purge } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -662,7 +662,7 @@ test('chats.branches: a recovered position joins the opening index on its first 
   assert.notEqual(chatOf(x, 'Tomorrow.'), key);
 });
 
-test('chats.branches: an incomplete opening lookup is explained at count and keep', async (t) => {
+async function crowdedOpening(t: TestContext): Promise<ImportLab> {
   const x = await importStart(t);
   const answers = Array.from({ length: 9 }, (_, i) => [`Answer ${i}.`]);
   const root = oldFolder(t, { [path]: file(...answers) });
@@ -672,6 +672,11 @@ test('chats.branches: an incomplete opening lookup is explained at count and kee
   t.after(() => void Object.assign(LIMITS, { chatCount }));
   // Both files fit. The nine keys for one opening exceed the eight-row lookup limit.
   Object.assign(LIMITS, { chatCount: 2 });
+  return x;
+}
+
+test('chats.branches: an incomplete opening lookup is explained at count and keep', async (t) => {
+  const x = await crowdedOpening(t);
   const crowded = 'sessions/2026-05-10.json';
   const other = oldFolder(t, {
     [crowded]: file(['Later.']),
@@ -692,6 +697,41 @@ test('chats.branches: an incomplete opening lookup is explained at count and kee
   const line = (await x.list(count.id)).conversations;
   assert.deepEqual([line?.state, line?.pickAgain, line?.leftOut], ['failed', true, 1]);
 });
+
+for (const change of ['added', 'replaced', 'missing']) {
+  test(`chats.branches: lookup limit after the count with a file ${change}`, async (t) => {
+    const x = await crowdedOpening(t);
+    const safe = 'sessions/safe.json';
+    const text = file(['Tomorrow.']).replace('"main"', '"other"');
+    const root = oldFolder(t, { [safe]: text });
+    const count = await x.bring({ root });
+    assert.equal((await x.list(count.id)).conversations?.count, 1);
+    assert.equal(count.report.chats?.leftOut, 0);
+    const crowded = change === 'replaced' ? safe : path;
+    if (change === 'missing') rmSync(join(root, safe));
+    writeFileSync(join(root, crowded), file(['Later.']));
+    const { report } = await x.keepChats(count.id);
+    const item = report.items.find((i) => i.source === crowded);
+    assert.equal(item?.reason, 'over_limit');
+    assert.match(item.notes.join(' '), /earlier deletions/);
+    assert.equal(report.partial, true);
+    assert.equal(report.chats?.leftOut, 1);
+    assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Later.'"), 0);
+    const kept = change === 'added' ? 1 : 0;
+    assert.equal(report.chats?.kept, kept);
+    assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Tomorrow.'"), kept);
+    const line = (await x.list(count.id)).conversations;
+    const fresh = change === 'added' ? true : undefined;
+    assert.equal(report.chats?.needsFolder, fresh);
+    assert.deepEqual([line?.state, line?.pickAgain, line?.leftOut], ['failed', fresh, 1]);
+    if (!fresh) {
+      writeFileSync(join(root, safe), text);
+      const retry = await x.keepChats(count.id);
+      assert.equal(retry.report.chats?.kept, 1);
+      assert.equal(retry.report.chats?.needsFolder, change === 'missing' ? true : undefined);
+    }
+  });
+}
 
 test('chats.branches: a verified continuation leaves a restored position for its original after restart', async (t) => {
   const before = await importStart(t);
@@ -747,9 +787,17 @@ test('chats.branches: a divergent continuation leaves the restored key for its o
   assert.equal(history(x).length, 6);
 });
 
-for (const whole of [true, false]) {
-  test(`chats.branches: two restored positions leave ${whole ? 'all' : 'part'} of a file unresolved`, async (t) => {
+for (const [whole, byTap] of [
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
+]) {
+  const part = whole ? 'all' : 'part';
+  const by = byTap ? 'tap' : 'key';
+  test(`chats.branches: two restored positions leave ${part} of a file unresolved after purge by ${by}`, async (t) => {
     const x = await importStart(t);
+    await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0), ordinal(x, 2)], '1-1');
     const safe = ['Tomorrow.'];
     const root = oldFolder(
@@ -770,13 +818,17 @@ for (const whole of [true, false]) {
     }
     assert.equal(tap.report.partial, true);
     assert.equal(history(x).length, 2);
-    await purge(x, 'och:' + chatOf(x, 'Tomorrow.'));
+    if (whole) assert.ok(isKept(x, 'safe.json').length > 0);
+    await purge(x, byTap ? tap.id : 'och:' + chatOf(x, 'Tomorrow.'));
     assert.deepEqual(history(x), []);
-    const reports = await Promise.all([ended(x.d, count.id), ended(x.d, tap.id)]);
-    assert.deepEqual(
-      reports.map(({ report }) => report.items.find((i) => i.source === path)?.source),
-      [path, path],
-    );
+    for (const id of byTap ? [count.id] : [count.id, tap.id]) {
+      const { report } = await ended(x.d, id);
+      assert.equal(report.chats?.leftOut, 1);
+      assert.ok(report.items.some((i) => i.source === path));
+      assert.doesNotMatch(JSON.stringify(report), /safe\.json|Tomorrow\.|"other"/);
+    }
+    if (byTap) assert.deepEqual((await ended(x.d, tap.id)).report, {});
+    if (whole) assert.deepEqual(isKept(x, 'safe.json'), []);
   });
 }
 
