@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../../connections/types.ts';
+import { EffectNotApplied } from '../../../engine/types.ts';
 import type { Http } from '../../../web/http.ts';
 import { idIn, namesIn, textIn } from '../client.ts';
 import type { Gmail } from '../gmail.ts';
@@ -36,10 +37,15 @@ export class GmailChanger implements Changer {
   ): Promise<boolean> => {
     const known = await beforeIt(() => this.#gmail.labels(c));
     const idOf = (name: string): string | undefined => [...known].find(([, n]) => isSame(n, name))?.[0];
+    // Each removal was on the mail. Resolve them all before even making a new label.
+    const removeLabelIds = remove.map((name) => {
+      const labelId = idOf(name);
+      if (!labelId?.trim()) throw new EffectNotApplied('the mail service did not identify a label to remove');
+      return labelId;
+    });
     const addLabelIds: string[] = [];
     // One that the owner does not have yet is made. When the change itself then fails, an empty label is all that stays.
     for (const name of add) addLabelIds.push(idOf(name) ?? (await this.#make(c, name)));
-    const removeLabelIds = remove.flatMap((name) => idOf(name) ?? []);
     return this.#modify(c, id, { add: addLabelIds, remove: removeLabelIds });
   };
   async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved> {
