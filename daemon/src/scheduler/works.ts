@@ -222,6 +222,12 @@ async function answerOf(
     const found = isScript(gate)
       ? gateOutput(await runScript(p, s, gate, input, signal))
       : await timed(p, gateOf(gate.builtin)(input, gate.params), signal);
+    if (!isScript(gate) && !found.wake && found.card !== undefined) {
+      return {
+        ...{ is: 'job', result: 'report', card: found.card, labels: found.labels ?? FROM_OUTSIDE },
+        ...checkState(found.state, OWN_STATE_BYTES),
+      };
+    }
     const context = [found.context, found.isAll === true ? '' : told.context]
       .filter((c) => c !== undefined && c !== '')
       .join('\n\n');
