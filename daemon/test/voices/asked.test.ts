@@ -88,6 +88,9 @@ test('owner.permission: giving approval later is a condition, even before a hand
   for (const text of [
     'Email Mira only after I give my explicit approval.',
     'Email Mira only after I give it my explicit approval.',
+    'Email Mira only after I give this one my explicit approval.',
+    'Email Mira only after I give the revised draft my approval.',
+    'Email Mira after I give the updated reply to the team my final sign-off.',
     'Email Mira once I’ve given the draft my final approval.',
     'Reply when I grant them permission.',
     'Send the message after I give this reply the go-ahead.',
@@ -103,6 +106,13 @@ test('owner.permission: giving approval later is a condition, even before a hand
   assert.ok(asks('Email Mira after I give the presentation.'));
   assert.ok(asks('Email Mira about the grant approval.'));
   assert.ok(asks('Email Mira after I give it a title.'));
+});
+
+test('owner.reference: a confirmation number is a detail, not permission', () => {
+  assert.ok(asks('Email Mira after I give her the confirmation number.'));
+  assert.ok(asks('Email Mira when I give you the confirmation code.'));
+  assert.ok(asks('Email Mira after I give her the confirmation number for the hotel.'));
+  assert.ok(!asks('Email Mira after I give her the confirmation number and my approval.'));
 });
 
 test('owner.refusal: a named refusal holds before the reader is known', () => {
