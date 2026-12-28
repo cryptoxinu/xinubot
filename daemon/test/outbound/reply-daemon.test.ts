@@ -15,7 +15,7 @@ import { allowMail, draftOnPhone, mailDaemon, sameInternet } from '../support/ma
 import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
+import { type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 
 const HOUR = 60 * 60_000;
 const WROTE = 'The plan comes tomorrow, and I will send it to you then.';
@@ -174,7 +174,11 @@ async function orderedMail(t: TestContext) {
     (seen) => {
       const body = textOf(seen);
       if (/^BRIEF /m.test(body)) return says(JSON.stringify({ text, missing: [] }));
-      if (!body.includes('</act>')) return turns.shift() ?? says('Done.');
+      if (!body.includes('</act>')) {
+        // "Remember that" can prompt a memory reading before the bot gets its turn.
+        if (seen.tools.length === 0) return nothingToKeep(seen) ?? says('Done.');
+        return turns.shift() ?? says('Done.');
+      }
       questions.push(body);
       const message = [...body.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
       const quoted = { act: 'Send', receivers: [DANA], content: [subject, ownerText] };
@@ -225,7 +229,8 @@ async function orderedMail(t: TestContext) {
         : `Send ${DANA}: ${message}${subjectLink}subject: ${subject}`;
     const state = await d.ask(id, order);
     const [draft] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
-    const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
+    assert.ok(draft, `missing draft for ${order} (${state})`);
+    const shown = JSON.parse(String(draft['body'])) as DraftCard;
     assert.equal(shown.text, text);
     assert.equal(questions.length, before + 1, JSON.stringify([shown.notSent, shown.noGrant, shown.flags]));
     assert.ok(questions.at(-1)?.includes(text));
@@ -233,7 +238,7 @@ async function orderedMail(t: TestContext) {
     if (state === 'needs_owner') {
       assert.equal(shown.state, 'open');
       // Another open draft for this recipient would itself require review on the next turn.
-      await d.phone.answer(String(draft?.['id']), { action: 'discard', rev: shown.rev });
+      await d.phone.answer(String(draft['id']), { action: 'discard', rev: shown.rev });
     }
     return state;
   };
