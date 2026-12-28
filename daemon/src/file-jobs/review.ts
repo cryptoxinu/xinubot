@@ -6,7 +6,7 @@ import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { MOST_PLACES } from './kinds/redact.ts';
 import { isPlace } from './options.ts';
-import { JobRows } from './rows.ts';
+import { JobRows, said } from './rows.ts';
 import type { Found, JobOptions, JobRow, Place, Review } from './types.ts';
 
 /** Of the file, the list and how the new file is made: what the owner has said yes to holds for nothing else (rule 22). */
@@ -54,13 +54,13 @@ const isArea = (v: Json | undefined): v is JsonArea =>
   Object.values(v).every((n) => typeof n === 'number' && n >= 0 && n <= 1);
 type JsonArea = PageArea & { [k: string]: Json };
 
-/** "These are all" and "One is missing" (rule 22). Nothing is made here: the run that waits goes on with it. */
+/** "These are all", "One is missing" and "This one stays" (rule 22). Nothing is made here: the run that waits goes on with it, or the job alone. */
 export const reviewAnswer =
   (clock: Clock): CardAnswer =>
   (t, card, answer) => {
     if (card.kind !== 'redact_review') return wrong();
     if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return wrong();
-    const { action, digest, page, area, ...rest } = answer;
+    const { action, digest, page, area, place, ...rest } = answer;
     if (Object.keys(rest).length > 0 || typeof digest !== 'string') return wrong();
     const row = JobRows.in(t, card.body.jobId);
     const review = row?.review;
@@ -68,11 +68,26 @@ export const reviewAnswer =
       throw new XinuError('conflict', 'this job is over. Ask for it again');
     // Two devices show the same card, and one of them may still have the list before.
     if (digest !== review.digest) throw new XinuError('conflict', 'the list has changed. Look at it again');
+    const newList = (next: Omit<Review, 'digest'>): 'stays' => {
+      const digest = digestOf(tagOf(row.args), next.places, row.args.options);
+      JobRows.change(t, row, { review: { ...next, digest } });
+      const body = reviewCard(row, { ...next, digest });
+      t.updateCard(card.id, { body, fallback: reviewWords(body) });
+      return 'stays';
+    };
+    if (action === 'wrong') {
+      if (page !== undefined || area !== undefined || typeof place !== 'number') return wrong();
+      const off = review.places[place] ?? wrong();
+      const places = review.places.filter((p) => p !== off);
+      return newList({ ...review, places, spared: [...(review.spared ?? []), off] });
+    }
+    if (place !== undefined) return wrong();
     if (action === 'all') {
       if (page !== undefined || area !== undefined) return wrong();
       if (review.places.length === 0)
         throw new XinuError('conflict', 'there is no place on the list yet. Mark what has to go');
       JobRows.change(t, row, { review: { ...review, isAgreed: true, answeredAt: clock.now() } });
+      said(t, row.threadId, row.id, 'review');
       return { final: { ...card.body, answer: 'all' } };
     }
     if (action !== 'missing' || typeof page !== 'number' || !Number.isInteger(page) || !isArea(area))
@@ -84,14 +99,7 @@ export const reviewAnswer =
       throw new XinuError('too_large', 'the list holds no more places');
     const { left, top, right, bottom } = area;
     const places: Place[] = [...review.places, { page, area: { left, top, right, bottom }, by: 'owner' }];
-    const next: Review = {
-      ...{ ...review, places, digest: digestOf(tagOf(row.args), places, row.args.options) },
-      look: review.look.filter((n) => n !== page),
-    };
-    JobRows.change(t, row, { review: next });
-    const body = reviewCard(row, next);
-    t.updateCard(card.id, { body, fallback: reviewWords(body) });
-    return 'stays';
+    return newList({ ...review, places, look: review.look.filter((n) => n !== page) });
   };
 
 /** The card of a job that nobody waits for any more takes no answer. */

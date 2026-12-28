@@ -158,6 +158,16 @@ private let makers: [String: [String]] = {
     }
     #expect(
       all.answer == .object(["action": .string("all"), "digest": .string(review.digest)]))
+    // A place that was marked by mistake goes off by its number in the whole list.
+    guard case .answer(let off) = RedactReviewModule.wrong(review, place: 1) else {
+      Issue.record("no answer")
+      return
+    }
+    #expect(
+      off.answer
+        == .object([
+          "action": .string("wrong"), "digest": .string(review.digest), "place": .integer(1),
+        ]))
   }
 
   /// What came back is never called finished, and a file opens as what it is.
@@ -173,6 +183,11 @@ private let makers: [String: [String]] = {
     #expect(shown(.unknown("odt")) == ["Version 2 · Finished", "Lease for the boathouse v2.file"])
     #expect(
       shown(.pdf, 1) == ["Given back · compared with version 1", "Lease for the boathouse v2.pdf"])
+    if case .document(var model) = Samples.document(format: nil, comparedWith: nil) {
+      #expect(DocumentModule.more(model) == "Where each value is from")
+      model.fields = []
+      #expect(DocumentModule.more(model) == "All that was found")
+    }
   }
 
   @Test func aPlaceIsMarkedInPartsOfItsPage() {

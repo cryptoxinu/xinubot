@@ -32,6 +32,10 @@ function isBeside(a: PageArea, b: PageArea): boolean {
   return over > height / 2 && gap < 3 * Math.max(a.bottom - a.top, b.bottom - b.top);
 }
 
+/** Whether most of a place lies in one of these. */
+export const isIn = (area: PageArea, all: readonly PageArea[]): boolean =>
+  all.some((a) => sharedOf(area, a) >= SHARED * sizeOf(area));
+
 /** The words of a text that a target touches, by the place of each in the text. */
 function touched(words: readonly string[], targets: readonly Target[], isRecognised: boolean): number[][] {
   const starts: number[] = [];

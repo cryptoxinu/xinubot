@@ -4,7 +4,7 @@ import { othersFirst } from '../../clock.ts';
 import { drawnIn, isBlack, isSame } from '../picture.ts';
 import type { Check, JobWork, Place, Says } from '../types.ts';
 import { census } from './census.ts';
-import { inLines } from './places.ts';
+import { inLines, isIn } from './places.ts';
 import { macPages, named, seenOn } from './reading.ts';
 import { type Target, hitsIn } from '../../documents/pdf/targets.ts';
 
@@ -32,6 +32,8 @@ export interface Painted {
   pages: number;
   places: readonly Place[];
   targets: readonly Target[];
+  /** What the owner took off the list. There a target may still be read. */
+  spared: readonly Place[];
   /** What the checker of the documents found wrong with those words. Undefined: there are none. */
   words?: { problem: string | null; bytes: Buffer };
 }
@@ -41,7 +43,7 @@ export async function checkRedacted(
   job: Pick<JobWork, 'docs' | 'signal' | 'folder' | 'textsOf'>,
   o: Painted,
 ): Promise<Check[]> {
-  const { source, next, bare, pages, places, targets, words, dpi } = o;
+  const { source, next, bare, pages, places, targets, spared, words, dpi } = o;
   const inside = await census(bare);
   const wrong = [...inside.residues];
   if (inside.pictures !== inside.pages) wrong.push('its pages are not one picture each');
@@ -70,6 +72,7 @@ export async function checkRedacted(
     next,
     mac.map((p) => p.text),
     targets,
+    spared,
   );
   const { black, rest } = await unlikeIn(job, { source, next, pages, places, dpi });
   return [
@@ -89,6 +92,7 @@ export async function leftIn(
   file: string,
   mac: readonly string[],
   targets: readonly Target[],
+  spared: readonly Place[] = [],
 ): Promise<Check> {
   if (targets.length === 0) return { name: LEFT, ok: true };
   const own = await job.textsOf(file);
@@ -97,10 +101,17 @@ export async function leftIn(
   for (const [i, text] of mac.entries()) {
     // A page may hold a megabyte of words.
     await othersFirst();
+    const may = spared.flatMap((p) => (p.page === i + 1 ? [p.area] : []));
+    const lines = inLines(seen[i]?.lines ?? [], targets);
+    const isElsewhere = lines.areas.some((area) => !isIn(area, may));
+    // Words behind a picture have no place here, so they are counted: no more of them than the owner has left.
+    const most = may.length === 0 ? 0 : Math.max(may.length, lines.count);
     const isLeft =
+      isElsewhere ||
+      lines.count > most ||
       [text, own[i] ?? ''].some(
-        (x) => hitsIn(x, targets).length > 0 || hitsIn(x, targets, true).length > 0,
-      ) || inLines(seen[i]?.lines ?? [], targets).count > 0;
+        (x) => hitsIn(x, targets).length > most || hitsIn(x, targets, true).length > most,
+      );
     if (isLeft) pages.push(i + 1);
   }
   return pages.length === 0

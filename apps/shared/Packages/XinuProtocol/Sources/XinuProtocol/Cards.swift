@@ -2149,7 +2149,7 @@ public struct RedactPlace: Codable, Sendable, Equatable {
   }
 }
 
-/// Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, and `{ action: 'missing', digest, page, area }`, after which the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it.
+/// Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it.
 public struct RedactReviewCard: Codable, Sendable, Equatable {
   public var jobId: FileJobId
   public var name: String

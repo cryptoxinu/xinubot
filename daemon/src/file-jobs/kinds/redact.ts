@@ -131,7 +131,7 @@ async function paint(job: JobWork<'pdf.redact'>, places: readonly Place[]): Prom
   const { bare, bytes, words, notes, dpi } = await paintedAt(job, input.file, pages, places);
   const sha256 = await job.put(NEXT, bytes);
   const checks = await checkRedacted(job, {
-    ...{ source: input.file, next: NEXT, bare, pages, places, targets, dpi },
+    ...{ source: input.file, next: NEXT, bare, pages, places, targets, spared: job.spared ?? [], dpi },
     ...(words === undefined ? {} : { words: { problem: words.problem, bytes } }),
   });
   const note =
@@ -151,6 +151,9 @@ async function paint(job: JobWork<'pdf.redact'>, places: readonly Place[]): Prom
         ? 'Every page is a picture now. A program has read the words behind it off that picture, so single letters and numbers can be wrong.'
         : 'Every page is a picture now, so its text can no longer be selected or searched.',
       'Links, form fields, comments, bookmarks, attachments and signatures of the file can no longer be used. What was visible of them on a page still is, unless it was blacked out.',
+      ...((job.spared ?? []).length === 0
+        ? []
+        : ['What you took off the list was not blacked out, so it can still be read there.']),
       ...notes,
     ],
   };

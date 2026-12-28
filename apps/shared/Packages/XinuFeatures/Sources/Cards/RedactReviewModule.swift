@@ -56,6 +56,13 @@ public enum RedactReviewModule: CardModule {
     .answer(CardAnswerBody(action: "all", ["digest": .string(model.digest)]))
   }
 
+  /// "This one stays": the place with this number in the list, from 0, goes off it.
+  static func wrong(_ model: RedactReviewCard, place: Int) -> ActionEffect {
+    .answer(
+      CardAnswerBody(
+        action: "wrong", ["digest": .string(model.digest), "place": .integer(Int64(place))]))
+  }
+
   static func missing(_ model: RedactReviewCard, page: Int, area: PageArea) -> ActionEffect {
     .answer(
       CardAnswerBody(
@@ -104,8 +111,9 @@ private struct RedactHead: View {
 private struct RedactPages: View {
   let model: RedactReviewCard
   let context: CardContext
-  /// The page on which the owner marks a place. The others still scroll.
+  /// The page on which the owner marks a place, or takes a mark off. The others still scroll.
   @State private var marking: Int?
+  @State private var clearing: Int?
   /// The pages that could not be shown. Nobody can agree to what is on them.
   @State private var unseen: Set<Int> = []
 
@@ -118,23 +126,34 @@ private struct RedactPages: View {
         VStack(alignment: .leading, spacing: Space.s) {
           Text("Page \(page.page)").font(Letters.second).foregroundStyle(Tint.text2)
           RedactPageView(
-            page: page, places: model.places.filter { $0.page == page.page },
-            stage: context.stage, isMarking: takesAnswer && marking == page.page
+            page: page, places: places(on: page.page), stage: context.stage,
+            isMarking: takesAnswer && marking == page.page,
+            isClearing: takesAnswer && clearing == page.page
           ) { seen in
             if seen { unseen.remove(page.page) } else { unseen.insert(page.page) }
           } mark: { area in
             marking = nil
             context.perform(RedactReviewModule.missing(model, page: page.page, area: area))
+          } clear: { place in
+            clearing = nil
+            context.perform(RedactReviewModule.wrong(model, place: place))
           }
           if takesAnswer, !unseen.contains(page.page) {
             markButton(page.page)
+            if marking != page.page, !places(on: page.page).isEmpty { clearButton(page.page) }
           }
         }
       }
       if takesAnswer { foot }
     }
     // A new list came: what was begun on the old one is over.
-    .onChange(of: model.digest) { marking = nil }
+    .onChange(of: model.digest) { (marking, clearing) = (nil, nil) }
+  }
+
+  /// Each with its number in the whole list.
+  private func places(on page: Int) -> [NumberedPlace] {
+    model.places.enumerated().filter { $0.element.page == page }
+      .map { NumberedPlace(number: $0.offset, area: $0.element.area) }
   }
 
   @ViewBuilder private func markButton(_ page: Int) -> some View {
@@ -142,9 +161,22 @@ private struct RedactPages: View {
       NoteLine(
         symbol: "hand.draw", text: Text("Draw over the place that is missing."), tint: Tint.ink)
       Pill("Stop marking", .pale, size: .small, id: "redact.stop.\(page)") { marking = nil }
-    } else {
+    } else if clearing != page {
       Pill("Something is missing here", .pale, size: .small, id: "redact.mark.\(page)") {
-        marking = page
+        (marking, clearing) = (page, nil)
+      }
+    }
+  }
+
+  @ViewBuilder private func clearButton(_ page: Int) -> some View {
+    if clearing == page {
+      NoteLine(
+        symbol: "hand.tap", text: Text("Tap a marked place that should stay readable."),
+        tint: Tint.ink)
+      Pill("Leave them marked", .pale, size: .small, id: "redact.leave.\(page)") { clearing = nil }
+    } else {
+      Pill("Something should stay", .pale, size: .small, id: "redact.clear.\(page)") {
+        (marking, clearing) = (nil, page)
       }
     }
   }
@@ -165,13 +197,21 @@ private struct RedactPages: View {
   }
 }
 
+private struct NumberedPlace: Identifiable {
+  let number: Int
+  let area: PageArea
+  var id: Int { number }
+}
+
 private struct RedactPageView: View {
   let page: RedactPage
-  let places: [RedactPlace]
+  let places: [NumberedPlace]
   let stage: Stage
   let isMarking: Bool
+  let isClearing: Bool
   let seen: (Bool) -> Void
   let mark: (PageArea) -> Void
+  let clear: (Int) -> Void
   @State private var image: Image?
   @State private var isGone = false
   @State private var drawn: PageArea?
@@ -182,7 +222,7 @@ private struct RedactPageView: View {
         image.resizable().scaledToFit()
           .overlay { GeometryReader { place in boxes(place.size) } }
           .overlay { Rectangle().stroke(Tint.hairline, lineWidth: Size.line) }
-          .accessibilityElement()
+          .accessibilityElement(children: isClearing ? .contain : .ignore)
           .accessibilityLabel(Text("Page \(page.page)"))
           .accessibilityValue(
             Text(places.count == 1 ? "1 place is marked" : "\(places.count) places are marked"))
@@ -199,7 +239,10 @@ private struct RedactPageView: View {
 
   @ViewBuilder private func boxes(_ size: CGSize) -> some View {
     ZStack(alignment: .topLeading) {
-      ForEach(Array(places.enumerated()), id: \.offset) { _, place in box(place.area, size) }
+      ForEach(places) { box($0.area, size) }
+      if isClearing {
+        ForEach(Array(places.enumerated()), id: \.element.id) { taking($1, $0 + 1, size) }
+      }
       if let drawn { box(drawn, size) }
       if isMarking {
         Color.clear.contentShape(.rect).highPriorityGesture(
@@ -216,6 +259,26 @@ private struct RedactPageView: View {
       }
     }
     .frame(width: size.width, height: size.height, alignment: .topLeading)
+  }
+
+  /// A line of small print is lower than a finger, so what takes the tap is never smaller than one.
+  private func taking(_ place: NumberedPlace, _ count: Int, _ size: CGSize) -> some View {
+    let area = place.area
+    return Button {
+      clear(place.number)
+    } label: {
+      Image(systemName: "xmark.circle.fill").font(Letters.second).foregroundStyle(Tint.danger)
+        .frame(
+          width: max(Size.touch, (area.right - area.left) * size.width),
+          height: max(Size.touch, (area.bottom - area.top) * size.height)
+        )
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text("Take off mark \(count) of \(places.count)"))
+    .accessibilityIdentifier("redact.place.\(place.number)")
+    .position(
+      x: (area.left + area.right) / 2 * size.width, y: (area.top + area.bottom) / 2 * size.height)
   }
 
   /// The words below stay readable, so the owner sees what goes.

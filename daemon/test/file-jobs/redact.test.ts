@@ -262,6 +262,46 @@ describe('redact.review_bound', () => {
       [1, 1, 1],
     );
   });
+  it('a place that was marked by mistake goes off the list: it stays as it was, and the bot hears of it', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const c = await listed(x, w, await letter());
+    const { digest } = listOf(x);
+    const off = { action: 'wrong', digest, place: 1 };
+    for (const wrong of [
+      { ...off, place: 2 },
+      { ...off, place: -1 },
+      { ...off, place: 0.5 },
+      { ...off, page: 1 },
+      { action: 'wrong', digest },
+      { action: 'all', digest, place: 1 },
+    ])
+      assert.throws(() => x.replies('redact_review', wrong), Error, JSON.stringify(wrong));
+    x.replies('redact_review', off);
+    assert.deepEqual(
+      listOf(x).places.map((p) => p.page),
+      [1],
+    );
+    assert.throws(() => x.replies('redact_review', { action: 'all', digest }), { code: 'conflict' });
+    const done = await agreed(x, w, c);
+    assert.equal(answerOf(done)['state'], 'done', words(done));
+    assert.match(words(done), /What you took off the list was not blacked out/);
+    const asked = x.desk.of('docs.start').map((s) => s.params as { op: string; pages: { areas?: [] }[] });
+    assert.deepEqual(
+      asked.find((s) => s.op === 'rebuild')?.pages.map((p) => p.areas?.length ?? 0),
+      [1, 0, 0],
+    );
+  });
+  it('beside a place that was taken off, the same name anywhere else still keeps the file in', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const c = await listed(x, w, await letter());
+    x.replies('redact_review', { action: 'wrong', digest: listOf(x).digest, place: 1 });
+    x.desk.words = (file, page) => (file === 'made' && page === 2 ? [line(NAME)] : []);
+    const done = await agreed(x, w, c);
+    assert.equal(answerOf(done)['state'], 'declined', words(done));
+    assert.ok(failedIn(done).includes('nothing left over'), failedIn(done).join(', '));
+  });
   for (const [what, change] of [
     [
       'a list that was changed after the yes',
@@ -321,6 +361,11 @@ describe('redact.review_bound', () => {
     x.replies('redact_review', { action: 'all', digest: listOf(x, two).digest }, { jobId: two ?? '' });
     assert.equal(answerOf(await x.goOn(other, second))['state'], 'done');
   });
+  it('no time takes the list from the owner who has asked for it', async (t) => {
+    const x = await jobLab(t);
+    const c = await listed(x, await x.p.atWork(), await letter());
+    assert.equal(c.wait?.expiresAt, Number.MAX_SAFE_INTEGER);
+  });
   it('after the time for an answer the card takes none', async (t) => {
     const x = await jobLab(t);
     const w = await x.p.atWork();
@@ -345,7 +390,8 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     assert.ok(!opsOf(x).includes('rebuild'));
     return { x, w, id: answerOf(c)['jobId'] as string };
   }
-  const isOver = (x: JobLab): boolean => ['done', 'failed', 'cancelled'].includes(String(stateOf(x)));
+  const isOver = (x: JobLab): boolean =>
+    ['done', 'declined', 'failed', 'cancelled'].includes(String(stateOf(x)));
   const asLate = (x: JobLab, what: string): void =>
     x.p.tx((tx) => {
       tx.prepare('UPDATE file_jobs SET outputs = json_set(outputs, ?, 1)').run([what]);
@@ -375,7 +421,7 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     assert.equal(stateOf(x), 'done');
     const [file] = x.shown();
     assert.deepEqual((await census(await x.bytes(file?.blob ?? ''))).residues, []);
-    assert.deepEqual(notices(x), []);
+    assert.deepEqual(notices(x), ['file_job_ready']);
   });
   it('it ended while its run was at something else: the end of the run shows the file', async (t) => {
     const { x, w } = await answered(t);
@@ -392,13 +438,27 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     assert.equal(stateOf(x), 'cancelled');
     assert.deepEqual([opsOf(x).includes('rebuild'), x.shown()], [false, []]);
   });
-  it('nobody unlocks the Mac for a day: it ends, and the owner is told', async (t) => {
-    const { x, w } = await answered(t);
+  it('nobody unlocks the Mac for a day: it waits on, and is done once somebody does', async (t) => {
+    const { x, w } = await answered(t, { lookMs: LONG_MS });
     await w.end();
     asLate(x, '$.review.answeredAt');
+    x.p.tx((tx) => tx.prepare('UPDATE file_jobs SET created_at = 1').run([]));
+    await x.jobs.look();
+    assert.deepEqual([stateOf(x), notices(x)], ['review', []]);
+    x.desk.locked = false;
+    await x.jobs.look();
+    await until('the file is there', () => x.shown().length === 1);
+  });
+  it('it fails after its run: the owner is told what there is not, and why', async (t) => {
+    const { x, w } = await answered(t);
+    await w.end();
+    x.desk.misses = () => true;
+    x.desk.locked = false;
     await until('it is over', () => isOver(x));
-    assert.equal(stateOf(x), 'failed');
+    assert.equal(stateOf(x), 'declined');
     assert.deepEqual([notices(x), x.shown()], [['file_job_ended'], []]);
+    const [notice] = x.p.cards('notice');
+    assert.match(JSON.stringify(notice?.body), /There is no new file of .+every place is black/);
     await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
   });
   it('a daemon that was started anew goes on with it', async (t) => {
@@ -528,7 +588,7 @@ describe('redact.only_new_objects', () => {
   });
 });
 
-test('a crash while pages are painted leaves no file, and no card that still asks', async (t) => {
+test('a crash while pages are painted: they are painted anew, and the owner is not asked again', async (t) => {
   const x = await jobLab(t);
   const timers = watchTimers(t);
   t.after(() => {
@@ -550,10 +610,11 @@ test('a crash while pages are painted leaves no file, and no card that still ask
   watchFaults(null);
   await x.p.crash();
   assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
-  assert.equal(stateOf(x), 'failed');
+  await until('it is over', () => stateOf(x) === 'done');
+  assert.equal(x.p.cards('redact_review').length, 1);
   assert.notEqual(x.asked('redact_review').state, 'open');
+  assert.equal(x.blobs(), before + 1);
   await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
-  nothingMade(x, before);
 });
 
 test('a crash while a file that came back is looked at: it is not tried again, and the file stays the owner’s', async (t) => {

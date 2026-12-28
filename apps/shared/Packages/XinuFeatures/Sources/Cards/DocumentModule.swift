@@ -19,7 +19,8 @@ public enum DocumentModule: CardModule {
     VStack(alignment: .leading, spacing: Space.m) {
       head(model, context)
       if !model.fields.isEmpty || model.findings.count > shownFindings {
-        QuietAction(to: Text("All of it"), id: "document.open", action: context.open)
+        QuietAction(
+          to: Text(verbatim: more(model)), id: "document.open", action: context.open)
       }
     }
   }
@@ -90,6 +91,10 @@ public enum DocumentModule: CardModule {
   static func line(_ model: DocumentCard) -> String {
     if let version = model.comparedWith { return "Given back · compared with version \(version)" }
     return "Version \(model.version) · \(model.finished ? "Finished" : "Not finished")"
+  }
+  /// What the page behind the card has beside the card.
+  static func more(_ model: DocumentCard) -> String {
+    model.fields.isEmpty ? "All that was found" : "Where each value is from"
   }
   static func words(_ finding: DocumentFinding) -> String {
     finding.page.map { "Page \($0): \(finding.detail)" } ?? finding.detail
