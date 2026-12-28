@@ -287,6 +287,73 @@ import XinuProtocol
     #expect(place.correct(.init(id: "read", at: 7734), isCoasting: true) == 34)
   }
 
+  /// The first destination can be reported on the way down, or only after the second one.
+  @Test(arguments: [true, false])
+  func aReturnToTheFirstPageRetriesOnlyTheSecond(reportFirst: Bool) {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    _ = place.move(Self.before, first, oldest: "m2", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    let second = KeptPlace.Look(y: 756, length: 10_900)
+    let earlier = KeptPlace.Look(y: 4600, length: second.length)
+    let both = KeptPlace.Look(y: 7600, length: second.length)
+    #expect(place.move(first, second, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    if reportFirst {
+      #expect(place.move(second, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    }
+    let landed = place.move(
+      reportFirst ? earlier : second, both, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(landed == nil)
+    #expect(place.move(both, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    #expect(place.owed == both.y - earlier.y)
+    #expect(place.move(earlier, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(.init(id: "read", at: 7734), isCoasting: true) == 34)
+  }
+
+  @Test func aCoastingScrollCanUndoBothPagesAtOnce() {
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let second = KeptPlace.Look(y: 756, length: 10_900)
+    let both = KeptPlace.Look(y: 7600, length: second.length)
+    let back = KeptPlace.Look(y: first.y, length: second.length)
+    #expect(
+      moves(
+        [(first, "m1"), (second, "m0"), (both, "m0"), (back, "m0"), (both, "m0")],
+        isRunning: true) == [4600, 7600, nil, 7600, nil])
+  }
+
+  @Test func aPartialStepCanBeUndoneBeforeThePageLands() {
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let part = KeptPlace.Look(y: 756, length: first.length)
+    #expect(
+      moves([(first, "m1"), (part, "m1"), (first, "m1"), (Self.landed, "m1")], isRunning: true)
+        == [4600, 4600, 4600, nil])
+  }
+
+  /// Coasting by the same distance in one or two frames must leave the same line in view.
+  @Test(arguments: [true, false])
+  func naturalMotionAfterAPartialStepMovesTheTarget(split: Bool) {
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let part = KeptPlace.Look(y: 756, length: first.length)
+    let halfway = KeptPlace.Look(y: part.y - 24, length: first.length)
+    let further = KeptPlace.Look(y: part.y - 47, length: first.length)
+    var looks: [(KeptPlace.Look, oldest: MessageId)] = [(first, "m1"), (part, "m1")]
+    if split { looks.append((halfway, "m1")) }
+    looks.append((further, "m1"))
+    looks.append((Self.coasted, "m1"))
+    let expected: [CGFloat?] = split ? [4600, 4600, 4576, 4553, nil] : [4600, 4600, 4553, nil]
+    #expect(moves(looks, isRunning: true) == expected)
+  }
+
+  @Test func coastingOnAfterLandingForgetsTheOldPage() {
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    #expect(
+      moves(
+        [(first, "m1"), (Self.landed, "m1"), (Self.coasted, "m1"), (first, "m1")],
+        isRunning: true) == [4600, nil, nil, nil])
+  }
+
   /// A second page before the scroll has made up for the first one: the row is still the one that was read.
   @Test func twoPagesAreCorrectedTogether() {
     var place = KeptPlace()
