@@ -25,14 +25,27 @@ const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 interface Found extends XLink {
   at: number;
 }
+function hostOf(found: string): string | null {
+  const url = /^https?:/i.test(found) ? found : `https://${found}`;
+  const host = URL.parse(url)?.hostname;
+  if (!host) return null;
+  const { isIcann, domain } = parse(host);
+  return domain !== null && isIcann === true ? host : null;
+}
 /** Stop at a closing wrapper, but keep balanced parentheses within a path. */
 function endOfLink(text: string, start: number): number {
   if (!/[/?#]/.test(text.charAt(start))) return start;
+  const next = new RegExp(LINK, 'iuy');
   let depth = 0;
   let end = start;
   for (let i = start; i < text.length; i += 1) {
     const ch = text.charAt(i);
     if (/[\s<>{}[\]"“”]/u.test(ch) || (ch === ')' && depth === 0)) break;
+    if (depth === 0 && ch === ',') {
+      next.lastIndex = i + 1;
+      const adjacent = next.exec(text);
+      if (adjacent !== null && hostOf(adjacent[0]) !== null) break;
+    }
     if (ch === '(') depth += 1;
     if (ch === ')') depth -= 1;
     if (depth === 0 && !/[.,;:!?'’]/u.test(ch)) end = i + 1;
@@ -46,10 +59,8 @@ function linksOf(text: string): Found[] {
   for (let m = pattern.exec(text); m !== null; m = pattern.exec(text)) {
     pattern.lastIndex = endOfLink(text, pattern.lastIndex);
     const found = text.slice(m.index, pattern.lastIndex);
-    const url = /^https?:/i.test(found) ? found : `https://${found}`;
-    const host = URL.canParse(url) ? new URL(url).hostname : '';
-    const { isIcann, domain } = parse(host);
-    if (host !== '' && domain !== null && isIcann === true) links.push({ text: found, host, at: m.index });
+    const host = hostOf(found);
+    if (host !== null) links.push({ text: found, host, at: m.index });
   }
   return links;
 }

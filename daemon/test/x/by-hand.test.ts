@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { HandoffAnswer, JsonObject } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import { X_CLIENT, calls } from '../support/x-daemon.ts';
 import {
@@ -15,6 +15,12 @@ import {
 } from '../support/x-desk.ts';
 
 const TEXT = 'A word about gardens & cake?';
+const confirmDestination = async (x: XDesk, s: Shown, reviewedPostId: string): Promise<HandoffAnswer> =>
+  (await x.d.phone.answer(s.cardId, {
+    action: 'handoff',
+    rev: s.rev,
+    reviewedPostId,
+  })) as unknown as HandoffAnswer;
 const holds = (x: XDesk): unknown[] =>
   x.d.rows('SELECT "from", state, ended FROM x_holds ORDER BY rowid').map((h) => Object.values(h));
 /** The one card of this talk. `heard`: what the bot was told, for when there is none. */
@@ -133,12 +139,10 @@ test('x.hand_off: it is there with an account that nobody has signed in to yet, 
   const { thread, heard } = await x.talk([calls('hand_off', args)], 'Answer 4242 there.');
   const initial = cardIn(x, thread, heard);
   await refused(x.open(initial), 'conflict');
+  await refused(confirmDestination(x, initial, '1212'), 'conflict');
   assert.deepEqual(holds(x), []);
-  await until('the destination is shown for review', () => x.card(initial).rev > initial.rev);
-  const reviewed = x.card(initial);
-  assert.match(reviewed.x?.says.join(' ') ?? '', /https:\/\/x\.com\/i\/status\/4242/);
-  await refused(x.open(initial), 'conflict');
-  const given = await x.open(reviewed);
+  assert.match(initial.x?.says.join(' ') ?? '', /https:\/\/x\.com\/i\/status\/4242/);
+  const given = await confirmDestination(x, initial, '4242');
   assert.match(given.url ?? '', /in_reply_to=4242/);
   assert.equal(x.x.requests.length, asked);
 });
@@ -203,7 +207,11 @@ test('x.review: opening a reply with a link by hand carries no posting charge', 
   const { s } = await offered(x, 'See https://garden.org/a');
   assert.equal(s.byHand, 'x');
   assert.equal(s.x?.priceMicro, undefined);
-  await x.open(s);
+  await x.d.phone.answer(s.cardId, { action: 'edit', rev: s.rev, text: 'See https://garden.org/b' });
+  const edited = x.card(s);
+  assert.equal(edited.canSend, 'copy_only');
+  assert.equal(edited.x?.priceMicro, undefined);
+  await x.open(edited);
   assert.equal(postings(x.x), 0);
 });
 
@@ -219,5 +227,8 @@ test('x.review: after restart an expired question cannot open an older destinati
   assert.equal(reviewed.target.channel === 'x' && reviewed.target.replyTo?.postId, now.id);
   assert.equal(reviewed.x?.answers, undefined);
   assert.ok(reviewed.x?.says.some((line) => line.includes(`https://x.com/i/status/${now.id}`)));
-  assert.equal(new URL((await x.open(reviewed)).url ?? '').searchParams.get('in_reply_to'), now.id);
+  await refused(x.open(reviewed), 'conflict');
+  await refused(confirmDestination(x, reviewed, postId), 'conflict');
+  const page = await confirmDestination(x, reviewed, now.id);
+  assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), now.id);
 });

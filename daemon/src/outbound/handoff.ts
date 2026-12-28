@@ -64,7 +64,7 @@ export interface HandedOver {
 export interface HandoffWay {
   channel: SendTarget['channel'];
   /** Before anything of the draft moves: throws when it is not what the owner has before them any more. */
-  asShown?(t: Tx, d: Draft): void;
+  asShown?(t: Tx, d: Draft, answer: JsonObject): void;
   /** Refuses it, or writes down that it may be there from now on. */
   begin?(t: Tx, h: HandedOver): void;
   /** The owner has said that it stands there, and nobody here had handed it over. */
@@ -145,7 +145,7 @@ export class HandoffBook implements Handoffs {
     const way = ways.get(accountRow(t, seen.accountId).kind);
     if (way === undefined) throw new XinuError('unsupported', 'this cannot be handed over to you');
     drafts().mustBeAt(t, seen, answer['rev']);
-    way.asShown?.(t, seen);
+    way.asShown?.(t, seen, answer);
     if (seen.actionId !== null && drafts().stateOf(t, seen) === 'prepared') {
       if (readAction(t, seen.actionId).state !== 'proposed')
         throw new XinuError('conflict', 'undo the approved send before you send it yourself');

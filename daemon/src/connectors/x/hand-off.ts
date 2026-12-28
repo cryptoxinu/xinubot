@@ -9,7 +9,7 @@ import type { Store, Tx } from '../../store/index.ts';
 import type { Drafts } from '../../voices/drafts.ts';
 import type { Draft } from '../../voices/types.ts';
 import type { xCardPart } from './card.ts';
-import { type Claims, type Ref, likeOf } from './claims.ts';
+import { type Claims, type Ref, digestOfPost, likeOf } from './claims.ts';
 import { type XDrafting, questionShown } from './drafting.ts';
 import { X, whoOf, xRow } from './index.ts';
 import { mustBeLooked } from './looked.ts';
@@ -54,7 +54,7 @@ export function xHandoff(p: HandoffParts): HandoffWay {
     const { posts = [], ...rest } = (v ?? {}) as { posts?: { text: string }[] } & JsonObject;
     return { ...rest, posts: posts.map((x) => x.text) };
   };
-  const conflict = (d: Draft, why: string, answer?: XAnswered): never => {
+  const conflict = (d: Draft, why: string, answer?: XAnswered | string): never => {
     // Whatever is thrown takes back what was written, so the card is drawn anew right after.
     p.later(() =>
       p.store().tx((t) => {
@@ -67,10 +67,11 @@ export function xHandoff(p: HandoffParts): HandoffWay {
           p.states().supersede(t, now.actionId, 'thread_moved');
           now = drafts.read(t, d.id);
         }
-        const { postId, author } = answer;
+        const { postId, author } = typeof answer === 'string' ? { postId: answer, author: '' } : answer;
         const target = { ...(now.target as JsonObject), replyTo: { postId, author } };
         const thread = { channel: X, account: now.accountId, postId };
-        const shown = questionShown(answer, p.claims.versionsOf(t, postId));
+        const versions = p.claims.versionsOf(t, postId);
+        const shown = typeof answer === 'string' ? { versions } : questionShown(answer, versions);
         drafts.save(t, {
           ...now,
           target,
@@ -99,7 +100,7 @@ export function xHandoff(p: HandoffParts): HandoffWay {
   });
   return {
     channel: X,
-    asShown(t, d) {
+    asShown(t, d, tap) {
       // Said first, for a card from before the restore does not say it yet.
       mustBeLooked(t, d.accountId);
       const text = p.drafts().textOf(t, d);
@@ -107,14 +108,25 @@ export function xHandoff(p: HandoffParts): HandoffWay {
       const now = p.card(t, d, text, p.drafts().labelsOf(t, d)).x;
       if (typeof card !== 'string' || !sameJson(said(JSON.parse(card)), said(now)))
         conflict(d, 'something about this has changed since you saw it, so read it once more');
-      const { account, replyTo } = xIn(d.target as unknown as SendTarget);
+      const target = xIn(d.target as unknown as SendTarget);
+      const { account, replyTo } = target;
       if (replyTo === undefined) return;
-      const seen = p.seen.get(account, replyTo.postId);
+      const latest = p.claims.versionsOf(t, replyTo.postId).at(-1) ?? replyTo.postId;
+      const seen = p.seen.get(account, latest);
       const me = whoOf(xRow(t, account));
       const answer = seen === null || me === null ? undefined : p.drafting.shown(seen.post, me);
-      if (seen !== null && newestOf(seen.post) !== answer?.postId)
+      if (answer === undefined || answer.postId !== latest) {
+        // An expired lookup must not hide an existing hold behind a request for review.
+        p.claims.mustBeFree(t, likeOf(target, d.intentId, digestOfPost(t, text)), null);
+        if (replyTo.postId !== latest || now?.answers !== undefined)
+          conflict(d, 'check the destination on the new card before opening X', latest);
+        if (tap['reviewedPostId'] !== latest)
+          throw new XinuError('conflict', 'confirm the destination on the card before opening X');
+        return;
+      }
+      if (seen !== null && newestOf(seen.post) !== answer.postId)
         throw new XinuError('conflict', 'read the latest version of this post again first');
-      if (answer !== undefined && !sameJson(now?.answers ?? null, answer))
+      if (!sameJson(now?.answers ?? null, answer))
         conflict(d, 'the post that this answers has changed, so read it once more', answer);
       if (
         now?.answers !== undefined &&

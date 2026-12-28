@@ -64,6 +64,9 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
       : [
           ...(mustLook ? [LOOK_FIRST] : []),
           ...drawsOn(r, d, labels),
+          ...(target.replyTo !== undefined && shown.answers === undefined
+            ? [`Check the post at https://x.com/i/status/${target.replyTo.postId} before opening X to reply.`]
+            : []),
           ...target.attachments.map(({ xPicture }, n) => {
             if (xPicture === undefined) return 'Draft this post again with a description for each picture.';
             const origin = xPicture.madeWithAi ? ' (made with AI)' : '';
@@ -79,7 +82,13 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
             ];
           }),
         ];
-    const cost = isOver ? null : costOf(parts, handle);
+    // By hand is offered where X lets no program do it, and where nobody has signed in there.
+    const isByHand =
+      target.byHand !== undefined ||
+      d.context.byHand === 'x' ||
+      d.context.canSend === 'copy_only' ||
+      (handle === undefined && target.edits === undefined && parts.length === 1);
+    const cost = isOver || isByHand ? null : costOf(parts, handle);
     const x: DraftOnX = {
       ...(handle === undefined ? {} : { handle: `@${handle}` }),
       posts: looks.map((one, n) => {
@@ -96,12 +105,11 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
       ...(cost === null || cost < WORTH_SAYING_MICRO ? {} : { priceMicro: cost }),
       ...(mustLook ? { mustLook } : {}),
     };
-    // By hand is offered where X lets no program do it, and where nobody has signed in there.
-    const isByHand =
-      target.byHand !== undefined ||
-      d.context.canSend === 'copy_only' ||
-      (handle === undefined && target.edits === undefined && parts.length === 1);
-    return { x, ...(isByHand ? { byHand: 'x' as const } : {}) };
+    return {
+      x,
+      ...(isByHand ? { byHand: 'x' as const } : {}),
+      ...(d.context.byHand === 'x' ? { canSend: 'copy_only' as const } : {}),
+    };
   };
 
   function costOf(parts: readonly Part[], handle: string | undefined): number | null {
