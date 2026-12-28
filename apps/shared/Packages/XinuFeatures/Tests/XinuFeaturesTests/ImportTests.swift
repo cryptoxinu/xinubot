@@ -245,7 +245,9 @@ import XinuSync
       ErrorBody(
         code: .conflict, message: "", retryable: false,
         details: ["reason": .string("folder_gone")]))
-    #expect(ImportWords.tapProblem(gone).contains("Import the folder once more"))
+    #expect(
+      ImportWords.tapProblem(gone)
+        == "The folder has to be picked once more for the conversations in it.")
   }
 
   @Test func oneOfTwoLinesAboutTheSameIsKept() async throws {
