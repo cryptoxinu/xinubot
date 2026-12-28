@@ -290,11 +290,15 @@ const ambiguous = [
   'Red, pending my verbal approval',
   'Red, email Will work, school and travel receipts',
   'Red, pending legal, finance and board approval',
+  'Red, pending legal, I should add, and board approval',
+  'Red, email Will work, I should add, and travel receipts',
   'Red, email Will work (and travel) receipts',
 ];
 const statements = [
   'We agreed on approval criteria',
   'We agreed on the budget and received approval',
+  'We agreed on the budget, and received approval',
+  'We agreed on the budget, then got approval',
   'Thanks, email will work',
   'Thanks, email will work, I can join',
 ];

@@ -1402,6 +1402,8 @@ for (const body of [
   'We agreed on approval criteria, pending final approval',
   'Red, pending legal, finance and board approval',
   'Red, pending legal (we agreed) and board approval',
+  'Red, pending legal, I should add, and board approval',
+  'Red, upon legal, we agreed, finance and board clearance',
   'Red, upon legal, finance, and board sign-off',
   'Red, subject to legal (and finance) clearance',
   'Red, pending legal and signed approval',
@@ -1411,6 +1413,8 @@ for (const body of [
   'Red, email Will work (and travel) receipts',
   'Red, email Will work (and travel receipts)',
   'Red, email Will work (we can join) receipts',
+  'Red, email Will work, I should add, and travel receipts',
+  'Red, email Will work, we agreed, travel receipts',
   'Red, email Will work (travel), school and tax receipts',
 ]) {
   for (const marked of [false, true]) {
@@ -1428,6 +1432,9 @@ for (const body of [
   'We agreed on approval criteria',
   'We agreed on the revised approval process',
   'We agreed on the budget and received approval',
+  'We agreed on the budget, and received approval',
+  'We agreed on the budget, then got approval',
+  'They decided on a venue, and secured confirmation',
   'We agreed on the budget; we got approval',
   'They decided on a venue and got confirmation',
   'Thanks, email will work, I got approval',
@@ -1435,6 +1442,7 @@ for (const body of [
   'Thanks, email will work (we can join)',
   'Thanks, email will work, and we can join',
   'Thanks, email will work, we should talk',
+  'Thanks, email will work, we agreed, and I can join',
 ]) {
   for (const order of [`Send ${ANN} subject: Travel: ${body}`, `Send ${ANN}: ${body} with subject: Travel`]) {
     test(`policy.ordered: a statement in ${order}`, async (t) => {
