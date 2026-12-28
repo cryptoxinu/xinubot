@@ -313,12 +313,12 @@ export class SlackUnread {
   async read(runId: string, id: string): Promise<{ digest: SlackDigest; account: string }> {
     const state = this.#stateOf(runId);
     if (state?.id !== id) throw new XinuError('not_found', 'this run has no such digest');
-    return { digest: (await this.#madeOf(state)).digest, account: state.account };
+    return { digest: (await this.#madeOf(runId, state)).digest, account: state.account };
   }
   #stateOf(runId: string): State | null {
     return this.#p.store().readTx((r) => stateIn(pendingOf(r, readRun(r, runId)), null));
   }
-  async #madeOf(state: State): Promise<Made> {
+  async #madeOf(runId: string, state: State): Promise<Made> {
     const { slack, store } = this.#p;
     const current = () =>
       store().readTx((r) => {
@@ -338,22 +338,24 @@ export class SlackUnread {
     const there = this.#kept.get(state.id)?.made;
     if (there !== undefined) {
       // A local read setting can outlive membership. A partial list alone proves no departure.
-      const joined = await slack.at(a, async (c) => {
+      const left = await slack.at(a, async (c) => {
         const { all, isWhole } = await slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
         const ids = new Set(all.map((of) => of.id));
-        if (!isWhole) {
-          const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
-          const refused = new Set<string>();
-          for (const of of await slack.byId(c, a, missing, refused)) ids.add(of.id);
-          // No card may settle this range while its audience is still in doubt.
-          if (refused.size > 0)
-            throw new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
-        }
-        return ids;
+        if (isWhole) return Object.keys(state.starts ?? state.made).filter((id) => !ids.has(id));
+        const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
+        const refused = new Set<string>();
+        for (const of of await slack.byId(c, a, missing, refused)) ids.add(of.id);
+        // No card may settle this range while its audience is still in doubt.
+        if (refused.size > 0)
+          throw new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
+        return missing.filter((id) => !ids.has(id));
       });
       for (const id of current().closed) closed.add(id);
-      for (const id of Object.keys(state.made)) if (!joined.has(id)) closed.add(id);
-      if (closed.size === 0) return there;
+      if (left.length > 0) {
+        for (const id of left) if (state.made[id] !== undefined) closed.add(id);
+        this.#retire(runId, state, left);
+      }
+      if (closed.size === 0 && left.length === 0) return there;
       const visible = (thread: Ranked) => !closed.has(thread.channelId);
       const omittedBy = Object.fromEntries(
         Object.entries(there.cut.omittedBy).filter(([id]) => !closed.has(id)),
@@ -400,6 +402,31 @@ export class SlackUnread {
     this.#keep(state, made);
     return made;
   }
+  /** Settlement takes the pending cursor, even if the card no longer mentions a former room.
+   * Match the exact digest we read so a concurrent check or cancellation cannot be overwritten. */
+  #retire(runId: string, state: State, left: readonly string[]): void {
+    const before = JSON.stringify(state);
+    const unreadable = new Set(state.unreadable);
+    for (const id of left) {
+      if (state.made[id] !== undefined) unreadable.add(id);
+      delete state.starts?.[id];
+      delete state.ranges[id];
+      delete state.made[id];
+      delete state.lookedAt?.[id];
+      delete state.olderThreads?.[id];
+    }
+    state.unreadable = [...unreadable];
+    this.#p.store().tx((t) => {
+      const { changes } = t
+        .prepare(
+          `UPDATE cursors SET position = ?
+           WHERE account_id GLOB 'aut:*' AND position = ?
+             AND stream = 'pending:' || (SELECT occurrence_id FROM runs WHERE id = ?)`,
+        )
+        .run([t.clean(JSON.stringify(state), null), before, runId]);
+      if (changes !== 1) throw new XinuError('superseded', 'The Slack digest changed since the check');
+    });
+  }
   #keep(state: State, made: Made): void {
     for (const old of [...this.#kept.keys()].slice(0, Math.max(0, this.#kept.size - MOST_KEPT + 1)))
       this.#kept.delete(old);
@@ -410,7 +437,7 @@ export class SlackUnread {
   checked = async (runId: string, card: DigestCard): Promise<DigestCard | null> => {
     const state = this.#stateOf(runId);
     if (state === null) return null;
-    const { input, digest, cut, names } = await this.#madeOf(state);
+    const { input, digest, cut, names } = await this.#madeOf(runId, state);
     const known = new Set(input.items.map((i) => i.ref));
     const isOurs = (i: DigestItem): boolean => i.source.kind === 'slack' && known.has(i.source.ref);
     const items = card.items.filter(isOurs);
