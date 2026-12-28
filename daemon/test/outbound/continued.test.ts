@@ -12,6 +12,7 @@ import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { askAboutReceipt, waitForApproval } from '../voices/receipts.ts';
 
 test('reply.openers: every place that opens a thread considers what the earlier one was for', () => {
   const root = new URL('../../src/', import.meta.url);
@@ -29,6 +30,8 @@ test('reply.openers: every place that opens a thread considers what the earlier 
 });
 
 for (const [kind, request, expected = 'open'] of [
+  ...waitForApproval.map((said) => ['handoff', said] as const),
+  ...askAboutReceipt.map((said) => ['handoff', said, 'sent'] as const),
   ['spawn', null],
   ['handoff', null],
   ['handoff', 'Show me the draft first.'],

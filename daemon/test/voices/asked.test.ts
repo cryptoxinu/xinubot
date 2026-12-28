@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asksForAnother, isAsked, wishOf } from '../../src/voices/asked.ts';
+import { askAboutReceipt, waitForApproval } from './receipts.ts';
 
 const mira = { names: ['Mira Holt'], handle: 'mira@holt.example' };
 const asks = (text: string, here = true): boolean => isAsked(wishOf(text, [mira], here), [mira.handle]);
@@ -193,6 +194,7 @@ test('owner.reader: coordinated infinitives keep the same recipient', () => {
 
 const dana = { names: ['Dana'], handle: 'dana@firm.example' };
 for (const text of [
+  ...waitForApproval,
   'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
   'Email Dana and tell her to wait, but you need written permission from me first.',
   'Email Dana after I give her the code and ask her to wait, but to send it you need approval.',
@@ -238,6 +240,7 @@ for (const text of [
   });
 
 for (const text of [
+  ...askAboutReceipt,
   'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
   'Email Dana and ask her to confirm she received written approval from me yesterday.',
   'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',

@@ -14,6 +14,7 @@ import { allowMail, mailDaemon } from '../support/mail-daemon.ts';
 import { DANA, UNDO_MS, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { askAboutReceipt, waitForApproval } from '../voices/receipts.ts';
 
 /** Three conversations with one reader. Only the third has permission to send without a tap. */
 async function letters(t: TestContext) {
@@ -70,6 +71,7 @@ async function letters(t: TestContext) {
 }
 
 for (const said of [
+  ...askAboutReceipt,
   'Email Dana after I give her the confirmation number, and ask her to quickly review the itinerary.',
   'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
   'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
@@ -87,6 +89,7 @@ for (const said of [
   });
 
 for (const said of [
+  ...waitForApproval,
   'Email Dana only with my approval.',
   'Email Dana only after you receive a written go-ahead from me.',
   'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting, but only send after you receive the itinerary and my final sign-off.',
