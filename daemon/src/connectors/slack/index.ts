@@ -572,8 +572,8 @@ export class SlackConnector {
   }
   /** Check the caller is still live and record this answer before the next request can stall. */
   #left(a: Account, id: string, o: MembershipOptions): void {
-    o.onLeft?.([id]);
     this.#endLeft(a, (other) => other !== id, o);
+    o.onLeft?.([id]);
   }
   #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions): void {
     const { store, clock } = this.#p;

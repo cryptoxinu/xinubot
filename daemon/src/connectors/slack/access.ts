@@ -14,8 +14,10 @@ import {
   slackKey,
   slackStartsKey,
 } from '../../policy/slack-items.ts';
+import { watchedBy } from '../../scheduler/triggers/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Access, SlackConfig } from './types.ts';
+import { retireMentions } from './watch-state.ts';
 
 // What bots may do in each conversation of a workspace. The row holds the exceptions alone: what is not in it is read, and
 // nobody posts there before the owner has signed a first post or has chosen it in the picker.
@@ -65,8 +67,10 @@ export function endLeft(
   const opened = Object.entries(reopened);
   const kept = opened.filter(([id]) => isThere(id));
   const writes = conversations.filter(({ id, access }) => access === 'write' && !isThere(id));
-  if (kept.length === opened.length && writes.length === 0) return;
+  const watches = watchedBy(t, 'message:slack').filter((w) => w.accountId === a.id);
+  if (watches.length === 0 && writes.length === 0 && kept.length === opened.length) return;
   beforeEnd?.(t);
+  if (watches.length > 0) retireMentions(t, a.id, watches, isThere, clock.now());
   if (kept.length !== opened.length)
     changeRow(t, clock, a.id, { config: { reopened: Object.fromEntries(kept) } });
   for (const { id } of writes) {
