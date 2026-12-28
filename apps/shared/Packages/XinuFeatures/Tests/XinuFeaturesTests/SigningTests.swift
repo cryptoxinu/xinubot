@@ -177,12 +177,10 @@ import XinuVerify
     model.choice = .task
     let shown = try #require(model.grant)
     #expect(shown.scope == .task && shown.runId == Samples.run)
-    let outside =
-      "It also works after the bot has read outside text, such as email or a web page."
     #expect(
-      GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
-        $0.name == "Text from outside" && $0.value == outside
-      }, "the page says what it lets in")
+      GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: false).contains {
+        $0.value.hasPrefix("For this task only")
+      })
     model.end(of: model.reading, isVisible: true)
     await model.sign()
     #expect(model.problem == nil && isClosed())
@@ -214,10 +212,11 @@ import XinuVerify
     model.choice = .task
     #expect(model.covering == [.tainted])
     let shown = try #require(model.grant)
+    let outside =
+      "It also works after the bot has read outside text, such as email or a web page."
     #expect(
       GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
-        $0.name == "Text from outside"
-          && $0.value == "It also works after the bot has read outside text, such as email or a web page."
+        $0.name == "Text from outside" && $0.value == outside
       }, "the page says what it lets in")
     model.end(of: model.reading, isVisible: true)
     await model.sign()
