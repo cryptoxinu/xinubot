@@ -89,7 +89,7 @@ function upgraded(
   root: string,
   next: Draft,
   loseFirst: boolean,
-  history: 'modern' | 'unsigned' | 'before68' | 'unresolved' = 'modern',
+  history: 'modern' | 'unsigned' | 'before68' | 'unresolved' | 'native' = 'modern',
 ) {
   const db = openDatabase(':memory:', { waitMs: 0 });
   try {
@@ -102,6 +102,8 @@ function upgraded(
     );
     db.prepare('ATTACH ? AS sample').run([dataDir(root).database]);
     db.exec(`
+      -- As in openStore, the first open writes the epoch after its migrations, before any decisions.
+      INSERT INTO meta SELECT * FROM sample.meta WHERE key = 'epoch';
       INSERT INTO threads SELECT * FROM sample.threads;
       INSERT INTO actions SELECT * FROM sample.actions;
       INSERT INTO drafts SELECT * FROM sample.drafts;
@@ -126,8 +128,12 @@ function upgraded(
     db.prepare('INSERT INTO events SELECT * FROM sample.events WHERE seq <> ?').run([missing]);
     db.exec('DETACH sample');
     if (history === 'unsigned') db.exec('DELETE FROM approvals');
-    if (history === 'unresolved')
+    if (history === 'unresolved' || history === 'native')
       db.exec("UPDATE events SET payload = '{}' WHERE type = 'approval.resolved'");
+    if (history === 'native')
+      db.exec(
+        "UPDATE events SET payload = '{}' WHERE type = 'action.state' AND payload ->> 'state' = 'approved'",
+      );
     const boundary = lastEvent(db);
     migrate(
       db,
@@ -147,6 +153,8 @@ function upgraded(
       assert.equal(row['acted'], row['seq']);
     }
     migrate(db, all, 2);
+    // Dispatch of a draft still in Undo will read the approval again.
+    if (legacy && loseFirst) assert.equal(db.prepare('SELECT seq FROM approvals').get()?.['seq'], 0);
     return actsOn(db, next).map((a) => {
       assert.equal(a.n, boundary);
       return a.draftId;
@@ -199,6 +207,7 @@ for (const later of ['signature', 'discard'] as const)
     );
     if (held) assert.deepEqual(upgraded(d.root, next, true, 'unsigned'), expected);
     assert.deepEqual(upgraded(d.root, next, false, 'before68'), expected);
+    assert.deepEqual(upgraded(d.root, next, false, 'native'), expected);
     if (held)
       assert.deepEqual(
         [upgraded(d.root, next, true, 'before68'), upgraded(d.root, next, true, 'unresolved')],
