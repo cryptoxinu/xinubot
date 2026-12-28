@@ -1,227 +1,143 @@
 import CoreGraphics
-import XinuCompat
 import XinuProtocol
 
-/// Keeps what is on screen where it is while older messages come in above it, also in the middle of a scroll. The
-/// system's own anchor waits until the scroll is over, and by then the owner has lost the line.
+/// What moves the talk. It answers at once, so nobody has to guess whether a move was taken.
+@MainActor protocol TalkScroller: AnyObject {
+  /// How far the talk is scrolled. Only the difference between two of these means something.
+  var y: CGFloat { get }
+  /// Under a finger and in the middle of a swing too. Where the talk ends, it goes less far.
+  func move(by way: CGFloat)
+}
+
+/// Keeps the line that is being read where it is while older messages come in above it.
 ///
-/// Rows that were never drawn have a guessed height, so the lengths alone put the talk a little off. Where a row that is
-/// being read lies in the end says by how much.
-struct KeptPlace {
+/// One rule: as far as the rows that were in view go down within the talk since the page came, the scroll goes down since
+/// then. It compares two places and adds up no steps, so it is all the same who moved the talk, in how many parts, and
+/// what is told first. Outside of a page the system does this by itself, and nothing here acts.
+@MainActor final class KeptPlace {
+  private let scroller: any TalkScroller
+  /// How the rows in view lay before the page.
+  private var before: [String: RowsInView.Span] = [:]
+  /// What these rows said since then.
+  private var since: [String: RowsInView.Span] = [:]
+  /// Where the talk lay when the page came, and how far it was moved from here since.
+  private var start: CGFloat = 0
+  private var moved: CGFloat = 0
   private var oldest: MessageId?
-  /// A page and its measured correction can both be in flight. Each names a destination
-  /// in the same coordinates as the last geometry, even when the other one lands first.
-  private var last = Look(y: 0, length: 0)
-  private var pageTarget: CGFloat = 0
-  private var rowTarget: CGFloat?
-  var owed: CGFloat { max(0, pageTarget - last.y) }
+  /// The page is among the rows, and the length of the talk does not show it yet.
+  private var isDue = false
+  private var isHolding = false
+  /// The talk went as far as its length says, which is a guess: rows that were never drawn have the height of others.
+  /// None of the rows in view was drawn there and said how far it really was.
+  private(set) var waits = false
+  /// The talk goes to a row by its name, however far that is.
+  private var isSought = false
+  /// The height of what is in view.
+  private var room: CGFloat = 0
+  private var isMoving = false
+  /// What the scroll did not take of the last move.
+  private var rest: CGFloat = 0
+  /// A row lies elsewhere in the talk than at the last look.
+  private var hasNews = false
 
-  /// A step can be undone. Separately, a request can arrive after another one has landed.
-  private var stepStarts: Set<CGFloat> = []
-  private enum Request { case page, row }
-  private var outstanding: [CGFloat: Request] = [:]
-  /// Only the reader's own motion changes where this row should lie on screen.
-  private var anchor: Row?
-  private var anchorTop: CGFloat = 0
-  private var isRight = true
-  /// While the Mac lays out the page, another measurement can replace the last correction.
-  private var macCorrection: CGFloat?
+  init(_ scroller: any TalkScroller) { self.scroller = scroller }
 
-  struct Row: Equatable {
-    let id: String
-    /// From the start of the rows to this one.
-    let at: CGFloat
+  /// For whoever takes the talk elsewhere.
+  func letGo() {
+    (before, since) = ([:], [:])
+    (isDue, isHolding, waits, isSought, hasNews, rest) = (false, false, false, false, false, 0)
   }
 
-  struct Look: Equatable {
-    /// From the start of the rows to the top of what is on screen, and the length of all.
-    let y: CGFloat
-    let length: CGFloat
-    var topInset: CGFloat = 0
-
-    var atTop: Bool { y <= -topInset }
+  /// A row says where it lies now.
+  func heard(_ id: String, _ span: RowsInView.Span) {
+    guard let old = before[id] else { return }
+    // The list can keep a row that it no longer lays out. That one still says where it lay before the page.
+    if waits, abs(span.at - old.at) < 1, span.bottom <= 0 || span.top >= room { return }
+    if abs(span.at - (since[id] ?? old).at) >= 0.5 { hasNews = true }
+    since[id] = span
+    guard isHolding else { return }
+    waits = false
+    catchUp()
   }
 
-  /// A touch or an animated jump holds the talk. After a touch it may still be running.
-  /// `inView` gives a row that was in view at the old look.
-  mutating func move(
-    _ old: Look, _ new: Look, oldest first: MessageId?, isAtEnd: Bool, isRunning: Bool = false,
-    isHeld: Bool = false, inView: () -> Row? = { nil }
-  ) -> CGFloat? {
-    let step = new.y - old.y
-    let onMac = !Compat.isPhone && !isRunning
-    // Remember even a page that came in during a touch or a jump, so it cannot replay at rest.
-    if isHeld || (onMac && !old.atTop && new.atTop && step < 0) {
-      cancel(oldest: first)
+  /// The whole talk has another length or lies elsewhere. True when a row has to be waited for from now on.
+  func looked(
+    oldest first: MessageId?, grew: CGFloat, room: CGFloat, isHeld: Bool,
+    inView: () -> [String: RowsInView.Span]
+  ) -> Bool {
+    self.room = room
+    if oldest != nil, first != oldest { isDue = true }
+    oldest = first
+    guard isHeld else {
+      letGo()
+      return false
+    }
+    if isDue, grew >= 1 {
+      isDue = false
+      let isFirst = !waits
+      if !isHolding { (isHolding, start, moved) = (true, scroller.y, 0) }
+      // The rows may have told of the page before the talk did.
+      if isFirst, abs(owed) >= 1 {
+        catchUp()
+        return false
+      }
+      if before.isEmpty { before = inView() }
+      waits = !before.isEmpty
+      since = [:]
+      move(by: grew)
+      return isFirst && waits
+    }
+    if waits {
+      if abs(rest) >= 1 { move(by: rest) }
+      return false
+    }
+    if isHolding, hasNews || grew != 0 || abs(rest) >= 1 {
+      catchUp()
+      return false
+    }
+    // The talk moved and nothing in it did. That was the reader, and the page is in its place.
+    (isHolding, hasNews) = (false, false)
+    isSought = false
+    (before, since) = (inView(), [:])
+    return false
+  }
+
+  /// The row to look for, when the guess was off by more than a window and none was drawn where the talk went. Nil when
+  /// one was, or when the reader has gone elsewhere since.
+  func missing() -> String? {
+    guard waits else { return nil }
+    guard !hasLeft else {
+      letGo()
       return nil
     }
-    let inserted = oldest != nil && first != oldest && !isAtEnd
-    oldest = first
-    let waiting = owed > 0
-    defer { last = new }
-    let landing = isRunning && step != 0 ? takeRequest(at: new.y) : nil
-    let correction = onMac ? (macCorrection ?? 0) : (rowTarget ?? old.y) - old.y
-    let correcting = Self.isCorrectionStep(step, toward: correction)
-    let retry =
-      isRunning && step < 0 && new.y < pageTarget && landing != .row
-      && (landing == .page || stepStarts.contains { abs($0 - new.y) < 1 })
-    if !isRunning {
-      forgetPage()
-    } else if !waiting && !retry && step != 0 && !correcting && landing == nil {
-      // Once the reader coasts on, even crossing an old page position is ordinary motion.
-      stepStarts.removeAll()
-      outstanding = rowTarget == nil ? [:] : outstanding.filter { $0.value == .row }
-    }
-    if waiting && !retry {
-      if step > 0, isRunning { stepStarts.insert(old.y) }
-      if step < 0, landing == nil {
-        // Carry the destination with the reader before adding any page in this same report.
-        stepStarts.removeAll()
-        pageTarget += step
-        anchorTop -= step
-      }
-    }
-
-    if inserted {
-      let continuing = waiting || retry || landing != nil || correction != 0
-      let fromPage = waiting || retry || (landing == .page && rowTarget == nil)
-      let previous = fromPage ? pageTarget : old.y + correction
-      if !continuing {
-        anchor = inView()
-        let start = onMac ? min(old.y, new.y) : new.y
-        anchorTop = (anchor?.at ?? 0) - start
-      } else if !waiting, !retry, landing == nil, step < 0, !correcting {
-        anchorTop -= step
-      }
-      pageTarget = max(new.y, previous + (new.length - old.length))
-      rowTarget = nil
-      macCorrection = onMac ? 0 : nil
-      isRight = false
-      return request(.page, at: pageTarget > new.y ? pageTarget : nil, isRunning: isRunning)
-    }
-    if retry {
-      // Ask for the page again, but its measured destination can still arrive first.
-      isRight = false
-      return request(.page, at: pageTarget, isRunning: isRunning)
-    }
-    if waiting {
-      if let rowTarget,
-        Self.isCorrectionStep(new.y - pageTarget, toward: rowTarget - pageTarget)
-      {
-        // Measure again from the actual landing, on either side of the page estimate.
-        pageTarget = new.y
-        self.rowTarget = nil
-      } else if pageTarget - new.y < 1 {
-        if !onMac && landing == nil {
-          anchorTop -= new.y - pageTarget
-          if new.y - pageTarget >= 1 { forgetPage() }
-        }
-        // The revised request may still arrive before the row reports its position.
-        if landing != .page || new.y < pageTarget { pageTarget = new.y }
-        rowTarget = nil
-      }
-      return request(.page, at: pageTarget > new.y ? pageTarget : nil, isRunning: isRunning)
-    }
-
-    if landing != .page, step != 0 || outstanding.isEmpty { pageTarget = new.y }
-    if correcting {
-      let remaining = abs(correction - step) < 1 ? 0 : correction - step
-      if onMac {
-        macCorrection = remaining
-      } else if remaining == 0 {
-        rowTarget = nil
-      }
-      return request(.row, at: remaining == 0 ? nil : new.y + remaining, isRunning: isRunning)
-    }
-    if landing != nil {
-      // Keep the correction on its way or ask the same row to measure from this landing.
-      if rowTarget == nil { isRight = false }
-      return request(.row, at: rowTarget, isRunning: isRunning)
-    }
-    if abs(step) >= 1 {
-      // The talk went on, and the row was not there to ask. A correction would only come as a jump now.
-      isRight = true
-      macCorrection = nil
-    }
-    if let rowTarget {
-      anchorTop -= step
-      self.rowTarget = rowTarget + step
-    }
-    return request(.row, at: rowTarget, isRunning: isRunning)
+    isSought = true
+    return before.min { $0.value.top < $1.value.top }?.key
   }
 
-  private static func isCorrectionStep(_ step: CGFloat, toward correction: CGFloat) -> Bool {
-    step * correction > 0 && abs(step) < abs(correction) + 1
+  /// The uppermost row that said something counts. One below it can also have gone down for the sake of a row in view.
+  private var owed: CGFloat {
+    guard isHolding else { return 0 }
+    return since.keys.compactMap { id in before[id].map { (id, $0) } }.min { $0.1.top < $1.1.top }
+      .flatMap { id, old in since[id].map { $0.at - old.at - (scroller.y - start) } } ?? 0
   }
 
-  private mutating func request(_ kind: Request, at y: CGFloat?, isRunning: Bool) -> CGFloat? {
-    if isRunning, let y { outstanding[y] = kind }
-    return y
+  /// The key Home, or a tap at the top of the phone. Nothing that is laid out anew moves the talk by a whole window.
+  private var hasLeft: Bool { !isSought && abs(scroller.y - start - moved) >= room }
+
+  private func catchUp() {
+    if isHolding, hasLeft { return letGo() }
+    hasNews = false
+    let owed = owed
+    if !isMoving, abs(owed) >= 0.5 { move(by: owed) }
   }
 
-  private mutating func takeRequest(at y: CGFloat) -> Request? {
-    if let exact = outstanding.removeValue(forKey: y) { return exact }
-    guard let target = outstanding.keys.min(by: { abs($0 - y) < abs($1 - y) }),
-      abs(target - y) < 1
-    else { return nil }
-    return outstanding.removeValue(forKey: target)
-  }
-
-  private mutating func forgetPage() {
-    stepStarts.removeAll()
-    outstanding.removeAll()
-  }
-
-  /// How much further the scroll has to move, now that the older rows are drawn and the row that is being read lies here.
-  /// A talk that lies still always takes it. One that coasts is asked until it has.
-  mutating func correct(_ now: Row, isCoasting: Bool = false) -> CGFloat? {
-    guard owed == 0, let row, row.id == now.id else { return nil }
-    let off = now.at - anchorTop - last.y
-    if let macCorrection, !isCoasting {
-      guard abs(off - macCorrection) >= 1 else { return nil }
-      self.macCorrection = off
-      return off
-    }
-    isRight = true
-    rowTarget = isCoasting && abs(off) >= 1 ? last.y + off : nil
-    if let rowTarget { outstanding[rowTarget] = .row }
-    return abs(off) < 1 ? nil : off
-  }
-
-  /// A later change of the window or its letters is no part of this page.
-  mutating func finishLayout() {
-    guard macCorrection != nil, owed == 0 else { return }
-    macCorrection = nil
-    isRight = true
-  }
-
-  /// Which row still has to report its position.
-  var row: Row? { isRight ? nil : anchor }
-
-  private mutating func cancel(oldest first: MessageId?) {
-    self = KeptPlace()
-    oldest = first
-  }
-
-  /// The talk coasts no longer. At rest it takes what it had not taken; a finger that caught it is left alone.
-  mutating func endCoasting(atRest: Bool, offset: CGFloat? = nil) -> CGFloat? {
-    guard atRest else {
-      cancel(oldest: oldest)
-      return nil
-    }
-    defer { forgetPage() }
-    guard owed == 0 else { return nil }
-    defer { rowTarget = nil }
-    // The phase may be ahead of the geometry that last reported progress.
-    let y = offset.map { $0 - last.topInset } ?? last.y
-    if y != last.y, takeRequest(at: y) != nil {
-      let remaining = (rowTarget ?? pageTarget) - y
-      return abs(remaining) < 1 ? nil : remaining
-    }
-    guard let rowTarget else { return nil }
-    let correction = rowTarget - last.y
-    let step = y - last.y
-    guard Self.isCorrectionStep(step, toward: correction) else { return correction }
-    return abs(correction - step) < 1 ? nil : correction - step
+  private func move(by way: CGFloat) {
+    let y = scroller.y
+    // The move can bring the next word of a row with it, before it is counted.
+    isMoving = true
+    scroller.move(by: way)
+    isMoving = false
+    moved += scroller.y - y
+    rest = way - (scroller.y - y)
   }
 }

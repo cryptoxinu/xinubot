@@ -1,10 +1,6 @@
 import SwiftUI
+import XinuCompat
 import XinuProtocol
-
-extension ScrollPhase {
-  /// Page adjustments are immediate. An animated trip has its own destination.
-  var holdsRows: Bool { self == .tracking || self == .interacting || self == .animating }
-}
 
 /// Where the owner was in a talk that they had scrolled up in. An id and two numbers, so that it may outlive the lock.
 struct ReadingPlace: Equatable, Sendable {
@@ -16,6 +12,8 @@ struct ReadingPlace: Equatable, Sendable {
   let reach: Int
 }
 
+extension ScrollHandle: TalkScroller {}
+
 /// Which rows of a talk are in view. No view is drawn from it, so it may change with every frame.
 @MainActor final class RowsInView {
   struct Span: Equatable {
@@ -23,8 +21,11 @@ struct ReadingPlace: Equatable, Sendable {
     let bottom: CGFloat
     /// From the start of the talk, however far it is scrolled.
     var at: CGFloat = 0
+    /// The line of a day or an hour can go when older messages come, and says nothing then.
+    var stays = true
   }
 
+  let line: KeptPlace
   var spans: [String: Span] = [:]
   /// How far the talk is scrolled, as `ScrollPosition` counts it.
   var offset: CGFloat = 0
@@ -33,8 +34,8 @@ struct ReadingPlace: Equatable, Sendable {
   private var telling: Task<Void, Never>?
   private var pending: (@MainActor () -> Void)?
   private var leaving: [String: Span] = [:]
-  private var before: [String: Span] = [:]
-  private var watched: (row: String, tell: @MainActor () -> Void)?
+
+  init(_ scroller: any TalkScroller) { line = KeptPlace(scroller) }
 
   /// The place in a talk of these rows.
   func place(in items: [TimelineItem]) -> ReadingPlace? {
@@ -46,42 +47,14 @@ struct ReadingPlace: Equatable, Sendable {
     return nil
   }
 
-  /// The Mac may report the new rows or discard the old ones before reporting the length of the page.
-  func beforePage(nearTop: Bool) { before = nearTop ? spans : [:] }
-
-  /// Only a row that survives the insertion can tell how far the page moved it.
-  func row(in items: [TimelineItem], room: CGFloat) -> KeptPlace.Row? {
-    let layout = before.isEmpty ? spans : before
-    defer { before = [:] }
-    for item in items {
-      if let span = layout[item.id], span.bottom > 0, span.top < room {
-        return KeptPlace.Row(id: item.id, at: span.at)
-      }
-    }
-    return nil
-  }
-
-  /// Where this row lies now. Nil while it still says where it lay before the last scroll.
-  func settled(_ row: String) -> KeptPlace.Row? {
-    guard let span = spans[row], abs(span.at - span.top - offset) < 1 else { return nil }
-    return KeptPlace.Row(id: row, at: span.at)
-  }
-
-  /// Tells each time this row has moved. One row at a time.
-  func watch(_ row: String, _ tell: @escaping @MainActor () -> Void) { watched = (row, tell) }
-
-  func unwatch() { watched = nil }
-
-  /// A touch or a jump can interrupt a page before the scroll view reports any movement.
-  func changed(to phase: ScrollPhase, place: inout KeptPlace) -> CGFloat? {
-    guard phase.holdsRows || phase == .idle else { return nil }
-    if phase.holdsRows { unwatch() }
-    return place.endCoasting(atRest: phase == .idle, offset: offset)
+  /// The rows in view that are still there after a page.
+  func inView(room: CGFloat) -> [String: Span] {
+    spans.filter { $0.value.stays && $0.value.bottom > 0 && $0.value.top < room }
   }
 
   func moved(_ row: String, to span: Span) {
     spans[row] = span
-    if let watched, watched.row == row { watched.tell() }
+    line.heard(row, span)
   }
 
   /// A new talk may already be open. An ended pairing, though, has forgotten every talk.
@@ -132,11 +105,11 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 
 extension View {
   /// Says where this row lies in the talk.
-  func told(as row: String, to rows: RowsInView) -> some View {
+  func told(as row: String, stays: Bool, to rows: RowsInView) -> some View {
     onGeometryChange(for: RowsInView.Span.self) { geometry in
       let frame = geometry.frame(in: .scrollView)
       return RowsInView.Span(
-        top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY)
+        top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY, stays: stays)
     } action: {
       rows.moved(row, to: $0)
     }
