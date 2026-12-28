@@ -38,6 +38,25 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
   }),
 };
 
+/**
+ * A client that reads Apple's Notes needs both sandbox rights and the text macOS shows the owner (CHANGES 1433).
+ * The exception names Notes alone. A build without Notes has none of the three. Keep these out of the common lists
+ * so the release check can distinguish the two builds and reject a partial set.
+ */
+export const FOR_NOTES = {
+  rights: {
+    'com.apple.security.automation.apple-events': true,
+    'com.apple.security.temporary-exception.apple-events': ['com.apple.Notes'],
+  },
+  text: 'NSAppleEventsUsageDescription',
+} as const;
+
+/** Each set of rights that a program may be signed with. */
+export function rightsOf(file: RightsFile, team: string, prefix: string): Fields[] {
+  const always = RIGHTS[file](team, prefix);
+  return file === 'Release.entitlements' ? [always, { ...always, ...FOR_NOTES.rights }] : [always];
+}
+
 export interface Program {
   /** What follows the prefix of the builder in its identifier. */
   id: string;
@@ -82,6 +101,10 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
   client: ['NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
 };
 
+/** Each set of permission texts that an app may have. */
+export const textsOf = (app: App): (readonly string[])[] =>
+  app === 'client' ? [PERMISSIONS.client, [...PERMISSIONS.client, FOR_NOTES.text]] : [PERMISSIONS[app]];
+
 /** What only a build for tests holds. Each word stands in the source, so a search for it says something. */
 export const STAND_INS = {
   'a signer in software': ['SoftwareVault', 'SoftwareHostSigner'],
@@ -90,10 +113,6 @@ export const STAND_INS = {
   'a fixture key': ['MemoryIdentityStore', 'SoftwareHostKey'],
 } as const;
 
-/** The jobs of `release-mac.yml` whose logs are read: all that ran before the check. */
-export const LOGS = [
-  ...(['host_app_build', 'mac_client_build', 'directory_probe', 'host_app_questions', 'host_app'] as const),
-] as const;
 /**
  * The folder for scratch files on a machine of GitHub, which is thrown away after the job. No job runs anywhere else, and
  * an app from anywhere else has no proof of its build. The linker writes it into every program.

@@ -1,4 +1,4 @@
-import type { ErrorCode, JsonObject, SendTarget } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
@@ -19,6 +19,8 @@ export interface ThreadSource {
    * text and signature block, masked.
    */
   ownLast(account: Account, to: string[], ref?: ThreadRef): Promise<string[]>;
+  /** Where those are from. Without it they are the owner's own words from this account. */
+  ownLabels?(account: Account, to: string[]): Labels;
 }
 /** Makes the target of a send. With none for a channel nothing can be drafted for it. */
 export interface TargetBuilder {
@@ -34,6 +36,8 @@ export interface TargetBuilder {
   signature?(account: Account): Promise<string | null>;
   /** Whether an address is one of this channel. Without it, any is that a person has. */
   fits?(handle: string): boolean;
+  /** What the card calls an address that is only a number, when nobody has a name for it. A stranger may have chosen it. */
+  nameOf?(account: Account, handle: string): Promise<string | null>;
   /** Of several accounts the one from which these people are written to. Without it the bot has to name one. */
   choose?(accounts: readonly Account[], to: readonly string[]): Promise<string | null>;
   /** The addresses to which a message wants its answers, when they are not of who wrote it. Only the owner picks one. */

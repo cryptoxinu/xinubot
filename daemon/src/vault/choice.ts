@@ -23,6 +23,7 @@ import { chip } from './chip.ts';
 import { type Open, noItem, openVersions, writeSettled } from './items.ts';
 import { sealsFor } from './rekey.ts';
 import { chosenSince } from './restore.ts';
+import { vaultChanged } from './visibility.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
 
@@ -33,8 +34,8 @@ const RANK: Readonly<Record<VaultChoice, number>> = { never: 0, ask: 1, always: 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 
 /**
- * The choice as it counts (R-265). "Always" is what the owner signed; without that signature the row says "Ask me",
- * whatever stands in it. Xinu Host keeps a record of its own and asks nobody here.
+ * The choice as it counts (R-265). "Always" is what the owner signed for this version of the item; without that signature
+ * the row says "Ask me", whatever stands in it. Xinu Host keeps a record of its own and asks nobody here.
  */
 export function choiceOf(r: Reader, row: Row): VaultChoice {
   const choice = row['choice'] as VaultChoice;
@@ -44,7 +45,10 @@ export function choiceOf(r: Reader, row: Row): VaultChoice {
   try {
     const signed = parseSignedBody(body, ['vault_choice']);
     checkSigned(r, { body, keyId, signature }, signed);
-    const isIts = signed.item === row['id'] && signed.count <= Number(row['choice_count']);
+    const isIts =
+      signed.item === row['id'] &&
+      signed.version === Number(row['version']) &&
+      signed.count <= Number(row['choice_count']);
     return isIts && signed.choice === 'always' ? 'always' : 'ask';
   } catch {
     return 'ask';
@@ -131,7 +135,7 @@ export function wanted(
     if (signed.item !== item)
       throw new XinuError('approval_mismatch', 'The choice was signed for another item.');
     const { choice, places, everyBot, bots, limit } = signed;
-    if (signed.count !== count || (choice === 'always' && signed.version !== version)) throw changed();
+    if (signed.count !== count || signed.version !== version) throw changed();
     const scope = { places, everyBot, bots, ...(limit === undefined ? {} : { limit }) };
     checkPlaces(scope);
     const { authority: owner } = body;
@@ -196,8 +200,7 @@ function write(t: Tx, w: Wanted, state: 'held' | 'closing', o: Parts): void {
 }
 function tell(t: Tx, item: string): void {
   const [shown, row] = [chip(t, item), itemRow(t, item)];
-  if (shown !== null)
-    t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row['version']) } });
+  if (shown !== null) vaultChanged(t, shown, Number(row['version']));
 }
 
 /**
@@ -221,7 +224,10 @@ export function writeChoice(t: Tx, w: Wanted, held: VaultChooseResult, o: Parts)
   const row = itemRow(t, w.item);
   const count = Number(row['choice_count']);
   if (w.signed !== undefined) {
-    if (count !== w.count - 1 || (w.choice === 'always' && !isAsSigned(t, w))) throw changed();
+    if (count !== w.count - 1 || row['version'] !== w.version) throw changed();
+    // The same version may have been sealed again under another key while the host answered.
+    if (w.choice === 'always' && !isDeepStrictEqual(envelopeOf(t, w.item, w.version), w.call.envelope))
+      throw changed();
     write(t, w, 'held', o);
   } else if (Number(row['choice_asked']) > w.count) return;
   else if (count <= w.count) {
@@ -237,18 +243,18 @@ export function writeChoice(t: Tx, w: Wanted, held: VaultChooseResult, o: Parts)
   if (w.closes.length > 0) writeSettled(t, w.closes, held.items);
 }
 
-/** The way in for Xinu Host opens the envelope that the device saw. One that was sealed anew since then has another key. */
-function isAsSigned(t: Tx, w: Wanted): boolean {
-  const version = Number(itemRow(t, w.item)['version']);
-  return version === w.version && isDeepStrictEqual(envelopeOf(t, w.item, w.version), w.call.envelope);
-}
-
 /** The items whose choice Xinu Host may not hold yet, those that were removed among them. */
 export const unsettled = (r: Reader): { item: string; isGone: boolean }[] =>
   r
     .prepare("SELECT id, state FROM vault_items WHERE choice_state <> 'held' ORDER BY id")
     .all()
     .map((x) => ({ item: String(x['id']), isGone: x['state'] === 'removed' }));
+
+/** Whether an item is at less than Xinu Host may hold, and is still there: that is brought there soon. */
+export const isClosing = (r: Reader): boolean =>
+  r
+    .prepare("SELECT 1 FROM vault_items WHERE choice_state = 'closing' AND state <> 'removed' LIMIT 1")
+    .get() !== undefined;
 
 /** What the row says, once more for Xinu Host. It is never more than what holds there: that needs a signature. */
 export function again(r: Reader, item: string): Wanted {

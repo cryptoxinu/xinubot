@@ -114,7 +114,7 @@ struct MessageView: View {
         Button("Quote", systemImage: "text.quote") { quote(message.words) }
       }
       if offers.contains(.notes) {
-        // No program reaches Notes (R-520). The owner saves it there, so nothing here says that it was saved.
+        // Bots write nothing in Notes (R-640). The owner saves it there, so nothing here says that it was saved.
         ShareLink(item: message.words) {
           Label("Save in Notes", systemImage: "note.text")
           Text("Pick Notes in the list that opens.")

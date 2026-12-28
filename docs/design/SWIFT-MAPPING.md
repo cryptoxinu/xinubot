@@ -26,7 +26,7 @@ Section numbers such as "D7" point into `DESIGN.md`.
 | `Corner.bubble` 20 | 19 | |
 | `Corner.card` 22 | 22, and `menu` 18, `warning` 18, `screen` 14, `sheet` 38, `panel` 16, `macSheet` 28, `macRow` 12 | A pill takes `.capsule`, no token |
 | `Size.touch` 44 | stays; adds `pointer` 24 | |
-| `Size.faceSmall` 26, `faceRow` 52, `faceLarge` 88 | `Size.Avatar`: `inline` 20, `header` 28, `inbox` 32, `headerLive` 36, `row` 48, `sheet` 52, `pin` 72, `page` 96, `maker` 184; Mac `macRow` 36, `macPin` 52 | D7 |
+| `Size.faceSmall` 26, `faceRow` 52, `faceLarge` 88 | `Size.Avatar`: `inline` 20, `header` 28, `inbox` 32, `notice` 38, `headerLive` 36, `row` 48, `sheet` 52, `pin` 72, `page` 96, `maker` 184; Mac `macRow` 36, `macPin` 52 | D7 |
 | `Size.reading` 680 | `Size.column` 760 | The Mac chat column (D10) |
 | `Size.cardButton` 24, `pageButton` 32 | `Size.pill` 36, `pillSmall` 32, `pillLarge` 52; Mac 32 and 44 | The label no longer sets the height |
 | `Size.dot` 10 | goes | No state dots (D1 rule 3) |

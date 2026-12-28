@@ -104,6 +104,22 @@ test('chats.recognised: the forms in which such programs write what was said, an
   for (const v of ['soon', 12, null, {}, -1]) assert.equal(momentOf(v), null);
 });
 
+test('chats.recognised: a long transcript lets the others have their turns while it is taken apart', async () => {
+  const COUNT = 60_000;
+  const text = Array.from({ length: COUNT }, (_, n) => `${n % 2 === 0 ? 'User' : 'Assistant'}: line ${n}`);
+  let [turns, isOver] = [0, false];
+  const other = (): void => {
+    if (isOver) return;
+    turns++;
+    setImmediate(other);
+  };
+  setImmediate(other);
+  const all = await chatsIn('transcripts/long.md', text.join('\n'), new Set());
+  isOver = true;
+  assert.equal(all?.[0]?.said.length, COUNT);
+  assert.ok(turns >= 20, `the others had ${turns} turns`);
+});
+
 test('chats.recognised, chats.only_said: what the two have said comes over, and nothing that stood beside it', async (t) => {
   const x = await importStart(t);
   const { id, report } = await x.bring({ root: oldFolder(t) });

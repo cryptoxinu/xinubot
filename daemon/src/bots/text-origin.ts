@@ -17,6 +17,15 @@ const MOST_CHANGES = 50;
 export const isFromOutside = (r: Reader, home: HomeRepo, path: string, text: string): boolean =>
   cameFromOutside(r, home, path, text, (all) => all ?? '');
 
+/**
+ * Whose words a part of a file is, after a change by `last`. A letter that the owner has changed in a line from outside
+ * does not make the line theirs, and neither does taking a change back.
+ */
+export function originOfPart(r: Reader, home: HomeRepo, path: string, text: string, last: Origin): Origin {
+  if (isStrange(last) || !isFromOutside(r, home, path, text)) return last;
+  return originsOf(r, path).includes('untrusted') ? 'untrusted' : 'imported';
+}
+
 /** The same for what `BOT.yaml` says that a bot is for, in whatever form the file writes it. */
 export const isRoleFromOutside = (r: Reader, home: HomeRepo, slug: string, role: string): boolean =>
   cameFromOutside(r, home, `bots/${slug}/BOT.yaml`, role, (text) => {

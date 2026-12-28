@@ -38,7 +38,7 @@ struct AddMenu: View {
         }
       }
       Button("Files", systemImage: "paperclip") { picksFiles = true }
-      if let lock {
+      if let lock, composer.takesSecrets {
         Divider()
         Button("Something secret", systemImage: "lock", action: lock)
           .disabled(!composer.workspace.link.isLive)

@@ -351,6 +351,10 @@ final class SigningModel {
         var refreshed = original
         refreshed.flags = now.flags
         refreshed.notes = now.notes
+        // What is stated of the place is of this moment too, and the sheet shows it as the approval has it.
+        refreshed.facts = now.facts
+        refreshed.warnings = now.warnings
+        refreshed.recipients = now.recipients
         // A competing draft also rules out sending under a grant on the previous proposal.
         if original.grantMaySend, original.noGrant == nil, now.flags.contains(.otherDraft) {
           refreshed.grantMaySend = false

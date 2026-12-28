@@ -139,7 +139,7 @@ export class FakeAuth {
     const isAsked = q('prompt').split(' ').includes('select_account');
     const person = isAsked ? o.as : (this.browser ?? o.as);
     const scopes = q(p.scopeParam ?? 'scope')
-      .split(' ')
+      .split(p.scopeParam === 'user_scope' ? ',' : ' ')
       .filter((s) => s !== '' && o.untick?.includes(s) !== true);
     this.#codes.set(code, {
       ...{ person, client, scopes, redirect, challenge: q('code_challenge'), used: false },

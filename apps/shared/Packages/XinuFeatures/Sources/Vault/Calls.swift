@@ -12,17 +12,40 @@ enum VaultCall: Equatable, Identifiable {
   case asks(DeviceId, name: String)
   /// This device opens nothing. What can let it in: another device, the recovery key, or neither.
   case waits(byDevice: Bool, byPaper: Bool)
-  /// So many were on "Always" before a restore.
-  case turnOn(Int)
+  /// Nothing opens the vault any more.
+  case closed
+  /// So many were on "Always".
+  case turnOn(Int, Why)
   /// The recovery key is there and opens nothing yet.
   case paper
   /// What was removed last is still in older backups.
-  case removed(String, backups: Int, goBy: Date)
+  case removed(String, VaultInBackups)
+
+  /// Why bots ask for something that was on "Always".
+  enum Why: Equatable {
+    case restore, newValue, both
+
+    init(_ items: [ItemId], renewed: Set<ItemId>) {
+      let new = items.count { renewed.contains($0) }
+      self = new == 0 ? .restore : new == items.count ? .newValue : .both
+    }
+
+    func line(_ count: Int) -> String {
+      switch self {
+      case .restore: "Your Mac was restored, so bots ask you each time now."
+      case .newValue where count == 1: "It has a new value, so bots ask you each time now."
+      case .newValue: "They have new values, so bots ask you each time now."
+      case .both:
+        "Your Mac was restored, and some have a new value, so bots ask you each time now."
+      }
+    }
+  }
 
   var id: String {
     switch self {
     case .asks(let device, _): "asks.\(device)"
     case .waits: "waits"
+    case .closed: "closed"
     case .turnOn: "turn_on"
     case .paper: "paper"
     case .removed: "removed"
@@ -33,10 +56,7 @@ enum VaultCall: Equatable, Identifiable {
     _ content: VaultContent, _ devices: [DeviceRecord], canApprove: Bool,
     removed: StillInBackups? = nil
   ) -> [VaultCall] {
-    let last = removed.map { gone in
-      VaultCall.removed(
-        gone.title, backups: gone.backups.sets.count, goBy: Date(millis: gone.backups.goBy))
-    }
+    let last = removed.map { VaultCall.removed($0.title, $0.backups) }
     return (last.map { [$0] } ?? []) + waiting(content, devices, canApprove)
   }
 
@@ -45,6 +65,7 @@ enum VaultCall: Equatable, Identifiable {
   ) -> [VaultCall] {
     guard content.isRead, content.isSetUp else { return [] }
     guard content.opens else {
+      if content.isClosed { return canApprove ? [.closed] : [] }
       let byDevice = devices.contains { $0.opensVault == true }
       return canApprove
         ? [.waits(byDevice: byDevice, byPaper: content.paper == .ready)] : []
@@ -52,7 +73,9 @@ enum VaultCall: Equatable, Identifiable {
     let asks = content.asks.map { id in
       VaultCall.asks(id, name: devices.first { $0.id == id }?.name ?? "A device")
     }
-    return asks + (content.wereAlways.isEmpty ? [] : [.turnOn(content.wereAlways.count)])
+    let off = content.wereAlways
+    return asks
+      + (off.isEmpty ? [] : [.turnOn(off.count, Why(off, renewed: content.renewed))])
       + (content.paper == .waits ? [.paper] : [])
   }
 
@@ -61,53 +84,70 @@ enum VaultCall: Equatable, Identifiable {
     case .asks(_, let name):
       (
         "\(name) asks to open your vault",
-        "It was paired with your Mac. Let it in if it is yours.", "Look", "key.horizontal"
+        "It was paired with your Mac. Let it in if it is yours.", "Review request",
+        "key.horizontal"
       )
     case .waits(let byDevice, let byPaper):
       (
         "This \(Compat.deviceWord) can’t open the vault yet",
-        Self.help(byDevice, byPaper), "Look", "lock"
+        Self.help(byDevice, byPaper), "View unlock options", "lock"
       )
-    case .turnOn(let count):
+    case .closed:
       (
-        "\(TurnOnView.counted(count)) had “Always”",
-        "Your Mac was restored, so bots ask you each time now.", "Turn on again",
+        "Nothing opens your vault any more",
+        "Every device and recovery key that could is gone. What is in it stays closed.", "Look",
+        "lock"
+      )
+    case .turnOn(let count, let why):
+      (
+        "\(TurnOnView.counted(count)) previously had “Always”", why.line(count), "Review",
         "arrow.uturn.backward"
       )
     case .paper:
       (
         "Your recovery key can’t open the vault yet",
-        "Without it, losing your devices would close the vault for good.", "Let it in",
+        "Enable it now so you can open the vault if you lose all your devices.",
+        "Review recovery key",
         "key.horizontal"
       )
-    case .removed(let title, let count, let goBy):
-      (
-        "“\(title)” is removed", Self.held(by: count, until: goBy), "OK", "trash"
-      )
+    case .removed(let title, let backups):
+      ("“\(title)” is removed", Self.held(by: backups), "OK", "trash")
     }
   }
 
-  private static func held(by count: Int, until goBy: Date) -> String {
-    let day = goBy.formatted(.dateTime.weekday(.wide).day().month(.wide))
-    return count == 1
-      ? "One older backup still holds it. It goes by \(day)."
-      : "\(count) older backups still hold it. They go by \(day)."
+  /// Only what is certain: a backup goes once a newer one was read back, and nobody knows when a disk is there again.
+  private static func held(by backups: VaultInBackups) -> String {
+    let day = { (at: Millis) in
+      Date(millis: at).formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+    let last = day(backups.sets.max() ?? backups.goBy)
+    let isOne = backups.sets.count == 1
+    let holds =
+      isOne
+      ? "The backup from \(last) still holds it."
+      : "\(backups.sets.count) backups, up to the one from \(last), still hold it."
+    let goes =
+      "\(isOne ? "It goes" : "They go") once a newer backup is made and checked, not before \(day(backups.goBy))."
+    guard backups.isAway == true else { return "\(holds) \(goes)" }
+    return
+      "\(holds) \(goes) Your backup disk is away. Until it is connected, \(isOne ? "it stays" : "they stay")."
   }
 
   private static func help(_ byDevice: Bool, _ byPaper: Bool) -> String {
     switch (byDevice, byPaper) {
     case (true, true):
       "Let it in on another of your devices, or type your recovery key at your Mac."
-    case (true, false): "Let it in on another of your devices."
+    case (true, false): "Approve it on another device that can open your vault."
     case (false, true): "Type your recovery key at your Mac to let it in."
-    case (false, false): "No other device and no recovery key opens it."
+    case (false, false):
+      "Let it in on a device that opens the vault."
     }
   }
 
   /// Where it is settled; nil: it is only read.
   var route: SurfaceRoute? {
     switch self {
-    case .asks, .waits, .paper: SurfaceRoute(surface: VaultOpeners.id)
+    case .asks, .waits, .closed, .paper: SurfaceRoute(surface: VaultOpeners.id)
     case .turnOn: SurfaceRoute(surface: VaultTurnOn.id)
     case .removed: nil
     }

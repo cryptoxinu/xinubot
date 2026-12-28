@@ -180,6 +180,7 @@ extension Store {
       try rename(gone.item, to: nil, db)
       try dropFromVault(gone.item, db)
       try vaultChanged(db)
+    case .vaultOpeners: try vaultChanged(db)
     case .runState(let change):
       if let thread = event.threadId {
         try put(change, in: thread, since: event.at, seq: event.seq, db)
@@ -190,6 +191,12 @@ extension Store {
         arguments: [step.summary, step.runId])
     case .cardCreated(let change), .cardUpdated(let change):
       try put(change.card, seq: event.seq, db)
+      // An acknowledgement changes the vault list without changing the item.
+      if case .notice(let notice) = change.card.body,
+        notice.code == "vault_were_always" || notice.code == "vault_new_value"
+      {
+        try vaultChanged(db)
+      }
     case .cardSeen(let change): try put(change.card, seq: event.seq, db)
     case .approvalRequested(let change): try put(change.card, seq: event.seq, db)
     case .draftChanged(let change):
@@ -463,6 +470,14 @@ extension Store {
         ("composer", "thread_id"), ("half_written", "card_id"), ("half_written", "thread_id"),
         ("history", "thread_id"), ("asides", "thread_id"), ("views", "id"), ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
+      // An act that this message had ordered stays, as on the Mac. It only forgets which message that was.
+      try db.execute(
+        sql: """
+          UPDATE events SET json = sealed(json_set(
+            json_remove(opened(json), '$.payload.receipt'), '$.payload.ordered.messageId', ''))
+          WHERE type = 'action.state' AND thread_id != ?1
+            AND opened(json) ->> '$.payload.ordered.messageId' = ?1
+          """, arguments: [ref])
       try db.execute(
         sql:
           "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(opened(json), ?)",

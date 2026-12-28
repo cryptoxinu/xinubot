@@ -12,11 +12,14 @@ struct VaultAdd: View {
   let done: (ItemId) -> Void
   @State private var kind: VaultKind?
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.botFaces) private var bots
 
   var body: some View {
     ScrollView {
       VaultAddView(kind: $kind) { given in
-        let chip = try await workspace.secrets.save(given)
+        let chip = try await workspace.secrets.add(given) { item in
+          VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+        }
         workspace.secrets.refresh()
         done(chip.item)
       }

@@ -27,7 +27,7 @@ import { SPACES } from '../../bots/names.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
-import { asksIn, hostHas, paperIs } from '../../vault/asks.ts';
+import { asksIn, hostHas, isClosed, paperIs, wasBegun } from '../../vault/asks.ts';
 import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
 import type { Chosen } from '../../vault/choices.ts';
 import { chip } from '../../vault/chip.ts';
@@ -35,10 +35,11 @@ import type { Taken } from '../../vault/intake.ts';
 import { mustShow, readTake, sourceOf } from '../../vault/items.ts';
 import { KINDS } from '../../vault/kinds.ts';
 import { withoutSecrets } from '../../vault/left-out.ts';
-import { envelopeOf, listItems, readItem } from '../../vault/list.ts';
+import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.ts';
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
+import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
 import { Visibility } from '../private.ts';
@@ -96,20 +97,22 @@ export function mountVaultItems(p: Parts): void {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
       const items = listItems(t, (id) => seen.thread(id));
-      const were = wereAlways(t, (id) => seen.thread(id));
+      const were = wereAlways(t, (id) => seen.thread(id), items);
       const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
       const [host, paper] = [hostHas(t, owner?.pub), paperIs(t)];
       const asks = asksIn(t).map((x) => x.deviceId);
       return {
         status: 200,
         response: {
-          ...{ items, setUp: owner !== null, opens: lock !== null },
+          ...{ items, setUp: wasBegun(t), opens: lock !== null },
+          ...(isClosed(t) ? { closed: true } : {}),
           ...(owner === null ? {} : { ownerPub: owner.pub }),
           ...(lock === null ? {} : { key: lock.key }),
           ...(host === null ? {} : { host }),
           ...(paper === null ? {} : { paper }),
           ...(asks.length === 0 ? {} : { asks }),
-          ...(were.length === 0 ? {} : { wereAlways: were }),
+          ...(were.all.length === 0 ? {} : { wereAlways: were.all }),
+          ...(were.renewed.length === 0 ? {} : { renewed: were.renewed }),
         },
       };
     },
@@ -156,7 +159,10 @@ export function mountVaultItems(p: Parts): void {
       shown(t, item, c);
       const hostPub = prepared as string | undefined;
       const open = openFor(t, c, envelopeOf(t, item));
-      return { status: 200, response: { ...open, ...(hostPub === undefined ? {} : { hostPub }) } };
+      return {
+        status: 200,
+        response: { ...open, at: sinceVersion(t, item), ...(hostPub === undefined ? {} : { hostPub }) },
+      };
     },
   });
 
@@ -258,11 +264,17 @@ export function mountVaultItems(p: Parts): void {
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { item: want.item } };
     },
-    present: (t, { item }) => asJson(answer(t, item)),
+    present(t, { item }, c) {
+      shown(t, item, c);
+      return asJson(answer(t, item));
+    },
   });
 
   /** What is kept for a repeat: which item, never what it is called, as that has to go when the item goes (VK-9). */
-  type Added = { item: string; threadId?: string } & Pick<VaultAddAnswer, 'messageId' | 'runId' | 'leftOut'>;
+  type Added = { item: string; threadId?: string } & Pick<
+    VaultAddAnswer,
+    'version' | 'messageId' | 'runId' | 'leftOut'
+  >;
   /** The form that asks, while it is open. */
   const formOf = (r: Reader, cardId: string, c: CallContext) => {
     const card = visibleCard(r, cardId, c.deviceId);
@@ -307,28 +319,34 @@ export function mountVaultItems(p: Parts): void {
         const { messageId, runId } = words.accept(t, c, { threadId, clientOpId: body.clientOpId }, taken);
         const its = taken.items.find((i) => chip(t, i.item) !== null);
         if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
-        return { status: 200, response: { item: its.item, messageId, runId, threadId }, blind };
+        return {
+          status: 200,
+          response: { item: its.item, version: its.version, messageId, runId, threadId },
+          blind,
+        };
       }
       const given = body.item as VaultGivenItem;
       const card = given.cardId === undefined ? null : formOf(t, given.cardId, c);
       const space = card === null ? (given.space ?? '') : spaceOf(t, card.threadId, c.deviceId);
       const [its] = words.write(t, c, space, taken);
-      if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+      const saved = taken.items[0];
+      if (its === undefined || saved === undefined || saved.item !== its.item)
+        throw new XinuError('tool_failed', 'nothing was kept');
       const { title, leftOut } = typedOf(given);
       if (title !== '') t.prepare("UPDATE vault_items SET title_by = 'owner' WHERE id = ?").run([its.item]);
       if (card !== null) {
         words.note(t, { cardId: card.id }, card.threadId, taken);
         t.updateCard(card.id, {
-          body: { ...card.body, saved: its },
+          body: chipFits(t, its.item, card.threadId) ? { ...card.body, saved: its } : card.body,
           ...{ state: 'resolved', resolvedBy: c.deviceId },
         });
-      } else
-        t.append({ type: 'vault.changed', payload: { chip: its, version: taken.items[0]?.version ?? 1 } });
+      } else vaultChanged(t, its, saved.version);
       p.devices.ownerActed(t, c.deviceId);
       return {
         status: 200,
         response: {
           item: its.item,
+          version: saved.version,
           ...(leftOut.length === 0 ? {} : { leftOut }),
           ...(card === null ? {} : { threadId: card.threadId }),
         },
@@ -338,11 +356,13 @@ export function mountVaultItems(p: Parts): void {
     after(r) {
       if (r.threadId !== undefined) h().port('engine').notify(r.threadId);
     },
-    present(t, { item, messageId, runId, leftOut }) {
+    present(t, { item, version, messageId, runId, leftOut }, c) {
+      shown(t, item, c);
       const its = chip(t, item);
       if (its === null) throw new XinuError('not_found', 'This was removed from the vault since.');
       return asJson({
         chip: its,
+        ...(version === undefined ? {} : { version }),
         ...(messageId === undefined ? {} : { messageId }),
         ...(runId === undefined ? {} : { runId }),
         ...(leftOut === undefined ? {} : { leftOut }),

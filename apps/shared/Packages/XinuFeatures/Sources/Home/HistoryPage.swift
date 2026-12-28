@@ -94,7 +94,7 @@ struct HistoryPage: View {
 
   @ViewBuilder private func details(_ change: HomeChange) -> some View {
     if let diff = change.diff {
-      FilesDiff(diff: diff, path: path)
+      FilesDiff(diff: diff, path: path) { roster.name(of: $0) }
     } else {
       Text("This change is too long to be shown here.").font(Letters.second)
         .foregroundStyle(Tint.text2)
@@ -106,7 +106,8 @@ struct HistoryPage: View {
         Tint.ink
       )
       .accessibilityAddTraits(.isHeader)
-      FilesDiff(diff: back, path: path).accessibilityIdentifier("history.back")
+      FilesDiff(diff: back, path: path) { roster.name(of: $0) }
+        .accessibilityIdentifier("history.back")
       Acts {
         WordButton("Cancel", id: "history.leave") { asked = nil }
       } main: {
@@ -138,6 +139,7 @@ struct HistoryPage: View {
 struct FilesDiff: View {
   let diff: String
   let path: String
+  let bot: (Slug) -> String
 
   var body: some View {
     let files = HomeWords.files(diff)
@@ -152,6 +154,7 @@ struct FilesDiff: View {
   }
 
   private func name(_ file: String) -> String {
-    file.hasPrefix(path + "/") ? String(file.dropFirst(path.count + 1)) : file
+    if let title = HomeWords.title(file, bot) { return title }
+    return file.hasPrefix(path + "/") ? String(file.dropFirst(path.count + 1)) : file
   }
 }

@@ -116,6 +116,38 @@ test('import.list: twenty pasted lines are twenty things, and an order among the
   assert.equal(x.count("SELECT count(*) FROM facts WHERE origin <> 'imported'"), 0);
 });
 
+test('import.list: the tap keeps no line by itself of which the list cannot show all, and each says why', async (t) => {
+  const x = await importStart(t);
+  const long = Array.from({ length: 90 }, (_, n) => `The box ${n} stands in row ${n + 3}.`).join('\n');
+  const root = oldFolder(t, {
+    'notes/long.md': `${long}\nThe last box is empty.\n`,
+    'notes/plain.md': 'The boat is red.\n',
+    'notes/turned.md': 'The boat is \u202eder\u202c today.\n',
+    'notes/tagged.md': `The oar is long.${String.fromCodePoint(0xe0061, 0xe0062)}\n`,
+    'notes/headed.md': '---\ntitle: Of the oar\nkeeper: the shed\n---\n\nThe oar is short.\n',
+    'MEMORY.md': '- The rope is new.\n- The sail\u200b is old.\n',
+  });
+  const { id } = await x.bring({ root });
+  const list = await x.list(id);
+  const of = (source: string): ImportedLine =>
+    list.known.find((k) => k.source === source) ?? assert.fail(`no line of ${source}`);
+  const cut = of('notes/long.md');
+  assert.deepEqual([cut.ticked, cut.isCut, cut.text.includes('The last box')], [false, true, false]);
+  assert.match(cut.notes.join(), /longer than what stands here/);
+  for (const source of ['notes/turned.md', 'notes/tagged.md']) {
+    assert.equal(of(source).ticked, false, source);
+    assert.equal(of(source).notes.filter((n) => n.includes('characters that nobody sees')).length, 1, source);
+  }
+  assert.equal(of('notes/plain.md').ticked, true);
+  assert.match(of('notes/headed.md').text, /keeper: the shed/, 'something of it is not shown');
+  assert.deepEqual([lineOf(list.known, 'rope').ticked, lineOf(list.known, 'sail').ticked], [true, false]);
+  // The whole of a cut line can be opened: it stands in its proposal.
+  const [row] = x.d.rows('SELECT change FROM proposals WHERE id = ?', cut.proposalId);
+  assert.match(String(row?.['change']), /The last box is empty/);
+  // The owner's own tick still counts.
+  assert.deepEqual(await x.keep(id, [cut.proposalId]), { kept: 1 });
+});
+
 test('import.bot_first: what came with a bot waits for that bot, and goes with its no', async (t) => {
   const x = await importStart(t);
   const { id } = await x.bring({ root: oldFolder(t) });

@@ -43,6 +43,8 @@ public struct VerifiedApproval: Sendable, Equatable {
   public let earlier: [EarlierCopy]
   public let draftFlags: [DraftFlag]
   public let draftNotes: [DraftNote]
+  /// What code states of the place that it goes to. Each stands among the `warnings` as well, in words.
+  public let draftFacts: [DraftFact]
   public let warnings: [String]
   public let mayHaveGone: String?
 
@@ -78,6 +80,7 @@ public struct VerifiedApproval: Sendable, Equatable {
     self.earlier = earlier
     draftFlags = prepared?.flags ?? []
     draftNotes = prepared?.notes ?? []
+    draftFacts = prepared?.facts ?? []
     warnings = prepared?.warnings ?? []
     mayHaveGone = prepared?.mayHaveGone
   }

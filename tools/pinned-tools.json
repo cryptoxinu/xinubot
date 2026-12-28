@@ -31,6 +31,11 @@
     "name": "llama-server",
     "version": "b10090",
     "platform": "host-app",
+    "allMarkedFirstTry": "2026-12-27",
+    "held": {
+      "why": "It is the build that was measured with the model of memory. A newer one needs a new measurement first (docs/plan/dependencies.md).",
+      "looked": "2026-12-27"
+    },
     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b10090/llama-b10090-bin-macos-arm64.tar.gz",
     "sha256": "46ae2b232c0cd75b9cb3cf26c06f3e01524f1c62038603d71ee2250a2c504b3f"
   },

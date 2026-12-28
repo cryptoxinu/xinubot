@@ -9,6 +9,8 @@ Never start it on a Mac on which somebody has notes: it makes thousands and thro
 |---|---|
 | `main.swift` | A small app that asks Notes one thing for each start and says what came, how long it took, or the number of the error |
 | `trial.sh` | Builds and signs it with different entitlements, starts it as macOS starts an app, and answers macOS's question at its window. It never writes into the list of permissions |
+| `reader.sh`, `reader/main.swift` | Builds the code with which the Mac app reads Notes (`apps/mac-client/Platform/Notes`) into a small signed app, and checks what it says of made-up notes. It ends red when one check fails |
+| `parts.sh` | What both share: the certificate, the signed app, and somebody who answers macOS's question |
 | `lock.sh` | Locks one note at the window of Notes, as the dictionary has no way to do it |
 
 ```

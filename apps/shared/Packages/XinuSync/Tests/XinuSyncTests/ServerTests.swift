@@ -225,7 +225,8 @@
     }
 
     /// Taken back in Rules, it holds for the very next message: the real policy asks again.
-    @Test func aPermissionThatIsTakenBackHoldsNoMore() async throws {
+    @Test(arguments: [false, true])
+    func aPermissionThatIsTakenBackHoldsNoMore(afterUpdate: Bool) async throws {
       let server = try Server(asks: true)
       defer { server.stop() }
       let workspace = try await App(Cuts()).pair(.first, try await server.code())
@@ -248,24 +249,49 @@
         return workspace.permissions?.grants.count == 1
       }
       let grant = try #require(workspace.permissions?.grants.first)
+      if afterUpdate { await workspace.pauseSync() }
       try await workspace.takeBack(grant.id)
+      if afterUpdate {
+        // Reproduce the body left on the device by the old app while the Mac was away.
+        let pending = try #require(
+          try await workspace.store.outbox().first { $0.mutation.kind == .revoke })
+        try #require(pending.state == .queued)
+        var body = pending.mutation.body
+        body["composerRev"] = .null
+        try await workspace.store.shorten(pending.id, to: body)
+        await workspace.resumeSync()
+      }
       try await soon("the Mac has heard it") {
+        guard workspace.link.isLive else { return false }
         try await workspace.readPermissions()
         return workspace.takenBack.isEmpty && workspace.permissions?.grants.isEmpty == true
       }
+      let left = try await workspace.store.outbox().map {
+        "\($0.mutation.kind) \($0.state) \($0.lastError?.rawValue ?? "")"
+      }
+      #expect(left.isEmpty)
+      #expect(workspace.permissions?.grants.map(\.state) == [])
+      #expect(workspace.link.isLive)
       #expect(try await ask().id != card.id)
       await workspace.close()
     }
 
-    /// Forgotten from its talk, a message can come back, by the call that the page and the notice use.
+    /// Forgotten from its talk, a message can come back, by the call that the page and the notice use. Memory keeps a
+    /// message together with what the bot answered, so this server has a model.
     @Test func aMessageIsForgottenAndComesBack() async throws {
-      let server = try Server()
+      let server = try Server(asks: true)
       defer { server.stop() }
       let workspace = try await App(Cuts()).pair(.first, try await server.code())
-      let talk = try await workspace.newThread(bot: "primary", space: "work").id
+      let talk = try await workspace.newThread(bot: "primary", space: "personal").id
       try await workspace.send(
         [.text(TextBlock(text: "The key is under the pot", inputKind: .typed))], in: talk)
-      try await soon("it is there") { try await workspace.texts(talk, of: .owner).count == 1 }
+      try await soon("it asks") { try await !workspace.store.thread(talk).cards.isEmpty }
+      let card = try #require(try await workspace.store.thread(talk).cards.first)
+      try await workspace.decide(
+        verify(card), .once, reason: "Post it", thread: talk, card: card.id)
+      try await soon("it has answered") {
+        try await workspace.store.thread(talk).run?.state == .succeeded
+      }
       let message = try #require(
         try await workspace.store.thread(talk).messages.first { $0.role == .owner })
       func forget(_ body: JSONObject) async throws -> TombstoneAnswer {
@@ -274,7 +300,7 @@
           reading: TombstoneAnswer.self)
       }
       func found() async throws -> Int {
-        let answer: JSONValue = try await workspace.load("/memory/search?space=work&q=pot")
+        let answer: JSONValue = try await workspace.load("/memory/search?space=personal&q=pot")
         guard case .object(let fields) = answer, case .array(let said)? = fields["said"] else {
           return 0
         }
@@ -412,7 +438,7 @@
 
       // Coming back after a cut, it knows how the house is without asking any device.
       cuts.closeAll()
-      try await soon("it is back") { workspace.link.isLive }
+      try await soon("it is back") { cuts.hasLine && workspace.link.isLive }
       let back = ContinuousClock.now
       #expect(try await workspace.readHouse().parts.first?.name == "Desk lamp")
       #expect(ContinuousClock.now - back < .seconds(2))
@@ -479,7 +505,7 @@
       #expect(
         try await workspace.act(door, lock).outcomes.map(\.result.rawValue) == ["sent"])
       cuts.closeAll()
-      try await soon("it is back") { workspace.link.isLive }
+      try await soon("it is back") { cuts.hasLine && workspace.link.isLive }
       let under = try await workspace.readHouse().parts.first { $0.id == door }
       #expect(under?.asked == lock && under?.state.last?.value == .string("unlocked"))
       try await soon("nobody knows", within: .seconds(60)) {
@@ -682,11 +708,15 @@
     within time: Duration = .seconds(15), _ holds: () async throws -> Bool
   ) async throws {
     let end = ContinuousClock.now + time
+    var fault: (any Error)?
     while ContinuousClock.now < end {
-      if (try? await holds()) == true { return }
+      do {
+        if try await holds() { return }
+        fault = nil
+      } catch { fault = error }
       try await Task.sleep(for: .milliseconds(50))
     }
-    Issue.record(what, sourceLocation: location)
+    Issue.record(fault.map { "\(what.rawValue): \($0)" } ?? what, sourceLocation: location)
   }
 
   @MainActor
@@ -822,6 +852,8 @@
       }
       for socket in sockets { socket.close() }
     }
+    /// A line was opened since the last cut. The link alone still says "live" for a moment after one.
+    var hasLine: Bool { state.withLock { !$0.sockets.isEmpty } }
     func add(_ socket: any Socket) { state.withLock { $0.sockets.append(socket) } }
     func isLost() -> Bool {
       state.withLock {

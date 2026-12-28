@@ -33,7 +33,7 @@ extension Daemon {
   /// Whether it is there and owns its key.
   func isThere() async -> Bool {
     do {
-      try await hello()
+      _ = try await hello()
       return true
     } catch DaemonError.tooOld { return true } catch { return false }
   }
