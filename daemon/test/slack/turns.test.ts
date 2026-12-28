@@ -143,3 +143,34 @@ test('digest.takes_turns: of 450 conversations each is read within a few digests
   assert.equal(counts(), ids.length);
   assert.ok([...told.values()].every((times) => times === 1));
 });
+
+test('digest.capacity: four hundred direct messages still leave a turn for a channel', async (t) => {
+  const { x, account } = await ready(t);
+  const lookedAt: Record<string, number> = { D0DANA: x.clock.now() };
+  for (let n = 0; n < 400; n += 1) {
+    const id = `D7${n}`;
+    x.there.room(id, '', [OWNER, DANA]);
+    lookedAt[id] = x.clock.now();
+  }
+  const state = {
+    ...{ id: 'dig_previous', account, first: '1.000000', ranges: {}, made: {}, skipped: 3, lookedAt },
+    starts: { C0TEAM: '1.000000' },
+  };
+  x.there.say('C0TEAM', DANA, 'Channel news');
+  x.there.before = (method) => {
+    if (method === 'conversations.history' && x.there.asked.at(-1)?.args['channel']?.startsWith('D'))
+      x.there.refuse({ status: 429, retryAfter: 120 });
+  };
+  const got = await unread(x, account, state);
+  assert.equal(got.wake, true);
+  assert.equal(toldOf((await digestOf(x, got.state)).digest).get('C0TEAM'), 1);
+});
+
+test('digest.quiet_gap: a quiet look still reports the older threads it could not check', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 2001; n += 1)
+    x.there.say('C0TEAM', OWNER, 'Earlier', { at: x.clock.now() - 2 * DAY + n });
+  const quiet = await unread(x, account);
+  assert.equal(quiet.wake, false);
+  assert.match(JSON.stringify(quiet.card) ?? '', /older threads of: team/);
+});

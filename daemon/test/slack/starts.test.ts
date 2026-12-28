@@ -380,3 +380,54 @@ test('slack.named_limit: a temporary refusal of a named lookup preserves its unr
   assert.match(notices[0] ?? '', /C0TEAM/);
   assert.deepEqual(await w.look(), []);
 });
+
+test('slack.slices: older replies on both sides of a burst boundary survive pending looks', async (t) => {
+  const { x, account, w } = await ready(t);
+  const now = x.clock.now();
+  const root = x.there.say('C0TEAM', DANA, 'Question', { at: now - 3 * DAY });
+  for (let n = 0; n < 700; n += 1)
+    x.there.say('C0TEAM', OWNER, 'Old', { at: now - 2 * DAY + n });
+  const reply = () => x.there.say('C0TEAM', KIM, 'Answer', { thread: root.ts }).ts;
+  const expected = [reply()];
+  for (let n = 0; n < 1500; n += 1) x.there.say('C0TEAM', OWNER, 'Update');
+  expected.push(reply());
+  await w.look();
+  expected.push(reply());
+  for (let n = 0; n < 5; n += 1) await w.look();
+  assert.deepEqual(
+    w.got.map((f) => f.key).sort(),
+    expected.map((ts) => `slack:${account}:C0TEAM:${ts}`),
+  );
+});
+
+test('slack.defer: only the temporarily refused key waits for confirmation', async (t) => {
+  const { x, w } = await ready(t);
+  x.there.say('C0TEAM', DANA, 'First');
+  x.there.say('D0DANA', DANA, 'Second');
+  const keys = await w.look();
+  assert.equal(keys.length, 2);
+  const confirm = () =>
+    x.soon(w.source.confirm?.(w.watch, keys, new AbortController().signal) ?? assert.fail());
+  for (const when of [/conversations\.info/, /conversations\.replies/]) {
+    x.there.refuse({ error: 'channel_is_limited_access' }, { when });
+    const got = await confirm();
+    assert.deepEqual(got.keys, keys.slice(1));
+    assert.deepEqual(got.later, keys.slice(0, 1));
+    assert.deepEqual((await confirm()).keys, keys);
+  }
+});
+
+test('slack.first_open: the first readable look begins at reopening', async (t) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  const w = new SlackWatch(x, account, ANY);
+  await w.look();
+  x.there.say('C0TEAM', DANA, 'Before');
+  await x.clock.advance(1000);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(1000);
+  const m = x.there.say('C0TEAM', DANA, 'After');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${m.ts}`]);
+});

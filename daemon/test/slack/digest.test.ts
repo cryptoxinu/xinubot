@@ -353,3 +353,55 @@ test('digest.forgotten: removing the account clears both pending and saved diges
   await assert.rejects(x.soon(x.slackPort.unread.read(run, idOf(state))));
   assert.equal(count(), 0);
 });
+
+test('digest.first_open: with no baseline the digest begins at reopening', async (t) => {
+  const { x, account } = await ready(t);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  const before = await unread(x, account);
+  x.there.say('C0TEAM', DANA, 'Before');
+  await x.clock.advance(MINUTE);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(MINUTE);
+  x.there.say('C0TEAM', DANA, 'After');
+  await x.clock.advance(MINUTE);
+  const { state, wake } = await unread(x, account, before.state ?? null);
+  assert.equal(wake, true);
+  const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, state), idOf(state)));
+  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)), ['After']);
+});
+
+test('digest.skew: a later page cannot advance over an intervening post behind the local clock', async (t) => {
+  const { x, account } = await ready(t);
+  const now = x.clock.now();
+  const root = x.there.say('C0TEAM', DANA, 'Question', { at: now - 2 * DAY });
+  for (let n = 0; n < 201; n += 1) x.there.say('C0TEAM', OWNER, 'Earlier', { at: now - HOUR + n });
+  x.there.before = (method) => {
+    const args = x.there.asked.at(-1)?.args;
+    if (method === 'conversations.history' && args?.['channel'] === 'C0TEAM' && args['cursor']) {
+      x.there.mends();
+      x.there.say('C0TEAM', DANA, 'Post', { at: now - 2000 });
+      x.there.say('C0TEAM', KIM, 'Reply', { at: now - 1000, thread: root.ts });
+    }
+  };
+  const first = await unread(x, account);
+  assert.equal(first.wake, false);
+  const next = await unread(x, account, first.state ?? null);
+  const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, next.state), idOf(next.state)));
+  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort(), ['Post', 'Reply']);
+  assert.equal((await unread(x, account, next.state ?? null)).wake, false);
+});
+
+test('digest.departure: a confirmed departure removes cached items and fallback text', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('C0TEAM', DANA, '<@U0SAM> Former room');
+  x.there.say('D0DANA', DANA, 'Still here');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  room.members = [DANA, KIM];
+  await x.soon(x.slackPort.connector.channels(x.account(account), '', 200));
+  const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(state)));
+  assert.deepEqual(digest.threads.map((th) => th.channelId), ['D0DANA']);
+  assert.deepEqual(digest.unreadable, ['C0TEAM']);
+  assert.doesNotMatch(JSON.stringify(await x.soon(x.slackPort.unread.checked(run, cardOf([])))), /Former room/);
+});

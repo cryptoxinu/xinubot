@@ -90,3 +90,25 @@ test('slack.offline: repeated failed looks have a Health row even before the fir
   assert.equal(row?.state, 'degraded');
   assert.match(row.detail ?? '', /could not check/i);
 });
+
+test('slack.no_match: a cut list with no matching conversations is still degraded', async (t) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  putDigestAutomation(x);
+  const now = x.clock.now();
+  x.tx((tx) =>
+    putWatched(
+      tx,
+      {
+        ...{ bot: 'primary', slug: 'missed', member: 0, source: 'message:slack', accountId: account },
+        ...{ arming: 'a', state: JSON.stringify({ incomplete: true, looked: {} }), nextAt: now, failures: 0 },
+      },
+      now,
+    ),
+  );
+  const [row] = x.read((r) => readingHealth(r, now));
+  assert.equal(row?.state, 'degraded');
+  assert.match(row.detail ?? '', /2,000/);
+  assert.doesNotMatch(row.detail ?? '', /were checked within/);
+});

@@ -445,3 +445,67 @@ test('gather.partial: a quiet inbox cannot speak for another that was unavailabl
   assert.match(String(cards[0]?.['body']), /1 mail account could not be read/);
   assert.equal(d.script.seen.length, asked);
 });
+
+test('gather.scoped: the same provider id can wait in a second account', async (t) => {
+  const x = await desk(t);
+  const at = x.d.host.clock.now() - 3 * DAY;
+  await x.connect('google', sam);
+  const { mail } = await x.connect('google', alex);
+  await x.make(gather());
+  for (const [n, who] of [sam, alex].entries()) {
+    x.mails.box(who).put({ id: 'same', thread: 'question', at, subject: 'Question' });
+    x.next.push(digest(item('mail-1')), says('Done.'));
+    await x.app.run('post');
+    await over(x, 'post', n + 1);
+    assert.equal(x.states('post')[n], 'done');
+  }
+  const [row] = x.d.rows("SELECT body FROM cards WHERE kind = 'digest' ORDER BY rowid DESC");
+  const card = JSON.parse(String(row?.['body'])) as DigestCard;
+  assert.equal(card.items[0]?.source.ref, `${mail}/question/same`);
+});
+
+test('gather.overflow: the thirty-first old thread is still waiting next time', async (t) => {
+  const x = await desk(t);
+  const at = x.d.host.clock.now() - 3 * DAY;
+  const { mail } = await x.connect('google', sam);
+  for (let n = 0; n < 31; n += 1)
+    x.mails.box(sam).put({ id: `m-${n}`, thread: `t-${n}`, at: at + n * MINUTE, subject: `Question ${n}` });
+  await x.make(gather());
+  for (const n of [1, 2]) {
+    x.next.push(digest(item('mail-1')), says('Done.'));
+    await x.app.run('post');
+    await over(x, 'post', n);
+    assert.equal(x.states('post')[n - 1], 'done', x.d.lines.slice(-8).join(''));
+  }
+  const [row] = x.d.rows("SELECT body FROM cards WHERE kind = 'digest' ORDER BY rowid DESC");
+  const card = JSON.parse(String(row?.['body'])) as DigestCard;
+  assert.equal(card.items[0]?.source.ref, `${mail}/t-0/m-0`);
+});
+
+test('gather.coverage: a morning card carries the gaps and omissions of its source', async (t) => {
+  const x = await desk(t);
+  const now = x.d.host.clock.now();
+  await x.connect('google', sam);
+  const { suite } = await x.connect('google', alex);
+  for (const n of [1, 2])
+    x.mails.box(sam).put({ id: `m-${n}`, thread: `t-${n}`, at: now - n * MINUTE, subject: `Question ${n}` });
+  await x.make(gather({ delivery: { space: 'personal', notify: 'brief' } }));
+  const soon = new Date(now + 30 * MINUTE);
+  await x.make(
+    automation({
+      ...{ slug: 'morning', name: 'The day', prompt: 'Write about the day.', brief: true },
+      trigger: every(`${soon.getUTCMinutes()} ${soon.getUTCHours()} * * *`, 'UTC'),
+    }),
+  );
+  await x.d.phone.change('POST', `/accounts/${suite}/pause`);
+  x.next.push(digest(item('mail-1')), says('Done.'));
+  await x.app.run('post');
+  await over(x, 'post', 1);
+  const [row] = x.d.rows("SELECT id, body FROM cards WHERE kind = 'digest'");
+  const source = JSON.parse(String(row?.['body'])) as DigestCard;
+  assert.deepEqual([source.leftOut, source.range.gaps.length], [1, 1]);
+  const { card, takes } = await x.d.host.port('brief').compose();
+  assert.deepEqual(takes, [row?.['id']]);
+  assert.deepEqual([card.leftOut, card.range.gaps.length], [1, 1]);
+  assert.equal(card.range.gaps[0]?.to, source.range.gaps[0]?.to);
+});
