@@ -222,3 +222,28 @@ test('sia.held_copies: a draft that stays because an earlier one may have gone s
   assert.deepEqual([x.card(second).body.earlier, x.card(second).body.notSent], [[], undefined]);
   assert.ok(!told(x).includes('Other words'));
 });
+
+const BETWEEN: [what: string, change: (x: OutboundTest, d: Draft) => void][] = [
+  ['binding', (x) => account(x, 'binding = binding + 1')],
+  [
+    'sign-in',
+    (x) => account(x, `config = json_set(config, '$.connection', json_object('service', 'mail', 'inForce', 2, 'since', 0, 'deadlines', json_array()))`),
+  ],
+  ['restore', (x) => void x.tx((tx) => tx.prepare("UPDATE meta SET value = '2' WHERE key = 'epoch'").run())],
+  [
+    'another revision',
+    (x, d) => void x.tx((tx) => tx.prepare('UPDATE drafts SET rev = rev + 1 WHERE id = ?').run([d.id])),
+  ],
+];
+for (const [what, change] of BETWEEN)
+  test(`sia.noted: ${what} while the account is being asked`, async (t) => {
+    const x = await outboundStart(t);
+    x.hasVoice();
+    const first = await x.mail(IF_ALLOWED);
+    x.grants(toMira);
+    const met = meanwhile(x, ['canSend', 1], (d) => change(x, d));
+    const heard = await again(x, first);
+    assert.ok(met.isDone);
+    assert.deepEqual(heard, { notSent: { code: 'conflict', why: 'the draft has changed since' } });
+    assert.deepEqual([x.states(first)[0], x.service.texts(), uses(x)], ['open', [], 0]);
+  });
