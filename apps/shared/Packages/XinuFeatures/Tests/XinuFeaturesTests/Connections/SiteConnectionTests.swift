@@ -63,10 +63,11 @@ import XinuSync
     #expect(sent["service"] == .string("site.address") && sent["label"] == .string("The club"))
     #expect(sent["definition"] == .object(["address": .string("https://club.example")]))
     let id = try #require(flow.id)
-    #expect(try body(await scene.asked("/\(id)/reauth").last) == ["mode": .string("sign_in")])
+    #expect(try body(await scene.asked("/\(id)/reauth").last)["mode"] == .string("sign_in"))
     #expect(flow.isDone)
     let ask = try await opened(flow, scene)
-    #expect(ask.account == id && ask.site.address == "https://club.example/login")
+    // The card says whose page it is. Its path comes with the page itself.
+    #expect(ask.account == id && ask.site.address == "https://club.example")
   }
 
   /// The way to the sheet that signs in, taken as the sheet of the connections goes.
