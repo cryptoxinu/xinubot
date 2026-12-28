@@ -198,15 +198,47 @@ test('settled.day: a day that the owner did not name is none, and the change sta
   assert.match(block, /from 2027-05-01 on/);
 });
 
-test('settled.theirs: a therapist, a treatment and what nobody knows the kind of end by the owner alone', async (t) => {
-  for (const [first, then] of [
+test('settled.own_health: what holds one at a time counts at once when the owner says it of themself, and can be undone', async (t) => {
+  const therapist = (value: string, more: JsonObject = {}): JsonObject =>
+    grave('doctor/therapist', value, more);
+  const now = 'My therapist is Dr Hollander now';
+  const next = (more: JsonObject = {}): JsonObject =>
+    therapist('Dr Hollander', { updates: row('Ines Okoro'), ...more });
+  const s = await lab(t, settled, ['My therapist is Ines Okoro', therapist('Ines Okoro')], [now, next()]);
+  assert.equal(one(s, 'Ines Okoro').supersededBy, one(s, 'Dr Hollander').id);
+  assert.deepEqual([one(s, 'Dr Hollander').validTo, s.cards()], [null, []]);
+  // One line tells it, with an undo.
+  const [line] = s.notices();
+  s.store.tx((tx) => unsettle(tx, s.ledger, line?.id ?? ''));
+  assert.equal(one(s, 'Ines Okoro').validTo, null);
+
+  const weighs = (value: string, more: JsonObject = {}): JsonObject => grave('weight', value, more);
+  const w = await lab(
+    t,
+    settled,
+    ['I weigh 82 kilos', weighs('82 kilos')],
+    ['I weigh 80 kilos now', weighs('80 kilos', { updates: row('82 kilos') })],
+  );
+  assert.equal(one(w, '82 kilos').supersededBy, one(w, '80 kilos').id);
+  assert.deepEqual(w.cards(), []);
+
+  // Words that do not say it, and somebody else, still bring the one card.
+  const her = { subject: 'Mara' };
+  for (const [settles, first, then] of [
+    [NOT_SAID, ['My therapist is Ines Okoro', therapist('Ines Okoro')], [now, next()]],
     [
-      ['My therapist is Ines Okoro', grave('doctor/therapist', 'Ines Okoro')],
-      [
-        'My therapist is Dr Hollander',
-        grave('doctor/therapist', 'Dr Hollander', { updates: row('Ines Okoro') }),
-      ],
+      settled,
+      ["Mara's therapist is Ines Okoro", therapist('Ines Okoro', her)],
+      ["Mara's therapist is Dr Hollander now", next(her)],
     ],
+  ] as [Settles, Told, Told][]) {
+    const x = await lab(t, settles, first, then);
+    assert.deepEqual([one(x, 'Ines Okoro').validTo, x.cards().length], [null, 1], then[0]);
+  }
+});
+
+test('settled.theirs: an illness, a treatment and what nobody knows the kind of end by the owner alone', async (t) => {
+  for (const [first, then] of [
     [
       ['I go to dialysis', grave('therapy', 'dialysis')],
       [

@@ -2984,8 +2984,10 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
    error leave them rivals.
 4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
-   is every kind that `predicates.yaml` marks so, a doctor and a therapy with it. Of health the one card of before asks,
-   once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   is every kind that `predicates.yaml` marks so. What holds one at a time, a doctor of one kind or a blood type, is the
+   exception where the owner says it of themself: point 3 settles it, and one line tells it with an undo (1742). Of medicines,
+   allergies and illnesses several hold at once, so a new amount can be another medicine, and one that ended by mistake
+   would be missed. There the one card of before asks, once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
    has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
@@ -3002,7 +3004,7 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.health`, `settled.together`, `now.*`,
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `settled.health`, `settled.together`, `now.*`,
 `tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 

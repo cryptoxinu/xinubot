@@ -1,14 +1,25 @@
-import { type Predicate, amountsIn, besideAmounts, predicateOf, secondOf, shownKey } from '../predicates.ts';
+import { type Predicate, amountsIn, besideAmounts, isOneKey, predicateOf, secondOf, shownKey } from '../predicates.ts';
 import { UNSPACED, holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type Place, saysLittle } from './phrases.ts';
 
-/** Of health only the owner says whether something has changed or is over, on a card. */
 export const isCared = (key: string): boolean => predicateOf(key)?.sensitive === 'health';
-/** Nor does a reading settle what is protected and of a kind that code does not know: it may be health. */
-export const isTheirs = (f: Pick<Fact, 'predicate' | 'sensitive'>): boolean =>
-  isCared(f.predicate) || (f.sensitive && predicateOf(f.predicate) === undefined);
+/**
+ * What only the owner settles, on a card. Of medicines, allergies and illnesses several hold at once, so "10 mg now" can be
+ * another dose or another medicine, and one that ended by mistake would be missed. Of a doctor of one kind or a blood type
+ * only one holds, so there the owner's own words about themself are enough. What is protected and of a kind that code does not
+ * know may be health.
+ */
+export const isTheirs = (
+  f: Pick<Fact, 'subject' | 'predicate' | 'sensitive'>,
+  now: Pick<Fact, 'subject' | 'predicate'>,
+): boolean => {
+  const kind = predicateOf(f.predicate);
+  if (kind === undefined) return f.sensitive;
+  const isOne = kind.many !== true && now.subject === 'owner' && isOneSubject(now.subject, f.subject);
+  return isCared(f.predicate) && !(isOne && isOneKey(now.predicate, f.predicate));
+};
 /** No reading settles anything about money. */
 export const isMoney = (key: string): boolean => predicateOf(key)?.sensitive === 'money';
 export const isDebt = (key: string): boolean => predicateOf(key)?.slug === 'debt';
