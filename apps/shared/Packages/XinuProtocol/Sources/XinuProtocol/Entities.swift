@@ -2663,8 +2663,9 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var runs: String?
   public var asked: HouseSetting?
   public var untried: Bool?
+  public var home: DeviceId?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil, home: DeviceId? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -2685,6 +2686,7 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.runs = runs
     self.asked = asked
     self.untried = untried
+    self.home = home
   }
 
   public enum NameBy: OpenEnum {
@@ -2743,11 +2745,13 @@ public struct HouseRoom: Codable, Sendable, Equatable {
   public var id: RoomId
   public var name: String
   public var order: Int
+  public var home: DeviceId?
 
-  public init(id: RoomId, name: String, order: Int) {
+  public init(id: RoomId, name: String, order: Int, home: DeviceId? = nil) {
     self.id = id
     self.name = name
     self.order = order
+    self.home = home
   }
 }
 
@@ -2818,8 +2822,9 @@ public struct HouseLink: Codable, Sendable, Equatable {
   public var reach: HouseReach
   public var since: Millis
   public var devices: Int
+  public var home: DeviceId?
 
-  public init(id: HouseLinkId, driver: String, kind: Kind, name: String, reach: HouseReach, since: Millis, devices: Int) {
+  public init(id: HouseLinkId, driver: String, kind: Kind, name: String, reach: HouseReach, since: Millis, devices: Int, home: DeviceId? = nil) {
     self.id = id
     self.driver = driver
     self.kind = kind
@@ -2827,6 +2832,7 @@ public struct HouseLink: Codable, Sendable, Equatable {
     self.reach = reach
     self.since = since
     self.devices = devices
+    self.home = home
   }
 
   public enum Kind: OpenEnum {
@@ -2868,8 +2874,9 @@ public struct HouseCandidate: Codable, Sendable, Equatable {
   public var isNew: Bool
   public var kind: HouseKind?
   public var maker: String?
+  public var home: DeviceId?
 
-  public init(key: String, driver: String, sign: String, shown: String, way: Way, says: String, isNew: Bool, kind: HouseKind? = nil, maker: String? = nil) {
+  public init(key: String, driver: String, sign: String, shown: String, way: Way, says: String, isNew: Bool, kind: HouseKind? = nil, maker: String? = nil, home: DeviceId? = nil) {
     self.key = key
     self.driver = driver
     self.sign = sign
@@ -2879,6 +2886,7 @@ public struct HouseCandidate: Codable, Sendable, Equatable {
     self.isNew = isNew
     self.kind = kind
     self.maker = maker
+    self.home = home
   }
 
   public enum Way: OpenEnum {
@@ -2933,18 +2941,61 @@ public struct HouseDevice: Codable, Sendable, Equatable {
   public var reach: HouseReach
   public var since: Millis
   public var room: RoomId?
+  public var home: DeviceId?
 
-  public init(id: DeviceId, name: String, kind: HouseKind, reach: HouseReach, since: Millis, room: RoomId? = nil) {
+  public init(id: DeviceId, name: String, kind: HouseKind, reach: HouseReach, since: Millis, room: RoomId? = nil, home: DeviceId? = nil) {
     self.id = id
     self.name = name
     self.kind = kind
     self.reach = reach
     self.since = since
     self.room = room
+    self.home = home
   }
 }
 
-/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.
+/// Another house of the owner, whose things a Mac of theirs that stands there reaches. id: that Mac. place: here, it answers and stands in that house; away, it does not; unknown, nobody can say it yet. line: how the things there are, or why they cannot be reached.
+public struct HouseElsewhere: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var place: Place
+  public var line: String
+  public var since: Millis?
+
+  public init(id: DeviceId, name: String, place: Place, line: String, since: Millis? = nil) {
+    self.id = id
+    self.name = name
+    self.place = place
+    self.line = line
+    self.since = since
+  }
+
+  public enum Place: OpenEnum {
+    case here
+    case away
+    case unknown(String)
+
+    public static let known: [Self] = [.here, .away]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "here": self = .here
+      case "away": self = .away
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .here: "here"
+      case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -2959,8 +3010,9 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var often: [PartId]?
   public var counts: HouseCounts
   public var held: HouseHeld?
+  public var homes: [HouseElsewhere]?
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil, homes: [HouseElsewhere]? = nil) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -2974,6 +3026,7 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.often = often
     self.counts = counts
     self.held = held
+    self.homes = homes
   }
 
   public enum Place: OpenEnum {

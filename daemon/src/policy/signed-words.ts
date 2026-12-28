@@ -11,6 +11,7 @@ import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import { houseIn, houseWords, nodeIn } from './node-items.ts';
 import { notesIn, notesKey, notesWords, scopeIn } from './notes-items.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 import { sendIfAllowed } from '../voices/ports.ts';
@@ -117,6 +118,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   if (telegram !== null) return ofTelegram(r, telegram, value);
   const notes = notesIn(key);
   if (notes !== null) return ofNotes(r, notes, value);
+  const node = nodeIn(key);
+  if (node !== null) return ofNode(r, node, value);
   const slack = slackItemIn(key);
   if (slack !== null) return ofSlack(r, slack, value);
   if (key.startsWith(SHEET_KEYS)) {
@@ -228,6 +231,17 @@ function ofNotes(r: Reader, account: string, value: Json): string[] | null {
   const scope = scopeIn(value);
   return scope === null ? null : [...notesWords(scope, quote), `This is for ${capital(row.space)}.`];
 }
+
+/** What a further Mac of the owner may help with. Of what no lane offers yet nobody has the words, so it cannot be signed. */
+function ofNode(r: Reader, { device, namespace }: NonNullable<ReturnType<typeof nodeIn>>, value: Json) {
+  const row = r.prepare('SELECT name FROM devices WHERE id = ?').get([device]);
+  if (row === undefined) return null;
+  const mac = quote(String(row['name']));
+  if (value === null) return [`The Mac ${mac} may no longer help with ${WHAT[namespace]}.`];
+  const house = namespace === 'house' ? houseIn(value) : null;
+  return house === null ? null : houseWords(mac, quote(house.name));
+}
+const WHAT = { house: 'the things of a house', files: 'files' } as const;
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
 function ofResumed(r: Reader, id: string): string[] | null {

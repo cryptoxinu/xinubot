@@ -2017,16 +2017,20 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
+  public var message: MessageId?
+  public var homes: [HouseAskHome]?
   public var parts: [PartId]
   public var set: [HouseSetting]
   public var words: String?
   public var steps: [HouseAskStep]?
 
-  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
+  public init(kind: Kind, message: MessageId? = nil, homes: [HouseAskHome]? = nil, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
     self.kind = kind
+    self.message = message
+    self.homes = homes
     self.parts = parts
     self.set = set
     self.words = words
@@ -2036,14 +2040,16 @@ public struct HouseAsk: Codable, Sendable, Equatable {
   public enum Kind: OpenEnum {
     case which
     case `do`
+    case house
     case unknown(String)
 
-    public static let known: [Self] = [.which, .`do`]
+    public static let known: [Self] = [.which, .`do`, .house]
 
     public init(rawValue: String) {
       switch rawValue {
       case "which": self = .which
       case "do": self = .`do`
+      case "house": self = .house
       default: self = .unknown(rawValue)
       }
     }
@@ -2052,9 +2058,21 @@ public struct HouseAsk: Codable, Sendable, Equatable {
       switch self {
       case .which: "which"
       case .`do`: "do"
+      case .house: "house"
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// Without a home it is the house of the server.
+public struct HouseAskHome: Codable, Sendable, Equatable {
+  public var home: DeviceId?
+  public var name: String
+
+  public init(home: DeviceId? = nil, name: String) {
+    self.home = home
+    self.name = name
   }
 }
 
@@ -2071,7 +2089,7 @@ public struct HouseAskStep: Codable, Sendable, Equatable {
   }
 }
 
-/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
+/// Answers: {action: undo}; {action: pick, part}; {action: house, home}, without home for the house of the server; {action: do}; {action: no}.
 public struct HouseCard: Codable, Sendable, Equatable {
   public var line: String
   public var parts: [HouseCardPart]

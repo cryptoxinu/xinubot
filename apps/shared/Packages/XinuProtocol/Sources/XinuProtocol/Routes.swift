@@ -11087,6 +11087,52 @@ public struct SecretRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// The further Macs of the owner that help the bot. open: whether one can be added in this version at all.
+public struct NodesAnswer: Codable, Sendable, Equatable {
+  public var open: Bool
+  public var nodes: [NodeView]
+
+  public init(open: Bool, nodes: [NodeView]) {
+    self.open = open
+    self.nodes = nodes
+  }
+}
+
+/// One of them. line: how it is, in one sentence. house: what the owner has signed for the house it stands in; nothing until then. canHouse: it can be there for a house now, and here is the network that would be meant, a hash that names none. What is signed is a thing_setting with the key node:<id>:ns:house and the value {v, name, mark}; null takes it back.
+public struct NodeView: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var online: Bool
+  public var lastSeenAt: Millis
+  public var line: String
+  public var canHouse: Bool
+  public var here: Base64Url32?
+  public var house: NodeHouse?
+
+  public init(id: DeviceId, name: String, online: Bool, lastSeenAt: Millis, line: String, canHouse: Bool, here: Base64Url32? = nil, house: NodeHouse? = nil) {
+    self.id = id
+    self.name = name
+    self.online = online
+    self.lastSeenAt = lastSeenAt
+    self.line = line
+    self.canHouse = canHouse
+    self.here = here
+    self.house = house
+  }
+}
+
+public struct NodeHouse: Codable, Sendable, Equatable {
+  public var name: String
+  public var isThere: Bool
+  public var devices: Int
+
+  public init(name: String, isThere: Bool, devices: Int) {
+    self.name = name
+    self.isThere = isThere
+    self.devices = devices
+  }
+}
+
 public struct DevicesAnswer: Codable, Sendable, Equatable {
   public var devices: [DeviceRecord]
   public var sayFirst: String?
@@ -11683,6 +11729,17 @@ public struct HouseReadAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// home: look in that house elsewhere, through the Mac there.
+public struct HouseFindRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var home: DeviceId?
+
+  public init(clientOpId: ClientOpId, home: DeviceId? = nil) {
+    self.clientOpId = clientOpId
+    self.home = home
+  }
+}
+
 public struct HouseFindAnswer: Codable, Sendable, Equatable {
   public var until: Millis
 
@@ -11705,11 +11762,13 @@ public struct HousePairRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var proof: HouseProof
   public var candidate: String?
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, proof: HouseProof, candidate: String? = nil) {
+  public init(clientOpId: ClientOpId, proof: HouseProof, candidate: String? = nil, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.proof = proof
     self.candidate = candidate
+    self.home = home
   }
 }
 
@@ -11824,16 +11883,18 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
-/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.
+/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. home: of that house elsewhere, and without it of the house of the server.
 public struct HousePresenceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
   public var at: Millis
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, state: State, at: Millis) {
+  public init(clientOpId: ClientOpId, state: State, at: Millis, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.state = state
     self.at = at
+    self.home = home
   }
 
   public enum State: OpenEnum {
@@ -12176,6 +12237,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),
+    Route(method: "GET", path: "/nodes", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),

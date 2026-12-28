@@ -1120,7 +1120,8 @@
         "untried": {
           "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
           "type": "boolean"
-        }
+        },
+        "home": { "description": "The house elsewhere that it stands in: the id of the Mac there. Without it, the house of the server.", "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HouseRoom": {
@@ -1130,7 +1131,8 @@
       "properties": {
         "id": { "$ref": "common.json#/$defs/RoomId" },
         "name": { "type": "string", "maxLength": 64 },
-        "order": { "type": "integer", "minimum": 0 }
+        "order": { "type": "integer", "minimum": 0 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HouseGroup": {
@@ -1174,7 +1176,8 @@
         "name": { "type": "string", "maxLength": 64 },
         "reach": { "$ref": "#/$defs/HouseReach" },
         "since": { "$ref": "common.json#/$defs/Millis" },
-        "devices": { "type": "integer", "minimum": 0 }
+        "devices": { "type": "integer", "minimum": 0 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HouseCandidate": {
@@ -1191,7 +1194,8 @@
         "says": { "type": "string", "maxLength": 300 },
         "isNew": { "type": "boolean" },
         "kind": { "$ref": "#/$defs/HouseKind" },
-        "maker": { "type": "string", "maxLength": 64 }
+        "maker": { "type": "string", "maxLength": 64 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HouseCounts": {
@@ -1217,11 +1221,25 @@
         "kind": { "$ref": "#/$defs/HouseKind" },
         "reach": { "$ref": "#/$defs/HouseReach" },
         "since": { "$ref": "common.json#/$defs/Millis" },
-        "room": { "$ref": "common.json#/$defs/RoomId" }
+        "room": { "$ref": "common.json#/$defs/RoomId" },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "HouseElsewhere": {
+      "description": "Another house of the owner, whose things a Mac of theirs that stands there reaches. id: that Mac. place: here, it answers and stands in that house; away, it does not; unknown, nobody can say it yet. line: how the things there are, or why they cannot be reached.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "place", "line"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 40 },
+        "place": { "type": "string", "enum": ["here", "away", "unknown"] },
+        "line": { "type": "string", "maxLength": 500 },
+        "since": { "description": "Since when it is away.", "$ref": "common.json#/$defs/Millis" }
       }
     },
     "HouseView": {
-      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.",
+      "description": "homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1249,7 +1267,8 @@
         "bare": { "type": "array", "items": { "$ref": "#/$defs/HouseDevice" }, "maxItems": 2000 },
         "often": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 20 },
         "counts": { "$ref": "#/$defs/HouseCounts" },
-        "held": { "$ref": "#/$defs/HouseHeld" }
+        "held": { "$ref": "#/$defs/HouseHeld" },
+        "homes": { "type": "array", "items": { "$ref": "#/$defs/HouseElsewhere" }, "maxItems": 3 }
       }
     },
     "HouseHeld": {

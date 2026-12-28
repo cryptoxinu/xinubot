@@ -4,6 +4,7 @@ import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.
 import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
+import { NODE_KEYS, houseIn } from './node-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 import { slackItemIn } from './slack-items.ts';
@@ -156,6 +157,13 @@ function setting(key: string, value: Json, called?: string): string {
     return value === null
       ? `Your bots may no longer read notes through ${called ?? 'this Notes connection'}`
       : "Your bots may read your notes in Apple's Notes";
+  if (key.startsWith(NODE_KEYS)) {
+    const mac = called ?? 'one of your other Macs';
+    const house = houseIn(value);
+    return house === null
+      ? `${mac} no longer helps with the things of a house`
+      : `${mac} may use the things of the house "${house.name}"`;
+  }
   const slack = slackItemIn(key);
   if (slack?.of === 'starts_work')
     return `New messages in one of your Slack accounts ${value === true ? 'may start work' : 'start no work any more'}`;

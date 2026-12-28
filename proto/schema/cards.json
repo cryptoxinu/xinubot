@@ -1008,16 +1008,28 @@
       }
     },
     "HouseAsk": {
-      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "parts", "set"],
       "properties": {
-        "kind": { "type": "string", "enum": ["which", "do"] },
+        "kind": { "type": "string", "enum": ["which", "do", "house"] },
+        "message": { "$ref": "common.json#/$defs/MessageId" },
+        "homes": { "type": "array", "items": { "$ref": "#/$defs/HouseAskHome" }, "maxItems": 4 },
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
         "words": { "type": "string", "maxLength": 40 },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/HouseAskStep" }, "maxItems": 20 }
+      }
+    },
+    "HouseAskHome": {
+      "description": "Without a home it is the house of the server.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "home": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 40 }
       }
     },
     "HouseAskStep": {
@@ -1032,7 +1044,7 @@
       }
     },
     "HouseCard": {
-      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.",
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: house, home}, without home for the house of the server; {action: do}; {action: no}.",
       "type": "object",
       "additionalProperties": false,
       "required": ["line", "parts"],

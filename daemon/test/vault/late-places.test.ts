@@ -70,6 +70,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   telegram_messages: ['sender', 'chat_title', 'text', 'attachment'],
   model_changes: ['steps'],
   house: ['name', 'place_label'],
+  house_homes: ['name'],
   house_rooms: ['name'],
   house_links: ['name'],
   house_parts: ['name', 'runs', 'choice_body'],
@@ -142,6 +143,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   house_devices: { maker: DEVICE, model: DEVICE },
   house_seen: { key: DEVICE },
   house_state: { value: DEVICE },
+  house_waiting: { value: DEVICE },
   house_log: { value_from: DEVICE, value_to: DEVICE, cause: 'the id of who did it' },
   house_days: { counts: DEVICE, meter_sum: DEVICE },
 };

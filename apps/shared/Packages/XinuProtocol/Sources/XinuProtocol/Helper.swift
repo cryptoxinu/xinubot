@@ -2112,6 +2112,162 @@ public struct NodeHelloResult: Codable, Sendable, Equatable {
   }
 }
 
+/// One start of the program of the house on a further Mac. What another run says counts for nothing.
+public struct NodeRun: Codable, Sendable, Equatable {
+  public var run: Int
+
+  public init(run: Int) {
+    self.run = run
+  }
+}
+
+/// mark: the network that the owner has signed as that house. In any other one nothing starts there and the answer is `conflict`, and the program ends when the network becomes another one.
+public struct NodeHouseStart: Codable, Sendable, Equatable {
+  public var run: Int
+  public var mark: Base64Url32
+
+  public init(run: Int, mark: Base64Url32) {
+    self.run = run
+    self.mark = mark
+  }
+}
+
+/// One line of the channel of xinu-house, as it is.
+public struct NodeHouseLine: Codable, Sendable, Equatable {
+  public var run: Int
+  public var line: String
+
+  public init(run: Int, line: String) {
+    self.run = run
+    self.line = line
+  }
+}
+
+/// A folder that the owner has chosen on that Mac itself. Nothing outside of one is reached, also not through a link in it.
+public struct NodeFolder: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+
+  public init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+}
+
+public struct NodeFolders: Codable, Sendable, Equatable {
+  public var folders: [NodeFolder]
+
+  public init(folders: [NodeFolder]) {
+    self.folders = folders
+  }
+}
+
+/// path is within the folder, with / between its parts, and never begins with one.
+public struct NodeFileEntry: Codable, Sendable, Equatable {
+  public var path: String
+  public var kind: Kind
+  public var size: Int?
+  public var modifiedAt: Millis
+
+  public init(path: String, kind: Kind, size: Int? = nil, modifiedAt: Millis) {
+    self.path = path
+    self.kind = kind
+    self.size = size
+    self.modifiedAt = modifiedAt
+  }
+
+  public enum Kind: OpenEnum {
+    case file
+    case folder
+    case unknown(String)
+
+    public static let known: [Self] = [.file, .folder]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "file": self = .file
+      case "folder": self = .folder
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .file: "file"
+      case .folder: "folder"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What is right in path, by name. after: the last path of the answer before.
+public struct NodeFileListParams: Codable, Sendable, Equatable {
+  public var folder: String
+  public var path: String
+  public var after: String?
+  public var limit: Int
+
+  public init(folder: String, path: String, after: String? = nil, limit: Int) {
+    self.folder = folder
+    self.path = path
+    self.after = after
+    self.limit = limit
+  }
+}
+
+/// Files in all of the folder whose name or text holds every one of the words, the newest first.
+public struct NodeFileFindParams: Codable, Sendable, Equatable {
+  public var folder: String
+  public var words: [String]
+  public var limit: Int
+
+  public init(folder: String, words: [String], limit: Int) {
+    self.folder = folder
+    self.words = words
+    self.limit = limit
+  }
+}
+
+public struct NodeFileEntries: Codable, Sendable, Equatable {
+  public var entries: [NodeFileEntry]
+  public var isAll: Bool
+
+  public init(entries: [NodeFileEntry], isAll: Bool) {
+    self.entries = entries
+    self.isAll = isAll
+  }
+}
+
+/// ifModifiedAt: of the piece before. Another one by now, and the answer is `conflict`, so that no file is put together out of two.
+public struct NodeFileReadParams: Codable, Sendable, Equatable {
+  public var folder: String
+  public var path: String
+  public var offset: Int
+  public var length: Int
+  public var ifModifiedAt: Millis?
+
+  public init(folder: String, path: String, offset: Int, length: Int, ifModifiedAt: Millis? = nil) {
+    self.folder = folder
+    self.path = path
+    self.offset = offset
+    self.length = length
+    self.ifModifiedAt = ifModifiedAt
+  }
+}
+
+public struct NodeFilePiece: Codable, Sendable, Equatable {
+  public var data: String
+  public var size: Int
+  public var modifiedAt: Millis
+
+  public init(data: String, size: Int, modifiedAt: Millis) {
+    self.data = data
+    self.size = size
+    self.modifiedAt = modifiedAt
+  }
+}
+
 public struct NodeNamespace: Codable, Sendable, Equatable {
   public var name: String
   public var operations: [String]
@@ -3946,6 +4102,17 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case backupRemove = "backup.remove"
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
+  case nodeHouseMark = "node.house_mark"
+  case nodeHouseStart = "node.house_start"
+  case nodeHouseStop = "node.house_stop"
+  case nodeHouseSay = "node.house_say"
+  case nodeHouseSaid = "node.house_said"
+  case nodeHouseEnded = "node.house_ended"
+  case nodeHouseMoved = "node.house_moved"
+  case nodeFileFolders = "node.file_folders"
+  case nodeFileList = "node.file_list"
+  case nodeFileFind = "node.file_find"
+  case nodeFileRead = "node.file_read"
   case systemLinkAdmit = "system.link_admit"
   case systemNetworkMark = "system.network_mark"
   case houseStart = "house.start"

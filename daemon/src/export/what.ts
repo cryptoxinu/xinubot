@@ -63,7 +63,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('permissions', 'about the devices and folders of this installation'),
   ),
   ...all(
-    ['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+    [
+      ...['house', 'house_homes', 'house_rooms', 'house_links', 'house_devices', 'house_parts'],
+      ...['house_groups', 'house_names'],
+    ],
     out('permissions', 'how the things of the house are set up here'),
   ),
   ...all(
@@ -112,7 +115,16 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'marks about other rows'),
   ),
   ...all(
-    ['leases', 'mac_holds', 'handoffs', 'outward_text', 'reservations', 'house_doing', 'plan_waits'],
+    [
+      'leases',
+      'mac_holds',
+      'handoffs',
+      'outward_text',
+      'reservations',
+      'house_doing',
+      'house_waiting',
+      'plan_waits',
+    ],
     out(null, 'work under way'),
   ),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
@@ -121,7 +133,15 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'house_presence', 'pushes'],
+    [
+      'contacts_sent',
+      'host_state',
+      'house_seen',
+      'house_state',
+      'house_presence',
+      'house_whereabouts',
+      'pushes',
+    ],
     out(null, 'the state of this installation'),
   ),
   ...all(

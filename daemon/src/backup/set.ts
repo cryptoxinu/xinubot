@@ -85,8 +85,9 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'outside_files',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
+  'house_homes',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
-  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence', 'house_whereabouts'],
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
   ...[
     'vault_items',
@@ -127,6 +128,9 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   },
   // An old one would take a house away again after a restore.
   house_doing: { why: 'what the program of the house on this Mac has not answered yet' },
+  house_waiting: {
+    why: 'an order that waited for a house elsewhere makes no sense any more after a restore',
+  },
   host_state: { why: 'how this Mac is and when it started; read again at the next start' },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },

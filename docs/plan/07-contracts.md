@@ -155,13 +155,16 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `extracted_items` | `n`, `space`, `extractor`, `ref`, `kind` (`mail`, `event`), `content` (a digest, empty until read), `pending_handles` (addresses to forget with the person, cleared when the item leaves the queue), `account_id`, `at`, `state` (`open`, `done`, `nothing`, `failed`), `tries`, `listed_at?`, `listed_by?` (current firing), `previous_firings` (json, superseded firings), `pending_desks` (json, car ids, landing keys and request digests for outstanding rental drafts). Interrupted runs resume without reading a mail or meeting twice (L93, rule 19). Finished items expire after 90 days within their space and extractor |
 | `skill_loads` | `run_id`, `skill` (the key of its setting): which run has loaded which skill. It goes with the run |
 | `house` | `id` (always 1), `name`, `place_label?`, `lat_tenths?`, `lon_tenths?`, `tz?`, `marks` (json: the confirmed marks of the home network, at most 2), `keeper?` (the bot of the composer), `first_added_at?` (an hour after it, what is heard for the first time is new). One house for an installation (R-469, L92) |
-| `house_rooms` | `id`, `name`, `ord`, `name_by?` (from L92d: `owner`, or the account or the link that brought the name; without it nobody knows, and the name counts as text from outside) |
-| `house_links` | `id`, `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`. No key stands here |
+| `house_rooms` | `id`, `name`, `ord`, `name_by?` (from L92d: `owner`, or the account or the link that brought the name; without it nobody knows, and the name counts as text from outside), `home?` (as of a link) |
+| `house_links` | `id`, `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`, `home?` (the house elsewhere in which it stands, by the id of the Mac there; without it, the house of the server). A device stands where its link does. No key stands here |
 | `house_devices` | `id`, `link_id?`, `account_id?` (from L92d), `driver`, `maker?`, `model?`, `room_id?`, `kind`, `reach` (ok, no_answer, sleeping, away, unconfirmed; the view has `lost` as well, which is worked out and never stored), `reach_since`, `added_at`, `ref?` (with an account: what the maker calls the device; one of a driver is there once) |
 | `house_parts` | `id`, `device_id`, `name`, `name_by` (device, owner), `runs?` (what the owner says a plug runs), `kind`, `abilities` (json), `tells` (it reports its changes; one that does not is read, R-471), `class_floor?` (`guarded`: it heats), `choice` (always, ask, never), `choice_body?` (json), `limits` (json), `leave_alone`, `ord`, `tried_at?` (when an act of the owner's was confirmed first; until then a described thing says "Try it") |
 | `house_groups` | `id`, `name`, `kind` (group, scene), `members` (json: parts, with values for a scene) |
 | `house_names` | `alias` (primary key, as it is compared), `part_id?`, `group_id?`, `uses` |
-| `house_doing` | `id`, `kind` (add, remove, forget), `ref?` (the device or the link that is removed; of a forgetting `keys` when the rows have gone already): what the program of the house was asked for and has not answered. A row stands from before the asking until it is known how it ended. It is in no backup (R-634, L92j) |
+| `house_doing` | `id`, `kind` (add, remove, forget), `ref?` (the device or the link that is removed; of a forgetting `keys` when the rows have gone already), `home?` (as of a link): what the program of the house was asked for and has not answered. A row stands from before the asking until it is known how it ended. It is in no backup (R-634, L92j) |
+| `house_homes` | `id` (the device id of the Mac there), `name` (as the owner signed it). A house elsewhere (R-683); its name counts while the signature does, and the row goes with the Mac |
+| `house_whereabouts` | `device_id`, `home`, `state` (home, away), `at`: what a phone says of itself and a house elsewhere, its last word alone; primary key (`device_id`, `home`). It goes with the phone and with the house |
+| `house_waiting` | `id`, `home`, `part_id`, `ability`, `value` (json), `cause`, `log_id` (the newest row of `house_log` at that moment), `until`: an order of the owner's for a thing whose Mac is away, one for each value of a thing. It is in no backup (R-683, point 7) |
 | `house_seen` | `key` (what a device announces of itself), `first_at`, `is_new`, `not_mine`. What was heard and is not added |
 | `house_state` | `part_id`, `ability`, `value` (json; null: the thing says that it does not know, R-537), `at`, `source` (told, read, set, assumed); primary key (`part_id`, `ability`) |
 | `house_log` | `id`, `at`, `part_id`, `ability`, `value_from?` (json), `value_to` (json), `cause` (`you:<device>`, `bot:<run>`, `rule:<occurrence>`, `switch`, `maker`), `t_tap?`, `t_in?`, `t_out?`, `t_ack?`, `result` (told, sent, confirmed, no_answer, failed, refused, replaced), `card_id?` (the card that says what came of it), `left_out?` (so many turns before this one are counted and not kept: of one part six in a minute and the last one, except of a lock, a contact, an alarm, a garage door, a gate, a valve, smoke, gas and water, of which every one is kept). A number that a device tells is here every 15 minutes at most for a part. Kept 30 days |
@@ -309,7 +312,7 @@ content stays until it has.
 | Errands | `errands.address`, `.purpose`, `.for_id`, `.origin`, `.proposed_by`, `.plan`, `.record`, `.outcome`, `.reference`, `.proof`, `errand_lines.label`, `.value`, `.source` |
 | Calls | `calls.request`, `.sheet`, `.authority`, `.looked`, `.note`, `call_callbacks.name`, `.number` |
 | Pictures | `blob_notes.text`, `.taken_at`, `picture_refs.name`, `.description`, `made_pictures.prompt` |
-| The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_days.counts`, `.meter_sum` |
+| The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_homes.name`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_waiting.value`, `house_days.counts`, `.meter_sum` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state`, `view_examples.wish` |
 
 ## 3. Events
@@ -586,9 +589,10 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /house` | The house as Rooms draws it: `asOf`, `place` (here, away, unknown), the sentence above the rooms, rooms, parts with their state, its age and their reach, groups, links, `bare` (devices without a part, to be seen and removed), what was heard and is not added, and the counts. With the module `house` off `place` is `unknown` and the lists are empty (R-474) |
 | `POST /house/act` | One value for a part or a group: never "toggle". The answer comes when the device has confirmed or after 3 seconds; for a lock, a blind or a valve, which are given 30, it then says `sent`, and `house.now` tells the end; a lock, a door, an alarm, a valve or a heater that ends without a word is `unconfirmed` from then on until it speaks (R-537). `tTap` and `until` are in the daemon's time, as the pings of the stream tell it; after `until` nothing is done and the answer is `house_too_late`. `replaced`: a later tap on it came first. `failed`: the device said that it could not, as a lock that jams. A `guarded` act answers `house_refused` (R-472, R-477) |
 | `POST /house/read` | Reads one part once ("Check again"): the part, and `asOf`, the daemon's time of it |
-| `POST /house/find` | Opens a search for 30 seconds; when something is heard `house.now` says `again` |
+| `POST /house/find` | Opens a search for 30 seconds; when something is heard `house.now` says `again`. `home?`: in that house elsewhere, through the Mac there |
 | `POST /house/scenes` | Saves the lights, plugs and blinds as they are now as a scene of this name |
-| `POST /house/presence` | A phone of the owner's says that it is home or away, since `at`. A time that is older than the window of a rule starts nothing |
+| `POST /house/presence` | A phone of the owner's says that it is home or away, since `at`. A time that is older than the window of a rule starts nothing. `home?`: of that house elsewhere; it starts no rule, and says only which house an order means |
+| `GET /nodes` | The further Macs of the owner that may help, at most 3: whether each is there, one sentence, whether it can serve a house, in which network it is now (`here`, a mark), and the house that the owner signed for it. `open` is the switch of R-683; while it is off the list is empty |
 | `PATCH /house/rules/{bot}/{slug}` | One pill of the sentence of a rule: a new version, with no model request. One that waits for "Turn it on" goes on waiting. `version`: of the rule as the app shows it (`ProposedRule.version`, or the version of its sheet); when another one is there by now, `conflict` with the reason `changed`. A rule of a talk that is private to another device is `not_found` |
 | `POST /house/rules/{bot}/{slug}/try` | Does what the rule does once, as the owner, and puts a card with "Put back" into its chat. `version`: as above |
 | `POST /house/remove` **K** | Takes our controller off every device and forgets the house: rows, keys and files |
@@ -1355,7 +1359,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `media` | `convert(blob)` (a JPEG of the picture, long side at most 1,568 pixels, upright, without the place and the notes of the camera), `page(blob, page)` (the same of one page of a PDF), `text(blob, page?)` (the words that the system recognises, with how sure it is, how much of the picture they take, and whether the careful reader has read it). Blobs in and out, never paths; no network and no switch. What comes from outside is opened in a sandbox by the tool `xinu-media`, never by Xinu Host itself; the recogniser of the system works in no such sandbox and gets only the JPEG that was drawn there. A result lies in the store as `.up-media-<digest>` until the daemon takes it over. Built in lane L48b |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
 | `vm` | `precheck(space)`, `start(space, attempt, size, proxy)`, `stop(attempt, force)`, `pause(attempt)`, `rest(attempt)`, `wake(attempt, proxy?)`, `status`; for the view `subscribe(attempt, look, …)`, `want`, `keyframe`, `close(attempt, look)`, `freeze(attempt, gen, frozen)`, `input(attempt, event)`, `release_all`, `look_check`, `close_owner_items`, `note`; for its one folder `file_list`, `file_get(attempt, name, hand)`, `file_put(attempt, name, hand, bytes, sha256)`: the bot's own Mac. Section 13.15 |
-| `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
+| `node` | `hello`, `capabilities`, `house_mark`, `house_start`, `house_stop`, `house_say`, `house_said`, `house_ended`, `house_moved`, `file_folders`, `file_list`, `file_find`, `file_read` (served by a paired device of role `node` over `WS /node`, and by no other one. `hello`, `house_said`, `house_ended` and `house_moved` are the only calls that it makes itself. Section 13.28) |
 
 **Signed operations** (R-016). `content` is the `ActionContent`, `payload` the bytes it hashes and `authority` a
 `SignedAuthority`. The helper recomputes both hashes and acts only on what `content` and `payload` hold; the account,
@@ -2457,7 +2461,7 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | L92d | tool, meta | `house.describe { description }`, risk `install_extension`; `house_connector:<slug>`; `Tool.looksUp?` | A described connector for one https host, checked by `ownDescription`. Kept is the text that the owner signed, and nothing else is in force; the file in `home/` is a copy. Its slug begins with `own_`, and its service is `house_maker.own_...` (CHANGES 972) |
 | L92d | connection | descriptors `house_maker.<slug>` (a source of the kind `house_maker`), `house_hass`, `house_relay` | A maker's account, a Home Assistant's token, a relay's password: each a row of `accounts`, entered on the secure form. A bridge's button is no sign-in of L36: the house waits for it itself, with the driver `hue` of this slice |
 | L92e | intents | `SetPartIntent`, `RunSceneIntent`; the control `PartControl`; widgets `RoomsSmall`, `RoomsMedium` | App Intents in the shared package; a `guarded` part asks for authentication |
-| L92g | node | namespace `house` of `node.capabilities` | The channel of `xinu-house`, carried over `WS /node` |
+| L92g | node | namespace `house` of `node.capabilities` | The channel of `xinu-house`, carried over `WS /node`. As built: section 13.28 |
 | L92h | system | `Use` gains `{ device: DeviceId; ... }` | A request of a built connector that the daemon hands to `xinu-house` for that device alone |
 
 **Defaults that come with it.**
@@ -2662,6 +2666,47 @@ read on 2026-12-27; the rows of `prices` count, not this table.
 together before dialling: `number_lookup` for the look-ups right before dialling, `call_minute` times the signed longest
 time, rounded up, and the voice with its model at the most that they can cost in that time, by their own units. The
 look-ups before the sheet are reserved by themselves, and the sheet names them on a line of their own.
+
+### 13.28 A further Mac of the owner, and a house elsewhere (L30, L92g, R-683)
+
+The switch is `HELPERS.open` in `daemon/src/nodes/open.ts`. While it is off no such Mac can pair or connect, `GET /nodes`
+says `open: false`, and nothing of the house changes.
+
+| Kind | Name | What |
+|---|---|---|
+| pairing | `PairingOffer.kind: 'node'`, `OwnerDevice.deviceKind: 'node'` | The offer that the Mac shows and the phone scans (R-519), signed once at `POST /devices/enrol`. An offer of this kind with an approval key is refused: such a Mac holds none. At most 3 of them |
+| signed key **K** | `node:<deviceId>:ns:house` (`thing_setting`) | `{ v: 1, name, mark }`: the name of that house and the network that is meant. Without it the Mac may do nothing. `null` takes it back at once and needs no signature |
+| signed key | `node:<deviceId>:ns:files` | Reserved for the lane that reads files. It has no words yet, so it cannot be signed, and no Mac says that it has it |
+| channel | `node.house_start { run, mark }`, `node.house_say`, `node.house_said`, `node.house_ended` | The lines of `xinu-house` as they are, for one run of it. What another run says counts for nothing. The Mac starts it only in the network `mark` |
+| port | `nodes` (`daemon/src/nodes/ports.ts`) | Below. It is there with the switch off too, and lists nobody then |
+
+```ts
+// daemon/src/nodes/ports.ts   port `nodes`
+interface Nodes {
+  list(r: Reader): NodeInfo[];                             // { id, name, online, lastSeenAt }, at most 3
+  files: NodeFiles;
+  onChange(fn: (deviceId: string) => void): void;          // in `wire`: it came, went, or may do something else by now
+}
+// The files of a further Mac, in the folders that the owner has chosen on that Mac. Read only.
+interface NodeFiles {
+  macs(r: Reader): NodeInfo[];                             // those that may and can, also while they are away
+  folders(mac: string, o?: Ask): Promise<NodeFolder[]>;    // { id, name }, at most 50
+  list(mac: string, p: { folder; path; after?; limit }, o?: Ask): Promise<NodeFileEntries>;    // by name, at most 500
+  find(mac: string, p: { folder; words; limit }, o?: Ask): Promise<NodeFileEntries>;           // newest first, at most 100
+  read(mac: string, p: { folder; path; offset; length; ifModifiedAt? }, o?: Ask): Promise<NodeFilePiece>; // at most 2 MB
+}
+interface Ask { signal?: AbortSignal }
+```
+
+**What holds for `NodeFiles`.** Each call passes three gates: the Mac says that it has the operation and that its own switch
+is on (`node.capabilities`), the owner has signed `node:<id>:ns:files`, and the Mac is there. The errors are
+`permission_missing`, `policy_blocked` and `node_offline`; a call never goes to the server's own files instead. A path is
+within its folder, with `/` between its parts; the Mac resolves it and refuses one that leaves the folder, also through a
+link. A file that has changed between two pieces is a `conflict`. Names and contents are content from outside: whoever
+hands them to a model marks them so, and nothing in them is an order. Writing is not part of the port.
+
+**What the lane that opens it has to bring:** the words of the signature in `signed-words.ts`, the choice of folders and the
+four operations in Xinu Host, and `files` in what that Mac reports.
 
 ## 14. Installations on one host
 

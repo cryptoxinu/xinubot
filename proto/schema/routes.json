@@ -5728,6 +5728,42 @@
         "value": { "type": "string", "maxLength": 65536 }
       }
     },
+    "NodesAnswer": {
+      "description": "The further Macs of the owner that help the bot. open: whether one can be added in this version at all.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["open", "nodes"],
+      "properties": {
+        "open": { "type": "boolean" },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/NodeView" }, "maxItems": 3 }
+      }
+    },
+    "NodeView": {
+      "description": "One of them. line: how it is, in one sentence. house: what the owner has signed for the house it stands in; nothing until then. canHouse: it can be there for a house now, and here is the network that would be meant, a hash that names none. What is signed is a thing_setting with the key node:<id>:ns:house and the value {v, name, mark}; null takes it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "online", "lastSeenAt", "line", "canHouse"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 255 },
+        "online": { "type": "boolean" },
+        "lastSeenAt": { "$ref": "common.json#/$defs/Millis" },
+        "line": { "type": "string", "maxLength": 300 },
+        "canHouse": { "type": "boolean" },
+        "here": { "$ref": "common.json#/$defs/Base64Url32" },
+        "house": { "$ref": "#/$defs/NodeHouse" }
+      }
+    },
+    "NodeHouse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "isThere", "devices"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 40 },
+        "isThere": { "description": "That Mac stands in this house now.", "type": "boolean" },
+        "devices": { "type": "integer", "minimum": 0 }
+      }
+    },
     "DevicesAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -6099,6 +6135,16 @@
         "asOf": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "HouseFindRequest": {
+      "description": "home: look in that house elsewhere, through the Mac there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
     "HouseFindAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -6120,7 +6166,8 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "proof": { "$ref": "#/$defs/HouseProof" },
-        "candidate": { "type": "string", "maxLength": 128 }
+        "candidate": { "type": "string", "maxLength": 128 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HousePairAnswer": {
@@ -6196,14 +6243,15 @@
       }
     },
     "HousePresenceRequest": {
-      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.",
+      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. home: of that house elsewhere, and without it of the house of the server.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "state", "at"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "state": { "type": "string", "enum": ["home", "away"] },
-        "at": { "$ref": "common.json#/$defs/Millis" }
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HouseRulePatch": {
@@ -7570,6 +7618,7 @@
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "$ref": "#/$defs/FillAnswer" }
     },
+    "GET /nodes": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/NodesAnswer" } },
     "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
     "POST /devices/enrol": {
       "auth": "device",
@@ -7621,7 +7670,7 @@
     "POST /house/find": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
+      "request": { "$ref": "#/$defs/HouseFindRequest" },
       "response": { "$ref": "#/$defs/HouseFindAnswer" }
     },
     "POST /house/pair": {

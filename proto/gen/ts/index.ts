@@ -691,7 +691,7 @@ export interface OwnerDevice {
   offerIssuedAt: number;
   offerExpiresAt: number;
   name: string;
-  deviceKind: "mac" | "phone";
+  deviceKind: "mac" | "phone" | "node";
   signPub: string;
   approvePub?: string;
   link?: OfferedLink;
@@ -986,7 +986,7 @@ export interface PairingOffer {
   v: 1;
   offerId: string;
   name: string;
-  kind: "phone" | "mac";
+  kind: "phone" | "mac" | "node";
   signPub: string;
   approvePub?: string;
   link?: OfferedLink;
@@ -2352,12 +2352,14 @@ export interface HousePart {
   runs?: string;
   asked?: HouseSetting;
   untried?: boolean;
+  home?: DeviceId;
 }
 
 export interface HouseRoom {
   id: RoomId;
   name: string;
   order: number;
+  home?: DeviceId;
 }
 
 export interface HouseGroup {
@@ -2386,6 +2388,7 @@ export interface HouseLink {
   reach: HouseReach;
   since: Millis;
   devices: number;
+  home?: DeviceId;
 }
 
 /** shown is what it says of itself, as a quotation. says is ours: what it is and how it can be added. */
@@ -2399,6 +2402,7 @@ export interface HouseCandidate {
   isNew: boolean;
   kind?: HouseKind;
   maker?: string;
+  home?: DeviceId;
 }
 
 export interface HouseCounts {
@@ -2417,9 +2421,19 @@ export interface HouseDevice {
   reach: HouseReach;
   since: Millis;
   room?: RoomId;
+  home?: DeviceId;
 }
 
-/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. */
+/** Another house of the owner, whose things a Mac of theirs that stands there reaches. id: that Mac. place: here, it answers and stands in that house; away, it does not; unknown, nobody can say it yet. line: how the things there are, or why they cannot be reached. */
+export interface HouseElsewhere {
+  id: DeviceId;
+  name: string;
+  place: "here" | "away" | "unknown";
+  line: string;
+  since?: Millis;
+}
+
+/** homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -2434,6 +2448,7 @@ export interface HouseView {
   often?: PartId[];
   counts: HouseCounts;
   held?: HouseHeld;
+  homes?: HouseElsewhere[];
 }
 
 /** So many rules for the home stand still, and why. Without it none does. */
@@ -3376,13 +3391,21 @@ export interface HouseBefore {
   at?: Millis;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
-  kind: "which" | "do";
+  kind: "which" | "do" | "house";
+  message?: MessageId;
+  homes?: HouseAskHome[];
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
   steps?: HouseAskStep[];
+}
+
+/** Without a home it is the house of the server. */
+export interface HouseAskHome {
+  home?: DeviceId;
+  name: string;
 }
 
 /** A scene, or its parts and what each of them is put to. */
@@ -3392,7 +3415,7 @@ export interface HouseAskStep {
   set: HouseSetting[];
 }
 
-/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. */
+/** Answers: {action: undo}; {action: pick, part}; {action: house, home}, without home for the house of the server; {action: do}; {action: no}. */
 export interface HouseCard {
   line: string;
   parts: HouseCardPart[];
@@ -7296,6 +7319,30 @@ export interface SecretRequest {
   value: string;
 }
 
+/** The further Macs of the owner that help the bot. open: whether one can be added in this version at all. */
+export interface NodesAnswer {
+  open: boolean;
+  nodes: NodeView[];
+}
+
+/** One of them. line: how it is, in one sentence. house: what the owner has signed for the house it stands in; nothing until then. canHouse: it can be there for a house now, and here is the network that would be meant, a hash that names none. What is signed is a thing_setting with the key node:<id>:ns:house and the value {v, name, mark}; null takes it back. */
+export interface NodeView {
+  id: DeviceId;
+  name: string;
+  online: boolean;
+  lastSeenAt: Millis;
+  line: string;
+  canHouse: boolean;
+  here?: Base64Url32;
+  house?: NodeHouse;
+}
+
+export interface NodeHouse {
+  name: string;
+  isThere: boolean;
+  devices: number;
+}
+
 export interface DevicesAnswer {
   devices: DeviceRecord[];
   sayFirst?: string;
@@ -7507,6 +7554,12 @@ export interface HouseReadAnswer {
   asOf: Millis;
 }
 
+/** home: look in that house elsewhere, through the Mac there. */
+export interface HouseFindRequest {
+  clientOpId: ClientOpId;
+  home?: DeviceId;
+}
+
 export interface HouseFindAnswer {
   until: Millis;
 }
@@ -7521,6 +7574,7 @@ export interface HousePairRequest {
   clientOpId: ClientOpId;
   proof: HouseProof;
   candidate?: string;
+  home?: DeviceId;
 }
 
 export interface HousePairAnswer {
@@ -7559,11 +7613,12 @@ export interface HouseGroupPatch {
   members?: HouseMember[];
 }
 
-/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. */
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. home: of that house elsewhere, and without it of the house of the server. */
 export interface HousePresenceRequest {
   clientOpId: ClientOpId;
   state: "home" | "away";
   at: Millis;
+  home?: DeviceId;
 }
 
 /** One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`. */
@@ -8348,6 +8403,76 @@ export interface NodeHelloResult {
   epoch: number;
   approved: JsonObject;
   approvers: NodeApprover[];
+}
+
+/** One start of the program of the house on a further Mac. What another run says counts for nothing. */
+export interface NodeRun {
+  run: number;
+}
+
+/** mark: the network that the owner has signed as that house. In any other one nothing starts there and the answer is `conflict`, and the program ends when the network becomes another one. */
+export interface NodeHouseStart {
+  run: number;
+  mark: Base64Url32;
+}
+
+/** One line of the channel of xinu-house, as it is. */
+export interface NodeHouseLine {
+  run: number;
+  line: string;
+}
+
+/** A folder that the owner has chosen on that Mac itself. Nothing outside of one is reached, also not through a link in it. */
+export interface NodeFolder {
+  id: string;
+  name: string;
+}
+
+export interface NodeFolders {
+  folders: NodeFolder[];
+}
+
+/** path is within the folder, with / between its parts, and never begins with one. */
+export interface NodeFileEntry {
+  path: string;
+  kind: "file" | "folder";
+  size?: number;
+  modifiedAt: Millis;
+}
+
+/** What is right in path, by name. after: the last path of the answer before. */
+export interface NodeFileListParams {
+  folder: string;
+  path: string;
+  after?: string;
+  limit: number;
+}
+
+/** Files in all of the folder whose name or text holds every one of the words, the newest first. */
+export interface NodeFileFindParams {
+  folder: string;
+  words: string[];
+  limit: number;
+}
+
+export interface NodeFileEntries {
+  entries: NodeFileEntry[];
+  isAll: boolean;
+}
+
+/** ifModifiedAt: of the piece before. Another one by now, and the answer is `conflict`, so that no file is put together out of two. */
+export interface NodeFileReadParams {
+  folder: string;
+  path: string;
+  offset: number;
+  length: number;
+  ifModifiedAt?: Millis;
+}
+
+export interface NodeFilePiece {
+  data: string;
+  size: number;
+  modifiedAt: Millis;
 }
 
 export interface NodeNamespace {
@@ -9481,6 +9606,7 @@ export const ROUTES = {
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /nodes": {"method":"GET","path":"/nodes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -9586,6 +9712,17 @@ export interface HelperParams {
   "backup.remove": BackupName;
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
+  "node.house_mark": Nothing;
+  "node.house_start": NodeHouseStart;
+  "node.house_stop": Nothing;
+  "node.house_say": NodeHouseLine;
+  "node.house_said": NodeHouseLine;
+  "node.house_ended": NodeRun;
+  "node.house_moved": NetworkSeen;
+  "node.file_folders": Nothing;
+  "node.file_list": NodeFileListParams;
+  "node.file_find": NodeFileFindParams;
+  "node.file_read": NodeFileReadParams;
   "system.link_admit": LinkAdmitParams;
   "system.network_mark": Nothing;
   "house.start": HouseStartParams;
@@ -9734,6 +9871,17 @@ export interface HelperResults {
   "backup.remove": Done;
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
+  "node.house_mark": NetworkSeen;
+  "node.house_start": Done;
+  "node.house_stop": Done;
+  "node.house_say": Done;
+  "node.house_said": Done;
+  "node.house_ended": Done;
+  "node.house_moved": Done;
+  "node.file_folders": NodeFolders;
+  "node.file_list": NodeFileEntries;
+  "node.file_find": NodeFileEntries;
+  "node.file_read": NodeFilePiece;
   "system.link_admit": Done;
   "system.network_mark": NetworkSeen;
   "house.start": Done;

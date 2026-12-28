@@ -27,6 +27,7 @@ const drop = (t: Tx, x: Row): void =>
 
 export const OF_HOUSE = {
   house: named('house', ['name', 'place_label']),
+  house_homes: named('house_homes', ['name']),
   house_rooms: named('house_rooms', ['name'], 'rooms'),
   house_links: named('house_links', ['name'], 'links'),
   house_groups: named('house_groups', ['name', 'members'], 'groups'),

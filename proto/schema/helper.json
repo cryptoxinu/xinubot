@@ -1207,6 +1207,116 @@
         "approvers": { "type": "array", "items": { "$ref": "#/$defs/NodeApprover" } }
       }
     },
+    "NodeRun": {
+      "description": "One start of the program of the house on a further Mac. What another run says counts for nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run"],
+      "properties": { "run": { "type": "integer", "minimum": 1 } }
+    },
+    "NodeHouseStart": {
+      "description": "mark: the network that the owner has signed as that house. In any other one nothing starts there and the answer is `conflict`, and the program ends when the network becomes another one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "mark"],
+      "properties": {
+        "run": { "type": "integer", "minimum": 1 },
+        "mark": { "$ref": "common.json#/$defs/Base64Url32" }
+      }
+    },
+    "NodeHouseLine": {
+      "description": "One line of the channel of xinu-house, as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "line"],
+      "properties": {
+        "run": { "type": "integer", "minimum": 1 },
+        "line": { "type": "string", "maxLength": 1048576 }
+      }
+    },
+    "NodeFolder": {
+      "description": "A folder that the owner has chosen on that Mac itself. Nothing outside of one is reached, also not through a link in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 255 }
+      }
+    },
+    "NodeFolders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folders"],
+      "properties": { "folders": { "type": "array", "items": { "$ref": "#/$defs/NodeFolder" }, "maxItems": 50 } }
+    },
+    "NodeFileEntry": {
+      "description": "path is within the folder, with / between its parts, and never begins with one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "kind", "modifiedAt"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 1024 },
+        "kind": { "type": "string", "enum": ["file", "folder"] },
+        "size": { "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "NodeFileListParams": {
+      "description": "What is right in path, by name. after: the last path of the answer before.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "path", "limit"],
+      "properties": {
+        "folder": { "type": "string", "maxLength": 64 },
+        "path": { "type": "string", "maxLength": 1024 },
+        "after": { "type": "string", "maxLength": 1024 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+      }
+    },
+    "NodeFileFindParams": {
+      "description": "Files in all of the folder whose name or text holds every one of the words, the newest first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "words", "limit"],
+      "properties": {
+        "folder": { "type": "string", "maxLength": 64 },
+        "words": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 10 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "NodeFileEntries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries", "isAll"],
+      "properties": {
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/NodeFileEntry" }, "maxItems": 500 },
+        "isAll": { "type": "boolean" }
+      }
+    },
+    "NodeFileReadParams": {
+      "description": "ifModifiedAt: of the piece before. Another one by now, and the answer is `conflict`, so that no file is put together out of two.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "path", "offset", "length"],
+      "properties": {
+        "folder": { "type": "string", "maxLength": 64 },
+        "path": { "type": "string", "maxLength": 1024 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "length": { "type": "integer", "minimum": 1, "maximum": 2097152 },
+        "ifModifiedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "NodeFilePiece": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data", "size", "modifiedAt"],
+      "properties": {
+        "data": { "description": "In base64.", "type": "string", "maxLength": 2796204 },
+        "size": { "description": "Of the whole file.", "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "NodeNamespace": {
       "type": "object",
       "additionalProperties": false,
@@ -2777,6 +2887,72 @@
       "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/NodeCapabilities" }
+    },
+    "node.house_mark": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/NetworkSeen" }
+    },
+    "node.house_start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeHouseStart" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_stop": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_say": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeHouseLine" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_said": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeHouseLine" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_ended": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NodeRun" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.house_moved": {
+      "from": "node",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NetworkSeen" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "node.file_folders": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/NodeFolders" }
+    },
+    "node.file_list": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeFileListParams" },
+      "result": { "$ref": "#/$defs/NodeFileEntries" }
+    },
+    "node.file_find": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeFileFindParams" },
+      "result": { "$ref": "#/$defs/NodeFileEntries" }
+    },
+    "node.file_read": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NodeFileReadParams" },
+      "result": { "$ref": "#/$defs/NodeFilePiece" }
     },
     "system.link_admit": {
       "from": "daemon",

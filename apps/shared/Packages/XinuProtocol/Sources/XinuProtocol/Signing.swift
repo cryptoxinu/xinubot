@@ -2070,6 +2070,7 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   public enum DeviceKind: String, Codable, Sendable, CaseIterable {
     case mac = "mac"
     case phone = "phone"
+    case node = "node"
   }
 }
 
@@ -3404,6 +3405,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public enum Kind: String, Codable, Sendable, CaseIterable {
     case phone = "phone"
     case mac = "mac"
+    case node = "node"
   }
 }
 
