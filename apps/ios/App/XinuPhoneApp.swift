@@ -110,6 +110,11 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     surfaces = SurfaceDesk(client: client, folder: SharedFolder.standard)
     follows = FollowDesk(client: client)
     super.init()
+    // "Take over" on the lock screen. The page of that call opens, and puts the owner on the line.
+    TakenCall.shared.listen { [client] call in
+      CallCommand.shared.takeOver(call)
+      client.destination = .call(call)
+    }
     #if SURFACES
       // The system can start the app for an intent alone, and looks for this before any screen is there.
       let intents = IntentDesk(client: client, shares: shares)

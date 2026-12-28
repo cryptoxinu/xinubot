@@ -185,7 +185,8 @@ final class FollowDesk {
       state: one.state.rawValue, stepsDone: 0, asOf: Date())
     // The system refuses it when too many are there. Then the button stays as it was.
     let activity = try? Activity.request(
-      attributes: TaskActivityAttributes(runId: one.run, threadId: one.thread),
+      attributes: TaskActivityAttributes(
+        runId: one.run, threadId: one.thread, callId: one.call?.id, who: one.call?.who),
       content: ActivityContent(
         state: state, staleDate: Date(timeIntervalSinceNow: TaskActivityAttributes.stale)),
       pushType: .token)

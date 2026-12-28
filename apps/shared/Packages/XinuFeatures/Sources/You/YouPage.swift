@@ -12,6 +12,7 @@ struct YouPage: View {
   let go: (Place) -> Void
   @State private var restore: RestoreView?
   @State private var hasComputers = false
+  @State private var calls: CallsView?
   @State private var update: UpdateStatus?
   @State private var export: ExportState?
   @Environment(\.isTryOut) private var isTryOut
@@ -100,6 +101,12 @@ struct YouPage: View {
               "cursorarrow", "Computers", line: "What your bots do there", id: "you.computers"
             ) { go(.surface(SurfaceRoute(surface: ComputersSurface.id))) }
           }
+          // While calls are switched off on the Mac there is nothing behind it.
+          if let calls, CallWords.hasPage(calls), !isTryOut {
+            PageCard("phone", "Calls", line: CallWords.card(calls), id: "you.calls") {
+              go(.surface(SurfaceRoute(surface: CallsSurface.id)))
+            }
+          }
           if !isTryOut {
             PageCard(
               "shippingbox", "Export", line: ExportWords.card(export), id: "you.export"
@@ -128,6 +135,9 @@ struct YouPage: View {
       if workspace.link.isLive, let computers = try? await workspace.computers() {
         hasComputers = !computers.isEmpty
       }
+    }
+    .task(id: workspace.link) {
+      if let now = try? await workspace.callsView() { calls = now }
     }
     .task(id: workspace.link) {
       if let now = try? await workspace.restore() { restore = now }

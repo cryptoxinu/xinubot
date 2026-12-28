@@ -316,6 +316,28 @@ import XinuSecurity
     #expect(all == .object(["runId": .string("run_1"), "threadId": .string("thr_1")]))
   }
 
+  /// A tap can start the app, and is heard once the app listens. Each is heard once.
+  @Test func aCallThatIsTakenOverOutsideReachesTheApp() {
+    let taken = TakenCall()
+    var heard: [String] = []
+    taken.take("act_1")
+    taken.listen { heard.append($0) }
+    #expect(heard == ["act_1"])
+    taken.take("act_2")
+    #expect(heard == ["act_1", "act_2"])
+  }
+
+  /// The lock screen says how a call stands, and offers to take it over only while somebody is there.
+  @Test func aCallHasItsOwnWords() {
+    let words = RunState.known.map { name in
+      let state = TaskActivityAttributes.ContentState(
+        state: name.rawValue, stepsDone: 0, asOf: .now)
+      return (state.goesOn, String(localized: state.callWords))
+    }
+    #expect(words.count(where: \.0) == 3)
+    #expect(words.allSatisfy { $0.0 == ($0.1 != "The call is over") })
+  }
+
   /// A Mac with a newer version may name a state that this app does not know.
   @Test(arguments: RunState.known.map(\.rawValue) + ["something_new"])
   func eachStateHasWordsAndASymbol(_ name: String) {

@@ -109,8 +109,9 @@ public struct AppView: View {
         current === real, activity(over: real) == link
       else { return }
       if real.link.isLive && !roster.isRead { continue }
-      guard roster.threads.contains(where: { $0.id == thread })
-        || roster.away.contains(where: { $0.id == thread })
+      guard
+        roster.threads.contains(where: { $0.id == thread })
+          || roster.away.contains(where: { $0.id == thread })
       else {
         client.destination = nil
         return
@@ -338,6 +339,7 @@ struct WorkspaceView: View {
     case .device, .phone: jump = .device
     case .mac: jump = .mac
     case .computer(let id): jump = .surface(ComputerSurface.route(id))
+    case .call(let id): jump = .surface(CallSurface.route(id))
     }
   }
 }

@@ -30,6 +30,8 @@ final class CallTalk {
   private(set) var sound = Sound.off
   /// The owner said no to the microphone, and only the system can change that.
   private(set) var isRefused = false
+  /// They chose to have their telephone rung instead of speaking in the app.
+  private(set) var ringsPhone = false
   var problem: String?
 
   @ObservationIgnored let host: any CallsHost
@@ -59,14 +61,15 @@ final class CallTalk {
   ]
   private static let beat: Duration = .milliseconds(900)
   /// The Mac holds the place of the owner for so long after their line was lost. Later the bot has gone on.
-  static let held: Duration = .milliseconds(2400)
+  private let held: Duration
   /// More than this is too old to be said.
   private static let mostWaiting = 12
 
   init(
     _ id: ActionId, host: any CallsHost, gear: CallGear?,
-    clock: any Clock<Duration> = ContinuousClock()
+    held: Duration = .milliseconds(2400), clock: any Clock<Duration> = ContinuousClock()
   ) {
+    self.held = held
     self.id = id
     self.host = host
     self.gear = gear
@@ -82,6 +85,8 @@ final class CallTalk {
   /// Their telephone rings.
   var ownerIsCalled: Bool { call?.live?.owner == .called }
   var canHear: Bool { gear != nil && isLive }
+  /// Where the owner says yes to the microphone after a no.
+  func openSettings() { gear?.openSettings() }
 
   // MARK: The card and the text
 
@@ -97,6 +102,9 @@ final class CallTalk {
         await self?.read()
         for await one in news { await self?.hear(one) }
       },
+      Task { [weak self, host] in
+        if let view = try? await host.callsView() { self?.ringsPhone = view.takes == .phone }
+      },
     ]
   }
 
@@ -106,12 +114,16 @@ final class CallTalk {
     for task in reading { task.cancel() }
     reading = []
     if sound != .speaks, sound != .taking { silence() }
+    // What was not kept is not kept here either, and what was kept is read again.
+    if isOver { (lines, rev) = ([], 0) }
   }
 
   private func shows(_ new: CardRecord?) {
-    // It was removed, and so were its words.
-    if new == nil, record != nil { (lines, rev) = ([], 0) }
+    let hadText = call?.hasText == true
+    let isGone = new == nil && record != nil
     (record, isLoaded) = (new, true)
+    // It was removed, or its words were.
+    if isGone || hadText && call?.hasText != true { (lines, rev) = ([], 0) }
     guard let call, call.step == .over else { return }
     isOver = true
     silence()
@@ -287,7 +299,7 @@ final class CallTalk {
       lost()
       try? await clock.sleep(for: Self.waits[min(tries, Self.waits.count - 1)])
       tries += 1
-      if wantsToSpeak, let lostAt, lostAt.duration(to: .now) > Self.held { givesUp() }
+      if wantsToSpeak, let lostAt, lostAt.duration(to: .now) > held { givesUp() }
     }
   }
 
@@ -350,7 +362,7 @@ final class CallTalk {
     case .hello:
       isLetIn = true
       // The Mac does not hold their place any more.
-      if wantsToSpeak, let lostAt, lostAt.duration(to: .now) > Self.held { givesUp() }
+      if wantsToSpeak, let lostAt, lostAt.duration(to: .now) > held { givesUp() }
       if wantsToSpeak { say(.take(CallSoundTake())) } else { sound = .hears }
       lostAt = nil
     case .owner(let owner):

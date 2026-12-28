@@ -86,8 +86,10 @@ import XinuVerify
     #expect(ids(samples.calls[3]) == ["other_number", "close"], "it does not hold what it says")
     #expect(ids(samples.call(.number)) == ["enter", "close"])
     #expect(ids(samples.call(.code)) == ["enter", "close"])
-    #expect(ids(samples.call(.checking)) == ["hang_up"])
-    #expect(ids(samples.call(.calling)) == ["hang_up"])
+    #expect(ids(samples.call(.checking)) == ["follow", "hang_up"])
+    #expect(ids(samples.call(.calling)) == ["follow", "hang_up"])
+    #expect(ids(samples.callThatWent) == ["read", "never", "done"])
+    #expect(ids(samples.callToOwner()) == ["done"], "nobody has called that number")
     #expect(ids(samples.call(.over)) == ["never", "done"])
     #expect(ids(samples.call(.over) { $0.again = true }) == ["again", "never", "done"])
     #expect(ids(samples.call(.over) { $0.stopped = true }) == ["done"])
@@ -105,9 +107,26 @@ import XinuVerify
     let plain: [(CallAnswer, String)] = [
       (.otherNumber(CallOtherNumber()), "other_number"), (.again(CallAgain()), "again"),
       (.hangUp(CallHangUp()), "hang_up"), (.never(CallNever()), "never"),
-      (.close(CallClose()), "close"),
+      (.close(CallClose()), "close"), (.take(CallTake()), "take"),
+      (.handBack(CallHandBack()), "hand_back"),
     ]
     for (answer, kind) in plain { #expect(answer.json == .object(["kind": .string(kind)])) }
+  }
+
+  /// The two sheets that hold until the owner ends them say all of it, and what the service wants stands there once.
+  @Test func theSheetsOfTheLineAndOfAnsweringAreWhole() {
+    let line = OwnerBody.phoneLine(
+      OwnerPhoneLine(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", sheet: Samples.phoneLine))
+    let said = OwnerWords.fields(line).map(\.value)
+    #expect(said.contains(Samples.phoneLine.opening))
+    #expect(said.contains(CallWords.number(Samples.phoneLine.number)))
+    #expect(OwnerWords.warning(line, now: .now) == Samples.phoneLine.rules)
+    let answers = OwnerBody.answering(
+      OwnerAnswering(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", sheet: Samples.answering))
+    let words = OwnerWords.fields(answers).map(\.value)
+    #expect(words.contains(Samples.answering.greeting))
+    #expect(words.contains { $0.contains("09:00 to 17:00") && $0.contains("Europe/Lisbon") })
+    #expect(OwnerWords.warning(answers, now: .now) == nil)
   }
 
   /// A price on a sheet is never less than what the sheet allows.

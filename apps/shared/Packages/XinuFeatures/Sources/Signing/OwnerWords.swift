@@ -49,6 +49,8 @@ enum OwnerWords {
     case .vaultRekey: "Change the key of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     case .call(let call): "Call \(call.sheet.business) once"
+    case .phoneLine: "Let your bots call through \(CallWords.service)"
+    case .answering: "Let a bot answer your calls"
     }
   }
 
@@ -85,6 +87,8 @@ enum OwnerWords {
     case .vaultRekey: "Change the key"
     case .mandate: "Let it do this"
     case .call: CallWords.act
+    case .phoneLine: "Use this number"
+    case .answering: "Let it answer"
     }
   }
 
@@ -178,6 +182,22 @@ enum OwnerWords {
       case .mandate(let sheet): [("What it is for", sheet.purpose)]
       // It has a page of its own, where all of it stands.
       case .call(let call): [("Number", CallWords.number(call.sheet.number))]
+      case .phoneLine(let line):
+        [
+          ("Calls come from", CallWords.number(line.sheet.number)),
+          ("A call begins like this", line.sheet.opening),
+          ("In a month at most", CallWords.money(line.sheet.monthMicro)),
+          ("Each call", "Has a sheet of its own that you sign"),
+        ]
+      case .answering(let answering):
+        [
+          ("It says first", answering.sheet.greeting),
+          ("You are reached at", CallWords.number(answering.sheet.callback.number)),
+          ("Appointments", CallWords.times(answering.sheet.appointments)),
+          ("At most", CallWords.month(answering.sheet)),
+          ("Tells about you", "Nothing"),
+          ("Pays or signs", "Never"),
+        ]
       case .rollback(let rollback): [("Version", rollback.version)]
       case .restart(let restart):
         [("Back about", Words.moment(Date(millis: restart.expectedBackAt), now: now))]
@@ -214,6 +234,7 @@ enum OwnerWords {
       } else {
         "Your data stays as it is. Your bots stop for a few minutes."
       }
+    case .phoneLine(let line): line.sheet.rules
     case .restart:
       "Your bots stop, and what is on its way gets up to 30 seconds to end. Xinu Bot restarts nothing itself: somebody does that at the Mac. Everything goes on by itself when the Mac is back, or half an hour after the time above if nobody restarts it."
     case .device(let device):

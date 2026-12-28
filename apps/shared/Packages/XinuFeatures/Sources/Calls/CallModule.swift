@@ -49,16 +49,24 @@ public enum CallModule: CardModule {
         other, close,
       ]
     case .checking, .calling:
+      let title: LocalizedStringResource =
+        call.live?.needs == nil || call.live?.owner == .on ? "Follow the call" : "Speak with them"
       return [
+        CardAction(id: "follow", title: title, style: .main, effect: CallSurface.open(call.callId)),
         CardAction(
-          id: "hang_up", title: "Hang up", style: .main, effect: answer(.hangUp(CallHangUp())),
-          ends: true)
+          id: "hang_up", title: "Hang up", effect: answer(.hangUp(CallHangUp())), ends: true),
       ]
     case .over:
       let again = CardAction(
         id: "again", title: "Make a new sheet", style: .main, effect: answer(.again(CallAgain())))
       let done = CardAction(id: "done", title: "Done", effect: answer(.close(CallClose())))
-      return (call.again == true ? [again] : []) + (call.stopped == true ? [] : [never]) + [done]
+      let read = CardAction(
+        id: "read", title: "Read the call", effect: CallSurface.open(call.callId), afterAnswer: true
+      )
+      // Only a number that the bots have called can be stopped for good.
+      let canStop = call.stopped != true && call.way != .in
+      return (call.again == true ? [again] : []) + (call.hasText == true ? [read] : [])
+        + (canStop ? [never] : []) + [done]
     case .unknown: return []
     }
   }
@@ -66,14 +74,15 @@ public enum CallModule: CardModule {
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
       CallHead(call: model.body)
-      CallNotes(model: model)
+      CallNotes(model: model, context: context)
     }
+    .followsCall(context.card, stage: context.stage)
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
       CallHead(call: model.body)
-      CallNotes(model: model)
+      CallNotes(model: model, context: context)
       if context.isOpen {
         switch model.body.step {
         case .number: CallNumberForm(context: context)
@@ -111,12 +120,18 @@ private struct CallHead: View {
 /// What there is to know beside the sheet.
 private struct CallNotes: View {
   let model: CallModule.Model
+  let context: CardContext
 
   private var call: CallCard { model.body }
 
   var body: some View {
-    FieldLine("It asks", call.asks)
-    if call.step != .over { FieldLine("The number stands on", call.site) }
+    if let caller = call.caller {
+      if let maybe = caller.maybe { FieldLine("Perhaps", CallWords.maybe(maybe)) }
+      if let wants = caller.wants { FieldLine("They want", wants) }
+    } else {
+      FieldLine("It asks", call.asks)
+      if call.step != .over { FieldLine("The number stands on", call.site) }
+    }
     if let ordered = call.ordered { FieldLine("You said", ordered) }
     if let problem = call.problem {
       NoteLine(
@@ -130,6 +145,11 @@ private struct CallNotes: View {
         tint: Tint.danger)
     }
     if let said = call.said, !said.isEmpty { FieldLine("What came of it", said) }
+    if call.step == .over { CallAgreements(call: call) }
+    CallPromises(call: call, canUndo: context.isOpen) { act in
+      guard case .undo(let promise) = act else { return }
+      context.perform(CallModule.answer(.undo(CallUndo(promise: promise))))
+    }
     if let cost = CallWords.cost(call) { FieldLine("Time and price", cost) }
     if call.stopped == true {
       NoteLine(symbol: "phone.down", text: Text("This number is never called again."))
