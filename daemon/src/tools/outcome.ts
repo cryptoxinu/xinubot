@@ -147,8 +147,10 @@ const isKnownSince = ({ receipt }: Action, ran: Outcome): boolean =>
   openEnd(receipt) === null &&
   (isUnseen(ran.receipt) || openEnd(ran.receipt) !== null);
 
-const IN_PART =
-  'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing';
+const inPart = (of: string): string => {
+  const limit = of === '' ? '' : `. This was a comparison${of}`;
+  return `only a part of it is there: the rest was not done, or somebody has changed it since${limit}. Read it again, and tell the owner what is missing`;
+};
 /** What alone was looked at, where that was not all of it. */
 const LOOKED_AT: Readonly<Record<string, string | undefined>> = {
   text: ', of its text alone',
@@ -172,7 +174,7 @@ function withStrayed(a: Action, out: Outcome): Outcome {
 const seenSince = (a: Action, ran: Outcome): Outcome => {
   const of = partSeen(a);
   const isIn = a.target['online'] === true || of !== '';
-  const how = a.receipt?.ref['part'] === true ? IN_PART : `${isIn ? 'it is there' : 'it was done'}${of}`;
+  const how = a.receipt?.ref['part'] === true ? inPart(of) : `${isIn ? 'it is there' : 'it was done'}${of}`;
   const text = `it was looked up since: ${how}`;
   return withStrayed(a, { ...ran, content: [...ran.content, { type: 'text', text }] });
 };
@@ -326,7 +328,7 @@ function outcomeOf(a: Action): Outcome {
       const back = noUndo(a.target);
       const done =
         ref?.part === true
-          ? IN_PART
+          ? inPart(partSeen(a))
           : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}${partSeen(a)}`;
       return withStrayed(a, { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false });
     }
