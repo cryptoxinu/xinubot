@@ -1,5 +1,6 @@
 import type { Account, Credentials } from '../../connections/types.ts';
 import { listIn, objectIn, textIn } from '../shared/api-reader.ts';
+import { SlackBusy } from './api.ts';
 import { LONGEST_MS, type Outcome, type Window, isIn } from './coverage.ts';
 import { type SlackConnector, isSaid } from './index.ts';
 import {
@@ -98,24 +99,24 @@ export async function newsOf(
   { window, ...how }: { window: Window } & HowFar,
 ): Promise<News> {
   const { afterTs, untilTs } = window;
-  const wait = how.mostWaitMs === undefined ? {} : { mostWaitMs: how.mostWaitMs };
-  const { raw, head, from, threadsFrom } = await historyOf(slack, c, a, of, { window, ...how });
+  let history = await historyOf(slack, c, a, of, { window, ...how });
+  const { head } = history;
   let upto = untilTs ?? head;
-  // A later page can reveal a reply newer than the whole first page. Only cross that
-  // interval if Slack confirms there was no top-level post in it. Otherwise try it next time.
+  // An older root can reveal a newer reply. Before crossing that interval, revisit the
+  // earlier pages too: a previously quiet root may have received its first reply.
   if (untilTs === null) {
-    const latest = timesOf(raw).reduce(newestOf, head);
+    const latest = timesOf(history.raw).reduce(newestOf, head);
     if (compareTs(latest, head) > 0) {
-      const check = await slack.api.read(
-        c,
-        a.id,
-        'conversations.history',
-        { channel: of.id, oldest: head, latest, limit: 1 },
-        wait,
-      );
-      if (listIn(check, 'messages').length === 0) upto = latest;
+      const again = await historyOf(slack, c, a, of, { ...how, window: { afterTs, untilTs: latest } });
+      // A post arrived after the first look. Leave it and any later replies for next time.
+      if (!again.raw.some((m) => compareTs(textIn(m, 'ts'), head) > 0)) {
+        history = again;
+        upto = latest;
+      }
     }
   }
+  const { raw, from, threadsFrom } = history;
+  const wait = how.mostWaitMs === undefined ? {} : { mostWaitMs: how.mostWaitMs };
   const began: { ts: string; all: Read[] }[] = [];
   let end = upto;
   for (const m of raw) {
@@ -183,9 +184,11 @@ export async function watchNews(
   // A pending slice only fills a hole in posts. The independent round already visits its roots.
   if (window.untilTs !== null) return { messages, from, place };
   const known = replies ?? { since: window.afterTs };
+  // Finish an interrupted round in olderReplies before busy recent threads can take
+  // another minute's allowance. Posts keep their own place in the meantime.
+  if (known.round !== undefined) return { messages, from, place, replies: known };
   const next = Object.values(known.ahead ?? {}).reduce(newestOf, newestOf(head, known.since));
-  const round = threadsFrom === null ? undefined : known.round;
-  const got = await repliesIn(slack, c, a, of, raw, known, round?.next ?? next, round?.before ?? threadsFrom);
+  const got = await repliesIn(slack, c, a, of, raw, known, next, threadsFrom);
   return { messages: [...messages, ...got.replies], from, place, replies: got.place };
 }
 
@@ -220,11 +223,22 @@ async function repliesIn(
 ): Promise<{ replies: Read[]; place: ReplyPlace }> {
   const replies: Read[] = [];
   const ahead = { ...known.ahead };
+  let lastRead: string | null = null;
   for (const m of starts) {
     const [ts, latest] = [textIn(m, 'ts'), textIn(m, 'latest_reply')];
     const since = ahead[ts] ?? known.since;
     if (!isTs(latest) || compareTs(latest, since) <= 0) continue;
-    const thread = await slack.threadSince(c, a, of, ts, since);
+    let thread;
+    try {
+      thread = await slack.threadSince(c, a, of, ts, since);
+    } catch (e) {
+      // The API enforces the shared per-minute budget, including pages of long threads.
+      // Resume strictly below the last finished root. The interrupted root is still due.
+      if (!(e instanceof SlackBusy) || lastRead === null) throw e;
+      before = lastRead;
+      break;
+    }
+    lastRead = ts;
     if (thread.upTo !== null) next = oldestOf(next, thread.upTo);
     const fresh = thread.all.filter((x) => x.ts !== ts && compareTs(x.ts, since) > 0);
     replies.push(...fresh);
