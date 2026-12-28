@@ -384,8 +384,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     must send `version`, the one that the app shows: `ProposedRule.version` of the card, or the version of the
     sheet of the rule. The answer `conflict` with the reason `changed` holds the version that is there by now: the
     app draws the card or the sheet anew and says "This routine has changed." It never sends the act again by
-    itself. A card made before 1407 has no `version`, so its pills and its "Try it now" are not shown. No app calls
-    these two routes yet.
+    itself. A card made before 1407 has no `version`, so its pills and its "Try it now" are not shown.
+    Both are on the card since CHANGES 1765.
 39. **Free or signed.** A rule whose acts are all `open` or `safer` is installed with `Authority` `free` when he
     taps "Turn it on". A rule with a `guarded` act is signed as an `AutomationRef`.
 40. **The cost line** is `{ form: 'code', modelRunsPerMonthMax: 0 }` with the words "Runs as code. No model." A
@@ -415,8 +415,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     Rooms and Routines say how many are held and why, once.
 49. **Presence.** The phone watches one region itself and posts `home` or `away` with its time. The daemon
     stores the word and the time. "Last leaves" fires when the last paired phone of the installation is away.
-    **For the app (CHANGES 1422):** it says the same word again at each connection, and at least once a week while it
-    is in the background, with the time of now in `at` and not the time since when it is so. The server keeps one
+    **In the app (CHANGES 1764):** it says the same word again when a day has passed and it is awake, also in the
+    background, with the time of now in `at` and not the time since when it is so. `unknown` says that it tells no more. The server keeps one
     such row a day, and none starts a rule. A phone that is silent for 30 days counts as unknown, and then "the last
     of us leaves" starts nothing.
 50. **The sun.** Rise and set are worked out by code from two numbers rounded to a tenth of a degree and the

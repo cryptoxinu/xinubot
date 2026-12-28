@@ -6284,6 +6284,11 @@ the log for patterns, and nothing else about the house speaks unasked beyond R-4
 
 How a picture goes, who may open it and when it ends: R-639.
 
+As built (CHANGES 1764): the owner turns presence on in Rooms, under "When I am home", while at home. The phone then
+hands the region to the system, which wakes the app for a crossing. The word goes out signed, without the store of the
+app, because a phone in a pocket is locked. A phone that is turned off for this, or may not look any more, says `unknown`:
+that starts nothing, and nobody has left by it.
+
 **R-486. Two installations on one host never share a house.**
 
 1. Local work belongs to at most one installation of a host: the operator's own, unless the operator says
@@ -10433,7 +10438,7 @@ on or signs.
 | Feature | Older rule | Now |
 |---|---|---|
 | W31, Apple's Notes | R-520, point 4 | R-640 |
-| W36, where the phone is, for "near me" and the weather | R-448, point 5, and SEC-407: the place never leaves the phone | Point 1 below. The place in the background stays unbuilt (L91) |
+| W36, where the phone is, for "near me" and the weather | R-448, point 5, and SEC-407: the place never leaves the phone | Point 1 below. The place in the background stays unbuilt (L91), but for the words "home" and "away" of R-485 |
 | W38, leaving a mailing list | None | R-632, built |
 | W42, a real alarm | R-459, "Open to his word" | R-641 |
 | W46, health numbers | R-459, "later, on his word" | R-642 |
@@ -10450,7 +10455,7 @@ on or signs.
    purpose, `weather` or `places`.
 3. **Only at the question,** in a run that the owner's own message from that phone has begun, with the app open. A
    child, a hand-off, an automation and any other run get no answer. A message written on a Mac has no phone with it, so
-   the bot asks for the place in words. The app asks the system for "while using the app" and nothing more.
+   the bot asks for the place in words. For this the app asks the system for "while using the app" and nothing more.
 4. **Each question is good for one answer, and is asked last.** The phone is asked only when the service is connected,
    the permission is signed and nothing else has to be asked first, right before the request to the service; so never
    for a card that asks for the connection, and once in a run of the tool, also when it goes on after a yes. The
