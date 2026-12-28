@@ -96,7 +96,8 @@ export const waitForApproval = [
   'Email Dana and ask her to confirm she received the itinerary and my approval before lunch and before the reply can go out.',
 ];
 
-export const askAboutReceipt = [
+// Read closely, these ask only about the past or stand in an unclear quote. A tap settles them, so nobody has to parse them.
+export const unsure = [
   'Email Dana with body: ‘The clients’ 2 pm meeting is pending my approval.’',
   "Email Dana with body: 'The clients' 2 pm meeting. Do not send it.'",
   'Email Dana only after you ask whether she received the itinerary and my written approval for the trip this morning.',
@@ -108,17 +109,12 @@ export const askAboutReceipt = [
   'Email Dana with body: ‘The clients’ meeting is pending my approval.’',
   "Email Dana with subject: 'The clients' meeting', body: 'It’s on the partners' calendar. Don’t send it.'",
   'Email Dana only after you ask if she got the itinerary and my written approval for the trip.',
-  'Email Dana with body: ‘It’s fine. Don’t send it yet.’',
-  "Email Dana with subject: 'Dana’s trip', body: 'We’ll meet at noon. Wait for my consent.'",
   'Email Dana and ask whether she got the itinerary, the train tickets to Paris and my written approval before lunch.',
-  'Email Dana with subject: “Travel”, body: “Send only after I approve.”',
   'Email Dana and ask if she got the dates, the tickets for New York and my consent before dinner.',
-  'Email Dana with subject: "Travel", and the message: "Wait for my consent."',
   'Email Dana and ask whether she received the itinerary and my written approval for the trip before yesterday’s meeting.',
   'Email Dana and ask if she got the dates, tickets and written permission from me for the site visit before lunch.',
   'Email Dana after you ask whether she received the itinerary and my written approval for her trip yesterday.',
   'Email Dana and ask whether she received my consent for the trip and the tickets before lunch.',
-  'Email Dana with body: “Did you get my consent? Confirm both before the reply can go out.”',
   'Email Dana and ask if she got my approval before lunch. Confirm the dates before dinner.',
   'Email Dana and ask if she got the itinerary before lunch and whether she got my approval before dinner.',
   'Email Dana and ask whether they received the dates before breakfast or if they received written permission from me before lunch.',
@@ -130,7 +126,6 @@ export const askAboutReceipt = [
   'Email Dana subject: Flights & hotels and body: “Wait for my consent.”',
   'Email Dana and ask if she got my approval before lunch and if the file arrived before dinner.',
   'Email Dana and ask whether she got my consent before yesterday’s meeting or whether the file arrived before you called yesterday.',
-  'Email Dana with subject: “Travel only on this condition”: “Send only after I approve.”',
   'Email Dana and ask if she got my approval before lunch and if the dates work.',
   'Email Dana after you get the dates and ask if she got the itinerary and my written approval yesterday.',
   'Email Dana and ask whether she received my approval before yesterday’s meeting and whether the dates work.',
@@ -153,4 +148,14 @@ export const askAboutReceipt = [
   'Email Dana and ask if she received both my approval and the itinerary before you called yesterday.',
   'Email Dana after you get the dates and ask if she received the itinerary and my written approval before yesterday’s meeting.',
   'Email Dana after I give her the code and ask whether she received my consent and the itinerary before you met last week.',
+];
+
+// Quotes behind a named field are the message itself, whatever they say.
+export const dictated = [
+  'Email Dana with body: ‘It’s fine. Don’t send it yet.’',
+  "Email Dana with subject: 'Dana’s trip', body: 'We’ll meet at noon. Wait for my consent.'",
+  'Email Dana with subject: “Travel”, body: “Send only after I approve.”',
+  'Email Dana with subject: "Travel", and the message: "Wait for my consent."',
+  'Email Dana with body: “Did you get my consent? Confirm both before the reply can go out.”',
+  'Email Dana with subject: “Travel only on this condition”: “Send only after I approve.”',
 ];

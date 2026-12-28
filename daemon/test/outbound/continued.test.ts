@@ -12,7 +12,7 @@ import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { askAboutReceipt, waitForApproval } from '../voices/receipts.ts';
+import { dictated, unsure, waitForApproval } from '../voices/receipts.ts';
 
 test('reply.openers: every place that opens a thread considers what the earlier one was for', () => {
   const root = new URL('../../src/', import.meta.url);
@@ -31,7 +31,10 @@ test('reply.openers: every place that opens a thread considers what the earlier 
 
 for (const [kind, request, expected = 'open'] of [
   ...waitForApproval.map((said) => ['handoff', said] as const),
-  ...askAboutReceipt.map((said) => ['handoff', said, 'sent'] as const),
+  ...unsure.map((said) => ['handoff', said] as const),
+  ...dictated.map((said) => ['handoff', said, 'sent'] as const),
+  ['handoff', 'Ask Dana to confirm the time.', 'sent'],
+  ['handoff', 'Email Dana the plan.', 'sent'],
   ['spawn', null],
   ['handoff', null],
   ['handoff', 'Show me the draft first.'],
@@ -81,7 +84,6 @@ for (const [kind, request, expected = 'open'] of [
   [
     'handoff',
     'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
-    'sent',
   ],
   [
     'handoff',
@@ -90,18 +92,15 @@ for (const [kind, request, expected = 'open'] of [
   [
     'handoff',
     'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
-    'sent',
   ],
-  ['handoff', 'Email Dana and ask her to confirm she received written approval from me yesterday.', 'sent'],
+  ['handoff', 'Email Dana and ask her to confirm she received written approval from me yesterday.'],
   [
     'handoff',
     'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
-    'sent',
   ],
   [
     'handoff',
     'Email Dana and ask her to confirm she received my written approval before you called yesterday.',
-    'sent',
   ],
 ] as const)
   test(`daemon.reply_${kind}: ${expected} for ${request ?? 'a reply chat'}`, async (t) => {

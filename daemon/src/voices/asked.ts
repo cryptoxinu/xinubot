@@ -24,8 +24,7 @@ export interface Wish {
   who: ReadonlySet<string>;
 }
 
-const CHANNEL = '(?:text|message|e-?mail|mail|answer|reply)';
-const VERB = `(?:${CHANNEL}|write|tell|ask|ping|remind|thank|respond|send)`;
+const VERB = `(?:text|message|e-?mail|mail|answer|reply|write|tell|ask|ping|remind|thank|respond|send)`;
 const CHANGE =
   '(?:draft|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|add|remove|drop|cut|include|mention|say|try)';
 const FILLER =
@@ -45,216 +44,58 @@ const NO_MORE = new RegExp(
   'iu',
 );
 
-const TEXT =
-  '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
-const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly )?";
-// An address list can contain words such as “email” that also start a new request.
-// Read the whole condition, excluding references and requests for someone else's approval.
-const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?|send|sent) `, 'iu');
-const DECISION = '(?:ok|okay|approval|confirmation|consent|permission|review|go[- ]ahead|sign[- ]?off)';
-const QUALIFIED = `(?:(?:explicit|final|written|verbal) )*${DECISION}\\b`;
-const REFERENCE = new RegExp(
-  `\\b(?:booking|reservation) confirmation\\b|\\b${DECISION} (?:number|code|id|link|receipt|pdf|file|document|form)\\b`,
-  'giu',
-);
-// “Ask her to” can introduce several infinitives. “Ask Mira for” names just the thing requested.
-const READER = "(?:(?i:her|him|them)|(?!(?i:me|us|you)\\b)\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
-const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:(to)|for)\\b`, 'u');
-const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
-// “From me” identifies the source, even for a past decision. Look for what makes it a prerequisite.
-const MINE = `(?:my ${QUALIFIED}|(?:(?:a|an|the) )?${QUALIFIED} (?:directly )?from me\\b)`;
-const APPROVAL = new RegExp(`\\b${MINE}`, 'iu');
-const REQUIRED = new RegExp(`\\b${MINE} (?:first|(?:is |will be )?(?:needed|required))\\b`, 'iu');
-const CONDITION_START =
-  '(?:after|once|when|until|without|upon|pending|need|require|get|obtain|wait for|ask for|must have)';
-const EXPECTS = new RegExp(`\\b(?:${CONDITION_START}|if|with)\\b`, 'iu');
-
-function expectsApproval(request: string): boolean {
-  const condition = EXPECTS.exec(request);
-  return condition !== null && APPROVAL.test(request.slice(condition.index));
-}
-
-// A past receipt has its own subject and objects, including what came “with” them.
-// A new condition, request or coordinated action returns to the surrounding sentence.
-const RECEIVED =
-  `(?:(?i:she|he|they)|${READER}) (?i:(?:(?:has|have|had|already|previously) )*` +
-  `(?:received|got|gotten|obtained|had))\\b`;
-const INQUIRY = new RegExp(
-  `\\b(?i:ask|tell|remind)(?: ${READER})? (?i:(?:to (?:\\p{L}+ly )*\\p{L}+ )?(?:(?:whether|if|that) )?)` +
-    RECEIVED,
-  'gu',
-);
-const NEXT_RECEIPT = new RegExp(`,? (?i:and|or) (?i:whether|if) ${RECEIVED}`, 'gu');
-const NEW_REQUEST = new RegExp(
-  `,? (?:but|yet|however)\\b|\\b${CONDITION_START}\\b|` +
-    `\\b(?:only|just|solely|strictly) with\\b|` +
-    `(?:,? (?:and |or )?(?:also )?|, *|\\b)(?=(?:then|ask|tell|remind)\\b)`,
+/*
+ * One rule keeps a permission from sending against the owner: a request has to be surely understood as a plain one. A word
+ * that can put a condition, a delay or a decision of theirs on the send holds it, whatever the sentence turns out to mean.
+ * Do not teach this file one more sentence. A hold costs a tap, and a wrong send cannot be taken back.
+ */
+const CONDITION =
+  /\b(?:if|unless|until|till|before|beforehand|after|afterwards|once|when|whenever|while|only|solely|strictly|without|except|pending|provided|depending|upon|first|later|not yet|(?:as|so) (?:soon|long) as|in case|subject to|on condition|wait(?:s|ing)?|hold (?:off|on|it|this|that|back))\b/iu;
+const DECISION =
+  /\b(?:approv\p{L}*|consent\p{L}*|permission|permit\p{L}*|authori[sz]\p{L}*|confirm\p{L}*|review\p{L}*|clearance|blessing|green light|go[- ]?ahead|sign(?:ed|s|ing)?[- ]?off|(?:my|your|an?|the|final|explicit|written|verbal) ok(?:ay)?)\b/iu;
+/** They want to look at it, or nothing more than a draft. */
+const LOOKS = new RegExp(
+  "\\blet me\\b(?! know)|\\bshow (?:me|(?:it|this|that|them|the \\p{L}+) to me)\\b|\\b(?:ask|check (?:\\p{L}+ )?with|past|by) me\\b|\\bneed\\p{L}* .*\\b(?:me|my)\\b" +
+    "|\\bi(?:'d| would|'ll| will)?(?: (?:want|need|like|have))?(?: to)? (?:\\p{L}+ )?(?:see|look|check|read|glance|go over)\\b" +
+    '|\\b(?:only|just|as) (?:an? |the )?draft\\b|\\bdraft only\\b',
   'iu',
 );
-const JOIN = /[–—]|, *(?:(?:and|or) )?|\b(?:and|or) /giu;
-const ACTION = new RegExp(
-  `^(?:(?:also|just|\\p{L}+ly) )*(?:${VERB}|give|grant|receive|have|secure|collect|with)\\b`,
-  'iu',
-);
-const POSSIBLE_NOUN = new RegExp(`^${CHANNEL}\\b`, 'iu');
-const TAKES_OBJECT = new RegExp(
-  `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it))\\b|\\b\\p{L}+(?i:ing) \\p{L}`,
+/** The same in German, where the request itself is not understood. */
+const GERMAN =
+  /(?<!\p{L})(?:wenn|falls|sobald|bevor|nachdem|erst|nur|ohne|warte|zeig\p{L}*|freigabe|freigeb\p{L}*|freigegeben|genehmig\p{L}*|zustimm\p{L}*|erlaub\p{L}*|(?:nicht|nichts) (?:ab)?(?:senden|schicken))(?!\p{L})/iu;
+/** "Send it if you may" leaves the decision with the permission itself. */
+const IF_YOU_MAY = /,? if you (?:may|can|are allowed(?: to)?)$/iu;
+const READER = "(?:(?i:her|him|them)|\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
+/** "Ask Mira if she can come": the question is hers, and the words behind it still count. */
+const HER_QUESTION = new RegExp(`\\b((?i:ask) ${READER}) (?i:if|whether)\\b`, 'u');
+/** "Ask Mira to confirm the time": what she is to do, as long as neither the owner nor the bot comes into it. */
+const HER_PART = new RegExp(
+  `\\b(?i:ask|tell|remind) ${READER} (?i:to|for) (?!.*(?:[,;–—]|\\s-|\\b(?i:i|me|my|mine|we|us|our|you|your|and|or|but|then)\\b)).*$`,
   'u',
 );
-const EARLIER_TIME = '(?:yesterday|last (?:night|week|month|year)|earlier today)';
-const PAST_TIME = `(?:${EARLIER_TIME}|this morning)`;
-// Match the whole item. A determiner can just as easily start a subject
-// (“my assistant has …”) as an object (“my written approval for the trip”).
-const DETERMINER = '(?:the|a|an|my|your|her|his|their|our|this|that)';
-const HEAD = "(?!(?:is|are|has|have|had|was|were|will|can|must|needs?|to|of|for|with)\\b)[\\p{L}'-]+";
-const NOUN = `${DETERMINER} (?:${HEAD} ){0,2}${HEAD}`;
-const NAME = "(?-i:\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)*)";
-const ITEM = new RegExp(`^${NOUN}(?: (?:to|of|for) (?:${NOUN}|${NAME}))?(?: ${PAST_TIME})?$`, 'iu');
-// Extra words can be a predicate before “with my approval” (“my assistant
-// replies”) or after “approval for the trip” (“comes through”).
-const SINGLE = `${DETERMINER} ${HEAD}`;
-const approvalItem = (subject: string): RegExp =>
-  new RegExp(
-    `^(?:${SINGLE} (?:along |together )?with )?(?:a copy of )?${MINE}` +
-      `(?: for (?:${TEXT}|${subject}))?(?: ${PAST_TIME})?$`,
-    'iu',
-  );
-const APPROVAL_ITEM = approvalItem(NOUN);
-// “This morning” can still be ahead. Allow a compound like “business trip”
-// but leave a possible verb (“trip arrives”) or longer clause outside the list.
-const MORNING_SUBJECT = `${SINGLE} (?!\\p{L}+(?:s|ed)\\b)${HEAD}(?= this morning$)`;
-const CONDITIONAL_ITEM = approvalItem(`${SINGLE}|${NOUN}(?= ${EARLIER_TIME}$)|${MORNING_SUBJECT}`);
-const PLURAL_ITEM = /^(?:\p{L}+(?:ing|ed) )?\p{L}+s$/iu;
+/** "Email Mira tomorrow" is about when it goes. "Email Mira tomorrow's plan" is not. */
+const DELAYED = new RegExp(
+  `\\b(?i:${VERB})(?: (?i:to))? ${READER} (?i:tomorrow|tonight|next|on \\p{L}+day|in an?|(?:in|at) \\d+)\\b(?!')`,
+  'u',
+);
+/** A word about the message itself, which is no request for it. */
+const OF_MAIL = new RegExp(`\\b(?:${VERB}(?:ing|ting|s)?|drafts?|sent|go(?:es)? out|leaves?)\\b`, 'iu');
+const OWN_VIEW = /\b(?:i|me|my)\b.*\b(?:it|this|that|them)\b|\b(?:it|this|that|they)\b.*\b(?:me|my)\b/iu;
+const LEAD = new RegExp(`^(?:${FILLER}[\\s,]+)+`, 'iu');
 
-// Only extend a receipt across a join for another object. Approval can itself
-// be the subject of a condition, even with “for this reply” in between.
-function objectEnd(question: string, approval: RegExp): number {
-  const [list = ''] = question.split(/\bif\b/iu, 1);
-  const joins = [...list.matchAll(JOIN)];
-  for (const [i, join] of joins.entries()) {
-    const part = list.slice(join.index + join[0].length, joins[i + 1]?.index);
-    const [step = ''] = part.split(/\bbefore\b/iu, 1);
-    if (/^[–—]/u.test(join[0]) || /\b(?:i|you)\b/iu.test(step)) return join.index;
-    const item = step.trimEnd().replace(/^(?:(?:also|only|just|solely|strictly) )+/iu, '');
-    if (APPROVAL.test(item)) {
-      if (!approval.test(item)) return join.index;
-      continue;
-    }
-    if (ITEM.test(item)) continue;
-    if (join[0].startsWith(',') && PLURAL_ITEM.test(step.trimEnd()) && !ACTION.test(step)) continue;
-    // “Email address” can be an object, “email her the dates” starts a new step.
-    if (POSSIBLE_NOUN.test(step) && !TAKES_OBJECT.test(step)) continue;
-    return join.index;
-  }
-  return list.length;
+/** Whether anything in a sentence could keep the message back. `asked`: a message is asked for in it or before it. */
+function isDoubtful(sentence: string, asked: boolean, isRequest: boolean): boolean {
+  const words = sentence.replace(LEAD, '').replace(IF_YOU_MAY, '').replace(HER_QUESTION, '$1');
+  if (LOOKS.test(words) || GERMAN.test(words) || DELAYED.test(words)) return true;
+  if (CONDITION.test(words) && (asked || OF_MAIL.test(words))) return true;
+  if (DECISION.test(words.replace(HER_PART, ''))) return true;
+  return asked && !isRequest && !REFUSAL.test(words) && (OF_MAIL.test(words) || OWN_VIEW.test(words));
 }
-
-// “Ask” can govern several past receipts. Do not jump over an intervening
-// instruction to reach another “if” that might belong to it.
-function receiptEnd(question: string, conditional: boolean): number {
-  const approval = conditional ? CONDITIONAL_ITEM : APPROVAL_ITEM;
-  let from = 0;
-  for (const next of question.matchAll(NEXT_RECEIPT)) {
-    const end = from + objectEnd(question.slice(from, next.index), approval);
-    if (end < next.index) return end;
-    // In “only if you ask … and if …” the second “if” can govern the send.
-    if (conditional && /\bif\b/iu.test(next[0])) return next.index;
-    from = next.index + next[0].length;
-  }
-  return from + objectEnd(question.slice(from), approval);
-}
-
-const PAST_EVENT =
-  `(?:(?:i|we|you|she|he|they) (?:\\p{L}+ed|met|spoke|left|wrote|sent) ${PAST_TIME}` +
-  `|${PAST_TIME}(?:'s \\p{L}+)?|(?:the|our) (?:call|meeting)|breakfast|lunch|dinner)`;
-const EARLIER = new RegExp(`^${PAST_EVENT}$`, 'iu');
-
-function pastEvent(timing: string): boolean {
-  const [clause = ''] = timing.split(NEW_REQUEST, 1);
-  for (const join of clause.matchAll(JOIN)) {
-    const next = clause.slice(join.index + join[0].length);
-    if (/^(?:whether|if)\b/iu.test(next) || ACTION.test(next))
-      return EARLIER.test(clause.slice(0, join.index).trim());
-  }
-  return EARLIER.test(clause.trim());
-}
-
-function approvalDeadline(objects: string, inquiry: boolean): boolean {
-  const approval = APPROVAL.exec(objects);
-  if (!approval) return false;
-  if (REQUIRED.test(objects)) return true;
-
-  // The scope of a deadline is wider than the receipt list. A later question
-  // can contain its own verb and still share the deadline for sending.
-  const rest = objects.slice(approval.index + approval[0].length);
-  const times = rest.split(/\bbefore\b/iu).slice(1);
-  return times.some((time) => !inquiry || !pastEvent(time));
-}
-
-// A repeated “to” or a bare verb can share the reader. A new “give” or “send” can be the owner's
-// second action, and a noun can be the next item in the list of things the owner is giving.
-const CONTINUES = /^(?:to|(?:\p{L}+ly )*(?:review|sign off|check|read|confirm|approve))\b/iu;
-function ownerDecision(clause: string): boolean {
-  let toReader = false;
-  for (const item of clause.split(/,|\b(?:and|or|then)\b/iu)) {
-    const part = item.trim();
-    if (!part) continue;
-    const request = TO_READER.exec(part);
-    const before = part.slice(0, request?.index);
-    if (ASSENT.test(before) && !(toReader && CONTINUES.test(before))) return true;
-    if (request) toReader = request[1] !== undefined;
-  }
-  return false;
-}
-
-function givesApproval(sentence: string): boolean {
-  const words = sentence.replace(REFERENCE, ' ');
-  const outer: string[] = [];
-  let start = 0;
-  for (const inquiry of words.matchAll(INQUIRY)) {
-    outer.push(words.slice(start, inquiry.index));
-    const from = inquiry.index + inquiry[0].length;
-    const rest = words.slice(from);
-    if (approvalDeadline(rest, true)) return true;
-    const next = rest.search(NEW_REQUEST);
-    const question = next < 0 ? rest : rest.slice(0, next);
-    const conditional = outer.some((part) => EXPECTS.test(part));
-    start = from + receiptEnd(question, conditional);
-  }
-  // Keep the condition and its subject across an intervening question or a dash.
-  outer.push(words.slice(start));
-  const request = outer.join(' ').replace(/\b(?:along|together) with\b/giu, 'and');
-  return expectsApproval(request) || approvalDeadline(request, false) || givesDecision(request);
-}
-
-function givesDecision(words: string): boolean {
-  const giving = GIVING.exec(words);
-  if (giving === null) return false;
-  // A contrast or a change of subject ends a request to the reader. “My dates” keeps the same subject.
-  const rest = words.slice(giving.index + giving[0].length);
-  return rest.split(/[–—]|\s-+\s|\b(?:but|yet|however|i|me to|let me)\b/iu).some(ownerDecision);
-}
-
-// A prerequisite can be a separate sentence, without repeating what needs checking.
-const BEFORE_SEND =
-  `\\bbefore (?:${TEXT}|they|we|you|anything|this|that) (?:(?:can|may|will) )?` +
-  `(?:go(?:es)?|leaves?|(?:is|are|gets?|be) sent|sends|${VERB})\\b`;
-const LOOKS = [
-  BEFORE_SEND,
-  '\\bbefore (?:sending|replying|responding)\\b',
-  `\\bshow me (?:${TEXT}|first|before|what you)\\b`,
-  `\\bshow ${TEXT} to me\\b`,
-  '\\blet me (?:first )?(?:see|look|check|read|review|approve)\\b',
-  `\\bi(?:'d| would|'ll| will)? (?:want|need|like) to (?:first )?(?:see|look at|check|read|review|approve) ${TEXT}\\b`,
-  '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
-  `${CONDITION}(?:approved?|confirm(?:ed)?|review(?:ed)?|sign(?:ed)?[- ]off|check(?:ed)?|read|seen?|agreed?)\\b`,
-  '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
-].map((form) => new RegExp(form, 'iu'));
 
 const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const spaced = (s: string): string => s.replaceAll(/[^\S\n]+/g, ' ');
 const straight = (s: string): string => s.replaceAll(/[\u2018\u2019]/g, "'");
-const SENTENCE_END = /[.!?;]+(?=\s|$)|\n+/;
+const SENTENCE_END = /[.!?;]+["'”’»]*(?=\s|$)|\n+/;
 const sentencesOf = (said: string): string[] =>
   said
     .split(SENTENCE_END)
@@ -266,69 +107,28 @@ const NEXT = new RegExp(
   'iu',
 );
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
-// Only a named field or the position of the body just after the address
-// (and optional subject) identifies dictation. A colon also introduces instructions.
-// A possessive can precede a time as well as a word. A new opening
-// quote (including a straight one after a space) cannot end this field.
-const DOUBLE_QUOTED = /"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»/u;
-const POSSESSIVE = /(?<=[sS])['’](?= [\p{L}\p{N}])/gu;
-const SINGLE_TEXT = String.raw`(?:[^'‘’\n]|(?<=\p{L})['’](?=\p{L})|${POSSESSIVE.source})*`;
-const QUOTED = new RegExp(
-  `(?:${DOUBLE_QUOTED.source}|(?:‘${SINGLE_TEXT}’|'${SINGLE_TEXT}(?<! )')(?![\\p{L}\\p{N}]))`,
-  'u',
-);
-const DICTATED = new RegExp(`: *${QUOTED.source}`, 'gu');
-const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
-// Only a closed quote or a single token gives the subject an unambiguous
-// end before a second colon. Extra words can introduce instructions.
-const PLAIN_TITLE = /[\p{L}\p{N}][\p{L}\p{N}.’'-]*/u;
-const SUBJECT = ' (?:with )?(?:the )?subject: *';
-const SUBJECT_FIELD = new RegExp(`${SUBJECT}(?:${QUOTED.source}|${PLAIN_TITLE.source})$`, 'iu');
-// A named body supplies its own boundary. Leave the entire subject
-// in the request so any condition before the body still applies.
-const SUBJECT_AND_BODY = new RegExp(
-  `${SUBJECT}(?:${QUOTED.source}|[\\p{L}\\p{N}][^:"“”«»]*)(?:, *(?:and )?| and )(?:the )?(?:body|text|message)$`,
+/*
+ * What the owner dictates is no instruction. It is taken out only where it surely is dictated: in quotes, behind the colon
+ * of an address or of a named field, and never past the first mark that can close them. What is left in counts as said.
+ */
+const QUOTED =
+  /: *(?:“[^"“”«»\n]*”|«[^"“”«»\n]*»|"[^"“”«»\n]*(?<!\s)"(?![\p{L}\p{N}])|[‘'](?:[^'‘’\n]|(?<=\p{L})['’](?=\p{L}))*(?<!\s)['’](?![\p{L}\p{N}]))/gu;
+const FIELD = '(?:subject|body|text|message)';
+const DICTATES = new RegExp(
+  `${ASKING}${VERB}(?: to)?(?: (?:[^\\s,:]+@[^\\s,:]+|(?!(?:with|and|the|${FIELD}|saying)\\b)[\\p{L}'-]+(?: (?-i:\\p{Lu})[\\p{L}'-]*)?))?` +
+    `(?:,?(?: and)?(?: with)?(?: the)? (?:${FIELD}|saying)(?:: "")?|: "")*$`,
   'iu',
 );
-const ADDRESS = /^(?:(?i:to) )?(?:[^\s,:]+@[^\s,:]+|[\p{L}'-]+(?: \p{Lu}[\p{L}'-]*)?)$/u;
-function namesField(line: string): boolean {
-  const request = REQUEST.exec(line);
-  if (!request) return false;
-  const lead = line.slice(request[0].length).trim();
-  if (/\bwith (?:the )?subject$/iu.test(lead)) return true;
-  const address = lead.replace(SUBJECT_AND_BODY, '').replace(FIELD, '').replace(SUBJECT_FIELD, '');
-  return ADDRESS.test(address);
-}
-
-// A close after punctuation settles the whole field. If the last mark
-// could itself be possessive (“'Thanks' wait. Check the clients' schedule”),
-// prefer the first possible close unless a later one starts a cancellation.
-const cancels = (rest: string): boolean => NO.test(rest.trimStart().split(SENTENCE_END, 1)[0] ?? '');
-function afterField(quoted: string, following: string): string {
-  if (!/[sS]['’]$/u.test(quoted) || cancels(following)) return '';
-  let first: string | undefined;
-  for (const mark of quoted.matchAll(POSSESSIVE)) {
-    const rest = quoted.slice(mark.index + 1);
-    if (cancels(rest)) return rest;
-    first ??= rest;
-  }
-  return first ?? '';
-}
-
-// A dictated field can span sentences. Hide it before splitting the owner's
-// instructions. The placeholder links a body to its subject and starts a new
-// clause for any instruction after the closing quote, even without punctuation.
 function outsideFields(said: string): string {
   let start = 0;
-  let prefix = '';
-  const outside = spaced(said).replace(DICTATED, (quoted: string, at: number, words: string) => {
-    const line = (prefix + words.slice(start, at)).split(SENTENCE_END).at(-1)?.trim() ?? '';
-    start = at + quoted.length;
-    const field = namesField(straight(line)) ? ': ""' + afterField(quoted, words.slice(start)) : quoted;
-    prefix = line + field;
-    return field;
-  });
-  return straight(outside);
+  let outside = '';
+  for (const quoted of said.matchAll(QUOTED)) {
+    outside += said.slice(start, quoted.index);
+    const line = outside.split(SENTENCE_END).at(-1)?.trim() ?? '';
+    outside += DICTATES.test(line) ? ': ""' : quoted[0];
+    start = quoted.index + quoted[0].length;
+  }
+  return outside + said.slice(start);
 }
 
 /** "Write to Ann, Ben and Nora": right behind the verb, or in the list that begins there. */
@@ -360,29 +160,38 @@ function isTold(clause: string, { handle, names }: Called): boolean {
     });
 }
 
+/** Only these words are about what is held already. "Email Mira" after "only with my approval" is what the condition is for. */
+const SENDS_IT =
+  /\bsend (?:it|this|that|them|(?:the|that|this) (?:draft|e?-?mail|message|reply|answer|text))\b/iu;
+
 /**
- * What these words of the owner come to for a message to `readers`. What they say later counts before what they said first.
- * Before a handoff has readers, no named refusal can be ruled out.
+ * What these words of the owner come to for a message to `readers`. What they say later counts before what they said first,
+ * and only "send it" ends a hold. Before a handoff has readers, no named refusal can be ruled out.
  * `isHere`: the talk is about it, so that "send it" means this one.
  */
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
+  const held: Wish = { isHeld: true, isAll: false, who: new Set() };
   let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
-  for (const sentence of sentencesOf(outsideFields(said))) {
-    if (givesApproval(sentence) || LOOKS.some((form) => form.test(sentence))) {
-      wish = { isHeld: true, isAll: false, who: new Set() };
+  let asked = false;
+  for (const sentence of sentencesOf(outsideFields(straight(spaced(said))))) {
+    const clauses = clausesOf(sentence);
+    const isRequest = clauses.some((c) => REQUEST.test(c));
+    asked ||= isRequest;
+    if (isDoubtful(sentence, asked, isRequest)) {
+      wish = held;
       continue;
     }
-    for (const clause of clausesOf(sentence)) {
+    for (const clause of clauses) {
       const told = readers.filter((p) => isTold(clause, p)).map((p) => p.handle);
       if (REQUEST.test(clause)) {
         const isAll = isHere && NO_MORE.test(clause);
-        if (isAll || told.length > 0)
+        if ((isAll || told.length > 0) && (!wish.isHeld || SENDS_IT.test(clause)))
           wish = { isHeld: false, isAll: wish.isAll || isAll, who: new Set([...wish.who, ...told]) };
       } else if (
         NO.test(clause) ||
         (REFUSAL.test(clause) && (readers.length === 0 || told.length > 0 || !namesSomebody(clause)))
       )
-        wish = { isHeld: true, isAll: false, who: new Set() };
+        wish = held;
     }
   }
   return wish;

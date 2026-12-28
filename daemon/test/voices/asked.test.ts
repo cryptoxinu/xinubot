@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asksForAnother, isAsked, wishOf } from '../../src/voices/asked.ts';
-import { askAboutReceipt, waitForApproval } from './receipts.ts';
+import { dictated, unsure, waitForApproval } from './receipts.ts';
 
 const mira = { names: ['Mira Holt'], handle: 'mira@holt.example' };
 const asks = (text: string, here = true): boolean => isAsked(wishOf(text, [mira], here), [mira.handle]);
@@ -90,8 +90,8 @@ test('owner.approval: a condition on completed review is still a condition', () 
     assert.ok(wishOf(text, [mira], true).isHeld, text);
     assert.ok(!asks(text), text);
   }
-  assert.ok(asks('I have approved it. Email Mira.'));
-  assert.ok(asks('Email Mira after lunch.'));
+  assert.ok(!asks('I have approved it. Email Mira.'));
+  assert.ok(!asks('Email Mira after lunch.'));
 });
 
 test('owner.permission: giving approval later is a condition, even before a handoff knows the reader', () => {
@@ -115,16 +115,16 @@ test('owner.permission: giving approval later is a condition, even before a hand
     assert.ok(wishOf(text, [], true).isHeld, text);
     assert.ok(!asks(text), text);
   }
-  assert.ok(asks('I grant my approval. Email Mira.'));
-  assert.ok(asks('Email Mira after I give the presentation.'));
-  assert.ok(asks('Email Mira about the grant approval.'));
-  assert.ok(asks('Email Mira after I give it a title.'));
+  assert.ok(!asks('I grant my approval. Email Mira.'));
+  assert.ok(!asks('Email Mira after I give the presentation.'));
+  assert.ok(!asks('Email Mira about the grant approval.'));
+  assert.ok(!asks('Email Mira after I give it a title.'));
 });
 
-test('owner.separate: a second request can ask somebody else for approval', () => {
+test('owner.separate: a condition holds the send whoever is asked for approval', () => {
   const request =
     'Email Mira after I give her the confirmation number, and ask her for approval of the itinerary.';
-  assert.ok(asks(request));
+  assert.ok(!asks(request));
   assert.ok(!asks('Email Mira after I give her the code and ask her when I give my approval.'));
 });
 
@@ -140,8 +140,8 @@ test('owner.conditions: an owner decision still governs a list or a second owner
   }
 });
 
-test('owner.document: the confirmation PDF is a file', () => {
-  assert.ok(asks('Email Mira after I give her the flight confirmation PDF.'));
+test('owner.document: a condition holds the send even for a file', () => {
+  assert.ok(!asks('Email Mira after I give her the flight confirmation PDF.'));
   assert.ok(!asks('Email Mira after I give her the flight confirmation PDF and my approval.'));
 });
 
@@ -156,8 +156,8 @@ test('owner.final: giving the draft a final review is an owner decision', () => 
   }
 });
 
-test('owner.attachment: a review PDF is a document', () => {
-  assert.ok(asks('Email Mira with my review PDF attached.'));
+test('owner.attachment: a word like review costs a tap', () => {
+  assert.ok(!asks('Email Mira with my review PDF attached.'));
   assert.ok(!asks('Email Mira with my review PDF attached, only after I give the draft a final review.'));
 });
 
@@ -172,32 +172,32 @@ test('owner.signing: the owner can sign off before the message goes', () => {
   }
 });
 
-test('owner.reader: the recipient can review an itinerary', () => {
+test('owner.reader: a condition stays in force beside a request to the reader', () => {
   const request = 'Email Mira after I give her the confirmation number, and ask her to review the itinerary.';
-  assert.ok(asks(request));
+  assert.ok(!asks(request));
   assert.ok(!asks(request + ' Only after I sign off.'));
 });
 
-test('owner.reader: the review belongs to the person being asked', () => {
+test('owner.reader: a condition in front of a question to the reader holds the send', () => {
   for (const text of [
     'Email Mira after I give her the confirmation number, and ask her to quickly review the itinerary.',
     'Email Mira after I send the details and ask them to take time to review the plan.',
     'Email Mira once I give him the dates and ask him for a careful review.',
     'Email Mira after I give her the code and ask Mira to formally sign off on the dates.',
   ]) {
-    assert.ok(asks(text, false), text);
-    assert.ok(!wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text, false), text);
+    assert.ok(wishOf(text, [], true).isHeld, text);
   }
 });
 
-test('owner.reader: coordinated infinitives keep the same recipient', () => {
+test('owner.reader: several requests to the reader leave the condition in force', () => {
   for (const text of [
     'Email Mira after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
     'Email Mira once I send the file and tell him to read it, to check it and then to sign off.',
     'Email Mira after I give the details and remind them to call or to send written confirmation.',
   ]) {
-    assert.ok(asks(text, false), text);
-    assert.ok(!wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text, false), text);
+    assert.ok(wishOf(text, [], true).isHeld, text);
   }
 });
 
@@ -208,7 +208,6 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
     'Email Dana: “Send only after I approve.”',
     'Email Dana with subject: “Travel” and body: “Wait for my written approval.”',
     'Email Dana subject: “Travel, dates and times”: “Send only after I approve.”',
-    'Send Dana subject: Travel: "Blue, only with my written consent".',
   ]) {
     assert.ok(!wishOf(text, [], true).isHeld, text);
     assert.ok(isAsked(wishOf(text, [dana], false), [dana.handle]), text);
@@ -220,6 +219,8 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
     'Email Dana only with my consent: “Red”.',
     'Email Dana: “Red, pending my verbal approval.',
     "Email Dana: 'Red, pending my approval once you've checked.",
+    'Send Dana subject: Travel: "Blue, only with my written consent".',
+    'Email Dana: "Thanks. Wait. Check "2 pm".',
   ]) {
     assert.ok(wishOf(text, [], true).isHeld, text);
     assert.ok(wishOf(text, [dana], false).isHeld, text);
@@ -237,6 +238,25 @@ test('owner.dictation: apostrophes inside a field leave the next instruction out
 
 for (const text of [
   ...waitForApproval,
+  ...unsure,
+  'Email Dana and ask if she received the itinerary along with my written approval before yesterday’s meeting.',
+  'Email Dana and ask whether she received my approval before lunch, then ask if she got the itinerary before dinner.',
+  'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
+  'Email Dana and ask her to confirm she received written approval from me yesterday.',
+  'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
+  'Email Dana and ask her to confirm she received my written approval before you called yesterday.',
+  'Email Dana and ask whether they got my permission before you met last week.',
+  'Email Dana after you receive the itinerary and ask her to confirm she got my consent before lunch.',
+  'Email Dana and ask if she received the itinerary and my approval yesterday.',
+  'Email Dana after you get the dates and ask her to confirm she received the itinerary and my approval yesterday.',
+  'Email Dana and ask whether she had received written permission directly from me before the call.',
+  'Email Dana after I give her the code and ask her to check whether she got my consent before lunch.',
+  'Email Dana after I give her the code and ask if she received my approval before this morning.',
+  'Email Dana and ask her to check whether she has received written consent directly from me.',
+  'Email Dana once I send the file and tell him to check my dates, review my itinerary and sign off.',
+  'Email Dana after I give her the code and ask her to check my dates and then review the itinerary.',
+  'Email Dana after I give her the details and ask her to confirm she already received my written consent.',
+  'Email Dana about the approval from me last week.',
   'Email Dana and ask if she got my approval before lunch and whether the dates work before the reply can go out.',
   'Email Dana and ask if she got the dates before lunch, then ask if she received my consent and the file before the reply can go out.',
   'Email Dana and ask whether she got my approval before lunch, but get the itinerary along with my written permission before sending.',
@@ -285,28 +305,21 @@ for (const text of [
   });
 
 for (const text of [
-  ...askAboutReceipt,
-  'Email Dana and ask if she received the itinerary along with my written approval before yesterday’s meeting.',
-  'Email Dana and ask whether she received my approval before lunch, then ask if she got the itinerary before dinner.',
-  'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
-  'Email Dana and ask her to confirm she received written approval from me yesterday.',
-  'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
-  'Email Dana and ask her to confirm she received my written approval before you called yesterday.',
-  'Email Dana and ask whether they got my permission before you met last week.',
-  'Email Dana after you receive the itinerary and ask her to confirm she got my consent before lunch.',
-  'Email Dana and ask if she received the itinerary and my approval yesterday.',
-  'Email Dana after you get the dates and ask her to confirm she received the itinerary and my approval yesterday.',
-  'Email Dana and ask whether she had received written permission directly from me before the call.',
-  'Email Dana after I give her the code and ask her to check whether she got my consent before lunch.',
-  'Email Dana after I give her the code and ask if she received my approval before this morning.',
-  'Email Dana and ask her to check whether she has received written consent directly from me.',
-  'Email Dana once I send the file and tell him to check my dates, review my itinerary and sign off.',
-  'Email Dana after I give her the code and ask her to check my dates and then review the itinerary.',
-  'Email Dana after I give her the details and ask her to confirm she already received my written consent.',
-  'Email Dana about the approval from me last week.',
+  ...dictated,
+  'Email Dana.',
+  'Go ahead and email Dana.',
+  'Tell Dana where the key is.',
+  'Tell Dana that I am not coming.',
+  'Ask Dana if she can come on Friday.',
+  'Ask Dana to confirm the time.',
+  'Email Dana the dates and let me know.',
+  'Email Dana tomorrow’s plan.',
+  'Email Dana. Do not email Ben.',
+  'Find flights before Friday. Email Dana the dates.',
+  'Write to Dana about the plan. It is on Monday.',
 ])
-  test(`owner.content: ${text}`, () => {
-    assert.ok(!wishOf(text, [], true).isHeld);
+  test(`owner.plain: ${text}`, () => {
+    assert.ok(!wishOf(text, [dana], false).isHeld);
     assert.ok(isAsked(wishOf(text, [dana], false), [dana.handle]));
   });
 
@@ -321,8 +334,8 @@ test('owner.reader: approval from the owner ends the recipient request', () => {
     assert.ok(wishOf(text, [], true).isHeld, text);
     assert.ok(!asks(text), text);
   }
-  assert.ok(asks('Email Mira after I send the dates and ask her to review the file from me.'));
-  assert.ok(asks('Email Mira with the confirmation number from me.'));
+  assert.ok(!asks('Email Mira after I send the dates and ask her to review the file from me.'));
+  assert.ok(!asks('Email Mira with the confirmation number from me.'));
 });
 
 test('owner.reader: a recipient request cannot hide a later owner decision', () => {
@@ -345,29 +358,29 @@ test('owner.signoff: written sign-off is a decision, including before a handoff'
   }
 });
 
-test('owner.form: attaching a consent form leaves the request alone', () => {
-  assert.ok(asks('Email Mira with my consent form attached.'));
-  assert.ok(asks('Email Mira with my confirmation number.'));
+test('owner.form: a word like consent costs a tap', () => {
+  assert.ok(!asks('Email Mira with my consent form attached.'));
+  assert.ok(!asks('Email Mira with my confirmation number.'));
   assert.ok(!asks('Email Mira with my consent form attached, only after I give my approval.'));
 });
 
-test('owner.recipient: asking her for written approval is a separate request', () => {
+test('owner.recipient: asking her for approval leaves the condition in force', () => {
   const request =
     'Email Mira after I give her the confirmation number, and ask her for her written approval.';
-  assert.ok(asks(request));
+  assert.ok(!asks(request));
   assert.ok(!asks(request + ' Only with my go-ahead.'));
 });
 
-test('owner.booking: a booking confirmation is an ordinary reference', () => {
-  assert.ok(asks('Email Mira after I give her the hotel booking confirmation.'));
-  assert.ok(asks('Email Mira after I give you the reservation confirmation.'));
+test('owner.booking: a condition holds the send beside a booking confirmation', () => {
+  assert.ok(!asks('Email Mira after I give her the hotel booking confirmation.'));
+  assert.ok(!asks('Email Mira after I give you the reservation confirmation.'));
   assert.ok(!asks('Email Mira after I give you the reservation confirmation and my approval.'));
 });
 
-test('owner.reference: a confirmation number is a detail, not permission', () => {
-  assert.ok(asks('Email Mira after I give her the confirmation number.'));
-  assert.ok(asks('Email Mira when I give you the confirmation code.'));
-  assert.ok(asks('Email Mira after I give her the confirmation number for the hotel.'));
+test('owner.reference: a condition holds the send beside a confirmation number', () => {
+  assert.ok(!asks('Email Mira after I give her the confirmation number.'));
+  assert.ok(!asks('Email Mira when I give you the confirmation code.'));
+  assert.ok(!asks('Email Mira after I give her the confirmation number for the hotel.'));
   assert.ok(!asks('Email Mira after I give her the confirmation number and my approval.'));
 });
 
@@ -375,4 +388,32 @@ test('owner.refusal: a named refusal holds before the reader is known', () => {
   for (const text of ['Do not email Mira.', 'Do not email mira@holt.example.'])
     assert.ok(wishOf(text, [], true).isHeld, text);
   assert.ok(!wishOf('Do not email Ben.', [mira], true).isHeld);
+});
+
+test('owner.unsure: any condition, delay or look of the owner holds the send, in words that no list knows', () => {
+  for (const text of [
+    'Only send with my approval. Email Mira.',
+    'Do not send anything. Email Mira.',
+    'I want to glance at it. Email Mira.',
+    'Email Mira. The draft needs my eyes.',
+    'Email Mira. Run it by me.',
+    'Email Mira tomorrow.',
+    'Email Mira, once Ben is back.',
+    'When Ben answers, email Mira.',
+    'Mira should get the mail only on Friday.',
+    'Email Mira, just a draft.',
+    'Ask Mira to get my approval.',
+    'Ask Mira if she agrees, but wait for Ben.',
+    'Schreib Mira, aber erst wenn ich es freigebe.',
+  ]) {
+    assert.ok(wishOf(text, [mira], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+});
+
+test('owner.resume: only "send it" ends a hold of the same request', () => {
+  assert.ok(!asks('Show me first. Email Mira the dates.'));
+  assert.ok(asks('Show me first. Now send it.'));
+  assert.ok(asks('Show me first. Now send it to Mira.', false));
+  assert.ok(!asks('Show me first. Send it after lunch.'));
 });
