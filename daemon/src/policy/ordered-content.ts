@@ -111,9 +111,15 @@ const CONDITIONS = words(`
 /** A connective can last several words. "As" or "assim" alone need not introduce a condition. */
 const CONDITIONAL_PHRASE =
   /(?<!\p{L})(?:as\s+(?:soon|long)\s+as|(?:assim|logo)\s+que|(?:una|uma)\s+vez\s+que|en\s+cuanto|une\s+fois\s+que|una\s+volta\s+che)(?!\p{L})/iu;
-/** A title can end in a period. "Second" can also number a part of a whole. */
-const ON_EVENT =
-  /(?<!\p{L})the\s+(?:very\s+)?(?:moment|instant|minute|second(?!\s+(?:half|part|quarter|period|round|chapter|leg)\s+of\s))\s+(?!of\s)\p{L}[\p{L}'-]*\.?\s+\p{L}/iu;
+/** "The second half of the game" ends there. In "the second half of the team agrees"
+ * a verb follows, so it can still be a condition. */
+const ORDINAL =
+  /second\s+\p{L}[\p{L}'-]*\s+of\s+(?:an?|the|this|that|my|our|your|their|his|her)\s+\p{L}[\p{L}'-]*(?=\s*(?:[.!?,;:]|$))/u;
+/** A title at the start of the subject can end in a period, as in "the moment Dr. Lee agrees". */
+const ON_EVENT = new RegExp(
+  String.raw`(?<!\p{L})the\s+(?:very\s+)?(?!${ORDINAL.source})(?:moment|instant|minute|second)\s+(?!of\s)\p{L}[\p{L}'-]*\.?\s+\p{L}`,
+  'iu',
+);
 /** "From my email" can choose the sender even though "email" is a noun. */
 const SENDER =
   /(?<!\p{L})(?:from|via|using|through|with)\s+(?:(?:my|our|the|an?)\s+)?(?:(?:work|personal|private|business|other|primary|secondary|shared)\s+)?(?:e-?mail|mail|mailbox|account|address|alias)(?!\p{L})/iu;
