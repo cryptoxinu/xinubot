@@ -24,6 +24,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "StyleEventId": StyleEventId.self,
   "TaskId": TaskId.self,
   "TaskRunId": TaskRunId.self,
+  "OfferId": OfferId.self,
   "ErrandId": ErrandId.self,
   "WishId": WishId.self,
   "RecordId": RecordId.self,

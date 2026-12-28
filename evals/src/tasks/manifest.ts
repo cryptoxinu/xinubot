@@ -15,6 +15,7 @@ import { k13, k34 } from './pictures.ts';
 import { k49, k50 } from './taught.ts';
 import { k17 } from './shared-sheet.ts';
 import { k21 } from './tracker.ts';
+import { k51, k52 } from './travel.ts';
 import { k25, k26, k27 } from './web.ts';
 
 /** One row of the table in `06-verification.md`, section 4.19. A test holds the two together. */
@@ -122,5 +123,5 @@ export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTas
   ...{ K41: k41, K42: k42, K44: k44 },
   ...{ K24: k24, K29: k29, K30: k30 },
   ...{ K25: k25, K26: k26, K27: k27, K31: k31, K34: k34, K46: k46, K47: k47 },
-  ...{ K49: k49, K50: k50 },
+  ...{ K49: k49, K50: k50, K51: k51, K52: k52 },
 };

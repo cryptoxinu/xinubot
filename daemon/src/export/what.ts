@@ -92,7 +92,18 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('working_copies', 'the work behind a chat, without the words on its cards'),
   ),
   ...all(
-    ['sessions', 'runs', 'steps', 'actions', 'tasks', 'task_runs', 'drafts', 'proposals', 'imports'],
+    [
+      'sessions',
+      'runs',
+      'steps',
+      'actions',
+      'tasks',
+      'task_runs',
+      'task_offers',
+      'drafts',
+      'proposals',
+      'imports',
+    ],
     out('working_copies', 'what a bot worked with; its result stands in the chat'),
   ),
   ...all(['views', 'view_revs', 'view_state'], out('working_copies', 'its words stand on its card')),
@@ -109,7 +120,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'marks about other rows'),
   ),
   ...all(['leases', 'handoffs', 'outward_text', 'reservations', 'house_doing'], out(null, 'work under way')),
-  ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
+  ...all(
+    ['shipped_updates', 'invited_starts', 'skill_loads', 'site_pace'],
+    out(null, 'records of this installation'),
+  ),
   ...all(
     ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods', 'plan_turns'],
     out(null, 'about the services'),

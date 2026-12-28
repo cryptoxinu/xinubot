@@ -97,6 +97,9 @@ const GOES: Record<string, Record<string, string>> = {
     {
       ...{ taught: 'wish', task_runs: 'plan' },
     },
+  'what the places of a task offered (L89d, in the list of rows of L12)': {
+    task_offers: 'kind fields total points cash link',
+  },
   'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
     wishes: 'tool operation',
   },

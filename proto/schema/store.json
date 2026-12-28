@@ -1657,6 +1657,40 @@
       "primaryKey": ["id"],
       "unique": [["run_id", "task"]]
     },
+    "task_offers": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "source": { "type": "text", "mark": "metadata" },
+        "account": { "type": "text", "optional": true, "mark": "metadata" },
+        "seen_at": { "type": "integer", "mark": "metadata" },
+        "age": { "type": "integer", "optional": true, "mark": "metadata" },
+        "kind": { "type": "text", "mark": "content" },
+        "fields": { "type": "json", "mark": "content" },
+        "total": { "type": "json", "optional": true, "mark": "content" },
+        "points": { "type": "integer", "optional": true, "mark": "content" },
+        "cash": { "type": "json", "optional": true, "mark": "content" },
+        "code": { "type": "text", "optional": true, "values": ["yes", "no", "unknown"], "mark": "metadata" },
+        "link": { "type": "text", "optional": true, "mark": "content" },
+        "capture": { "type": "text", "optional": true, "mark": "metadata" },
+        "fresh_until": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "site_pace": {
+      "columns": {
+        "person": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "mark": "metadata" },
+        "last_at": { "type": "integer", "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "count": { "type": "integer", "mark": "metadata" },
+        "in_work": { "type": "text", "optional": true, "mark": "metadata" },
+        "refusals": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["person", "origin"]
+    },
     "run_legs": {
       "columns": {
         "run_id": { "type": "text", "mark": "metadata" },

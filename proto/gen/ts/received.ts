@@ -51,6 +51,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type OfferId = string;
+
 export type ErrandId = string;
 
 export type WishId = string;
@@ -8200,6 +8202,7 @@ export interface ReceivedTypes {
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
   "TaskRunId": TaskRunId;
+  "OfferId": OfferId;
   "ErrandId": ErrandId;
   "WishId": WishId;
   "RecordId": RecordId;
