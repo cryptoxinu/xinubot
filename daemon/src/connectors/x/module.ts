@@ -176,10 +176,8 @@ export function xModule(o: {
     },
     work({ clock, store }) {
       noteXPrices(store, clock);
-      store.tx((t) => {
-        claims?.cutOff(t);
-        askToLook(t);
-      });
+      claims?.recover(store);
+      store.tx(askToLook);
       unsubscribe = store.onCommit((events) => {
         if (events.some((e) => e.type === 'thread.created')) store.tx(askToLook);
       });

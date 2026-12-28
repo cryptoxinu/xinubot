@@ -4,7 +4,7 @@ import { type Reader, meta } from '../../engine/rows.ts';
 import { keysUnder } from '../../engine/send-keys.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import type { Row, Tx } from '../../store/index.ts';
+import type { Row, Store, Tx } from '../../store/index.ts';
 
 // One row for each post that may go out on X, whichever way it goes (`x_holds`). The interface, the browser and the hand-off
 // all come through `claim`, which looks and writes in one transaction before anything leaves.
@@ -72,6 +72,7 @@ function alike(h: Hold, isOnItsWay: boolean): never {
 
 export class Claims {
   readonly #clock: Clock;
+  #recovered = false;
   /** What this very process has claimed. Any other claim that still stands was cut off with the one before it. */
   readonly #own = new Set<string>();
   constructor(clock: Clock) {
@@ -92,6 +93,14 @@ export class Claims {
   }
   /** Oldest first. A shorter history read later cannot hide a newer id. */
   versionsOf(r: Reader, id: string): string[] {
+    // The browser and a phone can reach us before this module's first turn at startup.
+    if (!this.#recovered) {
+      const history = this.#missing(r).get(id);
+      if (history !== undefined) return history;
+    }
+    return this.#stored(r, id);
+  }
+  #stored(r: Reader, id: string): string[] {
     const rows = r
       .prepare(
         `SELECT post_id FROM x_post_versions
@@ -99,6 +108,34 @@ export class Claims {
       )
       .all([id]);
     return rows.length === 0 ? [id] : rows.map((row) => String(row['post_id']));
+  }
+
+  /** Older sends kept the two ids only on the completed hold. Each correction follows its predecessor. */
+  #missing(r: Reader): Map<string, string[]> {
+    const rows = r
+      .prepare(
+        `SELECT edits, post_id FROM x_holds h
+         WHERE "from" = 'action' AND ended = 'posted' AND edits IS NOT NULL AND post_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM x_post_versions v WHERE v.post_id = h.post_id)
+         ORDER BY h.rowid`,
+      )
+      .all([]);
+    const histories = new Map<string, string[]>();
+    for (const row of rows) {
+      const previous = String(row['edits']);
+      const ids = histories.get(previous) ?? this.#stored(r, previous);
+      ids.push(String(row['post_id']));
+      for (const id of ids) histories.set(id, ids);
+    }
+    return histories;
+  }
+  recover(store: Store): void {
+    store.tx((t) => {
+      const histories = new Set(this.#missing(t).values());
+      if (histories.size > 0) this.remember(t, [...histories]);
+      this.cutOff(t);
+    });
+    this.#recovered = true;
   }
 
   of(r: Reader, { from, ref }: Ref): Hold | null {

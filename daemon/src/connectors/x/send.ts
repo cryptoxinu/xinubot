@@ -223,11 +223,19 @@ export class XSender implements Sender {
       ...(answers === undefined ? {} : { answers }),
       ...(target.edits === undefined ? {} : { edits: target.edits }),
     };
+    let accepted = false;
     try {
       const id = await x.api.post(c, post, { key: q.key, link: hasLink(text), mine, claim }, g);
-      store().tx((t) => claims.end(t, refOf(a), 'posted', id));
+      accepted = true;
+      store().tx((t) => {
+        if (target.edits !== undefined) {
+          const history = claims.versionsOf(t, target.edits);
+          claims.remember(t, [[...history, id]]);
+        }
+        claims.end(t, refOf(a), 'posted', id);
+      });
     } catch (e) {
-      if (e instanceof XUnsure) store().tx((t) => claims.doubt(t, refOf(a)));
+      if (accepted || e instanceof XUnsure) store().tx((t) => claims.doubt(t, refOf(a)));
       throw e;
     } finally {
       line.isOut = false;
