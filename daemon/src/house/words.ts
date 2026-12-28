@@ -295,9 +295,9 @@ export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): str
 export const NO_STATION =
   'No station is saved there. Save one as a favourite in the Sonos app, and I can play it.';
 export const noneSaved = (name: string): string =>
-  `I found no Sonos favourite called “${name}”. Save it as a favourite in the Sonos app, and I can play it by its name.`;
+  `I found no Sonos favourite called “${outsideName(name)}”. Save it as a favourite in the Sonos app, and I can play it by its name.`;
 export const severalSaved = (name: string): string =>
-  `More than one of your Sonos favourites sounds like “${name}”. Tell me its whole name.`;
+  `More than one of your Sonos favourites sounds like “${outsideName(name)}”. Tell me its whole name.`;
 export const NOTHING_LINED_UP =
   'Nothing is lined up there. Start something in the Sonos app, or ask me for the radio.';
 
@@ -356,7 +356,7 @@ function sayingOf(value: Value): string {
   if (value === 'alone') return 'by itself';
   if (typeof value === 'string') return value;
   const { volume, step, with: others, favourite, play } = (value ?? {}) as MediaValue;
-  if (favourite !== undefined) return `“${favourite}”`;
+  if (favourite !== undefined) return `“${outsideName(favourite)}”`;
   if (step !== undefined) return `${SIZES[Math.abs(step)] ?? ''}${step > 0 ? 'louder' : 'quieter'}`;
   if (volume !== undefined) return `volume ${volume}`;
   if (others !== undefined) return Array.isArray(others) && others.length === 0 ? 'by itself' : 'plays along';
@@ -412,7 +412,7 @@ export function wouldDo(what: string, ability: Ability, value: Value): string {
   if (value === 'alone') return `Let ${what} play by itself`;
   if (ability === 'media') {
     const { volume, step, with: others, favourite } = (value ?? {}) as MediaValue;
-    if (favourite !== undefined) return `Play “${favourite}” on ${what}`;
+    if (favourite !== undefined) return `Play “${outsideName(favourite)}” on ${what}`;
     if (volume !== undefined) return `Set the volume of ${what} to ${volume}%`;
     if (step !== undefined) return `Make ${what} ${sayingOf(value)}`;
     if (others !== undefined) return `Let ${what} play along`;

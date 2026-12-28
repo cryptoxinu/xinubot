@@ -19,11 +19,15 @@ function lab() {
   const all = new Authorities(clock);
   const keys = { epoch: 3, keys: [{ id: phone.keyId, device: phone.deviceId, pub: phone.pub }] };
   all.hear({ approvals: keys });
-  const body = (more: object = {}): object => ({
-    ...{ v: 1, epoch: 3, deviceId: phone.deviceId, nonce: newNonce(), expiresAt: clock.now() + 60_000 },
-    ...{ kind: 'house_act', name: 'Front door', at: clock.now(), ...UNLOCK, ...more },
-  });
-  return { clock, phone, all, keys, act: (more: object = {}): OwnerSigned => phone.sign(body(more)) };
+  const signs = (what: object): OwnerSigned =>
+    phone.sign({
+      ...{ v: 1, epoch: 3, deviceId: phone.deviceId, nonce: newNonce(), expiresAt: clock.now() + 60_000 },
+      ...{ name: 'Front door', ...what },
+    });
+  const act = (more: object = {}): OwnerSigned =>
+    signs({ kind: 'house_act', at: clock.now(), ...UNLOCK, ...more });
+  const choice = (more: object): OwnerSigned => signs({ kind: 'house_choice', part: PART, ...more });
+  return { clock, phone, all, keys, act, choice };
 }
 
 test('house.authority.last_hop: the program opens only what the owner has signed, once and at once (rule 55)', async () => {
@@ -66,9 +70,7 @@ test('house.authority.last_hop: a changed body, a strange key and a list that no
 });
 
 test('house.authority.last_hop: a choice stands for its part, and wider limits only for what lies in them', async () => {
-  const { all, act, clock } = lab();
-  const choice = (more: object) =>
-    act({ kind: 'house_choice', at: undefined, ability: undefined, value: undefined, ...more });
+  const { all, choice, clock } = lab();
   const always = choice({ choice: 'always' });
   await clock.advance(400 * 24 * 60 * 60_000);
   assert.deepEqual([all.allows(UNLOCK, always), all.allows(UNLOCK, always)], [true, true]);

@@ -77,8 +77,11 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   assert.match(JSON.stringify(d.server.calls().at(-1)), /this run read text from outside/);
   assert.deepEqual([bolt(), house().length], [1, before]);
   assert.deepEqual(d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
+  // Without the signature, but this bot asks before all that it does outside, and it asks here too.
   turns = [opens, says('It is open.')];
-  assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(await d.ask(thread, words), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.equal(bolt(), 1);
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   await until('the lock is open', () => bolt() === 2);
   await until('the house has heard it', () => door().state[0]?.value === 'unlocked');
   await isShut();
@@ -117,7 +120,7 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
       .map((c) => ({ id: String(c['id']), ...(JSON.parse(String(c['body'])) as NoticeCard) }))
       .find((n) => n.code === 'house_opened');
   await until('the owner is told', () => told() !== undefined, 30_000);
-  assert.match(told()?.text ?? '', /^Front door is unlocked\./);
+  assert.match(told()?.text ?? '', /^The front door is unlocked\./);
   await d.phone.change('POST', `/cards/${told()?.id ?? ''}/answer`, { answer: { action: 'other' } });
   await until('one tap locks it again', () => bolt() === 1);
 });

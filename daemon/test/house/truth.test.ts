@@ -241,11 +241,11 @@ test('house.truth: what he says a plug runs decides, and in doubt it needs a sig
   }
   const guarded = ['guarded', 'string'];
   assert.deepEqual(classes, [['open', 'undefined'], guarded, guarded, guarded, guarded, guarded]);
-  assert.equal(h.says('turn on the shelf plug'), false, 'a model is asked, and it cannot');
-  await assert.rejects(
-    h.calls('act', { parts: [prt(2)], ability: 'power', value: 'on' }, { said: 'turn on shelf' }),
-    codeIs('house_refused'),
-  );
+  assert.equal(h.says('turn on the shelf plug'), true);
+  assert.equal(h.last().body.ask?.kind, 'sign');
+  const shelf = { parts: [prt(2)], ability: 'power', value: 'on' };
+  assert.equal((await h.calls('act', shelf, { said: 'turn on shelf' })).json['asked'], true);
+  assert.equal(h.last().body.ask?.kind, 'sign');
   // His words, not those of a page.
   await assert.rejects(
     h.calls('runs', { part: prt(7), runs: 'a radio' }, { said: 'what is there?' }),

@@ -52,7 +52,7 @@ test('house.rules.arrival: a rule that opens takes a signature, and then opens a
     told.map((n) => [n.text, n.actions, n.other]),
     [
       [
-        'Front door is unlocked. Coming home did it because you arrived.',
+        'The front door is unlocked. “Coming home” did it because you arrived.',
         ['other', 'ack'],
         { label: 'Lock', about: prt(DOOR) },
       ],
@@ -70,7 +70,7 @@ test('house.rules.arrival: an old word of the phone, or none, opens nothing, and
   assert.deepEqual(l.opened(), []);
   assert.deepEqual([l.is(DOOR, 'lock'), l.is(HALL, 'power')], ['locked', 'on']);
   const last = l.houseCards().at(-1);
-  assert.equal(last?.line, 'Coming home did not unlock: I could not be sure it was you.');
+  assert.equal(last?.line, '“Coming home” did not unlock: I could not be sure it was you.');
   assert.equal(last.ask, undefined, 'words, and no button');
 });
 

@@ -37,7 +37,6 @@ test('house.talk: talk about the house, a question and a wish with a condition g
     'is the kitchen lamp on?',
     'turn off the kitchen lamp when I leave',
     'the kitchen lamp is ugly',
-    'unlock the front door',
   ])
     assert.equal(h.says(words), false, words);
   assert.deepEqual([h.cards(), acts(h.driver)], [[], []]);

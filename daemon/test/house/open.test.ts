@@ -98,13 +98,13 @@ test('house.guard: a sentence of the owner makes one card with no model, and its
   assert.equal(h.last().body.line, 'Nothing was done.');
 
   h.says('turn on the panel heater');
-  assert.equal(h.last().body.line, 'Turn on the panel heater?');
+  assert.equal(h.last().body.line, 'Turn on Panel heater?');
   h.says('set the heating to 28 degrees');
   assert.equal(h.last().body.line, 'Heating is set to stay between 16° and 25°. Set 28° once?');
 
   h.narrows(1, 'never');
   h.says('unlock the front door');
-  assert.equal(h.last().body.line, 'You set “Front door” to Never. Only your own tap opens it.');
+  assert.equal(h.last().body.line, 'You set Front door to Never. Only your own tap opens it.');
   assert.deepEqual(h.acts(), []);
   h.chooses(1, 'Front door', { choice: 'always' });
   h.says('unlock the front door');
@@ -145,7 +145,7 @@ test('house.proposal.own_words: a bot gets one card on the owner’s words, and 
   assert.deepEqual([own.effect, h.acts().length], ['internal_write', 1]);
 
   h.narrows(1, 'never');
-  await assert.rejects(h.calls('act', UNLOCK, { said: SAID }), /set “Front door” to Never/);
+  await assert.rejects(h.calls('act', UNLOCK, { said: SAID }), /set Front door to Never/);
   assert.equal(h.acts().length, 1);
 });
 
