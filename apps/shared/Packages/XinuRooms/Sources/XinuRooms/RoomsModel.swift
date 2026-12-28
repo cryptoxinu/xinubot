@@ -13,6 +13,7 @@ public final class RoomsModel {
   struct Asked: Equatable {
     let id: Int
     let setting: HouseSetting
+    let volumeBefore: Int?
     /// The server has given it on and waits for the thing, as for a lock.
     var isSent = false
   }
@@ -30,6 +31,11 @@ public final class RoomsModel {
     /// Somebody touched the tile of a thing that has been silent for a while.
     case isSilent
     case refused(String?)
+  }
+
+  /// Which later speaker reports can belong to the same unsuccessful act.
+  private enum MediaNote: Equatable {
+    case failed, refusedVolume
   }
 
   public struct Room: Identifiable, Equatable, Sendable {
@@ -51,7 +57,7 @@ public final class RoomsModel {
   private(set) var assumed: [PartId: HouseSetting] = [:]
   /// A refusal can reach the slider before the stream takes back the assumed volume.
   private var refusedVolumes: Set<PartId> = []
-  private var notes: [PartId: (note: Note, failedMedia: Bool)] = [:]
+  private var notes: [PartId: (note: Note, media: MediaNote?)] = [:]
   /// The house has not said since the link was made that things are still so. A lock is not called locked then.
   public private(set) var isOld = true
   /// It has not said so for longer than a moment. All things are shown as they were, with the time.
@@ -337,9 +343,11 @@ public final class RoomsModel {
       refusedVolumes.remove(new.id)
       show()
       guard let part = told.part(new.id) else { return }
+      // Next can report a new title with the old volume after the refusal. Keep both.
+      if notes[new.id]?.media == .refusedVolume { return }
       // The lower volume can arrive after the answer saying that play failed.
       let lowered =
-        notes[new.id]?.failedMedia == true
+        notes[new.id]?.media == .failed
         && (part.volume ?? .max) < (before.volume ?? .min)
         && part.sound["play"] == before.sound["play"]
       let changed = part.state.map(\.value) != before.state.map(\.value)
@@ -363,18 +371,28 @@ public final class RoomsModel {
     if told.isWhole == isOld { isOld = !told.isWhole }
   }
 
+  private func confirms(_ part: HousePart, _ setting: HouseSetting) -> Bool {
+    guard part.has(setting) else { return false }
+    guard setting.ability == .media else { return true }
+    if told.assumed[part.id]?.ability == .media { return false }
+    // A changed volume can be rounded by one step. The original level can also be a rollback.
+    guard let target = setting.value.fields["volume"]?.whole else { return true }
+    return part.volume == target || part.volume != asked[part.id]?.volumeBefore
+  }
+
   /// The device has said what was asked of it.
   private func settle(_ part: HousePart) {
-    guard let setting = asked[part.id]?.setting, part.answers, part.has(setting) else { return }
-    // During an assumption HouseTold keeps the previous sound. Its volume can be only one step away.
-    if setting.ability == .media, told.assumed[part.id]?.ability == .media { return }
+    guard part.answers, let setting = asked[part.id]?.setting, confirms(part, setting) else {
+      return
+    }
     end(part.id)
   }
 
   /// The server asks it nothing any more: it is there, it is stuck, or it ended without a word, and that is said.
   private func ended(_ part: HousePart, _ setting: HouseSetting) {
+    let confirmed = confirms(part, setting)
     end(part.id)
-    guard part.answers, !part.has(setting), part.told(.lock)?.word != "jammed" else { return }
+    guard part.answers, !confirmed, part.told(.lock)?.word != "jammed" else { return }
     say(.didNotConfirm, of: part.id)
   }
 
@@ -413,7 +431,8 @@ public final class RoomsModel {
   public func act(_ id: PartId, _ setting: HouseSetting) {
     guard canAct else { return say(.notSent, of: id) }
     count += 1
-    let ask = Asked(id: count, setting: setting)
+    let volumeBefore = setting.ability == .media ? told.part(id)?.volume : nil
+    let ask = Asked(id: count, setting: setting, volumeBefore: volumeBefore)
     say(nil, of: id)
     asked[id] = ask
     end(id, ask, after: Self.answerEnd, note: .noWord)
@@ -457,7 +476,7 @@ public final class RoomsModel {
     // A speaker can have turned down the volume without starting to play.
     case "failed" where ask.setting.ability == .media && words?.isEmpty == false:
       end(id)
-      say(.refused(words), of: id, failedMedia: true)
+      say(.refused(words), of: id, media: .failed)
     // Of a thing that is stuck its own word says so.
     case "failed": stop(id, ask, nil)
     // Another wish counts, or the order of the taps was lost: either way this one is not dropped without a word.
@@ -468,19 +487,20 @@ public final class RoomsModel {
 
   private func stop(_ id: PartId, _ ask: Asked, _ note: Note?) {
     guard asked[id] == ask else { return }
-    if case .refused? = note, ask.setting.ability == .media,
-      let volume = ask.setting.value.fields["volume"],
-      told.assumed[id]?.value.fields["volume"] == volume
-    {
-      refusedVolumes.insert(id)
-    }
     end(id)
-    say(note, of: id)
+    if case .refused? = note, ask.setting.ability == .media,
+      let volume = ask.setting.value.fields["volume"]
+    {
+      if told.assumed[id]?.value.fields["volume"] == volume { refusedVolumes.insert(id) }
+      say(note, of: id, media: .refusedVolume)
+    } else {
+      say(note, of: id)
+    }
   }
 
-  private func say(_ note: Note?, of id: PartId, failedMedia: Bool = false) {
+  private func say(_ note: Note?, of id: PartId, media: MediaNote? = nil) {
     fading.removeValue(forKey: id)?.cancel()
-    notes[id] = note.map { ($0, failedMedia) }
+    notes[id] = note.map { ($0, media) }
     guard note != nil else { return }
     fading[id] = Task { [clock] in
       guard (try? await clock.sleep(for: Self.noteEnd)) != nil else { return }
