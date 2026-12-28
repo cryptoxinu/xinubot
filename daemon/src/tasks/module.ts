@@ -40,6 +40,7 @@ import type { Places } from './teach/proposal.ts';
 import { isInQuestion } from './teach/said.ts';
 import { type Doubted, TAUGHT, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
+import { holds, plain } from '../memory/tombstones.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownText } from '../engine/stop-words.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -374,31 +375,58 @@ export function tasksModule(): DaemonModule {
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
         // The question of code asked for these too. One of the bot was about something else.
         const inDoubt = run.missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
-        const names = [...run.missing, ...inDoubt.map((i) => i.name)];
-        const wanted = task.inputs.filter((i) => names.includes(i.name));
-        const found = new Map(
-          wanted.flatMap((i) => {
-            const value = valueIn(i, answer, today);
-            return value === null ? [] : [[i.name, value] as const];
-          }),
-        );
-        const left = wanted.filter((i) => !found.has(i.name));
+        // Reserve explicitly labelled clauses for their field. Only the rest can answer the missing inputs.
+        const labelled = new Map<string, string>();
+        const missing = task.inputs.filter((i) => run.missing.includes(i.name));
+        const openInputs = task.inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
+        // Split sentences as well as clauses, keeping the colon of a label and the punctuation inside amounts.
+        const parts = answer.split(/[.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+/iu);
+        const remaining = parts.filter((part) => {
+          const named = openInputs.filter((i) => holds(plain(part), plain(i.name)));
+          if (named.length === 0) return true;
+          const [only] = named;
+          if (named.length === 1 && only !== undefined) {
+            const label = new RegExp(RegExp.escape(only.name), 'iu');
+            const words = part.replace(label, '').replace(/^[:\s-]+/u, '');
+            const value = valueIn(only, words, today) ?? (only.type === 'text' ? words.trim() : null);
+            if (value !== null && value !== '') labelled.set(only.name, value.slice(0, 200));
+          }
+          return false;
+        });
+        const rest = remaining.length === parts.length ? answer : remaining.join(' ').trim();
+        // Only inputs read from the same words compete for a value. A reserved clause has its own occurrence.
+        const found = new Map<string, string>();
+        for (const i of missing) {
+          const value = valueIn(i, rest, today);
+          if (value !== null && ![...found.values()].includes(value)) found.set(i.name, value);
+        }
+        const left = missing.filter((i) => !found.has(i.name));
         const [only] = left;
         const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
         // With one thing to say, the sentence is the answer to it.
-        if (left.length === 1 && wanted.length === 1 && isFree && answer.trim() !== '')
+        if (left.length === 1 && missing.length === 1 && isFree && rest.trim() !== '')
           found.set(
             only.name,
-            answer
+            rest
               .trim()
               .replace(/[.!]+$/u, '')
               .slice(0, 200),
           );
-        else if (left.length > 0) {
+        else if (left.length > 0 && rest.trim() !== '') {
           const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
-          for (const [name, value] of await valuesFrom(writer, of, answer, left, ctx.signal))
-            found.set(name, value);
+          for (const [name, value] of await valuesFrom(writer, of, rest, left, ctx.signal))
+            if (![...found.values()].includes(value)) found.set(name, value);
         }
+        for (const [name, value] of labelled) found.set(name, value);
+        // A separate clause may also confirm the value the question showed.
+        for (const i of inDoubt)
+          if (
+            !found.has(i.name) &&
+            remaining.some((part) => plain(part) === plain(i.value)) &&
+            ![...found.values()].some((v) => holds(plain(v), plain(i.value))) &&
+            missing.every((m) => valueIn(m, i.value, today) === null)
+          )
+            found.set(i.name, i.value);
         const known: InputValue[] = [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;

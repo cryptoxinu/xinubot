@@ -294,7 +294,6 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
       const doubts = STAYS_HERE.has(a.effect)
         ? []
         : tasks
-            .filter((x) => x.isLater !== true)
             .flatMap(({ row }) => openOf(row).map((i) => ofDoubt(row, i)))
             .filter((id) => !saidYes(r, rootId, id));
       const asks = (ruleIds: string[]): WorkSays => ({ answer: 'ask', ruleIds: [...ruleIds, ...doubts] });

@@ -232,6 +232,7 @@ export function knownPage(facts: readonly FactOut[], people: readonly PersonOut[
       (f.reason === null ? '' : `<span class="second">Because ${escaped(f.reason)}</span>`) +
       `<span class="second">Since ${dates.day(f.from)}${until}` +
       `${next === undefined ? '' : `. Then: ${escaped(next.value)}`}` +
+      `${f.unsure === true ? '. Not settled, it may have changed or be over' : ''}` +
       `${beside.length === 0 ? '' : `. Not settled, as you also said: ${beside.join('; ')}`}</span></li>`
     );
   };
