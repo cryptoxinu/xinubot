@@ -20,12 +20,14 @@ import { requireSight } from '../trackers/store.ts';
 import type { FieldDef } from '../trackers/types.ts';
 import { shown } from '../trackers/values.ts';
 import { withoutUnseen } from '../documents/make/letters.ts';
+import { isOwnWork, readBefore } from './read-before.ts';
 import type { FieldType } from './template.ts';
 
 /** Where a value comes from. A model names the place, and code reads the value there (rule 4). */
 export type SourceRef =
   | { tracker: { collection: string; record: string; field: string; rev: number } }
   | { file: { path: string; page?: number }; quote: string }
+  | { read: { ref: string }; quote: string }
   | { ownerWords: { messageId?: string; quote: string } };
 /** The value of a field as a version keeps it, with the place it was read at. */
 export interface Field {
@@ -45,7 +47,7 @@ const object = (properties: Record<string, Json>, required: string[]): Json => (
   ...{ type: 'object', properties, required, additionalProperties: false },
 });
 const QUOTE: Json = { type: 'string', minLength: 1, maxLength: 500 };
-/** One of three forms. `refOf` holds it to one, as most providers take no choice between forms. */
+/** One of four forms. `refOf` holds it to one, as most providers take no choice between forms. */
 export const SOURCE: Json = {
   ...{ type: 'object', additionalProperties: false },
   properties: {
@@ -60,11 +62,12 @@ export const SOURCE: Json = {
       { path: { type: 'string', minLength: 1, maxLength: 4096 }, page: { type: 'integer', minimum: 1 } },
       ['path'],
     ),
+    read: object({ ref: { type: 'string', minLength: 1, maxLength: 2048 } }, ['ref']),
     quote: QUOTE,
     ownerWords: object({ messageId: { type: 'string', maxLength: 40 }, quote: QUOTE }, ['quote']),
   },
   description:
-    'one of: {tracker} a cell at its revision; {file, quote}; {ownerWords} what the owner wrote in this conversation, the newest message that has it. quote: the value alone, letter for letter, such as "3 March 2027"',
+    'one of: {tracker} a cell at its revision; {file, quote}, never a file that you wrote yourself; {read, quote} a web page or a mail that you read in this conversation, ref: its address or messageId; {ownerWords} what the owner wrote in this conversation, the newest message that has it. quote: the value alone, letter for letter, such as "3 March 2027"',
 };
 
 const wrong = (why: string, field = 'source'): never => {
@@ -77,9 +80,9 @@ export function refOf(given: unknown): SourceRef {
   const keys = Object.keys(given as object)
     .sort()
     .join();
-  return keys === 'tracker' || keys === 'ownerWords' || keys === 'file,quote'
+  return keys === 'tracker' || keys === 'ownerWords' || keys === 'file,quote' || keys === 'quote,read'
     ? (given as SourceRef)
-    : wrong('a source is a tracker, or a file with its quote, or ownerWords');
+    : wrong('a source is a tracker, or a file or something read with its quote, or ownerWords');
 }
 
 export interface SourceParts {
@@ -106,14 +109,25 @@ export async function readSource(
   if ('tracker' in ref) return p.store().readTx((r) => cell(r, ref.tracker, ctx, o.type));
   if ('ownerWords' in ref) {
     const { quote } = ref.ownerWords;
-    const { id, words } = p.store().readTx((r) => messageWith(r, ref.ownerWords, ctx));
+    const { id, words, isAgain } = p.store().readTx((r) => messageWith(r, ref.ownerWords, ctx));
     const field = {
-      ...formed(quote, words, o),
+      ...formed(quote, words, { ...o, isAgain }),
       ...{ source: { ownerWords: { messageId: id, quote } }, from: 'What you wrote in this chat' },
     };
     return { field, labels: NONE, message: words };
   }
   const { quote } = ref;
+  if ('read' in ref) {
+    const asked = { threadId: ctx.threadId, ref: ref.read.ref, holds: (text: string) => holds(text, quote) };
+    const found = p.store().readTx((r) => readBefore(r, ctx.blobs, asked));
+    if (found === null)
+      return wrong('no page or mail with this ref that was read in this conversation holds the quote');
+    const field = {
+      ...formed(quote, found.text, o),
+      ...{ source: { read: { ref: ref.read.ref }, quote }, from: found.name.slice(0, 300) },
+    };
+    return { field, labels: found.labels };
+  }
   const { path, page } = ref.file;
   const file = await docFile(p.files(), path, ctx);
   const { answer, tags } = await p
@@ -126,7 +140,9 @@ export async function readSource(
   const text = pages[at - 1];
   if (text === undefined || !holds(text, quote)) return wrong('the quote does not stand in this file');
   const tag = tags.input ?? '';
-  const { labels } = await file.knownOf(tag);
+  const { labels, origin } = await file.knownOf(tag);
+  if (origin === 'agent' || p.store().readTx((r) => isOwnWork(r, ctx.blobs, ctx.threadId, tag)))
+    return wrong('you wrote this file yourself, so it proves nothing. Name the place that its value is from');
   const name = plainName(file.name, tag);
   return {
     field: {
@@ -184,17 +200,17 @@ const TYPES: Partial<Record<FieldDef['type'], FieldType>> = {
   ...{ date: 'date', money: 'money', number: 'number' },
 };
 
-/** The message of the owner that holds the words, in this conversation alone. */
+/** The message of the owner that holds the words, in this conversation alone. `isAgain`: they have written them twice. */
 function messageWith(
   r: Reader,
   { messageId, quote }: { messageId?: string; quote: string },
   { threadId, space }: ToolContext,
-): { id: string; words: string } {
-  const all = ownMessages(r, threadId, space).filter((m) => messageId === undefined || m.id === messageId);
-  return (
-    all.find((m) => holds(m.words, quote)) ??
-    wrong('the owner has not written this in this conversation. Quote their own words, or ask them')
-  );
+): { id: string; words: string; isAgain: boolean } {
+  const all = ownMessages(r, threadId, space).filter((m) => holds(m.words, quote));
+  const one = all.find((m) => messageId === undefined || m.id === messageId);
+  return one === undefined
+    ? wrong('the owner has not written this in this conversation. Quote their own words, or ask them')
+    : { ...one, isAgain: all.length > 1 };
 }
 /** What the owner has typed or spoken in this conversation, the newest first. */
 export const ownMessages = (r: Reader, threadId: string, space: string): { id: string; words: string }[] =>
@@ -235,24 +251,27 @@ export function dayWords(day: string): string {
 const DAY_ALONE = /^(\d{1,2})(?:st|nd|rd|th)?\.? (?:of )?(\p{L}+)\.?$/u;
 const MONTH_ALONE = /^(\p{L}+)\.? (\d{1,2})(?:st|nd|rd|th)?$/u;
 
-/** The value in the form of the page. What can be read in two ways is not guessed (rule 15). */
+/**
+ * The value in the form of the page. What can be read in two ways is not guessed (rule 15). `isAgain`: the owner was asked and
+ * has written the same once more, so it stands as they write it.
+ */
 function formed(
   quote: string,
   text: string,
-  { type, before }: { type?: FieldType; before?: Field },
+  { type, before, isAgain = false }: { type?: FieldType; before?: Field; isAgain?: boolean },
 ): Pick<Field, 'type' | 'value' | 'day'> {
   const value = squeezed(quote);
   // The template wants its words as they are, and even so nobody can tell what 03/04/2027 is.
-  if (type === 'text') return { type, value: clear(value) };
+  if (type === 'text') return { type, value: isAgain ? value : clear(value) };
   if (type === 'date' || (type === undefined && isDate(value, before))) {
     const day = dayOf(value, text, before?.day);
     return { type: 'date', value: dayWords(day), day };
   }
   const read = numberText(value);
-  if (type === undefined && read === null) return { type: 'text', value: clear(value) };
+  if (type === undefined && read === null) return { type: 'text', value: isAgain ? value : clear(value) };
   if (!/\d/.test(value)) return wrong(`"${value}" is no ${type === 'money' ? 'amount' : 'number'}`);
-  // 1.234 is a little more than one, or more than a thousand.
-  if (/^[^\d]*\d{1,3}[.,]\d{3}[^\d]*$/.test(value)) return twoNumbers(value);
+  // 1.234 is a little more than one, or more than a thousand. With a comma it is a thousand, as English writes it.
+  if (!isAgain && /^[^\d]*\d{1,3}\.\d{3}[^\d]*$/.test(value)) return twoNumbers(value);
   return { type: type ?? (read?.unit === undefined ? 'number' : 'money'), value };
 }
 const twoNumbers = (value: string): never =>
@@ -269,7 +288,7 @@ function isDate(value: string, before: Field | undefined): boolean {
 }
 const DAY_IN_WORDS = /(?<![\d./-])\d{1,4}([./-])\d{1,2}\1\d{1,4}(?![\d/-]|\.\d)/g;
 const AMOUNT_IN_WORDS =
-  /(?:(?<![\p{L}.])([\p{L}\p{Sc}.]{1,4})\s?)?(?<![\d.,'’])(\d{1,3}[.,]\d{3})(?![\d'’]|[.,]\d)(?:\s?([\p{L}\p{Sc}]{1,4})(?!\p{L}))?/gu;
+  /(?:(?<![\p{L}.])([\p{L}\p{Sc}.]{1,4})\s?)?(?<![\d.,'’])(\d{1,3}\.\d{3})(?![\d'’]|[.,]\d)(?:\s?([\p{L}\p{Sc}]{1,4})(?!\p{L}))?/gu;
 /** Words, as long as no day and no amount among them can mean two things. */
 function clear(value: string): string {
   for (const [day] of value.matchAll(DAY_IN_WORDS)) {
