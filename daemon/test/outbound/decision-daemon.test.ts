@@ -72,6 +72,8 @@ async function letters(t: TestContext) {
 for (const said of [
   'Email Dana only with my approval.',
   'Email Dana only after I have explicitly approved it.',
+  'Email Dana only after I give my explicit approval.',
+  'Email Dana once I’ve granted approval.',
 ])
   test(`daemon.conditional: ${said}`, async (t) => {
     const { d, mails, draft } = await letters(t);
@@ -83,23 +85,35 @@ for (const said of [
   });
 
 // Recreate the old editor's context and let 0177 and 0192 do their own backfills before the next upgrade.
-function upgraded(root: string, next: Draft, loseFirst: boolean, loseProof = false) {
+function upgraded(
+  root: string,
+  next: Draft,
+  loseFirst: boolean,
+  history: 'modern' | 'unsigned' | 'before68' | 'unresolved' | 'native' = 'modern',
+) {
   const db = openDatabase(':memory:', { waitMs: 0 });
   try {
     const all = shippedMigrations();
+    const legacy = history === 'before68' || history === 'unresolved';
     migrate(
       db,
-      all.filter((m) => m.version < 177),
+      all.filter((m) => m.version < (legacy ? 68 : 177)),
       0,
     );
     db.prepare('ATTACH ? AS sample').run([dataDir(root).database]);
     db.exec(`
+      -- As in openStore, the first open writes the epoch after its migrations, before any decisions.
+      INSERT INTO meta SELECT * FROM sample.meta WHERE key = 'epoch';
       INSERT INTO threads SELECT * FROM sample.threads;
       INSERT INTO actions SELECT * FROM sample.actions;
-      INSERT INTO approvals SELECT * FROM sample.approvals;
       INSERT INTO drafts SELECT * FROM sample.drafts;
       UPDATE drafts SET context = json_remove(context, '$.touched', '$.acted', '$.shown');
     `);
+    if (legacy)
+      db.exec(`INSERT INTO approvals
+        SELECT id, action_id, decision, device_id, body, key_id, signature, consumed_at, expires_at, created_at
+        FROM sample.approvals ORDER BY rowid`);
+    else db.exec('INSERT INTO approvals SELECT * FROM sample.approvals');
     let missing = 0;
     if (loseFirst) {
       const approved = db
@@ -113,14 +127,34 @@ function upgraded(root: string, next: Draft, loseFirst: boolean, loseProof = fal
     }
     db.prepare('INSERT INTO events SELECT * FROM sample.events WHERE seq <> ?').run([missing]);
     db.exec('DETACH sample');
-    if (loseProof) db.exec('DELETE FROM approvals');
+    if (history === 'unsigned') db.exec('DELETE FROM approvals');
+    if (history === 'unresolved' || history === 'native')
+      db.exec("UPDATE events SET payload = '{}' WHERE type = 'approval.resolved'");
+    if (history === 'native')
+      db.exec(
+        "UPDATE events SET payload = '{}' WHERE type = 'action.state' AND payload ->> 'state' = 'approved'",
+      );
     const boundary = lastEvent(db);
     migrate(
       db,
-      all.filter((m) => m.version <= 192),
+      all.filter((m) => m.version <= 196),
       1,
     );
+    // 0068 mistook the surviving Undo announcement for the signature. 0196 copied that number.
+    if (legacy && loseFirst) {
+      const row = db
+        .prepare(
+          `SELECT p.seq, d.context ->> 'acted' AS acted, h.context ->> 'acted' AS discarded
+           FROM drafts d JOIN approvals p ON p.action_id = d.action_id
+           JOIN drafts h ON h.state = 'discarded' WHERE d.state = 'sent'`,
+        )
+        .get();
+      assert.ok(row && Number(row['seq']) > Number(row['discarded']));
+      assert.equal(row['acted'], row['seq']);
+    }
     migrate(db, all, 2);
+    // Dispatch of a draft still in Undo will read the approval again.
+    if (legacy && loseFirst) assert.equal(db.prepare('SELECT seq FROM approvals').get()?.['seq'], 0);
     return actsOn(db, next).map((a) => {
       assert.equal(a.n, boundary);
       return a.draftId;
@@ -171,5 +205,12 @@ for (const later of ['signature', 'discard'] as const)
       held ? ['open', 1, 0] : ['sent', 2, 1],
       next.context.notSent,
     );
-    if (held) assert.deepEqual(upgraded(d.root, next, true, true), expected);
+    if (held) assert.deepEqual(upgraded(d.root, next, true, 'unsigned'), expected);
+    assert.deepEqual(upgraded(d.root, next, false, 'before68'), expected);
+    assert.deepEqual(upgraded(d.root, next, false, 'native'), expected);
+    if (held)
+      assert.deepEqual(
+        [upgraded(d.root, next, true, 'before68'), upgraded(d.root, next, true, 'unresolved')],
+        [expected, expected],
+      );
   });

@@ -274,7 +274,9 @@ test('migrate.sheets_online: a tracker that followed a file in a folder follows 
 test('migrate.drafts_know_more: a filled database keeps its drafts, and what is new begins empty', (t) => {
   const shipped = shippedMigrations();
   // The draft decision migrations need the context column added by 0035.
-  const s = tempStore(t, { migrations: shipped.filter((m) => ![35, 177, 192, 196].includes(m.version)) });
+  const s = tempStore(t, {
+    migrations: shipped.filter((m) => ![35, 177, 192, 196, 201].includes(m.version)),
+  });
   s.close();
   const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
   const states = ['open', 'prepared', 'sent'];
@@ -344,8 +346,8 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
 test('migrate.numbers: what the owner said before has its number in the order in which it was written', (t) => {
   const shipped = shippedMigrations();
   const s = tempStore(t, {
-    // 0196 reads the signature boundary added by 0068. Run both when the old store reopens.
-    migrations: shipped.filter((m) => ![68, 196].includes(m.version)),
+    // Both draft repairs read the signature boundary added by 0068.
+    migrations: shipped.filter((m) => ![68, 196, 201].includes(m.version)),
   });
   const thread = s.thread();
   s.close();

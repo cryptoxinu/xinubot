@@ -46,6 +46,8 @@ const NO_MORE = new RegExp(
 
 const TEXT =
   '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
+const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly )?";
+const ASSENT = '(?:ok|okay|approval|confirmation|permission|go[- ]ahead|sign[- ]?off)';
 const LOOKS = [
   `\\bshow me (?:${TEXT}|first|before|what you)\\b`,
   `\\bshow ${TEXT} to me\\b`,
@@ -53,7 +55,8 @@ const LOOKS = [
   `\\bi(?:'d| would|'ll| will)? (?:want|need|like) to (?:first )?(?:see|look at|check|read|review|approve) ${TEXT}\\b`,
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
-  "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly )?(?:approved?|confirm(?:ed)?|review(?:ed)?|check(?:ed)?|read|seen?|agreed?)\\b",
+  `${CONDITION}(?:approved?|confirm(?:ed)?|review(?:ed)?|check(?:ed)?|read|seen?|agreed?)\\b`,
+  `${CONDITION}(?:given?|grant(?:ed)?) (?:you )?(?:(?:my|the) )?(?:(?:explicit|final) )?${ASSENT}\\b`,
   '\\b(?:after|once|when|if|until|with|without) my (?:explicit )?(?:ok|okay|approval|confirmation|review)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
