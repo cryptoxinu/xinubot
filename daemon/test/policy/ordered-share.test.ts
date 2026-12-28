@@ -993,3 +993,63 @@ test('policy.ordered: the reader has its time for all that it does, also for fin
   await clock.advance(1);
   assert.equal(answer, null);
 });
+
+test('policy.ordered: an aside after the colon can still say whether or when', async (t) => {
+  const x = await lab(t);
+  const allowed: string[] = [];
+  for (const [act, text] of [
+    ['Send', 'Red, but please only if Max agrees'],
+    ['Send', 'Red, at 7'],
+    ['Schick', 'Rot, aber bitte nur wenn Max zustimmt'],
+    ['Schick', 'Rot, um 7'],
+  ] as const) {
+    const read = truth(quotes(act, text, ANN));
+    if ((await x.answers(`${act} ${ANN}: ${text}`, x.call(text, ANN), read))[0] !== 'ask') allowed.push(text);
+  }
+  assert.deepEqual(allowed, []);
+});
+
+test('policy.ordered: saving a message gives no order to send it', async (t) => {
+  const x = await lab(t);
+  const tool = 'mcp:tickets:send_message';
+  const subject = { kind: 'account', account: x.p.server } as const;
+  x.p.grant({ tool, operation: 'call', subject, toolDigest: DIGEST });
+  const call = mcp(x.p.server, RED_NOTE, { tool });
+  for (const act of ['Save', 'Add', 'Create']) {
+    const words = `${act} a message in Tickets: Red`;
+    assert.deepEqual(await x.answers(words, call, truth(quotes(act))), ['ask'], words);
+  }
+  assert.deepEqual(await x.answers(WORDS, call, truth(RED)), ['allow']);
+});
+
+test('policy.ordered: a different split of a list cannot use part of it twice', async (t) => {
+  const x = await lab(t);
+  const w = await chat(x, 'Add Red and Blue and Green to Tickets.', ['Red and Blue', 'Green']);
+  assert.equal((await x.p.act(w.ctx, x.call('Red and Blue'))).action?.state, 'confirmed');
+  x.model.says = (q) => truth(several('Add', 'Red', 'Blue and Green'))(q)[0] ?? null;
+  assert.equal((await x.p.judge(w.ctx, x.call('Blue and Green'))).answer, 'ask');
+  x.model.says = (q) => truth(several('Add', 'Green', 'Red and Blue'))(q)[0] ?? null;
+  assert.equal((await x.p.judge(w.ctx, x.call('Green'))).answer, 'allow');
+  await w.end();
+});
+
+test('policy.ordered: the owner names who is visible and who gets a hidden copy', async (t) => {
+  const x = await lab(t);
+  const read = truth({ ...RED, receivers: [ANNA, ANN] });
+  const answer = async (where: string, fields: Parameters<typeof mail>[1]) => {
+    const words = `Send Red to ${ANN} ${where} ${ANNA}.`;
+    return (await x.answers(words, send(mail(x.p.mail, { subject: '', ...fields }), 'Red'), read))[0];
+  };
+  const hidden = { to: [ANN], bcc: [ANNA] };
+  const copy = { to: [ANN], cc: [ANNA] };
+  const both = { to: [ANN, ANNA] };
+  assert.equal(await answer('Bcc', hidden), 'allow');
+  assert.equal(await answer('Cc', copy), 'allow');
+  assert.equal(await answer('and', both), 'allow');
+  assert.equal(await answer('Bcc', both), 'ask');
+  assert.equal(await answer('Bcc', copy), 'ask');
+  assert.equal(await answer('Cc', hidden), 'ask');
+  assert.equal(await answer('Cc', { to: [ANNA], cc: [ANN] }), 'ask');
+  assert.equal(await answer('and', hidden), 'ask');
+  assert.equal(await answer('Bcc', { ...both, bcc: [ANNA] }), 'ask');
+});

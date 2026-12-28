@@ -162,3 +162,26 @@ both('calendar.of_chat, an address that was looked up for a name does not come i
   assert.deepEqual(x.book(sam).mails, [{ to: TOM, about: 'Plan', what: 'invited' }]);
   await w.end();
 });
+
+for (const what of ['availability', 'online meeting'] as const)
+  both(`calendar.of_chat, the service changed the ${what} on a direct edit`, async (x, _, p) => {
+    const w = await x.atWork();
+    const made = await make(x, w, 'Gym');
+    const added =
+      what === 'availability'
+        ? { google: { transparency: 'transparent' }, microsoft: { showAs: 'free' } }
+        : { google: { conferenceData: {} }, microsoft: { isOnlineMeeting: true } };
+    x.calendars.spoils = (one, body) =>
+      one.method === 'PATCH' && 'id' in body ? { ...body, ...added[p] } : body;
+    const changed = await x.tool(w, 'update', { ...nameOf(made), changes: { location: 'Atrium' } });
+    x.calendars.spoils = null;
+    assert.equal(factsOf(changed)['done'], 'update', textOf(changed));
+    assert.equal(eventIn(changed)[what === 'availability' ? 'shownAsFree' : 'online'], true);
+    assert.deepEqual([changed.labels?.private, changed.labels?.untrusted, changed.origin], [
+      true,
+      true,
+      'untrusted',
+    ]);
+    assert.equal(x.actionOf(changed).receipt?.ref?.['ofChat'], undefined);
+    await w.end();
+  });

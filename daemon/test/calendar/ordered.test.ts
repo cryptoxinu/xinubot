@@ -325,3 +325,27 @@ test('calendar.ordered: an order is used once, and a refusal ends it', async (t)
   assert.equal((await x.tool(next, 'create', event)).wait?.needs, 'approval', 'they have refused it');
   await next.end();
 });
+
+test('calendar.ordered: the whole list after invite names guests, even beside event details', async (t) => {
+  const { tries } = await lab(t);
+  const words = 'Invite Tom and Anna to dinner on Monday at 7.';
+  const quoted = { ...TRUTH, act: 'Invite', invites: 'Invite Tom', content: ['dinner', 'Anna'] };
+  const event = { ...DINNER, title: 'Dinner' };
+  assert.ok((await tries(words, { ...event, notes: 'Anna' }, quoted)).asks);
+  assert.ok((await tries(words, { ...event, location: 'Anna' }, quoted)).asks);
+  assert.ok((await tries(words, { ...event, title: 'Anna', notes: 'Dinner' }, quoted)).asks);
+  assert.ok(
+    (await tries(words, { ...event, title: 'Anna to dinner' }, { ...quoted, content: ['Anna to dinner'] }))
+      .asks,
+  );
+});
+
+test('calendar.ordered: title, place and notes each need their own words', async (t) => {
+  const { tries } = await lab(t);
+  const words = 'Invite Tom to dinner at Atrium on Monday at 7.';
+  const quoted = { ...TRUTH, act: 'Invite', invites: 'Invite Tom', content: ['dinner', 'Atrium'] };
+  const event = { ...DINNER, title: 'Dinner' };
+  assert.ok((await tries(words, { ...event, notes: 'Atrium' }, quoted)).asks);
+  assert.ok((await tries(words, { ...event, title: 'Atrium', location: 'Dinner' }, quoted)).asks);
+  assert.ok(!(await tries(words, { ...event, location: 'Atrium' }, quoted)).asks);
+});
