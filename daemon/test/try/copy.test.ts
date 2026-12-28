@@ -189,7 +189,9 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
     kept.map((row) => row['reserved_from']),
     [null],
   );
-  const meta = db.prepare("SELECT key, value FROM meta WHERE key IN ('expected_back_at', 'owner_place') OR key GLOB 'paused*'");
+  const meta = db.prepare(
+    "SELECT key, value FROM meta WHERE key IN ('expected_back_at', 'owner_place') OR key GLOB 'paused*'",
+  );
   assert.deepEqual(
     meta.all().map((row) => ({ ...row })),
     [{ key: 'paused', value: '0' }],
