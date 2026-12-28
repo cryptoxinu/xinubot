@@ -177,7 +177,12 @@ import XinuSync
     let kept = try #require(typing.kept)
     var reopened = DraftTyping(original)
     reopened.goOn(from: kept)
-    for var editor in [typing, reopened.afterRefusal(conflict)] {
+    var typingDuringRead = DraftTyping(original)
+    typingDuringRead.now.text = "Later."
+    typingDuringRead.goOn(from: kept)
+    #expect(typingDuringRead.now.text == "Later.")
+    typingDuringRead.now.text = original.text
+    for var editor in [typing, reopened.afterRefusal(conflict), typingDuringRead] {
       #expect(editor.needsXReview(original))
       #expect(editor.actions(card, gap, catalog: catalog).isEmpty)
       editor.meet(saved)
@@ -202,7 +207,8 @@ import XinuSync
     reopened.goOn(from: kept)
     #expect(reopened.now.text.utf8.elementsEqual(edited.utf8))
     #expect(reopened.needsXReview(original) && reopened.isChanged(original))
-    #expect(reopened.actions(samples.card(.draft(original)), CardStatus(), catalog: catalog).isEmpty)
+    let card = samples.card(.draft(original))
+    #expect(reopened.actions(card, CardStatus(), catalog: catalog).isEmpty)
 
     // An older half-written post must not replace a byte-only edit made during the read.
     var older = DraftTyping(original)
