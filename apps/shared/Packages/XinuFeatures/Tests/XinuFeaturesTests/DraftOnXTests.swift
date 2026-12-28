@@ -59,6 +59,47 @@ import XinuSync
     }
   }
 
+  @Test func savingOnlyOuterSpacesNeedsNoNewRevision() throws {
+    let body = Samples.onX(["At nine."])
+    let original = try draft(body)
+    var typing = DraftTyping(original)
+    typing.now.text = "\u{FEFF} At nine.\u{A0}\r\n"
+    #expect(typing.needsXReview(original))
+    typing.submitting(rev: original.rev)
+    #expect(typing.now.text == original.text)
+    #expect(typing.kept == nil)
+    let actions = typing.actions(samples.card(body), CardStatus(), catalog: catalog)
+    #expect(actions.contains { $0.id == "send" })
+  }
+
+  @Test func aLinkWithANewlineWaitsForItsSavedEstimate() throws {
+    let body = Samples.onX(["At nine."])
+    let original = try draft(body)
+    let link = "See https://garden.org/a"
+    var typing = DraftTyping(original)
+    typing.now.text = link + "\n"
+    typing.submitting(rev: original.rev)
+    #expect(typing.actions(samples.card(body), CardStatus(), catalog: catalog).isEmpty)
+    var saved = try draft(Samples.onX([link], price: 200_000))
+    saved.rev += 1
+    let refreshed = samples.card(.draft(saved))
+    var stillTyping = typing
+    stillTyping.now.text += " More."
+    stillTyping.meet(saved)
+    #expect(stillTyping.now.text.hasSuffix(" More."))
+    #expect(stillTyping.actions(refreshed, CardStatus(), catalog: catalog).isEmpty)
+    typing.meet(saved)
+    #expect(typing.now.text == link && !typing.isBehind)
+    #expect(typing.kept == nil)
+    let send = try #require(
+      typing.actions(refreshed, CardStatus(), catalog: catalog).first { $0.id == "send" })
+    guard case .sign(.draft(_, let rev, _, let text, _)) = send.effect else {
+      Issue.record("Missing signed draft")
+      return
+    }
+    #expect(rev == saved.rev && text == link)
+  }
+
   @Test func anAddressOnlyReplyConfirmsTheExactPost() async throws {
     var reply = try draft(Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x))
     reply.x?.answers = nil
