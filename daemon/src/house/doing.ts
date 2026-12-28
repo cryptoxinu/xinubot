@@ -144,6 +144,13 @@ export class Doings {
         step.outcome = { ...end, result: 'replaced', words: replaced(part.name) };
         return;
       }
+      // A room can rejoin between the first answer and this transaction.
+      const media = stateOf(part.state, 'media')?.value;
+      if (target.value === 'alone' && !isWhatWasAsked('media', 'alone', media ?? null)) {
+        const words = 'I could not confirm the room was still separate.';
+        step.outcome = { ...end, result: 'no_answer', words };
+        return;
+      }
       const started = this.#p.house.start(t, [volume], f.cause);
       noteCard(t, cardId, started);
       return started;

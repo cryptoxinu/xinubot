@@ -172,8 +172,9 @@ test('daemon.house_speakers: a muted follower cannot confirm an audible volume',
   assert.equal(kitchen.asked.filter((a) => a === 'SetMute 0').length, 1);
   assert.equal(result?.result, 'failed');
   assert.match(result.words ?? '', /mute/);
-  await d.phone.change('POST', '/house/read', { part: part.id });
   const sound = now(d).parts[0]?.state.find((s) => s.ability === 'media');
   assert.deepEqual(sound?.value, { volume: 12, muted: true });
+  await d.phone.change('POST', '/house/read', { part: part.id });
+  assert.equal(now(d).parts[0]?.reach, 'ok');
   assert.deepEqual(hall.asked, []);
 });
