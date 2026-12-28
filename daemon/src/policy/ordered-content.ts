@@ -42,19 +42,35 @@ const goesOn = (raw: string): boolean =>
     raw.replaceAll(/(?<!\p{L})(?:dr|mr|mrs|ms|prof|st|e\.g|i\.e|z\.b|p\.m|a\.m|approx|vs|sra?)\.\s/giu, 'x '),
   );
 /** "at 7" and "um sieben Uhr" can both say when the bot is to do it. */
-const HOUR = [
-  'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter',
-  'eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|viertel',
-  'dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|achtzehn|neunzehn|zwanzig|einundzwanzig|zweiundzwanzig|dreiundzwanzig',
-].join('|');
+const HOURS = [
+  /at\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midnight)/,
+  /um\s+(?:eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|viertel|mittag|mitternacht)/,
+  /um\s+(?:dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|achtzehn|neunzehn|zwanzig|(?:ein|zwei|drei)undzwanzig)/,
+  /à\s+(?:une\s+heure|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|midi|minuit)/,
+  /à\s+(?:treize|quatorze|quinze|seize|vingt)/,
+  /las\s+(?:dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)/,
+  /las\s+(?:trece|catorce|quince|dieciséis|diecisiete|dieciocho|diecinueve|veinte|veintiuna|veintidós|veintitrés)/,
+  /a\s+la\s+(?:una|1)|al\s+mediodía|a\s+medianoche/,
+  /alle\s+(?:due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici)/,
+  /alle\s+(?:tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove|venti|ventuno|ventidue|ventitré)/,
+  /all'una|a\s+(?:mezzogiorno|mezzanotte)/,
+  /às\s+(?:duas|três|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)/,
+  /às\s+(?:treze|catorze|quatorze|quinze|dez[ae]sseis|dez[ae]ssete|dezoito|dez[ae]nove|vinte)/,
+  /à\s+(?:uma|meia-noite)|ao\s+meio-dia/,
+  /om\s+(?:een|één|twee|drie|vier|vijf|zes|zeven|acht|negen|tien|elf|twaalf|half|kwart|middernacht)/,
+  /om\s+(?:dertien|veertien|vijftien|zestien|zeventien|achttien|negentien|twintig|(?:eenen|tweeën|drieën)twintig)/,
+];
 const AT_A_TIME = new RegExp(
-  String.raw`(?<!\p{L})(?:at|um|à|às|alle|om|las)\s+(?:\d|(?:${HOUR})(?!\p{L}))`,
+  String.raw`(?<!\p{L})(?:(?:at|um|à|às|alle|om|las)\s+\d|(?:${HOURS.map((h) => h.source).join('|')})(?!\p{L}))`,
   'iu',
 );
 /** Stronger than "as" or "or": these can put a condition on the act even within the first clause. */
 const CONDITIONS = words(`
-  if when once unless until till provided assuming wenn falls sobald bis sofern
-  si quand cuando se quando als zodra tenzij
+  if when once unless until till provided assuming after before
+  wenn falls sobald bis sofern nach nachdem vor bevor
+  si quand dès après avant cuando hasta después antes
+  se quando appena finché dopo prima até após depois
+  als zodra totdat tot na nadat voor voordat tenzij
 `);
 
 /** A condition can follow any number of words of courtesy, even in a short aside. */

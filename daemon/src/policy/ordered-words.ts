@@ -75,7 +75,7 @@ export function orders(
   const word = plain(act).toLowerCase();
   const possible = LANGUAGES.filter((l) => l.adds.has(word) || l.sends.has(word) || l.infinitives.has(word));
   for (const l of possible) {
-    const found = ordersIn(l, possible, plain(message), read, out, bot);
+    const found = ordersIn(l, possible, message, read, out, bot);
     if (found !== null) return found;
   }
   return null;
@@ -85,11 +85,12 @@ export function orders(
 function ordersIn(
   l: Language,
   possible: readonly Language[],
-  text: string,
+  message: string,
   { act, receivers, content }: OrderRead,
   out: Outgoing,
   bot: readonly string[],
 ): { part?: string } | null {
+  const text = plain(message);
   const taken: Span[] = [];
   const quotes = [
     ...[...new Set(receivers.map((q) => plain(q).trim()))].map((quote) => ({ quote, isContent: false })),
@@ -107,6 +108,7 @@ function ordersIn(
       const { led, ...span } = withLead(text, whole, l);
       const isPoint = span.from < whole.from && led === null;
       const isMarked = whole.from !== at.from;
+      if (isMarked && !keepsWording(message, at, out.values)) return null;
       things.push({ ...span, value: folded(quote), raw: quote, isMarked, isPoint, isLed: led === true });
     } else places.push({ ...withPlace(text, whole), quote });
     taken.push(isContent ? (things.at(-1) ?? whole) : (places.at(-1) ?? whole));
@@ -180,6 +182,14 @@ export function withMarks(text: string, at: Span): Span {
   const isPair = isMark(before) && isMark(behind) && (before === "'") === (behind === "'");
   return isPair ? { from: at.from - 1, to: at.to + 1 } : at;
 }
+/** Compare the inside of the owner's marks before folding case, apostrophes, spaces or punctuation.
+ * A list can name items that this act leaves for another call. */
+export function keepsWording(message: string, at: Span, values: readonly string[]): boolean {
+  const written = message.normalize('NFC').slice(at.from, at.to);
+  const key = folded(written);
+  return values.every((v) => folded(v) !== key || v.normalize('NFC') === written);
+}
+
 /** "my Tickets list", "the list Tickets". */
 function withPlace(text: string, { from, to }: Span): Span {
   const behind = new RegExp(`^\\s+${PLACES}(?!\\p{L})`, 'iu').exec(text.slice(to))?.[0].length ?? 0;

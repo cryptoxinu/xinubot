@@ -408,14 +408,22 @@ for (const title of ['"dinner with Tom"', '“dinner with Tom”'])
     const words = `Put ${title} on Monday at 7 and invite him`;
     const event = { ...DINNER, title: 'dinner with Tom' };
     assert.equal((await tries(words, event, TRUTH)).asks, false);
-    assert.deepEqual(x.book(sam).mails.map((m) => m.to), [TOM]);
+    assert.deepEqual(
+      x.book(sam).mails.map((m) => m.to),
+      [TOM],
+    );
   });
 
 test('calendar.ordered: a marked event title keeps its exact wording', async (t) => {
   const { x, tries } = await lab(t);
   const words = 'Invite Tom to “Call US!” on Monday at 7 pm';
-  const quoted = { act: 'Invite', invites: 'Invite Tom', content: ['Call US!'], begins: ['on Monday at 7 pm'] };
-  const order = { ...TRUTH, ...quoted };
+  const order = {
+    ...TRUTH,
+    act: 'Invite',
+    invites: 'Invite Tom',
+    content: ['Call US!'],
+    begins: ['on Monday at 7 pm'],
+  };
   assert.ok((await tries(words, { ...DINNER, title: 'Call us' }, order)).asks);
   assert.deepEqual(x.book(sam).mails, []);
 });

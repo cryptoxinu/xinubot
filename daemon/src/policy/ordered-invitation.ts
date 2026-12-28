@@ -12,7 +12,7 @@ import { isKnown } from './correspondents.ts';
 import { type Span, isWholeThing } from './ordered-content.ts';
 import { EN, words } from './ordered-lists.ts';
 import { type OwnersWords, calledIn, isUsed, saidByOwner } from './ordered-share.ts';
-import { folded, placeOf, placeOfAct, plain, saysNoMore, withMarks } from './ordered-words.ts';
+import { folded, keepsWording, placeOf, placeOfAct, plain, saysNoMore, withMarks } from './ordered-words.ts';
 import type { OrderAsked } from './order-reader.ts';
 import { type Invited, invitedRule, partsOfDay } from './registries.ts';
 import type { OrderRead } from './types.ts';
@@ -180,6 +180,11 @@ const NOTES = /(?<!\p{L})(?:with\s+)?notes?\s*:?\s+$/iu;
 const ANOTHER_FIELD = /(?:^|[\s,;])(?:at|location|notes?)(?:\s*:|\s+)/iu;
 const TO_EVENT = /^\s+to\s+(?:(?:a|an|the)\s+)?$/iu;
 
+/** The complete span covers the marks. A guest named inside ends just before the closing mark. */
+interface Title extends Span {
+  contentEnd: number;
+}
+
 /** Whether the message is these quotations and nothing more that matters. */
 function accountsFor(message: string, order: OrderRead, event: Invited, bot: readonly string[]): boolean {
   const text = plain(message);
@@ -195,7 +200,7 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
   const placed = new Map<string, Span>();
   const fields = new Set(order.content.map(quoted));
   if (begins.some((x) => fields.has(x))) return false;
-  let title: Span | undefined;
+  let title: Title | undefined;
   // The longest first, so that a word of one is not taken for another.
   for (const quote of [...new Set([...fields, ...begins])].toSorted((a, b) => b.length - a.length)) {
     const at = placeOf(text, quote, spans);
@@ -205,9 +210,10 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
       // A title takes in no word that says when, how or whether.
       const kind = { isMarked: span.from !== at.from, isPoint: false, isLed: false };
       const thing = { ...span, ...kind, value: folded(quote), raw: quote };
+      if (thing.isMarked && !keepsWording(message, at, eventTexts(event))) return false;
       if (!isWholeThing(text, thing, order.receivers, EN)) return false;
       if (!thing.isMarked && ANOTHER_FIELD.test(quote)) return false;
-      if (thing.value === folded(event.title)) title = span;
+      if (thing.value === folded(event.title)) title = { ...span, contentEnd: at.to };
       else {
         const label = thing.value === folded(event.location) ? LOCATION : NOTES;
         const lead = label.exec(text.slice(0, span.from));
@@ -246,7 +252,7 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
 function guestsIn(
   text: string,
   order: OrderRead,
-  o: { invite: Span; who: string; title: Span; spans: readonly Span[] },
+  o: { invite: Span; who: string; title: Title; spans: readonly Span[] },
 ): Span[] | null {
   const isPronoun = (order.receivers.length === 1 ? ONE : SEVERAL).has(o.who.toLowerCase());
   const [from, to] = isPronoun ? [0, o.invite.from] : [o.invite.from, o.invite.to];
@@ -271,7 +277,7 @@ function guestsIn(
   const before = text.slice(title.from, first.from);
   const lead = WITH.exec(before);
   if (lead === null || lead.index + lead[0].length !== before.length) return null;
-  if (last.to === title.to) return [];
+  if (last.to === title.contentEnd) return [];
   const start = title.from + lead.index;
   if (start < title.to || text.slice(title.to, start).trim() !== '') return null;
   return names.some((n) => o.spans.some((s) => n.from < s.to && n.to > s.from)) ? null : names;

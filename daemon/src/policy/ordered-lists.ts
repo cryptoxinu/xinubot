@@ -414,7 +414,7 @@ export const PLACES = `(?:${[
 const HOW_ENDS = /(?:ly|i[sz]ed|isiert|isée?|iz?zad[oa]|izzat[oa]|iseerd)$/u;
 const NO_HOW = words(`
   jelly family july fly lily holly belly butterfly assembly supply reply italy ally bully trolley lolly
-  dolly ply lovely prized sized capsized
+  dolly ply lovely friendly prized sized capsized
 `);
 export const isHow = (w: string, { how }: Language): boolean =>
   how.has(w) || (HOW_ENDS.test(w) && !NO_HOW.has(w));
