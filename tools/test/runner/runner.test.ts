@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
 import { LIMITS, PACKAGES, limitsOf, runTests, selectTests } from '../../src/run-tests.ts';
 import { byCommand } from '../../src/skips.ts';
-import { outdated, partOf } from '../../src/test-parts.ts';
+import { outdated, partOf, weight } from '../../src/test-parts.ts';
 import { NO_LANE_FILE, scratchDir } from '../helpers.ts';
 
 const GOOD = "import { test } from 'node:test'; test('a', () => {});";
@@ -199,7 +199,7 @@ test('runner: every computer divides the files alike, in whatever order it finds
 
 test('runner: the parts are even by time, and a file that runs alone counts for the ones it holds up', () => {
   const short = Array.from({ length: 42 }, (_, i) => `daemon/test/a/f${i}.test.ts`);
-  const long = ['daemon/test/backup/destination.test.ts', 'daemon/test/memory/ending.test.ts'];
+  const long = ['daemon/test/backup/destination.test.ts', 'daemon/test/documents/online-killed.test.ts'];
   for (const part of allParts([...short, ...long], 2)) {
     assert.equal(part.filter((f) => long.includes(f)).length, 1);
     assert.ok(part.length > 15, `${part.length} files`);
@@ -318,6 +318,47 @@ test('runner: a file that never ends is named with what it was at, all its proce
   for (const pid of all) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
 });
 
+test('runner: a run that is cut off says why the tests before it fell, whatever cannot be cleared away', (t) => {
+  const root = scratchDir(t);
+  const area = join(root, 'proto/test/area');
+  const temporary = join(root, 'tmp');
+  for (const folder of [area, temporary]) mkdirSync(folder, { recursive: true });
+  const put = (name: string, text: string): void =>
+    writeFileSync(join(area, `${name}.test.ts`), `import { test } from 'node:test'; ${text}`);
+  put(
+    'a-falls',
+    `test('a.whole', async (t) => {
+       await t.test('a.part', () => { throw new Error('the reason of a'); }); });`,
+  );
+  put('b-loads', "throw new Error('the reason of b');");
+  put(
+    'c-hangs',
+    `import { chmodSync, mkdirSync } from 'node:fs'; import { tmpdir } from 'node:os';
+     test('c.waits', async () => {
+       mkdirSync(tmpdir() + '/locked/in', { recursive: true }); chmodSync(tmpdir() + '/locked', 0o500);
+       await new Promise(() => setInterval(() => {}, 1000)); });`,
+  );
+  const files = selectTests(root, { area: 'area', package: 'proto' });
+  const program = `import { runTests } from ${JSON.stringify(join(import.meta.dirname, '../../src/run-tests.ts'))};
+    process.exitCode = runTests(${JSON.stringify(root)}, ${JSON.stringify(files)}, { limitMs: 8000 });
+    console.error('it goes on');`;
+  const run = spawnSync(process.execPath, ['--input-type=module-typescript', '-e', program], {
+    ...{ encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' },
+    env: { ...process.env, TMPDIR: temporary },
+  });
+  for (const locked of globSync('*/locked', { cwd: temporary })) chmodSync(join(temporary, locked), 0o700);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  const [, said = ''] = run.stderr.split('failed before that: ');
+  assert.match(
+    said,
+    /✖ a\.part \(proto\/test\/area\/a-falls\.test\.ts\)\nError: the reason of a\n/,
+    run.stderr,
+  );
+  assert.doesNotMatch(said, /✖ a\.whole/);
+  assert.match(said, /✖ .*b-loads\.test\.ts \(proto\/test\/area\/b-loads\.test\.ts\)/);
+  assert.match(said, /cannot clear away \S+: .*\nit goes on\n$/);
+});
+
 test('runner: a file ends well before the job does, and a test before its file', () => {
   const minute = 60_000;
   const jobs = { linux: 20 * minute, darwin: 60 * minute };
@@ -350,7 +391,18 @@ const daemonMinutes = (file: string): number | undefined =>
 
 test('runner: the tests of the daemon on a Mac end by themselves, with time for what comes after them', () => {
   assert.equal(daemonMinutes('mac.yml'), 60);
-  assert.ok(LIMITS('darwin', true).limitMs <= (60 - 15) * 60_000);
+  const { limitMs } = LIMITS('darwin', true);
+  assert.ok(limitMs <= (60 - 15) * 60_000);
+  // On Dec 28 a Mac did in 45 minutes what takes a Linux 4,253 and 5,195 seconds of its files. A part that comes near to
+  // the limit is cut off one day, and then nobody hears of the tests behind it: divide by more in mac.yml.
+  const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8')) as {
+    jobs: { daemon: { strategy: { matrix: { part: string[] } } } };
+  };
+  const files = selectTests(ROOT, { package: 'daemon' });
+  for (const part of jobs.daemon.strategy.matrix.part) {
+    const minutes = partOf(files, part).reduce((sum, file) => sum + weight(file), 0) / 94;
+    assert.ok(minutes < (limitMs / 60_000) * 0.8, `${part} takes about ${Math.round(minutes)} minutes`);
+  }
 });
 
 test('runner: the same holds for the run of a lane', { skip: NO_LANE_FILE }, () => {
