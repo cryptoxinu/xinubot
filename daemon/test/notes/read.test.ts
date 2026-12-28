@@ -18,7 +18,6 @@ import {
   notes,
   notesDesk,
   says,
-  sheet,
   works,
 } from '../support/fake-notes.ts';
 import { signs } from '../support/fake-telegram/desk.ts';
@@ -45,9 +44,10 @@ async function run(x: NotesDesk, turns: Turn[], thread?: string): Promise<string
   return x.d.script.seen.slice(from + 1).map(lastResult);
 }
 const stageOnly = async (x: NotesDesk, id: string, folder: typeof HOUSE): Promise<PolicyPendingAnswer> => {
-  const [row] = x.d.rows("SELECT value FROM policy_items WHERE key LIKE 'notes.%' AND state = 'in_force'");
   const value = {
-    ...(JSON.parse(String(row?.['value'])) as JsonObject),
+    v: 1,
+    mac: { id: x.mac.device.id, name: 'Desk' },
+    accounts: [CLOUD],
     folders: [{ id: folder.id, name: folder.name }],
   };
   const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
@@ -164,13 +164,18 @@ for (const change of ['narrowed', 'revoked'] as const) {
     const pending = change === 'narrowed' ? await stageOnly(x, account, HOUSE) : null;
     x.mac.asked.length = 0;
     x.mac.says = 'silent';
-    const listing = x.phone.list(`?choices=${account}`);
+    const port = x.d.host.port('ownerNotes');
+    const listing = port.ask({
+      mac: x.mac.device.id,
+      question: { what: 'look' },
+      signal: new AbortController().signal,
+    });
     await until(() => x.mac.asked.length === 1, 'the Mac is busy listing choices');
     const first = x.mac.asked[0] ?? assert.fail();
     assert.equal(first.what, 'look');
 
     // Observe the real enqueue so the signature cannot change before the reader takes its scope.
-    const { mock } = t.mock.method(x.d.host.port('ownerNotes'), 'ask');
+    const { mock } = t.mock.method(port, 'ask');
     const { id } = x.mac.notes[0] ?? assert.fail();
     const read = change === 'revoked' ? notes('get', { account, id }) : notes('find', { query: 'stove' });
     x.next.push(read, says('Done.'));
@@ -190,7 +195,7 @@ for (const change of ['narrowed', 'revoked'] as const) {
     assert.equal(state, 'succeeded');
     assert.doesNotMatch(lastResult(x.d.script.seen.at(-1) ?? assert.fail()), /Packing list|A tent/);
 
-    if (change === 'revoked') await allow(x, await sheet(x, account));
+    if (change === 'revoked') await allow(x, await stageOnly(x, account, HOUSE));
     await until(() => x.mac.asked.some((q) => q.accounts !== undefined), 'the new signature is proved');
     await works(x, account);
     const [found = ''] = await run(x, [notes('find', { query: 'paint' })]);
@@ -198,7 +203,7 @@ for (const change of ['narrowed', 'revoked'] as const) {
     const next = x.mac.asked.at(-1) ?? assert.fail();
     assert.equal(next.what, 'find');
     assert.deepEqual(next.accounts, [CLOUD.id]);
-    assert.deepEqual(next.folders, change === 'revoked' ? undefined : [HOUSE.id]);
+    assert.deepEqual(next.folders, [HOUSE.id]);
   });
 }
 
