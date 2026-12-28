@@ -245,7 +245,7 @@ final class AccessibilityUITests: DemoCase {
   ]
   private static let ofTheMac = [
     ("models", "models.numbers"), ("limits", "limits.routines"), ("log", "log.entry"),
-    ("memory", "memory.search"),
+    ("memory", "memory.search"), ("ways", "ways.area.scheduling"),
     ("mandates", "mandates.change.man_01JZ0000000000000000000001"),
   ]
 

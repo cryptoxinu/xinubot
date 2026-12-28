@@ -7,7 +7,7 @@ import { AREAS, areaOf, keyText } from './types.ts';
 import { type NameOf, evidence, sentence } from './words.ts';
 
 const MOST = 200;
-const NOW_ON = 'Tap "From now on" on the next card if I should stop asking about this.';
+const NOW_ON = 'Tap “From now on” on the next card if your bots should stop asking about this.';
 
 /** The page "How I do things" of one space (R-696, point 4). What was removed stays there, so that it can come back. */
 export function pageOf(
