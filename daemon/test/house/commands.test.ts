@@ -85,5 +85,8 @@ test('house.commands: another language falls back to English, and a long text is
   assert.equal(houseCommands.read('', view, 'en'), null);
   // A second order is no part of the name of a scene.
   assert.equal(houseCommands.read('save this as a scene called Dinner', view, 'en')?.do, 'save');
-  assert.notEqual(houseCommands.read('save this as a scene called Dinner email Ana now', view, 'en')?.do, 'save');
+  assert.notEqual(
+    houseCommands.read('save this as a scene called Dinner email Ana now', view, 'en')?.do,
+    'save',
+  );
 });
