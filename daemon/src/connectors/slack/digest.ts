@@ -507,9 +507,9 @@ function saveMembership(t: Tx, key: string, state: State): void {
       ...{ id, account, signIn, at, first, starts },
       ...{ ranges: {}, made: {}, unreadable: [], skipped: 0 },
     };
-    t.prepare(
-      "INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, 'state', ?, ?)",
-    ).run([key, t.clean(JSON.stringify(initial), null), at]);
+    t.prepare("INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, 'state', ?, ?)").run(
+      [key, t.clean(JSON.stringify(initial), null), at],
+    );
     return;
   }
   const saved = stateIn(JSON.parse(String(row['position'])), account);
