@@ -128,7 +128,7 @@ async function answer(
   name: string,
   type: string,
   text: string,
-  fallback?: string,
+  fallback?: string | JsonObject,
   remembered: boolean | 'flight' | 'hotel' = true,
   choices = type === 'choice' ? ['Hertz', 'Sixt'] : [],
 ) {
@@ -148,6 +148,7 @@ async function answer(
       const names = /<names>\n([^]*?)\n<\/names>/.exec(request)?.[1];
       if (names !== undefined) {
         requests.push(request);
+        if (typeof fallback === 'object') return fallback;
         const value = (key: string) => (key === name ? choices[0] : undefined) ?? fallback ?? null;
         return Object.fromEntries(names.split('\n').map((key) => [key, value(key)]));
       }
@@ -641,5 +642,91 @@ for (const proposal of ['180 EUR', '150 EUR', '180']) {
     assert.equal(labels['private'], !accepted);
     assert.equal(plan.requests.length, 1);
     assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+  });
+}
+
+for (const proposal of ['150 EUR', '180', null, '180 EUR']) {
+  test(`tasks.ownership: a repeated value before a correction, writer offers ${proposal}`, async (t) => {
+    const words = '150 euros? 2 passengers. Hotel budget: 180 EUR instead of 150 EUR.';
+    const plan = await answer(t, 'passengers', 'number', words, { 'hotel budget': proposal });
+    const accepted = proposal === '180 EUR';
+    const room = accepted ? { name: 'hotel budget', value: proposal, from: 'answer' } : hotel;
+    assert.deepEqual(plan.inputs, [{ name: 'passengers', value: '2', from: 'answer' }, room]);
+    assert.deepEqual(plan.missing, []);
+    const { task, labels } = plan.result();
+    assert.deepEqual(task['inputs'], { passengers: '2', 'hotel budget': room.value });
+    assert.deepEqual(task['leftOpen'], []);
+    assert.deepEqual(task['provenance'], {
+      passengers: { from: 'answer' },
+      'hotel budget': accepted ? { from: 'answer' } : { from: 'memory', notSettled: true },
+    });
+    assert.equal(labels['private'], !accepted);
+    assert.deepEqual(labels['privateSources'], accepted ? [] : ['memory:personal']);
+    assert.equal(plan.requests.length, 1);
+    assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+  });
+}
+
+function checkReply(
+  plan: Awaited<ReturnType<typeof answer>>,
+  values: Record<string, string>,
+  missing: string[],
+) {
+  const inputs = Object.entries(values).map(([name, value]) => ({ name, value, from: 'answer' }));
+  assert.deepEqual(plan.inputs, inputs);
+  assert.deepEqual(plan.missing, missing);
+  const { task, labels } = plan.result();
+  assert.deepEqual(task['inputs'], values);
+  assert.deepEqual(task['leftOpen'], missing);
+  assert.deepEqual(task['provenance'], Object.fromEntries(inputs.map((i) => [i.name, { from: 'answer' }])));
+  assert.equal(labels['private'], false);
+  assert.deepEqual(labels['privateSources'], []);
+}
+
+for (const remembered of [false, true]) {
+  test(`tasks.ownership: a currency amount after a refusal stays labelled (memory ${remembered})`, async (t) => {
+    const words = 'Hotel budget: not EUR 180, EUR 200 instead.';
+    const plan = await answer(t, 'flight budget', 'money', words, 'EUR 180', remembered);
+    checkReply(plan, { 'hotel budget': '200 EUR' }, ['flight budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+const bothMissing = ['passengers', 'hotel budget'];
+for (const words of [
+  'Passengers:2 or 3',
+  'Passengers: 2 or 3',
+  'Hotel budget:180 or 220 EUR',
+  'Hotel budget: 180 or 220 EUR',
+  'Passengers:12:30',
+  'At 12:30 or 14:30',
+]) {
+  test(`tasks.ownership: no definite value in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '2', false);
+    checkReply(plan, {}, bothMissing);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const response of [
+  { 'hotel budget': '2' },
+  { 'hotel budget': '2', passengers: '2' },
+  { passengers: '2', 'hotel budget': '2' },
+] as const) {
+  test(`tasks.ownership: a count correction with writer fields ${Object.keys(response).join(', ')}`, async (t) => {
+    const words = 'Passengers — 2 instead of 3';
+    const plan = await answer(t, 'passengers', 'number', words, response, false);
+    if ('passengers' in response) checkReply(plan, { passengers: '2' }, ['hotel budget']);
+    else checkReply(plan, {}, bothMissing);
+    assert.equal(plan.requests.length, 1);
+    assert.match(plan.requests[0] ?? '', /<names>\npassengers\n<\/names>/);
+  });
+}
+
+for (const words of ['Passengers: 2, 180 EUR or 220 EUR', 'Passengers:2, 180 or 220 EUR']) {
+  test(`tasks.ownership: a count beside two prices in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, undefined, false);
+    checkReply(plan, { passengers: '2' }, ['hotel budget']);
+    assert.deepEqual(plan.requests, []);
   });
 }
