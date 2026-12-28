@@ -303,7 +303,8 @@ test('notes.socket_answered: the other socket takes only the next question', asy
   assert.notEqual(next.askId, askId);
   assert.equal(sent(), 1);
   assert.equal(socket.closed, null);
-  assert.deepEqual(x.mac.asked.map((q) => q.askId), [askId, next.askId]);
+  const ids = x.mac.asked.map((q) => q.askId);
+  assert.deepEqual(ids, [askId, next.askId]);
 });
 
 for (const end of ['stopped', 'late'] as const) {
