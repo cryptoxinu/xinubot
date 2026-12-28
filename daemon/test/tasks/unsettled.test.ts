@@ -1201,6 +1201,15 @@ for (const words of [
   });
 }
 
+for (const qualifier of ['2 passengers', 'both passengers']) {
+  test(`tasks.followup: the price alternatives still compete for ${qualifier}`, async (t) => {
+    const words = `Hotel budget: 180 EUR or, if needed and approved, up to 220 EUR for ${qualifier}.`;
+    const plan = await answer(t, 'passengers', 'number', words, '220 EUR', false);
+    checkReply(plan, {}, bothMissing);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
 for (const evidence of [
   'Correction: Not for the hotel — flights are 900 EUR instead of 800 EUR.',
   'Correction: Not for the hotel, but flights are 900 EUR instead of 800 EUR.',
