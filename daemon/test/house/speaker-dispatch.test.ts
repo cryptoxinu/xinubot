@@ -82,6 +82,26 @@ for (const [value, action] of [
     assert.equal(kitchen.volume, 17);
   });
 
+test('daemon.speaker_dispatch: Next checks the whole group before lowering the leader', async (t) => {
+  const { kitchen, hall, gate, exclude, tap } = await rooms(t);
+  kitchen.play = 'PAUSED_PLAYBACK';
+  kitchen.volume = 80;
+  let checked = false;
+  gate.before = async (action) => {
+    if (action !== 'SetVolume') return;
+    await exclude(hall);
+    checked = true;
+  };
+  const answer = await tap('next');
+  assert.ok(checked);
+  assert.deepEqual(
+    kitchen.asked.filter((a) => a === 'Next' || a.startsWith('SetVolume')),
+    [],
+  );
+  assert.equal(kitchen.volume, 80);
+  assert.match(answer?.words ?? '', /Not mine/);
+});
+
 test('daemon.speaker_dispatch: a mark outside the group allows Next after a fresh lookup', async (t) => {
   const { kitchen, study, gate, exclude, tap } = await rooms(t);
   let changed = false;
