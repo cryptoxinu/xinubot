@@ -178,6 +178,16 @@ export class XApi {
     return post;
   }
 
+  /** A lookup by an earlier id can return that version with the latest id only in its history. */
+  async current(c: Credentials, id: string, g: Going): Promise<XPost> {
+    const first = await this.one(c, id, { names: true }, g);
+    const latest = newestOf(first);
+    const post = first.id === latest ? first : await this.one(c, latest, { names: true }, g);
+    if (post.id !== newestOf(post) || (post.id !== id && !post.versions.includes(id)))
+      throw new XinuError('conflict', 'the post changed again, so read it once more');
+    return post;
+  }
+
   /**
    * One post, one answer or one correction. `key` goes along and may be ignored by X, so it never justifies a second
    * request. Whatever is thrown but `XUnsure` proves that nothing stands there.

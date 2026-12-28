@@ -176,6 +176,8 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     try {
       await read('the thread', () => o.voices().look(id));
     } catch (e) {
+      // An answer on X may only be signed for a version that was just read.
+      if (first.d.channel === 'x' && (first.d.target as JsonObject)['replyTo'] !== undefined) throw e;
       // What the card says of the thread stays as it was.
       o.log.error('outbound.look', e, { draft: id });
     }

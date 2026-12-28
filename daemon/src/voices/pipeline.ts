@@ -564,9 +564,11 @@ export class Pipeline {
       return { d: found, account: accountOf(r, found.accountId) };
     });
     const { thread, recipients, subject } = d.context;
+    const replyOnX = d.channel === 'x' && thread !== undefined && thread['as'] !== 'correction';
     const failed =
       (what: string) =>
       (e: unknown): null => {
+        if (replyOnX) throw e;
         this.#p.log().error(`voices.${what}`, e, { draftId: id });
         return null;
       };
@@ -577,7 +579,7 @@ export class Pipeline {
             threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, forStep(d)) ?? null,
           ).catch(failed('thread'));
     const files = (d.target as { attachments?: Attachment[] }).attachments ?? [];
-    const target = whole
+    const target = whole || replyOnX
       ? await Promise.resolve(
           targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
         ).catch(failed('target'))
@@ -585,6 +587,7 @@ export class Pipeline {
     store().tx((t) => {
       let there = drafts.read(t, id);
       if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
+      if (replyOnX && there.rev !== d.rev) return;
       const again = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
       const context = excerpt?.shown === undefined ? again : { ...again, shown: excerpt.shown };
       // Who has said yes to it said it to this text for this place, so another place is another revision.

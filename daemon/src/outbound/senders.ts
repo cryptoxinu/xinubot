@@ -1,4 +1,4 @@
-import type { CanSend, ErrorCode, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
+import type { CanSend, ErrorCode, JsonObject, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -44,7 +44,12 @@ export interface Sender {
   /** Proof by our own record that nothing of this very action has left. */
   leftNothing?(a: Action): Promise<boolean>;
   /** Why the service did not take it, for the card of the draft that is open again. */
-  whyNot?(r: Reader, a: Action): { words: string; canSend?: CanSend } | null;
+  whyNot?(r: Reader, a: Action): {
+    words: string;
+    canSend?: CanSend;
+    /** A new version of the post that this answers needs a new review. */
+    changed?: { target: SendTarget; shown: JsonObject };
+  } | null;
   /** One draft of this channel can be several messages, parted by a line of dashes. */
   series?: {
     /** The target of each that is not the first, without which one it follows. Null: this one is never several. */

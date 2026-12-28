@@ -1,4 +1,4 @@
-import type { JsonObject, SendTarget, XTarget } from '@xinu/proto';
+import type { JsonObject, SendTarget, XAnswered, XTarget } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
@@ -46,9 +46,14 @@ export class XDrafting implements ThreadSource, TargetBuilder {
   async look(account: string, postId: string, by: Payer): Promise<Seen> {
     const known = this.#p.seen.get(account, postId);
     if (known !== null) return known;
+    return this.fresh(account, postId, by);
+  }
+
+  /** A signature is for one version, even when it is only seconds old. */
+  async fresh(account: string, postId: string, by: Payer): Promise<Seen> {
     const { row, me } = this.#who(account);
     const g = { by, beside: true };
-    const post = await this.#p.x.one(row, postId, { names: true }, g);
+    const post = await this.#p.x.at(row, (c) => this.#p.x.api.current(c, postId, g));
     const called = isMine(post, me)
       ? 'mine'
       : hasNamed(post, me) || (await this.#quotesUs(account, post, me, by))
@@ -83,28 +88,33 @@ export class XDrafting implements ThreadSource, TargetBuilder {
     return { row, me };
   }
 
+  shown(post: XPost, me: XWho): XAnswered {
+    const author = isMine(post, me) ? me.handle : (post.author ?? '');
+    return { postId: post.id, author, text: this.#p.mask(post.text).text };
+  }
+
   async excerpt(ref: ThreadRef, _: number, by?: Payer): Promise<Excerpt> {
     const { account, postId = '' } = ref;
     if (by === undefined) throw new XinuError('unsupported', 'a post is read for a piece of work only');
     const corrects = isCorrection(ref);
     const { post, called } = corrects
       ? { post: await this.lookAtMine(account, postId, by), called: 'mine' as const }
-      : await this.look(account, postId, by);
+      : await this.fresh(account, postId, by);
     const { row, me } = this.#who(account);
     if (corrects) {
       const no = noCorrection(post, this.#p.clock.now());
       if (no !== null) throw new XinuError('unsupported', no);
     }
     const own = called === 'mine';
-    const text = this.#p.mask(post.text).text;
-    const shown = { postId: post.id, author: own ? me.handle : (post.author ?? ''), text };
+    const shown = this.shown(post, me);
+    const { text } = shown;
     const id = corrects ? `edit:${newestOf(post)}` : post.id;
     return {
       ...{ text, origin: 'untrusted', labels: readLabels(row.space, [account]) },
       conversation: `${corrects ? 'edit' : 'post'}:${post.versions[0] ?? post.id}`,
       newest: { id, own, at: post.at ?? this.#p.clock.now(), text },
       ...{ people: takingPart(post, me), newestIncomingId: own ? null : id },
-      shown: { [corrects ? 'was' : 'answers']: shown },
+      shown: { [corrects ? 'was' : 'answers']: { ...shown } },
     };
   }
   /** The owner's own posts are read when they ask for that, and not for every draft: X takes money for it. */

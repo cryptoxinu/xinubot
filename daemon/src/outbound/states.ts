@@ -1,4 +1,4 @@
-import type { SendTarget } from '@xinu/proto';
+import type { Json, SendTarget } from '@xinu/proto';
 import { byOwner } from '../engine/registry.ts';
 import { type Reader, readAction } from '../engine/rows.ts';
 import type { Action, ActionStates, EngineSignals, ReviewEnd } from '../engine/types.ts';
@@ -125,7 +125,14 @@ export class DraftStates {
       ...(why === null ? {} : { notSent: why }),
       ...(said?.canSend === undefined ? {} : { canSend: said.canSend }),
     };
-    this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
+    const changed = said?.changed;
+    const reopened = { ...d, context, state: 'open' as const, actionId: null };
+    this.#o.drafts().save(t, changed === undefined ? reopened : {
+      ...reopened,
+      target: changed.target as unknown as Json,
+      context: { ...context, shown: changed.shown },
+      rev: d.rev + 1,
+    });
   }
 
   sent(t: Tx, d: Draft, a: Action): void {

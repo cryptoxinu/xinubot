@@ -25,7 +25,7 @@ export interface XSendParts extends DraftingParts {
   blobs: () => Pick<BlobStore, 'open'>;
   log: () => Logger;
 }
-type Ended = { words: string; canSend?: CanSend };
+type Ended = NonNullable<ReturnType<NonNullable<Sender['whyNot']>>>;
 /** Of a run that is over: the owner sends a draft when they like. */
 const payer = (a: Pick<Action, 'runId' | 'stepId'>): Going => ({
   by: { runId: a.runId, stepId: a.stepId },
@@ -191,6 +191,17 @@ export class XSender implements Sender {
       for await (const part of this.#p.blobs().open(file.sha256)) parts.push(part);
       media.push(await x.api.upload(c, Buffer.concat(parts), pictureType(file.name), g));
     }
+    if (target.replyTo !== undefined) {
+      const { postId, author } = target.replyTo;
+      const post = await x.api.current(c, postId, g);
+      const answer = this.#p.drafting.shown(post, q.me);
+      if (answer.postId !== postId || answer.author !== author) {
+        const replyTo = { postId: answer.postId, author: answer.author };
+        const changed = { target: { ...target, replyTo }, shown: { answers: { ...answer } } };
+        this.#whys.set(a.id, { words: 'The post changed. Read it again before answering.', changed });
+        throw new XinuError('approval_mismatch', 'the post changed since you saw it');
+      }
+    }
     const claim = (): void =>
       store().tx((t) => {
         // The last word before the first byte: the same sign-in, the newest posts looked at, and no other like it.
@@ -275,7 +286,7 @@ export class XSender implements Sender {
     const canSend = e instanceof XRefused && e.why === 'not_called' ? { canSend: 'copy_only' as const } : {};
     const [oldest] = this.#whys.keys();
     if (this.#whys.size >= MOST_WHYS && oldest !== undefined) this.#whys.delete(oldest);
-    this.#whys.set(a.id, { words, ...canSend });
+    if (!this.#whys.has(a.id)) this.#whys.set(a.id, { words, ...canSend });
   }
 }
 
