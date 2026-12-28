@@ -375,7 +375,7 @@ export function tasksModule(): DaemonModule {
         // The question of code asked for these too. One of the bot was about something else.
         const inDoubt = run.missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
         // Reserve explicitly labelled clauses for their field. Only the rest can answer the missing inputs.
-        const found = new Map<string, string>();
+        const labelled = new Map<string, string>();
         const missing = task.inputs.filter((i) => run.missing.includes(i.name));
         const openInputs = task.inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
         // Split sentences as well as clauses, keeping the colon of a label and the punctuation inside amounts.
@@ -388,11 +388,13 @@ export function tasksModule(): DaemonModule {
             const label = new RegExp(RegExp.escape(only.name), 'iu');
             const words = part.replace(label, '').replace(/^[:\s-]+/u, '');
             const value = valueIn(only, words, today) ?? (only.type === 'text' ? words.trim() : null);
-            if (value !== null && value !== '') found.set(only.name, value.slice(0, 200));
+            if (value !== null && value !== '') labelled.set(only.name, value.slice(0, 200));
           }
           return false;
         });
         const rest = remaining.length === parts.length ? answer : remaining.join(' ').trim();
+        // Only inputs read from the same words compete for a value. A reserved clause has its own occurrence.
+        const found = new Map<string, string>();
         for (const i of missing) {
           const value = valueIn(i, rest, today);
           if (value !== null && ![...found.values()].includes(value)) found.set(i.name, value);
@@ -414,6 +416,7 @@ export function tasksModule(): DaemonModule {
           for (const [name, value] of await valuesFrom(writer, of, rest, left, ctx.signal))
             if (![...found.values()].includes(value)) found.set(name, value);
         }
+        for (const [name, value] of labelled) found.set(name, value);
         // A separate clause may also confirm the value the question showed.
         for (const i of inDoubt)
           if (
