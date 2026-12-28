@@ -68,6 +68,8 @@ interface State extends Armed {
   turn: number;
   incomplete?: boolean;
   refused?: string[];
+  /** Bursts are read from newest to oldest in bounded slices. Never move the live place backwards. */
+  pending?: Record<string, Range[]>;
   /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
   older?: Record<string, Older>;
 }
@@ -177,6 +179,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const places = { ...known.places };
     const looked: Record<string, number> = {};
+    const pending = new Map(Object.entries(known.pending ?? {}));
     const older = new Map(Object.entries(known.older ?? {}));
     const found: { of: Conversation; m: Read }[] = [];
     const refused = new Set<string>();
@@ -192,8 +195,10 @@ export class SlackSource implements TriggerSource<ByMessage> {
         incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
         const since = known.looked === undefined ? atOf(known.began) : clock.now();
-        const here = new Set(all.map((of) => of.id));
-        if (!incomplete) for (const id of Object.keys(places)) if (!here.has(id)) delete places[id];
+        if (!incomplete) for (const id of Object.keys(places)) if (!wanted.joined.has(id)) {
+          delete places[id];
+          pending.delete(id);
+        }
         for (const of of all) {
           const { id } = of;
           names.set(id, of.name);
@@ -204,20 +209,34 @@ export class SlackSource implements TriggerSource<ByMessage> {
           const last = places[id] ?? start;
           places[id] = opened === undefined ? last : newestOf(last, tsAt(opened));
           if (opened !== undefined && atOf(older.get(id)?.since ?? places[id]) < opened) older.delete(id);
+          if (opened !== undefined && atOf(pending.get(id)?.[0]?.afterTs ?? places[id]) < opened) pending.delete(id);
         }
         const start = all.length === 0 ? 0 : turn % all.length;
         const some = [...all.slice(start), ...all.slice(0, start)].slice(0, MOST_LOOKED);
         for (const of of some) {
-          const afterTs = places[of.id] ?? known.began;
+          const [gap, ...rest] = pending.get(of.id) ?? [];
+          const window = gap ?? { afterTs: places[of.id] ?? known.began, untilTs: null };
+          const { afterTs } = window;
           const at = clock.now();
           try {
             const news = await newsOf(slack, c, a, of, {
-              ...{ window: { afterTs, untilTs: null }, now: clock.now(), pages: PAGES, back: BACK },
+              window, now: at, pages: PAGES, back: BACK,
             });
             refused.delete(of.id);
             for (const m of news.messages) if (!m.isOwn) found.push({ of, m });
-            if (compareTs(news.from, afterTs) > 0)
-              missed.push({ name: of.name, range: { afterTs, untilTs: news.from } });
+            if (gap !== undefined) {
+              const left = news.gaps.flatMap(({why, afterTs, untilTs}) => why === 'limit' ? [{afterTs, untilTs}] : []);
+              if (left.length + rest.length === 0) pending.delete(of.id);
+              else pending.set(of.id, [...left, ...rest]);
+              looked[of.id] = at;
+              turn += 1;
+              continue;
+            }
+            if (compareTs(news.from, afterTs) > 0) {
+              const range = { afterTs, untilTs: news.from };
+              pending.set(of.id, [range]);
+              missed.push({ name: of.name, range });
+            }
             // Written down also where nothing came: a conversation that is new to the owner begins with what is new in it.
             const place = news.covered?.untilTs ?? news.from;
             places[of.id] = place;
@@ -273,7 +292,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     if (missed.length > 0) this.#tellMissed(a, missed);
     const newly = [...refused].filter((id) => !known.refused?.includes(id));
     if (newly.length > 0) this.#tell(a, `Slack could not read ${newly.map((id) => names.get(id) ?? id).join(', ')}. Other conversations are still checked.`);
-    return { firings, state: { ...known, places, looked, turn, incomplete, refused: [...refused], older: Object.fromEntries(older) } };
+    return { firings, state: { ...known, places, looked, turn, incomplete, refused: [...refused], pending: Object.fromEntries(pending), older: Object.fromEntries(older) } };
   }
   /** Replies in threads that began further back than a look reads. Whichever conversation has waited longest comes first. */
   async #goBack(
@@ -311,7 +330,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     }
   }
   /** Direct messages first. With a conversation named in the filter that one alone is asked for. */
-  async #wanted(c: Credentials, a: Account, filter: MessageFilter): Promise<{ all: Conversation[]; incomplete: boolean }> {
+  async #wanted(c: Credentials, a: Account, filter: MessageFilter): Promise<{ all: Conversation[]; incomplete: boolean; joined: Set<string> }> {
     const { slack, store } = this.#p;
     const channels = filter.filter((e) => e.field === 'channel');
     const id = channels.find((e) => e.op === 'equals' && isConversation(e.value.trim()))?.value.trim();
@@ -323,7 +342,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
         .filter((of) => accessOf(r, now, of.id) !== 'none' && channels.every((e) => isNamed(e, of)))
         .toSorted((x, y) => Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')));
     });
-    return { all: wanted, incomplete: !isWhole };
+    return { all: wanted, incomplete: !isWhole, joined: new Set(all.map((of) => of.id)) };
   }
   #itemOf(r: Reader, a: Account, of: Conversation, m: Read): NewItem {
     const facts: MessageFacts = {
@@ -386,7 +405,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       const { from, to } = timesOf(range);
       return `“${name}” from ${timeText(from)} to ${timeText(to)}`;
     });
-    this.#tell(a, `More was written in Slack than could be looked at, so these times started no work: ${lines.join('; ')}. The messages are in Slack as always.`);
+    this.#tell(a, `More was written in Slack than could be looked at in one check. Reading will continue for ${lines.join(', ')}. Work may start late.`);
   }
   #tell(a: Account, text: string): void {
     this.#p.store().tx((t) => {
