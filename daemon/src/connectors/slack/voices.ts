@@ -51,6 +51,48 @@ const refOf = (thread: ThreadRef): SlackRef => {
 };
 const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().readTx((r) => slackRow(r, id));
 
+/** So long the thread that a draft was just written for serves its other questions as well. */
+const KEPT_MS = 60_000;
+/**
+ * The threads as they were read last. One draft asks for the same one several times, and Slack counts every question of a
+ * minute. The conversation itself is opened anew each time, so one that is closed by now is closed here too.
+ */
+class Threads {
+  readonly #p: VoiceParts;
+  readonly #kept = new Map<string, { at: number; all: Read[] }>();
+  constructor(p: VoiceParts) {
+    this.#p = p;
+  }
+  async read(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    ts: string,
+  ): ReturnType<SlackConnector['threadOf']> {
+    const now = this.#p.clock.now();
+    const got = await this.#p.slack.threadOf(c, a, of, ts);
+    for (const [key, { at }] of this.#kept) if (now - at >= KEPT_MS) this.#kept.delete(key);
+    this.#kept.set(this.#key(a, of, ts), { at: now, all: got.all });
+    return got;
+  }
+  /** `latest`: the newest reply that has to be in it. Null: any reading of a moment ago will do. */
+  async recent(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    ts: string,
+    latest: string | null,
+  ): Promise<Read[]> {
+    const kept = this.#kept.get(this.#key(a, of, ts));
+    const isYoung = kept !== undefined && this.#p.clock.now() - kept.at < KEPT_MS;
+    const hasAll = latest === null || (kept?.all.some((m) => compareTs(m.ts, latest) >= 0) ?? false);
+    return isYoung && hasAll ? kept.all : (await this.read(c, a, of, ts)).all;
+  }
+  #key(a: Account, of: Conversation, ts: string): string {
+    return `${a.id}/${a.binding}/${of.id}/${ts}`;
+  }
+}
+
 interface Talk {
   of: Conversation;
   all: Read[];
@@ -60,9 +102,15 @@ interface Talk {
   must: string[];
 }
 /** The thread that is meant, or, of a direct message without one, the talk around it. */
-async function talkOf({ slack }: VoiceParts, c: Credentials, a: Account, ref: SlackRef): Promise<Talk> {
+async function talkOf(
+  { slack }: VoiceParts,
+  threads: Threads,
+  c: Credentials,
+  a: Account,
+  ref: SlackRef,
+): Promise<Talk> {
   const of = await slack.open(c, a, ref.conversation);
-  const { all: thread, leftOut } = await slack.threadOf(c, a, of, ref.threadTs);
+  const { all: thread, leftOut } = await threads.read(c, a, of, ref.threadTs);
   const named = thread.some((m) => m.ts === ref.ts) ? null : await slack.message(c, a, of, ref.ts);
   // The message that is named must be of this thread, and of no other one.
   if (named === null ? !thread.some((m) => m.ts === ref.ts) : named.threadTs !== ref.threadTs)
@@ -86,11 +134,11 @@ async function talkOf({ slack }: VoiceParts, c: Credentials, a: Account, ref: Sl
     ? { of, all: newest, holes: new Map(), must: [ref.ts] }
     : { of, all: [...thread, ...newest], holes: new Map([[1, null]]), must: [ref.ts] };
 }
-export const slackThreads = (p: VoiceParts): ThreadSource => ({
+export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSource => ({
   async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
     const ref = refOf(thread);
     const a = rowOf(p, ref.account);
-    const talk = await p.slack.at(a, (c) => talkOf(p, c, a, ref));
+    const talk = await p.slack.at(a, (c) => talkOf(p, threads, c, a, ref));
     const { all } = talk;
     const newest = all.at(-1);
     if (newest === undefined)
@@ -120,7 +168,7 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
         const of = await p.slack.open(c, a, id);
         const own = (all: readonly Read[]): Read[] =>
           all.filter((m) => m.isOwn && m.text !== '').toReversed();
-        const found = ref === null ? [] : own((await p.slack.threadOf(c, a, of, ref.threadTs)).all);
+        const found = ref === null ? [] : own(await threads.recent(c, a, of, ref.threadTs, null));
         if (found.length < MOST_OWN) {
           const page = await p.slack.api.read(c, a.id, 'conversations.history', {
             ...{ channel: id, limit: LOOKED_AT },
@@ -147,7 +195,7 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
       const found: Waiting[] = [];
       for (const one of ids) {
         const id = ref?.conversation ?? (await conversationFor(p.slack, c, a, one, null));
-        const theirs = await waitingIn(p.slack, c, a, id);
+        const theirs = await waitingIn(p.slack, threads, c, a, id);
         found.push(
           ...theirs.map(({ text, ts, threadTs }) => ({
             text,
@@ -160,7 +208,13 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
   },
 });
 /** What nobody has answered for the owner: in the conversation itself, and in the threads of it that were written in last. */
-async function waitingIn(slack: SlackConnector, c: Credentials, a: Account, id: string): Promise<Read[]> {
+async function waitingIn(
+  slack: SlackConnector,
+  kept: Threads,
+  c: Credentials,
+  a: Account,
+  id: string,
+): Promise<Read[]> {
   const of = await slack.open(c, a, id);
   const page = await slack.api.read(c, a.id, 'conversations.history', { channel: of.id, limit: LOOKED_AT });
   const said = await slack.read(c, a, of, listIn(page, 'messages'));
@@ -169,7 +223,7 @@ async function waitingIn(slack: SlackConnector, c: Credentials, a: Account, id: 
     .sort((x, y) => compareTs(y.latestReply ?? '', x.latestReply ?? ''))
     .slice(0, MOST_THREADS);
   const threads: Read[][] = [];
-  for (const { ts } of begun) threads.push((await slack.threadOf(c, a, of, ts)).all);
+  for (const { ts, latestReply } of begun) threads.push(await kept.recent(c, a, of, ts, latestReply));
   const isOwn = (m: Read): boolean => m.isOwn;
   if (of.kind === 'dm') {
     const all = new Map([...said, ...threads.flat()].map((m) => [m.ts, m]));
