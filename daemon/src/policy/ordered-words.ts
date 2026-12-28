@@ -121,7 +121,10 @@ function ordersIn(
 
   // "Send" can be English or German. Neither reading may turn the other's "tomorrow" into content.
   const isRow = isList(text, things, out.receivers, l, possible);
-  if (!isRow && !possible.every((language) => things.every((x) => isWholeThing(text, x, out.receivers, language))))
+  if (
+    !isRow &&
+    !possible.every((language) => things.every((x) => isWholeThing(text, x, out.receivers, language)))
+  )
     return null;
   const isPart = things.some((x) => !out.values.some((v) => folded(v) === x.value));
   if (isPart && !(isRow && out.values.length === 1 && out.fields.length === 1)) return null;
