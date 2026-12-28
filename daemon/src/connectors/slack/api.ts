@@ -63,7 +63,7 @@ const REASONS: Readonly<Record<string, ConnectionReason>> = {
   ...{ app_not_approved: 'admin_must_approve', org_login_required: 'admin_must_approve' },
 };
 const NOT_THERE: ReadonlySet<string> = new Set([
-  ...['channel_not_found', 'not_in_channel', 'thread_not_found', 'message_not_found'],
+  ...['thread_not_found', 'message_not_found'],
   ...['user_not_found', 'user_not_visible', 'users_not_found'],
 ]);
 /** Slack's own trouble. Of a post nobody knows then whether it stands there. */
@@ -102,10 +102,18 @@ export class SlackBusy extends XinuError {
   }
 }
 
+/** A reply lookup can lose the room itself, even after membership was confirmed. */
+export class SlackRoomGone extends XinuError {
+  constructor() {
+    super('not_found', 'there is no such conversation in this account');
+  }
+}
+
 /** What Slack's word for a refusal means here. */
 function meaningOf(error: string): Error {
   const reason = REASONS[error];
   if (reason !== undefined) return new ConnectionError(reason);
+  if (error === 'not_in_channel' || error === 'channel_not_found') return new SlackRoomGone();
   if (NOT_THERE.has(error))
     return new XinuError('not_found', `there is no such ${HOLDS.thing} in this account`);
   return new SlackRefused(error);

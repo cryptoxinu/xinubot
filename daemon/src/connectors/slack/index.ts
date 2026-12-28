@@ -13,7 +13,7 @@ import {
 import { eachOf, isObject, listIn, objectIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
-import { SlackBusy, SlackRefused, type ReadOptions, type SlackApi } from './api.ts';
+import { SlackBusy, SlackRefused, SlackRoomGone, type ReadOptions, type SlackApi } from './api.ts';
 import { callsMany, idsIn, readable } from './text.ts';
 import {
   type Conversation,
@@ -41,8 +41,9 @@ export interface SlackParts extends WorkParts {
 }
 
 interface MembershipOptions extends ReadOptions {
-  /** A digest can stop while Slack answers. Check it before changing the account's permissions. */
+  /** A check can stop while Slack answers. Check it before changing the account's permissions. */
   beforeEnd?: (r: Reader) => void;
+  onLeft?: (left: readonly string[]) => void;
 }
 
 /** Of one workspace. Whoever is in more has the rest left out, and is told so. */
@@ -261,7 +262,7 @@ export class SlackConnector {
     a: Account,
     ids: readonly string[],
     refused?: Set<string>,
-    o: MembershipOptions & { onLeft?: (left: readonly string[]) => void } = {},
+    o: MembershipOptions = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
     for (const id of new Set(ids)) {
@@ -279,9 +280,7 @@ export class SlackConnector {
         }
         if (e.code !== 'not_found') throw e;
       }
-      // Check the caller is still live and record this answer before the next request can stall.
-      o.onLeft?.([id]);
-      this.#endLeft(a, (other) => other !== id, o);
+      this.#left(a, id, o);
     }
     return found;
   }
@@ -418,7 +417,13 @@ export class SlackConnector {
     );
   }
   /** One message, or null when it is not there. */
-  async message(c: Credentials, a: Account, of: Conversation, ts: string): Promise<Read | null> {
+  async message(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    ts: string,
+    check?: MembershipOptions,
+  ): Promise<Read | null> {
     mustBeTs(ts);
     try {
       // The first one that is not older than itself: in the conversation, or else among the replies of a thread.
@@ -428,6 +433,7 @@ export class SlackConnector {
       const raw = listIn(page, 'messages').filter((m) => textIn(m, 'ts') === ts && isSaid(m));
       return (await this.read(c, a, of, raw))[0] ?? null;
     } catch (e) {
+      if (e instanceof SlackRoomGone && check !== undefined) this.#left(a, of.id, check);
       if (e instanceof XinuError && e.code === 'not_found') return null;
       throw e;
     }
@@ -552,6 +558,11 @@ export class SlackConnector {
   #accessOf(a: Account, id: string): SlackChannel['access'] {
     // As the row is now, and not as it was when the work began.
     return this.#p.store().readTx((r) => accessOf(r, findRow(r, a.id) ?? a, id));
+  }
+  /** Check the caller is still live and record this answer before the next request can stall. */
+  #left(a: Account, id: string, o: MembershipOptions): void {
+    o.onLeft?.([id]);
+    this.#endLeft(a, (other) => other !== id, o);
   }
   #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions): void {
     const { store, clock } = this.#p;

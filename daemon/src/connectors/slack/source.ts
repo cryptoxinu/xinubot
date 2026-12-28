@@ -447,6 +447,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
             onGone?.(key);
           }
         };
+        const check = { beforeEnd, onLeft };
         const here: string[] = [];
         const later: string[] = [];
         for (const key of keys) {
@@ -455,12 +456,12 @@ export class SlackSource implements TriggerSource<ByMessage> {
           try {
             slack.mustBeOn(a, n.channel);
             const refused = new Set<string>();
-            const [of] = await slack.byId(c, a, [n.channel], refused, { beforeEnd, onLeft });
+            const [of] = await slack.byId(c, a, [n.channel], refused, check);
             if (of === undefined) {
               if (refused.has(n.channel)) later.push(key);
               continue;
             }
-            if ((await slack.message(c, a, of, n.ts)) !== null) here.push(key);
+            if ((await slack.message(c, a, of, n.ts, check)) !== null) here.push(key);
           } catch (e) {
             if (
               e instanceof SlackRefused &&
