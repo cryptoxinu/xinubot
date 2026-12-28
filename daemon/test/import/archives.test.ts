@@ -119,13 +119,19 @@ test('chats.archives: a known transcript retires every list for the same upload'
   for (const { id } of [work, personal]) await assert.rejects(x.keepChats(id), conflict('folder_gone'));
 });
 
-async function replay(x: ImportLab, ref: string, keys: string[], span: string): Promise<void> {
+async function replay(
+  x: ImportLab,
+  ref: string,
+  keys: string[],
+  span: string,
+  earlier?: string,
+): Promise<void> {
   const line: PurgeEntry = {
     v: 1,
     kind: 'purge',
-    tombstoneId: 'tmb_01JZ0000000000000000000001',
+    tombstoneId: earlier === undefined ? 'tmb_01JZ0000000000000000000001' : 'tmb_01JZ0000000000000000000003',
     at: x.d.host.clock.now(),
-    refs: [ref],
+    refs: earlier === undefined ? [ref] : [ref, earlier],
     digests: [`imported_chats:${keys.sort().join('')}:${span}`],
     gitObjects: [],
     keepOldSets: false,
@@ -172,6 +178,25 @@ test('chats.archives: replay of a partly restored import finds the other transcr
   assert.deepEqual(hasArchive(x, archive), [0, false]);
   assert.equal((await x.list(waiting.id)).conversations?.pickAgain, true);
   await assert.rejects(x.keepChats(waiting.id), conflict('folder_gone'));
+});
+
+test('chats.archives: replay uses only the current tombstone when two share a missing ref', async (t) => {
+  const x = await importStart(t);
+  const second = file(conversation('second', 'Answer 1.'));
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile, [other]: second }) });
+  const first = shortOf(answer(x, 0).slice(4));
+  const next = shortOf(answer(x, 1).slice(4));
+  const [row] = x.d.rows("SELECT id FROM imported_chats WHERE text = 'Answer 1.'");
+  assert.ok(row);
+  const missing = 'och_01JZ0000000000000000000002';
+  await replay(x, missing, [first, next], '1-1', String(row['id']));
+  x.d.later(1_000);
+  const archive = await x.upload(oldZip({ [path]: second, [other]: file(safe) }));
+  const waiting = await x.bring({ archive });
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await replay(x, missing, [first], '1-1');
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  assert.equal((await x.keepChats(waiting.id)).report.chats?.kept, 1);
 });
 
 test('chats.archives: a settled import still identifies its upload while another space waits', async (t) => {
