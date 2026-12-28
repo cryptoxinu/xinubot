@@ -74,20 +74,29 @@ test('daemon.dav: a calendar at Apple and one at Google say together when there 
   assert.ok(!JSON.stringify(d.script.seen).includes(PASSWORD), 'the password is in a prompt');
 });
 
-test('daemon.calendar_proof: an accepted CalDAV exception with the old mark stays open', async (t) => {
+async function deletePractice(t: TestContext, reply: 'queued' | 'direct' | 'interrupted') {
   const next: (() => Turn)[] = [];
   const { d, dav, connect } = await started(t, () => next.shift()?.());
   const home = dav.calendar('Home', { sharedWith: [] });
-  dav.put(home, 'choir.ics', [
-    ...[`DTSTART;TZID=${ZONE}:${DAY.replaceAll('-', '')}T100000`, 'DURATION:PT1H', 'SUMMARY:Choir'],
-    'RRULE:FREQ=DAILY;COUNT=5',
-  ]);
+  const start = `TZID=${ZONE}:${DAY.replaceAll('-', '')}T100000`;
+  const practice = [`DTSTART;${start}`, 'DURATION:PT1H', 'SUMMARY:Choir'];
+  const series = [...practice, 'RRULE:FREQ=DAILY;COUNT=5'];
+  dav.put(home, 'choir.ics', series);
   await connect('dav');
   dav.before = () => {
     if (dav.asked.at(-2)?.method === 'PUT') d.later(31_000);
     return Promise.resolve();
   };
-  dav.refuse('PUT', { status: 202, headers: { etag: `"v${home.version}"` }, body: '' });
+  if (reply === 'queued')
+    dav.refuse('PUT', { status: 202, headers: { etag: `"v${home.version}"` }, body: '' });
+  else {
+    dav.losesNext = reply === 'interrupted';
+    dav.after = (one) => {
+      if (one.method === 'PUT')
+        dav.put(home, 'choir.ics', series, [...practice, `RECURRENCE-ID;${start}`, 'STATUS:CANCELLED']);
+      return Promise.resolve();
+    };
+  }
   next.push(
     () => use('calendar', 'list', { from: DAY, to: DAY }),
     () => {
@@ -105,6 +114,20 @@ test('daemon.calendar_proof: an accepted CalDAV exception with the old mark stay
   );
   const run = await d.ask(await d.thread(), 'Take out just the next choir practice.');
   const end = run === 'needs_owner' ? await d.settled(await d.approve(), 'needs_owner') : run;
+  return { d, home, dav, end };
+}
+
+for (const reply of ['direct', 'interrupted'] as const)
+  test(`daemon.calendar_proof: a cancelled CalDAV occurrence settles deletion (${reply} response)`, async (t) => {
+    const { d, dav, end } = await deletePractice(t, reply);
+    assert.equal(end, 'succeeded', textOf(d.script.seen.at(-1)));
+    assert.equal(d.rows('SELECT state FROM actions')[0]?.['state'], 'confirmed');
+    assert.equal(dav.writes().length, 1);
+    assert.equal(d.rows("SELECT id FROM cards WHERE body ->> 'code' = 'calendar_changed'").length, 0);
+  });
+
+test('daemon.calendar_proof: an accepted CalDAV exception with the old mark stays open', async (t) => {
+  const { d, home, dav, end } = await deletePractice(t, 'queued');
   assert.equal(end, 'outcome_unknown', textOf(d.script.seen.at(-1)));
   const [row] = d.rows('SELECT id, state FROM actions');
   assert.equal(row?.['state'], 'unconfirmed');

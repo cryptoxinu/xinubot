@@ -9,6 +9,7 @@ import {
   eachOf,
   idIn,
   listIn,
+  namesIn,
   objectIn,
   textIn,
 } from './client.ts';
@@ -180,11 +181,15 @@ export class Gmail implements MailBackend {
       }),
       this.labels(c),
     ]);
+    if (namesIn(m, 'labelIds') === null)
+      throw new XinuError('outcome_unknown', 'the mail service did not show the labels');
     const { from, subject, threadId, draft, away, labels } = headOf(m);
     return {
       ...{ from, subject, threadId, draft },
       place: away ? 'elsewhere' : labels.includes('INBOX') ? 'inbox' : 'archive',
-      labels: labels.flatMap((l) => names.get(l) ?? []),
+      labels: labels.some((l) => OWN_LABEL.test(l) && !names.has(l))
+        ? null
+        : labels.flatMap((l) => names.get(l) ?? []),
     };
   }
   /** The labels that the owner has made, by their ids. Those of Google itself, such as that of the bin, are not among them. */

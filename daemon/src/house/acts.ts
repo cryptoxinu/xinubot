@@ -124,6 +124,8 @@ interface Pending extends Target, Wish {
   way: string;
   /** When the device has said yes. Then its silence is no sign that it is gone, and what it is counts from there. */
   heardAt?: number;
+  /** A recovery was observed after a jam, while the acknowledgement was still in flight. */
+  recovered?: true;
   over?: number;
 }
 type Answer = Pick<MakerDone, 'result' | 'at' | 'words'>;
@@ -443,7 +445,19 @@ export class Acts {
       at = this.#o.clock.now();
     }
     // 'sent': the device has it and has not said what it is now. Its own word settles it, or the time.
-    if (result === 'sent') p.heardAt = at;
+    const k = key(p.part, p.ability);
+    if (p.recovered && this.#late.get(k) === p && (result === 'sent' || result === 'confirmed')) {
+      // The observation already updated the tile and rules. Only settle this order, never replay the state.
+      p.heardAt = at;
+      this.#late.delete(k);
+      this.#o.store().tx((t) => {
+        const part = readPart(t, p.part);
+        if (part === null) return;
+        if (this.#isDoneBy(p)) this.#noteTried(t, p, part);
+        this.#endIn(t, p, 'confirmed');
+        this.#onLate(t, p.id);
+      });
+    } else if (result === 'sent') p.heardAt = at;
     else this.#settle(p, result, why);
     const now = this.#o.clock.now();
     if (also.length > 0)
@@ -653,9 +667,12 @@ export class Acts {
     if (late === undefined) return undefined;
     const isOver = this.#o.clock.now() - (late.over ?? 0) > LATE_MS;
     const isIt = !isOver && isWhatWasAsked(ability, late.value, value);
+    if (isIt && late.heardAt === undefined) {
+      late.recovered = true;
+      return undefined;
+    }
     if (isOver || isIt) this.#late.delete(key(part, ability));
-    // Of an act that nobody has taken it says nothing: somebody at the wall does the same. What the thing is, is written.
-    return isIt && late.heardAt !== undefined ? late : undefined;
+    return isIt ? late : undefined;
   }
   #causeOf(s: State, value: Value, by: 'switch' | 'maker' | undefined): Cause {
     const recent = this.#recent.get(s.part);

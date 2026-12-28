@@ -140,17 +140,18 @@ export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): P
   try {
     now = await p.changes.standing(row, { threadId, messageId });
   } catch (e) {
-    // Where a mail that is moved gets another id, it is in the inbox under this one no more.
-    const isGone = e instanceof XinuError && e.code === 'not_found';
-    if (isGone && op === 'archive' && !p.changes.hasLabels(row)) return 'applied';
-    if (isGone) return 'unknown';
+    // Losing the old id (including after an IMAP move) says nothing about the destination.
+    if (e instanceof XinuError && (e.code === 'not_found' || e.code === 'outcome_unknown')) return 'unknown';
     throw e;
   }
   const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  const { labels } = now;
   const isSo =
     op === 'archive'
       ? now.place === 'archive'
-      : names(add).every((l) => holds(now.labels, l)) && !names(remove).some((l) => holds(now.labels, l));
+      : labels !== null &&
+        names(add).every((l) => holds(labels, l)) &&
+        !names(remove).some((l) => holds(labels, l));
   // A refusal is settled at dispatch. After an interrupted write the old state can still be visible.
   return isSo ? 'applied' : 'unknown';
 }

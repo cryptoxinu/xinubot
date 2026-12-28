@@ -287,7 +287,7 @@ test('daemon.mail_destination: undo waits for the inbox even when Graph echoes t
   assert.equal(await d.ask(await d.thread(), 'Find and archive the offer.'), 'succeeded', heard(x));
   const notices = () =>
     d.rows(
-      "SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' IN ('mail_archived','mail_back')",
+      "SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' IN ('mail_archived','mail_back','outcome_unknown')",
     );
   const [card] = notices();
   assert.ok(card);
@@ -296,7 +296,59 @@ test('daemon.mail_destination: undo waits for the inbox even when Graph echoes t
   await d.phone.change('POST', `/cards/${String(card['id'])}/answer`, { answer: { action: 'undo' } });
   await until('undo has an answer', () => notices().some((c) => c['id'] !== card['id']));
   const [answer] = notices();
-  assert.match(String(answer?.['body']), /could not be put back/);
+  const body = JSON.parse(String(answer?.['body'])) as JsonObject;
+  assert.deepEqual([body['code'], body['actions']], ['outcome_unknown', ['ack']]);
+  assert.ok(typeof body['text'] === 'string');
+  assert.doesNotMatch(body['text'], /could not be put back|tries again/);
   assert.equal(m.folder, 'archive');
+  const looks = mails.asked.length;
+  m.folder = 'inbox';
+  await d.waited(61_000);
+  await until('the inbox is confirmed', () => notices().some((c) => String(c['body']).includes('mail_back')));
+  assert.ok(mails.asked.slice(looks).some((a) => a.path === `/messages/${m.id}`));
+  assert.equal(notices().length, 1);
   assert.equal(mails.writes().length, 2);
 });
+
+for (const [provider, op, reply] of [
+  ['google', 'label', 'missing'],
+  ['microsoft', 'label', 'missing'],
+  ['google', 'archive', 'missing'],
+  ['google', 'archive', 'TRASH'],
+  ['google', 'archive', 'SPAM'],
+] as const)
+  test(`daemon.mail_evidence: ${provider} ${op} stays open on ${reply} labels`, async (t) => {
+    const x = await played(t);
+    const { d, mails, next } = x;
+    const m = mails.box(sam).put({ id: 'm-1', thread: 't-1', labels: ['Old'] });
+    const { mail: account } = await x.connect(provider, sam);
+    await signIn(d, x.auth[provider], sam, account, { use: 'read_write' });
+    const ref = { account, threadId: m.thread, messageId: m.id };
+    const partial = {
+      ...{ id: m.id, threadId: m.thread, conversationId: m.thread },
+      ...(reply === 'missing' ? {} : { labelIds: [reply] }),
+    };
+    const answer = { status: 200, type: 'application/json', body: JSON.stringify(partial) };
+    mails.before = (one) => {
+      if (one.method !== 'GET') mails.refuse(answer);
+      else if (mails.writes().length > 0 && one.path === '/messages/m-1') {
+        d.later(31_000);
+        mails.refuse(answer, { when: /^\/messages\/m-1$/ });
+      }
+      return Promise.resolve();
+    };
+    next.push(
+      () => mail(op, op === 'label' ? { ref, remove: ['Old'] } : { ref }),
+      () => says('I cannot confirm the change.'),
+    );
+    const end = await d.ask(await d.thread(), 'Put the offer away or take the old label off.');
+    const [row] = d.rows('SELECT id, state FROM actions');
+    assert.deepEqual([end, row?.['state']], ['outcome_unknown', 'unconfirmed']);
+    const reconcile = () => d.host.port('effects').reconcile(String(row?.['id']));
+    assert.equal((await reconcile()).state, 'unconfirmed');
+    mails.before = () => Promise.resolve();
+    m.labels = [];
+    if (op === 'archive') m.folder = 'archive';
+    assert.equal((await reconcile()).state, 'confirmed');
+    assert.equal(mails.writes().length, 1);
+  });

@@ -1,6 +1,8 @@
 import type { Credentials } from '../../../connections/types.ts';
 import type { Standing } from '../types.ts';
 
+export type WithLabels = Standing & { labels: string[] };
+
 export interface LabelChange {
   add: readonly string[];
   remove: readonly string[];
@@ -11,7 +13,7 @@ export interface LabelChange {
  */
 export interface Changer {
   /** Null for a provider that knows folders alone. It gives whether the answer shows the mail as it was to become. */
-  label: ((c: Credentials, id: string, was: Standing, change: LabelChange) => Promise<boolean>) | null;
+  label: ((c: Credentials, id: string, was: WithLabels, change: LabelChange) => Promise<boolean>) | null;
   /** Whether a name is one of the provider's own, which does something else than to label: `Trash` deletes. */
   isTaken(name: string): boolean;
   move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved>;

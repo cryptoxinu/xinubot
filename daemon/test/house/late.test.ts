@@ -96,8 +96,8 @@ test('daemon.house_late: a lock that does not say that it is locked is told as s
   assert.deepEqual([orders(d), asked(d), d.server.calls().length], [[row], [], calls], 'and nobody is woken');
 });
 
-for (const order of ['before', 'after'])
-  test(`daemon.house_late: a jam ${order} acknowledgement followed by a locked bolt corrects the receipt`, async (t) => {
+for (const order of ['before', 'after', 'and recovery before'])
+  test(`daemon.house_late: a jam ${order} acknowledgement corrects the receipt once locked`, async (t) => {
     const { d, lock, door, locks, bolts } = await slowDoor(t);
     const { acts, keeper } = d.host.port('house');
     const part = door().id;
@@ -136,6 +136,11 @@ for (const order of ['before', 'after'])
     const calls = d.server.calls().length;
     await bolts();
     await until('the lock has recovered', () => door().state[0]?.value === 'locked');
+    if (order === 'and recovery before') {
+      assert.equal(kept(d)[0]?.level, 'submitted');
+      release.resolve();
+      await until('the acknowledgement settles the earlier report', () => kept(d)[0]?.level === 'read_back');
+    }
     const result = d.rows('SELECT result FROM house_log WHERE id = ?', Number(row['id']))[0];
     assert.equal(result?.['result'], 'confirmed');
     assert.deepEqual(kept(d), [{ state: 'confirmed', level: 'read_back', ref: { confirmed: 1, of: 1 } }]);
