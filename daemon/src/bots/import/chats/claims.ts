@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Reader } from '../../../engine/rows.ts';
-import { namesToAsk, openingNames } from './begins.ts';
+import { earlierOf, namesToAsk, openingNames } from './begins.ts';
 import type { SeenChat } from './counted.ts';
 import { type Span, goneOf, isAnyGone, shortOf } from './gone.ts';
 import { Prefixes } from './prefixes.ts';
@@ -78,15 +78,6 @@ export function withPrefix(begins: readonly string[], prefix?: Prefix): readonly
   const [first, ...rest] = begins;
   if (!first) return begins;
   return [first + ':' + prefix.count + '.' + prefix.digest, ...rest];
-}
-
-function earlierOf(first: unknown): Prefix | undefined {
-  if (typeof first !== 'string') return;
-  const field = first.split(':')[3];
-  if (!field) return;
-  const [count, digest] = field.split('.');
-  if (digest && Number.isSafeInteger(Number(count)) && Number(count) > 0)
-    return { count: Number(count), digest };
 }
 
 function oneChain(branches: Branch[]): boolean {
