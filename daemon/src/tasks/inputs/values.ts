@@ -101,13 +101,16 @@ const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rath
 const COMMA = /^\s*,\s*$/u;
 
 /** A conjunction can join words within a qualifier. At either end it starts a separate clause. */
-function linkBetween(gap: string) {
+function linkBetween(gap: string, differentUnits: boolean) {
   const link = LINK.exec(gap);
   if (!link) return null;
   const qualifier = gap.slice(link[0].length);
   const words = qualifier.split(/[ ,()]+/u).filter(Boolean);
   const conjunction = /^(?:and|und)$/iu;
   if (conjunction.test(words[0] ?? '') || conjunction.test(words.at(-1) ?? '')) return null;
+  // "or if cheaper and available" qualifies an alternative. A conjunction between a price
+  // and a passenger count separates answers, even when there are words on both sides.
+  if (differentUnits && words.some((word) => conjunction.test(word))) return null;
   if (!words.every((word) => /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u.test(word))) return null;
   return link;
 }
@@ -130,7 +133,11 @@ function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()
     const next = group?.amounts.at(-1);
     // Keep colons and dashes here. A new field cannot be a qualifier of the previous amount.
     const gap = next ? original.slice(a.end, next.start).replace(/\s+/gu, ' ') : '';
-    const link = linkBetween(gap);
+    const price = a.currency !== undefined || BOUNDED.test(text.slice(0, a.start));
+    const counts =
+      group && !group.signed && (group.noun !== '' || COUNTS.test(text.slice(group.amounts[0]!.end)));
+    const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(a.start)));
+    const link = linkBetween(gap, differentUnits);
     if (group && link) {
       group.amounts.push(a);
       group.signed ||= a.currency !== undefined;
@@ -138,15 +145,11 @@ function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()
       group.noun = link[1] ?? group.noun;
       continue;
     }
-    if (group && group.amounts.length > 1 && !group.correction && COMMA.test(gap)) {
-      // A comma can extend a list, but cannot turn a labelled count into a price or vice versa.
-      const counts = !group.signed && (group.noun !== '' || COUNTS.test(text.slice(group.amounts[0]!.end)));
-      const price = a.currency !== undefined || BOUNDED.test(text.slice(0, a.start));
-      if (!(counts && price) && !(group.signed && countStarts.has(a.start))) {
-        group.amounts.push(a);
-        group.signed ||= a.currency !== undefined;
-        continue;
-      }
+    // A comma can extend a list, but cannot turn a labelled count into a price or vice versa.
+    if (group && group.amounts.length > 1 && !group.correction && !differentUnits && COMMA.test(gap)) {
+      group.amounts.push(a);
+      group.signed ||= a.currency !== undefined;
+      continue;
     }
     groups.push({ amounts: [a], correction: false, noun: '', signed: a.currency !== undefined });
   }

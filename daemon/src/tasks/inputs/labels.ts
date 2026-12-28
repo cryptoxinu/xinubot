@@ -1,6 +1,7 @@
 import { wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
 import { COUNT } from '../teach/checks.ts';
+import { meant } from '../teach/words.ts';
 
 type Field = Pick<TaskInput, 'name' | 'type'>;
 
@@ -15,12 +16,16 @@ export function labelOf(input: Field): RegExp {
 export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
-/** Ignore units in a heading. Only an empty field can take a correction on the following line. */
-export function startsField(words: string, afterPrefix: boolean): boolean {
+/** A correction can continue an empty field. Its parenthesis can name a different field or just a unit. */
+export function startsField(words: string, previous: Field | undefined, fields: readonly Field[]): boolean {
   const heading = /^(\p{L}(?:[\p{L}\p{M}\p{Zs}\t'’-]|\([^()\r\n]*\))*)(?:[:–—]|[ \t]-)/u.exec(words);
-  const name = heading?.[1]?.replaceAll(/\([^()]*\)/gu, '').trim();
-  if (!name) return false;
-  return !afterPrefix || !/^(?:correction|actually|update|korrektur)$/iu.test(name);
+  const title = heading?.[1];
+  if (!title) return false;
+  const name = title.replaceAll(/\([^()]*\)/gu, '').trim();
+  if (!previous || !/^(?:correction|actually|update|korrektur)$/iu.test(name)) return true;
+  const topic = meant(title);
+  const current = meant(previous.name);
+  return fields.some((field) => [...meant(field.name)].some((w) => topic.has(w) && !current.has(w)));
 }
 
 const COUNT_BEFORE = new RegExp(
@@ -31,17 +36,19 @@ const COUNT_BEFORE = new RegExp(
 /** Mark clause breaks and blank field separators without moving amounts or disturbing clock times. */
 export function numericText(words: string, fields: readonly Field[]) {
   const counts = new Set<number>();
-  const prefixes = new Map<number, number>();
+  const prefixes = new Set<number>();
+  const afterPrefix = new Map<number, Field>();
   let text = words;
   for (const field of fields) {
     if (field.type !== 'number' && field.type !== 'money') continue;
     text = text.replace(prefixOf(field), (prefix: string, label: string, gap: string, at: number) => {
       // In "two passengers — 180 EUR" the noun finishes the count. It cannot introduce the price.
       if (field.type === 'number' && COUNT_BEFORE.test(words.slice(0, at))) return label + ';' + gap;
-      prefixes.set(at, at + prefix.length);
+      prefixes.add(at);
+      afterPrefix.set(at + prefix.length, field);
       if (field.type === 'number') counts.add(at + prefix.length);
       return label + ' ' + gap;
     });
   }
-  return { text, counts, prefixes };
+  return { text, counts, prefixes, afterPrefix };
 }

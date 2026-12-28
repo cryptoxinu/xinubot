@@ -30,9 +30,12 @@ interface ReplySpan {
   kind: 'label' | 'amount' | 'stop';
 }
 
+const QUESTION =
+  /^\s*(?:is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|what|when|where|why|which|how|ist|sind|kann|können|wäre|wie)(?!\p{L})/iu;
+
 /** A comma or wrap can fall inside a label, its answer or a trailing question about that answer. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
-  const { text, counts, prefixes } = numericText(answer, inputs);
+  const { text, counts, prefixes, afterPrefix } = numericText(answer, inputs);
   const spans: ReplySpan[] = amountSpans(text, counts, answer).map((span) => ({ ...span, kind: 'amount' }));
   for (const input of inputs) {
     if (input.type !== 'money' && input.type !== 'number') continue;
@@ -41,12 +44,11 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     }
   }
   const separators = [...text.matchAll(/[.!?？](?:\s+|$)|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)];
-  const afterPrefix = new Set(prefixes.values());
   for (const m of separators) {
     const end = m.index + m[0].length;
     if (/^[,\n]/u.test(m[0])) {
       const following = text.slice(end).trimStart();
-      if (!startsField(following, afterPrefix.has(text.length - following.length))) continue;
+      if (!startsField(following, afterPrefix.get(text.length - following.length), inputs)) continue;
     }
     spans.push({ start: m.index, end, kind: 'stop' });
   }
@@ -61,6 +63,7 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
   // Keep cuts provisional until the sentence ends. A question can start before its first field
   // ("Is the budget ... and ...?") or refer back across a comma ("150 euros, is that ...?").
   const cuts: RegExpExecArray[] = [];
+  let question: number | undefined;
   let subject: number | undefined;
   let clauseStart = 0;
   let first = 0;
@@ -71,18 +74,22 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       through = Math.max(through, spans[index++]!.end);
     }
     if (m.index < through) continue;
-    if (subject !== undefined && /^[?？]/u.test(m[0])) cuts.length = subject;
+    const clause = text.slice(clauseStart, m.index);
+    if (question === undefined && QUESTION.test(clause)) {
+      // A new subject ("is the budget ...?") leaves a preceding answer intact. "Is that ...?"
+      // refers back to the answer before the comma, even if another number follows.
+      const namesField = first < index && spans[first]?.kind === 'label';
+      const refersBack = /^\s*\p{L}+\s+(?:that|this|it|those|these|das|es)\b/iu.test(clause);
+      question = namesField && !refersBack ? cuts.length : (subject ?? cuts.length);
+    }
+    if (/^[?？]/u.test(m[0])) cuts.length = question ?? subject ?? cuts.length;
+    if (/^[.!?？;]/u.test(m[0])) question = undefined;
     const stop = spans[index]?.start === m.index;
     const next = spans[stop ? index + 1 : index];
     const atStart = next?.start === m.index + m[0].length;
-    const conjunction = /^\s+(?:and|und)\s+$/iu.test(m[0]);
-    const lead = spans[first];
     if (m[0].startsWith(',') && !stop && !atStart) {
       if (first < index) subject ??= cuts.length;
-    } else if (conjunction && !(atStart && next.kind === 'label')) {
-      // An answer starting directly with a count or label can stand on its own before a question.
-      if (lead && first < index && text.slice(clauseStart, lead.start).trim()) subject ??= cuts.length;
-    } else subject = undefined;
+    } else if (!/^\s+(?:and|und)\s+$/iu.test(m[0]) || atStart) subject = undefined;
     cuts.push(m);
     first = stop ? index + 1 : index;
     clauseStart = m.index + m[0].length;
