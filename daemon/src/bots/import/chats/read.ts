@@ -493,18 +493,26 @@ export class OldChats {
         const on = first.on ?? day;
         const begins = JSON.stringify([c.id ?? null, on ?? null, first.who, first.text]);
         const byPath = keyOf(path, begins);
-        let byId = c.id === undefined || on === undefined ? null : keyOf('', begins);
+        let idOpening = c.id === undefined || on === undefined ? null : begins;
+        let byId = idOpening === null ? null : keyOf('', idOpening);
         // An earlier export used the id without the file's day. Honour that key only when it exists.
         if (c.id !== undefined && first.on === undefined) {
-          const old = keyOf('', JSON.stringify([c.id, null, first.who, first.text]));
+          const undated = JSON.stringify([c.id, null, first.who, first.text]);
+          const old = keyOf('', undated);
           const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
-          if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) byId = old;
+          if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) {
+            byId = old;
+            idOpening = undated;
+          }
         }
         const marks = beginsOf(r, space, c, names[index] ?? '', lengths, day);
-        return { byPath, byId, opening: begins, said: c.said, begins: marks };
+        return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
-      matchBranches(r, keyed);
+      matchBranches(r, keyed, this.#p.counted?.get(path)?.chats ?? [], ({ opening, idOpening }, n) => ({
+        byPath: chats.keyOf(r, path, opening + n),
+        byId: idOpening === null ? null : chats.keyOf(r, '', idOpening + n),
+      }));
       const openings = new Map(keyed.map((k) => [k.byPath, k.begins]));
       for (const { byId, begins } of keyed) if (byId !== null) openings.set(byId, begins);
       chats.open(openings);
