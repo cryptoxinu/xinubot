@@ -6,6 +6,7 @@ import XinuCards
 import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 @testable import XinuFeatures
@@ -134,6 +135,65 @@ import XinuSync
         return
       }
       #expect(rev == original.rev && text == before)
+    }
+  }
+
+  @Test func refusedEditRestoresSavedActionsEvenAfterReopening() async throws {
+    let link = "See https://garden.org/a"
+    let tooLong = String(repeating: "x", count: 281)
+    for (body, action) in [
+      (Samples.onX([link], price: 200_000), "send"),
+      (Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x), "handoff"),
+      (Samples.onX(canSend: .copyOnly, byHand: .copy), "copy_text"),
+    ] {
+      let original = try draft(body)
+      let card = samples.card(body)
+      let host = HarnessHost()
+      let stage = Stage(host: host, catalog: catalog)
+      let store = try Store(.memory, of: "one")
+      var typing = DraftTyping(original)
+      typing.now.text = tooLong
+      let model = try DraftModule.model(card)
+      let effect = typing.edit(model, CardStatus())
+      let edit = try #require(effect)
+      await stage.perform(edit, card: card)
+      let request = try #require(host.queued.first)
+      let id = UUID()
+      try await store.enqueue(request, id: id, at: 1)
+      var content = ThreadContent()
+      content.outbox = try await store.outbox()
+      let pending = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
+      typing.now.text = original.text
+      #expect(typing.actions(card, pending, catalog: catalog).isEmpty)
+      let kept = try #require(typing.kept)
+      try await store.settle(id.uuidString.lowercased(), .refused, error: .tooLarge)
+      content.outbox = try await store.outbox()
+      let refused = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
+      #expect(refused.outbox == .refused)
+      var expired = refused
+      expired.draft = .expired
+      #expect(typing.actions(card, expired, catalog: catalog).isEmpty)
+      var reopened = DraftTyping(original)
+      reopened.goOn(from: kept)
+      for editor in [typing, reopened] {
+        #expect(editor.actions(card, CardStatus(), catalog: catalog).isEmpty)
+        #expect(editor.actions(card, refused, catalog: catalog).map(\.id) == [action])
+        let cleared = editor.afterRefusal(refused)
+        #expect(!cleared.needsXReview(original) && cleared.kept == nil)
+        var changed = editor
+        changed.now.text = "Later words."
+        #expect(changed.actions(card, refused, catalog: catalog).isEmpty)
+        var again = DraftTyping(original)
+        again.goOn(from: try #require(changed.afterRefusal(refused).kept))
+        #expect(again.now.text == "Later words." && again.needsXReview(original))
+        again.now.text = original.text
+        #expect(again.kept == nil)
+        again.now.text = tooLong
+        _ = again.edit(model, refused)
+        again.now.text = original.text
+        #expect(again.afterRefusal(refused).needsXReview(original))
+        #expect(again.actions(card, refused, catalog: catalog).isEmpty)
+      }
     }
   }
 

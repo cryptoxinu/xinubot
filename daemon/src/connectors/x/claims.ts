@@ -133,22 +133,53 @@ export class Claims {
     return rows.length === 0 ? [id] : rows.map((row) => String(row['post_id']));
   }
 
-  /** Older sends kept the two ids only on the completed hold. Each correction follows its predecessor. */
+  /** A receipt identifies the immediate successor, even when a later read skipped it. */
+  #corrected(r: Reader, before: string, after: string, recovering?: Map<string, string[]>): string[] {
+    const ids = this.#joined(r, [before, after], recovering).filter((id) => id !== after);
+    ids.splice(ids.indexOf(before) + 1, 0, after);
+    return ids;
+  }
+  corrected(t: Tx, before: string, after: string): void {
+    this.remember(t, [this.#corrected(t, before, after)]);
+  }
+
+  /** Old indexes could split a question even when the correction itself was already indexed. */
   #missing(r: Reader): Map<string, string[]> {
+    const histories = new Map<string, string[]>();
+    const drafts = r
+      .prepare(
+        `SELECT DISTINCT context -> '$.shown.versions' AS ids FROM drafts
+         WHERE channel = 'x' AND json_type(context, '$.shown.versions') = 'array'
+           AND json_array_length(context, '$.shown.versions') BETWEEN 2 AND 6
+           AND EXISTS (
+             SELECT 1 FROM json_each(context, '$.shown.versions') v
+             LEFT JOIN x_post_versions p ON p.post_id = v.value
+             WHERE p.original_id IS NULL OR p.original_id IS NOT (
+               SELECT original_id FROM x_post_versions WHERE post_id = context ->> '$.shown.versions[0]'
+             )
+           )`,
+      )
+      .all([]);
+    for (const row of drafts) {
+      const versions = JSON.parse(String(row['ids'])) as unknown[];
+      if (!versions.every((v): v is string => typeof v === 'string' && /^[0-9]{1,20}$/.test(v))) continue;
+      const ids = this.#joined(r, versions, histories);
+      for (const id of ids) histories.set(id, ids);
+    }
+    // Older sends kept the two ids only on the completed hold. Some indexes put the receipt at the end.
     const rows = r
       .prepare(
         `SELECT edits, post_id FROM x_holds h
          WHERE "from" = 'action' AND ended = 'posted' AND edits IS NOT NULL AND post_id IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM x_post_versions v JOIN x_post_versions p ON p.original_id = v.original_id
-             WHERE v.post_id = h.post_id AND p.post_id = h.edits
+             WHERE v.post_id = h.post_id AND p.post_id = h.edits AND v.revision = p.revision + 1
            )
          ORDER BY h.rowid`,
       )
       .all([]);
-    const histories = new Map<string, string[]>();
     for (const row of rows) {
-      const ids = this.#joined(r, [String(row['edits']), String(row['post_id'])], histories);
+      const ids = this.#corrected(r, String(row['edits']), String(row['post_id']), histories);
       for (const id of ids) histories.set(id, ids);
     }
     return histories;

@@ -232,3 +232,25 @@ test('x.review: after restart an expired question cannot open an older destinati
   const page = await confirmDestination(x, reviewed, now.id);
   assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), now.id);
 });
+
+test('x.review: a recovered correction in a gap does not replace a later destination', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.me, text: 'Friday.' });
+  const draft = await x.draft('At noon.', { answers: first.id });
+  const second = x.x.edit(first.id, 'Saturday.');
+  await x.post('Sunday.', { corrects: second.id });
+  const third = first.history[2] ?? assert.fail('no correction');
+  const last = x.x.edit(third, 'Monday.');
+  // The older index has the later remote edit but missed the receipt between them.
+  x.d.store.tx((tx) => {
+    tx.prepare('UPDATE x_post_versions SET post_id = ? WHERE post_id = ?').run([last.id, third]);
+  });
+  await x.d.phone.snapshot();
+  await x.process();
+  await refused(x.open(draft), 'conflict');
+  const reviewed = await onPhone(x.d, draft.cardId, 'the last destination', (c) => c.rev > draft.rev);
+  assert.equal(reviewed.target.channel === 'x' && reviewed.target.replyTo?.postId, last.id);
+  await refused(confirmDestination(x, reviewed, third), 'conflict');
+  const page = await confirmDestination(x, reviewed, last.id);
+  assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), last.id);
+});

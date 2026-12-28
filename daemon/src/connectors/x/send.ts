@@ -228,10 +228,7 @@ export class XSender implements Sender {
       const id = await x.api.post(c, post, { key: q.key, link: hasLink(text), mine, claim }, g);
       accepted = true;
       store().tx((t) => {
-        if (target.edits !== undefined) {
-          const history = claims.versionsOf(t, target.edits);
-          claims.remember(t, [[...history, id]]);
-        }
+        if (target.edits !== undefined) claims.corrected(t, target.edits, id);
         claims.end(t, refOf(a), 'posted', id);
       });
     } catch (e) {

@@ -111,13 +111,14 @@ struct DraftTyping: Equatable {
     var copies: String
     var hidden: String
     var xText: String?
+    var previousRefusal: String?
   }
 
   private var submitted: Submission?
   private var revision: Int
   private let isX: Bool
 
-  mutating func submitting(rev: Int) {
+  mutating func submitting(rev: Int, after refusal: String? = nil) {
     // Save the same bytes as the daemon. Trimming alone need not produce a new card.
     if isX {
       now.text = cutEnds(now.text)
@@ -131,7 +132,22 @@ struct DraftTyping: Equatable {
       }
     }
     submitted = Submission(
-      rev: rev, to: now.to, copies: now.copies, hidden: now.hidden, xText: isX ? now.text : nil)
+      rev: rev, to: now.to, copies: now.copies, hidden: now.hidden, xText: isX ? now.text : nil,
+      previousRefusal: refusal)
+  }
+
+  /// The outbox keeps refusals. A retry can have exactly the same revision and words.
+  /// An absent item may be an accepted save whose new card has not arrived yet.
+  func afterRefusal(_ status: CardStatus) -> Self {
+    guard let sent = submitted, let text = sent.xText,
+      status.outbox == .refused, let item = status.refusedEdit, item.id != sent.previousRefusal,
+      case .object(let fields)? = item.mutation.body["answer"],
+      fields["rev"] == .integer(Int64(sent.rev)), case .string(let words)? = fields["text"],
+      words.utf8.elementsEqual(text.utf8)
+    else { return self }
+    var next = self
+    next.submitted = nil
+    return next
   }
 
   static var behind: LocalizedStringKey {
@@ -203,7 +219,7 @@ struct DraftTyping: Equatable {
   @MainActor
   func actions(_ card: CardRecord, _ status: CardStatus, catalog: Catalog) -> [CardAction] {
     guard case .draft(var draft) = card.body, revision == draft.rev,
-      now.withSignature == draft.withSignature, !needsXReview(draft)
+      now.withSignature == draft.withSignature, !afterRefusal(status).needsXReview(draft)
     else { return [] }
     draft.text = now.text
     draft.target = target(of: draft)
@@ -228,7 +244,8 @@ struct DraftTyping: Equatable {
   var kept: JSONObject? {
     var before = card
     before.withSignature = now.withSignature
-    guard now != before || submitted?.xText != nil,
+    let changedBytes = isX && !now.text.utf8.elementsEqual(before.text.utf8)
+    guard now != before || submitted?.xText != nil || changedBytes,
       let data = try? JSONEncoder().encode(
         Kept(submitted: submitted, now: now, card: before, files: files))
     else { return nil }
