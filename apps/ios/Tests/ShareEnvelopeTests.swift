@@ -26,6 +26,11 @@ private let pairingCode = ProcessInfo.processInfo.environment["XINU_PAIRING"]
 
   private let suite = "share.\(UUID().uuidString)"
 
+  /// The system makes the folder of an app group. The app only writes in it.
+  init() throws {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  }
+
   private func clean() {
     try? FileManager.default.removeItem(at: root)
     UserDefaults.standard.removePersistentDomain(forName: suite)
