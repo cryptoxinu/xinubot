@@ -129,11 +129,13 @@ private enum Recording {
     }
     return try Data(contentsOf: place)
   }
-  static let kinds: [(String, [String: Any])] = [
-    ("a.wav", common(kAudioFormatLinearPCM)), ("a.caf", common(kAudioFormatLinearPCM)),
-    ("a.m4a", common(kAudioFormatMPEG4AAC)), ("b.m4a", common(kAudioFormatAppleLossless)),
-    ("a.flac", common(kAudioFormatFLAC)),
-  ]
+  static var kinds: [(String, [String: Any])] {
+    [
+      ("a.wav", common(kAudioFormatLinearPCM)), ("a.caf", common(kAudioFormatLinearPCM)),
+      ("a.m4a", common(kAudioFormatMPEG4AAC)), ("b.m4a", common(kAudioFormatAppleLossless)),
+      ("a.flac", common(kAudioFormatFLAC)),
+    ]
+  }
   private static func common(_ format: AudioFormatID) -> [String: Any] {
     [AVFormatIDKey: format, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2]
   }

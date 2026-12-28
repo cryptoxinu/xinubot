@@ -55,9 +55,9 @@ private final class SoundSource {
   }
 }
 
-private func value<T>(_ file: ExtAudioFileRef, _ name: ExtAudioFilePropertyID, _ empty: T) throws
-  -> T
-{
+private func value<T: BitwiseCopyable>(
+  _ file: ExtAudioFileRef, _ name: ExtAudioFilePropertyID, _ empty: T
+) throws -> T {
   var (found, size) = (empty, UInt32(MemoryLayout<T>.size))
   guard ExtAudioFileGetProperty(file, name, &size, &found) == noErr else { throw noSound }
   return found
