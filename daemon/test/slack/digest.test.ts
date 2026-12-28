@@ -618,11 +618,32 @@ for (const failure of ['busy', 'provider']) {
   });
 }
 
-test('digest.interrupted_gate: a failed check keeps unread work except the confirmed departure', async (t) => {
+for (const answer of ['missing', 'mismatched']) {
+  test(`digest.restart_uncertain: a ${answer} channel leaves the message unread for retry`, async (t) => {
+    const { x, account } = await ready(t);
+    x.there.say('C0TEAM', DANA, '<@U0SAM> Still unread');
+    const { state } = await unread(x, account, null, { channels: ['C0TEAM'] });
+    const run = runWith(x, state);
+    await x.restart();
+    await x.f.host?.need('slack');
+    const read = () => x.soon(x.port('slack').unread.read(run, idOf(state)));
+    const reply = (body: JsonObject) =>
+      x.web.set('slack.com/api/conversations.info', { type: 'application/json', body: JSON.stringify(body) });
+    reply(answer === 'missing' ? { ok: true } : { ok: true, channel: { id: 'C0PLAN', is_member: true } });
+    await assert.rejects(read(), /confirm membership/);
+    reply({ ok: true, channel: { id: 'C0TEAM', is_member: true } });
+    const { digest } = await read();
+    assert.deepEqual(digest.threads.map((th) => th.channelId), ['C0TEAM']);
+    assert.deepEqual(digest.unreadable, []);
+  });
+}
+
+test('digest.interrupted_gate: a failed check keeps unread work except the confirmed departures', async (t) => {
   const { x, account } = await ready(t);
-  for (let n = 0; n < 2002; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  for (let n = 0; n < 2003; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
   const room = x.there.rooms.get('C82000') ?? assert.fail();
-  const channels = [room.id, 'C82001', 'D0DANA'];
+  const other = x.there.rooms.get('C82002') ?? assert.fail();
+  const channels = [room.id, other.id, 'C82001', 'D0DANA'];
   const before = await unread(x, account, null, { channels });
   const occurrenceId = x.newId('occ');
   x.tx((tx) => {
@@ -635,6 +656,7 @@ test('digest.interrupted_gate: a failed check keeps unread work except the confi
     ).run([JSON.stringify(before.state)]);
   });
   room.members = [DANA];
+  other.members = [DANA];
   for (const id of channels) x.there.say(id, DANA, '<@U0SAM> Are you there?');
   x.there.before = (method) => {
     if (method === 'conversations.info' && x.there.asked.at(-1)?.args['channel'] === 'C82001')
@@ -650,6 +672,7 @@ test('digest.interrupted_gate: a failed check keeps unread work except the confi
   await assert.rejects(x.soon(check), { code: 'provider_error' });
   x.there.mends();
   room.members.push(OWNER);
+  other.members.push(OWNER);
   await x.clock.advance(MINUTE);
   const saved = x.read((r) => stateOf(r, { bot: 'primary', slug: 'missed' })) as Json;
   const next = await unread(x, account, saved, { channels });
