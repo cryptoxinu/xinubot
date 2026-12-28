@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { messagesIn } from '../../src/connectors/telegram/bot/store.ts';
 import type { PurgeCard } from '../../src/memory/purge/purger.ts';
+import { type Watch, findSource } from '../../src/scheduler/triggers/port.ts';
 import { item } from '../support/capture-lab.ts';
 import {
   KIM,
@@ -10,7 +12,9 @@ import {
   connectTelegram,
   given,
   hears,
+  idOf,
   notices,
+  quiet,
   telegramDesk,
   texts,
 } from '../support/fake-telegram/desk.ts';
@@ -52,6 +56,42 @@ test('tg.purge: a fact that goes for good shows the messages that say the same, 
   assert.deepEqual(texts(x.d), ['', 'See you on Friday.']);
   assert.deepEqual([mirrored(x, 'flower'), mirrored(x, 'friday')], [0, 1]);
   assert.doesNotMatch(await given(x, 'search', { query: 'spare key' }), /flower/);
+});
+
+test('tg.purge_edit: a purged message that its writer changes afterwards stays purged, for the owner and for work that waits', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  const { bot, id: account, connection } = link;
+  const lee = await hears(x, link, LEE, 'Canary at the harbor.');
+  const kim = await hears(x, link, KIM, 'The lamp is green.');
+  const [row] = d.rows("SELECT seq FROM telegram_messages WHERE text LIKE 'Canary%'");
+  await purges(x, [`tgm:${String(row?.['seq'])}`]);
+  api.edit(bot, lee, { chat: LEE, connection, text: 'Canary at the station.' });
+  await quiet(x, bot);
+  assert.deepEqual(texts(d), ['', 'The lamp is green.']);
+  assert.equal(mirrored(x, 'canary'), 0);
+  assert.doesNotMatch(await given(x, 'search', { query: 'canary' }), /station|harbor/);
+
+  // This is asked before the work that a message starts, and again before its result goes out.
+  const trigger = { kind: 'message', account, filter: [] } as const;
+  const watch = { bot: 'primary', slug: 'lee', space: 'personal', member: 0, trigger } as unknown as Watch;
+  const keys = [`telegram:${account}:${idOf(LEE)}:${lee}`, `telegram:${account}:${idOf(KIM)}:${kim}`];
+  const still = d.store.readTx((r) => findSource('message:telegram')?.recheck?.(r, watch, keys, 'start'));
+  assert.deepEqual(still?.keys, keys.slice(1));
+
+  // The chat has nothing else, so it is none that can be read until its other side writes again.
+  assert.match(await given(x, 'history', { account, chat: idOf(LEE) }), /not_found|no such chat/);
+  await hears(x, link, LEE, 'Hello again.');
+  const history = await given(x, 'history', { account, chat: idOf(LEE) });
+  assert.match(history, /Hello again/);
+  assert.doesNotMatch(history, /station|harbor/);
+  const kept = d.store.readTx((r) => messagesIn(r, account, idOf(LEE), { before: null, limit: 9 }));
+  assert.deepEqual(
+    kept.map((m) => m.text),
+    ['Hello again.'],
+    'and no empty message beside it',
+  );
 });
 
 test('tg.purge: with a person goes the chat with them, which the owner is shown before', async (t) => {

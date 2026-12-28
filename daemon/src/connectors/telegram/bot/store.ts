@@ -24,8 +24,8 @@ const LEFT = 0.95;
  */
 const BYTES = `(600 + octet_length(labels) + 3 * (octet_length(text) + octet_length(sender) + octet_length(chat_title))
   + ifnull(octet_length(attachment), 0))`;
-/** What may be read: nothing that was set aside. */
-const VISIBLE = 'withheld = 0';
+/** What may be read: nothing that was set aside, and nothing that was purged. */
+const VISIBLE = 'withheld = 0 AND purged = 0';
 
 export interface StoredMessage {
   seq: number;
@@ -117,7 +117,7 @@ export function keepMessage(
        labels, withheld, created_at, own, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
   ).run([
     ...[seq, a.id, m.chat.id, m.id, m.at, o.isOwn ? '' : o.mask(m.from.name).text],
-    // A chat without a name is known by its number, as an empty name says that the words have gone.
+    // A chat without a name is known by its number.
     ...[o.mask(m.chat.title).text || m.chat.id, o.mask(m.text).text, attachmentText(m.attachment, o.mask)],
     ...[JSON.stringify(labelsOf(a.space, a.id, m.chat.id)), o.now, o.isOwn ? 1 : 0, m.replyTo ?? null],
   ]);
@@ -131,8 +131,8 @@ export function keepMessage(
   return true;
 }
 /**
- * The new words take the place of the old ones. One that was never kept stays unknown: it is from before. One whose words
- * went, by a purge or by its age, gets none again.
+ * The new words take the place of the old ones. One that was never kept stays unknown: it is from before. One that was
+ * purged gets none again.
  */
 export function editMessage(
   t: Tx,
@@ -141,7 +141,9 @@ export function editMessage(
   o: { mask: MaskSecrets; now: number; most?: number },
 ): void {
   const row = t
-    .prepare(`SELECT seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ?`)
+    .prepare(
+      `SELECT seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND purged = 0`,
+    )
     .get([account, m.chat.id, m.id]);
   if (row === undefined) return;
   const seq = Number(row['seq']);
@@ -286,7 +288,7 @@ export function searchIn(
   return r
     .prepare(
       `SELECT m.* FROM telegram_messages_fts f JOIN telegram_messages m ON m.seq = f.rowid
-       WHERE telegram_messages_fts MATCH ? AND m.account_id = ? AND m.withheld = 0 AND m.at >= ?
+       WHERE telegram_messages_fts MATCH ? AND m.account_id = ? AND m.withheld = 0 AND m.purged = 0 AND m.at >= ?
          AND m.chat_id IN (SELECT value FROM json_each(?)) ORDER BY m.at DESC, m.seq DESC LIMIT ?`,
     )
     .all([match, account, o.since, JSON.stringify(o.chats), o.limit])

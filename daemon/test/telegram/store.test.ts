@@ -22,6 +22,7 @@ import {
 import { masker } from '../../src/connectors/shared/mask.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import type { Tx } from '../../src/store/index.ts';
+import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -180,6 +181,23 @@ test('tg.forget_chat_rows: a chat is forgotten with its rows and its name, by a 
     titles.map((r) => r['chat_title']),
     ['Friend 2'],
   );
+});
+
+test('tg.purged_before: what was purged before it had a mark of its own is marked by the update', (t) => {
+  const shipped = shippedMigrations();
+  const mine = shipped.findIndex((m) => m.name.includes('_a_purged_telegram_message'));
+  const old = tempStore(t, { migrations: shipped.slice(0, mine) });
+  old.raw((db) => {
+    const put = db.prepare(
+      `INSERT INTO telegram_messages (seq, account_id, chat_id, message_id, at, sender, chat_title, text, labels,
+         withheld, created_at) VALUES (?, ?, '1', ?, 1, '', ?, '', '{}', 0, 1)`,
+    );
+    put.run(1, A.id, '101', '');
+    put.run(2, A.id, '102', 'Friend 1');
+  });
+  const now = tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) });
+  const seen = now.store.tx((r) => messagesSince(r, A.id, 0, 9).map((m) => m.id));
+  assert.deepEqual(seen, ['102']);
 });
 
 test('tg.service_delete_restore: a set from before a deletion holds the message, and the line of the ledger takes it out again', (t) => {
