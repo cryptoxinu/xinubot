@@ -99,21 +99,30 @@ final class FollowDesk {
 
   var openDevice: DeviceId? { open()?.device }
 
+  /// A visit to the copy changes which buttons can act, not which activities the system still shows.
+  private var controlDevice: DeviceId? {
+    guard let current = open(), !current.isTryOut else { return nil }
+    return current.device
+  }
+
   var connection: Connection? {
     open().map { Connection(device: $0.device, isLive: $0.isLive) }
   }
 
   @discardableResult
   func connectionChanged(from old: Connection?, to new: Connection?) -> Task<Void, Never>? {
-    guard let new, old == new || old?.device != new.device else { return nil }
+    // The first look can precede the connection. Retry on the way back up, even without a new token.
+    guard let old, let new, old.device == new.device, !old.isLive, new.isLive else { return nil }
     return look()
   }
 
   var follower: RunFollower? {
-    guard Self.isPossible, let device = openDevice else { return nil }
+    guard let device = controlDevice, Self.isPossible else { return nil }
     return RunFollower(
       isFollowing: { [weak self] run in
-        guard let self, self.owner?.device == device else { return false }
+        guard let self, self.controlDevice == device, self.owner?.device == device else {
+          return false
+        }
         return self.followed.contains(run)
       },
       follow: { [weak self] one in
@@ -159,7 +168,7 @@ final class FollowDesk {
   }
 
   func follow(_ run: RunId, on device: DeviceId, start: () -> String?) {
-    guard openDevice == device else { return }
+    guard controlDevice == device else { return }
     let pairing = begin(device)
     guard !followed.contains(run), let id = start() else { return }
     let ids = addresses.activities(for: pairing).union([id])
@@ -236,7 +245,7 @@ final class FollowDesk {
 
   /// "Stop following". A later tap can start another activity for the same run before the system has answered.
   func stop(_ run: RunId, on device: DeviceId) async {
-    guard openDevice == device else { return }
+    guard controlDevice == device else { return }
     let pairing = begin(device)
     let ids = Set(watches.filter { $0.value.run == run }.keys)
     for id in ids { watches.removeValue(forKey: id)?.task.cancel() }

@@ -5,6 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuReminders
 import XinuRooms
+import XinuStore
 import XinuSync
 import XinuVerify
 
@@ -58,8 +59,7 @@ public struct AppView: View {
         wasInTryOut = true
       }
       .onChange(of: client.destination) { _, asked in
-        // What a notice or an address leads to is of the real bots.
-        if asked != nil, client.tryOut != nil { leaveTryOut() }
+        if let asked, asked.followedThread == nil, client.tryOut != nil { leaveTryOut() }
       }
       .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
       .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
@@ -90,6 +90,31 @@ public struct AppView: View {
 
   private func leaveTryOut() { Task { await client.closeTryOut() } }
 
+  private func activity(over real: Workspace) -> AppLink? {
+    guard client.destination?.followedThread != nil, !client.isCovered, real.link != .connecting
+    else { return nil }
+    return client.destination
+  }
+
+  /// The activity may have outlived its talk. Check the real roster before taking the copy off the screen.
+  private func follow(_ link: AppLink, from copy: Workspace, to real: Workspace) async {
+    guard let thread = link.followedThread else { return }
+    for await roster in real.store.observeRoster() {
+      guard !Task.isCancelled, client.tryOut === copy, case .open(let current) = client.phase,
+        current === real, activity(over: real) == link
+      else { return }
+      if real.link.isLive && !roster.isRead { continue }
+      guard roster.threads.contains(where: { $0.id == thread })
+        || roster.away.contains(where: { $0.id == thread })
+      else {
+        client.destination = nil
+        return
+      }
+      // Leave the destination for the real workspace to resolve the exact run and card.
+      return await client.closeTryOut()
+    }
+  }
+
   /// The iPhone scans a code. A Mac shows one.
   private func pair() {
     if Compat.isPhone {
@@ -112,6 +137,7 @@ public struct AppView: View {
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
       if let tryOut = client.tryOut {
+        let asked = activity(over: workspace)
         VStack(spacing: 0) {
           TryOutBand(leave: leaveTryOut)
           WorkspaceView(workspace: tryOut, scanner: scanner, desk: deskOfTryOut)
@@ -119,10 +145,15 @@ public struct AppView: View {
         .background(Tint.canvas)
         .environment(client).environment(tryOut.secrets).environment(\.isTryOut, true)
         .environment(\.tryOutKind, TryOutKind(client.tryOutStatus))
+        .environment(\.runFollower, nil)
+        .task(id: asked) {
+          if let asked { await follow(asked, from: tryOut, to: workspace) }
+        }
         .id(ObjectIdentifier(tryOut))
       } else {
         WorkspaceView(
-          workspace: workspace, scanner: scanner, desk: desk, start: wasInTryOut ? .update : nil
+          workspace: workspace, scanner: scanner, desk: desk,
+          start: wasInTryOut && client.destination == nil ? .update : nil
         )
         .environment(client).environment(workspace.secrets)
         .id(ObjectIdentifier(workspace))
