@@ -280,7 +280,7 @@ export class Runs {
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
 
-/** The log names the room that was asked. It may have asked a different speaker to advance the group. */
+/** Any member can inherit the playing queue. Remember the whole checked group together before a write. */
 function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkips {
   const key = `house_next:${occurrence}`;
   return new RuleSkips(
@@ -292,7 +292,7 @@ function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkip
         const result = row?.['result'];
         return result === 'confirmed' || result === 'no_answer' ? result : undefined;
       }),
-    (leader, result) =>
+    (refs, result) =>
       store().tx((t) => {
         // A crash can come even between the last act and the scheduler settling the occurrence.
         if (result === 'no_answer')
@@ -302,9 +302,9 @@ function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkip
              )`,
           ).run();
         t.prepare(
-          `INSERT INTO meta (key, value, created_at) VALUES (?, json_object(?, ?), ?)
+          `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
            ON CONFLICT (key) DO UPDATE SET value = json_patch(meta.value, excluded.value)`,
-        ).run([key, leader, result, clock.now()]);
+        ).run([key, JSON.stringify(Object.fromEntries(refs.map((ref) => [ref, result]))), clock.now()]);
       }),
   );
 }
