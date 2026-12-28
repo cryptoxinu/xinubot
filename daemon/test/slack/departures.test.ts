@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { AccountsAnswer } from '@xinu/proto';
 import { rowOf } from '../../src/connections/rows.ts';
-import { endLeft } from '../../src/connectors/slack/access.ts';
+import { accessOf, endLeft } from '../../src/connectors/slack/access.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import { findSource } from '../../src/scheduler/triggers/port.ts';
 import type { Tx } from '../../src/store/index.ts';
@@ -11,13 +11,18 @@ import { automation } from '../support/automations.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
-import { type SlackDaemon, call, says, slackDaemon } from '../support/slack-daemon.ts';
+import { type SlackDaemon, call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const LOOK = 61_000;
 
 async function watching(t: TestContext, group?: 'C0TEAM' | 'D0KIM') {
   const x = await slackDaemon(t);
+  await watch(x, group);
+  return x;
+}
+
+async function watch(x: SlackDaemon, group?: 'C0TEAM' | 'D0KIM') {
   const { account, d, next } = x;
   await x.sign('starts_work', true);
   const named: Trigger = {
@@ -48,13 +53,145 @@ async function watching(t: TestContext, group?: 'C0TEAM' | 'D0KIM') {
     return ready.length === (group ? 2 : 1);
   });
   next.push(call('send_card', { op: 'text', markdown: 'A question.' }), says('Done.'));
-  return x;
 }
 
 const rows = (d: WholeDaemon) =>
   d.rows(
     "SELECT trigger_key, state, unknown_since, run_id FROM occurrences WHERE automation = 'watch' ORDER BY trigger_key",
   );
+
+async function queued({ d, there, sign }: SlackDaemon) {
+  await sign({ in: 'C0TEAM' }, 'write');
+  there.say('C0TEAM', DANA, '<@U0SAM> A question', { at: d.host.clock.now() + 5000 });
+  there.refuse({ error: 'access_denied' }, { when: /conversations\.info/, times: 1 });
+  await d.waited(LOOK);
+  await until('a deferred confirmation', () => typeof rows(d)[0]?.['unknown_since'] === 'number');
+}
+
+for (const second of ['stalled', 'failed']) {
+  test(`daemon.slack_answer: page one counts with a ${second} second page`, async (t) => {
+    const x = await watching(t);
+    const { d, account, web } = x;
+    await queued(x);
+    await x.sign({ in: 'C0PLAN' }, 'write');
+    const access = (id: string) => d.store.readTx((r) => accessOf(r, rowOf(r, account), id));
+    const answer = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    let asked = false;
+    let pages = 0;
+    web.set('slack.com/api/conversations.info', async () => {
+      asked = true;
+      await answer.promise;
+      const channel = { id: 'C0TEAM', is_member: false };
+      return { type: 'application/json', body: JSON.stringify({ ok: true, channel }) };
+    });
+    web.set('slack.com/api/users.conversations', async () => {
+      pages++;
+      if (pages === 1) {
+        const first = { ok: true, channels: [{ id: 'C0TEAM' }], response_metadata: { next_cursor: 'more' } };
+        return { type: 'application/json', body: JSON.stringify(first) };
+      }
+      await finish.promise;
+      const last = second === 'failed' ? { ok: false, error: 'access_denied' } : { ok: true, channels: [] };
+      return { type: 'application/json', body: JSON.stringify(last) };
+    });
+    const path = `/accounts?choices=${account}&conversation=C0TEAM`;
+    const old = d.phone.call('GET', path);
+    await until('the earlier lookup', () => asked);
+    const { connector } = d.host.port('slack');
+    const list = connector.channelList(d.store.readTx((r) => rowOf(r, account)));
+    const done = second === 'failed' ? assert.rejects(list, { code: 'policy_blocked' }) : list;
+    try {
+      await until('the second page', () => pages === 2);
+      if (second === 'failed') {
+        finish.resolve();
+        await done;
+      }
+      answer.resolve();
+      const result = (await old) as unknown as AccountsAnswer;
+      assert.deepEqual(
+        [access('C0TEAM'), rows(d)[0]?.['state'], access('C0PLAN'), result.choicesIncomplete],
+        ['write', 'due', 'write', true],
+      );
+    } finally {
+      answer.resolve();
+      finish.resolve();
+      await done;
+    }
+    assert.equal(pages, 2);
+    assert.equal(access('C0PLAN'), second === 'failed' ? 'write' : 'read');
+  });
+}
+
+for (const check of ['canSend', 'open']) {
+  for (const answer of ['is_member false', 'channel_not_found']) {
+    test(`daemon.slack_answer: ${check} sees ${answer} before immediate rejoin`, async (t) => {
+      const x = await slackDaemon(t);
+      const { d, account, there, next } = x;
+      await x.mayPost();
+      const draft = check === 'canSend' ? await x.draft('C0TEAM') : undefined;
+      await watch(x);
+      await queued(x);
+      const room = there.rooms.get('C0TEAM') ?? assert.fail();
+      const start = there.asked.length;
+      if (answer === 'is_member false') room.members = [DANA];
+      else there.refuse({ error: 'channel_not_found' }, { when: /conversations\.info/, times: 1 });
+      if (draft) {
+        assert.equal(await d.host.port('slack').sender.canSend(draft.target), 'no_right');
+      } else {
+        next.unshift(slackCall('history', { channelId: room.id }), says('I cannot read it.'));
+        assert.equal(await d.ask(await d.thread(), 'Read the team channel.'), 'succeeded');
+      }
+      assert.deepEqual(there.asked.slice(start).map((a) => a.method), ['conversations.info']);
+      if (!room.members.includes(OWNER)) room.members.push(OWNER);
+      const path = `/accounts?choices=${account}&conversation=C0TEAM`;
+      const back = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+      assert.deepEqual([back.choices?.[0]?.access, rows(d)[0]?.['state']], ['read', 'gated_out']);
+      await d.waited(3 * LOOK);
+      assert.deepEqual(rows(d).map((r) => r['run_id']), [null]);
+    });
+  }
+}
+
+test('daemon.slack_answer: a DM is confirmed before its name arrives', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, account, web } = x;
+  await x.sign({ in: 'D0DANA' }, 'write');
+  const answer = Promise.withResolvers<void>();
+  const name = Promise.withResolvers<void>();
+  let asks = 0;
+  let naming = false;
+  web.set('slack.com/api/conversations.info', async () => {
+    if (++asks === 1) {
+      await answer.promise;
+      return { type: 'application/json', body: JSON.stringify({ ok: false, error: 'channel_not_found' }) };
+    }
+    const channel = { id: 'D0DANA', is_im: true, user: DANA };
+    return { type: 'application/json', body: JSON.stringify({ ok: true, channel }) };
+  });
+  web.set('slack.com/api/users.info', async () => {
+    naming = true;
+    await name.promise;
+    return { type: 'application/json', body: JSON.stringify({ ok: true, user: { id: DANA } }) };
+  });
+  const old = d.phone.call('GET', `/accounts?choices=${account}&conversation=D0DANA`);
+  await until('the earlier lookup', () => asks === 1);
+  const { connector } = d.host.port('slack');
+  const a = d.store.readTx((r) => rowOf(r, account));
+  const reading = connector.history(a, 'D0DANA', { limit: 1 });
+  try {
+    await until('the name lookup', () => naming);
+    answer.resolve();
+    const result = (await old) as unknown as AccountsAnswer;
+    assert.equal(d.store.readTx((r) => accessOf(r, rowOf(r, account), 'D0DANA')), 'write');
+    assert.equal(result.choicesIncomplete, true);
+  } finally {
+    answer.resolve();
+    name.resolve();
+    await reading;
+  }
+  assert.equal(asks, 2);
+});
 
 async function restarted(t: TestContext, { d, web, next }: SlackDaemon) {
   const live = await wholeDaemon(t, () => next.shift() ?? says('Done.'), {
