@@ -311,6 +311,11 @@ extension ImportedChats {
 }
 
 extension ImportList {
+  /// Something came of it, or still can. One that was taken back holds nothing.
+  var holdsAnything: Bool {
+    kept > 0 || conversations != nil
+      || ![known.count, bots.count, tasks.count, routines.count, people.count].allSatisfy { $0 == 0 }
+  }
   /// Nothing here waits for an answer. Conversations whose folder is needed again have none to give.
   var isDone: Bool {
     known.isEmpty

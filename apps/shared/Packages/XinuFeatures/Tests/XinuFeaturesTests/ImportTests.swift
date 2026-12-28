@@ -367,6 +367,17 @@ import XinuSync
     #expect(model.step == .list && model.problem == nil)
   }
 
+  @Test func onlyAnImportThatHoldsSomethingCanBeTakenBack() async throws {
+    let (_, model) = try await listed()
+    var list = try #require(model.list)
+    #expect(list.holdsAnything && model.importId != nil)
+    (list.known, list.bots, list.tasks, list.routines, list.people) = ([], [], [], [], [])
+    (list.conversations, list.kept) = (nil, 0)
+    #expect(!list.holdsAnything)
+    list.kept = 1
+    #expect(list.holdsAnything)
+  }
+
   // MARK: How it begins
 
   @Test func theCardOpensThePickerAndTheList() throws {
@@ -401,10 +412,12 @@ import XinuSync
       #expect(ImportSurface.assistant(in: [note, folder]) == folder)
       let route = ImportSurface.dropped(folder, space: "work")
       #expect(route.parameters["dropped"].map { URL(filePath: $0).hasDirectoryPath } == true)
-      for (name, isOld) in [("old", true), ("holiday", false)] {
+      let marks = [("old", "MEMORY.md"), ("export", "conversations.json"), ("holiday", "beach.txt")]
+      for (name, mark) in marks {
+        let isOld = name != "holiday"
         let inside = folder.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
-        try Data("x".utf8).write(to: inside.appending(path: isOld ? "MEMORY.md" : "beach.txt"))
+        try Data("x".utf8).write(to: inside.appending(path: mark))
         let zip = folder.appending(path: "\(name).zip")
         var problem: NSError?
         NSFileCoordinator().coordinate(

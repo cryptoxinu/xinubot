@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XinuCards
 import XinuProtocol
 import XinuSync
@@ -11,6 +12,10 @@ enum ImportWords {
   static let readsOn = "It goes on when you close this. A card in the chat brings you back."
   static let promise = "Nothing in it is run, and nothing holds before you say so."
   static let off = "Bots, tasks and routines come one by one. Routines come switched off."
+
+  static let takeBack: LocalizedStringKey = "Take this import back"
+  static let takesBack: LocalizedStringKey =
+    "Everything that came with it goes: what it knew, notes, tasks, routines and conversations. Its bots are put away."
 
   /// "2 bots, 41 things it knew about you, 3 tasks, 6 routines."
   static func found(_ found: ImportFound) -> String {
@@ -147,7 +152,10 @@ enum ImportWords {
 
 /// Tells an earlier assistant from any other archive, by the names in it. Nothing is unpacked.
 enum EarlierAssistant {
-  private static let marks: Set<String> = ["soul.md", "identity.md", "memory.md", "bot.yaml"]
+  private static let marks: Set<String> = [
+    "soul.md", "identity.md", "memory.md", "bot.yaml", "conversations.json",
+    "conversations-000.json",
+  ]
   /// So much of the list of an archive is read. An assistant has its own files near the top.
   private static let most = 4_000_000
 

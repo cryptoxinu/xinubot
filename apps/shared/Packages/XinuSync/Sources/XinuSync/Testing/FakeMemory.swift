@@ -42,6 +42,8 @@
     /// Conversations with an earlier assistant, each as the route gives one.
     public var earlier: [JSONObject] = []
     public var oldChats: JSONObject?
+    /// The earlier assistants that came over, each as the route gives one.
+    public var imports: [JSONObject] = []
     public var pageSize = 50
     private var before: [String: (ref: String, knownTo: [Slug]?)] = [:]
     private var count = 0
@@ -63,6 +65,7 @@
       var said: [JSONObject]?
       var earlier: [JSONObject]?
       var oldChats: JSONObject?
+      var imports: [JSONObject]?
     }
 
     fileprivate func page(_ query: (String) -> String?) -> Page {
@@ -82,7 +85,8 @@
       let end = min(all.count, start + pageSize)
       return Page(
         items: Array(all[start..<end]), lines: start == 0 && !lines.isEmpty ? lines : nil,
-        next: end < all.count ? all[end].ref : nil, oldChats: start == 0 ? oldChats : nil)
+        next: end < all.count ? all[end].ref : nil, oldChats: start == 0 ? oldChats : nil,
+        imports: start == 0 && !imports.isEmpty ? imports : nil)
     }
 
     /// Never that of a thing that was there before: those are counted from one.
