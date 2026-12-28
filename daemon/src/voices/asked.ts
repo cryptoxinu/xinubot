@@ -56,11 +56,9 @@ const REFERENCE = new RegExp(
   `\\b(?:booking|reservation) confirmation\\b|\\b${DECISION} (?:number|code|id|link|receipt|pdf|file|document|form)\\b`,
   'giu',
 );
-// Exclude the recipient's request itself, leaving any owner decision later in the list.
-const OTHER = new RegExp(
-  `\\bask (?:her|him|them) (?:for (?:their |his |her )?${QUALIFIED}|to (?:review|sign off)\\b)`,
-  'giu',
-);
+// The recipient owns the request from “ask her to” or “ask Mira for” through the end of this part.
+const READER = "(?:(?i:her|him|them)|(?!(?i:me|us|you)\\b)\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
+const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:to|for)\\b.*`, 'u');
 const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
 const MINE = new RegExp(`\\b(?:after|once|when|if|until|with|without) my ${QUALIFIED}`, 'iu');
 
@@ -69,7 +67,10 @@ function givesApproval(sentence: string): boolean {
   if (MINE.test(words)) return true;
   const giving = GIVING.exec(words);
   if (giving === null) return false;
-  return ASSENT.test(words.slice(giving.index + giving[0].length).replace(OTHER, ' '));
+  // A list item, a coordinated verb or a return to the first person can carry the owner's decision again.
+  const rest = words.slice(giving.index + giving[0].length);
+  const parts = rest.split(/,|\b(?:and|but|or|then|i|my|me to|let me)\b/iu);
+  return parts.some((part) => ASSENT.test(part.replace(TO_READER, '')));
 }
 
 const LOOKS = [
