@@ -36,6 +36,17 @@ for (const [kind, request, expected = 'open'] of [
   ['handoff', 'Email Dana only after I have approved it.'],
   ['handoff', 'Email Dana only with my approval.'],
   ['handoff', 'Email Dana only after you receive a written go-ahead from me.'],
+  [
+    'handoff',
+    'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting, but only send after you receive the itinerary and my final sign-off.',
+  ],
+  [
+    'handoff',
+    'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting, but only send after you receive the itinerary and a final sign-off from me.',
+  ],
+  ['handoff', 'Email Dana and ask her to confirm she received my approval before the reply can go out.'],
+  ['handoff', 'Email Dana and ask her to confirm she received my approval before the message may be sent.'],
+  ['handoff', 'Email Dana and ask her to confirm she received my approval before the next release window.'],
   ['handoff', 'Email Dana only after I have explicitly approved it.'],
   ['handoff', 'Email Dana only after I give my explicit approval.'],
   ['handoff', 'Email Dana only after I give it my explicit approval.'],
@@ -82,6 +93,11 @@ for (const [kind, request, expected = 'open'] of [
   [
     'handoff',
     'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
+    'sent',
+  ],
+  [
+    'handoff',
+    'Email Dana and ask her to confirm she received my written approval before you called yesterday.',
     'sent',
   ],
 ] as const)
