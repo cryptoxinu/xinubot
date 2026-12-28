@@ -50,17 +50,22 @@ const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly
 // An address list can contain words such as “email” that also start a new request.
 // Read the whole condition, excluding references and requests for someone else's approval.
 const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?|send|sent) `, 'iu');
-const REFERENCE = /\b(?:booking|reservation) confirmation\b|\bconfirmation (?:pdf|file|document)\b/giu;
-const OTHER =
-  /\bask (?:her|him|them) for (?:their |his |her )?(?:approval|consent|permission|confirmation)\b/giu;
-const ASSENT =
-  /\b(?:ok|okay|approval|confirmation|consent|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
+const DECISION = '(?:ok|okay|approval|confirmation|consent|permission|review|go[- ]ahead|sign[- ]?off)';
+const QUALIFIED = `(?:(?:explicit|final|written|verbal) )*${DECISION}\\b`;
+const REFERENCE = new RegExp(
+  `\\b(?:booking|reservation) confirmation\\b|\\b${DECISION} (?:number|code|id|link|receipt|pdf|file|document|form)\\b`,
+  'giu',
+);
+const OTHER = new RegExp(`\\bask (?:her|him|them) for (?:their |his |her )?${QUALIFIED}`, 'giu');
+const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
+const MINE = new RegExp(`\\b(?:after|once|when|if|until|with|without) my ${QUALIFIED}`, 'iu');
 
 function givesApproval(sentence: string): boolean {
-  const giving = GIVING.exec(sentence);
+  const words = sentence.replace(REFERENCE, ' ');
+  if (MINE.test(words)) return true;
+  const giving = GIVING.exec(words);
   if (giving === null) return false;
-  const rest = sentence.slice(giving.index + giving[0].length);
-  return ASSENT.test(rest.replace(REFERENCE, ' ').replace(OTHER, ' '));
+  return ASSENT.test(words.slice(giving.index + giving[0].length).replace(OTHER, ' '));
 }
 
 const LOOKS = [
@@ -71,7 +76,6 @@ const LOOKS = [
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
   `${CONDITION}(?:approved?|confirm(?:ed)?|review(?:ed)?|check(?:ed)?|read|seen?|agreed?)\\b`,
-  '\\b(?:after|once|when|if|until|with|without) my (?:(?:explicit|final|written|verbal) )*(?:ok|okay|approval|confirmation|review|permission|consent)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
 
