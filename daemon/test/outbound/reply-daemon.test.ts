@@ -235,10 +235,15 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     );
     const message = output === undefined ? words : `“${words}”`;
     const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${message}`);
-    const [draft] = d.rows("SELECT body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
+    const [draft] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
     assert.equal(shown.text, text);
     assert.ok(questions.at(-1)?.includes(text), JSON.stringify([shown.flags, shown.notes, shown.lint]));
+    if (state === 'needs_owner') {
+      assert.equal(shown.state, 'open');
+      // Another open draft for this recipient would itself require review on the next turn.
+      await d.phone.answer(String(draft?.['id']), { action: 'discard', rev: shown.rev });
+    }
     return state;
   };
   const plain = 'Yes, I had a lovely trip';
@@ -258,5 +263,5 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     mails.taken.map((m) => m.text),
     [plain, friendly, 'Call US!'],
   );
-  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft' AND state = 'open'").length, 4);
+  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 4);
 });

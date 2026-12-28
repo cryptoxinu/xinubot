@@ -1123,17 +1123,18 @@ for (const [act, text] of [
   ['Envia', 'Vermelho às sete'],
   ['Stuur', 'Rood om zeven'],
 ] as const) {
-  test(`policy.ordered: only quotation marks make ${text} part of the message`, async (t) => {
-    const x = await lab(t);
-    for (const marked of [true, false]) {
-      const words = `${act} ${ANN}: ${marked ? `“${text}”` : text}`;
+  for (const marked of [true, false]) {
+    const words = `${act} ${ANN}: ${marked ? `“${text}”` : text}`;
+    test(`policy.ordered: only quotation marks make the qualifier content in ${words}`, async (t) => {
+      const x = await lab(t);
       const w = await chat(x, words, [text], [ANN]);
       const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
       await w.end();
-      assert.equal(decision.answer, marked ? 'allow' : 'ask', words);
-    }
-    assert.deepEqual(x.p.service.texts(), [text]);
-  });
+      assert.equal(x.model.asked.length, 1);
+      assert.equal(decision.answer, marked ? 'allow' : 'ask');
+      assert.deepEqual(x.p.service.texts(), marked ? [text] : []);
+    });
+  }
 }
 
 test('policy.ordered: an adjective after a comma leaves the message intact', async (t) => {
