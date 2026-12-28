@@ -41,6 +41,8 @@
     /// The recovery key of the Mac.
     var paper: P256.KeyAgreement.PrivateKey?
     var asks: [DeviceId: String] = [:]
+    /// An older daemon returns only the chip for a form.
+    var omitsSavedVersion = false
     var wereAlways: [ItemId] = []
     /// Those of them that have a new value since.
     var renewed: Set<ItemId> = []

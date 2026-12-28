@@ -397,6 +397,84 @@ let madeUpLogin = [
     return (device, workspace, desk)
   }
 
+  @Test func anIdenticalSaveKeepsTheChoiceAndVersion() async throws {
+    let (device, workspace, desk) = try await openOnAlways()
+    let first = try #require(desk.item("itm_1"))
+    _ = try await desk.add(typed(madeUpSecret)) { _ in "Unneeded" }
+    #expect(prompts(device) == ["Always"])
+    #expect(await daemon.vaultItems == [first])
+    #expect(await daemon.openToTheMac == ["itm_1"])
+    await workspace.close()
+  }
+
+  @Test func anotherEditBeforeTheSaveAnswerIsNotSigned() async throws {
+    let (device, workspace, desk) = try await openOnAlways()
+    await daemon.turn { $0.holdsAnswer = "/secrets/vault" }
+    let saving = Task { try await desk.add(typed("Trout77!x")) { _ in "Keep Shop on Always" } }
+    try await eventually("the save is committed") { await daemon.waiting == 1 }
+    // A second device changes the same login while the reply for version 2 is on its way.
+    _ = try await daemon.add(VaultAddRequest(clientOpId: "another", item: typed("Salmon88!y")))
+    await daemon.letGo()
+    _ = try await saving.value
+    #expect(prompts(device) == ["Always"])
+    #expect(await daemon.openToTheMac.isEmpty)
+    try await eventually("the later value still asks") {
+      desk.item("itm_1")?.version == 3 && desk.item("itm_1")?.choice == .ask
+        && desk.content.renewed == ["itm_1"]
+    }
+    await workspace.close()
+  }
+
+  @Test func aSaveAnswerWithoutAVersionDoesNotRenew() async throws {
+    let (device, workspace, desk) = try await openOnAlways()
+    await daemon.turn { $0.room.omitsSavedVersion = true }
+    let chip = try await desk.add(typed("Trout77!x")) { _ in "Unproven" }
+    #expect(chip.item == "itm_1")
+    #expect(prompts(device) == ["Always"])
+    #expect(await daemon.openToTheMac.isEmpty)
+    try await eventually("kept without a signature") { desk.content.renewed == ["itm_1"] }
+    await workspace.close()
+  }
+
+  @Test func aRestoreKeepsAnOutstandingRenewalInBothLists() async throws {
+    let (_, workspace, desk) = try await openOnAlways()
+    try await desk.save(typed("Trout77!x"))
+    try await eventually("waiting") { desk.content.renewed == ["itm_1"] }
+    await daemon.restoreVault()
+    #expect(await daemon.room.wereAlways == ["itm_1"])
+    #expect(await daemon.room.renewed == ["itm_1"])
+    await workspace.close()
+  }
+
+  @Test(arguments: ["vault_new_value", "vault_were_always"])
+  func acknowledgingAVaultNoticeRefreshesTheOpenList(_ code: String) async throws {
+    let (_, workspace, desk) = try await openOnAlways()
+    if code == "vault_new_value" {
+      try await desk.save(typed("Trout77!x"))
+    } else {
+      await daemon.restoreVault()
+      desk.refresh()
+    }
+    let chip = FakeDaemon.chip(try #require(desk.item("itm_1")))
+    await daemon.add(
+      card: CardRecord(
+        id: "crd_1", threadId: thread, state: .open, createdBy: .engine,
+        body: .notice(NoticeCard(code: code, text: "Choose again", actions: [.ack], chips: [chip]))))
+    try await eventually("waiting") { desk.content.wereAlways == ["itm_1"] }
+    let changes = desk.content.changes
+    // Only the card changes on the wire when the owner acknowledges it on another device.
+    await daemon.turn {
+      $0.room.wereAlways = []
+      $0.room.renewed = []
+      $0.resolve("crd_1", by: "dev_2")
+    }
+    try await eventually("the reminder is gone") {
+      desk.content.changes > changes && desk.content.wereAlways.isEmpty && desk.content.renewed.isEmpty
+    }
+    #expect(desk.item("itm_1")?.choice == .ask)
+    await workspace.close()
+  }
+
   /// Rule 32 of L18: a choice is for the version it was signed for. Typed here by the owner, the new value is signed for in
   /// the same act, with one face.
   @Test func aNewValueOfTheOwnersOwnIsSignedForAtOnce() async throws {
