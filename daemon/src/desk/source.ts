@@ -48,13 +48,14 @@ export interface MacSourceParts {
   node: GuestNode;
   /** The one folder: it stands still with everything else, and a guest whose files are on their way does not sleep. */
   files: { readonly isBusy: boolean; cut(by: 'owner' | 'away'): void };
+  /** The hands of a bot. Left out while they are off: then no run starts it and none is at work there. */
+  hands?: { readonly work: { bot: string; runId: string } | undefined };
 }
 
-/** The bot's own Mac as a computer of the view (L60b): the owner looks at it and uses it. A bot has no hands in it yet. */
+/** The bot's own Mac as a computer of the view (L60b): the owner looks at it and uses it, and a bot works in it. */
 export class MacSource implements ComputerSource {
   readonly source = 'mac';
-  /** The tool of the hands comes with them. */
-  readonly tools: readonly string[] = [];
+  readonly tools: readonly string[];
   readonly #p: MacSourceParts;
   readonly #captures: Captures;
   readonly #looks = new Set<Look>();
@@ -80,6 +81,7 @@ export class MacSource implements ComputerSource {
 
   constructor(p: MacSourceParts) {
     this.#p = p;
+    this.tools = p.hands === undefined ? [] : ['computer'];
     this.#captures = new Captures({
       ...{ clock: p.clock, node: p.node, there: () => (this.#lost === null ? this.#there : null) },
       lose: (at, e, reason) => this.#lose(at, e, reason),
@@ -104,6 +106,7 @@ export class MacSource implements ComputerSource {
     // Awake is what `look` has seen, so nobody is told of a desktop that could not be shown yet.
     const isSeen = state !== 'awake' || attempt?.id === this.#there?.id;
     const is = this.#lost !== null ? 'unavailable' : isSeen ? STATES[state] : 'starting';
+    const work = this.#p.hands?.work;
     const reason = this.#lost ?? (state === 'failed' ? 'tool_failed' : this.#refused);
     return [
       {
@@ -111,11 +114,21 @@ export class MacSource implements ComputerSource {
         ...{ name: `Mac (${SPACE_NAMES[space] ?? space})`, machine: macId(space), state: is },
         ...{ startsWithinMs: STARTS_WITHIN_MS, size: { ...SCREEN_SIZE } },
         ...(reason === null ? {} : { reason }),
+        ...(work === undefined ? {} : { work }),
       },
     ];
   }
   onChange(fn: (c: ComputerInfo) => void): void {
     this.#told.push(fn);
+  }
+
+  /** A bot has begun to work there, or has ended. */
+  worked(): void {
+    if (!this.#isClosed) this.#tell();
+  }
+  /** The guest that can be reached now. */
+  get attempt(): number | null {
+    return this.#lost === null ? (this.#there?.id ?? null) : null;
   }
 
   /** The life of the guest has gone on. */
@@ -193,14 +206,15 @@ export class MacSource implements ComputerSource {
 
   async start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo> {
     const { space } = this.#one(id);
-    if (by !== 'owner') throw handsWait();
+    if (by !== 'owner' && this.#p.hands === undefined) throw handsWait();
     // What is still on its way of the time before the loss says nothing about this try.
     if (this.#lost !== null && this.#there !== null) this.#there = { id: this.#there.id };
     this.#lost = null;
     this.#refused = null;
     // The try before may have been the one that was to stop everything inside.
     this.#freezeAgain();
-    this.#p.wanted();
+    // A bot starts it for its task. Whether it is kept ready is the owner's wish alone.
+    if (by === 'owner') this.#p.wanted();
     const answer = await this.#p.life().start(space);
     if (!answer.ok) this.#refused = answer.code;
     this.#tell();
@@ -211,6 +225,8 @@ export class MacSource implements ComputerSource {
   async stop(id: ComputerId): Promise<void> {
     this.#one(id);
     const life = this.#p.life();
+    if (this.#p.hands?.work !== undefined)
+      throw new XinuError('conflict', 'a bot is at work in it; stop it first');
     if (this.#p.files.isBusy) throw new XinuError('conflict', 'a file is on its way; try again in a minute');
     if (!this.#p.isKept()) return life.stop();
     if (life.state === 'starting') throw new XinuError('conflict', 'it is starting; try again in a minute');

@@ -41,8 +41,12 @@ const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
+const OWN_MAC_ACTS =
+  'Sending, paying, deleting for good, signing in or agreeing to something in a program of its own Mac, and using Terminal, System Settings or its passwords there. Everything else there it does without asking';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
+const OWN_MAC =
+  'Look at the programs in the Mac of its own, and bring files into and out of the folder Xinu there';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
@@ -203,6 +207,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.close': FORMS,
   'calls.propose': CALLS,
   'calls.status': CALLS,
+  'computer.see': OWN_MAC,
+  'computer.programs': OWN_MAC,
+  'computer.files': OWN_MAC,
+  'computer.stop': OWN_MAC,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,
@@ -261,6 +269,8 @@ const NEVER: Readonly<Record<string, string>> = {
   'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
   'browser.act': `Pressing and filling in on websites, except for ${LOOKING_UP}`,
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
+  'computer.open': OWN_MAC_ACTS,
+  'computer.act': OWN_MAC_ACTS,
   'errand.fill': SENDS_FORM,
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,

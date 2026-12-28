@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { VmElement } from '@xinu/proto';
+import { type Seen, digestOf, outlineOf, saysLittle, under } from '../../../src/desk/sight.ts';
+import { weightIn } from '../../../src/desk/presses.ts';
+import { type ActArgs, keysIn, stepOf } from '../../../src/tools/computer/step.ts';
+import { TEXT_EDIT, thing } from '../../support/fake-guest.ts';
+
+const seen = (...things: VmElement[]): Seen => {
+  const elements = things.map((e, i) => ({ ...e, ref: i + 1 }));
+  const sight = { number: 7, app: TEXT_EDIT, window: 'Letter', elements, cut: false };
+  return { sight, gen: 3, digest: digestOf(sight, null) };
+};
+const WINDOW = seen(
+  thing('button', 'Send', { x: 10, y: 10 }),
+  thing('text area', 'Body', { y: 60, width: 400, height: 300, states: ['focused'], value: 'Hello' }),
+  thing('checkbox', 'Copy to me', { y: 400 }),
+);
+const acts = (a: ActArgs) => stepOf(WINDOW, a).acts;
+const presses = (a: ActArgs): boolean => stepOf(WINDOW, a).isPress;
+
+test('hands.keys: a chord is told by the names of the keys, held ones first', () => {
+  assert.deepEqual(keysIn('cmd+Shift+s'), ['MetaLeft', 'ShiftLeft', 'KeyS']);
+  assert.deepEqual(keysIn('enter'), ['Enter']);
+  assert.deepEqual(keysIn('ctrl+1'), ['ControlLeft', 'Digit1']);
+  for (const no of ['', 'cmd', 'cmd+', 's+cmd', 'cmd+ab', 'hyper+s'])
+    assert.throws(() => keysIn(no), { code: 'invalid_argument' }, no);
+});
+
+test('hands.step: a step names the thing as it was seen, and a ref of an earlier look is none', () => {
+  const { target, words } = stepOf(WINDOW, { step: 'click', ref: '7.1' });
+  assert.deepEqual(target, { sight: 7, ref: 1, role: 'button', label: 'Send' });
+  assert.equal(words, 'press button "Send"');
+  assert.throws(() => stepOf(WINDOW, { step: 'click', ref: '6.1' }), { code: 'stale_reference' });
+  assert.throws(() => stepOf(WINDOW, { step: 'click', ref: '7.9' }), { code: 'stale_reference' });
+  assert.throws(() => stepOf(WINDOW, { step: 'click' }), { code: 'invalid_argument' });
+  assert.equal(stepOf(WINDOW, { step: 'click', x: 20, y: 15 }).element?.label, 'Send');
+});
+
+test('hands.step: only what could do something at once is looked at more closely', () => {
+  assert.equal(presses({ step: 'click', ref: '7.1' }), true);
+  assert.equal(presses({ step: 'click', ref: '7.3' }), false);
+  assert.equal(presses({ step: 'click', x: 1400, y: 800 }), true, 'nobody can say what lies there');
+  assert.equal(presses({ step: 'keys', keys: 'cmd+enter' }), true);
+  assert.equal(presses({ step: 'keys', keys: 'shift+tab' }), false);
+  assert.equal(presses({ step: 'scroll', ref: '7.2' }), false);
+});
+
+test('hands.type: a line break never sends, and paragraphs press Return between them', () => {
+  assert.deepEqual(acts({ step: 'type', text: 'a\nb' }), [{ kind: 'text', text: 'a\nb' }]);
+  assert.equal(presses({ step: 'type', text: 'a\nb' }), false);
+  assert.deepEqual(acts({ step: 'type', text: 'a\n\nb', paragraphs: true, replace: true }), [
+    { kind: 'text', text: 'a', replace: true },
+    { kind: 'keys', keys: ['Enter'] },
+    { kind: 'keys', keys: ['Enter'] },
+    { kind: 'text', text: 'b' },
+  ]);
+  assert.equal(presses({ step: 'type', text: 'a\nb', paragraphs: true }), true);
+});
+
+test('hands.sight: the outline has a ref for each thing, says where the owner points, and knows when it says little', () => {
+  const { sight } = WINDOW;
+  const text = outlineOf(sight, { at: { x: 200, y: 200 } });
+  assert.match(text, /- button "Send" \[7\.1\]/);
+  assert.match(text, /"Body" \[7\.2\] \(focused\): Hello <- the place that was asked for/);
+  assert.equal(under(sight, { x: 1400, y: 890 }), null);
+  assert.deepEqual([saysLittle(sight), saysLittle(seen(thing('group', 'Canvas')).sight)], [false, true]);
+  const long = seen(...Array.from({ length: 900 }, (_, i) => thing('row', `Row number ${i}`, { y: i * 20 })));
+  const cut = outlineOf(long.sight, { at: { x: 120, y: 899 * 20 + 5 } });
+  assert.ok(cut.length < 13_000);
+  assert.match(cut, /Row number 899.*<- the place/);
+  assert.match(cut, /There is more in this window/);
+});
+
+test('hands.weight: only an answer of the given form is one', () => {
+  assert.equal(weightIn('{"does":"send"}'), 'send');
+  assert.equal(weightIn('Here: {"does":"nothing"}'), null);
+  assert.deepEqual(
+    [weightIn('send'), weightIn('{"does":"dance"}'), weightIn('{')],
+    [undefined, undefined, undefined],
+  );
+});

@@ -270,7 +270,10 @@ function mayWrite(c: Case, mandate: string): boolean {
  * It sees and does what the owner would, in any window. So it goes by the mode only in a run that the owner started and
  * nobody else steered, in an app that its class says cannot share or send; else a grant or an approval opens it (R-271).
  */
+const OWN_COMPUTER = 'cmp_mac_';
 function asksForDesktop({ a }: Case): boolean {
   if (a.tool !== 'computer' || (a.operation !== 'observe' && a.operation !== 'act')) return false;
+  // In a Mac of its own there is nothing of the owner's to see, and a step with weight says so by its risks (R-681).
+  if (a.machine.startsWith(OWN_COMPUTER)) return false;
   return a.labels.untrusted || a.run.source !== 'owner' || a.canShare !== false;
 }

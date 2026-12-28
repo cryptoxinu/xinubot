@@ -81,8 +81,8 @@ export async function sign(d: WholeDaemon, { pendingId, diffDigest, policyVersio
     authority: { body, keyId: by.keyId, signature: by.sign(body) },
   });
 }
-/** The owner has signed that the bot may have a Mac of its own for Work. */
-export async function allowed(d: WholeDaemon): Promise<void> {
+/** The owner has signed that the bots of this space may have a Mac of their own. */
+export async function allowed(d: WholeDaemon, space: 'work' | 'personal' = 'work'): Promise<void> {
   await set(d, 'mac:licence_confirmed', { at: 1, text: SENTENCE });
-  assert.match(await set(d, 'mac:work:enabled', true), /own Mac for Work is switched on/);
+  assert.match(await set(d, `mac:${space}:enabled`, true), /own Mac for (?:Work|Personal) is switched on/);
 }

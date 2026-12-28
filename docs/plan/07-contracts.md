@@ -761,7 +761,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
 | `skill_admin` | deferred | read: `list`, `show`. internal_write: `propose` | none | L27 |
 | `wish` | deferred | read: `list`: what the bot's own conversations in this space asked for and no tool can do yet | none | L87 |
-| `computer` | deferred | read: `observe`, `apps`, `stop` (ends only the run's own lease). external_effect: `act` | private, untrusted | L29 |
+| `computer` | deferred | The programs in the bot's own Mac (R-681); an owner's own Mac (`desktop.*`, L29) has no operation yet. read: `see`, `programs`, `stop` (ends only the run's own lease). internal_write, or external_effect by program: `open`, for a program through which the Mac itself is changed. internal_write, or external_effect by step: `act`, for a step that sends, pays, deletes for good, signs in or agrees, which says so in its field for that. read, or internal_write by call: `files`, which lists the one folder or brings a file in or out | per_result; private, untrusted | L60b |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (R-018), with which
