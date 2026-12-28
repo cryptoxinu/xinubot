@@ -179,7 +179,11 @@ test('daemon.rule_next: a second handoff preserves an unanswered skip across res
   // Bath was the only link to the first group. Hall keeps the queue when Bath leaves.
   speakers.parts(member);
   const rows = await restart(cause);
-  assert.deepEqual(hall.asked.filter((a) => a === 'Next'), [], 'Hall must not skip the same queue twice');
+  assert.deepEqual(
+    hall.asked.filter((a) => a === 'Next'),
+    [],
+    'Hall must not skip the same queue twice',
+  );
   assert.equal(hall.at, 1);
   assert.equal(rows.slice(4).findLast((r) => r['part_id'] === target)?.['result'], 'no_answer');
 });
