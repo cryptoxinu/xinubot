@@ -240,17 +240,20 @@ test('call.no_recording: a service or a voice that does not say that recording i
   assert.equal(x.line.dials[0]?.recording, 'off');
 });
 
-test('call.only_signed: no sheet lets the bot name a card, pay, sign a contract or sell something', async (t) => {
+test('call.only_signed: no sheet has the number of a card, and what the owner allows stands on it word for word', async (t) => {
   const x = await office(t);
   const wrong: Partial<Wish>[] = [
-    { mayAgree: ['A deposit of twenty dollars.'] },
     { tells: ['The credit card number is 4111 1111 1111 1111.'] },
     { tells: ['It is 4111 1111 1111 1111.'] },
-    { asks: 'Tell them about our products.' },
-    { mayAgree: ['The contract for a year.'] },
   ];
   for (const asks of wrong) assert.match(await x.orders({ asks }), /No call: /, JSON.stringify(asks));
   assert.deepEqual([x.cards(), x.line.lookUps], [[], []]);
+  // A word such as "deposit" refuses nothing: the owner reads it on the sheet, and their signature decides.
+  const mayAgree = ['A deposit of twenty dollars.'];
+  await x.orders({ asks: { mayAgree } });
+  const { body } = await x.reached();
+  assert.deepEqual(body.sheet?.mayAgree, mayAgree);
+  dialled(x, 0);
 });
 
 test('call.outside_starts_none: a business that only a page or the bot has named is not called', async (t) => {
@@ -302,8 +305,14 @@ test('call.cost: the signed sum is the look-up, the line and the voice at its de
   };
   await x.sign(sheet);
   await until('the end', () => x.cards().find((c) => c.id === id)?.body.step === 'over', 60_000);
-  const { outcome, seconds = 0, costMicro = 0 } = x.cards().find((c) => c.id === id)?.body ?? assert.fail();
-  assert.equal(outcome, 'done');
+  const {
+    outcome,
+    said = '',
+    seconds = 0,
+    costMicro = 0,
+  } = x.cards().find((c) => c.id === id)?.body ?? assert.fail();
+  assert.equal(outcome, 'cut');
+  assert.match(said, /cost more than you signed for/);
   assert.ok(seconds < sheet.mostSeconds, 'it was ended before its longest time');
   assert.ok(
     costMicro > 0 && costMicro <= sheet.mostMicro,

@@ -40,8 +40,12 @@ const PAYING =
  */
 export function obliges(text: string, signed: string): boolean {
   const known = signed.toLowerCase();
+  // Whoever has signed for a deposit has signed for paying it.
+  const isPaid = /\b(?:deposits?|(?:pre-?)?pay\w*)\b/iu.test(signed);
   return text
     .split(/(?<=[.!?])\s+/u)
     .filter((x) => !x.trim().endsWith('?'))
-    .some((x) => (x.match(PAYING) ?? []).some((w) => !known.includes(w.toLowerCase())));
+    .some((x) =>
+      (x.match(PAYING) ?? []).some((w) => !known.includes(w.toLowerCase()) && !(isPaid && /^pay/iu.test(w))),
+    );
 }
