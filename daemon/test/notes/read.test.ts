@@ -166,6 +166,10 @@ test('notes.changed_while_reading: a folder taken away while the Mac answers sta
   await allow(x, pending);
   const { text, ...note } = x.mac.notes[0] ?? assert.fail();
   await x.mac.answer({ askId, notes: [{ ...note, folderName: PLAIN.name, excerpt: text }] });
+  await until(() => x.mac.asked.at(-1)?.what === 'look', 'the new signature is proved after the search');
+  const proof = x.mac.asked.at(-1) ?? assert.fail();
+  assert.deepEqual([proof.accounts, proof.folders], [[CLOUD.id], [HOUSE.id]]);
+  await x.mac.answer({ askId: proof.askId, accounts: [CLOUD], folders: [HOUSE] });
   assert.doesNotMatch((await heard)[0] ?? '', /Packing list|A tent/);
 });
 
@@ -333,4 +337,54 @@ test('notes.choose_ambiguous: a card cannot single out one of two identical fold
   ]);
   for (const said of heard) assert.match(said, /rename/i);
   assert.deepEqual(x.d.rows("SELECT body FROM cards WHERE kind = 'proposal'"), []);
+});
+
+test('notes.choose_accounts: another account can make a signed name ambiguous but cannot be proposed', async (t) => {
+  const x = await notesDesk(t);
+  await connectNotes(x);
+  x.mac.accounts.push({ ...OFFICE, name: 'iCloud\n' });
+  x.mac.folders.push(WORK);
+  const [same = '', other = '', read = ''] = await run(x, [
+    notes('choose', { folders: [HOUSE.id] }),
+    notes('choose', { folders: [WORK.id] }),
+    notes('folders', {}),
+  ]);
+  assert.match(same, /rename/i);
+  assert.doesNotMatch(other + read, /Exchange|Work|ICFolder\/p5/);
+  assert.deepEqual(x.d.rows("SELECT id FROM cards WHERE kind = 'proposal'"), []);
+  assert.deepEqual(x.mac.asked.at(-1)?.accounts, [CLOUD.id]);
+});
+
+test('notes.choose_one: the sheet names only the account of the one folder the owner is asked for', async (t) => {
+  const x = await notesDesk(t);
+  x.mac.accounts.push(OFFICE);
+  x.mac.folders.push(WORK);
+  const id = await connectNotes(x);
+  const [asked = ''] = await run(x, [notes('choose', { folders: [WORK.id] })]);
+  assert.match(asked, /card here to sign/);
+  const [row] = x.d.rows("SELECT source, diff FROM proposals WHERE kind = 'rule' AND origin = 'agent'");
+  assert.match(String(row?.['diff']), /in the account "Exchange"\./);
+  const { items } = JSON.parse(String(row?.['source'])) as { items: JsonObject[] };
+  assert.deepEqual(items, [
+    {
+      kind: 'thing_setting',
+      key: notesKey(id),
+      value: {
+        v: 1,
+        mac: { id: x.mac.device.id, name: 'Desk' },
+        accounts: [OFFICE],
+        folders: [{ id: WORK.id, name: WORK.name }],
+      },
+    },
+  ]);
+  const [before = ''] = await run(x, [notes('folders', {})]);
+  assert.match(before, /House/);
+});
+
+test('notes.choose_partial: even a visible folder needs a complete list before a card', async (t) => {
+  const x = await notesDesk(t);
+  await connectNotes(x);
+  x.mac.more = true;
+  await run(x, [notes('choose', { folders: [HOUSE.id] })]);
+  assert.deepEqual(x.d.rows("SELECT id FROM cards WHERE kind = 'proposal'"), []);
 });

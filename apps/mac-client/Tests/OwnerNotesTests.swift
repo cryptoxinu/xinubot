@@ -17,6 +17,7 @@ private final class MadeUpNotes: NotesSource {
   static let office = NotesAccount(id: "a2", name: "Exchange")
 
   let notes: [Note]
+  let inventory: [NotesAccount]
   let folders: [NotesFolder]
   /// Calls for note metadata or search results, separate from reading a note's body.
   let inspected = Mutex<[String]>([])
@@ -24,14 +25,20 @@ private final class MadeUpNotes: NotesSource {
   /// A folder that is deleted between the list and the look into it.
   let lost: String?
 
-  init(_ notes: [Note] = MadeUpNotes.some, lost: String? = nil) {
+  init(
+    _ notes: [Note] = MadeUpNotes.some, lost: String? = nil,
+    accounts: [NotesAccount] = [MadeUpNotes.cloud, MadeUpNotes.office],
+    folders: [NotesFolder]? = nil
+  ) {
     (self.notes, self.lost) = (notes, lost)
-    folders = [
-      NotesFolder(id: "f1", name: "Notes", account: "a1"),
-      NotesFolder(id: "f2", name: "House", account: "a1", shared: true),
-      NotesFolder(id: "f3", name: "Zuletzt gelöscht", account: "a1"),
-      NotesFolder(id: "f4", name: "Work", account: "a2"),
-    ]
+    inventory = accounts
+    self.folders =
+      folders ?? [
+        NotesFolder(id: "f1", name: "Notes", account: "a1"),
+        NotesFolder(id: "f2", name: "House", account: "a1", shared: true),
+        NotesFolder(id: "f3", name: "Zuletzt gelöscht", account: "a1"),
+        NotesFolder(id: "f4", name: "Work", account: "a2"),
+      ]
   }
   static func note(
     _ id: String, in folder: String, _ title: String, _ text: String, day: Double,
@@ -50,7 +57,7 @@ private final class MadeUpNotes: NotesSource {
     note("n5", in: "f4", "Tent for the fair", "A white tent.", day: 2),
   ]
 
-  func accounts() throws -> [NotesAccount] { [Self.cloud, Self.office] }
+  func accounts() throws -> [NotesAccount] { inventory }
   func folders(of account: String) throws -> [NotesFolder] {
     folders.filter { $0.account == account }
   }
@@ -94,6 +101,33 @@ private final class MadeUpNotes: NotesSource {
     #expect(said.folders?.map(\.id) == ["f1", "f2", "f4"], "what was thrown away is no folder")
     #expect(said.folders?[1].shared == true)
     #expect(said.notes == nil && said.text == nil)
+  }
+
+  @Test func aLookReportsAnAccountBeyondTheLimit() throws {
+    let accounts = (1...21).map { NotesAccount(id: "a\($0)", name: "Account \($0 % 20)") }
+    let notes = MadeUpNotes(accounts: accounts)
+    let first = try ask(NotesAsked(askId: "q", what: .look), of: notes)
+    #expect(first.accounts?.count == 20)
+    #expect(first.more == true)
+    let last = try ask(NotesAsked(askId: "q", what: .look, accounts: ["a21"]), of: notes)
+    #expect(last.accounts?.map(\.id) == ["a21"])
+    #expect(last.more == nil)
+    #expect(notes.inspected.withLock { $0 }.isEmpty)
+  }
+
+  @Test func aLookReportsAFolderBeyondTheLimit() throws {
+    let folders = (1...501).map {
+      NotesFolder(id: "f\($0)", name: "Folder \($0 % 500)", account: "a1")
+    }
+    let notes = MadeUpNotes(folders: folders)
+    let first = try ask(NotesAsked(askId: "q", what: .look), of: notes)
+    #expect(first.folders?.count == 500)
+    #expect(first.more == true)
+    let selected = NotesAsked(askId: "q", what: .look, accounts: ["a1"], folders: ["f501"])
+    let last = try ask(selected, of: notes)
+    #expect(last.folders?.map(\.id) == ["f501"])
+    #expect(last.more == nil)
+    #expect(notes.inspected.withLock { $0 }.isEmpty)
   }
 
   @Test func onlyALookMayOmitTheAccountSelection() throws {

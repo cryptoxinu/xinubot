@@ -46,7 +46,8 @@ export function notesChoices(
       kind: ambiguous ? 'ambiguous_account' : 'account',
       access: selected ? 'read' : 'none',
     });
-    if (ambiguous) continue;
+    // A folder beyond the end of the list could have the same name. Keep the account for retry.
+    if (ambiguous || partial) continue;
     const here = folders.filter((f) => f.account === account.id);
     const twins = repeated(here.map((f) => f.title));
     for (const f of here) {
@@ -74,9 +75,9 @@ export function notesChoices(
 export function matchesChoices(rows: ConnectionChoice[], scope: NotesScope): boolean {
   const matches = (row: ConnectionChoice, x: Named) => row.id === x.id && row.title === x.name;
   const [mac] = rows;
-  if (mac === undefined || !matches(mac, scope.mac)) return false;
+  if (mac?.kind !== 'mac' || !matches(mac, scope.mac)) return false;
   if (!scope.accounts.every((x) => rows.some((r) => r.kind === 'account' && matches(r, x)))) return false;
-  if (scope.folders === undefined) return mac.kind === 'mac';
+  if (scope.folders === undefined) return true;
   const kinds = new Set(scope.accounts.map((x) => `folder:${x.id}`));
   const missing = new Set(kinds);
   for (const folder of scope.folders) {

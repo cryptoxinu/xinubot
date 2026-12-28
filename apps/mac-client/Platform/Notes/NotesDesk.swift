@@ -63,19 +63,18 @@ struct NotesDesk {
   let source: any NotesSource
 
   func answer(_ asked: NotesAsked) throws -> NotesAnswer {
-    // Only setup can discover accounts without a selection.
+    // Only a look for consent can discover accounts without a selection.
     if asked.what != .look {
       guard let selected = asked.accounts, !selected.isEmpty,
         selected.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
       else { throw NotesFault.failed }
     }
     let accounts = try source.accounts().filter { asked.accounts?.contains($0.id) ?? true }
-      .prefix(Most.accounts)
-    let folders = try accounts.flatMap { account in
+    let folders = try accounts.prefix(Most.accounts).flatMap { account in
       try source.folders(of: account.id).filter { !DeletedNotes.isName($0.name) }
     }.filter { asked.folders?.contains($0.id) ?? true }
     switch asked.what {
-    case .look: return look(asked, Array(accounts), folders)
+    case .look: return look(asked, accounts, folders)
     case .find: return try find(asked, folders)
     case .get: return try get(asked, folders)
     case .unknown: throw NotesFault.failed
@@ -87,12 +86,14 @@ struct NotesDesk {
   ) -> NotesAnswer {
     NotesAnswer(
       askId: asked.askId,
-      accounts: accounts.map { NotesAccount(id: $0.id, name: $0.name.cut(to: Most.name)) },
+      accounts: accounts.prefix(Most.accounts).map {
+        NotesAccount(id: $0.id, name: $0.name.cut(to: Most.name))
+      },
       folders: folders.prefix(Most.folders).map {
         NotesFolder(
           id: $0.id, name: $0.name.cut(to: Most.name), account: $0.account, shared: $0.shared)
       },
-      more: folders.count > Most.folders ? true : nil)
+      more: accounts.count > Most.accounts || folders.count > Most.folders ? true : nil)
   }
 
   private struct Hit {
