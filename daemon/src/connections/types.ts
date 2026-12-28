@@ -217,6 +217,7 @@ export interface ConnectionDescriptor {
    * owner has allowed for it alone ends.
    */
   otherPerson?(t: Tx, a: Account): void;
+  removing?(t: Tx, a: Account): void;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
   /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
