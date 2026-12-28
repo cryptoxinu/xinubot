@@ -1,6 +1,7 @@
 import { changeRow, findRow } from '../../connections/rows.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { timeOfId } from '../../ids.ts';
 import { NOTES_KEYS, type NotesScope, notesIn, notesKey, scopeIn } from '../../policy/notes-items.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../../policy/registries.ts';
@@ -22,7 +23,9 @@ function called(r: Reader, key: string): string | undefined {
   if (row === null) return undefined;
   const quote = (s: string): string => `"${visible(s).replaceAll('"', "'")}"`;
   const space = row.space.slice(0, 1).toUpperCase() + row.space.slice(1);
-  const name = `the Notes connection ${quote(row.label)} in ${space}`;
+  // Neither the order of the connections nor the names on the other Macs should change a pending sheet.
+  const added = new Date(timeOfId(id)).toISOString().slice(0, 19).replace('T', ' ');
+  const name = `the Notes connection ${quote(row.label)} in ${space}, added ${added} UTC, ID ending in ${id.slice(-8)}`;
   const scope = signedScope(r, id);
   if (scope === null) return name;
   const accounts = scope.accounts.map((a) => quote(a.name)).join(', ');
