@@ -5,7 +5,7 @@ import { amountsIn } from '../teach/checks.ts';
 import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
-import { COUNT_BEFORE, labelOf, numericText, prefixOf, qualifiesAmount, startsField } from './labels.ts';
+import { labelOf, numericText, prefixOf, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, amountSpans, continuesRefusal, readForReply, valueIn } from './values.ts';
 
@@ -28,43 +28,27 @@ interface ReplySpan {
   start: number;
   end: number;
   kind: 'label' | 'amount' | 'stop';
-  field?: TaskInput;
-  counted?: boolean;
   priced?: boolean;
 }
 
 const QUESTION =
   /^\s*(?:\p{L}+n['’]t|is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|had|what|when|where|why|which|how|ist|sind|kann|können|wäre|wie)(?!\p{L})/iu;
+/** "Is that right?" asks about what was said before it, also on the line above. */
+const ASKS_BACK =
+  /^\s*(?:\p{L}+(?:['’]t)?\s+)?(?:that|this|it|those|these|right|correct|ok(?:ay)?|das|es|stimmt|richtig)(?!\p{L})[^\n.!;]*[?？]/iu;
 
-interface Subject {
-  cut: number;
-  spans: ReplySpan[];
+/**
+ * Which clause of a sentence its question begins with. It takes every price of the sentence along, whatever it asks, so
+ * that none is taken for an answer. A count said before it stands, unless the question is about that.
+ */
+function askedFrom(clauses: { text: string; isPriced: boolean }[]): number {
+  const price = clauses.findIndex((c) => c.isPriced);
+  const lead = clauses.findIndex((c) => QUESTION.test(c.text));
+  if (price < 0) return lead < 0 || ASKS_BACK.test(`${clauses[lead]!.text}?`) ? 0 : lead;
+  return lead < 0 ? price : Math.min(price, lead);
 }
 
-interface Question {
-  start: number;
-  cut: number;
-  first: number;
-  subject: Subject | undefined;
-  refersBack: boolean;
-}
-
-/** When a question states a price, count nouns can qualify it. A named budget still owns its price. */
-function asksAboutAnother(previous: ReplySpan[], current: ReplySpan[], text: string, start: number): boolean {
-  const prior = previous.find((span) => span.field)?.field;
-  const priced = current.some((span) => span.priced);
-  const type = prior?.type ?? (previous.some((span) => span.priced) ? 'money' : 'number');
-  const named = current.find((s) => {
-    if (!s.field || s.counted) return false;
-    if (s.field.type === 'money') return true;
-    return !priced && (type !== 'money' || !qualifiesAmount(text.slice(start, s.start)));
-  })?.field;
-  if (prior && named) return prior !== named;
-  if (named) return named.type !== type;
-  return type !== 'money' && priced;
-}
-
-/** A comma or wrap can fall inside a label, its answer or a trailing question about that answer. */
+/** A comma or wrap can fall inside a label or its answer. A question stays whole and answers nothing. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
   const { text, counts, prefixes, afterPrefix } = numericText(answer, inputs);
   const amounts = amountSpans(text, counts, answer, inputs);
@@ -72,9 +56,8 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
   for (const input of inputs) {
     if (input.type !== 'money' && input.type !== 'number') continue;
     for (const match of answer.matchAll(labelOf(input))) {
-      const counted = input.type === 'number' && COUNT_BEFORE.test(answer.slice(0, match.index));
       const start = match.index;
-      spans.push({ start, end: start + match[0].length, kind: 'label', field: input, counted });
+      spans.push({ start, end: start + match[0].length, kind: 'label' });
     }
   }
   const separators = [...text.matchAll(/[.!?？](?:\s+|$)|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)];
@@ -94,13 +77,9 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       span.end = Math.max(span.end, next.start);
     }
   }
-  // Keep cuts provisional until the sentence ends. A question can start before its first field
-  // ("Is the budget ... and ...?") or refer back across a comma ("150 euros, is that ...?").
   const cuts: RegExpExecArray[] = [];
-  let question: Question | undefined;
-  let subject: Subject | undefined;
-  let clauseStart = 0;
-  let first = 0;
+  let sentence = 0;
+  let from = 0;
   let index = 0;
   let through = 0;
   for (const m of separators) {
@@ -108,34 +87,18 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       through = Math.max(through, spans[index++]!.end);
     }
     if (m.index < through) continue;
-    const clause = text.slice(clauseStart, m.index);
-    const lead = QUESTION.exec(clause);
-    if (question === undefined && lead) {
-      const body = clause.slice(lead[0].length).trimStart();
-      const refersBack = /^(?:that|this|it|those|these|das|es)\b/iu.test(body);
-      question = { start: clauseStart, cut: cuts.length, first, subject, refersBack };
-    }
     if (/^[?？]/u.test(m[0])) {
-      // The field or price can follow a parenthesis or a conjunction. Decide only
-      // when the whole question is in hand, using the subject from before it began.
-      if (question) {
-        const prior = question.subject;
-        const asked = spans.slice(question.first, index);
-        const related =
-          prior && (question.refersBack || !asksAboutAnother(prior.spans, asked, text, question.start));
-        cuts.length = related ? prior.cut : question.cut;
-      } else if (subject) cuts.length = subject.cut;
+      const starts = [from, ...cuts.slice(sentence).map((c) => c.index + c[0].length)];
+      const clauses = starts.map((start, n) => {
+        const end = cuts[sentence + n]?.index ?? m.index;
+        const isPriced = spans.some((s) => s.priced && s.start >= start && s.start < end);
+        return { text: text.slice(start, end), isPriced };
+      });
+      cuts.length = sentence + askedFrom(clauses);
     }
-    if (/^[.!?？;]/u.test(m[0])) question = undefined;
-    const stop = spans[index]?.start === m.index;
-    const next = spans[stop ? index + 1 : index];
-    const atStart = next?.start === m.index + m[0].length;
-    if (m[0].startsWith(',') && !stop && !atStart) {
-      if (first < index) subject ??= { cut: cuts.length, spans: spans.slice(first, index) };
-    } else if (!/^\s+(?:and|und)\s+$/iu.test(m[0]) || atStart) subject = undefined;
     cuts.push(m);
-    first = stop ? index + 1 : index;
-    clauseStart = m.index + m[0].length;
+    const isEnd = m[0].startsWith('\n') ? !ASKS_BACK.test(text.slice(m.index)) : /^[.!?？;]/u.test(m[0]);
+    if (isEnd) [sentence, from] = [cuts.length, m.index + m[0].length];
   }
   // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
   const parts: string[] = [];

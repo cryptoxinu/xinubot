@@ -1227,10 +1227,10 @@ for (const evidence of [
   }
 }
 
-test('tasks.followup: an explicitly different budget starts its own question', async (t) => {
+test('tasks.followup: a price in a sentence that asks about another is asked for again', async (t) => {
   const words = 'Flight budget: 900 euros, would 2 nights fit the hotel budget of 150 euros?';
   const plan = await answer(t, 'flight budget', 'money', words, '150 euros');
-  checkDispute(plan, [{ name: 'flight budget', value: '900 EUR', from: 'answer' }, hotel], []);
+  checkDispute(plan, [hotel], ['flight budget']);
   assert.deepEqual(plan.requests, []);
 });
 
@@ -1345,10 +1345,10 @@ for (const subject of ['flights', '2 flights', 'the 2 flights', 'those 2 flights
   }
 }
 
-test('tasks.qualifiers: a separate passenger question leaves the hotel answer intact', async (t) => {
+test('tasks.qualifiers: a price in a sentence that asks something stays open', async (t) => {
   const words = 'Hotel budget: 180 EUR, how many passengers can we take?';
   const plan = await answer(t, 'passengers', 'number', words, '180 EUR');
-  checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
+  checkDispute(plan, [hotel], ['passengers']);
   assert.deepEqual(plan.requests, []);
 });
 
@@ -1361,4 +1361,23 @@ test('tasks.qualifiers: a separate flight amount does not take the hotel correct
   const request = plan.requests[0] ?? '';
   assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'hotel budget');
   assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+});
+
+for (const words of [
+  'Hotel budget: 180 EUR for a room by the sea or else 220 EUR with breakfast.',
+  'Hotel budget: 180 EUR (each of the 2 passengers) or 220 EUR (all in).',
+  'Hotel budget: 180 EUR when we share – or 220 EUR.',
+]) {
+  test(`tasks.open: two prices with an "or" between them stay open in "${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, '220 EUR', false);
+    checkReply(plan, {}, ['flight budget', 'hotel budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.open: a question on the next line leaves the price before it open', async (t) => {
+  const words = 'Passengers: 2\nHotel budget: 150 euros\nis that right?';
+  const plan = await answer(t, 'passengers', 'number', words, '150 euros');
+  checkDispute(plan, [passengers, hotel], []);
+  assert.deepEqual(plan.requests, []);
 });

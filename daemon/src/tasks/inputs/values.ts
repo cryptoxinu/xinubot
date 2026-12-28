@@ -4,7 +4,7 @@ import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
-import { anotherField, countNoun, modifierCount, numericText, qualifiesAmount } from './labels.ts';
+import { anotherField, countNoun, numericText } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -97,116 +97,120 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-const LINK = /\b(?:or|nor|oder|instead of|rather than|statt)(?=[, ])/iu;
-const WORD = /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u;
+const CORRECTION = /(?<!\p{L})(?:instead of|rather than|statt)(?=[,\s])/iu;
+const LINK = /(?<!\p{L})(?:or|nor|oder|instead of|rather than|statt)(?=[,\s])/iu;
+/** "180 EUR or less" gives a limit, and no second price. */
+const OR_LESS =
+  /(?<!\p{L})(?:or|oder) (?:less|lower|under|below|fewer|cheaper|more|higher|above|over|so|weniger|mehr)(?!\p{L})/giu;
 const COMMA = /^\s*,\s*$/u;
+const STRAIGHT = /^,?\s+(?:or|nor|oder|instead of|rather than|statt)\s+$/iu;
+/** A sentence or a line of its own ends the choice. A line can also wrap around the comma or the "or". */
+const ENDS = /[.!?？;](?:\s|$)|(?<!,\s*|(?<!\p{L})(?:or|nor|oder)\s*)\n(?!\s*(?:or|nor|oder)(?!\p{L}))/iu;
 
-/** A conjunction can join words within a qualifier. At either end it starts a separate clause. */
-function linkBetween(
-  gap: string,
-  differentUnits: boolean,
-  fields: readonly TaskInput[],
-  before: string,
-  after: string,
-) {
-  const link = LINK.exec(gap);
-  if (!link) return null;
-  // Find the connective first. A count noun or a whole phrase can qualify the first amount.
-  const left = gap
-    .slice(0, link.index)
-    .replace(/^-|, *$/gu, '')
-    .trim();
-  if (left && !left.split(' ').every((word) => WORD.test(word))) return null;
-  const qualifier = gap.slice(link.index + link[0].length);
-  const words = qualifier.split(/[ ,()]+/u).filter(Boolean);
-  const conjunction = /^(?:and|und)$/iu;
-  if (/\b(?:and|und)\b/iu.test(left) && (differentUnits || !qualifiesAmount(left))) return null;
-  if (conjunction.test(words[0] ?? '') || conjunction.test(words.at(-1) ?? '')) return null;
-  // A bound can qualify the second alternative without starting a new answer.
-  const join = words.findIndex((word) => conjunction.test(word));
-  if (join >= 0) {
-    const between = words.slice(join + 1).join(' ');
-    if (differentUnits || anotherField(fields, before, between, after)) return null;
-  }
-  if (!words.every((word) => WORD.test(word))) return null;
-  return { noun: left, correction: !/^(?:or|nor|oder)$/iu.test(link[0]) };
+interface Group {
+  amounts: Amount[];
+  signed: boolean;
+  numeric: boolean;
+  bounded: boolean;
+  counted: boolean;
+  refused: boolean;
+  replacement: string | null;
+  after: string;
+  noun: string;
 }
 
-/** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
+/**
+ * Which numbers compete for one answer. Any two of a kind in one sentence do as soon as an "or" stands between them,
+ * whatever else does, unless each has a label of its own. So a choice that is not understood stays with the owner, and
+ * nobody has to know every phrase that can come in between. A number that could be a price or a count competes as both.
+ */
 function amountGroups(
   text: string,
   countStarts: ReadonlySet<number> = new Set(),
   original = text,
   fields: readonly TaskInput[] = [],
-) {
-  const amounts = amountsIn(text);
+): Group[] {
   const numbers = new Set<number>();
+  const amounts = amountsIn(text);
   for (const m of text.matchAll(NUMBER)) {
     numbers.add(m.index);
     const value = COUNT.get(m[0].toLowerCase());
-    if (value === undefined) continue;
-    amounts.push({ value: String(value), start: m.index, end: m.index + m[0].length });
+    if (value !== undefined)
+      amounts.push({ value: String(value), start: m.index, end: m.index + m[0].length });
   }
-  const canBePrice = (a: Amount) =>
-    a.currency !== undefined ||
-    (!countStarts.has(a.start) && /\d/u.test(text[a.start] ?? '') && !isPart(text, a));
-  // Read back from "or 4 passengers". Only then do we know that earlier commas belong to a list.
-  const groups: { amounts: Amount[]; correction: boolean; noun: string; signed: boolean }[] = [];
-  amounts.sort((x, y) => x.start - y.start);
-  while (amounts.length) {
-    const a = amounts.pop()!;
-    if (a.currency === undefined && isPart(text, a)) continue;
-    const group = groups.at(-1);
-    const next = group?.amounts.at(-1);
-    // Keep colons and dashes here. A new field cannot be a qualifier of the previous amount.
-    const gap = next ? original.slice(a.end, next.start) : '';
-    const after = group ? text.slice(group.amounts[0]!.end) : '';
-    const counts = group && !group.signed && (group.noun !== '' || countNoun(after));
-    // Either offer can supply the currency. In "180 EUR for 2 passengers or 3 passengers"
-    // the second noun instead joins the counts, leaving a single price.
-    const prior = amounts.at(-1);
-    const hasCurrency = prior?.currency !== undefined || group?.signed;
-    const prefix =
-      prior && next && hasCurrency && !counts && canBePrice(prior) && canBePrice(next)
-        ? original.slice(prior.end, a.start)
-        : '';
-    const qualified = prefix && modifierCount(prefix, a, gap) ? prior : undefined;
-    const candidate = qualified ?? a;
-    const before = text.slice(0, candidate.start);
-    const price = candidate.currency !== undefined || BOUNDED.test(before);
-    const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(candidate.start)));
-    const between = (qualified ? prefix + gap : gap).replace(/\s+/gu, ' ');
-    const link = linkBetween(between, differentUnits, fields, before, after);
-    if (group && link) {
-      if (qualified) amounts.pop();
-      group.amounts.push(candidate);
-      group.signed ||= candidate.currency !== undefined;
-      group.correction = link.correction;
-      if (link.noun) group.noun = link.noun;
-      continue;
-    }
-    // A comma can extend a list, but cannot turn a labelled count into a price or vice versa.
-    if (group && group.amounts.length > 1 && !group.correction && !differentUnits && COMMA.test(gap)) {
-      group.amounts.push(a);
-      group.signed ||= a.currency !== undefined;
-      continue;
-    }
-    groups.push({ amounts: [a], correction: false, noun: '', signed: a.currency !== undefined });
-  }
-  return groups.reverse().map(({ amounts, correction, noun, signed }) => {
-    amounts.reverse();
-    const first = amounts[0]!;
-    const last = amounts.at(-1)!;
+  const all = amounts
+    .filter((a) => a.currency !== undefined || !isPart(text, a))
+    .sort((x, y) => x.start - y.start);
+  // "2, 3 or 4 passengers": the noun after the last one counts for each that is joined straight to it.
+  const isCount = (a: Amount): boolean =>
+    a.currency === undefined &&
+    (countStarts.has(a.start) || countNoun(text.slice(a.end)) || joinsCount(all.indexOf(a)));
+  const joinsCount = (i: number): boolean => {
+    const at = all.findIndex((x, n) => n > i && !COMMA.test(text.slice(all[n - 1]!.end, x.start)));
+    return at > 0 && STRAIGHT.test(text.slice(all[at - 1]!.end, all[at]!.start)) && isCount(all[at]!);
+  };
+  const isPrice = (a: Amount) =>
+    a.currency !== undefined || (!isCount(a) && BOUNDED.test(text.slice(0, a.start)));
+  const isWord = (a: Amount) => a.currency === undefined && !/\d/u.test(text[a.start] ?? '');
+
+  const competing = (of: Amount[], type?: 'money' | 'number'): Amount[][] => {
+    // A passenger count beside a price is no other budget.
+    const same = fields.filter((f) => type === undefined || f.type === type);
+    const gaps = of.slice(1).map((next, i) => {
+      const { end } = of[i]!;
+      const gap = text.slice(end, next.start).replaceAll(OR_LESS, ' ');
+      if (ENDS.test(gap)) return 'apart';
+      if (COMMA.test(gap)) return 'listed';
+      const isOther = () =>
+        anotherField(
+          same,
+          text.slice(0, of[i]!.start),
+          original.slice(end, next.start),
+          text.slice(next.end),
+        );
+      return LINK.test(gap) && !isOther() ? 'linked' : 'apart';
+    });
+    // "180, 200 or 220 EUR": only the "or" tells that the comma before it belongs to a list.
+    for (let i = gaps.length - 2; i >= 0; i--)
+      if (gaps[i] === 'listed' && gaps[i + 1] === 'linked') gaps[i] = 'linked';
+    const groups: Amount[][] = [];
+    for (const [i, a] of of.entries())
+      if (i > 0 && gaps[i - 1] === 'linked') groups.at(-1)!.push(a);
+      else groups.push([a]);
+    return groups;
+  };
+  const prices = competing(
+    all.filter((a) => !isCount(a) && !isWord(a)),
+    'money',
+  ).filter((g) => g.some(isPrice));
+  const counts = competing(
+    all.filter((a) => !isPrice(a)),
+    'number',
+  ).filter((g) => g.some(isCount));
+  const placed = new Set([...prices, ...counts].flat());
+  const free = competing(all.filter((a) => !placed.has(a)));
+
+  const groupOf = (of: Amount[], counted: boolean): Group => {
+    const [first, last] = [of[0]!, of.at(-1)!];
     const before = bare(text.slice(0, first.start)).replace(/\s+/gu, ' ');
     const after = text.slice(last.end);
-    const numeric = !signed && amounts.every((a) => numbers.has(a.start));
-    // A currency is stronger evidence than a word following the amount, such as "instead".
-    const counted = !signed && (countStarts.has(first.start) || noun !== '' || countNoun(after));
-    const bounded = !counted && (BOUNDED.test(before) || BOUNDED_AFTER.test(after));
-    const refused = NOT_THIS.test(before) && !/(?:less|more) than $/iu.test(before);
-    const replacement = correction && amounts.length === 2 ? text.slice(first.start, first.end) : null;
-    return { amounts, signed, numeric, bounded, counted, refused, replacement, after, noun };
-  });
+    const signed = of.some((a) => a.currency !== undefined);
+    const isCorrection = of.length === 2 && CORRECTION.test(text.slice(first.end, last.start));
+    return {
+      ...{ amounts: of, signed, counted, after },
+      numeric: !signed && of.every((a) => numbers.has(a.start)),
+      bounded:
+        !counted && (of.some((a) => BOUNDED.test(text.slice(0, a.start))) || BOUNDED_AFTER.test(after)),
+      refused: NOT_THIS.test(before) && !/(?:less|more) than $/iu.test(before),
+      replacement: isCorrection ? text.slice(first.start, first.end) : null,
+      noun: counted ? of.map((a) => /^[ -]\p{L}+/u.exec(text.slice(a.end))?.[0] ?? '').join('') : '',
+    };
+  };
+  return [
+    ...prices.map((g) => groupOf(g, false)),
+    ...counts.map((g) => groupOf(g, true)),
+    ...free.map((g) => groupOf(g, false)),
+  ].sort((x, y) => x.amounts[0]!.start - y.amounts[0]!.start);
 }
 
 /** One span per answer, including every alternative and both sides of a correction. */
@@ -225,7 +229,7 @@ export function amountSpans(
       const end = previous.amounts.at(-1)!.end;
       if (COMMA.test(text.slice(end, start))) start = previous.amounts[0]!.start;
     }
-    return { start, end: amounts.at(-1)!.end, counted, priced: signed || bounded };
+    return { start, end: amounts.at(-1)!.end, priced: signed || bounded };
   });
 }
 

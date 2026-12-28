@@ -55,7 +55,7 @@ const DECISION =
   /\b(?:approv\p{L}*|consent\p{L}*|permission|permit\p{L}*|authori[sz]\p{L}*|confirm\p{L}*|review\p{L}*|clearance|blessing|green light|go[- ]?ahead|sign(?:ed|s|ing)?[- ]?off|(?:my|your|an?|the|final|explicit|written|verbal) ok(?:ay)?)\b/iu;
 /** They want to look at it, or nothing more than a draft. */
 const LOOKS = new RegExp(
-  "\\blet me\\b(?! know)|\\bshow (?:me|(?:it|this|that|them|the \\p{L}+) to me)\\b|\\b(?:ask|check (?:\\p{L}+ )?with|past|by) me\\b|\\bneed\\p{L}* .*\\b(?:me|my)\\b" +
+  '\\blet me\\b(?! know)|\\bshow (?:me|(?:it|this|that|them|the \\p{L}+) to me)\\b|\\b(?:ask|check (?:\\p{L}+ )?with|past|by) me\\b|\\bneed\\p{L}* .*\\b(?:me|my)\\b' +
     "|\\bi(?:'d| would|'ll| will)?(?: (?:want|need|like|have))?(?: to)? (?:\\p{L}+ )?(?:see|look|check|read|glance|go over)\\b" +
     '|\\b(?:only|just|as) (?:an? |the )?draft\\b|\\bdraft only\\b',
   'iu',

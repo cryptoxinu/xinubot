@@ -18,26 +18,15 @@ export const prefixOf = (input: Field): RegExp =>
 
 const CLAUSE_END = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu;
 const MODIFIER = /\b(?:for|per|with|für|pro|mit)\s+/iu;
-const GROUP = /(?:(?:all|both)(?:\s+of)?|each\s+of|alle|allen)\s+/iu;
-const DETERMINER = /(?:the|these|those|my|our|your|his|her|their|die|den)\s+/iu;
-const COUNT_MODIFIER = new RegExp(
-  String.raw`^\s*${MODIFIER.source}(?:${GROUP.source})?(?:${DETERMINER.source})?$`,
-  'iu',
-);
 
-/** A preposition can introduce several objects ("for two nights and both passengers"). */
-export function qualifiesAmount(words: string): boolean {
-  return MODIFIER.test(words) && !/[:;.!?？\r\n]/u.test(words);
-}
-
-/** "3 passengers" names what is counted. "220 including taxes" describes the amount. */
+/** "3 passengers" names what is counted. "220 including taxes" and "180 instead of 220" count nothing. */
 export function countNoun(after: string): boolean {
-  return COUNTS.test(after) && !/^[ -](?:including|excluding|without|plus|minus|before|after)(?!\p{L})/iu.test(after);
-}
-
-/** "For all 3 flights" qualifies a price. "For the flight budget 900 EUR" gives another price. */
-export function modifierCount(before: string, amount: Amount, after: string): boolean {
-  return !amount.currency && COUNT_MODIFIER.test(before) && countNoun(after);
+  return (
+    COUNTS.test(after) &&
+    !/^[ -](?:including|excluding|without|plus|minus|before|after|instead|rather|statt)(?!\p{L})/iu.test(
+      after,
+    )
+  );
 }
 
 /** A comma before a trailing subject belongs to the price unless another value follows. */
@@ -51,9 +40,8 @@ function afterAmount(words: string): string {
     .trimStart()
     .split(CLAUSE_END, 1)[0]!;
   if (MODIFIER.exec(tail)?.index !== 0) return first;
-  for (const amount of amountsIn(tail)) {
-    if (!modifierCount(tail.slice(0, amount.start), amount, tail.slice(amount.end))) return first;
-  }
+  // "For all 3 flights" says what the price is for. "For the flight budget 900 EUR" gives another price.
+  if (amountsIn(tail).some((a) => a.currency !== undefined || !countNoun(tail.slice(a.end)))) return first;
   return `${first} ${tail}`;
 }
 
