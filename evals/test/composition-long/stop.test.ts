@@ -20,7 +20,11 @@ async function swift(t: TestContext, name: string, more: Record<string, string>)
   const scratch = given ?? mkdtempSync(join(tmpdir(), 'xinu-swift-'));
   if (given === undefined) t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const args = ['test', '--package-path', PACKAGE, '--scratch-path', scratch, '--filter', name];
-  const p = spawn('swift', args, { env: { ...process.env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // It leaves folders of its own in the temporary one, so that one goes with them.
+  const temporary = mkdtempSync(join(tmpdir(), 'xs-'));
+  t.after(() => rmSync(temporary, { recursive: true, force: true }));
+  const env = { ...process.env, TMPDIR: temporary, ...more };
+  const p = spawn('swift', args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   for (const stream of [p.stdout, p.stderr]) stream.on('data', (d) => (said += String(d)));
   await once(p, 'close');

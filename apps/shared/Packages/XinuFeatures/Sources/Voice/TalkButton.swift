@@ -17,7 +17,7 @@ struct TalkButton: View {
     let rim = (touch - side) / 2
     return Circle().fill(isOn ? Tint.ink : Tint.fill)
       .overlay {
-        Image(systemName: isOn ? "waveform" : "mic").font(Letters.fieldSymbol)
+        Image(systemName: isListening ? "waveform" : "mic").font(Letters.fieldSymbol)
           .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           .foregroundStyle(isOn ? Tint.onInk : Tint.ink)
       }
@@ -42,15 +42,23 @@ struct TalkButton: View {
       .disabled(talk.isInCall)
       .sensoryFeedback(.impact(weight: .light), trigger: talk.state == .listening) { _, now in now }
       .accessibilityElement()
-      .accessibilityLabel(isOn ? "Stop talking" : "Talk")
+      .accessibilityLabel(name)
       .accessibilityHint(
         talk.isInCall ? Text(TalkWords.inCall) : Text("Turns your words into text")
       )
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { talk.toggle() }
       .accessibilityIdentifier("composer.talk")
-      .help(isOn ? "Stop talking" : "Talk")
+      .help(name)
   }
 
   private var isOn: Bool { talk.state.isHearing }
+  private var isListening: Bool { talk.state == .listening }
+  private var name: LocalizedStringKey {
+    switch talk.state {
+    case .listening: "Stop talking"
+    case .preparing: "Cancel"
+    default: "Talk"
+    }
+  }
 }

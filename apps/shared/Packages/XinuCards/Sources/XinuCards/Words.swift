@@ -30,6 +30,7 @@ public enum Words {
     case .files: "Found files"
     case .house: "House"
     case .errand: "Form"
+    case .call: "Call"
     case .screenHelp: "Help at the computer"
     case .find: "Noticed for you"
     case .secretForm: "For the vault"

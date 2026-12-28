@@ -84,6 +84,31 @@ public enum DeskAnswer: Codable, Equatable, Sendable {
   public static let done = DeskAnswer.says(.done)
 }
 
+/// What tells our helper at `LinkPort.desk` from any other program in the guest that has taken that port. The host makes it
+/// and says it only at `LinkPort.helper`, where nobody but the helper listens.
+public enum DeskValue {
+  static let bytes = 32
+
+  public static func new() -> String {
+    var random = SystemRandomNumberGenerator()
+    return (0..<bytes).map { _ in
+      let byte = UInt8.random(in: .min ... .max, using: &random)
+      return (byte < 16 ? "0" : "") + String(byte, radix: 16)
+    }.joined()
+  }
+  static func isOne(_ text: String) -> Bool {
+    text.utf8.count == 2 * bytes
+      && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+  }
+}
+
+/// The first line of each connection to `LinkPort.desk`, and it comes from the helper. Before it is right the host writes
+/// nothing there, as it could be a text of the owner's.
+public struct InsideHello: Codable, Equatable, Sendable {
+  public var desk: String
+  public init(desk: String) { self.desk = desk }
+}
+
 /// What the guest's helper is asked at `LinkPort.desk`, one JSON object a line. The next one comes only after the answer.
 public enum InsideAsk: Codable, Equatable, Sendable {
   /// Which app is in front, and whether a field for a secret has the focus.
@@ -94,7 +119,8 @@ public enum InsideAsk: Codable, Equatable, Sendable {
   case closeOwnerItems
   /// Which apps were in front when the owner began, and now.
   case note
-  /// Characters that no key of the host has.
+  /// Characters that no key of the host has. The end of the connection ends the typing: whoever took their hands away has
+  /// closed it, and nothing more of the text may come after that.
   case type(String)
   /// What lies in `~/Xinu`, without what lies in folders there.
   case files

@@ -50,6 +50,7 @@ const CAME: Readonly<Record<string, string>> = {
   finds: `(${NAMES} OR ${of('account_id')})`,
   // Its lines and what it proves go with the form.
   errands: NAMES,
+  calls: NAMES,
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
@@ -85,7 +86,9 @@ export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
   ...['invited_starts', 'open_invitations', 'online_reads'],
   // A plan leave and its turns name a sign-in, not words; the purge ends the leave and blanks the name (`endLeavesForPurge`).
-  ...['plan_leaves', 'plan_turns'],
+  // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
+  // the waiting run falls to its chain.
+  ...['plan_leaves', 'plan_turns', 'plan_waits'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 

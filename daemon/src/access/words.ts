@@ -40,6 +40,8 @@ const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
+const CALLS =
+  'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
@@ -198,6 +200,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.ask': FORMS,
   'errands.status': FORMS,
   'errands.close': FORMS,
+  'calls.propose': CALLS,
+  'calls.status': CALLS,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,

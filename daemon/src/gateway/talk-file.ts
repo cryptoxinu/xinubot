@@ -150,6 +150,14 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
       const sent = isFormSaid(step) ? FORM[step] : 'not sent';
       return { title: `A form, ${sent}`, words: quoted(`${purpose}\n${site}`) };
     }
+    // Who is called and what came of it. The sheet itself stays in the app.
+    case 'call': {
+      const { business, asks, said } = card.body;
+      return {
+        title: 'A call',
+        words: quoted([business, asks, said ?? ''].filter((s) => s !== '').join('\n')),
+      };
+    }
     case 'house':
       return card.body.ask === undefined ? { title: 'At home', words: quoted(card.body.line) } : null;
     // About a device of the owner's, or about what was saved into the vault, it says nothing here.

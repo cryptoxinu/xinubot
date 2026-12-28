@@ -1,5 +1,5 @@
 -- What the bot notices by itself (L91b): the finds, what became of each, and the card `find`. For the card the table is made
--- anew as 0092 has it, with everything that goes with it. Names: docs/plan/07-contracts.md, section 13.21.
+-- anew as 0110 has it, with everything that goes with it. Names: docs/plan/07-contracts.md, section 13.21.
 
 CREATE TABLE finds (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'fnd_*' AND length(id) = 30),
@@ -53,7 +53,7 @@ CREATE TABLE cards_next (
   kind TEXT NOT NULL CHECK (kind IN (
     'text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge',
     'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'house', 'mandate', 'reminder',
-    'files', 'errand', 'screen_help', 'secret_form', 'find')),
+    'files', 'errand', 'screen_help', 'secret_form', 'call', 'find')),
   state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost')),
   body TEXT NOT NULL CHECK (json_valid(body)),
   created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),

@@ -11,10 +11,14 @@
       var words = ""
       var starts = 0
       var fails = false
-      var finishes = true
+      var holds = false
+      var starting: CheckedContinuation<Void, Never>?
+      var end = End.words
       var download: AsyncThrowingStream<Double, any Error>.Continuation?
       var script: [TranscriptUpdate] = []
     }
+    /// What the analyser does when it is asked for the last words.
+    public enum End: Sendable { case words, fails, never }
     private let state = Mutex(State())
 
     public init(_ script: [TranscriptUpdate] = []) { state.withLock { $0.script = script } }
@@ -25,8 +29,17 @@
       state.withLock { $0.availability = availability }
     }
     public func failsToStart() { state.withLock { $0.fails = true } }
-    /// The analyser never gives its final words.
-    public func neverFinishes() { state.withLock { $0.finishes = false } }
+    /// Getting ready lasts until `goesOn`.
+    public func holds() { state.withLock { $0.holds = true } }
+    public var isStarting: Bool { state.withLock { $0.starting != nil } }
+    public func goesOn() {
+      let starting = state.withLock { state in
+        defer { state.starting = nil }
+        return state.starting
+      }
+      starting?.resume()
+    }
+    public func finishes(with end: End) { state.withLock { $0.end = end } }
 
     public func hears(_ stable: String, _ tentative: String = "") {
       state.withLock {
@@ -62,9 +75,13 @@
       state.withLock { $0.download }?.finish(throwing: CancellationError())
     }
 
-    public func start(locale: Locale) async throws
+    public func start(locale: Locale, for wish: TalkWish) async throws
       -> AsyncThrowingStream<TranscriptUpdate, any Error>
     {
+      if state.withLock({ $0.holds }) {
+        await withCheckedContinuation { starting in state.withLock { $0.starting = starting } }
+      }
+      guard wish.isWanted else { throw CancellationError() }
       let (stream, updates) = AsyncThrowingStream<TranscriptUpdate, any Error>.makeStream()
       let script = try state.withLock { state in
         if state.fails { throw CancellationError() }
@@ -78,13 +95,18 @@
     }
 
     public func finish() async throws -> String {
-      let (words, finishes) = state.withLock { state in
+      let (words, end) = state.withLock { state in
         defer { state.updates = nil }
         state.updates?.finish()
-        return (state.words, state.finishes)
+        return (state.words, state.end)
       }
-      if !finishes { try await Task.sleep(for: .seconds(3600)) }
-      return words
+      switch end {
+      case .words: return words
+      case .fails: throw CancellationError()
+      case .never:
+        try await Task.sleep(for: .seconds(3600))
+        return words
+      }
     }
 
     public func cancel() async {
@@ -148,30 +170,48 @@
   /// The sound of a device: where it comes out, and what takes it away.
   public final class FakeAudio: AudioSessionController, Microphone {
     private struct State {
-      var isPrivate = true
+      var way = SoundWay.headphones
       var isInCall = false
       var isListening = false
       var isSpeaking = false
       var permission = MicrophonePermission.granted
       var allows = true
+      var socket = 0
+      var asking: CheckedContinuation<Void, Never>?
+      var holdsAnswer = false
     }
     private let state = Mutex(State())
     private let listeners = AudioEvents()
+    private let away: Away
 
-    public init(permission: MicrophonePermission = .granted, allows: Bool = true) {
-      state.withLock { ($0.permission, $0.allows) = (permission, allows) }
+    public init(
+      permission: MicrophonePermission = .granted, allows: Bool = true,
+      way: SoundWay = .headphones
+    ) {
+      away = Away(listeners)
+      state.withLock { ($0.permission, $0.allows, $0.way) = (permission, allows, way) }
     }
 
     public var isListening: Bool { state.withLock { $0.isListening } }
     public var isSpeaking: Bool { state.withLock { $0.isSpeaking } }
     public var hasListener: Bool { listeners.hasListener }
-    public var privateRoute: Bool { state.withLock { $0.isPrivate } }
+    public var way: SoundWay { state.withLock { $0.way } }
+    public var route: String { state.withLock { "\($0.way) \($0.socket)" } }
     public var isInCall: Bool { state.withLock { $0.isInCall } }
+    public var isAway: Bool { away.isAway }
 
-    public func headphones(_ areIn: Bool) {
-      state.withLock { $0.isPrivate = areIn }
+    public func headphones(_ areIn: Bool) { plays(over: areIn ? .headphones : .open) }
+    public func plays(over way: SoundWay) {
+      state.withLock { $0.way = way }
       happens(.routeChanged)
     }
+    /// The same device, and sound comes out of another part of it.
+    public func changesSocket() {
+      state.withLock { $0.socket += 1 }
+      happens(.routeChanged)
+    }
+    public func leaves(_ reason: Away.Reason = .behind) { away.begins(reason) }
+    public func returns() { away.returns() }
     public func call(_ isOn: Bool) {
       state.withLock { $0.isInCall = isOn }
       happens(.callChanged)
@@ -185,8 +225,24 @@
     public func endSpeaking() async { state.withLock { $0.isSpeaking = false } }
 
     public var permission: MicrophonePermission { state.withLock { $0.permission } }
+    public func permits(_ permission: MicrophonePermission) {
+      state.withLock { $0.permission = permission }
+    }
+    /// The question of the system stays open until `answers`.
+    public func holdsAnswer() { state.withLock { $0.holdsAnswer = true } }
+    public var isAsking: Bool { state.withLock { $0.asking != nil } }
+    public func answers() {
+      let asking = state.withLock { state in
+        defer { state.asking = nil }
+        return state.asking
+      }
+      asking?.resume()
+    }
     public func ask() async -> Bool {
-      state.withLock {
+      if state.withLock({ $0.holdsAnswer }) {
+        await withCheckedContinuation { asking in state.withLock { $0.asking = asking } }
+      }
+      return state.withLock {
         $0.permission = $0.allows ? .granted : .denied
         return $0.allows
       }

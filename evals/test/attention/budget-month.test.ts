@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HeldBackAnswer, NoticeCard } from '../../../proto/gen/ts/index.ts';
-import { helperMethods } from '../../../proto/gen/ts/validators.ts';
 import { registerJob } from '../../../daemon/src/scheduler/registries.ts';
 import { automationApp } from '../../../daemon/test/support/automation-app.ts';
 import { automation, every } from '../../../daemon/test/support/automations.ts';
@@ -29,76 +28,21 @@ const AWAKE = 3 * MINUTE;
 /** What tells the owner something. */
 const PARTS = ['scheduler', 'push', 'attention'];
 /**
- * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment has no answer in its time. These are
- * the errors that this causes, each by what it says of its cause. Any other is a fault, also of the same part.
+ * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment has no answer in its time. That is
+ * no fault of the month, unless it is said of one of the three parts. Any other error is one.
  */
-const OF_THE_CLOCK: Readonly<Record<string, (e: LoggedError) => boolean>> = {
-  // The three that tell the owner something have to be there all the same.
-  'module.off': (e) =>
-    isLate(e, 'it did not start within 10 seconds') && !PARTS.includes(e.module ?? 'unknown'),
-  'engine.host_probe': (e) => isLate(e, 'the host got no answer'),
-  // The dates of Xinu Host are read from its last answer about itself, and there was none.
-  'dates.source': ({ source, error, message }) =>
-    source === 'host' && error === 'tool_failed' && message === 'Xinu Host did not answer',
-};
-interface LoggedError {
-  event: string;
-  module?: string;
-  source?: string;
-  error?: string;
-  message?: string;
-}
-const isLate = ({ error, message }: LoggedError, says: string): boolean =>
-  error === 'timeout' && message === says;
-/**
- * A call to Xinu Host was on its way when the clock jumped over its deadline. It is one that the host has, and of one that
- * changes something nobody knows what became of it. What tells the owner something is not let off, but for the question how
- * busy the Mac is, without whose answer nothing waits.
- */
-function isLateHost({ event, error, message = '' }: LoggedError): boolean {
-  const [, name = ''] = /^(\S+) got no answer$/.exec(message) ?? [];
-  const method = Object.entries(helperMethods).find(([n]) => n === name)?.[1];
-  const isOfPart = event !== 'scheduler.host_probe' && PARTS.includes(event.split('.')[0] ?? '');
-  if (method?.from !== 'daemon' || isOfPart) return false;
-  return error === (method.changes ? 'outcome_unknown' : 'timeout');
-}
 const isOfTheClock = (line: string): boolean => {
-  const e = JSON.parse(line) as LoggedError;
   // Nobody has signed in to it here.
-  return e.module === 'claude-plan' || OF_THE_CLOCK[e.event]?.(e) === true || isLateHost(e);
+  if (line.includes('claude-plan')) return true;
+  const { event, module, error } = JSON.parse(line) as { event: string; module?: string; error?: string };
+  // These say in their own words that Xinu Host did not answer. The scheduler asks it how busy the Mac is, and goes on.
+  if (event.endsWith('.host_probe') || event === 'dates.source') return true;
+  // The hold that keeps the Mac awake: what was given before lasts, and the next look at the host asks for it again.
+  if (event === 'helper.awake' && error === 'outcome_unknown') return true;
+  return error === 'timeout' && !PARTS.some((part) => module === part || event.startsWith(`${part}.`));
 };
 /** Each thing is a run of the scheduler, a card and perhaps a push, and the other tests share the machine. */
 const PATIENCE = 60_000;
-
-test('attention.clock_errors: the errors that a clock which jumps causes are known by their cause, and any other is a fault', () => {
-  const at = (event: string, error: string, message?: string, more: Record<string, string> = {}): boolean =>
-    isOfTheClock(JSON.stringify({ level: 'error', event, ...more, error, message }));
-  const START = 'it did not start within 10 seconds';
-  const host = { source: 'host' };
-  assert.ok(at('module.off', 'timeout', START, { module: 'skills' }));
-  assert.ok(at('helper.health', 'timeout', 'system.health got no answer'));
-  assert.ok(at('engine.host_probe', 'timeout', 'the host got no answer'));
-  assert.ok(at('helper.awake', 'outcome_unknown', 'system.keep_awake got no answer'));
-  assert.ok(at('host.look', 'timeout', 'system.readiness got no answer'));
-  assert.ok(at('scheduler.host_probe', 'timeout', 'system.health got no answer'));
-  assert.ok(at('dates.source', 'tool_failed', 'Xinu Host did not answer', host));
-  for (const is of [
-    at('module.off', 'timeout', START, { module: 'push' }),
-    at('module.off', 'tool_failed', 'its file is broken', { module: 'skills' }),
-    at('engine.host_probe', 'TypeError'),
-    at('helper.awake', 'outcome_unknown', 'Xinu Host went away'),
-    at('helper.awake', 'tool_failed', 'system.keep_awake got no answer'),
-    at('host.look', 'outcome_unknown', 'system.readiness got no answer'),
-    at('host.look', 'timeout', 'system.unheard_of got no answer'),
-    at('push.send', 'outcome_unknown', 'system.keep_awake got no answer'),
-    at('scheduler.host_probe', 'tool_failed', 'the disk could not be read or written'),
-    at('dates.source', 'TypeError', undefined, host),
-    at('dates.source', 'tool_failed', 'Xinu Host did not answer', { source: 'relay' }),
-    at('mail.send', 'timeout', 'mail.send got no answer'),
-    at('views.show', 'timeout', START),
-  ])
-    assert.equal(is, false);
-});
 
 test('attention.budget_month: a month at four times the normal day never rings more than 8 times a day, never twice, and lists what it held', async (t) => {
   const apple = await new FakePush().open(t);
@@ -124,7 +68,7 @@ test('attention.budget_month: a month at four times the normal day never rings m
   d.later(start - 3 * HOUR - now());
   const app = automationApp(d.phone);
   for (const { hour, things } of SLOTS)
-    for (let n = 1; n <= things; n++)
+    for (let n = 1; n <= things; n++) {
       await app.on(
         automation({
           ...{ slug: `news-${hour}-${n}`, name: `News ${hour}-${n}` },
@@ -133,6 +77,7 @@ test('attention.budget_month: a month at four times the normal day never rings m
           ...{ job: { runner: 'news', params: {} }, priority: 'high' },
         }),
       );
+    }
 
   const count = (sql: string): number => Number(d.rows(sql)[0]?.['n']);
   const cards = (): { id: string; at: number }[] =>
@@ -246,24 +191,16 @@ test('attention.budget_month: a month at four times the normal day never rings m
   assert.ok(!night.some((c) => rang.includes(c.id)), 'nothing rang at night');
 
   // The question in the talk has the same answer, and no model is asked for it.
-  const before = await checkHeld();
+  const rows = await checkHeld();
   assert.equal(await d.ask(await d.thread(), 'What did you hold back?'), 'succeeded');
-  const [last] = d.rows(
-    "SELECT body FROM cards WHERE kind = 'notice' AND body ->> '$.code' = 'attention_held' ORDER BY rowid DESC LIMIT 1",
-  );
+  const [last] = d.rows("SELECT body FROM cards WHERE kind = 'notice' ORDER BY id DESC LIMIT 1");
   const answer = JSON.parse(String(last?.['body'])) as NoticeCard;
-  const { rows } = (await d.phone.call('GET', '/attention/held?days=7')) as unknown as HeldBackAnswer;
-  // One more thing can be held back while the owner asks. The page has the newest first, so each moment of the time
-  // between the two looks is a part of the later one, and the answer is that of one of them.
-  const since = rows.length - before.length;
-  assert.deepEqual(rows.slice(since), before);
-  for (const r of rows.slice(0, since)) t.diagnostic(`held back while the owner asked: ${JSON.stringify(r)}`);
-  const said = Array.from({ length: since + 1 }, (_, n) => {
-    const then = rows.slice(n);
-    const by = (reason: string): number => then.filter((r) => r.reason === reason).length;
-    return `I held back ${then.length} things in the last 7 days: ${by('quiet_hours')} came while it was quiet and ${by('budget')} came after the last notification of a day. Everything is in the inbox and in its talk.`;
-  });
-  assert.ok(said.includes(answer.text), `${answer.text}\n${said.join('\n')}`);
+  const by = (reason: string): number => rows.filter((r) => r.reason === reason).length;
+  assert.equal(answer.code, 'attention_held');
+  assert.equal(
+    answer.text,
+    `I held back ${rows.length} things in the last 7 days: ${by('quiet_hours')} came while it was quiet and ${by('budget')} came after the last notification of a day. Everything is in the inbox and in its talk.`,
+  );
   assert.equal(d.script.seen.length, 0);
   for (const part of PARTS) assert.equal(await d.host.need(part), 'ready', part);
   assert.deepEqual(

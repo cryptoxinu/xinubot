@@ -5,6 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuReminders
 import XinuRooms
+import XinuSpeech
 import XinuSync
 
 /// The whole app, the same for both platforms: paired or not, locked or open, and covered when it is not in front.
@@ -60,7 +61,11 @@ public struct AppView: View {
         // What a notice or an address leads to is of the real bots.
         if asked != nil, client.tryOut != nil { leaveTryOut() }
       }
-      .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
+      .onChange(of: isUnpaired) {
+        guard isUnpaired else { return }
+        desk.forget()
+        TalkSettings.forget()
+      }
       .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
 

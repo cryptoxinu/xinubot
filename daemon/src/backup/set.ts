@@ -58,7 +58,9 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings', 'alarms'],
   // The owner's signed leave for a plan, and the day's count against it: a restore keeps both, so the leave need not be
   // signed again and the day's turns cannot start over. A held turn left mid-run is settled by recovery at the next start.
-  ...['plan_leaves', 'plan_turns'],
+  // `plan_waits` keeps a waiting run's first-wait time so its deadline is not renewed by a restore; recovery drops any
+  // whose run is no longer waiting.
+  ...['plan_leaves', 'plan_turns', 'plan_waits'],
   // Without it the limits of a day for what invitations start would begin anew after a restore.
   'invited_starts',
   // Without it a yes of the owner would pass for one that the invitation says of itself.
@@ -67,6 +69,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['taught', 'task_runs'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
+  // Without them a call would pass for one that never was, and who does not want one could be called.
+  ...['calls', 'call_callbacks', 'call_stops'],
   ...['learn_findings', 'skill_loads'],
   // Without them the mail of the last weeks would be read, and paid for, once more.
   ...['contact_times', 'extracted_items'],
@@ -105,6 +109,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
 export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
+  // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
+  mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
   // The same for the documents that a bot has changed, with the lines of each change.

@@ -11,6 +11,7 @@ import type { PlanRuntime } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { forgetAccount, lastAccount, loginEnded } from './claude-plan/billing.ts';
+import { endPlanLeavesIn } from './plan-leaves.ts';
 
 const PLAIN = /^[A-Za-z0-9_-]{1,64}$/;
 /** So long the vendor may be told each time, and so long what runs may take to end. */
@@ -64,6 +65,12 @@ export class PlanLogins {
   /** What ends one now. Whoever asks for the same meanwhile waits for it, and for something else goes on after it. */
   readonly #ending = new Map<string, Ending>();
   readonly #telling = new Set<string>();
+  /**
+   * The accounts the startup sweep is ending right now. A sign-in gone while the daemon was off ends its leaves with the
+   * owner not present, so it tells him once; an owner's own sign-out in the app ends them silently, as the sheet there
+   * already says so (R-637 point 14, desk 2026-12-27). Both reach the end through `#clear`, so this is how it tells which.
+   */
+  readonly #sweeping = new Set<string>();
 
   constructor(p: PlanLoginParts) {
     this.#p = p;
@@ -201,6 +208,12 @@ export class PlanLogins {
       const had = drop?.(t, account) ?? false;
       if (isThere(t, account)) loginEnded(t, account, { had, now: clock.now() });
       else forgetAccount(t, account);
+      // The sign-in is gone, so any leave that ran unattended work on it ends (R-637 point 10). Only the startup sweep —
+      // the owner not present — tells him; his own sign-out in the app is already answered on the sheet, so it is silent.
+      endPlanLeavesIn(t, {
+        ...{ by: 'sign_in', now: clock.now(), account },
+        ...(this.#sweeping.has(account) ? { cause: 'sign_in' as const } : {}),
+      });
       t.prepare('DELETE FROM meta WHERE key = ?').run([leavingKey(account)]);
     });
   }
@@ -271,12 +284,16 @@ export class PlanLogins {
       // Both runtimes see the same leaving notes. Only the account's own runtime can finish its sign-out.
       const owner = isOpen ? planSignInOf(store(), account) : null;
       if (owner && owner.runtime !== this.#p.runtime) continue;
+      // The owner is not here for the sweep, so a leave it ends tells him once (read in `#clear`).
+      this.#sweeping.add(account);
       try {
         if (!isOpen && since !== null && clock.now() - since >= TRIES_FOR_MS) await this.forget(account);
         else await this.signOut(account);
       } catch (e) {
         this.#p.log().error('plan_logins.sweep', e, { account });
         if (isOpen) store().tx((t) => takeAway?.(t, account));
+      } finally {
+        this.#sweeping.delete(account);
       }
     }
   }

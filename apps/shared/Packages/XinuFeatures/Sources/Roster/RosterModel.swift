@@ -162,7 +162,7 @@ public final class RosterModel {
   }
   private static let order: [CardKind] = [
     .approval, .challenge, .signIn, .screenHelp, .question, .secretForm, .files, .draft, .reminder,
-    .digest, .proposal, .mandate, .errand, .grantRenewal, .find, .notice,
+    .digest, .proposal, .mandate, .errand, .call, .grantRenewal, .find, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count

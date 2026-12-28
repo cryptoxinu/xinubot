@@ -83,7 +83,7 @@ public struct Inside: Codable, Equatable, Sendable {
   var isPossible: Bool { [swap, diskFree].allSatisfy { (0...(1 << 50)).contains($0) } }
 }
 
-/// A line to the guest's helper: one of the four.
+/// A line to the guest's helper: one of the five.
 public struct HostWord: Codable, Equatable, Sendable {
   /// The right time in UTC milliseconds. The helper sets the clock of the guest and answers with its word.
   public var now: Int?
@@ -93,16 +93,22 @@ public struct HostWord: Codable, Equatable, Sendable {
   public var stop: Bool?
   /// The version of the helper on the read-only disk, when it is another than the one that runs.
   public var kit: String?
+  /// A `DeskValue` for `LinkPort.desk`, and another one for each connection and after each wake. A helper that serves that
+  /// port says it back here once it listens there, and shows it first on each connection there.
+  public var desk: String?
 
-  public init(now: Int? = nil, way: Bool? = nil, stop: Bool? = nil, kit: String? = nil) {
+  public init(
+    now: Int? = nil, way: Bool? = nil, stop: Bool? = nil, kit: String? = nil, desk: String? = nil
+  ) {
     self.now = now
     self.way = way
     self.stop = stop
     self.kit = kit
+    self.desk = desk
   }
 }
 
-/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these six things.
+/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these seven things.
 public struct GuestWord: Codable, Equatable, Sendable {
   public static let longest = 1024
   /// A larger number loses digits on its way through JavaScript, and near the end of 64 bits a sum with it ends the program.
@@ -116,9 +122,12 @@ public struct GuestWord: Codable, Equatable, Sendable {
   public var now: Int
   /// A helper that does not say it yet leaves it out.
   public var inside: Inside?
+  /// It listens at `LinkPort.desk` and will show this value there: the last one of the host. One that does not leaves it out,
+  /// and then nobody connects to that port, whoever listens there.
+  public var desk: String?
 
   enum CodingKeys: String, CodingKey {
-    case helper, os, now, inside
+    case helper, os, now, inside, desk
     case isSignedIn = "signed_in"
     case hasDesktop = "desktop"
   }
@@ -128,14 +137,14 @@ public struct GuestWord: Codable, Equatable, Sendable {
     guard line.count <= Self.longest,
       let word = try? JSONDecoder().decode(GuestWord.self, from: line),
       Self.isVersion(word.helper), Self.isVersion(word.os), (0...Self.latest).contains(word.now),
-      word.inside?.isPossible ?? true
+      word.inside?.isPossible ?? true, word.desk.map(DeskValue.isOne) ?? true
     else { return nil }
     self = word
   }
 
   public init(
     helper: String, os: String, isSignedIn: Bool, hasDesktop: Bool, now: Int,
-    inside: Inside? = nil
+    inside: Inside? = nil, desk: String? = nil
   ) {
     self.helper = helper
     self.os = os
@@ -143,6 +152,7 @@ public struct GuestWord: Codable, Equatable, Sendable {
     self.hasDesktop = hasDesktop
     self.now = now
     self.inside = inside
+    self.desk = desk
   }
 
   private static func isVersion(_ text: String) -> Bool {
