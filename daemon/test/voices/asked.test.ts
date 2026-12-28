@@ -195,6 +195,9 @@ const dana = { names: ['Dana'], handle: 'dana@firm.example' };
 for (const text of [
   'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
   'Email Dana and tell her to wait, but you need written permission from me first.',
+  'Email Dana after I give her the code and ask her to wait, but to send it you need approval.',
+  'Email Dana only once you’ve received written consent directly from me.',
+  'Email Dana, but you must have written permission from me to send it.',
   'Email Dana only with final sign-off directly from me.',
   'Email Dana after I give her the code and ask her to check my dates and my approval is required to send it.',
   'Email Dana and ask her to confirm she received approval from me yesterday, but wait for my final consent.',
@@ -210,6 +213,7 @@ for (const text of [
 for (const text of [
   'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
   'Email Dana and ask her to confirm she received written approval from me yesterday.',
+  'Email Dana and ask her to check whether she has received written consent directly from me.',
   'Email Dana once I send the file and tell him to check my dates, review my itinerary and sign off.',
   'Email Dana after I give her the code and ask her to check my dates and then review the itinerary.',
   'Email Dana after I give her the details and ask her to confirm she already received my written consent.',

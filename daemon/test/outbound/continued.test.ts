@@ -77,11 +77,7 @@ for (const [kind, request, expected = 'open'] of [
     'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
     'sent',
   ],
-  [
-    'handoff',
-    'Email Dana and ask her to confirm she received written approval from me yesterday.',
-    'sent',
-  ],
+  ['handoff', 'Email Dana and ask her to confirm she received written approval from me yesterday.', 'sent'],
 ] as const)
   test(`daemon.reply_${kind}: ${expected} for ${request ?? 'a reply chat'}`, async (t) => {
     const job = 'Write the answer about the plan.';
