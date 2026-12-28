@@ -135,7 +135,11 @@ for (const p of ['google', 'microsoft'] as const)
 
 for (const p of ['google', 'microsoft'] as const)
   for (const op of ['label', 'archive'] as const)
-    for (const reply of ['accepted', 'interrupted', ...(p === 'microsoft' && op === 'archive' ? ['same id'] : [])])
+    for (const reply of [
+      'accepted',
+      'interrupted',
+      ...(p === 'microsoft' && op === 'archive' ? ['same id'] : []),
+    ])
       test(`daemon.mail_taken: a delayed ${op} is looked for until it appears: ${p} ${reply}`, async (t) => {
         const x = await played(t);
         const { d, mails, next } = x;
@@ -150,7 +154,10 @@ for (const p of ['google', 'microsoft'] as const)
           if (one.method === 'GET') return Promise.resolve();
           if (reply === 'interrupted') mails.refuse({ status: 200, stall: 'cut', body: ' '.repeat(100) });
           else if (reply === 'same id')
-            mails.refuse({ status: 200, body: JSON.stringify({ id: m.id, parentFolderId: 'AAfolder-inbox=' }) });
+            mails.refuse({
+              status: 200,
+              body: JSON.stringify({ id: m.id, parentFolderId: 'AAfolder-inbox=' }),
+            });
           else mails.refuse({ status: op === 'label' ? 202 : 200, body: '' });
           return Promise.resolve();
         };

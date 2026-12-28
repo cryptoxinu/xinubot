@@ -91,7 +91,9 @@ test('daemon.calendar_proof: an accepted CalDAV exception with the old mark stay
         .split('\n')
         .find((l) => l.includes('\\"events\\"'));
       const { content } = JSON.parse(line ?? '') as { content: string };
-      const { events } = JSON.parse(content.slice(0, content.lastIndexOf('}') + 1)) as { events: JsonObject[] };
+      const { events } = JSON.parse(content.slice(0, content.lastIndexOf('}') + 1)) as {
+        events: JsonObject[];
+      };
       const { account = '', id = '', version = '' } = events[0] ?? assert.fail('no choir');
       return use('calendar', 'delete', { account, eventId: id, version, scope: 'this' });
     },

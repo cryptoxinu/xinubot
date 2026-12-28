@@ -270,7 +270,8 @@ export class GoogleCalendar implements CalendarBackend {
       ...{ query: { sendUpdates: 'all' }, body: { attendees }, version: at.version },
     });
     const after = written(body, cal, zone);
-    const isSeen = after !== null && after.id === at.id && isLater(after, at.version) && after.myResponse === r;
+    const isSeen =
+      after !== null && after.id === at.id && isLater(after, at.version) && after.myResponse === r;
     return { event: after ?? before, isSeen };
   }
 
