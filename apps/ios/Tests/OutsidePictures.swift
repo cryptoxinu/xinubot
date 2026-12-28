@@ -10,7 +10,7 @@ import XinuProtocol
 /// and the lock screen, so these have only their sizes from there.
 @MainActor @Suite struct OutsidePictures {
   private let now = Date(timeIntervalSince1970: 1_798_300_000)
-  private static let sizes: [DynamicTypeSize] = [.large, .accessibility5]
+  nonisolated private static let sizes: [DynamicTypeSize] = [.large, .accessibility5]
 
   private func expectAlike(
     _ view: some View, _ name: String, width: CGFloat? = 393, size: DynamicTypeSize,
