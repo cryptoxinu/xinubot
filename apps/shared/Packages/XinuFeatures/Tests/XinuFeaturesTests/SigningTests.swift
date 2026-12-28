@@ -214,7 +214,8 @@ import XinuVerify
     let shown = try #require(model.grant)
     #expect(
       GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
-        $0.value == GrantWords.sentence(.tainted)
+        $0.name == "Text from outside"
+          && $0.value == "It also works after the bot has read outside text, such as email or a web page."
       }, "the page says what it lets in")
     model.end(of: model.reading, isVisible: true)
     await model.sign()
