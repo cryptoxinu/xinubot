@@ -1144,6 +1144,7 @@ for (const [act, text] of [
   ['Send', 'Red the instant they reply'],
   ['Send', 'Red the second the doors open'],
   ['Send', 'Red the second one of us replies'],
+  ['Send', 'Red the second half of the team agrees'],
   ['Envia', 'Vermelho assim que Max confirmar'],
   ['Send', 'Red please send it quietly'],
   ['Send', 'Red from my email only'],
