@@ -1,3 +1,4 @@
+import { onBotRemoved } from '../../bots/ends.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
@@ -14,6 +15,7 @@ import {
   registerSubjectRule,
   signature,
 } from '../../policy/index.ts';
+import { nameOfBot } from '../../policy/registries.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -31,6 +33,7 @@ import { Http } from '../../web/http.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
+import { endMailboxes, offerPost } from './bots-own.ts';
 import { MailChanges, imapChanger } from './change/index.ts';
 import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
 import { GmailChanger, GraphChanger } from './change/web.ts';
@@ -85,6 +88,7 @@ export function mailModule(o: {
   let sender: MailSender | null = null;
   let notices: ArchiveNotices | null = null;
   let unsubscribe: (() => void) | undefined;
+  let post: () => void = () => undefined;
   return {
     name: 'mail',
     core: false,
@@ -148,6 +152,17 @@ export function mailModule(o: {
       registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
+      const offered = {
+        ...{ store, log: () => h.log, automations: () => h.optional('automations') },
+        ...{ firstCost: () => h.optional('firstCost'), nameOf: nameOfBot },
+      };
+      // In a transaction of its own, once what the owner signs is in force and automations can be kept.
+      post = () =>
+        void h
+          .need('scheduler')
+          .then(() => offerPost(offered))
+          .catch((e: unknown) => h.log.error('mail.own_post', e));
+      onBotRemoved((t, { slug }) => endMailboxes(t, slug));
       const reading = new Set<string>();
       registerMailSwitches({
         drafts: () => h.optional('drafts'),
@@ -160,6 +175,12 @@ export function mailModule(o: {
             .catch((e: unknown) => h.log.error('mail.read_address', e, { account: a.id }))
             .finally(() => reading.delete(a.id));
         },
+        hasBot: (r, bot, space) =>
+          h
+            .optional('botList')
+            ?.list(r)
+            .some((b) => b.slug === bot && b.state === 'active' && b.spaces.includes(space)) === true,
+        given: post,
         waited() {
           for (const name of ['message:mail', 'message:suite'] as const) h.optional('sourceChanged')?.(name);
         },
@@ -223,6 +244,8 @@ export function mailModule(o: {
       });
       // An Undo that a stop has cut off. Nobody waits for it.
       void notices?.resume();
+      // Nor for the offer of a mailbox that was signed for right before it.
+      post();
       return Promise.resolve();
     },
     async stop() {

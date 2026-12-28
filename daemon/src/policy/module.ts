@@ -35,6 +35,7 @@ import { promptPart } from '../prompt/parts.ts';
 import { isWorkRead, registerFacts, setBotNames, setUnreadWork } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { type ReadOrder, orderReader } from './order-reader.ts';
+import { type SecondLook, secondLook } from './second-look.ts';
 import { ownerOutcome } from './owner-outcome.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
@@ -76,6 +77,8 @@ export function policyModule(o: {
   dir: DataDir;
   /** Who says which words of the owner order an act, in place of the model. */
   readOrder?: ReadOrder;
+  /** Who looks at an act a second time, in place of the model. */
+  secondLook?: SecondLook;
 }): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
   const built = (): ReturnType<typeof build> => {
@@ -88,7 +91,7 @@ export function policyModule(o: {
     requires: ['labels', 'actionStates', 'signals', 'effects'],
     wants: ['taskRules'],
     wire(h) {
-      parts = build(h, o.dir, o.readOrder);
+      parts = build(h, o.dir, o);
       const isUnread = (): boolean => !isWorkRead() && h.without().includes('task-rules');
       setUnreadWork(() => (isUnread() ? UNREAD_RULES : null));
       onActionState('*', '*', (t, a) => {
@@ -124,7 +127,7 @@ export function policyModule(o: {
   };
 }
 
-function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
+function build(h: Host, dir: DataDir, given: { readOrder?: ReadOrder; secondLook?: SecondLook }) {
   const { clock, log } = h;
   const store = (): Host['store'] => h.store;
   const labels = () => h.port('labels');
@@ -143,10 +146,14 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
     vaultUse: () => h.optional('vaultUse'),
   });
   const checks = { clock, audit, log, labels, ...where };
-  const readOrder = given ?? orderReader(callParts(h, 'background'));
+  const call = callParts(h, 'background');
+  const readOrder = given.readOrder ?? orderReader(call);
+  const look = given.secondLook ?? secondLook(call, { store, choice: () => h.optional('modelChoice') });
+  const hasModel = (): boolean => h.optional('modelClient') !== null;
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
-    readOrder: () => (given === undefined && h.optional('modelClient') === null ? null : readOrder),
+    readOrder: () => (given.readOrder !== undefined || hasModel() ? readOrder : null),
+    secondLook: () => (given.secondLook !== undefined || hasModel() ? look : null),
   });
   const grants: StoredGrants = new StoredGrants({
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },

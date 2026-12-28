@@ -4891,10 +4891,90 @@ public struct TaskRow: Codable, Sendable, Equatable {
 public struct TaskList: Codable, Sendable, Equatable {
   public var bot: Slug
   public var tasks: [TaskRow]
+  public var learnt: [LearntRow]?
 
-  public init(bot: Slug, tasks: [TaskRow]) {
+  public init(bot: Slug, tasks: [TaskRow], learnt: [LearntRow]? = nil) {
     self.bot = bot
     self.tasks = tasks
+    self.learnt = learnt
+  }
+}
+
+/// One thing that a bot learned, changed or let go, the newest first. way: the owner told it, it read it somewhere, or it noticed it at work. from: where it read it, as the bot named it. task: the id of the task as the list has it, when it is one the owner taught. shared: all bots have it.
+public struct LearntRow: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var title: String
+  public var what: What
+  public var way: Way
+  public var from: String?
+  public var shared: Bool?
+  public var task: Slug?
+
+  public init(at: Millis, title: String, what: What, way: Way, from: String? = nil, shared: Bool? = nil, task: Slug? = nil) {
+    self.at = at
+    self.title = title
+    self.what = what
+    self.way = way
+    self.from = from
+    self.shared = shared
+    self.task = task
+  }
+
+  public enum What: OpenEnum {
+    case new
+    case changed
+    case gone
+    case back
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .changed, .gone, .back]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "changed": self = .changed
+      case "gone": self = .gone
+      case "back": self = .back
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .changed: "changed"
+      case .gone: "gone"
+      case .back: "back"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Way: OpenEnum {
+    case told
+    case read
+    case noticed
+    case unknown(String)
+
+    public static let known: [Self] = [.told, .read, .noticed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "told": self = .told
+      case "read": self = .read
+      case "noticed": self = .noticed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .told: "told"
+      case .read: "read"
+      case .noticed: "noticed"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -5928,145 +6008,353 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-public indirect enum WikiPageRequest: Codable, Sendable, Equatable {
-  case person(WikiPersonPage)
-  case company(WikiCompanyPage)
-  case project(WikiProjectPage)
-  case trip(WikiTripPage)
-  case unknown(String, JSONValue)
+public enum WikiKind: OpenEnum {
+  case mail
+  case added
+  case said
+  case slack
+  case telegram
+  case text
+  case event
+  case found
+  case unknown(String)
 
-  public init(from decoder: any Decoder) throws {
-    let tag = try decoder.tag("kind")
-    switch tag {
-    case "person": self = .person(try WikiPersonPage(from: decoder))
-    case "company": self = .company(try WikiCompanyPage(from: decoder))
-    case "project": self = .project(try WikiProjectPage(from: decoder))
-    case "trip": self = .trip(try WikiTripPage(from: decoder))
-    default: self = .unknown(tag, try JSONValue(from: decoder))
+  public static let known: [Self] = [.mail, .added, .said, .slack, .telegram, .text, .event, .found]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "mail": self = .mail
+    case "added": self = .added
+    case "said": self = .said
+    case "slack": self = .slack
+    case "telegram": self = .telegram
+    case "text": self = .text
+    case "event": self = .event
+    case "found": self = .found
+    default: self = .unknown(rawValue)
     }
   }
 
-  public func encode(to encoder: any Encoder) throws {
+  public var rawValue: String {
     switch self {
-    case .person(let value): try value.encode(to: encoder)
-    case .company(let value): try value.encode(to: encoder)
-    case .project(let value): try value.encode(to: encoder)
-    case .trip(let value): try value.encode(to: encoder)
-    case .unknown(_, let value): try value.encode(to: encoder)
+    case .mail: "mail"
+    case .added: "added"
+    case .said: "said"
+    case .slack: "slack"
+    case .telegram: "telegram"
+    case .text: "text"
+    case .event: "event"
+    case .found: "found"
+    case .unknown(let value): value
     }
   }
 }
 
-public struct WikiPersonPage: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
-  public let kind: String
-  public var entityId: EntityId
+public enum WikiPageKind: OpenEnum {
+  case person
+  case company
+  case project
+  case unknown(String)
 
-  public init(clientOpId: ClientOpId, entityId: EntityId) {
-    self.clientOpId = clientOpId
-    self.kind = "person"
-    self.entityId = entityId
+  public static let known: [Self] = [.person, .company, .project]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "person": self = .person
+    case "company": self = .company
+    case "project": self = .project
+    default: self = .unknown(rawValue)
+    }
   }
 
-  private enum CodingKeys: String, CodingKey {
-    case clientOpId, kind, entityId
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "person", "kind")
-    self.entityId = try values.decode(EntityId.self, forKey: .entityId)
+  public var rawValue: String {
+    switch self {
+    case .person: "person"
+    case .company: "company"
+    case .project: "project"
+    case .unknown(let value): value
+    }
   }
 }
 
-public struct WikiCompanyPage: Codable, Sendable, Equatable {
+/// name: starts a page. pageId with kind, title, alias or domain: changes that one.
+public struct WikiPageRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
-  public let kind: String
-  public var title: String
-  public var domains: [String]
+  public var name: String?
+  public var pageId: WikiPageId?
+  public var kind: WikiPageKind?
+  public var title: String?
+  public var alias: String?
+  public var domain: String?
 
-  public init(clientOpId: ClientOpId, title: String, domains: [String]) {
+  public init(clientOpId: ClientOpId, name: String? = nil, pageId: WikiPageId? = nil, kind: WikiPageKind? = nil, title: String? = nil, alias: String? = nil, domain: String? = nil) {
     self.clientOpId = clientOpId
-    self.kind = "company"
+    self.name = name
+    self.pageId = pageId
+    self.kind = kind
     self.title = title
-    self.domains = domains
+    self.alias = alias
+    self.domain = domain
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, kind, title, domains
+    case clientOpId, name, pageId, kind, title, alias, domain
   }
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "company", "kind")
-    self.title = try values.decode(String.self, forKey: .title)
-    self.domains = try values.decode([String].self, forKey: .domains)
+    self.name = try values.decodeIfPresent(String.self, forKey: .name)
+    self.pageId = try values.decodeIfPresent(WikiPageId.self, forKey: .pageId)
+    self.kind = try values.decodeIfPresent(WikiPageKind.self, forKey: .kind)
+    self.title = try values.decodeIfPresent(String.self, forKey: .title)
+    self.alias = try values.decodeIfPresent(String.self, forKey: .alias)
+    self.domain = try values.decodeIfPresent(String.self, forKey: .domain)
+    try decoder.require([self.name != nil, self.pageId != nil].count { $0 } == 1, "not exactly one of name, pageId")
   }
 }
 
-public struct WikiProjectPage: Codable, Sendable, Equatable {
+/// The offer to read these kinds is over for this space.
+public struct WikiOfferRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
-  public let kind: String
-  public var title: String
-  public var aliases: [String]?
+  public var kinds: [WikiKind]
 
-  public init(clientOpId: ClientOpId, title: String, aliases: [String]? = nil) {
+  public init(clientOpId: ClientOpId, kinds: [WikiKind]) {
     self.clientOpId = clientOpId
-    self.kind = "project"
+    self.kinds = kinds
+  }
+}
+
+public struct WikiOfferAnswer: Codable, Sendable, Equatable {
+  public var kinds: [WikiKind]
+
+  public init(kinds: [WikiKind]) {
+    self.kinds = kinds
+  }
+}
+
+/// kinds: those that the owner would sign with it, the ones that are on among them.
+public struct WikiOffer: Codable, Sendable, Equatable {
+  public var kinds: [WikiKind]
+  public var adds: [WikiKind]
+  public var title: String
+  public var why: String
+
+  public init(kinds: [WikiKind], adds: [WikiKind], title: String, why: String) {
+    self.kinds = kinds
+    self.adds = adds
+    self.title = title
+    self.why = why
+  }
+}
+
+/// waiting: sources that no night has carried yet. nights: how many it takes at most for these.
+public struct WikiNight: Codable, Sendable, Equatable {
+  public var day: String?
+  public var calls: Int
+  public var costMicro: Int
+  public var waiting: Int
+  public var refused: Int
+  public var failed: Int
+  public var nights: Int
+
+  public init(day: String? = nil, calls: Int, costMicro: Int, waiting: Int, refused: Int, failed: Int, nights: Int) {
+    self.day = day
+    self.calls = calls
+    self.costMicro = costMicro
+    self.waiting = waiting
+    self.refused = refused
+    self.failed = failed
+    self.nights = nights
+  }
+}
+
+public struct WikiRow: Codable, Sendable, Equatable {
+  public var id: WikiPageId
+  public var kind: WikiPageKind
+  public var title: String
+  public var lines: Int
+  public var writtenAt: Millis?
+
+  public init(id: WikiPageId, kind: WikiPageKind, title: String, lines: Int, writtenAt: Millis? = nil) {
+    self.id = id
+    self.kind = kind
+    self.title = title
+    self.lines = lines
+    self.writtenAt = writtenAt
+  }
+}
+
+/// opens: false when it is gone where it came from, or its account has left this space.
+public struct WikiSourceRow: Codable, Sendable, Equatable {
+  public var id: WikiSourceId
+  public var kind: WikiKind
+  public var at: Millis
+  public var opens: Bool
+  public var title: String?
+  public var by: String?
+
+  public init(id: WikiSourceId, kind: WikiKind, at: Millis, opens: Bool, title: String? = nil, by: String? = nil) {
+    self.id = id
+    self.kind = kind
+    self.at = at
+    self.opens = opens
+    self.title = title
+    self.by = by
+  }
+}
+
+public struct WikiAnswer: Codable, Sendable, Equatable {
+  public var on: Bool
+  public var kinds: [WikiKind]
+  public var offer: WikiOffer?
+  public var pages: [WikiRow]
+  public var unplaced: [WikiSourceRow]
+  public var night: WikiNight
+
+  public init(on: Bool, kinds: [WikiKind], offer: WikiOffer? = nil, pages: [WikiRow], unplaced: [WikiSourceRow], night: WikiNight) {
+    self.on = on
+    self.kinds = kinds
+    self.offer = offer
+    self.pages = pages
+    self.unplaced = unplaced
+    self.night = night
+  }
+}
+
+/// said: whose words and when, or that the owner corrected it. contested: a later source says otherwise.
+public struct WikiLine: Codable, Sendable, Equatable {
+  public var id: WikiLineId
+  public var section: String
+  public var text: String
+  public var sources: [WikiSourceId]
+  public var byOwner: Bool
+  public var said: String?
+  public var contested: Bool?
+
+  public init(id: WikiLineId, section: String, text: String, sources: [WikiSourceId], byOwner: Bool, said: String? = nil, contested: Bool? = nil) {
+    self.id = id
+    self.section = section
+    self.text = text
+    self.sources = sources
+    self.byOwner = byOwner
+    self.said = said
+    self.contested = contested
+  }
+}
+
+/// known: the owner's own facts, which win over the lines. waits: what a page without lines waits for. held: why lines are hidden. forgotten: the sources that hide them, each with what takes that back.
+public struct WikiPageView: Codable, Sendable, Equatable {
+  public var id: WikiPageId
+  public var kind: WikiPageKind
+  public var title: String
+  public var aliases: [String]
+  public var rev: Int
+  public var writtenAt: Millis?
+  public var lines: [WikiLine]
+  public var sources: [WikiSourceRow]
+  public var known: [String]
+  public var next: String?
+  public var related: [WikiRow]
+  public var waits: String?
+  public var held: String?
+  public var forgotten: [WikiForgotten]?
+
+  public init(id: WikiPageId, kind: WikiPageKind, title: String, aliases: [String], rev: Int, writtenAt: Millis? = nil, lines: [WikiLine], sources: [WikiSourceRow], known: [String], next: String? = nil, related: [WikiRow], waits: String? = nil, held: String? = nil, forgotten: [WikiForgotten]? = nil) {
+    self.id = id
+    self.kind = kind
     self.title = title
     self.aliases = aliases
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case clientOpId, kind, title, aliases
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "project", "kind")
-    self.title = try values.decode(String.self, forKey: .title)
-    self.aliases = try values.decodeIfPresent([String].self, forKey: .aliases)
+    self.rev = rev
+    self.writtenAt = writtenAt
+    self.lines = lines
+    self.sources = sources
+    self.known = known
+    self.next = next
+    self.related = related
+    self.waits = waits
+    self.held = held
+    self.forgotten = forgotten
   }
 }
 
-public struct WikiTripPage: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
-  public let kind: String
-  public var title: String
-  public var aliases: [String]?
+/// Nothing of what it said, and not its title either.
+public struct WikiForgotten: Codable, Sendable, Equatable {
+  public var tombstoneId: TombstoneId
+  public var sourceId: WikiSourceId
+  public var kind: WikiKind
+  public var at: Millis
 
-  public init(clientOpId: ClientOpId, title: String, aliases: [String]? = nil) {
-    self.clientOpId = clientOpId
-    self.kind = "trip"
+  public init(tombstoneId: TombstoneId, sourceId: WikiSourceId, kind: WikiKind, at: Millis) {
+    self.tombstoneId = tombstoneId
+    self.sourceId = sourceId
+    self.kind = kind
+    self.at = at
+  }
+}
+
+public struct WikiSourceView: Codable, Sendable, Equatable {
+  public var id: WikiSourceId
+  public var kind: WikiKind
+  public var state: State
+  public var changed: Bool
+  public var at: Millis
+  public var title: String?
+  public var by: String?
+  public var to: [String]?
+  public var text: String?
+  public var from: String?
+  public var pages: [WikiRow]
+
+  public init(id: WikiSourceId, kind: WikiKind, state: State, changed: Bool, at: Millis, title: String? = nil, by: String? = nil, to: [String]? = nil, text: String? = nil, from: String? = nil, pages: [WikiRow]) {
+    self.id = id
+    self.kind = kind
+    self.state = state
+    self.changed = changed
+    self.at = at
     self.title = title
-    self.aliases = aliases
+    self.by = by
+    self.to = to
+    self.text = text
+    self.from = from
+    self.pages = pages
   }
 
-  private enum CodingKeys: String, CodingKey {
-    case clientOpId, kind, title, aliases
-  }
+  public enum State: OpenEnum {
+    case present
+    case gone
+    case fetching
+    case unknown(String)
 
-  public init(from decoder: any Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "trip", "kind")
-    self.title = try values.decode(String.self, forKey: .title)
-    self.aliases = try values.decodeIfPresent([String].self, forKey: .aliases)
+    public static let known: [Self] = [.present, .gone, .fetching]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "present": self = .present
+      case "gone": self = .gone
+      case "fetching": self = .fetching
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .present: "present"
+      case .gone: "gone"
+      case .fetching: "fetching"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
 public struct WikiPageAnswer: Codable, Sendable, Equatable {
   public var pageId: WikiPageId
+  public var kind: WikiPageKind
 
-  public init(pageId: WikiPageId) {
+  public init(pageId: WikiPageId, kind: WikiPageKind) {
     self.pageId = pageId
+    self.kind = kind
   }
 }
 
@@ -6074,19 +6362,23 @@ public struct WikiSourceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var pages: [WikiPageId]?
   public var blob: Sha256?
+  public var name: String?
   public var url: String?
   public var source: WikiSourceId?
+  public var message: MessageId?
 
-  public init(clientOpId: ClientOpId, pages: [WikiPageId]? = nil, blob: Sha256? = nil, url: String? = nil, source: WikiSourceId? = nil) {
+  public init(clientOpId: ClientOpId, pages: [WikiPageId]? = nil, blob: Sha256? = nil, name: String? = nil, url: String? = nil, source: WikiSourceId? = nil, message: MessageId? = nil) {
     self.clientOpId = clientOpId
     self.pages = pages
     self.blob = blob
+    self.name = name
     self.url = url
     self.source = source
+    self.message = message
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, pages, blob, url, source
+    case clientOpId, pages, blob, name, url, source, message
   }
 
   public init(from decoder: any Decoder) throws {
@@ -6094,9 +6386,11 @@ public struct WikiSourceRequest: Codable, Sendable, Equatable {
     self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
     self.pages = try values.decodeIfPresent([WikiPageId].self, forKey: .pages)
     self.blob = try values.decodeIfPresent(Sha256.self, forKey: .blob)
+    self.name = try values.decodeIfPresent(String.self, forKey: .name)
     self.url = try values.decodeIfPresent(String.self, forKey: .url)
     self.source = try values.decodeIfPresent(WikiSourceId.self, forKey: .source)
-    try decoder.require([self.blob != nil, self.url != nil, self.source != nil].count { $0 } == 1, "not exactly one of blob, url, source")
+    self.message = try values.decodeIfPresent(MessageId.self, forKey: .message)
+    try decoder.require([self.blob != nil, self.url != nil, self.source != nil, self.message != nil].count { $0 } == 1, "not exactly one of blob, url, source, message")
   }
 }
 
@@ -8238,7 +8532,7 @@ public enum TodayMore: OpenEnum {
   }
 }
 
-/// What a row stands for. inbox and held_back are screens.
+/// What a row stands for. inbox, held_back and wiki are screens; itemId is the space of a wiki.
 public struct TodayPlace: Codable, Sendable, Equatable {
   public var screen: Screen?
   public var threadId: ThreadId?
@@ -8261,14 +8555,16 @@ public struct TodayPlace: Codable, Sendable, Equatable {
   public enum Screen: OpenEnum {
     case inbox
     case heldBack
+    case wiki
     case unknown(String)
 
-    public static let known: [Self] = [.inbox, .heldBack]
+    public static let known: [Self] = [.inbox, .heldBack, .wiki]
 
     public init(rawValue: String) {
       switch rawValue {
       case "inbox": self = .inbox
       case "held_back": self = .heldBack
+      case "wiki": self = .wiki
       default: self = .unknown(rawValue)
       }
     }
@@ -8277,6 +8573,7 @@ public struct TodayPlace: Codable, Sendable, Equatable {
       switch self {
       case .inbox: "inbox"
       case .heldBack: "held_back"
+      case .wiki: "wiki"
       case .unknown(let value): value
       }
     }
@@ -12473,6 +12770,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/wiki/{space}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/wiki/{space}/pages/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/wiki/{space}/sources/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/wiki/{space}/offer", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/wiki/{space}/pages", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/wiki/{space}/sources", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/wiki/{space}/pages/{id}/lines/{line}", auth: .device, approvalKey: nil, mutation: true, transient: false),

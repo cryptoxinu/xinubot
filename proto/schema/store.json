@@ -1041,7 +1041,11 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["mail", "added", "said"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["mail", "added", "said", "slack", "telegram", "text", "event", "found"],
+          "mark": "metadata"
+        },
         "account_id": { "type": "text", "optional": true, "mark": "metadata" },
         "binding": { "type": "text", "optional": true, "mark": "metadata" },
         "item_digest": { "type": "text", "mark": "metadata" },
@@ -1051,6 +1055,7 @@
         "text": { "type": "text", "optional": true, "mark": "content" },
         "at": { "type": "integer", "mark": "metadata" },
         "by_owner": { "type": "integer", "values": [0, 1], "mark": "metadata" },
+        "by": { "type": "text", "optional": true, "mark": "metadata" },
         "text_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "mark": "metadata" },
         "state": {
@@ -1072,7 +1077,9 @@
         "queued_at": { "type": "integer", "mark": "metadata" },
         "failures": { "type": "integer", "mark": "metadata" },
         "read_to": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "done_rev": { "type": "integer", "optional": true, "mark": "metadata" },
+        "blocked_rev": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["page_id", "source_id"]
     },

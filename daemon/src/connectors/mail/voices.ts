@@ -15,6 +15,7 @@ import { unanswered } from '../../voices/unanswered.ts';
 import { confirmedAudience, parseHandle, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { asSent } from './as-sent.ts';
+import { ownersOf } from './bots-own.ts';
 import { pickAccount } from './from-account.ts';
 import { type MailConnector, configOf, mailRow, ownOf, reasonIn } from './index.ts';
 import { cutText } from './message.ts';
@@ -197,7 +198,9 @@ export const mailTargets = (p: VoiceParts): Required<Omit<TargetBuilder, 'nameOf
   },
   /** The account from which a new mail goes when nobody named one. The writer of drafts asks before it asks the owner. */
   choose(accounts: readonly VoiceAccount[], to: readonly string[]): Promise<string | null> {
-    const rows = accounts.map((a) => rowOf(p, a.id));
+    // The own address of a bot is taken only where somebody names it, or where there is no other.
+    const own = p.store().readTx((r) => ownersOf(r, accounts));
+    const rows = (own.length > 0 ? own : accounts).map((a) => rowOf(p, a.id));
     return pickAccount(p.mail, rows, to, { now: p.clock.now() }).then((a) => a?.id ?? null);
   },
   /**

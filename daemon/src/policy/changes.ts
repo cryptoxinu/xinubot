@@ -1,5 +1,5 @@
 import type { AutomationRef, Json, Labels, OwnerSigned, PolicyPendingAnswer } from '@xinu/proto';
-import { isLocalOnlyKey } from './settings.ts';
+import { isBrake } from './settings.ts';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -709,10 +709,10 @@ const ofItself = (w: Waiting): boolean => 'again' in w || 'takenBack' in w || 'a
 const asSetting = ({ kind, key, value }: RuleItem): SettingItem[] =>
   kind === 'limit' || kind === 'denial' ? [] : [{ kind, key, value } as SettingItem];
 
-/** What only takes away from what bots may do holds from the device alone: "This Mac only", and "Ask first" (R-163). */
+/** What only takes away from what bots may do holds from the device alone: "This Mac only", the second look, and "Ask first" (R-163). */
 const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' &&
-  ((isLocalOnlyKey(key) && value === true) ||
+  ((isBrake(key) && value === true) ||
     (isAccessKey(key) && value === ASK_FIRST) ||
     (SEND_KEY.test(key) && value === 'show'));
 

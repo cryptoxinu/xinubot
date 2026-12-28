@@ -10862,3 +10862,49 @@ record of the sweep is in `does-as-told.md`.
 
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
+
+**R-675. What forgetting a source does to a page of the wiki (L38).** Goes before rules 21 to 23 of L38.
+
+1. A line can rest on a source without naming it, for the model had all sources of the page before it. So with a forgotten
+   source go all lines that were written from the first writing that had it up to the forgetting, and not only those that
+   name it. A line that the owner wrote stays.
+2. They are hidden at once and by code. The other sources of those lines wait again, and the next night writes the page
+   anew without the forgotten one.
+3. The page says that it hides lines, and names each source that hides them by its kind and its time alone: no word of it,
+   no title. Beside each stands what takes the forget back and what deletes it for good.
+4. Taking it back brings the hidden lines back as they were. Deleting for good removes them, and those of every page that
+   the source was worked into.
+5. A page and a line that were forgotten are listed nowhere. Whoever starts a page of that name again is told so, with what
+   takes the forget back.
+
+*Tests:* `forget.*`, `daemon.wiki`, `page.by_hand`, and in the app `aForgottenSourceHidesItsLinesUntilItIsBack`.
+
+**R-676. The wiki, learning, and two brakes, as built (L38, L27, W14, W23, WISH-10).** Goes before the briefs where they
+differ, and adds to R-126.
+
+1. **What is read.** One signature for a space names every kind that is read: first the mail of the last 30 days with what
+   the owner says and adds, then one more kind at a time, each offered once. An account that is moved to another space is
+   read there from the next day on. Of Slack, Telegram and texts one writer on one day is one source, read once that day is
+   over. Texts: a chat with one person who has a page, and of a group the owner's own words alone.
+2. **What is written.** At night, once, within one allowance for both spaces. A page keeps its lines unless the model gives
+   a reason that code can check, and at most a third of them (two at least) go in one night.
+3. **The owner's words** to the wiki ("add this to the wiki", "keep a page on ...", "... is also called ...") are answered by
+   code, order 14 of the turn handlers. A sentence that says more than one thing goes to the bot. A line that they correct is
+   theirs: no night writes over it.
+4. **A skill from outside is text until the owner accepts it.** It is shown with where it is from, it gives no right, and a
+   bot that learns from a page or a book (`/learn`) writes a proposal and names the source. Repositories are looked at each
+   day; something newer is put before the owner and changes nothing. A page or a page of Notion is looked at again when they
+   ask. What a bot learned stands on its page with how it came by it.
+5. **An old bot's own text** comes over with `bot_admin.bring_over`: a draft of a bot in the form of a recipe, which the
+   owner reads as a file and signs. Whatever such a text says about rights is no right.
+6. **A bot's own mailbox** is one that the owner makes and connects. They sign whose it is, and from
+   which addresses nobody but them writes. That an address is connected here is no such word: others may write from it too.
+   Only a proved mail of a person from a named address is read there, and all of it is content (R-700). The bot can only read
+   it and say in the chat what it could do; the owner's word there has it done. Nothing in the mailbox counts as their own:
+   not for the morning mail, the wiki or how they write.
+7. **The second look** can turn a yes of the rules into a question and nothing else. No answer in 8 seconds is a question
+   too. What the owner has signed for one by one is never looked at.
+8. **Starter skills** are kept short; the one about companies that sell personal data is called `data-sellers`, and every
+   mail in it is a draft that only the owner sends.
+
+*Tests:* `daemon/test/wiki`, `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.

@@ -138,6 +138,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /wiki/{space}/pages/{id}': 'read',
   'GET /wiki/{space}/sources/{id}': 'read',
   'POST /wiki/{space}/pages': 'write',
+  'POST /wiki/{space}/offer': 'write',
   'POST /wiki/{space}/sources': 'write',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'write',
   'POST /records/{id}/undo': 'write',

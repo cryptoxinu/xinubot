@@ -37,6 +37,11 @@ import { TELEGRAM_TOOL, linksIn, telegramTool } from './tool.ts';
 import { telegramTargets, telegramThreads } from './voices.ts';
 
 const DAY = 24 * 60 * 60_000;
+declare module '../../host.ts' {
+  interface PortMap {
+    telegram: { connector: TelegramConnector };
+  }
+}
 
 /**
  * The owner's private Telegram chats, through a bot of their own that they connect to their account. Without a connected
@@ -110,6 +115,7 @@ export function telegramModule(o: {
         store,
         backends: { bot: new BotBackend({ clock, store, client, work, log }) },
       });
+      h.provide('telegram', { connector: telegram });
       const tool = telegramTool({
         ...{ store, telegram, mask },
         room: () => h.port('quotas').assertRoom('files'),
