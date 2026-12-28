@@ -368,3 +368,15 @@ test('slack.reopen: a look while closed does not discard the first new post afte
   const next = x.there.say('C0TEAM', DANA, 'After reopening');
   assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
 });
+
+test('slack.named_limit: a temporary refusal of a named lookup preserves its unread place', async (t) => {
+  const { x, account, w } = await ready(t, [{ field: 'channel', op: 'equals', value: 'C0TEAM' }]);
+  x.thread();
+  const item = x.there.say('C0TEAM', DANA, 'Notice me');
+  x.there.refuse({ error: 'channel_is_limited_access' }, { when: /conversations\.info/ });
+  assert.deepEqual(await w.look(), []);
+  const notices = noticesOf(x);
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${item.ts}`]);
+  assert.match(notices[0] ?? '', /C0TEAM/);
+  assert.deepEqual(await w.look(), []);
+});
