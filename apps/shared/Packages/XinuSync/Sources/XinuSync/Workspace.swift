@@ -213,9 +213,9 @@ public final class Workspace {
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
-    secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
     healthDays = HealthDays(
       engine: engine, store: store, outbox: outbox, reader: platform.health, now: now)
+    secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
   }
 
   /// Not in front: the app was woken for a moment, and nobody looks at it.

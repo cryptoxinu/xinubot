@@ -100,12 +100,12 @@
 
     public func ask(for numbers: [DayNumber]) { now.withLock { $0.asked.formUnion(numbers) } }
 
-    public func read(_ number: DayNumber, of days: [CalendarDay]) throws -> [DayValue] {
+    public func read(_ number: DayNumber, of days: [CalendarDay]) throws -> [XinuPlatform.DayValue] {
       try now.withLock { now in
         now.reads += 1
         if now.isLocked { throw Locked() }
         return days.filter { $0.name >= now.opensFrom ?? "" }.map {
-          DayValue(day: $0.name, value: now.values[number]?[$0.name])
+          XinuPlatform.DayValue(day: $0.name, value: now.values[number]?[$0.name])
         }
       }
     }
