@@ -265,10 +265,13 @@ test('close: a complete table cannot stand in for a visit, even in the next leg'
   const saved = before as { end: null; places: string };
   assert.equal(saved.end, null);
   const places = JSON.parse(saved.places) as { state: string; rows: number }[];
-  assert.deepEqual(places.map((x) => [x.state, x.rows]), [
-    ['read', 1],
-    ['waiting', 0],
-  ]);
+  assert.deepEqual(
+    places.map((x) => [x.state, x.rows]),
+    [
+      ['read', 1],
+      ['waiting', 0],
+    ],
+  );
 });
 
 test('close: a complete table alone leaves both visits open', async (t) => {

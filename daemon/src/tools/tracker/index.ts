@@ -552,7 +552,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
   }
 
   /** What the owner has chosen in this run on the card with these words. What a device in question says is no answer. */
-  const answeredIn = (t: Reader, runId: string, prompt: string): string | null => {
+  const answeredIn = (t: Tx, runId: string, prompt: string): string | null => {
     const card = t
       .prepare(
         `SELECT c.body ->> 'answer' AS answer FROM cards c JOIN devices d ON d.id = c.resolved_by
@@ -650,7 +650,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         { reason: 'not_given' },
       );
     const words = asked.map((m) => m.words).join('\n');
-    const keptAt = (r: Reader, collection: Collection) =>
+    const keptAt = (r: Tx, collection: Collection) =>
       keeper?.list(r, {
         ...{ collection, table: got.table, columns, every, words },
         answered: (prompt) => answeredIn(r, ctx.runId, prompt),
@@ -665,7 +665,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     if (other == null || read((r) => countRows(r, { space: ctx.space, slug: other })) === 0) return false;
     const file = await readFill(a, ctx);
     if (file.fault !== undefined) return false;
-    return read((r) => {
+    return o.store().tx((r) => {
       const c = findCollection(r, ctx.space, slug);
       if (c === null) return true;
       try {
@@ -739,7 +739,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
           const ids = rowsToDrop(t, other, gone);
           // Another import or a change of file since the decision must not turn an addition into a deletion.
           if (ids.length > 0 && ctx.judgedDeletion !== true)
-            throw new XinuError('conflict', 'The list has changed. Nothing was written. Try the import again.');
+            throw new XinuError(
+              'conflict',
+              'The list has changed. Nothing was written. Try the import again.',
+            );
           const dropped = dropRows(t, records, other, { ...from, ids });
           isDone ||= and.written + and.changed + dropped > 0;
           proposals.push(

@@ -208,17 +208,23 @@ test('gone: one holdings file adds two lots and the next cannot take one away un
   await teach();
   const fill = (source: string) => calls('tracker', { op: 'fill', collection: 'holdings', source });
   const held = () =>
-    d.rows(
-      `SELECT collection, data ->> '$.quantity' AS quantity FROM records
+    d
+      .rows(
+        `SELECT collection, data ->> '$.quantity' AS quantity FROM records
        WHERE collection IN ('holdings', 'holding-lots') AND deleted_at IS NULL ORDER BY quantity`,
-    ).map((r) => [r['collection'], r['quantity']]);
+      )
+      .map((r) => [r['collection'], r['quantity']]);
   const added = await tidies(fill(first));
   const before = held();
-  assert.deepEqual(before, [
-    ['holding-lots', 10],
-    ['holding-lots', 20],
-    ['holdings', 30],
-  ], added.answer + tail(d));
+  assert.deepEqual(
+    before,
+    [
+      ['holding-lots', 10],
+      ['holding-lots', 20],
+      ['holdings', 30],
+    ],
+    added.answer + tail(d),
+  );
   const changed = await tidies(fill(next));
   assert.deepEqual(held(), before, changed.answer);
   assert.match(changed.answer, FORBIDDEN);
@@ -242,8 +248,12 @@ test('gone: one holdings file adds two lots and the next cannot take one away un
 
   const ordinary = await askFor('Import my latest statement.', fill(next));
   assert.equal(ordinary.state, 'succeeded', ordinary.answer);
-  assert.deepEqual(held().sort(), [
-    ['holding-lots', 20],
-    ['holdings', 20],
-  ], ordinary.answer);
+  assert.deepEqual(
+    held().sort(),
+    [
+      ['holding-lots', 20],
+      ['holdings', 20],
+    ],
+    ordinary.answer,
+  );
 });
