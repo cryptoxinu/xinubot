@@ -6,6 +6,7 @@ import { migrationRecords } from '../store/migrate.ts';
 import { trouble } from './destination.ts';
 import { LET_GO } from './known.ts';
 import { TABLES_OUT } from './set.ts';
+import { withoutHealth } from './without-health.ts';
 
 /** What a copy of the database says of itself. The live one has gone on meanwhile. */
 export interface CopyFacts {
@@ -118,6 +119,7 @@ export function cleanCopy(path: string, keeps: readonly string[] = []): CopyFact
   try {
     db.exec('PRAGMA journal_mode = DELETE');
     db.exec('PRAGMA secure_delete = ON');
+    withoutHealth(db);
     dropRows(db, keeps);
     checkCopy(db);
     facts = readFacts(db);

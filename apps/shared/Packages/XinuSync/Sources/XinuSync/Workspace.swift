@@ -44,6 +44,8 @@ public final class Workspace {
   public let outbox: any Outbox
   public let live: LiveTexts
   public let connection: Connection
+  /// The owner's own numbers of Apple Health, and the switch for them.
+  public let healthDays: HealthDays
   public let news: News
   /// What still holds everything back after the owner's last word on a pause, in the words of the Mac. Nil: nothing.
   public private(set) var stillHeld: String?
@@ -211,6 +213,8 @@ public final class Workspace {
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
+    healthDays = HealthDays(
+      engine: engine, store: store, outbox: outbox, reader: platform.health, now: now)
     secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
   }
 
@@ -254,6 +258,7 @@ public final class Workspace {
       noticePermission = await notices.permission()
     }
     await connection.open()
+    await healthDays.open()
     if let earlier {
       // Apart from the connection, which must not wait for a Mac that is gone.
       await engine.whenLive { [weak earlier] in
@@ -366,6 +371,7 @@ public final class Workspace {
     isClosed = true
     for task in watching { task.cancel() }
     connection.close()
+    healthDays.close()
     idling?.cancel()
     secrets.close()
     earlier?.close()
@@ -1314,6 +1320,7 @@ public final class Workspace {
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .linkRelay: ("PUT /link/relay", [:])
+    case .healthKinds: ("PUT /health-days/kinds", [:])
     case .export(let export):
       (
         "POST /exports",

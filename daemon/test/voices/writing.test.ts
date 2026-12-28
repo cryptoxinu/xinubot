@@ -372,7 +372,7 @@ test('writer.silent: a model that says nothing is asked once and for a minute, a
       kept: '',
     },
     ...{
-      policy: { spaces: ['work'], dataClass: 'work' as const, private: false },
+      policy: { spaces: ['work'], dataClass: 'work' as const, private: false, health: false },
       prefix: 'p',
       request: 'r',
     },

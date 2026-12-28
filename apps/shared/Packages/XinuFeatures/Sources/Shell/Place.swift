@@ -24,6 +24,8 @@ public enum Place: Hashable, Sendable {
   case mac
   case connection
   case ownRelay
+  /// What the owner's phone tells their own Mac of itself.
+  case fromPhone
   case device
   case vault
   case vaultItem(ItemId)
@@ -222,6 +224,7 @@ struct PhoneShell: View {
       case "mac": return .mac
       case "connection": return .connection
       case "relay": return .ownRelay
+      case "from_phone": return .fromPhone
       case "device": return .device
       case "vault", VaultOpeners.id, VaultTurnOn.id, VaultCopy.id: return .vault
       case "vault.add": return .vaultAdd
@@ -267,7 +270,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "vault",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "from_phone", "device", "vault",
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
@@ -361,6 +364,7 @@ struct PlaceView: View {
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
+    case .fromPhone: FromPhonePage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
     case .vaultItem(let id):

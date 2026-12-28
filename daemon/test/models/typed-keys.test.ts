@@ -71,7 +71,7 @@ test('typed_keys.set_up: it opens no space, and "Set up" names it as the next st
     ...{ name: 'model_key', state: 'next' },
     reason: '“Claude key” is on your Mac. Allow it among the sign-ins.',
   });
-  const work = { spaces: ['personal'], dataClass: 'public' as const, private: false };
+  const work = { spaces: ['personal'], dataClass: 'public' as const, private: false, health: false };
   const its = { provider: 'anthropic', model: 'any' };
   assert.deepEqual(d.host.port('allowedChain')([its], work), []);
 });

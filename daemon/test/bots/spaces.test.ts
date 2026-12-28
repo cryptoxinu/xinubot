@@ -29,8 +29,12 @@ const filterOf = (b: BotsTest): PolicyFilter =>
       }) as never,
   });
 const allowed = (b: BotsTest, spaces: string[], slug = 'one', cls = 'personal', model = 'mid'): boolean =>
-  filterOf(b).allowed([{ provider: slug, model }], { spaces, private: false, dataClass: cls as never })
-    .length === 1;
+  filterOf(b).allowed([{ provider: slug, model }], {
+    spaces,
+    private: false,
+    health: false,
+    dataClass: cls as never,
+  }).length === 1;
 
 test('space.isolation', async (t) => {
   const b = await botsStart(t);
@@ -132,7 +136,7 @@ test('provider.one_check: the live chain and its fallbacks are asked model by mo
   const filter = new PolicyFilter(() => b.f.store as never, {
     find: (ref) => ({ ...ref, profile: 'key' }) as never,
   });
-  const context = { spaces: ['work'], private: true, dataClass: 'work' } as const;
+  const context = { spaces: ['work'], private: true, health: false, dataClass: 'work' } as const;
   const models = ['mid', 'huge', 'small'];
   const chain = models.map((model) => ({ provider: 'one', model }));
   assert.deepEqual(

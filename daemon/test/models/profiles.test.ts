@@ -240,7 +240,7 @@ test('profiles.plan: a plan is a sign-in that can be chosen, that names its prog
     control.models(id).map((m) => [m.model, m.priced]),
     [['strong', true]],
   );
-  const policy = { spaces: ['personal'], dataClass: 'personal', private: false } as const;
+  const policy = { spaces: ['personal'], dataClass: 'personal', private: false, health: false } as const;
   assert.deepEqual(
     control.choices([{ provider: 'claude', model: 'strong' }], { ...policy, spaces: ['personal'] }),
     [{ ref: plan }],

@@ -10286,9 +10286,11 @@ with a third party only "if they also provide a health or fitness service to the
    of a tool to a session that runs. **When a run comes to hold health data half-way,** the result does not go back to
    the cloud session. The run goes on with the installation's own model, or ends with the plain answer of code: the
    numbers, their trend, and that no model of the owner's own is there.
-5. **The label `health`** goes with every value and with all that is made of it: an answer, a digest, a view, a child run,
-   a file of a session. It stays with that part and does not close the talk: for the owner's next message a cloud model
-   finds one line in its place, "a health answer stood here". No fact is learned from it. Personal space alone. What a run
+5. **The label `health_days`** in `Labels.privateSources` goes with every value and with anything made from it, including
+   an answer, a digest, a view, a child run or a session file. The label stays with that part. The conversation can continue.
+   On the owner's next message, a cloud model sees only this line in its place.
+   "(A health answer stood here. Only a model on the host of the owner may read it.)"
+   No fact is learned from it. Personal space alone. What a run
    with the label makes is not written where nothing says which run made it, or where a cloud model reads it later: files
    of `home/`, facts, the wiki, trackers, reminders, automations. The bot gives the owner the text instead.
 6. **In no backup and no copy,** neither of the host nor of the phone: not the days, and not the messages, digests,

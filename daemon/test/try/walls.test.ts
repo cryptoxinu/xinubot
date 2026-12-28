@@ -238,6 +238,8 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       'systems',
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers'],
+      // No number from Apple Health is in a copy.
+      'health-days',
       // They are about the real installation.
       ...['up', 'restore', 'backup', 'update', 'shipped', 'try', 'host'],
     ].sort(),

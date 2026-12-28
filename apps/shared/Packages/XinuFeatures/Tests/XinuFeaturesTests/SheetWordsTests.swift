@@ -117,6 +117,32 @@ import XinuProtocol
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")
   }
 
+  /// The owner signs for these numbers alone, and reads where they go and who never gets them (R-642).
+  @Test func thePillsOfTheDailyNumbers() {
+    let health = { (from: String?) in
+      OwnerBody.healthKinds(
+        OwnerHealthKinds(
+          revision: 1, expiresAt: 0, epoch: 1, deviceId: "", nonce: "", kinds: [.steps, .pulse],
+          from: from))
+    }
+    #expect(OwnerWords.act(health(nil)) == "Read them")
+    let fields = OwnerWords.fields(health(nil))
+    #expect(fields.first?.value == "Steps, Resting pulse")
+    #expect(fields.last?.value.contains("No model in a cloud") == true)
+    #expect(!fields.contains { $0.name == "Older days too" })
+    let older = OwnerWords.fields(health("2027-01-19")).first { $0.name == "Older days too" }
+    #expect(older?.value.contains("19") == true && older?.value.contains("2027-01") == false)
+  }
+
+  @Test func thePillsOfDeletingTheDailyNumbers() {
+    let purge = OwnerBody.purge(
+      OwnerPurge(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", refs: [HealthDaysWords.all]))
+    #expect(OwnerWords.title(purge) == "Delete the numbers from Apple Health")
+    #expect(OwnerWords.fields(purge).contains { $0.value.contains("Apple Health on your iPhone") })
+    #expect(OwnerWords.isForGood(purge))
+  }
+
   @Test func thePillsOfAnExport() {
     let export = { (recovery: String?) in
       OwnerBody.export(

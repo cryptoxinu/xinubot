@@ -5,8 +5,8 @@ import type { ContextPolicy } from '../../src/models/types.ts';
 import { errorOf, refOf, textOf } from '../support/model-lab.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
 
-const work: ContextPolicy = { spaces: ['work'], dataClass: 'work', private: false };
-const secret: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: true };
+const work: ContextPolicy = { spaces: ['work'], dataClass: 'work', private: false, health: false };
+const secret: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: true, health: false };
 
 test('policy.no_request_leaves: work data with only a public provider, no entry, restricted data and no known space', async (t) => {
   const lab = await twoProviders(t, []);
@@ -51,7 +51,7 @@ test('policy.open_port: a server on a port of this Mac gets public data only, wh
     vendorHere: undefined,
   });
   await lab.ready();
-  const open: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false };
+  const open: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false, health: false };
   assert.equal(textOf(await lab.ask({ chain: [ONE], policy: open })), 'from the port');
   // Another account can take the port while the server is down, and the key of the owner proves nothing there.
   for (const policy of [work, secret, { ...open, private: true }]) {
@@ -123,7 +123,12 @@ test('policy.trains: only a signed "no" lets anything but public data through, f
 test('policy.empty_proof: only the signature of the owner on this very entry is a proof', async (t) => {
   const lab = await twoProviders(t, []);
   await lab.ready();
-  const work: ContextPolicy = { spaces: ['personal', 'work'], dataClass: 'work', private: false };
+  const work: ContextPolicy = {
+    spaces: ['personal', 'work'],
+    dataClass: 'work',
+    private: false,
+    health: false,
+  };
   const allowed = () => lab.host.port('allowedChain')([ONE], work).length;
   assert.equal(allowed(), 1);
   const set = (sql: string, ...values: (string | null)[]): void => {

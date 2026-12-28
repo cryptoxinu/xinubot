@@ -204,12 +204,13 @@ struct Device {
   private let locks: LockRules
   private let notices: NoticeWay
   private let whereabouts: (any Whereabouts)?
+  private let health: TestHealth?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
-    notices: NoticeWay = .push, whereabouts: (any Whereabouts)? = nil,
+    notices: NoticeWay = .push, whereabouts: (any Whereabouts)? = nil, health: TestHealth? = nil,
     now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -231,9 +232,10 @@ struct Device {
     self.locks = locks
     self.notices = notices
     self.whereabouts = whereabouts
+    self.health = health
     client = Self.app(
-      self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, clock,
-      now, setsUpVault)
+      self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, health,
+      clock, now, setsUpVault)
   }
 
   private init(_ before: Device, _ ways: @escaping Ways) {
@@ -242,9 +244,10 @@ struct Device {
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
     (locks, notices, whereabouts) = (before.locks, before.notices, before.whereabouts)
+    health = before.health
     client = Self.app(
-      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, clock, now,
-      setsUpVault)
+      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, health,
+      clock, now, setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -257,14 +260,14 @@ struct Device {
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
     _ locks: LockRules, _ notices: NoticeWay,
-    _ whereabouts: (any Whereabouts)?, _ clock: any Clock<Duration>,
+    _ whereabouts: (any Whereabouts)?, _ health: TestHealth?, _ clock: any Clock<Duration>,
     _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
     Opened.note(
       Client(
         platform: Platform(
           keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
-          whereabouts: whereabouts),
+          whereabouts: whereabouts, health: health),
         identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
         now: now, setsUpVault: setsUpVault))
   }

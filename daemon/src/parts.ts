@@ -11,6 +11,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   'core-tools': 'The tools of your bots',
   'core-shell': 'Commands on your Mac',
   house: 'Your home',
+  'health-days': 'Your numbers from Apple Health',
   skills: 'What your bots learned',
   documents: 'Reading and writing documents',
   'file-jobs': 'Work on whole PDFs',

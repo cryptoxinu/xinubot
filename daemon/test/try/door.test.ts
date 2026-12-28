@@ -21,7 +21,7 @@ const bill = (costMicro: number): Bill => ({
 const gate = { ratio: () => null, before: () => Promise.resolve('1'), after: () => Promise.resolve() };
 const asks = (o: Partial<ModelRequest> = {}): ModelRequest => ({
   ...{ threadId: 'thr_1', chain: [REF], tools: [], system: [], maxOutputTokens: 100, cacheTtl: 'short' },
-  policy: { spaces: ['personal'], dataClass: 'personal', private: false },
+  policy: { spaces: ['personal'], dataClass: 'personal', private: false, health: false },
   messages: [{ role: 'user', content: [{ type: 'text', text: 'How far is Lisbon?' }] }],
   ...{ attempts: gate, ...o },
 });
@@ -136,8 +136,8 @@ test('try.door: a question goes on as text and our own tools alone, whatever the
       ],
     },
   ]);
-  // It did not say that this is for everybody.
-  assert.deepEqual(q.policy, { spaces: ['personal'], dataClass: 'personal', private: true });
+  // It did not say that this is for everybody, nor that no number from Apple Health is in it.
+  assert.deepEqual(q.policy, { spaces: ['personal'], dataClass: 'personal', private: true, health: true });
   assert.deepEqual(
     Object.keys(q).sort(),
     ['threadId', 'chain', 'policy', 'tools', 'system', 'messages', 'maxOutputTokens', 'cacheTtl'].sort(),
@@ -194,13 +194,13 @@ test('try.door: what a question may cost is written down before it goes out, and
 
 test('try.door: a question is private and held to every space of the copy, whatever it says of itself', async (t) => {
   const { seen, ask } = await door(t, costs(1));
-  await ask({ policy: { spaces: [], dataClass: 'public', private: false } });
-  await ask({ policy: { spaces: ['work'], dataClass: 'restricted', private: false } });
+  await ask({ policy: { spaces: [], dataClass: 'public', private: false, health: false } });
+  await ask({ policy: { spaces: ['work'], dataClass: 'restricted', private: false, health: false } });
   assert.deepEqual(
     seen.asked.map(({ policy }) => ({ ...policy, spaces: [...policy.spaces].sort() })),
     [
-      { spaces: ['personal', 'work'], dataClass: 'personal', private: true },
-      { spaces: ['personal', 'work'], dataClass: 'restricted', private: true },
+      { spaces: ['personal', 'work'], dataClass: 'personal', private: true, health: false },
+      { spaces: ['personal', 'work'], dataClass: 'restricted', private: true, health: false },
     ],
   );
   // What goes wrong with it is nothing to the real bots.
@@ -330,7 +330,7 @@ test('try.door: a newer build asks in a form that every older door reads, and re
   assert.deepEqual(asked, {
     ...{ threadId: 'thr_1', chain: [{ provider: 'fake', model: 'main' }], cacheTtl: 'short' },
     ...{ maxOutputTokens: 100, effort: 'low', system: [{ text: 'You help.', cacheMark: true }] },
-    policy: { spaces: ['personal'], dataClass: 'personal', private: false },
+    policy: { spaces: ['personal'], dataClass: 'personal', private: false, health: false },
     tools: [{ name: 'recall', description: 'Remembers', parameters: { type: 'object' } }],
     messages: [
       { role: 'user', content: [{ type: 'text', text: 'How far is Lisbon?' }] },

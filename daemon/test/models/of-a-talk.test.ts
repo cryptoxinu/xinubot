@@ -16,7 +16,7 @@ const WORD = 'summer';
 const SAID = `They know me as ${WORD}.`;
 const chain: ModelRef[] = [{ provider: 'fake', model: 'main' }];
 const labels = { spaces: ['personal'], private: false, untrusted: false, privateSources: [] };
-const policy = { spaces: ['personal'], dataClass: 'personal' as const, private: false };
+const policy = { spaces: ['personal'], dataClass: 'personal' as const, private: false, health: false };
 
 function lab() {
   const redactor = new PatternRedactor();

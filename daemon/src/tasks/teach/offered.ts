@@ -1,6 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { sentencesOf } from '../../memory/pass/own-words.ts';
+import { SAID_HEALTH } from '../../tools/labels.ts';
 import { chip } from '../../vault/chip.ts';
 import type { Source } from '../../vault/items.ts';
 import { nameIn, theirs } from '../../vault/replaced.ts';
@@ -38,7 +39,8 @@ export function answersBefore(r: Reader, threadId: string, messageId: string): M
   );
   return r
     .prepare(
-      "SELECT blocks FROM messages WHERE +thread_id = ? AND role = 'bot' AND n > ? AND n < ? ORDER BY n",
+      `SELECT blocks FROM messages WHERE +thread_id = ? AND role = 'bot' AND n > ? AND n < ?
+         AND NOT ${SAID_HEALTH('messages')} ORDER BY n`,
     )
     .all([threadId, since, n])
     .map((x) => JSON.parse(String(x['blocks'])) as MessageBlock[]);

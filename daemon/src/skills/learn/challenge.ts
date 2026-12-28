@@ -4,6 +4,7 @@ import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { type OneCall, askOnce } from '../../tasks/teach/one-call.ts';
 import type { WriterParts } from '../../tasks/teach/writer.ts';
+import { SAID_HEALTH } from '../../tools/labels.ts';
 
 const SYSTEM = readFileSync(join(import.meta.dirname, 'challenge-prompt.md'), 'utf8');
 const MS = 60_000;
@@ -91,8 +92,10 @@ const reasonOf = (v: unknown): string => AGAINST[isReason(v) ? v : 'weak'];
 
 /** What was said in a message, or in a run with the names of its calls. */
 function casesOf(r: Reader, evidence: readonly string[]): string {
-  const message = r.prepare('SELECT role, blocks FROM messages WHERE id = ?');
-  const ofRun = r.prepare('SELECT role, blocks FROM messages WHERE run_id = ? ORDER BY n LIMIT 20');
+  const message = r.prepare(`SELECT role, blocks FROM messages m WHERE id = ? AND NOT ${SAID_HEALTH('m')}`);
+  const ofRun = r.prepare(
+    `SELECT role, blocks FROM messages m WHERE run_id = ? AND NOT ${SAID_HEALTH('m')} ORDER BY n LIMIT 20`,
+  );
   const steps = r.prepare(
     "SELECT tool, operation, status FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n, id LIMIT 40",
   );

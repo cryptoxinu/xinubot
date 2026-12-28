@@ -34,7 +34,7 @@ import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 export const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 const NO_VENDORS: VendorList = { vendors: [] };
-const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false };
+const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false, health: false };
 
 /** Waits for work that crosses a real socket; the fake clock does not move. */
 export async function until(what: string, done: () => boolean, ms = 15_000): Promise<void> {

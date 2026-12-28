@@ -9956,6 +9956,87 @@ public struct HealthAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Without both: the last thirty days.
+public struct HealthDaysQuery: Codable, Sendable, Equatable {
+  public var from: OwnDay?
+  public var to: OwnDay?
+
+  public init(from: OwnDay? = nil, to: OwnDay? = nil) {
+    self.from = from
+    self.to = to
+  }
+}
+
+/// steps: a count. sleep and training: minutes. pulse: beats a minute.
+public struct HealthDay: Codable, Sendable, Equatable {
+  public var kind: HealthKind
+  public var day: OwnDay
+  public var value: Int
+
+  public init(kind: HealthKind, day: OwnDay, value: Int) {
+    self.kind = kind
+    self.day = day
+    self.value = value
+  }
+}
+
+/// One sentence of code about one number: the last value and how it stands to the days before, or that nothing came.
+public struct HealthSaid: Codable, Sendable, Equatable {
+  public var kind: HealthKind
+  public var text: String
+
+  public init(kind: HealthKind, text: String) {
+    self.kind = kind
+    self.text = text
+  }
+}
+
+public struct HealthDaysAnswer: Codable, Sendable, Equatable {
+  public var state: HealthState
+  public var from: OwnDay
+  public var to: OwnDay
+  public var days: [HealthDay]
+  public var said: [HealthSaid]
+
+  public init(state: HealthState, from: OwnDay, to: OwnDay, days: [HealthDay], said: [HealthSaid]) {
+    self.state = state
+    self.from = from
+    self.to = to
+    self.days = days
+    self.said = said
+  }
+}
+
+/// Without a value Health has none for this day now, and an earlier one goes.
+public struct HealthReading: Codable, Sendable, Equatable {
+  public var kind: HealthKind
+  public var day: OwnDay
+  public var value: Int?
+
+  public init(kind: HealthKind, day: OwnDay, value: Int? = nil) {
+    self.kind = kind
+    self.day = day
+    self.value = value
+  }
+}
+
+/// What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused.
+public struct HealthDaysReport: Codable, Sendable, Equatable {
+  public var revision: Int
+  public var clientOpId: ClientOpId
+  public var zone: String
+  public var readAt: Millis
+  public var days: [HealthReading]
+
+  public init(revision: Int, clientOpId: ClientOpId, zone: String, readAt: Millis, days: [HealthReading]) {
+    self.revision = revision
+    self.clientOpId = clientOpId
+    self.zone = zone
+    self.readAt = readAt
+    self.days = days
+  }
+}
+
 public struct BlobAnswer: Codable, Sendable, Equatable {
   public var sha256: Sha256
   public var size: Int
@@ -11808,6 +11889,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/host/readiness/{id}/leave", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/host/restart/prepare", auth: .device, approvalKey: ["restart"], mutation: true, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/health-days", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/health-days", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PUT", path: "/health-days/kinds", auth: .device, approvalKey: ["health_kinds"], mutation: true, transient: false),
+    Route(method: "POST", path: "/health-days/off", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/link/relay", auth: .device, approvalKey: ["link_relay"], mutation: true, transient: false),

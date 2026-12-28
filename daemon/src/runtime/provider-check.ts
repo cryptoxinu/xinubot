@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { holdsHealth } from '../tools/labels.ts';
 import type { AllowedChain, ContextPolicy, DataClass, ModelControl, ModelRef } from '../models/types.ts';
 
 /** Until the spaces have entries of their own (L11): the content of any space but Personal counts as work. */
@@ -11,8 +12,13 @@ export function contextPolicy(labels: Labels, space: string): ContextPolicy {
     spaces,
     dataClass: spaces.some((s) => classOf(s) === 'work') ? 'work' : 'personal',
     private: labels.private,
+    health: holdsHealth(labels),
   };
 }
+
+/** For the owner, when a context holds one of their health numbers and no model of their own can go on (R-642). */
+export const HEALTH_STAYS =
+  'This needs numbers from Apple Health. Only a model on your own host may read them, and none can go on now. Ask something else, and any model goes on without them.';
 
 /** The part of the chain that may see it, and the sentence for the owner when there is none (rule 7). */
 export function checked(
@@ -22,6 +28,7 @@ export function checked(
 ): { chain: ModelRef[]; refusal: string | null } {
   const left = allowed(chain, policy);
   if (left.length > 0) return { chain: left, refusal: null };
+  if (policy.health) return { chain: [], refusal: HEALTH_STAYS };
   const what = policy.private ? 'private content' : 'content';
   return { chain: [], refusal: `No model may see ${what} of ${policy.spaces.join(' and ')}.` };
 }

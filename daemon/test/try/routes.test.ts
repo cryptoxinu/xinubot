@@ -35,6 +35,11 @@ const CLOSED: readonly string[] = [
     'GET /alarms',
     'POST /alarms',
     'POST /alarms/state',
+    // Health is not in a copy, and no phone sends it there.
+    'GET /health-days',
+    'POST /health-days',
+    'PUT /health-days/kinds',
+    'POST /health-days/off',
   ],
   // What is secret, and the accounts.
   ...[

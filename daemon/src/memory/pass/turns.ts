@@ -3,6 +3,7 @@ import { Strangers } from '../../engine/in-question.ts';
 import { masked } from '../secrets.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { Tx } from '../../store/index.ts';
+import { SAID_HEALTH, withoutHealth } from '../../tools/labels.ts';
 import type { Reader } from '../types.ts';
 import type { Group, Said } from './apply.ts';
 import { MOST_WORDS, asSent } from './ask.ts';
@@ -116,7 +117,8 @@ export function groupOf(
   const group = {
     ...{ threadId, bot: String(first['bot']), space: String(first['space']), messages },
     previousId: lastOfBot(r, threadId, String(first['id']))?.id ?? null,
-    labels: JSON.parse(String(first['labels'])) as Labels,
+    // The owner's own words are read, and of the bot's none that were said of a number from Apple Health (R-642).
+    labels: withoutHealth(JSON.parse(String(first['labels'])) as Labels),
   };
   return { group, messages };
 }
@@ -144,7 +146,8 @@ export function lastOfBot(
 ): { id: string; text: string } | null {
   const m = r
     .prepare(
-      `SELECT x.* FROM messages x WHERE x.n IN (SELECT n FROM messages WHERE thread_id = ?1 AND role = 'bot'
+      `SELECT x.* FROM messages x WHERE NOT ${SAID_HEALTH('x')} AND x.n IN (
+         SELECT n FROM messages WHERE thread_id = ?1 AND role = 'bot'
            AND (?2 IS NULL OR n < (SELECT n FROM messages WHERE id = ?2)) AND id NOT IN (${HIDDEN})
            ORDER BY n DESC LIMIT 5)
          AND EXISTS (SELECT 1 FROM json_each(x.blocks) p WHERE p.value ->> 'type' = 'text'
@@ -204,7 +207,8 @@ export function sessionDue(
     .prepare(
       `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ?1 AND role = 'bot'
          AND n > (SELECT n FROM messages WHERE id = ?2) AND (?3 IS NULL OR n < (SELECT n FROM messages WHERE id = ?3))
-         AND created_at < ?4 AND id NOT IN (${HIDDEN}) ORDER BY n DESC LIMIT 100`,
+         AND created_at < ?4 AND id NOT IN (${HIDDEN}) AND NOT ${SAID_HEALTH('messages')}
+         ORDER BY n DESC LIMIT 100`,
     )
     .all([threadId, first.id, next?.id ?? null, until])
     .map((m) => ({

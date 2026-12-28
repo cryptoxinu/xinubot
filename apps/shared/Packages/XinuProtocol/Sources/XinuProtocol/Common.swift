@@ -710,6 +710,57 @@ public struct ErrorBody: Codable, Sendable, Equatable {
   }
 }
 
+/// What may be read of Apple Health (R-642): steps, minutes asleep, resting pulse, minutes of training. One value a day, and nothing else.
+public enum HealthKind: OpenEnum {
+  case steps
+  case sleep
+  case pulse
+  case training
+  case unknown(String)
+
+  public static let known: [Self] = [.steps, .sleep, .pulse, .training]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "steps": self = .steps
+    case "sleep": self = .sleep
+    case "pulse": self = .pulse
+    case "training": self = .training
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .steps: "steps"
+    case .sleep: "sleep"
+    case .pulse: "pulse"
+    case .training: "training"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public typealias HealthKinds = [HealthKind]
+
+/// kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again.
+public struct HealthState: Codable, Sendable, Equatable {
+  public var revision: Int
+  public var kinds: [HealthKind]
+  public var holds: Bool
+  public var first: OwnDay?
+
+  public init(revision: Int, kinds: [HealthKind], holds: Bool, first: OwnDay? = nil) {
+    self.revision = revision
+    self.kinds = kinds
+    self.holds = holds
+    self.first = first
+  }
+}
+
+/// A day of the owner's calendar, 2027-01-19.
+public typealias OwnDay = String
+
 /// A month of UTC, as a platform bills it.
 public typealias Month = String
 

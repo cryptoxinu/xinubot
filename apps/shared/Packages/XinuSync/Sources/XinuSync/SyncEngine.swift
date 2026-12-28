@@ -82,6 +82,7 @@ public actor SyncEngine {
   private var numbered: Set<ThreadId> = []
   private var onLive: [@Sendable () async -> Void] = []
   private var onLink: @Sendable (LinkView) async -> Void = { _ in }
+  private var onNumbers: @Sendable (HealthState) async -> Void = { _ in }
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   let transfers: Transfers
@@ -140,6 +141,9 @@ public actor SyncEngine {
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
   func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
+  func whenNumbersChange(_ work: @escaping @Sendable (HealthState) async -> Void) {
+    onNumbers = work
+  }
 
   /// Says that a connection changed. Which one it was is read again with all others.
   func connectionChanges() -> AsyncStream<Void> {
@@ -690,6 +694,7 @@ public actor SyncEngine {
       case .systemResumed: setPaused(false)
       case .purgeApplied: Task { await uploads.look() }
       case .linkChanged(let change): await onLink(change.link)
+      case .numbersChanged(let change): await onNumbers(change.state)
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break

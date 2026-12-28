@@ -180,6 +180,22 @@ export interface ErrorBody {
   details?: JsonObject;
 }
 
+/** What may be read of Apple Health (R-642): steps, minutes asleep, resting pulse, minutes of training. One value a day, and nothing else. */
+export type HealthKind = "steps" | "sleep" | "pulse" | "training";
+
+export type HealthKinds = HealthKind[];
+
+/** kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again. */
+export interface HealthState {
+  revision: number;
+  kinds: HealthKind[];
+  holds: boolean;
+  first?: OwnDay;
+}
+
+/** A day of the owner's calendar, 2027-01-19. */
+export type OwnDay = string;
+
 /** A month of UTC, as a platform bills it. */
 export type Month = string;
 
@@ -567,6 +583,19 @@ export interface OwnerLinkRelay {
   billDay?: number;
 }
 
+/** Which numbers a day the phone may read of Apple Health and send to the owner's own host (R-642). Another list is a new body. from: the owner asks for the days since then once more, although they were deleted. */
+export interface OwnerHealthKinds {
+  v: 1;
+  kind: "health_kinds";
+  revision: number;
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  kinds: ("steps" | "sleep" | "pulse" | "training")[];
+  from?: string;
+}
+
 /** Control of a bot's computer, once (R-199, R-500). gen is the number it replaces. resumeHash: SHA-256 of a secret that stays in the memory of the device. force takes it from another device. */
 export interface OwnerTakeover {
   v: 1;
@@ -889,7 +918,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerHealthKinds | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2565,6 +2594,11 @@ export interface UpdateState {
   version?: string;
   reason?: string;
   from?: Millis;
+}
+
+/** What the owner allows of their own numbers changed, or days came or went. It holds no number: an app drops those that it shows and asks again. */
+export interface NumbersChanged {
+  state: HealthState;
 }
 
 export interface HealthChanged {
@@ -6714,6 +6748,49 @@ export interface HealthAnswer {
   dates: DateRow[];
 }
 
+/** Without both: the last thirty days. */
+export interface HealthDaysQuery {
+  from?: OwnDay;
+  to?: OwnDay;
+}
+
+/** steps: a count. sleep and training: minutes. pulse: beats a minute. */
+export interface HealthDay {
+  kind: HealthKind;
+  day: OwnDay;
+  value: number;
+}
+
+/** One sentence of code about one number: the last value and how it stands to the days before, or that nothing came. */
+export interface HealthSaid {
+  kind: HealthKind;
+  text: string;
+}
+
+export interface HealthDaysAnswer {
+  state: HealthState;
+  from: OwnDay;
+  to: OwnDay;
+  days: HealthDay[];
+  said: HealthSaid[];
+}
+
+/** Without a value Health has none for this day now, and an earlier one goes. */
+export interface HealthReading {
+  kind: HealthKind;
+  day: OwnDay;
+  value?: number;
+}
+
+/** What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused. */
+export interface HealthDaysReport {
+  revision: number;
+  clientOpId: ClientOpId;
+  zone: string;
+  readAt: Millis;
+  days: HealthReading[];
+}
+
 export interface BlobAnswer {
   sha256: Sha256;
   size: number;
@@ -8821,6 +8898,7 @@ export type EventFrame =
   | (EventFields & { type: "task.saved"; payload: TaskSaved })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
+  | (EventFields & { type: "numbers.changed"; payload: NumbersChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
   | (EventFields & { type: "device.changed"; payload: DeviceChanged })
   | (EventFields & { type: "link.changed"; payload: LinkChanged })
@@ -8910,6 +8988,7 @@ export interface EventPayloads {
   "task.saved": TaskSaved;
   "purge.applied": PurgeApplied;
   "lease.changed": LeaseChanged;
+  "numbers.changed": NumbersChanged;
   "health.changed": HealthChanged;
   "device.changed": DeviceChanged;
   "link.changed": LinkChanged;
@@ -8946,7 +9025,7 @@ export interface LiveEventPayloads {
   "place.asked": PlaceAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -9135,6 +9214,10 @@ export const ROUTES = {
   "POST /host/readiness/{id}/leave": {"method":"POST","path":"/host/readiness/{id}/leave","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /host/restart/prepare": {"method":"POST","path":"/host/restart/prepare","auth":"device","approvalKey":["restart"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /health-days": {"method":"GET","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /health-days": {"method":"POST","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PUT /health-days/kinds": {"method":"PUT","path":"/health-days/kinds","auth":"device","approvalKey":["health_kinds"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /health-days/off": {"method":"POST","path":"/health-days/off","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /link": {"method":"GET","path":"/link","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "PUT /link/choice": {"method":"PUT","path":"/link/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /link/relay": {"method":"PUT","path":"/link/relay","auth":"device","approvalKey":["link_relay"],"approvalKeyWhen":"always","mutation":true,"transient":false},

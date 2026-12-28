@@ -9,6 +9,7 @@ import {
   validateSecondOpinionAsked,
 } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { switchOff, withSteps } from '../health-days/support/lab.ts';
 import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
@@ -221,6 +222,10 @@ async function doesMore(w: World): Promise<void> {
       );
       await app.enable(ref);
       await phone.change('POST', '/automations/primary/parcel/hooks/parcel/key');
+    },
+    async numbers() {
+      await withSteps(d);
+      await switchOff(d);
     },
     async models() {
       const profile = only("SELECT id FROM accounts WHERE kind = 'provider'");

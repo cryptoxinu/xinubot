@@ -3,6 +3,7 @@ import { orderRun, runsOfOrder } from '../engine/again.ts';
 import { Strangers } from '../engine/in-question.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
+import { holdsHealth, ofHealthRun } from '../tools/labels.ts';
 import { ownWords } from './pass/own-words.ts';
 import { textOf } from './pass/turns.ts';
 import { masked } from './secrets.ts';
@@ -57,6 +58,8 @@ export function keepRound(
   const until = Number(run['ended_at'] ?? o.now);
   const strangers = o.strangers ?? new Strangers(t);
   if (labels.untrusted || staysInside(t, threadId) || strangers.heardBy(o.runId, until)) return null;
+  // Nor of a run that had a number from Apple Health (R-642).
+  if (holdsHealth(ofHealthRun(t, o.runId))) return null;
   const messages = t
     .prepare(
       `SELECT id, role, blocks, created_at FROM messages
