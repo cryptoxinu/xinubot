@@ -136,17 +136,19 @@ export function resolveInputs(
     }
     const plainly = (value: string | null | undefined): Pick<InputValue, 'value'> | null =>
       value == null ? null : { value };
-    const sources: [From, () => Pick<InputValue, 'value' | 'isOpen'> | null][] = [
-      ['answer', () => plainly(given?.value)],
-      ['message', () => plainly(said.value)],
-      ['thread', () => (i.type === 'text' ? null : plainly(find(i, before).value))],
-      ['memory', () => remembered(r, i, w)],
-      ['default', () => plainly(i.assume?.value)],
+    const earlier = i.type === 'text' ? null : find(i, before).value;
+    const memory = remembered(r, i, w);
+    // A mention in the thread ("I might live in Porto") cannot settle the same value in memory.
+    const repeatsOpen = memory?.isOpen === true && earlier !== null && plain(earlier) === plain(memory.value);
+    const sources: [From, Pick<InputValue, 'value' | 'isOpen'> | null][] = [
+      ['answer', plainly(given?.value)],
+      ['message', plainly(said.value)],
+      ['thread', repeatsOpen ? null : plainly(earlier)],
+      ['memory', memory],
+      ['default', plainly(i.assume?.value)],
     ];
-    const found = sources
-      .map(([from, get]) => ({ from, is: get() }))
-      .find((x) => x.is !== null && (x.from === 'answer' || !isOver(i, x.is.value)));
-    if (found?.is != null) inputs.push({ name: i.name, from: found.from, ...found.is });
+    const found = sources.find(([from, x]) => x !== null && (from === 'answer' || !isOver(i, x.value)));
+    if (found?.[1] != null) inputs.push({ name: i.name, from: found[0], ...found[1] });
     else if (i.required) missing.push(i.name);
   }
   return { inputs, missing };

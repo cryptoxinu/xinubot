@@ -207,7 +207,7 @@ export function whoGets(
     // An address alone beside somebody whom the owner named: the word is about them.
     const isTheirs = name === undefined && toldToWrite(q.said, people.filter(isReader), handle).length > 0;
     const known = audienceFor(r, {
-      ...{ space: q.space, said: q.said, audiences: q.audiences, whom },
+      ...{ space: q.space, said: q.said, audiences: q.audiences, whom, now: q.now },
       ...{ account: q.account.label, isOnly: isOnly && kind === 'to' && !isTheirs },
       ...(person?.audience == null ? {} : { suggested: person.audience }),
     });

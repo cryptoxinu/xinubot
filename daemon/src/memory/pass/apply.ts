@@ -242,19 +242,18 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   const of = (s.unsure ? [] : s.of)
     .flatMap((f) => ledger.current(t, f.id) ?? [])
     .filter((f) => !ledger.isHidden(t, f.id));
-  const there = of[0] ?? (s.isEnd === true ? null : ledger.inForce(t, s));
-  const other =
-    there !== null &&
-    !ledger.isHidden(t, there.id) &&
-    !ledger.same(t, there.value, s.value) &&
-    ledger.saidAt(t, there) <= m.at;
-  if (s.unsure && other && !s.past) return null;
+  const next = factOf(t, ledger, g, s, m);
+  const there = of[0] ?? (s.isEnd === true ? null : ledger.matching(t, next));
+  const same = there !== null && ledger.same(t, there.value, s.value);
+  const other = there !== null && !same && !ledger.isHidden(t, there.id) && ledger.saidAt(t, there) <= m.at;
+  // A guess neither changes a value nor confirms one that a forget brought back.
+  if (s.unsure && !s.past && (other || same)) return null;
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
   const starts = s.starts === undefined ? {} : { from: s.starts };
   // "It is over" is history itself once the owner has said the thing anew.
   const isStale = s.isEnd === true && of.length > 0 && of.every((f) => ledger.saidAt(t, f) > m.at);
   const fact = {
-    ...{ ...factOf(t, ledger, g, s, m), beside: of.map((f) => f.id), ...starts },
+    ...{ ...next, beside: of.map((f) => f.id), ...starts },
     ...(isStale ? { validTo: m.at } : {}),
   };
   if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)

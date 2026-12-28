@@ -1,5 +1,8 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { dayIn } from '../memory/dates.ts';
+import { isSettled } from '../memory/now.ts';
 import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { isRentalDesk } from '../trackers/rental.ts';
@@ -142,14 +145,14 @@ const PREDICATES: Readonly<Record<string, string>> = {
  * What memory holds of this person, as the owner once said it: "Karl Berg, relation, landlord", or "owner, sibling,
  * Maya". Only rows of this space or of the owner everywhere, that every bot may know and nothing says is private.
  */
-function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences): string | null {
+function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences, now: number): string | null {
   const [whole = '', first = whole] = namesOf(whom.name);
   if (whole === '' || certain(whom, [whole]).length === 0) return null;
   const words = wordList(audiences);
   const known = new Set(audiences.audiences.map((a) => a.slug));
   const rows = r
     .prepare(
-      `SELECT subject, predicate, value FROM facts
+      `SELECT id, subject, predicate, value FROM facts
        WHERE kind = 'fact' AND valid_to IS NULL AND origin = 'owner' AND sensitivity = 'normal' AND known_to IS NULL
          AND unsure = 0 AND scope IN ('owner', 'space:' || ?1) AND id NOT IN (${HIDDEN})
          AND (instr(lower(subject), ?2) > 0 OR (lower(subject) = 'owner' AND instr(lower(value), ?2) > 0))
@@ -167,8 +170,10 @@ function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences): s
   );
   if (whole === first && [...people].filter((p) => p.split(' ')[0] === first && p !== first).length > 1)
     return null;
+  const today = dayIn(now, ownerZone(r));
   for (const f of rows) {
     const [subject, predicate, value] = [String(f['subject']), String(f['predicate']), String(f['value'])];
+    if (!isSettled(r, { subject, predicate, id: String(f['id']) }, today)) continue;
     const [head = ''] = predicate.split('/');
     const spoken = plain(head.replaceAll('_', ' '));
     const named = (text: string): string | undefined =>
@@ -222,6 +227,7 @@ export function audienceFor(
   q: {
     space: string;
     whom: Whom;
+    now: number;
     said: string;
     isOnly: boolean;
     audiences: Audiences;
@@ -233,7 +239,7 @@ export function audienceFor(
   const called = calledIn(q.said, q.whom, q.audiences, q.isOnly);
   if (called?.by === 'said') return called;
   if (q.suggested !== undefined) return { audience: q.suggested, by: 'suggested' };
-  const fact = inMemory(r, q.space, q.whom, q.audiences);
+  const fact = inMemory(r, q.space, q.whom, q.audiences, q.now);
   if (fact !== null) return { audience: fact, by: 'fact' };
   const last = before(r, q.space, q.whom);
   if (last !== null) return { audience: last, by: 'before' };
