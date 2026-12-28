@@ -139,6 +139,30 @@ test('confirmation.retire: losing a deferred head leaves the live script result 
   );
 });
 
+test('confirmation.retire: retiring a deleted head preserves the live result and deferred work', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'message:slack': feed });
+  const { b } = lab;
+  await lab.make(watches('waiting', bySlack));
+  feed.confirm = () => Promise.resolve({ keys: ['live'], later: ['deferred'] });
+  lab.scripts.answer = () => {
+    b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'deleted', b.clock.now()));
+    feed.confirm = (_, keys) => Promise.resolve({ keys });
+    lab.scripts.answer = () => ({ result: 'nothing' });
+    return { result: 'nothing', state: 'finished live' };
+  };
+  feed.add('deleted');
+  feed.add('live');
+  feed.add('deferred');
+  await lab.tell('message:slack');
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'live' }], [{ key: 'deferred' }]],
+  );
+  assert.equal(lab.scripts.seen[1]?.input.state, 'finished live');
+  assert.deepEqual(lab.states('waiting'), ['nothing_to_do', 'gated_out', 'nothing_to_do']);
+});
+
 test('confirmation.retire: a failed script leaves only the surviving deferred key to run', async (t) => {
   const feed = new Feed();
   const lab = await triggersLab(t, { 'message:slack': feed });
