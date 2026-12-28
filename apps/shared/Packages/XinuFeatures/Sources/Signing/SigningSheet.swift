@@ -274,9 +274,9 @@ private struct ActPage: View {
   /// Every post by itself, for each of them is signed and goes by itself, in this order.
   private func posts(_ series: VerifiedSeries) -> some View {
     ForEach(Array(series.parts.enumerated()), id: \.offset) { at, part in
+      let title = Text("Post \(at + 1) of \(series.parts.count)")
       VStack(alignment: .leading, spacing: Space.xs) {
-        Text("Post \(at + 1) of \(series.parts.count)").font(Letters.small.medium)
-          .foregroundStyle(Tint.text2)
+        title.font(Letters.small.medium).foregroundStyle(Tint.text2)
         Text(MarkedText.attributed(part.text)).font(Letters.message).exactly()
           .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,6 +285,7 @@ private struct ActPage: View {
       }
       .padding(.top, Space.m)
       .accessibilityElement(children: .combine)
+      .accessibilityLabel(Text("\(title). \(MarkedText.legible(part.text))"))
       .accessibilityIdentifier("signing.post.\(at)")
     }
   }

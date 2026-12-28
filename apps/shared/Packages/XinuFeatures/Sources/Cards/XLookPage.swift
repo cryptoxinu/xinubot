@@ -106,7 +106,7 @@ struct XLookContent: View {
       if let problem = model.problem { Banner(Text(verbatim: problem)) }
       if let seen = model.seen {
         if seen.looked {
-          Text("You have looked already. Xinu Bot posts again.").font(Letters.second)
+          Text("You’ve already reviewed this account.").font(Letters.second)
         } else {
           look(seen)
         }
@@ -119,9 +119,10 @@ struct XLookContent: View {
 
   @ViewBuilder private func look(_ seen: XLookedAnswer) -> some View {
     Text(
-      "Your Mac went back to older data, so it may not know what was posted since. Nothing is posted until you say that this is right."
+      "Posting is paused after a restore. Check your recent posts so your bots don’t repeat them."
     )
     .font(Letters.second).foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+    Text("Recent posts on X").font(Letters.message.medium).accessibilityAddTraits(.isHeader)
     if let posts = seen.posts {
       if posts.isEmpty { Text("There is no post on this account.").font(Letters.message) }
       ForEach(posts, id: \.postId) { row($0) }
@@ -134,9 +135,8 @@ struct XLookContent: View {
     QuietAction(to: Text("Open X"), id: "x_look.open") { Task { await model.openX() } }
     if !seen.drafts.isEmpty {
       VStack(alignment: .leading, spacing: Space.xs) {
-        Text("Is one of these on X already?").font(Letters.message.medium)
-          .accessibilityAddTraits(.isHeader)
-        Text("Mark it, and it is not posted again.").font(Letters.small)
+        Text("Drafts to check").font(Letters.message.medium).accessibilityAddTraits(.isHeader)
+        Text("Mark each draft that’s already on X so it won’t be posted again.").font(Letters.small)
           .foregroundStyle(Tint.text2)
         ForEach(seen.drafts, id: \.draftId) { draft in
           AnswerRow(
@@ -144,10 +144,16 @@ struct XLookContent: View {
             isPicked: model.there.contains(draft.draftId), id: "x_look.draft.\(draft.draftId)"
           ) { model.mark(draft.draftId) }
         }
+        Text("\(model.there.count) of \(seen.drafts.count) marked as posted")
+          .font(Letters.second).foregroundStyle(Tint.text2)
       }
     }
-    Pill("This is right", size: .large, id: "x_look.right") { Task { await model.areRight() } }
-      .disabled(model.isBusy || !model.stage.host.link.isLive)
+    Text("This lifts the restore pause for this account only. It doesn’t publish a draft.")
+      .font(Letters.second).fixedSize(horizontal: false, vertical: true)
+    Pill("Confirm review", size: .large, id: "x_look.right") {
+      Task { await model.areRight() }
+    }
+    .disabled(model.isBusy || !model.stage.host.link.isLive)
   }
 
   private func row(_ post: XNewestPost) -> some View {

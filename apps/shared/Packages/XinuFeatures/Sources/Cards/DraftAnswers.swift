@@ -112,18 +112,24 @@ struct DraftTyping: Equatable {
     var hidden: String
     var xText: String?
     var previousRefusal: String?
+    var retried: Bool?
   }
 
   private var submitted: Submission?
   private var revision: Int
-  private let isX: Bool
+  let isX: Bool
 
   mutating func submitting(rev: Int, after refusal: String? = nil) {
     // Save the same bytes as the daemon. Trimming alone need not produce a new card.
     if isX {
       now.text = cutEnds(now.text)
-      guard !now.text.isEmpty, !now.text.utf8.elementsEqual(card.text.utf8) || !now.without.isEmpty
+      guard !now.text.isEmpty, !sameText(now.text, card.text) || !now.without.isEmpty
       else { return }
+      // The first save may already have left the outbox. Keep its words until the card arrives.
+      if submitted?.rev == rev, submitted?.xText != nil {
+        submitted?.retried = true
+        return
+      }
     }
     // A spelling change alone produces no new revision on the daemon.
     for field in [\Fields.to, \Fields.copies, \Fields.hidden] {
@@ -137,11 +143,11 @@ struct DraftTyping: Equatable {
   }
 
   /// The outbox keeps refusals. A retry can have exactly the same revision and words.
-  /// An absent item may be an accepted save whose new card has not arrived yet.
+  /// A refusal of a retry says nothing about the first save, even for errors other than conflict.
   func afterRefusal(_ status: CardStatus) -> Self {
-    guard let sent = submitted, let text = sent.xText,
+    guard let sent = submitted, let text = sent.xText, sent.retried != true,
       status.outbox == .refused, let item = status.refusedEdit, item.id != sent.previousRefusal,
-      case .object(let fields)? = item.mutation.body["answer"],
+      item.lastError != .conflict, case .object(let fields)? = item.mutation.body["answer"],
       fields["rev"] == .integer(Int64(sent.rev)), case .string(let words)? = fields["text"],
       words.utf8.elementsEqual(text.utf8)
     else { return self }
@@ -154,7 +160,34 @@ struct DraftTyping: Equatable {
     "This draft has changed while you were typing. Your words are kept, and saving puts them in place of the new ones."
   }
 
-  var now: Fields
+  // The owner can type and undo before the read finishes. Remember the last input even if a new
+  // card arrives first. Following that card in meet is not input from the text field.
+  private var typedXText: String?
+  private var beganTypingOn: Int?
+
+  // Only the first newer card can be the pending save. Until the read identifies it,
+  // keep its words only while the warning still depends on that comparison.
+  private enum RestoreConflict: Equatable {
+    case waiting
+    case unlessSaved(String)
+    case clear, behind
+    // Once the words match, follow the card until the owner types again.
+    case following
+  }
+  private var restoreConflict = RestoreConflict.waiting
+
+  private var current: Fields
+  var now: Fields {
+    get { current }
+    set {
+      if isX, !sameText(current.text, newValue.text) {
+        if typedXText == nil { beganTypingOn = revision }
+        if restoreConflict == .following { restoreConflict = .clear }
+        typedXText = newValue.text
+      }
+      current = newValue
+    }
+  }
   /// What is on the card.
   private(set) var card: Fields
   private(set) var files: [SignedAttachment]
@@ -164,8 +197,8 @@ struct DraftTyping: Equatable {
   init(_ draft: DraftCard) {
     revision = draft.rev
     if case .x = draft.target { isX = true } else { isX = false }
-    now = Fields(draft)
-    card = now
+    current = Fields(draft)
+    card = current
     files = Addressed(draft.target).attachments
   }
 
@@ -208,11 +241,14 @@ struct DraftTyping: Equatable {
     }
   }
 
+  func isChanged(_ draft: DraftCard) -> Bool {
+    !sameText(now.text, draft.text) || target(of: draft) != draft.target
+  }
+
   /// The length, links and charge on an X card are for the saved words and attachments.
   func needsXReview(_ draft: DraftCard) -> Bool {
     guard case .x = draft.target else { return false }
-    return submitted?.xText != nil || !now.text.utf8.elementsEqual(draft.text.utf8)
-      || target(of: draft) != draft.target || now.withSignature != draft.withSignature
+    return submitted?.xText != nil || isChanged(draft) || now.withSignature != draft.withSignature
   }
 
   /// Only prepare takes edits in the same request. X, Messages and Copy need the saved revision.
@@ -239,13 +275,21 @@ struct DraftTyping: Equatable {
     .filter { !$0.isEmpty }
   }
 
+  // Swift considers composed and decomposed accents equal. X saves the exact bytes.
+  private func sameText(_ a: String, _ b: String) -> Bool {
+    isX ? a.utf8.elementsEqual(b.utf8) : a == b
+  }
+
+  private func sameFields(_ a: Fields, _ b: Fields) -> Bool {
+    a == b && sameText(a.text, b.text)
+  }
+
   /// What this device keeps of it: the owner's words, and those of the card that they were written over. Nil while the
   /// two are the same. The switch is no part of it, for it is sent at once.
   var kept: JSONObject? {
     var before = card
     before.withSignature = now.withSignature
-    let changedBytes = isX && !now.text.utf8.elementsEqual(before.text.utf8)
-    guard now != before || submitted?.xText != nil || changedBytes,
+    guard !sameFields(now, before) || submitted?.xText != nil,
       let data = try? JSONEncoder().encode(
         Kept(submitted: submitted, now: now, card: before, files: files))
     else { return nil }
@@ -255,11 +299,33 @@ struct DraftTyping: Equatable {
   /// Goes on from what was kept. Whatever the card has got since is met like any other change of it. Words that are
   /// typed already stay.
   mutating func goOn(from kept: JSONObject) {
-    guard now == card, let data = try? JSONEncoder().encode(kept),
+    guard submitted?.xText == nil, let data = try? JSONEncoder().encode(kept),
       let then = try? JSONDecoder().decode(Kept.self, from: data)
     else { return }
+    // Once a card matched the input, meet has already followed any later revisions.
+    // The input still rules out restoring the older draft below.
+    if let typedXText, restoreConflict != .following { current.text = typedXText }
+    guard typedXText == nil, sameFields(now, card) else {
+      defer {
+        beganTypingOn = nil
+        restoreConflict = .waiting
+      }
+      // New typing wins the read, but the previous save may still change this revision.
+      guard isX, let sent = then.submitted, let pending = sent.xText else { return }
+      if sent.rev == revision {
+        submitted = sent
+      } else if sent.rev == beganTypingOn, revision > sent.rev {
+        switch restoreConflict {
+        case .unlessSaved(let words): isBehind = !sameText(words, pending)
+        case .behind: isBehind = true
+        case .clear, .following: isBehind = false
+        case .waiting: break
+        }
+      }
+      return
+    }
     let (next, there) = (card, files)
-    (now, card, files) = (then.now, then.card, then.files)
+    (current, card, files) = (then.now, then.card, then.files)
     now.withSignature = next.withSignature
     card.withSignature = next.withSignature
     submitted = then.submitted
@@ -269,8 +335,25 @@ struct DraftTyping: Equatable {
 
   mutating func meet(_ draft: DraftCard) {
     revision = draft.rev
+    if let beganTypingOn, revision > beganTypingOn, let typedXText {
+      meetDuringRestore(draft.text, typed: typedXText)
+    }
     meet(Addressed(draft.target).attachments)
     meet(Fields(draft))
+  }
+
+  private mutating func meetDuringRestore(_ next: String, typed: String) {
+    // Use the input at the time of this revision. A later keystroke cannot change its verdict.
+    if restoreConflict == .following { return }
+    if sameText(next, typed) {
+      restoreConflict = .following
+    } else if restoreConflict == .waiting {
+      restoreConflict = sameText(next, card.text) ? .clear : .unlessSaved(next)
+    } else if sameText(card.text, typed) {
+      restoreConflict = .following
+    } else if !sameText(next, card.text) {
+      restoreConflict = .behind
+    }
   }
 
   /// A file that the draft has no more needs no taking out, and one that comes back later is a new one. Of two that are the
@@ -315,6 +398,10 @@ struct DraftTyping: Equatable {
     }.filter { seen.insert($0).inserted }
   }
 
+  private func conflictsWithSave(_ pending: String, from old: String, to next: String) -> Bool {
+    !sameText(next, pending) && !sameText(next, old) && !sameText(next, now.text)
+  }
+
   private mutating func meet(_ next: Fields) {
     let pending = submitted?.xText
     if let sent = submitted, revision > sent.rev {
@@ -332,32 +419,31 @@ struct DraftTyping: Equatable {
     }
 
     var isLost = false
-    func follow<Value: Equatable>(_ field: WritableKeyPath<Fields, Value>) {
-      if now[keyPath: field] == card[keyPath: field] {
-        now[keyPath: field] = next[keyPath: field]
-      } else if next[keyPath: field] != card[keyPath: field],
-        next[keyPath: field] != now[keyPath: field]
+    func follow<Value>(
+      _ field: WritableKeyPath<Fields, Value>, equal: (Value, Value) -> Bool
+    ) {
+      if equal(current[keyPath: field], card[keyPath: field]) {
+        current[keyPath: field] = next[keyPath: field]
+      } else if !equal(next[keyPath: field], card[keyPath: field]),
+        !equal(next[keyPath: field], current[keyPath: field])
       {
         isLost = true
       }
     }
     // While a save is in flight, typing the previous card's exact words is also an edit.
     if let pending {
-      isLost =
-        !next.text.utf8.elementsEqual(pending.utf8)
-        && !next.text.utf8.elementsEqual(card.text.utf8)
-        && !next.text.utf8.elementsEqual(now.text.utf8)
+      isLost = conflictsWithSave(pending, from: card.text, to: next.text)
     } else {
-      follow(\.text)
+      follow(\.text, equal: sameText)
     }
-    follow(\.subject)
-    follow(\.to)
-    follow(\.copies)
-    follow(\.hidden)
-    follow(\.withSignature)
+    follow(\.subject, equal: ==)
+    follow(\.to, equal: ==)
+    follow(\.copies, equal: ==)
+    follow(\.hidden, equal: ==)
+    follow(\.withSignature, equal: ==)
     card = next
     var words = now
     words.without = []
-    isBehind = words != next && (isBehind || isLost)
+    isBehind = !sameFields(words, next) && (isBehind || isLost)
   }
 }
