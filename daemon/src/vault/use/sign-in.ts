@@ -1,4 +1,4 @@
-import type { ActionContent, HelperParams } from '@xinu/proto';
+import type { ActionContent } from '@xinu/proto';
 import { actionDigest, sha256Hex } from '@xinu/proto/signing';
 import type { LoginField } from '../../browser/page/login.ts';
 import type { Seen, Site } from '../../browser/sites.ts';
@@ -19,7 +19,7 @@ import type { Policy } from '../../policy/types.ts';
 import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { SignInTier } from '../../tools/sign-in/sign-in-tool.ts';
-import { askHost } from './ask-host.ts';
+import { type Wish, askHost } from './ask-host.ts';
 import type { Offers } from './offers.ts';
 import { type LoginUse, PAYLOAD, loginFor, stillMay, targetOf } from './plan.ts';
 import { REFUSED, endUse, forgetWay, insertUse, moveUse, noteRefused, noteWay } from './rows.ts';
@@ -66,7 +66,7 @@ interface Use {
   binding: number;
   address: string;
   content: ActionContent;
-  authority: HelperParams['vault.release']['authority'];
+  authority: Wish['authority'];
   endsAt: number;
   signal: AbortSignal;
   gaveUp: boolean;

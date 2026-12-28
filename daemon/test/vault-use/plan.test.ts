@@ -30,6 +30,21 @@ test('ask.every_way_round: a run that nobody of the owner began, another bot and
   store.tx((tx) => {
     openOf(tx).db.exec('DROP TRIGGER runs_origin_stays');
   });
+  // What was typed once in this work, and of which nobody knows whether it was taken, is not typed again in it.
+  const typed = {
+    ...{ id: 'act_typed', item, version: 1, bot: 'primary', run, root: run, origin: 'owner' as const },
+    ...{
+      place: { kind: 'site' as const, origin: SHOP },
+      account: look()?.account ?? '',
+      under: 'once' as const,
+    },
+  };
+  store.tx((tx) => {
+    insertUse(tx, typed, 10);
+    endUse(tx, typed.id, 'unconfirmed', 20);
+  });
+  assert.equal(look(), null, 'not twice in one work');
+  set('DELETE FROM vault_uses WHERE id = ?', typed.id);
   for (const origin of ['job_fired', 'other']) {
     set('UPDATE runs SET origin = ? WHERE id = ?', origin, run);
     assert.equal(look()?.isAlways, false, origin);

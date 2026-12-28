@@ -174,7 +174,8 @@ export class CodeSources implements CodeRule {
     const { keyId, signature } = signed;
     this.#change(t, account, { body: signed.body, keyId, signature }, body.source);
     this.#p.audit().append(t, {
-      ...{ kind: CODE_SOURCE, body: { account, source: body.source, sender: body.sender, deviceId: device } },
+      kind: 'sign_in',
+      body: { act: CODE_SOURCE, account, source: body.source, sender: body.sender, deviceId: device },
     });
     t.updateCard(card.id, { state: 'resolved', resolvedBy: device });
   }
@@ -183,7 +184,10 @@ export class CodeSources implements CodeRule {
     const code = configOf(t, account)?.code ?? null;
     if (code === null) return;
     this.#change(t, account, null, bodyOf(code)?.source);
-    this.#p.audit().append(t, { kind: CODE_SOURCE, body: { account, deviceId: device, stopped: true } });
+    this.#p.audit().append(t, {
+      kind: 'sign_in',
+      body: { act: CODE_SOURCE, account, deviceId: device, stopped: true },
+    });
   }
   /** Both rows show it. */
   #change(

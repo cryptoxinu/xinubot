@@ -16,7 +16,7 @@ import { type MailTest, mailStart } from '../support/mail-start.ts';
 import { inTime } from '../support/mcp-start.ts';
 import { CARD, codeIs } from '../support/temp-store.ts';
 
-const SITE = 'acc_01JZ00000000000000000SITE1';
+const SITE = 'acc_01JZ0000000000000000005TE1';
 const SHOP = 'codes@shop.example';
 const CODE = '482913';
 const words = (code: string): string => `Your sign-in code is ${code}. It expires in ten minutes.`;
@@ -170,12 +170,17 @@ test('code.offer: there is none for work that is not the owner’s, and none whe
     openOf(tx).db.exec('DROP TRIGGER runs_origin_stays');
   });
   const other = await s.x.atWork({ origin: 'other' });
-  const [theirs, failed] = [s.begins(other.ctx.run.id), s.begins()];
-  s.comes();
-  await s.x.clock.advance(2000);
-  s.ends(theirs);
-  s.ends(failed, 'unconfirmed');
-  for (const id of [theirs, failed]) await s.find(id);
+  // A site has one sign-in at a time.
+  for (const [run, outcome] of [
+    [other.ctx.run.id, 'ok'],
+    [undefined, 'unconfirmed'],
+  ] as const) {
+    const id = s.begins(run);
+    s.comes();
+    await s.x.clock.advance(2000);
+    s.ends(id, outcome);
+    await s.find(id);
+  }
   assert.deepEqual(s.offers(), []);
 });
 

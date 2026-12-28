@@ -128,6 +128,12 @@ test('sink.request: when the line breaks after the key went out, that is said an
   await x.d.settled(run, 'needs_owner');
   assert.equal(internet.asked.length, 1);
   assert.deepEqual(JSON.parse(internet.asked[0]?.body ?? '{}'), { act: 'go', key: MADE_UP });
+  assert.equal(x.uses()[0]?.['outcome'], 'unconfirmed');
+  // The act itself, too: "failed" would say that nothing was sent.
+  assert.deepEqual(
+    x.d.rows("SELECT state FROM actions WHERE tool = 'vault'").map((a) => a['state']),
+    ['unconfirmed'],
+  );
   assert.deepEqual(found(MADE_UP, places(x)), []);
 });
 
