@@ -135,3 +135,14 @@ test('content.steps: the same for what a run keeps of its steps', () => {
   const result = { stands: 'x', full: 'a', code: 'conflict' };
   assert.deepEqual(seen(RESULT, result), said(RESULT));
 });
+
+test('content.house: the descriptions of a proposed rule are read but its version stays', () => {
+  const rule = { tested: 'Last night', changes: 'Turn on the light', overlaps: ['Evenings'], version: 3 };
+  const visitor = { text: () => 'GONE', key: (s: string) => s };
+  assert.deepEqual(inContent(rule, visitor), {
+    tested: 'GONE',
+    changes: 'GONE',
+    overlaps: ['GONE'],
+    version: 3,
+  });
+});
