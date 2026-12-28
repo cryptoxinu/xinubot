@@ -651,7 +651,7 @@ import XinuSync
       let first = heard()
       let recent = try #require(first.range(of: "Recent posts on X"))
       let post = try #require(first.range(of: "Hello"))
-      let drafts = try #require(first.range(of: "Drafts on this Mac"))
+      let drafts = try #require(first.range(of: "Drafts to check"))
       #expect(recent.upperBound <= post.lowerBound && post.upperBound <= drafts.lowerBound)
       #expect(first.contains("0 of 2 marked as posted"))
       #expect(first.contains("Confirm and resume posting"))
