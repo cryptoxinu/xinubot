@@ -90,15 +90,21 @@ export class Outcomes {
     this.#versions = o.versions;
   }
 
+  /** The deferred keys wait by themselves even when the work on the others failed. */
+  #split(t: Tx, asked: Fired, later: readonly string[] = []): Fired {
+    const [key] = later;
+    if (key === undefined) return asked;
+    const all = splitOff(t, asked.all, later);
+    this.notKnown(t, { ...asked, all: withKey(t, asked.s, key) });
+    return { ...asked, all };
+  }
+
   /** The code of a firing has answered. A run that is wanted is given by its id. */
   found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
-    const { later = [] } = found;
-    const given = later.length === 0 ? asked : { ...asked, all: splitOff(t, asked.all, later) };
+    const given = this.#split(t, asked, found.later);
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
-    // They wait by themselves now, and not longer than any other.
-    if (later.length > 0) this.notKnown(t, { ...asked, all: withKey(t, asked.s, later[0] ?? '') });
     if (found.is === 'gone') {
       move(this.#p, t, first.id, 'gated_out', { reason: CHANGED });
       return null;
@@ -239,7 +245,8 @@ export class Outcomes {
   }
 
   /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
-  failed(t: Tx, f: Fired, reason: string): string | null {
+  failed(t: Tx, asked: Fired, reason: string, later?: readonly string[]): string | null {
+    const f = this.#split(t, asked, later);
     const [o] = f.all;
     if (o === undefined) return null;
     const { a, s } = f;
