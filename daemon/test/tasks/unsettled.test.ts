@@ -942,6 +942,9 @@ for (const words of [
   '150 euros, does that include taxes and fees? 2 passengers.',
   'Passengers: 2 and 150 euros, does that include taxes and fees?',
   'Hotel budget: 150 euros, is that for 2 nights and 3 meals? Passengers: 2.',
+  'Is the hotel budget 150 euros and does that include breakfast? 2 passengers.',
+  'Is the hotel budget 150 euros and are taxes and fees included? Passengers: 2.',
+  '2 passengers and is the hotel budget 150 euros and does that include breakfast?',
 ]) {
   test(`tasks.structure: keep the whole question in "${words}"`, async (t) => {
     const plan = await answer(t, 'passengers', 'number', words, '150 euros');
@@ -965,9 +968,23 @@ for (const [words, field, evidence, replacement, old] of [
     '900 EUR',
     '800 EUR',
   ],
+  [
+    'Hotel budget:\nCorrection (per night): 180 EUR instead of 150 EUR.',
+    'hotel budget',
+    'Hotel budget:\nCorrection (per night): 180 EUR instead of 150 EUR',
+    '180 EUR',
+    '150 EUR',
+  ],
+  [
+    'Hotel budget: undecided\nCorrection: Flights are 900 EUR instead of 800 EUR.',
+    'flight budget',
+    'Correction: Flights are 900 EUR instead of 800 EUR.',
+    '900 EUR',
+    '800 EUR',
+  ],
 ] as const) {
   for (const offer of [replacement, old, replacement.split(' ')[0]]) {
-    test(`tasks.structure: writer checks ${field} alone with ${offer}`, async (t) => {
+    test(`tasks.structure: writer offers ${offer} for ${JSON.stringify(words)}`, async (t) => {
       const plan = await answer(t, 'flight budget', 'money', words, offer);
       assert.equal(plan.requests.length, 1);
       const request = plan.requests[0] ?? '';
@@ -984,6 +1001,8 @@ for (const words of [
   'Passengers: 3, or if it’s cheaper, 2',
   "Passengers: 3, or if it's cheaper, 2, 180 EUR.",
   'Hotel budget: 180 EUR. Passengers: 3, or, if we’re short-handed, 2',
+  'Passengers: 3, or if it’s cheaper and available, 2, 180 EUR.',
+  'Passengers: 3 or if it’s cheaper and available 2 and Hotel budget: 180 EUR.',
 ]) {
   test(`tasks.structure: a qualified alternative in "${words}"`, async (t) => {
     const plan = await answer(t, 'passengers', 'number', words, '2', false);
@@ -993,10 +1012,14 @@ for (const words of [
   });
 }
 
-test('tasks.structure: a conditional alternative leaves a disputed count private', async (t) => {
-  const words = 'Passengers: 3, or if it’s cheaper, 2';
-  const plan = await answer(t, 'passengers', 'number', words, '2', 'passengers');
-  const count = { name: 'passengers', value: 'five', from: 'memory', isOpen: true };
-  checkDispute(plan, [count], ['hotel budget']);
-  assert.deepEqual(plan.requests, []);
-});
+for (const words of [
+  'Passengers: 3, or if it’s cheaper, 2',
+  'Passengers: 3, or if it’s cheaper and available, 2',
+]) {
+  test(`tasks.structure: leave a disputed count private in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '2', 'passengers');
+    const count = { name: 'passengers', value: 'five', from: 'memory', isOpen: true };
+    checkDispute(plan, [count], ['hotel budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
