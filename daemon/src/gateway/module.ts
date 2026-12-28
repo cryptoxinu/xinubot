@@ -168,7 +168,8 @@ export function gatewayModule(o: {
       });
       notes = new MacNotes({
         ...{ host: h, devices: () => devices, presence },
-        tell: (deviceId, payload) => serving?.streams.ask(deviceId, { type: 'notes.asked', payload }),
+        tell: (deviceId, payload, canSend) =>
+          serving?.streams.ask(deviceId, { type: 'notes.asked', payload, canSend }),
       });
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });

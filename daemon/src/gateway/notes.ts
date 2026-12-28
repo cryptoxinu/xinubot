@@ -31,7 +31,7 @@ export interface OwnerNotes {
     threadId?: string;
     question: NotesQuestion;
     signal: AbortSignal;
-    /** For signed reads, throw before dispatch if the owner changed access while this waited. */
+    /** Checked at the front of the Mac queue and again as each socket takes the question. */
     checkScope?: () => void;
   }): Promise<NotesSaid>;
 }
@@ -43,6 +43,8 @@ declare module '../host.ts' {
   }
 }
 
+type TellMac = (deviceId: string, asked: NotesAsked, canSend: () => boolean) => void | (() => void);
+
 /**
  * The way to Apple's Notes: a live question to the Mac app on one Mac, and its answer. No other device hears of either, and
  * nothing of them is kept here.
@@ -51,7 +53,7 @@ export class MacNotes implements OwnerNotes {
   readonly #h: () => Host;
   readonly #devices: () => Devices;
   readonly #presence: PresenceBook;
-  readonly #tell: (deviceId: string, asked: NotesAsked) => void;
+  readonly #tell: TellMac;
   readonly #asks: DeviceAsks<NotesAnswer>;
   /** Each Mac waits for completion alone. Only the caller gets the answer. */
   readonly #line = new Map<string, Promise<void>>();
@@ -60,7 +62,7 @@ export class MacNotes implements OwnerNotes {
     host: () => Host;
     devices: () => Devices;
     presence: PresenceBook;
-    tell: (deviceId: string, asked: NotesAsked) => void;
+    tell: TellMac;
   }) {
     this.#h = o.host;
     this.#devices = o.devices;
@@ -102,10 +104,13 @@ export class MacNotes implements OwnerNotes {
     if (why !== null) return why;
     if (signal.aborted) return 'stopped';
     o.checkScope?.();
-    const tell = (askId: string): void => {
-      this.#tell(mac, { askId, ...question });
-    };
-    return this.#asks.ask({ deviceId: mac, waitMs: NOTES_WAIT_MS, signal, tell });
+    return this.#asks.ask({
+      deviceId: mac,
+      waitMs: NOTES_WAIT_MS,
+      signal,
+      check: o.checkScope,
+      tell: (askId, canSend) => this.#tell(mac, { askId, ...question }, canSend),
+    });
   }
 
   answer(deviceId: string, said: NotesAnswer): void {

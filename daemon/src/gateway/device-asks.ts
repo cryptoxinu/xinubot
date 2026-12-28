@@ -29,16 +29,33 @@ export class DeviceAsks<T extends object> {
     deviceId: string;
     waitMs: number;
     signal: AbortSignal;
-    tell: (askId: string) => void;
+    check?: (() => void) | undefined;
+    /** A stream can keep a question until it is writable. Return a way to withdraw queued copies. */
+    tell: (askId: string, canSend: () => boolean) => void | (() => void);
   }): Promise<T | NoAnswer> {
     if (o.signal.aborted) return Promise.resolve('stopped');
     const askId = randomUUID();
-    return new Promise((resolve) => {
-      const done = (said: T | NoAnswer): void => {
-        if (!this.#asks.delete(askId)) return;
+    return new Promise((resolve, reject) => {
+      let withdraw: void | (() => void);
+      const finish = (): boolean => {
+        if (!this.#asks.delete(askId)) return false;
         timer.cancel();
         o.signal.removeEventListener('abort', stop);
-        resolve(said);
+        withdraw?.();
+        return true;
+      };
+      const done = (said: T | NoAnswer): void => {
+        if (finish()) resolve(said);
+      };
+      const canSend = (): boolean => {
+        if (!this.#asks.has(askId)) return false;
+        try {
+          o.check?.();
+          return true;
+        } catch (error) {
+          if (finish()) reject(error);
+          return false;
+        }
       };
       const stop = (): void => {
         done('stopped');
@@ -48,7 +65,13 @@ export class DeviceAsks<T extends object> {
       });
       o.signal.addEventListener('abort', stop);
       this.#asks.set(askId, { deviceId: o.deviceId, done });
-      o.tell(askId);
+      try {
+        withdraw = o.tell(askId, canSend);
+        // An immediate send can have ended the question inside tell.
+        if (!this.#asks.has(askId)) withdraw?.();
+      } catch (error) {
+        if (finish()) reject(error);
+      }
     });
   }
 
