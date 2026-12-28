@@ -76,12 +76,15 @@ function expectsApproval(request: string): boolean {
 
 // A past receipt has its own subject and objects, including what came “with” them.
 // A new condition, request or coordinated action returns to the surrounding sentence.
+const RECEIVED =
+  `(?:(?i:she|he|they)|${READER}) (?i:(?:(?:has|have|had|already|previously) )*` +
+  `(?:received|got|gotten|obtained|had))\\b`;
 const INQUIRY = new RegExp(
   `\\b(?i:ask|tell|remind)(?: ${READER})? (?i:(?:to (?:\\p{L}+ly )*\\p{L}+ )?(?:(?:whether|if|that) )?)` +
-    `(?:(?i:she|he|they)|${READER}) (?i:(?:(?:has|have|had|already|previously) )*` +
-    `(?:received|got|gotten|obtained|had))\\b`,
+    RECEIVED,
   'gu',
 );
+const NEXT_RECEIPT = new RegExp(`,? (?i:and|or) (?i:whether|if) ${RECEIVED}`, 'gu');
 const NEW_REQUEST = new RegExp(
   `,? (?:but|yet|however)\\b|\\b${CONDITION_START}\\b|` +
     `\\b(?:only|just|solely|strictly) with\\b|` +
@@ -103,23 +106,45 @@ const ITEM = new RegExp(
   'iu',
 );
 
-// Only extend a receipt across a join for another object. An unrecognised
-// step can have a list of its own, governed by the original “only after”.
-function receiptEnd(question: string): number {
-  const joins = [...question.matchAll(JOIN)];
+const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
+const RECEIPT_DETAIL = new RegExp(`^(?: for ${TEXT})?(?: ${PAST_TIME})?$`, 'iu');
+const PLURAL_ITEM = /^(?:\p{L}+(?:ing|ed) )?\p{L}+s$/iu;
+
+// Only extend a receipt across a join for another object. Approval can itself
+// be the subject of a condition, even with “for this reply” in between.
+function objectEnd(question: string): number {
+  const [list = ''] = question.split(/\bif\b/iu, 1);
+  const joins = [...list.matchAll(JOIN)];
   for (const [i, join] of joins.entries()) {
-    const part = question.slice(join.index + join[0].length, joins[i + 1]?.index);
+    const part = list.slice(join.index + join[0].length, joins[i + 1]?.index);
     const [step = ''] = part.split(/\bbefore\b/iu, 1);
     if (/^[–—]/u.test(join[0]) || /\b(?:i|you)\b/iu.test(step)) return join.index;
+    const approval = APPROVAL.exec(step);
+    if (approval && !RECEIPT_DETAIL.test(step.slice(approval.index + approval[0].length).trimEnd()))
+      return join.index;
     if (ITEM.test(step)) continue;
+    if (join[0].startsWith(',') && PLURAL_ITEM.test(step.trimEnd()) && !ACTION.test(step)) continue;
     // “Email address” can be an object, “email her the dates” starts a new step.
-    if (POSSIBLE_NOUN.test(step) && !TAKES_OBJECT.test(step) && !APPROVAL.test(step)) continue;
+    if (POSSIBLE_NOUN.test(step) && !TAKES_OBJECT.test(step) && !approval) continue;
     return join.index;
   }
-  return question.length;
+  return list.length;
 }
 
-const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
+// “Ask” can govern several past receipts. Do not jump over an intervening
+// instruction to reach another “if” that might belong to it.
+function receiptEnd(question: string, conditional: boolean): number {
+  let from = 0;
+  for (const next of question.matchAll(NEXT_RECEIPT)) {
+    const end = from + objectEnd(question.slice(from, next.index));
+    if (end < next.index) return end;
+    // In “only if you ask … and if …” the second “if” can govern the send.
+    if (conditional && /\bif\b/iu.test(next[0])) return next.index;
+    from = next.index + next[0].length;
+  }
+  return from + objectEnd(question.slice(from));
+}
+
 const PAST_EVENT =
   `(?:(?:i|we|you|she|he|they) (?:\\p{L}+ed|met|spoke|left|wrote|sent) ${PAST_TIME}` +
   `|${PAST_TIME}(?:'s \\p{L}+)?|(?:the|our) (?:call|meeting)|breakfast|lunch|dinner)`;
@@ -174,8 +199,8 @@ function givesApproval(sentence: string): boolean {
     if (approvalDeadline(rest, true)) return true;
     const next = rest.search(NEW_REQUEST);
     const question = next < 0 ? rest : rest.slice(0, next);
-    const [receipt = ''] = question.split(/\bif\b/iu, 1);
-    start = from + receiptEnd(receipt);
+    const conditional = outer.some((part) => EXPECTS.test(part));
+    start = from + receiptEnd(question, conditional);
   }
   // Keep the condition and its subject across an intervening question or a dash.
   outer.push(words.slice(start));
@@ -222,8 +247,12 @@ const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|messag
 // Only a closed quote or a single token gives the subject an unambiguous
 // end before a second colon. Extra words can introduce instructions.
 const PLAIN_TITLE = /[\p{L}\p{N}][\p{L}\p{N}.’'-]*/u;
-const SUBJECT_FIELD = new RegExp(
-  ` (?:with )?(?:the )?subject: *(?:${QUOTED.source}|${PLAIN_TITLE.source})$`,
+const SUBJECT = ' (?:with )?(?:the )?subject: *';
+const SUBJECT_FIELD = new RegExp(`${SUBJECT}(?:${QUOTED.source}|${PLAIN_TITLE.source})$`, 'iu');
+// A named body supplies its own boundary. Leave the entire unquoted subject
+// in the request so any condition before the body still applies.
+const SUBJECT_AND_BODY = new RegExp(
+  `${SUBJECT}[\\p{L}\\p{N}][^:"“”«»]*(?:, *(?:and )?| and )(?:the )?(?:body|text|message)$`,
   'iu',
 );
 const ADDRESS = /^(?:(?i:to) )?(?:[^\s,:]+@[^\s,:]+|[\p{L}'-]+(?: \p{Lu}[\p{L}'-]*)?)$/u;
@@ -233,7 +262,7 @@ function outsideFields(line: string): string {
   return line.replace(DICTATED, (quoted: string, at: number) => {
     const lead = line.slice(request[0].length, at).trim();
     if (/\bwith (?:the )?subject$/iu.test(lead)) return ': ""';
-    const address = lead.replace(FIELD, '').replace(SUBJECT_FIELD, '');
+    const address = lead.replace(SUBJECT_AND_BODY, '').replace(FIELD, '').replace(SUBJECT_FIELD, '');
     return ADDRESS.test(address) ? ': ""' : quoted;
   });
 }

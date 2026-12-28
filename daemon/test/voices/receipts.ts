@@ -1,5 +1,15 @@
 // The same words reach a direct reply with a reader and a handoff before the reader is known.
 export const waitForApproval = [
+  'Email Dana only after you ask if she got the itinerary and my written approval for this reply is on file.',
+  'Email Dana once you ask whether he got the dates and written permission from me has been recorded.',
+  'Email Dana only after you ask if she got the itinerary, boarding passes and my consent is confirmed.',
+  'Email Dana only if you ask whether she got the itinerary and if she got my approval.',
+  'Email Dana only after you ask if she got the itinerary, verify the tickets and my consent.',
+  'Email Dana and ask if she got the itinerary before lunch and whether she got my approval before the reply can go out.',
+  'Email Dana and ask if she got my approval before lunch and whether she got the itinerary before we can reply.',
+  'Email Dana with subject: Travel plans: “Send only after I approve.”',
+  'Email Dana with subject: Travel plans and body: “Did you get the itinerary?” Only send after I approve.',
+  'Email Dana with subject: Travel plans only with my consent and body: “Did you get the itinerary?”',
   'Email Dana with subject: Travel only on this condition: “Send only after I approve.”',
   'Email Dana only after you ask if she got the itinerary and verify receipt of my written approval.',
   'Email Dana and ask if she got my approval before lunch and if she can get the itinerary before the reply can go out.',
@@ -49,6 +59,14 @@ export const waitForApproval = [
 ];
 
 export const askAboutReceipt = [
+  'Email Dana and ask if she got the itinerary before lunch and whether she got my approval before dinner.',
+  'Email Dana and ask whether they received the dates before breakfast or if they received written permission from me before lunch.',
+  'Email Dana and ask if she got the itinerary, boarding passes and my written approval before lunch.',
+  'Email Dana and ask whether she received the dates, tickets, and my consent before yesterday’s meeting.',
+  'Email Dana after you ask if she got the itinerary and my written approval for this reply yesterday.',
+  'Email Dana with subject: Travel plans and body: “Did you get the itinerary with my written approval yesterday?”',
+  'Email Dana subject: Updated travel plans, body: "Send only after I approve."',
+  'Email Dana subject: Flights & hotels and body: “Wait for my consent.”',
   'Email Dana and ask if she got my approval before lunch and if the file arrived before dinner.',
   'Email Dana and ask whether she got my consent before yesterday’s meeting or whether the file arrived before you called yesterday.',
   'Email Dana with subject: “Travel only on this condition”: “Send only after I approve.”',
