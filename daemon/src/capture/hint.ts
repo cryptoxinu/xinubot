@@ -24,7 +24,9 @@ const STATE =
 export function tellsOfSomething(words: string): boolean {
   if (!mayBeEntry(words) || hasOtherHome(words) || isAhead(words)) return false;
   const { length } = tokensOf(words);
-  return length > 0 && length <= MOST_WORDS && (namesFigure(words) || STATE.test(words) || isPrivate(words, []));
+  return (
+    length > 0 && length <= MOST_WORDS && (namesFigure(words) || STATE.test(words) || isPrivate(words, []))
+  );
 }
 
 const fieldsOf = ({ schema }: Collection): string =>

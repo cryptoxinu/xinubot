@@ -8,14 +8,16 @@ import { type Token, tokensOf } from './tokens.ts';
 
 const words = (list: string): string => `(?:${list.trim().replaceAll(/\s+/g, '|')})`;
 const HOURS = words([...SMALL].flatMap(([w, n]) => (n <= 24 ? [w] : [])).join(' '));
-const MONTH = words(`jan(?:uary|uar)? feb(?:ruary|ruar)? mar(?:ch)? märz apr(?:il)? may mai june? juni? july? juli?
+const MONTH =
+  words(`jan(?:uary|uar)? feb(?:ruary|ruar)? mar(?:ch)? märz apr(?:il)? may mai june? juni? july? juli?
   aug(?:ust)? sep(?:t|tember)? o[ck]t(?:ober)? nov(?:ember)? de[cz](?:ember)?`);
-const whole = (pattern: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'giu');
+const whole = (pattern: string): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'giu');
 const DATES: readonly RegExp[] = [
   whole('\\d{4}-\\d{2}-\\d{2}'),
   whole('\\d{1,2}[./]\\d{1,2}[./](?:\\d{2}|\\d{4})'),
   whole(`(?:\\d{1,2}(?:st|nd|rd|th|\\.)? (?:of )?${MONTH}|${MONTH} \\d{1,2}(?:st|nd|rd|th)?)(?:,? \\d{4})?`),
-  whole('\\d{1,2}(?::\\d{2})? ?(?:am|pm|a\\.m\\.|p\\.m\\.|uhr|o[\'’]clock)'),
+  whole("\\d{1,2}(?::\\d{2})? ?(?:am|pm|a\\.m\\.|p\\.m\\.|uhr|o['’]clock)"),
   whole('(?:[01]?\\d|2[0-4]):[0-5]\\d'),
 ];
 /** "At nine". With a unit behind it, as in "at 10 km", it is a figure. */
@@ -24,7 +26,9 @@ const AT = new RegExp(
   'giu',
 );
 const timesOut = (said: string): string =>
-  said.replaceAll(AT, (all, next: string) => (isKnownUnit(next.trim()) || /[€$£]/.test(next) ? all : ` ${next}`));
+  said.replaceAll(AT, (all, next: string) =>
+    isKnownUnit(next.trim()) || /[€$£]/.test(next) ? all : ` ${next}`,
+  );
 /** Something that is still to come. */
 const AHEAD =
   /(?<!\p{L})(?:tomorrow|tonight|later|soon|next (?:week|month|year|time|\p{L}+day)|will|won['’]t|shall|\p{L}+['’]ll|(?:am|is|are|['’](?:m|s|re)) (?:going|about) to|gonna|let['’]?s|(?:have|has|need|want|plan)s? to|übermorgen|(?:bis|ab|für) morgen|morgen (?:um|früh|abend|mittag|nachmittag)|nächste[nmrs]?|später|bald|werden?|wird|muss|will|soll)(?!\p{L})/iu;

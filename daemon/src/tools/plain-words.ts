@@ -9,13 +9,16 @@ const WORDS = {
   calendar:
     'calendar event meeting appointment agenda free busy slot invite invitation move cancel accept decline day week date',
   web_check: 'verify fact claim quote source number prove',
-  connections: 'connect connected account service link google gmail outlook slack telegram login set up working broken',
-  contacts: 'contact person phone telephone number address email birthday who reach call family friend colleague',
+  connections:
+    'connect connected account service link google gmail outlook slack telegram login set up working broken',
+  contacts:
+    'contact person phone telephone number address email birthday who reach call family friend colleague',
   doc: 'word pdf docx powerpoint pptx presentation deck slide letter report contract form page read write document fill',
   draft_message:
     'send write email mail text sms message tell say answer reply respond let know draft letter thank apologize forward dm slack telegram whatsapp imessage',
   earlier_assistant: 'import move switch old previous earlier assistant memory chatgpt openclaw hermes bring',
-  errand: 'form fill apply application sign up register registration request booking book reserve submit online',
+  errand:
+    'form fill apply application sign up register registration request booking book reserve submit online',
   file_job: 'convert export compress merge split combine compare rotate pages pdf recalculate',
   find_file: 'find where file document lease contract pdf drive folder attachment lost look for',
   house:
@@ -24,14 +27,17 @@ const WORDS = {
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
   notes: 'note notes apple write down jot save idea',
-  places: 'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',
+  places:
+    'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',
   schedule:
     'remind reminder alarm timer wake every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
-  sheet: 'excel spreadsheet add up numbers table csv workbook sum total average column row cell chart formula google sheet calculate',
+  sheet:
+    'excel spreadsheet add up numbers table csv workbook sum total average column row cell chart formula google sheet calculate',
   skill: 'how way procedure teach learn recipe steps instruction rule',
   skill_admin: 'skill skills list unused improve new change teach',
   slack: 'slack channel dm direct message thread conversation colleague reaction emoji unread',
-  system: 'system program script code pull data feed stock price monitor watch automatic background works by itself',
+  system:
+    'system program script code pull data feed stock price monitor watch automatic background works by itself',
   telegram: 'telegram chat message group channel read search',
   tracker:
     'track tracking log record list expense expenses spend spent spending cost budget money habit weight run running sleep mood headache workout trip payment subscription inventory collection count total entry add table how much how many',

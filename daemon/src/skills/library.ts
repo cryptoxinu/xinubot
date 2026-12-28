@@ -232,9 +232,7 @@ export class Library implements SkillLibrary {
     const near = await nearness({ similar: similar(), clock, failed }, said, all);
     const found = findSkills(said, all, near);
     const lines = new Map(
-      free
-        .filter((s) => s.onlyByName !== true && lack(s.name))
-        .map((s) => [s.name, lineOf(s, settings)]),
+      free.filter((s) => s.onlyByName !== true && lack(s.name)).map((s) => [s.name, lineOf(s, settings)]),
     );
     const others =
       lines.size === 0 || found.some((f) => f.named)

@@ -39,7 +39,10 @@ test('daemon.starters: each new skill is offered at the wish that means it, and 
     const [, loaded = ''] = d.script.seen.slice(2 * i).map(textOf);
     assert.ok(d.server.calls()[2 * i]?.body.includes(`${name}: `), `${name} has its line in the index`);
     const found = await d.host.port('skills').find('primary', 'personal', wish);
-    assert.ok(found.some((f) => f.name === name), name);
+    assert.ok(
+      found.some((f) => f.name === name),
+      name,
+    );
     assert.ok(loaded.includes(`builtin:${name}`), name);
     assert.match(loaded, step, name);
   }

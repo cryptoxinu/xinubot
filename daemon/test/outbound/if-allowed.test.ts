@@ -217,13 +217,19 @@ test('sia.who_writes: whoever asks whether a person or a program writes hears fr
   assert.deepEqual(waiting(x, d), ['needs_owner', 'draft_review']);
   assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why: 'who_writes' } });
   const card = JSON.stringify(x.card(d).body);
-  assert.match(card, /did not send this by itself\. They ask who is writing: “Before that: am I talking to a bot\?”/);
+  assert.match(
+    card,
+    /did not send this by itself\. They ask who is writing: “Before that: am I talking to a bot\?”/,
+  );
   assert.doesNotMatch(card, /asksWho/);
   // The owner sends it, and has answered. The next answer goes as before.
   await x.send(d);
   await rest();
   assert.equal(x.service.done.length, 1);
-  talk.messages.push({ id: 'm4', from: null, at, text: 'It is me.' }, { id: 'm5', from: MIRA, at, text: 'Good. And the plan?' });
+  talk.messages.push(
+    { id: 'm4', from: null, at, text: 'It is me.' },
+    { id: 'm5', from: MIRA, at, text: 'Good. And the plan?' },
+  );
   const next = await answer(x, thread);
   assert.equal(x.states(next)[0], 'sent');
 });
