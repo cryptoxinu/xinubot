@@ -28,7 +28,7 @@ const search = call('memory', { op: 'search', query: 'launch date' });
 /** A mailbox that nothing leaves, beside the voices as they ship. */
 const withMail = (m: DaemonModule): DaemonModule => {
   if (m.name !== 'voices') return m;
-  const mail = new FixtureChannel().module();
+  const mail = new FixtureChannel().module(['mail']);
   return { ...m, wire: (h) => void (mail.wire(h), m.wire(h)) };
 };
 /** The model that writes has no other date than the one that the tool gives it. */
