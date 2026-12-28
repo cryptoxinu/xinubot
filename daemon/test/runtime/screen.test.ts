@@ -43,7 +43,7 @@ test('screen: long and blank texts: what is told block by block is what the mess
 test('screen.clean: running text says of itself whether the store would take it as it is', async (t) => {
   const x = await loopLab(t, [
     says('', [{ text: 'The boat leaves at noon.', chunks: 3 }]),
-    says('', [{ text: 'All is well. ', chunks: 2 }, { text: 'password: hunter2x\nGood night.' }]),
+    says('', [{ text: 'All is well. password: hunter2x\nGood night.', chunks: 2 }]),
   ]);
   const thread = x.thread();
   await x.ask(thread, 'when?');

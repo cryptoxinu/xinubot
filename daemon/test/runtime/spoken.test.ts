@@ -202,13 +202,16 @@ test('daemon.spoken: the first sentence of an answer is there to be read while t
   assert.deepEqual(d.rows("SELECT id FROM messages WHERE role = 'bot'"), [], 'the answer is not over');
   await modelClock.advance(1000);
   assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
-  await until('the rest', () => pieces().endsWith('pier two.'));
+  // What still waited to be sent comes with the stored message, which holds all of it.
+  const kept = d.rows("SELECT blocks FROM messages WHERE role = 'bot'").map((m) => String(m['blocks']));
+  assert.match(kept.join(''), /At noon\..*pier two\./);
   // Without a gap, and with the word that the store would take it as it is: only then does an app read it.
-  let length = 0;
+  const told = new Map<number, number>();
   for (const { frame } of d.phone.frames('message.delta')) {
-    const { text, cleanFrom } = frame['payload'] as { text: string; cleanFrom?: number };
-    assert.equal(cleanFrom, length);
-    length += text.length;
+    const p = frame['payload'] as { blockIndex: number; text: string; cleanFrom?: number };
+    const from = told.get(p.blockIndex) ?? 0;
+    assert.equal(p.cleanFrom, from);
+    told.set(p.blockIndex, from + p.text.length);
   }
   assert.ok(took < 5000, `${took} ms`);
 });

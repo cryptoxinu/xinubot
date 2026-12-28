@@ -337,7 +337,7 @@ public final class LiveTalk {
 
   private func says(_ words: String) {
     said = words
-    sinceWord = stamp(clock)
+    sinceWord = clock.stamp()
     waitForPause()
   }
 
@@ -646,8 +646,10 @@ public struct LiveLines: Sendable {
   }
 }
 
-/// How long it is since now.
-private func stamp<Time: Clock>(_ clock: Time) -> () -> Duration where Time.Duration == Duration {
-  let from = clock.now
-  return { from.duration(to: clock.now) }
+extension Clock where Duration == Swift.Duration {
+  /// How long it is since now.
+  fileprivate func stamp() -> () -> Swift.Duration {
+    let from = now
+    return { from.duration(to: now) }
+  }
 }
