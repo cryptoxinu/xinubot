@@ -126,6 +126,9 @@ const SAYS: Readonly<Record<RunEnd, string>> = {
   stopped: 'You stopped this before it was done.',
   failed: 'This ended before anything of it was done.',
 };
+/** Beside an answer that came without a look at anything. */
+export const nothingDone = ({ title }: Pick<TaskJson, 'title'>): string =>
+  `Nothing was done for ${flat(title)} in this answer.`;
 /** The words of code at the end of a run (rules 32, 34 and 35). Empty: everything is done and the answer says it. */
 export function wordsAtEnd(
   task: TaskJson,

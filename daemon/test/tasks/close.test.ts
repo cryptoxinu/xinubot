@@ -177,11 +177,31 @@ test('close: other work in one stretch and a word that all is done make no task 
   // Who asks back, and who only speaks of the task, owes no report. Neither of them is done.
   for (const [words, answer] of [
     ['Trip, please.', 'Where to?'],
-    ['Cancel the trip.', 'I will see to it.'],
+    ['Trip to Lisbon: how long was it?', 'It was a week.'],
   ] as const) {
     const run = await asks(words, says(answer));
     assert.equal(lines(run), '', words);
-    assert.notEqual(row(run).end, 'done', words);
+    // The row is there, so it is the end that says nothing and not a task that nobody began.
+    assert.equal(row(run).end, 'partly', words);
+  }
+});
+
+test('close: an answer about a task that was meant says in a word when nothing was done for it', async (t) => {
+  const { d, asks, lines, row } = await day(t);
+  const load = calls('skill', { op: 'load', name: 'trip' });
+  for (const [words, ...turns] of [
+    ['Trip to Lisbon with the children, something cheap.', says('Take the one at 400 EUR.')],
+    ['Trip on Friday: call it off.', says('It is called off.')],
+    ['Trip to Lisbon, could you?', load, says('Take the one at 400 EUR.')],
+  ] as const) {
+    const run = await asks(words, ...turns);
+    assert.equal(lines(run), 'Nothing was done for Trip in this answer.', words);
+    assert.equal(row(run).end, 'partly', words);
+    assert.equal(
+      d.rows("SELECT 1 FROM cards WHERE run_id = ? AND kind = 'question'", run).length,
+      0,
+      'one word, and no question beside it',
+    );
   }
 });
 

@@ -4,6 +4,7 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { askedOf, askedOn, atRest, bringBack, putAway } from '../trackers/at-rest.ts';
+import { aimsIn } from '../trackers/aims/rows.ts';
 import { collectionsIn, liveRows } from '../trackers/rows.ts';
 import type { Collection } from '../trackers/types.ts';
 import { aboutOf, remember, settled } from './behind.ts';
@@ -123,6 +124,11 @@ export function overOf(r: Reader, c: Collection, asked: number | null, now: numb
       };
   }
   if (!endsBySilence(c)) return null;
+  // While the owner wants to reach a number with it by a day, silence is what they hear of when the aim falls behind.
+  const isAimedAt = aimsIn(r, { space: c.space, collection: c.slug }).some(
+    ({ what }) => what.until !== undefined || what.every !== undefined,
+  );
+  if (isAimedAt) return null;
   const last = Math.max(
     numberAt(touchedAt(r, c)),
     ...entries.map((e) => Math.max(e.day <= today ? e.day : 0, numberAt(e.at))),

@@ -33,6 +33,7 @@ const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
   ],
   trn_: ['runId', 'SELECT run_id AS id FROM task_runs WHERE id = ?'],
   'kpt:': ['runId', "SELECT run_id AS id FROM kept_files WHERE 'kpt:' || id = ?"],
+  'aim:': ['messageId', "SELECT said AS id FROM aims WHERE 'aim:' || n = ?"],
   ern_: ['threadId', 'SELECT thread_id AS id FROM errands WHERE id = ?'],
   // `erl:<errand>:<rev>:<field>`
   'erl:': ['threadId', 'SELECT thread_id AS id FROM errands WHERE id = substr(?, 5, 30)'],
