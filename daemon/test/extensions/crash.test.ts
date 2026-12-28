@@ -116,10 +116,11 @@ test('git.crash: a kill during a fetch leaves no file, and the next start goes o
       web.asked.length = 0;
       d.phone.drop();
       const second = await d.asProcess(env);
-      // Nobody sends it again: Xinu Bot goes on with it by itself.
+      // Reading the list starts the module without posting the import again.
+      await shown(d);
+      await until('it was asked for once more', () => web.hits(REFS) > 0);
       const { state, report } = await ended(d, imports[0] ?? '');
       assert.equal(state, then, JSON.stringify(report));
-      assert.ok(web.asked.length > 0, 'it was asked for once more');
       const isThere = then === 'ready';
       if (!isThere) assert.match(report.message ?? '', /everybody can read/);
       assert.deepEqual(
@@ -211,6 +212,8 @@ test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin 
     const hits = web.hits(files);
     x.d.phone.drop();
     const one = await x.d.asProcess(env);
+    // The gateway is up before the plug-ins get their turn. Reading the list waits for that turn.
+    assert.equal((await shown(x.d))[0]?.state, 'files_changed');
     await until('its files are on their way', () => web.hits(files) > hits);
     one.child.kill('SIGKILL');
     assert.deepEqual(await one.ended, { code: null, signal: 'SIGKILL' });
@@ -220,7 +223,10 @@ test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin 
   serveMade(web, at, { pack });
   web.asked.length = 0;
   const d = await again();
-  await until('it is let be', () => d.lines.some((l) => l.includes('ended_twice')));
+  await until(
+    'the fetch is decided',
+    () => web.asked.length > 0 || d.lines.some((l) => l.includes('ended_twice')),
+  );
   assert.deepEqual([web.asked.length, await waiting(d)], [0, []]);
   assert.deepEqual(
     (await shown(d)).map((p) => [p.id, p.state]),
