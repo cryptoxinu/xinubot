@@ -77,7 +77,7 @@ releases/<version>/recipes.json        path and digest of every file of recipes/
 releases/<version>/made-from.json      commit, and the digests of daemon/src, proto/schema and recipes/
 ```
 
-**Commands.** `pnpm release` (the next step of the usual release), `pnpm release anew` (a new number, when one with a tag cannot be built), `pnpm release repair <commit>...`,
+**Commands.** `pnpm release` (the next step of the usual release), `pnpm release anew` (a new number, when one with a tag cannot be built or is let go of before anybody was offered it), `pnpm release repair <commit>...`,
 `pnpm release withdraw <version>`, `pnpm release state`. `pnpm kept make <version> <commit>`, `pnpm kept try [<version>]`,
 `pnpm kept prove [<version>]`, `pnpm kept versions`, `pnpm kept say <version> <folder>`; `pnpm kept leave <version> <folder>`, `use <folder>` and
 `return <folder>` for the way back, of which the first and the last are run from the tag of an older release and so never change; `pnpm try`,

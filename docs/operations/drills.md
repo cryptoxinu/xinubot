@@ -110,9 +110,10 @@ on the screen:
 signed without your touch. Write down these three numbers for each app in each round. All of them have to be 0.
 
 Hand it in with `scripts/owner-setup.sh <tag> finish <owner/name> <tag>`, in Terminal on your own Mac. The first time it puts
-the file `st69.json` into Downloads, with a place for each of the twelve rounds. When all are written down, the same line hands
-the file in and starts the workflow `release-offer`. That one checks everything once more, and then it waits for your word on
-GitHub. Before you give it, no Mac is offered the release.
+the file `st69.json` into Downloads, with a place for each of the twelve rounds. The same line, once more, names every
+round that is open or was taken out, an app that `refused` does not name, and a sheet that is older than seven days. Only when
+nothing is left does it hand the file in and start the workflow `release-offer`. That one checks everything once more, and then
+it waits for your word on GitHub. Before you give it, no Mac is offered the release.
 
 At a second Mac that does not work for Xinu Bot yet, the rounds there cannot be done. They are then not proven, and the
 release waits.
@@ -122,7 +123,7 @@ release waits.
 One line for each drill in the notes of the build (`PROGRESS.md`): the day, the version, passed or not, and what was open.
 No names, addresses, pictures or readings of your Mac: that file is public.
 
-If a drill fails, the release waits. The fault is repaired at its cause, and the whole drill is done again on the new
+If a drill fails, the release waits, and `pnpm release anew` lets go of that version. The fault is repaired at its cause, and the whole drill is done again on the new
 build. A result from another build does not count.
 
 ## For the builder: the check of a release
@@ -142,7 +143,8 @@ It ends with 0 only when every line says `pass`. The release has two halves:
    `--before-trials`. It ends with "waiting for the hand trials" when only the two files below are missing, and offers nothing.
 2. `release-offer.yml`, which `finish` starts, makes the evidence anew and asks for every line. Only then may you give your word.
 
-**When a line fails because something was away,** such as a service of the directory, choose "Re-run failed jobs" at that run. A
+**When a line fails because something was away,** such as a service of the directory, choose "Re-run failed jobs" at that run. The
+check then makes all its evidence anew, also days later. A
 service that stays away is taken out of that release: write `{ "id": …, "reason": … }` into
 `daemon/src/connections/directory-left-out.json`, and begin the release again. The reason stands in the evidence.
 

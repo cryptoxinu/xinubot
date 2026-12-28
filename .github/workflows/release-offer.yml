@@ -51,36 +51,12 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # What a Mac sees of both signed apps, as evidence for the check. It has no secret, and it asks Apple's own programs.
-  release_facts:
-    if: startsWith(github.ref, 'refs/tags/mac-v')
-    needs: signed
-    runs-on: xcode-27
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: host
-          path: ${{ runner.temp }}/out
-      - run: node evals/update/evidence-mac.ts "$RUNNER_TEMP/out" "$RUNNER_TEMP/facts" "$GITHUB_REF_NAME" "$GITHUB_SHA"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: facts
-          path: ${{ runner.temp }}/facts
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
   # Every requirement of lane L33, rule 19, on one line each, and here none may be missing.
   release_check:
     if: startsWith(github.ref, 'refs/tags/mac-v')
-    needs: [signed, release_facts]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    needs: signed
+    runs-on: xcode-27
+    timeout-minutes: 70
     permissions:
       contents: read
       checks: read
@@ -94,10 +70,9 @@ jobs:
         with:
           name: host
           path: ${{ runner.temp }}/out
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: facts
-          path: ${{ runner.temp }}/evidence
+      # What a Mac sees of both signed apps. It has no secret, and it asks Apple's own programs. It is made here and not in a job
+      # of its own: evidence counts for a day, and "Re-run failed jobs" would keep what another job had made.
+      - run: node evals/update/evidence-mac.ts "$RUNNER_TEMP/out" "$RUNNER_TEMP/evidence" "$GITHUB_REF_NAME" "$GITHUB_SHA"
       # What it cannot ask is missing afterwards, and the check then names it.
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -146,6 +121,10 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           fail() { echo "::error::$1"; exit 1; }
 
+          # One that was let go of (`pnpm release anew`) has another name, and nobody is ever offered it.
+          names=$(gh release list --limit 1000 --json tagName,name \
+            --jq ".[] | select(.tagName == \"$GITHUB_REF_NAME\") | .name")
+          [[ $names == "Xinu Host $version" ]] || fail 'this version was let go of, or its tag has another draft too'
           # The approval may come days later. Only the very files that were signed and checked go to a Mac.
           mkdir "$work/draft"
           gh release download "$GITHUB_REF_NAME" --dir "$work/draft"
