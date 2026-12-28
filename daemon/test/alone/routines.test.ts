@@ -82,6 +82,46 @@ for (const [name, sleeps] of [
     assert.equal(notices(x, 'automation_late').length, 1);
   });
 
+test('alone.long_routine: a routine with many steps over many hours goes to its end, and its result reaches the closed phone', async (t) => {
+  const PARTS = 40;
+  let done = 0;
+  const desk = fakeTool('desk', {
+    read: {
+      does: () => {
+        x.d.later(HOUR / 4);
+        return words(`Part ${++done} is read.`);
+      },
+    },
+  });
+  const show = shows();
+  const x = await alone(
+    t,
+    () => (done < PARTS ? calls({ name: 'desk', args: { op: 'read', n: done } }) : show()),
+    { tools: [desk] },
+  );
+  const money = { perRunMicro: 5_000_000, perDayMicro: 5_000_000 };
+  await automationApp(x.d.phone).on(daily({ tools: ['desk'], budget: money }));
+  x.d.phone.close();
+  assert.equal(await x.comes('shop'), 'done', x.why());
+  assert.equal(done, PARTS);
+  await x.hears((p) => p.body === FOUND);
+});
+
+test('alone.stuck_routine: one that brings nothing new ends without a question, and its next time comes', async (t) => {
+  let isStuck = true;
+  const desk = fakeTool('desk', { read: { does: () => words('The same page.') } });
+  const show = shows();
+  const x = await alone(t, () => (isStuck ? calls({ name: 'desk', args: { op: 'read' } }) : show()), {
+    tools: [desk],
+  });
+  await automationApp(x.d.phone).on(daily({ tools: ['desk'] }));
+  x.d.phone.close();
+  assert.equal(await x.comes('shop'), 'failed', x.why());
+  isStuck = false;
+  assert.equal(await x.comes('shop'), 'done', x.why());
+  assert.deepEqual(notices(x, 'long_work_waits'), []);
+});
+
 test('alone.mail: a mail that comes starts the work for it, and its result reaches the closed phone', async (t) => {
   const web = await startFixtureWeb(t);
   const world = mailWorld(web);

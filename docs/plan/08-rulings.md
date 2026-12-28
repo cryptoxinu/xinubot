@@ -10509,7 +10509,8 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    longer good, until they sign in; a restore, until they have signed it back.
 3. **Long work has no last hour** unless the owner named one. Without progress it asks. A task that one bot hands to another
    is such work too, with money and a talk of its own (this takes tasks out of R-506, point 5): it goes on leg by leg, and what
-   it waits for waits as long as the order behind it does. A question to another bot and a child are bounded as before.
+   it waits for waits as long as the order behind it does. One time of a routine has no last step and no last hour either: what
+   it may cost was agreed, and that ends it. Where long work would ask whether to go on, a routine ends, and says so. A question to another bot and a child are bounded as before.
 4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
    than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
    nothing of the time between is made up for.

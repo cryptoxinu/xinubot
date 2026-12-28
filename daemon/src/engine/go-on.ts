@@ -92,6 +92,20 @@ export function limitReason(e: Engine, r: Reader, run: Run): string {
   return no === null ? 'budget' : waitReason(no);
 }
 
+/**
+ * How a routine without a mandate ends where long work would wait for the owner: what one time of it may cost was agreed, and
+ * its next time comes anyway. Null: it waits, as when it is paused.
+ */
+export function endOfFiring(e: Engine, t: Tx, run: Run, why: string): End | null {
+  if (run.leg === undefined || run.automation === undefined || run.mandate !== undefined) return null;
+  if (why === 'no_progress') return { state: 'failed', reason: why };
+  // It was taken away, or the time that the owner gave it is over.
+  if (why === 'mandate') return { state: 'cancelled', reason: 'owner' };
+  if (why !== 'budget') return null;
+  const no = e.budget.refusal(t, run.id, Math.max(needed(e, t, run), 1));
+  return { state: 'out_of_budget', reason: e.budget.reasonFor(t, run.id, no?.limit ?? 'run') };
+}
+
 /** What has become of the mandate and of the automation that a run began under. */
 function orderStands(t: Tx, run: Run, now: number): HoldReason | null {
   if (run.mandate !== undefined && !inForce(t, run.mandate, attendedTime(t, now))) return 'mandate';
