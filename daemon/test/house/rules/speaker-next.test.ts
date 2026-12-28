@@ -44,6 +44,7 @@ async function rooms(t: TestContext, together = true) {
   if (together) speakers.joins(member, lead);
   const memberLost = new Set<string>();
   const lost = new Set<string>();
+  const gate: { reply?: (ref: string, action: string) => Promise<void> | undefined } = {};
   t.mock.method(ByNear.prototype, 'ask', (thing: string, { soap }: NearQuestion) => {
     const ref = thing.slice('sonos:'.length);
     const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
@@ -52,7 +53,7 @@ async function rooms(t: TestContext, together = true) {
       return Promise.reject(new XinuError('house_no_answer', 'The room did not answer.'));
     if (ref === lead.ref && lost.has(action) && (action !== 'GetPositionInfo' || lead.at > 0))
       return Promise.reject(new XinuError('house_no_answer', 'The answer was lost.'));
-    return Promise.resolve(answer);
+    return gate.reply?.(ref, action)?.then(() => answer) ?? Promise.resolve(answer);
   });
   for (const s of speakers.speakers) home.others.add(await speakers.on(s));
   await d.host.port('house').find();
@@ -106,7 +107,48 @@ async function rooms(t: TestContext, together = true) {
     );
     return log(again);
   };
-  return { d, speakers, lead, member, id, tap, make, run, log, skips, memberLost, lost, restart };
+  return { d, speakers, lead, member, id, tap, make, run, log, skips, memberLost, lost, restart, gate };
+}
+
+for (const playing of [true, false]) {
+  const state = playing ? 'playing' : 'paused';
+  test(`daemon.rule_next: concurrent leaders share one skip after a delayed ${state} reply`, async (t) => {
+    const { speakers, lead, member, make, run, log, gate } = await rooms(t, false);
+    const slug = await make('Arrival music', 'i_arrive');
+    member.play = playing ? 'PLAYING' : 'PAUSED_PLAYBACK';
+    const kitchen = Promise.withResolvers<void>();
+    const bath = Promise.withResolvers<void>();
+    // Both have found separate queues. Bath joins before Kitchen checks whom it will advance.
+    gate.reply = (ref, action) => {
+      if (action !== 'GetTransportInfo') return;
+      if (ref === lead.ref) return kitchen.promise;
+      speakers.joins(member, lead);
+      kitchen.resolve();
+      return bath.promise;
+    };
+    try {
+      await run(slug);
+      await until('Kitchen confirms its skip', () => log().some((r) => r['result'] === 'confirmed'));
+      speakers.parts(lead);
+      assert.equal(member.at, 1);
+      member.volume = 90;
+    } finally {
+      delete gate.reply;
+      kitchen.resolve();
+      bath.resolve();
+    }
+    await until('both rooms answer', () => log().length === 2 && log().every((r) => r['result'] !== 'sent'));
+    assert.deepEqual(
+      member.asked.filter((a) => a === 'Next' || a.startsWith('SetVolume')),
+      [],
+      'Bath must not write after inheriting the advanced queue',
+    );
+    assert.equal(member.at, 1);
+    assert.deepEqual(
+      log().map((r) => r['result']),
+      ['confirmed', 'confirmed'],
+    );
+  });
 }
 
 for (const uncertain of [false, true]) {
@@ -139,45 +181,54 @@ for (const uncertain of [false, true]) {
 for (const resume of ['retry', 'restart']) {
   for (const uncertain of [false, true]) {
     const answer = uncertain ? 'no_answer' : 'confirmed';
-    test(`daemon.rule_next: leader handoff on ${resume} keeps one ${answer} skip`, async (t) => {
-      const { d, speakers, lead, member, id, make, run, log, memberLost, lost, restart } = await rooms(t);
-      const slug = await make('Arrival music', 'i_arrive', uncertain ? [member] : [lead, member]);
-      const bath = id(member);
-      if (uncertain) {
-        lost.add('Next');
-        lost.add('GetPositionInfo');
-      } else memberLost.add('GetMediaInfo');
-      await run(slug);
-      const count = uncertain ? 1 : 2;
-      await until(
-        'the first attempt finishes',
-        () => log().length === count && log().every((r) => r['result'] !== 'sent'),
-      );
-      assert.deepEqual(
-        log().map((r) => r['result']),
-        uncertain ? ['no_answer'] : ['confirmed', 'no_answer'],
-      );
-      const cause = String(log()[0]?.['cause']);
-      speakers.parts(lead);
-      speakers.joins(lead, member);
-      assert.equal(member.at, 1);
-      lost.clear();
-      memberLost.clear();
-      if (resume === 'retry') {
-        await d.waited(10_001);
-        await until('Bath answers', () => log().length > count && log()[count]?.['result'] !== 'sent');
-      }
-      const rows = resume === 'retry' ? log() : await restart(cause);
-      const retry = rows.slice(count).findLast((r) => r['part_id'] === bath);
-      assert.equal(retry?.['cause'], cause);
-      assert.deepEqual(
-        [lead, member].map((s) => s.asked.filter((a) => a === 'Next').length),
-        [1, 0],
-        'only Kitchen advanced the queue',
-      );
-      assert.equal(member.at, 1);
-      assert.equal(retry?.['result'], answer);
-    });
+    for (const newcomer of [false, true]) {
+      const change = newcomer ? 'new leader' : 'leader handoff';
+      test(`daemon.rule_next: ${change} on ${resume} keeps one ${answer} skip`, async (t) => {
+        const { d, speakers, lead, member, id, make, run, log, memberLost, lost, restart } = await rooms(t);
+        const slug = await make('Arrival music', 'i_arrive', uncertain ? [member] : [lead, member]);
+        const bath = id(member);
+        if (uncertain) {
+          lost.add('Next');
+          lost.add('GetPositionInfo');
+        } else memberLost.add('GetMediaInfo');
+        await run(slug);
+        const count = uncertain ? 1 : 2;
+        await until(
+          'the first attempt finishes',
+          () => log().length === count && log().every((r) => r['result'] !== 'sent'),
+        );
+        assert.deepEqual(
+          log().map((r) => r['result']),
+          uncertain ? ['no_answer'] : ['confirmed', 'no_answer'],
+        );
+        const cause = String(log()[0]?.['cause']);
+        const heir = newcomer ? speakers.speaker('Hall') : member;
+        if (newcomer) {
+          // Hall joined after Next. It takes the queue and Bath comes back under its new leader.
+          speakers.joins(heir, lead);
+          speakers.parts(member);
+        }
+        speakers.parts(lead);
+        speakers.joins(newcomer ? member : lead, heir);
+        assert.equal(heir.at, 1);
+        lost.clear();
+        memberLost.clear();
+        if (resume === 'retry') {
+          await d.waited(10_001);
+          await until('Bath answers', () => log().length > count && log()[count]?.['result'] !== 'sent');
+        }
+        const rows = resume === 'retry' ? log() : await restart(cause);
+        const retry = rows.slice(count).findLast((r) => r['part_id'] === bath);
+        assert.equal(retry?.['cause'], cause);
+        assert.deepEqual(
+          speakers.speakers.map((s) => s.asked.filter((a) => a === 'Next').length),
+          newcomer ? [1, 0, 0] : [1, 0],
+          'only Kitchen advanced the queue',
+        );
+        assert.equal(heir.at, 1);
+        assert.equal(retry?.['result'], answer);
+      });
+    }
   }
 
   for (const change of ['leader', 'membership', 'source']) {
