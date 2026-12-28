@@ -88,6 +88,14 @@ import XinuVerify
     #expect(model.tryOut(.cameLater, of: "another")?.step == .open)
   }
 
+  @Test func aCopyWithoutAnIdCannotBeDeletedFromThePage() throws {
+    for state in [TryStatus.State.making, .on, .stopped] {
+      let status = TryStatus(state: state, limitMicro: 1_000_000)
+      let look = try #require(TryOutLook.now(status, end: nil))
+      #expect(!look.canDelete)
+    }
+  }
+
   @Test func onlyTheCopyThatThePageShowsIsDeleted() async throws {
     let (demo, model) = try await page()
     await demo.daemon.tries(on: FakeDaemon())
