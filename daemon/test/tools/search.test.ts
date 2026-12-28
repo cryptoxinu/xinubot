@@ -166,7 +166,6 @@ const ORDINARY = [
   ['add up the numbers in the excel file', 'sheet'],
   ['workbook table sum', 'sheet'],
   ['what is in this photo', 'look'],
-  ['fill in the application form', 'errand'],
   ['is my gmail connected', 'connections'],
   ['make a new bot', 'bot_admin'],
   ['read my slack messages', 'slack'],

@@ -23,13 +23,14 @@ test('daemon.long_texts: a bot whose texts in Russian are as long as they may be
   const rules = Array.from({ length: 4 }, (_, i) => russian(990, `ПРАВИЛО${i}`).replaceAll('\n', ' ').trim());
   const corrections = rules.map((r) => `- 09:30 [personal] ${r} {src: msg_1; origin: owner}\n`).join('');
   const files = [...texts, { path: 'bots/primary/corrections.md', text: corrections }];
-  assert.ok(files.reduce((n, f) => n + textTokens(f.text), 0) > PREFIX_CAP * 0.7);
   d.store.tx((tx) =>
     d.host.port('homeRepo').commitIn(tx, {
       ...{ verb: 'edit', origin: 'owner', actor: { kind: 'system', job: 'test' }, files },
     }),
   );
   assert.equal(await d.ask(await d.thread(), 'Привет'), 'succeeded', d.lines.slice(-8).join(''));
+  const fixed = (d.script.seen.at(-1)?.head ?? []).reduce((n, h) => n + textTokens(h.body), 0);
+  assert.ok(fixed > PREFIX_CAP, `more than what ships may take: ${fixed}`);
   const asked = d.server.calls().at(-1)?.body ?? '';
   for (const end of ['КОНЕЦ0', 'КОНЕЦ1', 'КОНЕЦ2', 'КОНЕЦ3', ...rules.map((_, i) => `ПРАВИЛО${i}`)])
     assert.ok(asked.includes(end), `${end} is not in the request`);

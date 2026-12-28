@@ -81,7 +81,11 @@ test('daemon.find.reached: a bot is told that files can be found, finds the tool
     'but each says that there is one',
   );
   const [none = '', tool = '', file = ''] = asked.map((s) => textOf(s).replaceAll('\\', ''));
-  assert.match(tool, /"tools":\[\{"name":"find_file","operation":"search"/, 'the first of what was found');
+  assert.match(
+    tool,
+    /"tools":\[\{"name":"find_file","description":"[^"]*","operations":\{"search"/,
+    'the first of what was found',
+  );
   assert.match(file, /"name":"Lease Garden Street\.pdf"/);
   const sizes = [textTokens(tool) - textTokens(none), textTokens(file) - textTokens(tool)];
   t.diagnostic(`tokens of the tool and of the answer: ${sizes.join(', ')}`);
