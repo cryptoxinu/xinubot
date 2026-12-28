@@ -143,9 +143,9 @@ export class Player {
     };
   }
   async volume(): Promise<number> {
-    const n = Number(textOf(await this.#sound('GetVolume'), 'CurrentVolume') ?? NaN);
-    if (!Number.isInteger(n) || n < 0 || n > 100) throw new ConnectionError('bad_answer');
-    return n;
+    const raw = textOf(await this.#sound('GetVolume'), 'CurrentVolume')?.trim() ?? '';
+    if (!/^[0-9]+$/u.test(raw) || Number(raw) > 100) throw new ConnectionError('bad_answer');
+    return Number(raw);
   }
   async isMuted(): Promise<boolean> {
     return textOf(await this.#sound('GetMute'), 'CurrentMute') === '1';
