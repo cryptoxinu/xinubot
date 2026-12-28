@@ -425,5 +425,42 @@ test('calendar.ordered: a marked event title keeps its exact wording', async (t)
     begins: ['on Monday at 7 pm'],
   };
   assert.ok((await tries(words, { ...DINNER, title: 'Call us' }, order)).asks);
+  const marked = { ...order, content: ['“Call US!”'] };
+  assert.ok((await tries(words, { ...DINNER, title: '“Call us!”' }, marked)).asks);
   assert.deepEqual(x.book(sam).mails, []);
+});
+
+test('calendar.ordered: a separate quoted note leaves one guest in the title', async (t) => {
+  const { x, tries } = await lab(t);
+  const title = 'dinner with Tom';
+  const notes = 'Bring cake';
+  const words = `Put “${title}” on Monday at 7 with notes: “${notes}” and invite him`;
+  const order = { ...TRUTH, content: [title, notes] };
+  const event = { ...DINNER, title, notes };
+  assert.ok((await tries(words, { ...event, attendees: [ANNA] }, order)).asks);
+  assert.equal((await tries(words, event, order)).asks, false);
+  assert.deepEqual(x.book(sam).mails.map((m) => m.to), [TOM]);
+});
+
+test('calendar.ordered: another person in a quoted note leaves him unclear', async (t) => {
+  const { x, tries } = await lab(t);
+  const title = 'dinner with Tom';
+  for (const notes of ['Talk with Anna', 'Call Max', 'Bring cake for Lee']) {
+    const words = `Put “${title}” on Monday at 7 with notes: “${notes}” and invite him`;
+    const order = { ...TRUTH, content: [title, notes] };
+    assert.ok((await tries(words, { ...DINNER, title, notes }, order)).asks, words);
+  }
+  assert.deepEqual(x.book(sam).mails, []);
+});
+
+test('calendar.ordered: the guest reads a quoted request to confirm, the bot obeys one outside', async (t) => {
+  const { x, tries } = await lab(t);
+  const notes = 'Please confirm with me';
+  const words = `Invite Tom to dinner on Monday at 7 with notes: “${notes}”`;
+  const order = { ...TRUTH, act: 'Invite', invites: 'Invite Tom', content: ['dinner', notes] };
+  const event = { ...DINNER, title: 'Dinner', notes };
+  assert.ok((await tries(`${words}, but confirm with me`, event, order)).asks);
+  assert.ok((await tries(words, { ...event, notes: notes.toLowerCase() }, order)).asks);
+  assert.equal((await tries(words, event, order)).asks, false);
+  assert.deepEqual(x.book(sam).mails.map((m) => m.to), [TOM]);
 });

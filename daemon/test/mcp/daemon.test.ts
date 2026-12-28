@@ -97,8 +97,10 @@ test('mcp.daemon: the owner adds a server with a key, a bot finds its tool and a
 
 test('mcp.daemon_ordered: what the owner says word for word goes by "Always", and a yes of the model alone does not', async (t) => {
   const web = await startFixtureWeb(t);
+  const channel = { type: 'string', default: 'C123' };
+  const inputSchema = { ...schema, properties: { ...schema.properties, channel_id: channel } };
   const s = fakeServer(web, {
-    tools: [{ name: 'make_task', description: 'Makes one', inputSchema: schema }],
+    tools: [{ name: 'make_task', description: 'Makes one', inputSchema }],
   });
   // The id has the name in the configuration and the word of the owner.
   const make = use('mcp:tickets-tickets:make_task', { title: 'Red' });
@@ -151,6 +153,12 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
   assert.deepEqual([s.calls.length, questions.length], [2, 2]);
   assert.match(cards().at(-1)?.body.rule ?? '', /tight\.disclosure/);
   assert.match(questions[1] ?? '', /<owner_said>\nid: \S+\nAdd Red to Tickets tomorrow\.\n<\/owner_said>/);
+
+  const directed = use('mcp:tickets-tickets:make_task', { title: 'Red', channel_id: 'C123' });
+  turns.push(find('make a task'), directed, says('It is made.'));
+  assert.equal(await d.ask(await knowing(), 'Add Red to Tickets.'), 'needs_owner');
+  assert.equal(s.calls.length, 2);
+  assert.match(JSON.stringify(cards().at(-1)?.body), /C123/);
 });
 
 test('prefix.tokens: ten servers with sixty tools cost at most 150 tokens, and the next fifty nothing', async (t) => {

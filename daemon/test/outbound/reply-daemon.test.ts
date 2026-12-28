@@ -233,7 +233,7 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
         intent: 'send_if_allowed',
       }),
     );
-    const message = output === undefined ? words : `“${words}”`;
+    const message = output === undefined || words.startsWith('“') ? words : `“${words}”`;
     const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${message}`);
     const [draft] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
@@ -258,10 +258,19 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     await send('Call US!', 'Call US!'),
   ];
   assert.deepEqual(states, ['succeeded', 'needs_owner', 'needs_owner', 'needs_owner', 'succeeded']);
-  assert.equal(questions.length, 7);
+  const prose = 'We were all friends at one point';
+  const more = [
+    await send('Red at twenty past seven'),
+    await send('Red as soon as Max agrees'),
+    await send('Red please send it quietly'),
+    await send('“Call US!”', '“Call us!”'),
+    await send(prose),
+  ];
+  assert.deepEqual(more, ['needs_owner', 'needs_owner', 'needs_owner', 'needs_owner', 'succeeded']);
+  assert.equal(questions.length, 12);
   assert.deepEqual(
     mails.taken.map((m) => m.text),
-    [plain, friendly, 'Call US!'],
+    [plain, friendly, 'Call US!', prose],
   );
-  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 4);
+  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 8);
 });

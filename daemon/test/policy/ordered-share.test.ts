@@ -1103,6 +1103,19 @@ for (const fixed of fixedRecipients)
     assert.deepEqual(await x.answers(`Send Red to Tickets Bcc ${ANNA}.`, call, read), ['allow']);
   });
 
+const fixedChannels: JsonObject[] = [{ default: 'C123' }, { const: 'C123' }, { enum: ['C123'] }];
+for (const fixed of fixedChannels)
+  test(`policy.ordered: a channel id supplied with its schema ${Object.keys(fixed).join()} counts`, async (t) => {
+    const properties = { note: { type: 'string' }, channel_id: { type: 'string', ...fixed } };
+    const x = await lab(t, { schema: { type: 'object', properties } });
+    const w = await chat(x, WORDS, ['Red']);
+    const call = mcp(x.p.server, { ...RED_NOTE, channel_id: 'C123' });
+    const { decision } = await x.p.act(w.ctx, call);
+    await w.end();
+    assert.equal(decision.answer, 'ask');
+    assert.deepEqual(x.p.service.done, []);
+  });
+
 test('policy.ordered: a list cannot take a clock time into its last item', async (t) => {
   const x = await lab(t);
   const w = await chat(x, 'Add to Tickets: Red and Blue at seven', ['Red', 'Blue at seven']);
@@ -1114,6 +1127,11 @@ test('policy.ordered: a list cannot take a clock time into its last item', async
 
 for (const [act, text] of [
   ['Send', 'Red only after Max agrees'],
+  ['Send', 'Red as soon as Max agrees'],
+  ['Envia', 'Vermelho assim que Max confirmar'],
+  ['Send', 'Red please send it quietly'],
+  ['Send', 'Red at twenty past seven'],
+  ['Send', 'Red at five minutes to eight'],
   ['Send', 'Red at noon'],
   ['Send', 'Red at midnight'],
   ['Schick', 'Rot um Mitternacht'],
@@ -1168,6 +1186,10 @@ test('policy.ordered: a list keeps the time outside each item unless marked', as
     ['Agrega', 'a Tickets:', 'y', 'Rojo a las siete'],
     ['Add', 'to Tickets:', '\n', 'Red only after Max agrees'],
     ['Add', 'to Tickets:', '\n', 'Red at noon'],
+    ['Add', 'to Tickets:', '\n', 'Red at twenty past seven'],
+    ['Add', 'to Tickets:', 'and', 'Red at twenty past seven'],
+    ['Add', 'to Tickets:', '\n', 'Red as soon as Max agrees'],
+    ['Add', 'to Tickets:', '\n', 'Red please send it quietly'],
   ] as const) {
     const read = truth(several(act, 'Blue', text));
     for (const marked of [true, false]) {
@@ -1186,4 +1208,24 @@ test('policy.ordered: a quoted list item cannot be sent with different wording',
   const read = truth(several('Add', 'Red', 'Call US!'));
   assert.deepEqual(await x.answers(words, x.call('Call US!'), read), ['allow']);
   assert.deepEqual(await x.answers(words, x.call('Call us'), read), ['ask']);
+});
+
+test('policy.ordered: marks inside the reader quotation still preserve the literal text', async (t) => {
+  const x = await lab(t);
+  const text = '“Call US!”';
+  const w = await chat(x, `Send ${ANN}: ${text}`, [text], [ANN]);
+  const { decision } = await x.p.act(w.ctx, x.call('“Call us!”', ANN));
+  await w.end();
+  assert.equal(decision.answer, 'ask');
+  assert.deepEqual(x.p.service.texts(), []);
+});
+
+test('policy.ordered: a count in ordinary prose is not an hour', async (t) => {
+  const x = await lab(t);
+  const text = 'We were all friends at one point';
+  const w = await chat(x, `Send ${ANN}: ${text}`, [text], [ANN]);
+  const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
+  await w.end();
+  assert.equal(decision.answer, 'allow');
+  assert.deepEqual(x.p.service.texts(), [text]);
 });
