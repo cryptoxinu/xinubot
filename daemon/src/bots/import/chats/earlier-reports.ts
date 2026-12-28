@@ -80,9 +80,9 @@ function summaries(
     const complete = paths.length === total;
     // On a keep these are only candidates. Even an unchanged file can be a later arrival.
     if (source === 'keep') {
-      if (complete && first.files === total + MOST_FILE_NAMES && first.outcome === 'unchanged') {
-        covered.set(folder, { first, tail: marks });
-      }
+      if (!complete || first.files !== total + MOST_FILE_NAMES) continue;
+      const changed = first.reason === 'changed' && marks.every((m) => m !== 'many' && m.length > 0);
+      if (changed || first.outcome === 'unchanged') covered.set(folder, { first, tail: marks });
       continue;
     }
     if (complete && first.files === total + MOST_FILE_NAMES) {
@@ -195,7 +195,7 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
     if (upgrade) {
       // Keep every visible mark, even if an earlier purge has since cleared its label.
       if (files === undefined || files <= MOST_FILE_NAMES || item.of === undefined) return item;
-      if (origin === 'keep') {
+      if (origin === 'keep' && item.reason !== 'changed') {
         if (item.outcome !== 'unchanged' || item.of.length <= MOST_FILE_NAMES) return item;
       } else if (summary === undefined || item.of[MOST_FILE_NAMES] !== 'many') return item;
     } else if (item.of !== undefined) return item;
@@ -209,6 +209,9 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
     }
     const { tail, first, shared } = summary;
     if (origin === 'keep') {
+      // A changed file could be imported separately later. Keep the counted marks
+      // together and require the check for surviving replacements at purge time.
+      if (item.reason === 'changed') return { ...item, of, talks: tail.flat() };
       // Older recoveries put the guessed membership in one slot. Keep only verified
       // coverage, once for the whole group, without assigning keys to hidden paths.
       if (coversEarlier(t, report, [...of, ...tail])) return { ...item, of, talks: tail.flat() };
@@ -241,8 +244,9 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
              SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
                AND x.value ->> '$.files' > ?1
                AND ((source_blob IS NULL AND report ->> '$.error' IS NULL AND report ->> '$.chatsBy' IS NULL
-                   AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, '$.talks') IS NULL
-                   AND json_array_length(x.value, '$.of') > ?1)
+                   AND json_type(x.value, '$.talks') IS NULL
+                   AND ((x.value ->> '$.outcome' = 'unchanged' AND json_array_length(x.value, '$.of') > ?1)
+                     OR (x.value ->> '$.reason' = 'changed' AND x.value ->> ?2 = 'many')))
                  OR (report ->> '$.error' IS NOT NULL AND json_type(x.value, '$.talks') = 'array'
                    AND (x.value ->> ?2 = 'many' OR (report ->> '$.chats.leftOut' > 0
                      AND json_array_length(x.value, '$.of') = ?1)))
