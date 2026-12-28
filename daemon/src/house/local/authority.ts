@@ -1,6 +1,6 @@
 import type { Duplex } from 'node:stream';
 import type { Json, OwnerHouseAct, OwnerHouseChoice, OwnerSigned } from '@xinu/proto';
-import { canonicalJson, parseSignedBody, verifySignature } from '@xinu/proto/signing';
+import { canonicalJson, parseCanonical, verifySignature } from '@xinu/proto/canonical';
 import type { Clock } from '../../ports.ts';
 import type { Ability, Value } from '../model.ts';
 import type { ApprovalKey, SaidKeys } from '../ports.ts';
@@ -49,13 +49,8 @@ export class Authorities implements Ear {
     const known = this.#known;
     const key = known?.keys.get(signed.keyId);
     if (known === null || key === undefined) return false;
-    let body: OwnerHouseAct | OwnerHouseChoice;
-    try {
-      body = parseSignedBody(signed.body, ['house_act', 'house_choice']);
-    } catch {
-      return false;
-    }
-    if (!verifySignature(signed.body, signed.signature, key.pub)) return false;
+    const body = bodyIn(signed.body);
+    if (body === null || !verifySignature(signed.body, signed.signature, key.pub)) return false;
     if (body.deviceId !== key.device || body.epoch !== known.epoch || body.part !== w.part) return false;
     return body.kind === 'house_act' ? this.#isOfNow(body, w) : lets(body, w);
   }
@@ -72,6 +67,35 @@ export class Authorities implements Ear {
     this.#used.set(body.nonce, body.at + ACT_MS + SLIP_MS);
     return true;
   }
+}
+
+const COMMON = ['v', 'kind', 'expiresAt', 'epoch', 'deviceId', 'nonce', 'part', 'name'];
+const FIELDS: Readonly<Record<string, readonly string[]>> = {
+  house_act: [...COMMON, 'ability', 'value', 'at'],
+  house_choice: [...COMMON, 'choice', 'min', 'max'],
+};
+const NUMBERS: ReadonlySet<string> = new Set(['v', 'expiresAt', 'epoch', 'at', 'min', 'max']);
+/**
+ * The two bodies that count here, or null. Read by hand: `xinud` has held them against the schema, and the validators of
+ * the whole protocol would take more memory than all else in this program that rests.
+ */
+function bodyIn(text: string): OwnerHouseAct | OwnerHouseChoice | null {
+  let v: Json;
+  try {
+    v = parseCanonical(text);
+  } catch {
+    return null;
+  }
+  if (typeof v !== 'object' || v === null || Array.isArray(v) || v['v'] !== 1) return null;
+  const kind = v['kind'];
+  const fields = typeof kind === 'string' && Object.hasOwn(FIELDS, kind) ? FIELDS[kind] : undefined;
+  if (fields === undefined || Object.keys(v).some((k) => !fields.includes(k))) return null;
+  const needed = kind === 'house_act' ? fields : COMMON;
+  const isGood = Object.entries(v).every(
+    ([k, x]) => k === 'value' || typeof x === (NUMBERS.has(k) ? 'number' : 'string'),
+  );
+  if (!isGood || needed.some((k) => !Object.hasOwn(v, k))) return null;
+  return v as unknown as OwnerHouseAct | OwnerHouseChoice;
 }
 
 /** A choice stands until it is taken back, so the time of its signing says nothing. */
