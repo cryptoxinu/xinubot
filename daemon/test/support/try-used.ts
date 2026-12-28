@@ -21,6 +21,10 @@ export const holding = (root: string): string[] =>
 export async function used(t: TestContext, o: Parameters<typeof wholeDaemon>[2] = {}): Promise<WholeDaemon> {
   const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES, ...o });
   await tryOut(d);
+  await markCopy(d);
+  return d;
+}
+export async function markCopy(d: WholeDaemon): Promise<void> {
   const { thread } = (await d.phone.change('POST', '/try/on/threads', {
     ...{ bot: 'primary', space: 'personal' },
   })) as { thread: { id: string } };
@@ -28,7 +32,6 @@ export async function used(t: TestContext, o: Parameters<typeof wholeDaemon>[2] 
     blocks: [{ type: 'text', text: WORD, inputKind: 'typed' }],
   });
   assert.ok(holding(d.root).length > 0);
-  return d;
 }
 /** Nothing of it is there: no file, no row, no line of the log. */
 export async function gone(d: WholeDaemon, phone = d.phone): Promise<void> {

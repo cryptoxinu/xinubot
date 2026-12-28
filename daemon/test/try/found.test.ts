@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, TryStatus } from '@xinu/proto';
@@ -67,7 +67,7 @@ test('try.found: what the vault takes out of the messages ends the copy, and a n
   const [m] = d.rows("SELECT id FROM messages WHERE blocks LIKE '%marigoldfield%' AND role = 'owner'");
   await d.phone.change('POST', '/vault/save', { messageId: String(m?.['id']) });
   await tryIsGone(d);
-  assert.ok(new TryFolder(d.root).isEmpty());
+  assert.deepEqual(readdirSync(join(d.root, 'try')), []);
   await tryOut(d);
   assert.notEqual(noteOf(d).id, first);
 });
@@ -190,7 +190,7 @@ test('try.found: until the last file is away it is said that it is being removed
   }
   await d.waited(5_000);
   await tryIsGone(d);
-  assert.ok(new TryFolder(d.root).isEmpty());
+  assert.deepEqual(readdirSync(join(d.root, 'try')), []);
 });
 
 test('try.found: a limit of the model that a try-out runs into holds back no question of the real bots', async (t) => {

@@ -39,10 +39,7 @@ async function offered(t: TestContext): Promise<{ u: Updating; laid: string[] }>
   };
   return { u: await updating(t, [says('Yes.')], { tries }), laid };
 }
-const left = (u: Updating): string[] => {
-  const folder = join(u.d.root, 'try');
-  return existsSync(folder) ? readdirSync(folder) : [];
-};
+const left = (u: Updating): string[] => readdirSync(join(u.d.root, 'try'));
 const ID = '0a1b2c3d';
 /** The versions as which programs run on the copy of this daemon. */
 const running = (u: Updating, program = ''): string[] =>
