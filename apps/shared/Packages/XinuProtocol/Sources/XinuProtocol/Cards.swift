@@ -954,12 +954,62 @@ public struct SignInCard: Codable, Sendable, Equatable {
   public var reason: String
   public var name: String?
   public var ahead: Millis?
+  public var of: Of?
+  public var site: SitePage?
 
-  public init(accountId: AccountId, reason: String, name: String? = nil, ahead: Millis? = nil) {
+  public init(accountId: AccountId, reason: String, name: String? = nil, ahead: Millis? = nil, of: Of? = nil, site: SitePage? = nil) {
     self.accountId = accountId
     self.reason = reason
     self.name = name
     self.ahead = ahead
+    self.of = of
+    self.site = site
+  }
+
+  public enum Of: OpenEnum {
+    case connection
+    case modelPlan
+    case site
+    case unknown(String)
+
+    public static let known: [Self] = [.connection, .modelPlan, .site]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connection": self = .connection
+      case "model_plan": self = .modelPlan
+      case "site": self = .site
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connection: "connection"
+      case .modelPlan: "model_plan"
+      case .site: "site"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A page of the bot's browser that waits until until for the owner to sign in there. label: the account as the owner calls it. address: its site, as https://name. computer and tab open the page itself in the view.
+public struct SitePage: Codable, Sendable, Equatable {
+  public var label: String
+  public var address: String
+  public var computer: ComputerId
+  public var tab: LeaseId
+  public var until: Millis
+  public var asksSame: Bool?
+
+  public init(label: String, address: String, computer: ComputerId, tab: LeaseId, until: Millis, asksSame: Bool? = nil) {
+    self.label = label
+    self.address = address
+    self.computer = computer
+    self.tab = tab
+    self.until = until
+    self.asksSame = asksSame
   }
 }
 

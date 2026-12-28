@@ -21,4 +21,13 @@ extension Workspace {
     }
     return [:]
   }
+
+  /// The same for those that work in one space.
+  public func botNames(in space: Slug) async -> [Slug: String] {
+    for await roster in store.observeRoster() {
+      let there = roster.bots.filter { $0.spaces.contains(space) && $0.state == .active }
+      return Dictionary(there.map { ($0.slug, $0.name) }) { $1 }
+    }
+    return [:]
+  }
 }

@@ -7376,6 +7376,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var checkedLongAgo: Bool?
   public var own: ServiceView?
   public var settings: String?
+  public var botsKey: String?
   public var deadlines: [ConnectionDeadline]
   public var lastSync: Millis?
   public var bots: [String]
@@ -7387,7 +7388,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var noteWhere: String?
   public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, botsKey: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -7404,6 +7405,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.checkedLongAgo = checkedLongAgo
     self.own = own
     self.settings = settings
+    self.botsKey = botsKey
     self.deadlines = deadlines
     self.lastSync = lastSync
     self.bots = bots
@@ -8023,7 +8025,7 @@ public struct SignInProof: Codable, Sendable, Equatable {
   }
 }
 
-/// proof comes with connected, the rest with pending_identity.
+/// proof comes with connected, card and site with on_page, the rest with pending_identity. on_page: a page of that site waits for the owner, and card is its sign-in card, which POST /accounts/{id}/stage takes.
 public struct SignInAnswer: Codable, Sendable, Equatable {
   public var status: Status
   public var proof: SignInProof?
@@ -8033,8 +8035,10 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
   public var takenIn: Slug?
   public var until: Millis?
   public var choices: [SignInChoice]?
+  public var card: CardId?
+  public var site: SitePage?
 
-  public init(status: Status, proof: SignInProof? = nil, choiceId: String? = nil, why: Why? = nil, shown: String? = nil, takenIn: Slug? = nil, until: Millis? = nil, choices: [SignInChoice]? = nil) {
+  public init(status: Status, proof: SignInProof? = nil, choiceId: String? = nil, why: Why? = nil, shown: String? = nil, takenIn: Slug? = nil, until: Millis? = nil, choices: [SignInChoice]? = nil, card: CardId? = nil, site: SitePage? = nil) {
     self.status = status
     self.proof = proof
     self.choiceId = choiceId
@@ -8043,19 +8047,23 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
     self.takenIn = takenIn
     self.until = until
     self.choices = choices
+    self.card = card
+    self.site = site
   }
 
   public enum Status: OpenEnum {
     case connected
     case pendingIdentity
+    case onPage
     case unknown(String)
 
-    public static let known: [Self] = [.connected, .pendingIdentity]
+    public static let known: [Self] = [.connected, .pendingIdentity, .onPage]
 
     public init(rawValue: String) {
       switch rawValue {
       case "connected": self = .connected
       case "pending_identity": self = .pendingIdentity
+      case "on_page": self = .onPage
       default: self = .unknown(rawValue)
       }
     }
@@ -8064,6 +8072,7 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
       switch self {
       case .connected: "connected"
       case .pendingIdentity: "pending_identity"
+      case .onPage: "on_page"
       case .unknown(let value): value
       }
     }
@@ -8094,6 +8103,7 @@ public struct SignInAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// sign_in of a site needs no redirect: it opens the page for the owner, also where no bot asked for it.
 public struct ReauthRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var mode: Mode
@@ -9558,14 +9568,16 @@ public struct StageAnswer: Codable, Sendable, Equatable {
   public var isNew: Bool
   public var fields: [String]
   public var until: Millis
+  public var canKeep: Bool?
 
-  public init(stageId: String, attempt: String, address: String, isNew: Bool, fields: [String], until: Millis) {
+  public init(stageId: String, attempt: String, address: String, isNew: Bool, fields: [String], until: Millis, canKeep: Bool? = nil) {
     self.stageId = stageId
     self.attempt = attempt
     self.address = address
     self.isNew = isNew
     self.fields = fields
     self.until = until
+    self.canKeep = canKeep
   }
 }
 
@@ -9594,14 +9606,16 @@ public struct StageFieldAnswer: Codable, Sendable, Equatable {
 /// What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner.
 public struct FillAnswer: Codable, Sendable, Equatable {
   public var ok: Bool
-  public var why: String?
+  public var why: SignInWhy?
   public var words: String
+  public var next: SignInNext?
   public var kept: Bool?
 
-  public init(ok: Bool, why: String? = nil, words: String, kept: Bool? = nil) {
+  public init(ok: Bool, why: SignInWhy? = nil, words: String, next: SignInNext? = nil, kept: Bool? = nil) {
     self.ok = ok
     self.why = why
     self.words = words
+    self.next = next
     self.kept = kept
   }
 }
@@ -10002,6 +10016,119 @@ public struct VaultAddAnswer: Codable, Sendable, Equatable {
     self.messageId = messageId
     self.runId = runId
     self.leftOut = leftOut
+  }
+}
+
+/// Why a login did not sign the owner in. An error of the routes of a stage has it in details.reason, with details.next, and its message is the sentence.
+public enum SignInWhy: OpenEnum {
+  case denied
+  case expired
+  case needsOwner
+  case challengeLost
+  case wrongPage
+  case unsafePage
+  case noForm
+  case rejected
+  case unconfirmed
+  case flowChanged
+  case needsCode
+  case hostLocked
+  case cancelled
+  case replaced
+  case pageChanged
+  case accountChanged
+  case newAccount
+  case toConfirm
+  case notKeptYet
+  case unknown(String)
+
+  public static let known: [Self] = [.denied, .expired, .needsOwner, .challengeLost, .wrongPage, .unsafePage, .noForm, .rejected, .unconfirmed, .flowChanged, .needsCode, .hostLocked, .cancelled, .replaced, .pageChanged, .accountChanged, .newAccount, .toConfirm, .notKeptYet]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "denied": self = .denied
+    case "expired": self = .expired
+    case "needs_owner": self = .needsOwner
+    case "challenge_lost": self = .challengeLost
+    case "wrong_page": self = .wrongPage
+    case "unsafe_page": self = .unsafePage
+    case "no_form": self = .noForm
+    case "rejected": self = .rejected
+    case "unconfirmed": self = .unconfirmed
+    case "flow_changed": self = .flowChanged
+    case "needs_code": self = .needsCode
+    case "host_locked": self = .hostLocked
+    case "cancelled": self = .cancelled
+    case "replaced": self = .replaced
+    case "page_changed": self = .pageChanged
+    case "account_changed": self = .accountChanged
+    case "new_account": self = .newAccount
+    case "to_confirm": self = .toConfirm
+    case "not_kept_yet": self = .notKeptYet
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .denied: "denied"
+    case .expired: "expired"
+    case .needsOwner: "needs_owner"
+    case .challengeLost: "challenge_lost"
+    case .wrongPage: "wrong_page"
+    case .unsafePage: "unsafe_page"
+    case .noForm: "no_form"
+    case .rejected: "rejected"
+    case .unconfirmed: "unconfirmed"
+    case .flowChanged: "flow_changed"
+    case .needsCode: "needs_code"
+    case .hostLocked: "host_locked"
+    case .cancelled: "cancelled"
+    case .replaced: "replaced"
+    case .pageChanged: "page_changed"
+    case .accountChanged: "account_changed"
+    case .newAccount: "new_account"
+    case .toConfirm: "to_confirm"
+    case .notKeptYet: "not_kept_yet"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What the sheet offers after it. code: one field for the code. done: the page, and Done on the card. again: the fields once more, for a new stage on the same card. page: the page itself, where the owner signs in by hand. anew: this card is over, and a new sign-in begins from the chat or from Connections. leave: nothing here.
+public enum SignInNext: OpenEnum {
+  case code
+  case done
+  case again
+  case page
+  case anew
+  case leave
+  case unknown(String)
+
+  public static let known: [Self] = [.code, .done, .again, .page, .anew, .leave]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "code": self = .code
+    case "done": self = .done
+    case "again": self = .again
+    case "page": self = .page
+    case "anew": self = .anew
+    case "leave": self = .leave
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .code: "code"
+    case .done: "done"
+    case .again: "again"
+    case .page: "page"
+    case .anew: "anew"
+    case .leave: "leave"
+    case .unknown(let value): value
+    }
   }
 }
 

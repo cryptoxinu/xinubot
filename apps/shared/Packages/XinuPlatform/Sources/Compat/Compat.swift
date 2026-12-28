@@ -271,6 +271,26 @@ extension View {
     #endif
   }
 
+  /// One field of a login for a site. The system may fill it from the passwords of the owner, and learns nothing of what
+  /// is typed. No picture of the screen has it.
+  @ViewBuilder public func loginEntry(_ kind: LoginEntry) -> some View {
+    #if os(iOS)
+      switch kind {
+      case .username:
+        plainEntry().textContentType(.username).keyboardType(.emailAddress).privacySensitive()
+      case .password: plainEntry().textContentType(.password).privacySensitive()
+      case .code:
+        plainEntry().textContentType(.oneTimeCode).keyboardType(.asciiCapable).privacySensitive()
+      }
+    #else
+      switch kind {
+      case .username: plainEntry().textContentType(.username).privacySensitive()
+      case .password: plainEntry().textContentType(.password).privacySensitive()
+      case .code: plainEntry().textContentType(.oneTimeCode).privacySensitive()
+      }
+    #endif
+  }
+
   /// Keeps the window that shows this out of screen captures and recordings, for as long as it is there. The iPhone has no
   /// such thing for a page.
   @ViewBuilder public func leftOutOfCaptures() -> some View {
@@ -321,3 +341,6 @@ extension View {
     #endif
   }
 }
+
+/// What a site asks for of a login.
+public enum LoginEntry: Sendable { case username, password, code }

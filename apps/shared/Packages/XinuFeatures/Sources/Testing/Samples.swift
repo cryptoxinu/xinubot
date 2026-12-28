@@ -472,6 +472,18 @@
 
     public static let lostConnection = CardRecord.Body.signIn(
       SignInCard(accountId: "acc_google", reason: "expired", name: "Google"))
+    /// A page of a site that waits for the owner to sign in.
+    public static func site(
+      _ address: String = "https://shop.example", label: String = "Olive shop",
+      reason: String = "expired", asksSame: Bool? = nil
+    ) -> CardRecord.Body {
+      .signIn(
+        SignInCard(
+          accountId: "acc_01JZ00000000000000000SH0P1", reason: reason, name: label, of: .site,
+          site: SitePage(
+            label: label, address: address, computer: "cmp_browser_personal",
+            tab: "lse_01JZ0000000000000000000001", until: 4_000_000_000_000, asksSame: asksSame)))
+    }
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "acc_openai", reason: "expired"))
 
@@ -1192,6 +1204,8 @@
           .signIn(SignInCard(accountId: "acc_1", reason: "expired", name: "", ahead: 0)),
           .signIn(SignInCard(accountId: "", reason: "")),
           .signIn(SignInCard(accountId: trick, reason: Self.lookAlike)),
+          Self.site(), Self.site(label: long, asksSame: true),
+          Self.site("https://xn--pple-43d.example", label: trick), Self.site(word, label: ""),
         ]
       case .proposal:
         return [

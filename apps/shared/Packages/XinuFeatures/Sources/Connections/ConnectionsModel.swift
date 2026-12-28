@@ -16,7 +16,9 @@ protocol ConnectionsHost: AnyObject, Sendable {
   func policy() async throws -> PolicyNow
   func connectionChanges() async -> AsyncStream<Void>
   func botNames() async -> [Slug: String]
+  func botNames(in space: Slug) async -> [Slug: String]
   func now(_ mutation: Mutation) async throws -> JSONValue
+  func openSite(_ account: AccountId) async throws -> SignInAnswer
   func consent(_ url: URL, callbackScheme: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
 }
@@ -95,6 +97,9 @@ final class ConnectionsModel {
   /// The way for what no list has.
   var byAddress: ServiceView? { services.first { $0.id == AddByAddress.service } }
 
+  /// The way to any site that has an account. Nil while the Mac offers none.
+  var site: ServiceView? { services.first { $0.id == AddSite.service } }
+
   func row(_ id: AccountId?) -> ConnectionView? { answer?.accounts.first { $0.id == id } }
   func service(_ id: String?) -> ServiceView? { answer?.services.first { $0.id == id } }
   func row(ruledBy thing: String?) -> ConnectionView? {
@@ -123,6 +128,9 @@ extension JSONValue {
 }
 
 extension ConnectionView {
+  /// An account at a site, at which the owner signs in on a page of the bot's browser.
+  var isSite: Bool { service == AddSite.service }
+
   /// Until when a sign-in holds that ends soon, so that it is renewed ahead of time.
   func ends(within days: Int, of now: Date) -> Date? {
     deadlines.filter { $0.kind == .signIn || $0.kind == .grant }.map { Date(millis: $0.at) }.min()

@@ -4026,6 +4026,10 @@
           "description": "The key in GET /policy under which everything stands that the owner has signed of it.",
           "type": "string"
         },
+        "botsKey": {
+          "description": "Of a site: the key of the thing_setting that says which bots may use this account, as a list of their names. It is there from the first moment, also for a row that the owner added by hand, which no bot may use before it is signed.",
+          "type": "string"
+        },
         "deadlines": { "type": "array", "items": { "$ref": "#/$defs/ConnectionDeadline" } },
         "lastSync": { "$ref": "common.json#/$defs/Millis" },
         "bots": { "type": "array", "items": { "type": "string" } },
@@ -4234,12 +4238,12 @@
       "properties": { "account": { "type": "string" }, "item": { "type": "string" } }
     },
     "SignInAnswer": {
-      "description": "proof comes with connected, the rest with pending_identity.",
+      "description": "proof comes with connected, card and site with on_page, the rest with pending_identity. on_page: a page of that site waits for the owner, and card is its sign-in card, which POST /accounts/{id}/stage takes.",
       "type": "object",
       "additionalProperties": false,
       "required": ["status"],
       "properties": {
-        "status": { "type": "string", "enum": ["connected", "pending_identity"] },
+        "status": { "type": "string", "enum": ["connected", "pending_identity", "on_page"] },
         "proof": { "$ref": "#/$defs/SignInProof" },
         "choiceId": { "type": "string" },
         "why": { "type": "string", "enum": ["space", "other_account"] },
@@ -4249,10 +4253,13 @@
           "$ref": "common.json#/$defs/Slug"
         },
         "until": { "$ref": "common.json#/$defs/Millis" },
-        "choices": { "type": "array", "items": { "$ref": "#/$defs/SignInChoice" } }
+        "choices": { "type": "array", "items": { "$ref": "#/$defs/SignInChoice" } },
+        "card": { "$ref": "common.json#/$defs/CardId" },
+        "site": { "$ref": "cards.json#/$defs/SitePage" }
       }
     },
     "ReauthRequest": {
+      "description": "sign_in of a site needs no redirect: it opens the page for the owner, also where no bot asked for it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "mode"],
@@ -4942,7 +4949,11 @@
         "address": { "type": "string" },
         "isNew": { "type": "boolean" },
         "fields": { "type": "array", "items": { "type": "string" } },
-        "until": { "$ref": "common.json#/$defs/Millis" }
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "canKeep": {
+          "description": "True: a login that is typed here can be kept for the next time. Only then the sheet offers Keep it; without it keep is false in what the owner signs.",
+          "type": "boolean"
+        }
       }
     },
     "StageFieldRequest": {
@@ -4971,8 +4982,12 @@
       "required": ["ok", "words"],
       "properties": {
         "ok": { "type": "boolean" },
-        "why": { "type": "string" },
-        "words": { "type": "string" },
+        "why": { "$ref": "#/$defs/SignInWhy" },
+        "words": {
+          "description": "What the owner reads: one sentence, for each why the same.",
+          "type": "string"
+        },
+        "next": { "$ref": "#/$defs/SignInNext" },
         "kept": { "type": "boolean" }
       }
     },
@@ -5205,6 +5220,36 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
       }
+    },
+    "SignInWhy": {
+      "description": "Why a login did not sign the owner in. An error of the routes of a stage has it in details.reason, with details.next, and its message is the sentence.",
+      "type": "string",
+      "enum": [
+        "denied",
+        "expired",
+        "needs_owner",
+        "challenge_lost",
+        "wrong_page",
+        "unsafe_page",
+        "no_form",
+        "rejected",
+        "unconfirmed",
+        "flow_changed",
+        "needs_code",
+        "host_locked",
+        "cancelled",
+        "replaced",
+        "page_changed",
+        "account_changed",
+        "new_account",
+        "to_confirm",
+        "not_kept_yet"
+      ]
+    },
+    "SignInNext": {
+      "description": "What the sheet offers after it. code: one field for the code. done: the page, and Done on the card. again: the fields once more, for a new stage on the same card. page: the page itself, where the owner signs in by hand. anew: this card is over, and a new sign-in begins from the chat or from Connections. leave: nothing here.",
+      "type": "string",
+      "enum": ["code", "done", "again", "page", "anew", "leave"]
     },
     "SecretRequest": {
       "description": "entry names one value inside a bundle.",

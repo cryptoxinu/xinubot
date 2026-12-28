@@ -155,7 +155,7 @@ struct ConnectionsList: View {
 }
 
 /// One account: whose it is, its service and space, and how it is.
-private struct ConnectedRow: View {
+struct ConnectedRow: View {
   let row: ConnectionView
   let model: ConnectionsModel
   let open: (ConnectionFlow.Page, AccountId?, _ repairs: Bool) -> Void
@@ -197,7 +197,7 @@ private struct ConnectedRow: View {
   /// What the owner has to do, when they have to.
   private var act: LocalizedStringResource? {
     switch row.words {
-    case .needsYou: ConnectionWords.repair(row.reason)
+    case .needsYou: ConnectionWords.repair(row.isSite ? nil : row.reason)
     case .notFinished:
       ConnectionWords.ofServers.contains(row.reason ?? "")
         ? ConnectionWords.repair(row.reason) : "Continue"

@@ -40,7 +40,9 @@ enum NeedWords {
     case .draft(let draft): return "A draft to \(recipient(draft) ?? "look at")"
     case .challenge(let challenge): return "A check on \(challenge.site)"
     case .secretForm(let form): return "Fill in: \(VaultWords.kind(form.itemKind).lowercased())?"
-    case .signIn: return "Sign in again?"
+    case .signIn(let ask):
+      // The address says whose page it is. A name that somebody gave it could say anything.
+      return SiteAsk(card.id, ask).map { "Sign in to \($0.name)?" } ?? "Sign in again?"
     case .grantRenewal(let renewal):
       return renewal.grants.count == 1
         ? "Renew a permission?" : "Renew \(renewal.grants.count) permissions?"
@@ -82,6 +84,7 @@ enum NeedWords {
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
     case .errand(let errand): return "\(errand.purpose) (\(ErrandWords.site(errand.site)))"
     case .files(let files): return files.request
+    case .signIn(let account) where account.of == .site: return SiteWords.card(account.reason)
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }
         ?? SignInModule.words(account.reason)

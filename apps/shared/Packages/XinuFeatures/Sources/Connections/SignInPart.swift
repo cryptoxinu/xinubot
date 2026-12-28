@@ -10,7 +10,9 @@ enum SignInPart: CardPart {
   static let kind = CardKind.signIn
 
   static func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
-    guard case .signIn(let body) = card.body, body.name != nil else { return [] }
+    guard case .signIn(let body) = card.body else { return [] }
+    if body.of == .site { return SiteAsk(card.id, body)?.actions ?? [] }
+    guard body.name != nil else { return [] }
     return [
       CardAction(
         id: "sign_in", title: ConnectionWords.repair(body.reason), style: .main,

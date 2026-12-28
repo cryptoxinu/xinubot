@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { ConnectionView, JsonObject } from '@xinu/proto';
+import type { ConnectionView, JsonObject, SignInCard } from '@xinu/proto';
 import { SITE, SITES, SiteAccounts } from '../../src/connections/sites.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
 import type { Grants } from '../../src/policy/types.ts';
@@ -251,6 +251,12 @@ test('sites.row: Connections shows whose account a site is, and says without a c
     null,
   );
   assert.deepEqual([sites.owns(account, who('alex')), sites.owns(account, who('sam'))], [true, false]);
+  const { botsKey, bots } = (await phone.view(account)) ?? {};
+  assert.deepEqual(
+    [botsKey, bots],
+    [`browser.account.${account}`, []],
+    'no bot, until the owner signs a list',
+  );
   assert.equal((await phone.view(account))?.words, 'working');
   d.store.tx((x) => {
     sites.reportFailure(x, account, 'expired');
@@ -310,7 +316,7 @@ test(
 
     const signedIn = async (account: string, person: string): Promise<void> => {
       // The owner says which bot may use it, by the key that the page names.
-      const key = (await phone.view(account))?.settings ?? assert.fail('no key for its bots');
+      const key = (await phone.view(account))?.botsKey ?? assert.fail('no key for its bots');
       const shown = await d.phone.change('POST', '/policy/pending', {
         items: [{ kind: 'thing_setting', key, value: ['primary'] }],
       });
@@ -326,6 +332,13 @@ test(
       assert.ok(cookies.length > 0 && cookies.every((c) => c === ''), 'nobody else is signed in there');
       next = person;
       const card = cards(d, 'sign_in').find((c) => c['state'] === 'open');
+      const [kept] = d.rows('SELECT body FROM cards WHERE id = ?', String(card?.['id']));
+      const { of, site, name } = JSON.parse(String(kept?.['body'])) as SignInCard;
+      const label = account === first ? 'Mine' : 'At work';
+      const { tab, until } = site ?? assert.fail('the card names no page');
+      assert.deepEqual([of, name], ['site', undefined], 'it is no plan of a company of models');
+      assert.deepEqual(site, { label, address: SHOP, computer: 'cmp_browser_personal', tab, until });
+      assert.equal(d.host.port('browserComputers').shown(site.computer, tab)?.tab, tab);
       await d.phone.change('POST', `/cards/${String(card?.['id'])}/answer`, { answer: { action: 'done' } });
       const run = String(d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
       assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));

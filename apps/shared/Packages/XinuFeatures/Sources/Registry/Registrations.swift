@@ -43,6 +43,7 @@ public let registrations: [Registration] = [
   .part(SignInPart.self),
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
+  .surface(SiteSignInSurface.self),
   .surface(CanDoSurface.self),
   .surface(PickerSurface.self),
   .surface(SignInsSurface.self),

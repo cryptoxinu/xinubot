@@ -120,6 +120,8 @@
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
+    /// The pages of sites at which the owner signs a bot in.
+    public var sites = FakeSites()
     /// It came back from a backup. While nobody has read this, no resume is taken.
     public internal(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
@@ -902,6 +904,8 @@
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
+      case _ where Self.isOfSites(method, words):
+        return try answerSites(method, words, fields, device)
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
@@ -1191,6 +1195,10 @@
           let done = try byHand(card, draft, answer, device)
         {
           return done
+        }
+        if case .signIn(let ask) = card.body, ask.of == .site {
+          answered(site: card, fields["answer"], by: device)
+          break
         }
         try answered(card, fields["answer"], device)
       case ("cards", "notify"):

@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { ComputerId, Labels } from '@xinu/proto';
 import { Quoted, XinuError } from '../errors.ts';
 import type { ResourceLeases } from '../engine/types.ts';
 import type { Clock } from '../ports.ts';
@@ -36,6 +36,8 @@ export interface Pages {
 
 /** No document has this name: whatever stands in the tab, the bot gets an empty page. */
 export const NO_PAGE = '';
+/** The computer in the view that shows the tabs of this space (R-500). */
+export const computerOf = (space: string): ComputerId => `cmp_browser_${space}`;
 /** One tab under its lease. Its page can go while the lease stands, and is then opened again at its address. */
 export interface OpenTab {
   readonly id: string;

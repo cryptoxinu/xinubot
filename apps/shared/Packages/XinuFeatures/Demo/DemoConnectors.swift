@@ -117,7 +117,7 @@
         !items.isEmpty,
         items.allSatisfy({ item in
           item.kind == "thing_setting"
-            && ["mcp:", "connection."].contains { item.key.hasPrefix($0) }
+            && ["mcp:", "connection.", "browser.account."].contains { item.key.hasPrefix($0) }
         })
       else { return nil }
       return items.map { DemoRule($0.key, $0.value) }
