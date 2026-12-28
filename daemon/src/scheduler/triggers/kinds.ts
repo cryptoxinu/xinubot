@@ -278,12 +278,14 @@ export function watchedParts(o: {
           }
         }),
       );
-      const isAny = said.some(([, now]) => now.keys.length + (now.events?.length ?? 0) > 0);
       learn(id, said);
-      if (errors.length > 0 && !isAny) throw errors[0];
       const still = together(said);
-      // Where nothing is left to begin with, what waits is not gone.
-      return isAny || still.later === undefined ? still : { ...still, unknown: true };
+      // Only a wholly unresolved firing waits as one. Even without a live key, settle known departures.
+      if (still.keys.length === 0 && !still.events?.length && still.later?.length === keys.length) {
+        if (errors.length > 0) throw errors[0];
+        return { ...still, unknown: true };
+      }
+      return still;
     },
   };
 }

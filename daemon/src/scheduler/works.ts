@@ -146,9 +146,9 @@ export async function doWork(
   if (keys.length === 0) return { is: 'gone' };
   const asked = await confirmed(p, s, a, keys, signal);
   if (asked === null || asked.unknown === true) return { is: 'unknown' };
-  if (asked.isGone) return { is: 'gone' };
   if (prior !== undefined && asked.later?.length) return { is: 'unknown' };
   const later = asked.later === undefined ? {} : { later: asked.later };
+  if (asked.isGone) return { is: 'gone', ...later };
   const kept: ConfirmedEvent[] = [];
   for (const source of sources) {
     const { key, eventBlob } = source;

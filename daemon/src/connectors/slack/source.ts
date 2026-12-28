@@ -7,6 +7,7 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
+import { findAutomation } from '../../scheduler/rows.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
@@ -21,7 +22,7 @@ import {
 import { accessOf, configOf, startsWork } from './access.ts';
 import { SlackBusy, SlackRefused } from './api.ts';
 import { timesOf } from './coverage.ts';
-import { MembershipUncertain, type SlackConnector, isSlack, reasonIn } from './index.ts';
+import { type SlackConnector, isSlack, reasonIn } from './index.ts';
 import { type ReplyPlace, olderReplies, watchNews } from './reading.ts';
 import {
   type Conversation,
@@ -406,24 +407,48 @@ export class SlackSource implements TriggerSource<ByMessage> {
   /** Right before the work: whoever has deleted a message wants nothing done about it. */
   async confirm(w: Watch<ByMessage>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> {
     const { slack, store } = this.#p;
-    const under = store().readTx((r) => this.#underNow(r, w));
+    const { under, version } = store().readTx((r) => ({
+      under: this.#underNow(r, w),
+      version: findAutomation(r, w)?.version,
+    }));
     if (under === null) return { keys: [] };
-    const { a, signIn } = under;
+    const { a, signIn, activation } = under;
     return slack.at(
       a,
       async (c) => {
+        const beforeEnd = (r: Reader): void => {
+          signal.throwIfAborted();
+          c.signal?.throwIfAborted();
+          const live = this.#underNow(r, w);
+          const automation = findAutomation(r, w);
+          if (
+            live?.signIn !== signIn ||
+            live.activation.id !== activation.id ||
+            live.a.generation !== a.generation ||
+            live.a.space !== w.space ||
+            automation?.version !== version ||
+            (automation !== null && (!automation.enabled || automation.holds.length > 0))
+          )
+            throw new XinuError('superseded', 'The Slack check is no longer current');
+        };
         const here: string[] = [];
         const later: string[] = [];
         for (const key of keys) {
           const n = namedIn(key);
           if (n === null || n.account !== a.id) continue;
           try {
-            const of = await slack.open(c, a, n.channel);
+            slack.mustBeOn(a, n.channel);
+            const refused = new Set<string>();
+            const [of] = await slack.byId(c, a, [n.channel], refused, { beforeEnd });
+            if (of === undefined) {
+              if (refused.has(n.channel)) later.push(key);
+              continue;
+            }
             if ((await slack.message(c, a, of, n.ts)) !== null) here.push(key);
           } catch (e) {
             if (
-              e instanceof MembershipUncertain ||
-              (e instanceof SlackRefused && ['channel_is_limited_access', 'access_denied'].includes(e.error))
+              e instanceof SlackRefused &&
+              ['channel_is_limited_access', 'access_denied'].includes(e.error)
             ) {
               later.push(key);
               continue;

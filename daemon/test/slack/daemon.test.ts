@@ -442,7 +442,10 @@ test('daemon.slack_confirm_left: a rejoin before inventory requires a new signat
   await x.sign({ in: 'C0TEAM' }, 'write');
   const key = slackConversationKey(account, 'C0TEAM');
   const rights = () => {
-    const [row] = d.rows("SELECT config ->> '$.reopened.C0TEAM' AS opened FROM accounts WHERE id = ?", account);
+    const [row] = d.rows(
+      "SELECT config ->> '$.reopened.C0TEAM' AS opened FROM accounts WHERE id = ?",
+      account,
+    );
     const signed = d.rows("SELECT id FROM policy_items WHERE key = ? AND state = 'in_force'", key);
     return { opened: row?.['opened'], signed: signed.length };
   };
@@ -455,9 +458,8 @@ test('daemon.slack_confirm_left: a rejoin before inventory requires a new signat
     body: JSON.stringify({ ok: true, channel: { id: 'C0TEAM', is_member: back } }),
   }));
   await d.waited(MINUTE + 1000);
-  await until('the departure', () =>
-    d.rows("SELECT state FROM occurrences WHERE automation = 'watch'").some((o) => o['state'] === 'gated_out'),
-  );
+  const states = () => d.rows("SELECT state FROM occurrences WHERE automation = 'watch'");
+  await until('the departure', () => states().some((o) => o['state'] === 'gated_out'));
   back = true;
   const path = `/accounts?choices=${account}&conversation=C0TEAM`;
   const picked = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
