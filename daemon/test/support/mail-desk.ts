@@ -50,6 +50,7 @@ export async function mayAnswerDana(
   account: string,
   conversation: string,
   coversDisclosure = false,
+  bot = 'primary',
 ): Promise<void> {
   d.store.tx((tx) =>
     d.host.port('contactsSent').record(tx, account, DANA, d.host.clock.now() - HOUR, 'owner'),
@@ -58,7 +59,7 @@ export async function mayAnswerDana(
   const subject = { kind: 'conversation', account, conversation, recipients: [DANA] };
   const covers = { coversTainted: true, coversDisclosure };
   const offer = await sheets.stage({
-    ...{ space: 'work', everyday: true },
+    ...{ bot, space: 'work', everyday: true },
     add: [{ tool: 'draft_message', operation: 'send', subject, ...covers }],
   });
   await sheets.confirm(sheets.sign(offer));
