@@ -76,7 +76,7 @@ struct ReadingPlace: Equatable, Sendable {
   func changed(to phase: ScrollPhase, place: inout KeptPlace) -> CGFloat? {
     guard phase.holdsRows || phase == .idle else { return nil }
     if phase.holdsRows { unwatch() }
-    return place.endCoasting(atRest: phase == .idle)
+    return place.endCoasting(atRest: phase == .idle, offset: offset)
   }
 
   func moved(_ row: String, to span: Span) {

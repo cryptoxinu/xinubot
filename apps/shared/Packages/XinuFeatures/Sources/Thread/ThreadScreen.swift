@@ -297,8 +297,11 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
+      if phase == .idle {
+        inView.offset = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+      }
       if let off = inView.changed(to: phase, place: &place) {
-        shift(to: context.geometry.contentOffset.y + context.geometry.contentInsets.top + off)
+        shift(to: inView.offset + off)
       }
       if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
