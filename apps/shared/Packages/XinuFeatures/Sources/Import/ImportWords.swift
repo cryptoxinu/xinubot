@@ -13,8 +13,8 @@ enum ImportWords {
   static let promise = "Nothing in it is run, and nothing holds before you say so."
   static let off = "Bots, tasks and routines come one by one. Routines come switched off."
 
-  static let takeBack: LocalizedStringKey = "Take this import back"
-  static let takesBack: LocalizedStringKey =
+  @MainActor static let takeBack: LocalizedStringKey = "Take this import back"
+  @MainActor static let takesBack: LocalizedStringKey =
     "Everything that came with it goes: what it knew, notes, tasks, routines and conversations. Its bots are put away."
 
   /// "2 bots, 41 things it knew about you, 3 tasks, 6 routines."
