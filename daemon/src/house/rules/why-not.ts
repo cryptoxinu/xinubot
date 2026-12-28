@@ -51,7 +51,7 @@ export function whyNotIn(text: string): NotAsked | null {
   const isShort = stem !== second && (DID.has(stem) || ['do', 'have', 'would'].includes(stem));
   const at = isShort ? 1 : words.findIndex((w, i) => i > 1 && NOT.has(w));
   if (!isShort && (at < 0 || !(DID.has(second) || ['do', 'have'].includes(second)))) return null;
-  const rest = words.slice(2).filter((w, i) => isShort || i + 2 !== at);
+  const rest = words.slice(2).filter((_, i) => isShort || i + 2 !== at);
   const last = rest.at(-1) ?? '';
   const state = RAN.has(last) ? null : STATES[last];
   let end = rest.length - 1;
