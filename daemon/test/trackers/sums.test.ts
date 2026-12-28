@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byHand, eur, trackerLab } from './support/lab.ts';
+import { byHand, eur, shippedTracker, trackerLab } from './support/lab.ts';
 
 test('sums.every_row: code adds up all rows of a tracker for each currency, and says how many have no amount', async (t) => {
   const x = await trackerLab(t);
@@ -8,7 +8,9 @@ test('sums.every_row: code adds up all rows of a tracker for each currency, and 
   for (let i = 0; i < 30; i++) await x.edit(byHand({ firm: `Firm ${i}`, amount: eur(1010) }));
   await x.edit(byHand({ firm: 'Oak', amount: { minor: 500, currency: 'USD' } }));
   await x.edit(byHand({ firm: 'Elm' }));
-  const { value } = await x.use(x.chat(), 'query', { collection: 'pipeline', limit: 5 });
+  const talk = x.chat();
+  await x.tell(talk, 'How much is it?');
+  const { value } = await x.use(talk, 'query', { collection: 'pipeline', limit: 5 });
   assert.equal(value.records?.length, 5);
   assert.deepEqual(value['sums'], [
     { field: 'amount', sum: '303.00 EUR', rows: 30, rowsWithoutAmount: 1 },
@@ -16,7 +18,7 @@ test('sums.every_row: code adds up all rows of a tracker for each currency, and 
   ]);
   assert.equal(value['noAmount'], 1);
   // Only the rows that were asked for.
-  const some = await x.use(x.chat(), 'query', {
+  const some = await x.use(talk, 'query', {
     collection: 'pipeline',
     where: [{ field: 'firm', op: 'in', value: ['Firm 1', 'Firm 2'] }],
   });
@@ -25,12 +27,15 @@ test('sums.every_row: code adds up all rows of a tracker for each currency, and 
 
 test('sums.double: a receipt that may be there twice stays in the sum, which says so', async (t) => {
   const x = await trackerLab(t);
+  x.put(shippedTracker('work', 'receipts'));
   const put = (values: Parameters<typeof byHand>[0]) => x.edit(byHand(values), 'work/receipts');
   await put({ shop: 'Lamps', date: '2026-12-01', total: eur(4990), number: 'O-5' });
   await put({ shop: 'Lamps', date: '2026-12-03', total: eur(4990), number: 'INV-77' });
   await put({ shop: 'Chairs', date: '2026-12-03', total: eur(2000) });
   await put({ shop: 'Chairs', date: '2026-12-09', total: eur(-2000), number: 'R-1' });
-  const { value } = await x.use(x.chat(), 'query', { collection: 'receipts' });
+  const talk = x.chat();
+  await x.tell(talk, 'How much is it?');
+  const { value } = await x.use(talk, 'query', { collection: 'receipts' });
   assert.deepEqual(value['sums'], [
     {
       ...{ field: 'total', sum: '99.80 EUR', rows: 4, belowZero: '-20.00 EUR', aboveZero: '119.80 EUR' },
@@ -38,7 +43,7 @@ test('sums.double: a receipt that may be there twice stays in the sum, which say
     },
   ]);
   // One of the two alone is counted once, so there is nothing to doubt.
-  const day = await x.use(x.chat(), 'query', {
+  const day = await x.use(talk, 'query', {
     collection: 'receipts',
     where: [{ field: 'date', op: 'eq', value: '2026-12-01' }],
   });

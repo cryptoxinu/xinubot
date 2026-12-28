@@ -139,9 +139,12 @@ test('purchase.perhaps: an invoice after its order stays beside it, is told once
     [order.row.id],
   );
   assert.equal((await put(x, 'invoice', { number: 'INV-77' })).value['perhapsSame'], undefined, 'once');
-  const got = await x.use(x.chat(), 'query', { collection: 'receipts' });
+  const [got] = await x.does(x.chat(), 'What have I bought?', [
+    'tracker',
+    { op: 'query', collection: 'receipts' },
+  ]);
   assert.deepEqual(
-    got.value.records?.map((r) => r['perhapsSameAs']),
+    got?.value.records?.map((r) => r['perhapsSameAs']),
     [[invoice.row.id], [order.row.id]],
   );
 });

@@ -32,6 +32,7 @@ import {
   isReceipts,
   keyFieldsOf,
   mailOf,
+  mailOf,
   receiptSource,
   receiptSources,
 } from './receipts.ts';
@@ -639,7 +640,11 @@ export class RecordStore {
     const from = revisionsOf(t, row.id).flatMap((x) =>
       x.undoneBy === null || x.rev === 1 ? x.evidence : [],
     );
-    if (source !== undefined && from.some((e) => receiptSource([e]) === source)) return null;
+    // Older rows do not say of which account their mail was.
+    const mail = mailOf(evidence);
+    const isIt = (e: Evidence): boolean =>
+      receiptSource([e]) === source || (mail?.ref === e.ref && e.kind === 'mail' && e.account === undefined);
+    if (source !== undefined && from.some(isIt)) return null;
     // What the owner says themselves is the newest word, also of the day.
     if (source === undefined)
       return Object.fromEntries(
