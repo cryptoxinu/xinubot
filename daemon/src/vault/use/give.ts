@@ -1,4 +1,4 @@
-import type { ActionContent, Receipt } from '@xinu/proto';
+import type { ActionContent, JsonObject, Receipt } from '@xinu/proto';
 import { actionDigest, sha256Hex } from '@xinu/proto/signing';
 import { actionContent } from '../../engine/freeze.ts';
 import { fault, defineFaultPoints } from '../../engine/fault.ts';
@@ -57,12 +57,12 @@ export interface Lending {
   use: LentUse;
   payload: Uint8Array;
   /** How it stands at this moment, asked before each step. Null: this run may not use it any more. */
-  now(r: Reader, run: Run): Pick<ItemUse, 'isAlways'> | null;
+  now: (r: Reader, run: Run) => Pick<ItemUse, 'isAlways'> | null;
   /**
    * `open` asks Xinu Host for the values, once. `sending` is called right before that which cannot be taken back: any error
    * after it says that nobody knows what came of it.
    */
-  work(open: () => Promise<Fields>, sending: () => void): Promise<ToolResult>;
+  work: (open: () => Promise<Fields>, sending: () => void) => Promise<ToolResult>;
 }
 
 interface Known {
@@ -257,7 +257,12 @@ export class Giver {
 }
 
 /** The target of the action: a `VaultUseTarget`. */
-export const targetOf = ({ item, version, fields, place }: LentUse): ActionContent['target'] => ({
+export const targetOf = ({
+  item,
+  version,
+  fields,
+  place,
+}: Pick<LentUse, 'item' | 'version' | 'place'> & { fields: readonly string[] }): JsonObject => ({
   ...{ item, version, fields: [...fields] },
   place: { ...place },
 });

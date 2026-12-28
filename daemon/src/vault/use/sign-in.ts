@@ -267,7 +267,8 @@ export class VaultSignIn implements SignInTier {
       const { result } = done;
       // The site may show no name. The owner has confirmed this very login there before, so it is them again.
       if (way !== null && (result.ok || u.login.way !== null)) {
-        const seen = 'seen' in done ? done.seen : { account: u.account, binding: u.binding, who: null };
+        const seen =
+          'seen' in done ? done.seen : { account: u.account, binding: u.binding, who: null, same: true };
         const claimed = this.#p.claim(t, seen);
         if (claimed === null) return this.#endIn(t, u, 'account_changed');
         writeLink(t, u.account, { loginUrl: u.address, flow: way.flow, binding: claimed.to });

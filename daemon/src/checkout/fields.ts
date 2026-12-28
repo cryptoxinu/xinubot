@@ -94,7 +94,14 @@ export async function cardFields(
     return { why: 'two' };
   const hasDay = count('expiry') === 1 || (count('month') === 1 && count('year') === 1);
   if (count('number') === 0 || !hasDay) return { why: 'incomplete' };
-  return found.map(({ origin: _, ...f }) => f);
+  return found.map(({ is, ref, isList, isFilled, hint, most }) => ({
+    is,
+    ref,
+    isList,
+    isFilled,
+    hint,
+    most,
+  }));
 }
 /** Some frame of another site is there, which may hold the fields that nobody could read. */
 const holdsFrame = (page: PageView): boolean =>

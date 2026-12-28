@@ -2,7 +2,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { lastingWords } from '../browser/write-words.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 import type { RawBill, RawSum } from './bill-in-page.ts';
-import { type Money, type Signs, bareSign, moneyOf, moneyText, signsOf, sumsIn } from './money.ts';
+import { type Money, bareSign, moneyOf, moneyText, signsOf, sumsIn } from './money.ts';
 
 export interface CartLine {
   name: string;

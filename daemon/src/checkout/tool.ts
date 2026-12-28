@@ -1,4 +1,4 @@
-import type { Labels, VaultPlace, VaultUseTarget } from '@xinu/proto';
+import type { JsonObject, Labels, VaultPlace, VaultUseTarget } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { EffectNotApplied } from '../engine/types.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
@@ -13,7 +13,7 @@ import { NONE } from '../tools/labels.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { standIn } from '../vault/chip.ts';
-import type { Fields, Giver, LentUse } from '../vault/use/give.ts';
+import { type Fields, type Giver, type LentUse, targetOf } from '../vault/use/give.ts';
 import { type KeptCard, cardsFor } from '../vault/use/items.ts';
 import type { AddressRecord } from '../web/address-record.ts';
 import { type Cart, type Shown, type Unreadable, billText, cartKey, cartOf, totalText } from './cart.ts';
@@ -121,7 +121,7 @@ export function buyTool(p: BuyParts): Tool {
     // The page, the card and the choice are what they were when this was allowed, to the letter.
     if (
       Buffer.compare(approved.payload, planned.payload) !== 0 ||
-      canonicalJson(approved.target) !== canonicalJson({ ...planned.target })
+      canonicalJson(approved.target) !== canonicalJson(statedOf(planned.target))
     )
       throw changed();
     const { card, cart, key, intent, target, button, reading } = planned;
@@ -280,7 +280,7 @@ export function buyTool(p: BuyParts): Tool {
       const { cart, payload, target, isCovered, isOnly, card } = await plan(args as BuyArgs, ctx);
       const { shop } = cart;
       return {
-        ...{ subject: null, account: null, machine: 'host', payload, target: { ...target } },
+        ...{ subject: null, account: null, machine: 'host', payload, target: statedOf(target) },
         address: await p.addresses().facts(ctx.threadId, `${shop}/`),
         sink: { kind: 'other', names: hostOf(cart) },
         reach: 'money',
@@ -426,6 +426,11 @@ const nobodyKnows = (cart: Cart, button: string): XinuError => {
   );
 };
 
+/** The target as it is signed. */
+const statedOf = ({ payment, ...use }: VaultUseTarget): JsonObject => ({
+  ...targetOf(use),
+  ...(payment === undefined ? {} : { payment: { ...payment } }),
+});
 const isEqual = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** A title can change while a page works, and buys nothing. */
 const asCompared = (cart: Cart): Cart => ({ ...cart, title: '' });

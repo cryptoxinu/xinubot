@@ -208,6 +208,15 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
       return answer(call(risk('credential_release')));
     },
+    // Each item of the vault has its own choice, and so has each card. `always.*` in `test/vault-use`, `pay.*` in `test/checkout`.
+    async 'vault.use'({ answer, call }) {
+      assert.equal(isOn('vault', 'use'), false);
+      return answer(call(risk('credential_release')));
+    },
+    async 'buy.checkout'({ answer, call }) {
+      assert.equal(isOn('buy', 'checkout'), false);
+      return answer(call(risk('purchase')));
+    },
     outside_text: ({ answer, call }) => answer(call(), { ...NO_LABELS, untrusted: true }),
     async earlier_copy({ p, w }) {
       const to = send(mail(p.mail), 'Hello', { draftHolds: true });
