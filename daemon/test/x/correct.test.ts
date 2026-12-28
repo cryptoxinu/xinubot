@@ -172,3 +172,25 @@ for (const when of ['before signing', 'after five minutes', 'after signing'] as 
     await x.out();
     assert.equal(x.x.standing(x.me)[0]?.answers, changed.id);
   });
+
+test('x.reply: a card that still shows an older question needs review even if the target is current', async (t) => {
+  const x = await xDesk(t);
+  const question = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
+  const s = await x.draft('Yes, always.', { answers: question.id });
+  // Another read can advance the shared target while the bot is writing from the earlier excerpt.
+  const changed = x.x.edit(question.id, 'Is there lemonade?');
+  const drafts = x.d.host.port('drafts');
+  x.d.store.tx((tx) => {
+    const d = drafts.read(tx, s.draftId);
+    const target = JSON.parse(JSON.stringify(d.target)) as { replyTo: { postId: string } };
+    target.replyTo.postId = changed.id;
+    drafts.save(tx, { ...d, target });
+  });
+  const stale = x.card(s);
+  assert.equal(stale.x?.answers?.text, question.text);
+  await refused(x.prepare(stale), 'conflict');
+  const next = x.card(s);
+  assert.ok(next.rev > stale.rev);
+  assert.equal(next.x?.answers?.text, changed.text);
+  assert.equal(postings(x.x), 0);
+});
