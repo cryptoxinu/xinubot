@@ -212,6 +212,12 @@ for (const { scenario, limited, dryRun, expires } of [
     const check = async (lab: ImportLab): Promise<void> => {
       assert.deepEqual(hasArchive(lab, archive), [0, false]);
       assert.equal(lab.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
+      if (limited) {
+        const { report } = await ended(lab.d, work.id);
+        assert.equal(report.items[0]?.source, path, 'the older conversation still needs its file name');
+        const size = "SELECT json_array_length(report, '$.items[0].talks') FROM imports WHERE id = ?";
+        assert.equal(lab.count(size, work.id), 2, 'one verified conversation and one unresolved tail');
+      }
       assert.equal((await lab.list(personal.id)).conversations?.pickAgain, true);
       await assert.rejects(lab.keepChats(personal.id), conflict('folder_gone'));
       assert.deepEqual(hasArchive(lab, separate), [1, true]);

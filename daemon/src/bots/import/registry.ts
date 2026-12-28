@@ -7,7 +7,7 @@ import { Registry } from '../../registry.ts';
 import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { fillArchives, settleArchives } from './archives.ts';
+import { clearArchives, fillArchives, settleArchives } from './archives.ts';
 import { recoverReports } from './chats/earlier-reports.ts';
 import { forgetNames } from './chats/names.ts';
 import { type Handed, forgetInput, putInput } from './handed.ts';
@@ -272,11 +272,10 @@ export class Imports implements Importers {
         .all([kind, clock.now() - SWEEP_AGE_MS]),
     );
     store().tx((t) => {
-      for (const { id } of old) {
-        forgetInput(t, blobs(), String(id));
-        // The file itself has gone with the uploads of that day.
-        t.prepare('UPDATE imports SET archive = NULL WHERE id = ?').run([String(id)]);
-      }
+      const ids = old.map(({ id }) => String(id));
+      for (const id of ids) forgetInput(t, blobs(), id);
+      // The blob sweep uses the time of the most recent upload.
+      if (ids.length > 0) clearArchives(t, ids);
       settleArchives(t, blobs());
     });
   }

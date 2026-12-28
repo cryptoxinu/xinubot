@@ -58,7 +58,6 @@ export interface OldChatsParts {
   isFault: (e: unknown) => boolean;
   /** What the first import has seen of each file. Null: this one is the first. */
   counted: Counted | null;
-  isDry: boolean;
   space: string;
   zone: string;
   /** What the bots of the old assistant were called. */
@@ -366,10 +365,10 @@ export class OldChats {
     return { ...item, talks: beyond > 0 ? 'many' : this.#talksOf(chats) };
   }
   #talksOf(all: readonly Pick<SeenChat, 'key' | 'begins'>[], unresolved = false): Talks {
-    // A preview drops its count and has no later tap to account for 'many'.
-    // Retain its verified prefix without claiming that it covers the file.
+    // Even an ordinary count can end without a tap when its prefix is already here.
+    // Keep that prefix for deletion, leaving the rest of the file unresolved.
     const truncated = all.length > LIMITS.chatCount;
-    if (truncated && !unresolved && !this.#p.isDry) return 'many';
+    if (truncated && !unresolved && this.#keeps) return 'many';
     const known = truncated ? all.slice(0, LIMITS.chatCount) : all;
     const talks = this.#p.store().readTx((r) => known.map((c) => talkOf(r, c, this.#p.space)));
     if ((unresolved || truncated) && talks.length > 0) talks.push(UNRESOLVED);

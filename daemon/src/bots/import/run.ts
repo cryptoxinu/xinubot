@@ -194,9 +194,9 @@ export class Run {
   }
   #oldChats(bots: readonly OldBot[], counted: Counted | null = null): OldChats {
     const { store, clock, newId, indexer } = this.#p;
-    const { space, importId, ownerZone, isDry } = this.#o;
+    const { space, importId, ownerZone } = this.#o;
     return new OldChats({
-      ...{ store, sealing: this.#sealing, space, zone: ownerZone, isDry },
+      ...{ store, sealing: this.#sealing, space, zone: ownerZone },
       chats: new ChatStore({
         ...{ newId, indexer, importId, space, keys: this.#ask.keys, now: () => clock.now() },
       }),
@@ -258,9 +258,11 @@ export class Run {
         });
       for (const f of [...left]) await take([f], () => Promise.resolve([this.#other(f)]));
       this.#remember({ chats: someOf(chats.marks), said: chats.lastSaid });
+      const { count, leftOut } = chats.sum;
       return {
         ...this.#whole(this.#items),
-        ...(chats.sum.count === 0 ? {} : { chats: chats.sum, counted: chats.counted }),
+        ...(count > 0 || (this.#o.isDry && leftOut > 0) ? { chats: chats.sum } : {}),
+        ...(count > 0 ? { counted: chats.counted } : {}),
       };
     } catch (e) {
       if (!this.#isEnd(e)) throw e;

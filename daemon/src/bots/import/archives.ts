@@ -24,13 +24,31 @@ function dropArchive(t: Tx, blobs: Blobs, sha256: string): void {
   blobs.addRef(t, sha256);
   blobs.dropNow(t, sha256);
 }
-function letGo(t: Tx, blobs: Blobs, imports: readonly string[]): void {
+
+/** Close the whole batch before checking which uploads are still shared. A fresh
+ * upload of identical bytes can outlive a preview even after its day is over. */
+export function clearArchives(t: Tx, imports: readonly string[]): Set<string> {
   const ids = JSON.stringify(imports);
-  const archives = t
-    .prepare(`SELECT DISTINCT archive FROM imports WHERE archive IS NOT NULL AND id IN ${REFS}`)
+  const rows = t
+    .prepare(
+      `SELECT id, archive, report ->> '$.dryRun' AS preview FROM imports
+       WHERE archive IS NOT NULL AND id IN ${REFS}`,
+    )
     .all([ids]);
   t.prepare(`UPDATE imports SET archive = NULL WHERE id IN ${REFS}`).run([ids]);
-  for (const { archive } of archives) dropArchive(t, blobs, String(archive));
+  // Only archivesWith can use this exact mark. Without a space it cannot identify
+  // an earlier assistant, and it gives the preview no way to reopen the upload.
+  for (const { id, archive, preview } of rows) {
+    if (preview !== 1 || typeof archive !== 'string') continue;
+    t.prepare(
+      `UPDATE imports SET known_by = json_object('root', ?) WHERE id = ? AND known_by IS NULL
+         AND EXISTS (SELECT 1 FROM imports WHERE archive = ?)`,
+    ).run([digests(t)(sha256Hex(archive)), String(id), archive]);
+  }
+  return new Set(rows.map(({ archive }) => String(archive)));
+}
+function letGo(t: Tx, blobs: Blobs, imports: readonly string[]): void {
+  for (const archive of clearArchives(t, imports)) dropArchive(t, blobs, archive);
 }
 
 /**
@@ -309,7 +327,7 @@ export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tomb
   const archives = [...archivesWith(t, refs, chats, uploads), ...known];
   const rows = t
     .prepare(
-      `SELECT id, state, report, archive FROM imports
+      `SELECT id, state, report FROM imports
        WHERE archive IN ${REFS} OR id IN (SELECT value FROM json_each(?2))`,
     )
     .all([JSON.stringify(archives), JSON.stringify(ids)]);
@@ -326,16 +344,6 @@ export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tomb
     if (row['state'] === 'reading') continue;
     const report = JSON.parse(String(row['report'])) as Partial<ImportReport>;
     if (report.items === undefined) continue;
-    // An incomplete count can close a preview while another space still holds the bytes.
-    // Keep only the exact upload mark for archivesWith. Without a space it cannot identify
-    // an earlier assistant, and the preview has neither the input nor a way to reopen it.
-    if (report.dryRun && typeof row['archive'] === 'string') {
-      const archive = row['archive'];
-      t.prepare(
-        `UPDATE imports SET known_by = json_object('root', ?) WHERE id = ? AND known_by IS NULL
-           AND EXISTS (SELECT 1 FROM imports WHERE archive = ?)`,
-      ).run([digests(t)(sha256Hex(archive)), id, archive]);
-    }
     t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
       JSON.stringify({ ...report, items: withPickAgain(report.items) }),
       id,
