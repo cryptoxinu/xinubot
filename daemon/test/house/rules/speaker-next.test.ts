@@ -23,7 +23,7 @@ async function rooms(t: TestContext, together = true) {
   // The same house stays up while the daemon stops and reopens its store.
   const root = tempRoot(t);
   const home = await simulatedHouse();
-  t.after(home.close);
+  t.after(() => home.close());
   mkdirSync(join(root, 'house'), { recursive: true, mode: 0o700 });
   writeFileSync(join(root, 'house', PLACE), JSON.stringify({ hub: home.hub.port }));
   const start = (isNew: boolean) =>
