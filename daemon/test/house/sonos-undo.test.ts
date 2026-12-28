@@ -7,7 +7,8 @@ import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
-for (const report of ['missing room', 'unknown companion', 'missing coordinator', 'standalone'] as const) {
+const reports = ['missing room', 'unknown companion', 'missing coordinator', 'overlapping volume', 'standalone'];
+for (const report of reports) {
   test(`daemon.house_speakers: Undo after a night join, ${report}`, async (t) => {
     const { d, home } = await withHouse(t, [], nearHere());
     const sonos = new FakeHousehold();
@@ -49,8 +50,8 @@ for (const report of ['missing room', 'unknown companion', 'missing coordinator'
     sonos.answer = (ref, action, body) => {
       kitchen.lies = action === separate && report !== 'standalone';
       const told = answer(ref, action, body);
-      if (action !== 'GetZoneGroupState' || !kitchen.asked.includes(separate) || report === 'standalone')
-        return told;
+      if (action !== 'GetZoneGroupState' || !kitchen.asked.includes(separate)) return told;
+      if (report === 'standalone' || report === 'overlapping volume') return told;
       if (report === 'missing coordinator')
         return { ...told, body: told.body.replace(`UUID=&quot;${hall.ref}&quot;`, '') };
       const omitted = report === 'missing room' ? kitchen.ref : hall.ref;
@@ -67,6 +68,17 @@ for (const report of ['missing room', 'unknown companion', 'missing coordinator'
       answer: { action: 'undo' },
       until: d.host.clock.now() + 60_000,
     });
+    const overlaps = report === 'overlapping volume';
+    if (overlaps) {
+      // The speaker still reports the group. A second tap now gets a volume-only readback.
+      await until(
+        'the separation was acknowledged',
+        () => kitchen.asked.includes(separate) && !house.acts.isOvertaken(loud.part, 'media', Infinity),
+      );
+      assert.equal(line(), 'Setting it back.');
+      const quieter = { ...loud, value: { volume: 15 }, tTap: d.host.clock.now() };
+      assert.equal((await act<HouseActAnswer>(d, quieter)).outcomes[0]?.result, 'confirmed');
+    }
     await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
     assert.ok(kitchen.asked.includes(separate));
     const writes = kitchen.asked.slice(beforeJoin).filter((a) => a.startsWith('SetVolume '));
@@ -75,8 +87,10 @@ for (const report of ['missing room', 'unknown companion', 'missing coordinator'
       assert.deepEqual([kitchen.lead, kitchen.volume], [kitchen.ref, 40]);
       assert.equal(line(), 'Set back as it was.');
     } else {
-      assert.deepEqual(writes, ['SetVolume 25'], line());
-      assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', 25]);
+      assert.deepEqual(writes, overlaps ? ['SetVolume 25', 'SetVolume 15'] : ['SetVolume 25'], line());
+      assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', overlaps ? 15 : 25]);
+      const [undo] = d.rows('SELECT result FROM house_log WHERE card_id = ? ORDER BY id DESC', cardId);
+      assert.equal(undo?.['result'], 'no_answer', line());
       assert.match(line(), /did not answer/);
       assert.doesNotMatch(line(), /Set back/);
     }
