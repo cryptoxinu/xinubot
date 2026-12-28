@@ -50,14 +50,18 @@ const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly
 // An address list can contain words such as “email” that also start a new request.
 // Read the whole condition, excluding references and requests for someone else's approval.
 const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?|send|sent) `, 'iu');
-const DECISION = '(?:ok|okay|approval|confirmation|consent|permission|go[- ]ahead|sign[- ]?off)';
-const QUALIFIED = `(?:(?:explicit|final|written|verbal) )*(?:${DECISION}|review)\\b`;
+const DECISION = '(?:ok|okay|approval|confirmation|consent|permission|review|go[- ]ahead|sign[- ]?off)';
+const QUALIFIED = `(?:(?:explicit|final|written|verbal) )*${DECISION}\\b`;
 const REFERENCE = new RegExp(
   `\\b(?:booking|reservation) confirmation\\b|\\b${DECISION} (?:number|code|id|link|receipt|pdf|file|document|form)\\b`,
   'giu',
 );
-const OTHER = new RegExp(`\\bask (?:her|him|them) for (?:their |his |her )?${QUALIFIED}`, 'giu');
-const ASSENT = new RegExp(`\\b(?:${DECISION}|my ${QUALIFIED})\\b`, 'iu');
+// Exclude the recipient's request itself, leaving any owner decision later in the list.
+const OTHER = new RegExp(
+  `\\bask (?:her|him|them) (?:for (?:their |his |her )?${QUALIFIED}|to (?:review|sign off)\\b)`,
+  'giu',
+);
+const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
 const MINE = new RegExp(`\\b(?:after|once|when|if|until|with|without) my ${QUALIFIED}`, 'iu');
 
 function givesApproval(sentence: string): boolean {
