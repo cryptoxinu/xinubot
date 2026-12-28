@@ -646,7 +646,10 @@ test('x.correction: recovery looks up just the affected histories and their rece
     });
   const first = plans();
   for (const plan of first.slice(0, 2)) {
-    assert.ok(plan.some((line) => line.includes('USING INDEX x_post_history')), plan.join('\n'));
+    assert.ok(
+      plan.some((line) => line.includes('USING INDEX x_post_history')),
+      plan.join('\n'),
+    );
     const scans = plan.filter((line) => /^SCAN (a|b|x_post_versions)\b/.test(line));
     assert.deepEqual(scans, []);
   }
