@@ -96,7 +96,7 @@ export function mountVaultItems(p: Parts): void {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
       const items = listItems(t, (id) => seen.thread(id));
-      const were = wereAlways(t, (id) => seen.thread(id));
+      const were = wereAlways(t, (id) => seen.thread(id), items);
       const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
       const [host, paper] = [hostHas(t, owner?.pub), paperIs(t)];
       const asks = asksIn(t).map((x) => x.deviceId);
@@ -267,7 +267,10 @@ export function mountVaultItems(p: Parts): void {
   });
 
   /** What is kept for a repeat: which item, never what it is called, as that has to go when the item goes (VK-9). */
-  type Added = { item: string; threadId?: string } & Pick<VaultAddAnswer, 'messageId' | 'runId' | 'leftOut'>;
+  type Added = { item: string; threadId?: string } & Pick<
+    VaultAddAnswer,
+    'version' | 'messageId' | 'runId' | 'leftOut'
+  >;
   /** The form that asks, while it is open. */
   const formOf = (r: Reader, cardId: string, c: CallContext) => {
     const card = visibleCard(r, cardId, c.deviceId);
@@ -312,13 +315,19 @@ export function mountVaultItems(p: Parts): void {
         const { messageId, runId } = words.accept(t, c, { threadId, clientOpId: body.clientOpId }, taken);
         const its = taken.items.find((i) => chip(t, i.item) !== null);
         if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
-        return { status: 200, response: { item: its.item, messageId, runId, threadId }, blind };
+        return {
+          status: 200,
+          response: { item: its.item, version: its.version, messageId, runId, threadId },
+          blind,
+        };
       }
       const given = body.item as VaultGivenItem;
       const card = given.cardId === undefined ? null : formOf(t, given.cardId, c);
       const space = card === null ? (given.space ?? '') : spaceOf(t, card.threadId, c.deviceId);
       const [its] = words.write(t, c, space, taken);
-      if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+      const saved = taken.items[0];
+      if (its === undefined || saved === undefined || saved.item !== its.item)
+        throw new XinuError('tool_failed', 'nothing was kept');
       const { title, leftOut } = typedOf(given);
       if (title !== '') t.prepare("UPDATE vault_items SET title_by = 'owner' WHERE id = ?").run([its.item]);
       if (card !== null) {
@@ -327,13 +336,13 @@ export function mountVaultItems(p: Parts): void {
           body: { ...card.body, saved: its },
           ...{ state: 'resolved', resolvedBy: c.deviceId },
         });
-      } else
-        t.append({ type: 'vault.changed', payload: { chip: its, version: taken.items[0]?.version ?? 1 } });
+      } else t.append({ type: 'vault.changed', payload: { chip: its, version: saved.version } });
       p.devices.ownerActed(t, c.deviceId);
       return {
         status: 200,
         response: {
           item: its.item,
+          version: saved.version,
           ...(leftOut.length === 0 ? {} : { leftOut }),
           ...(card === null ? {} : { threadId: card.threadId }),
         },
@@ -343,11 +352,12 @@ export function mountVaultItems(p: Parts): void {
     after(r) {
       if (r.threadId !== undefined) h().port('engine').notify(r.threadId);
     },
-    present(t, { item, messageId, runId, leftOut }) {
+    present(t, { item, version, messageId, runId, leftOut }) {
       const its = chip(t, item);
       if (its === null) throw new XinuError('not_found', 'This was removed from the vault since.');
       return asJson({
         chip: its,
+        ...(version === undefined ? {} : { version }),
         ...(messageId === undefined ? {} : { messageId }),
         ...(runId === undefined ? {} : { runId }),
         ...(leftOut === undefined ? {} : { leftOut }),

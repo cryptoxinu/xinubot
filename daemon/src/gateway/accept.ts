@@ -182,13 +182,13 @@ export class OwnerWords {
     t: Tx,
     { deviceId }: Pick<CallContext, 'deviceId'>,
     space: string,
-    { items, stamp, isStill }: Taken,
+    { items, stamp, isStill, threadId }: Taken,
   ): ReturnType<typeof writeItems> {
     const { clock } = this.#h();
     // The owner has said a value somewhere else meanwhile, so that is to be sealed as well.
     if (!isStill(t)) moved();
     const heldBy = isHeld(t, deviceId) ? deviceId : undefined;
-    return writeItems(t, { space, items, stamp, heldBy, clock, audit: this.#h().port('audit') });
+    return writeItems(t, { space, items, stamp, heldBy, threadId, clock, audit: this.#h().port('audit') });
   }
   /** With what was taken, after it is stored. A reader that is not done is waited for from here on. */
   note(t: Tx, source: Source, threadId: string, taken: Taken, by: 'intake' | 'owner' = 'intake'): void {

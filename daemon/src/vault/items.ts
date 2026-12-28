@@ -319,6 +319,7 @@ export function writeItems(
     items: readonly SealedItem[];
     stamp: string | null;
     heldBy?: string | undefined;
+    threadId?: string | undefined;
     clock: Clock;
     audit: AuditSink;
   },
@@ -361,7 +362,7 @@ export function writeItems(
       ]);
     }
     const what = cameAs(t, s);
-    if (what === 'version') inForce(t, s.item, s.version);
+    if (what === 'version') inForce(t, s.item, s.version, o.threadId);
     if (what === 'pending')
       t.prepare("UPDATE vault_items SET state = 'pending_same' WHERE id = ?").run([s.item]);
     prune(t, s.item);
@@ -376,7 +377,7 @@ export function writeItems(
  * Makes a version the one in force, with what it showed. "Always" was signed for one version (R-316), so with another one
  * the item is at "Ask me", also at Xinu Host as soon as that is told, and the owner reads that it is.
  */
-export function inForce(t: Tx, item: string, version: number): void {
+export function inForce(t: Tx, item: string, version: number, threadId?: string): void {
   const { changes } = t
     .prepare(
       `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
@@ -391,7 +392,7 @@ export function inForce(t: Tx, item: string, version: number): void {
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
-  if (changes > 0) tellRenewed(t, item);
+  if (changes > 0) tellRenewed(t, item, threadId);
 }
 
 /** Makes the version in force of an item the newest of these, and tells the clients. */
@@ -806,7 +807,7 @@ function drop(t: Tx, item: string): void {
   t.prepare(
     `UPDATE vault_items SET title = '', person = NULL, places = '[]', hint = '{}', plain = '{}', choice = 'ask',
        choice_body = NULL, choice_key_id = NULL, choice_signature = NULL, card_limit = NULL, seen_by = NULL,
-       readable = NULL, signed_scope = NULL, held_names = NULL, state = 'removed',
+       readable = NULL, signed_scope = NULL, held_names = NULL, choice_reminder = NULL, state = 'removed',
        -- Until Xinu Host has its mark that nothing is chosen for this id any more.
        choice_state = 'closing' WHERE id = ?`,
   ).run([item]);

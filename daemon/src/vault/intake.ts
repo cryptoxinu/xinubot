@@ -42,6 +42,8 @@ import { standsIn } from './source.ts';
  */
 
 export interface Taken {
+  /** An incoming private thread must be known before the message and its takes are written. */
+  threadId?: string;
   /** Each value replaced by its stand-in, with a range of kind `vault`. */
   blocks: MessageBlock[];
   items: SealedItem[];
@@ -265,6 +267,7 @@ export class Intake {
     });
     const written = this.#sealing.rewrite(blocks, texts, groups, sealed, gone, file?.stands);
     const taken = {
+      threadId: input.thread,
       ...{ ...written, codes: gone.length, renamed, net, stamp, ...again },
       values: swapsOf(open, sealed, written),
       others: rewritten(this.#sealing, others, groups, sealed),
@@ -292,6 +295,7 @@ export class Intake {
     const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group]);
     const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
     return {
+      threadId: input.thread,
       ...{ blocks: [], items: sealed.map((s) => ({ ...s, at })) },
       ...{ codes: 0, renamed: false, net: false, stamp, ...NOWHERE, isStill: () => true },
     };
