@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { hostState } from '../../src/host/state.ts';
 import { until } from '../support/model-lab.ts';
 import {
   BOOTED,
@@ -63,6 +64,90 @@ test('pause.holders.daemon: a restart first, then the battery: plugged in, the r
   await answers(d, thread);
 });
 
+test('pause.holders.daemon: plugged in with a level that stays low or is not read, everything goes on after half an hour', async (t) => {
+  for (const percent of [12, null])
+    await t.test(String(percent), async (t) => {
+      const { d, thread } = await laptop(t);
+      await empties(d);
+      await feeds(d, { onMains: true, percent });
+      await d.waited(20 * MINUTE);
+      assert.equal(pausedBy(d), 'power');
+      await passes(d, 'it goes on', () => pausedBy(d) === null, 5 * MINUTE);
+      await answers(d, thread);
+    });
+});
+
+test('pause.holders.daemon: on its battery the owner cannot end the hold, and plugged in “Resume” ends it at once', async (t) => {
+  const { d, thread } = await laptop(t);
+  await empties(d);
+  const no = await goOn(d);
+  assert.equal(no['paused'], true);
+  assert.match(no['held'] as string, BATTERY);
+  await feeds(d, { onMains: true, percent: 9 });
+  assert.equal(pausedBy(d), 'power');
+  assert.deepEqual(await goOn(d), { paused: false });
+  assert.equal(pausedBy(d), null);
+  assert.equal(d.host.port('hostPower').allowsBackground(), true);
+  // The same level once more is no reason to stop again.
+  await feeds(d, { percent: 9, minutesLeft: 5 });
+  await answers(d, thread);
+  // Out of the socket it is as before.
+  await feeds(d, { onMains: false, percent: 8 });
+  await until('it holds', () => pausedBy(d) === 'power');
+});
+
+test('pause.holders.daemon: “Resume” in the menu of the Mac ends the hold of the battery as that of an app does', async (t) => {
+  const { d, thread } = await laptop(t);
+  await empties(d);
+  await d.mac.call('daemon.resume', {});
+  assert.equal(pausedBy(d), 'power', 'not on its battery');
+  await feeds(d, { onMains: true, percent: 9 });
+  await d.mac.call('daemon.resume', {});
+  assert.equal(pausedBy(d), null);
+  await answers(d, thread);
+});
+
+test('power.ups: a Mac without a battery stops before its UPS is empty, and says what it runs on', async (t) => {
+  const { d, thread } = await laptop(t);
+  const box = { hasBattery: false, source: 'ups' } as const;
+  await feeds(d, { ...box, onMains: false, percent: 15 });
+  await until('it is said', () => notices(d, 'host_battery_low').length === 1);
+  assert.match(notices(d, 'host_battery_low')[0]?.text ?? '', /^This Mac runs on its UPS, which is at 15/);
+  assert.equal(d.host.port('hostPower').allowsBackground(), false);
+  await feeds(d, { percent: 9 });
+  await until('it holds', () => pausedBy(d) === 'power');
+  assert.match((await goOn(d))['held'] as string, /^The UPS of this Mac is nearly empty\./);
+  await until('every device hears whose level it is', () =>
+    d
+      .rows("SELECT payload FROM events WHERE type = 'host.low_power'")
+      .some((e) => String(e['payload']).includes('"source":"ups"')),
+  );
+  await feeds(d, { onMains: true, percent: 30 });
+  await until('it goes on', () => pausedBy(d) === null);
+  await answers(d, thread);
+});
+
+test('awake.let_go: on a nearly empty battery the Mac may fall asleep, and plugged in it is kept awake again', async (t) => {
+  const { d } = await laptop(t);
+  await until('it is kept awake', () => d.mac.awake !== null);
+  await empties(d);
+  await until('it may sleep', () => d.mac.awake === null);
+  const row = async (): Promise<string> => {
+    const { components } = (await d.phone.call('GET', '/health')) as unknown as {
+      components: { component: string; detail?: string }[];
+    };
+    return components.find((c) => c.component === 'host.awake')?.detail ?? '';
+  };
+  assert.match(await row(), /may fall asleep, because its battery or its UPS is nearly empty/);
+  // The rounds of the look at the host do not ask for it again either.
+  await d.waited(6 * MINUTE);
+  assert.equal(d.mac.awake, null);
+  // Asleep it would not see that it is charged.
+  await feeds(d, { onMains: true, percent: 9 });
+  assert.equal(pausedBy(d), 'power');
+  await until('it is kept awake again', () => d.mac.awake !== null);
+});
+
 test('pause.holders.daemon: "Do not restart it" leaves the battery and the owner’s pause alone', async (t) => {
   const { d, thread } = await laptop(t);
   await d.phone.change('POST', '/pause', {});
@@ -85,6 +170,25 @@ test('pause.holders.daemon: "Do not restart it" leaves the battery and the owner
   await feeds(d, { onMains: true, percent: 30 });
   await until('it goes on', () => pausedBy(d) === null);
   await answers(d, thread);
+});
+
+test('restart.again: a daemon that starts anew by itself lets no signed restart go, whatever is still to be told', async (t) => {
+  const { d: first } = await laptop(t);
+  // The Mac came back, and a pause of the owner keeps the card about it waiting.
+  await first.phone.change('POST', '/pause', {});
+  const second = await returns(t, first, bot, { awayMs: 20 * MINUTE, restarted: true });
+  const isTold = (d: WholeDaemon): unknown => d.host.store.readTx((r) => hostState(r, 'returned'))?.isTold;
+  assert.equal(isTold(second), false);
+  await ends(second, prepare(second, signedRestart(second, Date.now() + 90 * MINUTE)));
+  assert.equal(pausedBy(second), 'owner+restart');
+  const third = await returns(t, second, bot, { awayMs: 21 * MINUTE, restarted: false });
+  assert.equal(isTold(third), false);
+  assert.equal(pausedBy(third), 'owner+restart', 'the Mac is still to be restarted');
+  const view = (await third.phone.call('GET', '/host')) as { restart: { state: string } };
+  assert.equal(view.restart.state, 'ready');
+  // Once the Mac has restarted, only the pause of the owner is left.
+  const last = await returns(t, third, bot, { awayMs: 40 * MINUTE, restarted: true });
+  assert.equal(pausedBy(last), 'owner');
 });
 
 test('restart.deadline: it is stored, so a daemon that starts after it lets everything go on', async (t) => {

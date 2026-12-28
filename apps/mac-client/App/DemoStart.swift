@@ -28,6 +28,7 @@
     let layers: [Substring]
     /// The microphone hears these words. Without them there is no button to talk.
     let hears: String?
+    let showsFacts: Bool
     let picture: WindowPicture?
     static let go = Notification.Name("dev.example.xinubot.demo.go")
     static let there = Notification.Name("dev.example.xinubot.demo.there")
@@ -45,7 +46,7 @@
         size: environment["XINU_TEXT"].flatMap(Double.init).map { CGFloat($0) },
         place: environment["XINU_PLACE"],
         layers: (environment["XINU_LAYER"] ?? "").split(separator: ","),
-        hears: environment["XINU_HEARS"],
+        hears: environment["XINU_HEARS"], showsFacts: environment["XINU_FACTS"] == "1",
         picture: WindowPicture(environment))
     }()
   }
@@ -71,6 +72,9 @@
         .transformEnvironment(\._colorSchemeContrast) { if start.wantsContrast { $0 = .increased } }
         .environment(\.avatarsHoldStill, start.isStill)
         .environment(\.talkGear, demo.gear(hearing: start.hears))
+        .overlay(alignment: .top) {
+          if start.showsFacts { DemoFacts(demo, looksForSound: start.hears != nil) }
+        }
         .environment(\.inventedCode, start.picture == nil ? nil : Demo.inventedCode)
         .task { await arrange() }
       } else {

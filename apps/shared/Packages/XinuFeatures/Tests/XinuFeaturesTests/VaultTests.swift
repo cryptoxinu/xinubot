@@ -644,10 +644,11 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
   }
 
   private func rows(
-    _ items: [VaultItem], _ state: VaultRows.Reading = .read, search: String = ""
+    _ items: [VaultItem], _ state: VaultRows.Reading = .read, search: String = "",
+    elsewhere: Int = 0
   ) -> some View {
     var content = VaultContent()
-    content.items = items
+    (content.items, content.elsewhere) = (items, elsewhere)
     return VaultRows(
       content: content, state: state, search: search, selected: nil, open: { _ in }, add: {},
       again: {})
@@ -662,6 +663,11 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
 
   @Test(arguments: Self.sizes) func list(size: DynamicTypeSize) {
     expectAlike("list", size, rows(items))
+  }
+
+  @Test(arguments: Self.sizes) func listElsewhere(size: DynamicTypeSize) {
+    expectAlike("elsewhere", size, rows([items[0]], elsewhere: 2))
+    expectAlike("elsewhere-only", size, rows([], elsewhere: 1))
   }
 
   @Test(arguments: Self.sizes) func listWithout(size: DynamicTypeSize) {

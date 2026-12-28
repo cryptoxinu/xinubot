@@ -59,6 +59,7 @@ async function lab(t: TestContext) {
     },
     wire() {
       registerFacts('calendar', '*', []);
+      registerFacts('picture', '*', []);
       registerNames('slack', () => [
         { handle: 'C_TEAM', name: '#team' },
         { handle: 'C_TEAM_NEWS', name: '#team-news' },
@@ -502,6 +503,18 @@ test('policy.owner: an install, a payment and a kept login go only where code ca
     if (d.answer !== answer) wrong.push(`${reason}, ${why}: ${d.answer}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test('policy.owner: a picture that costs goes on their order, also where a page was read before', async (t) => {
+  const { judge } = await lab(t);
+  const paint: Call = {
+    ...{ tool: 'picture', operation: 'make', effect: 'external_effect', account: null, target: {} },
+    ...{ payload: new TextEncoder().encode('A lighthouse'), subject: null, risks: [] },
+  };
+  const more = { labels: TAINTED };
+  assert.equal((await judge('Paint me the lighthouse on that page', paint, yes(), { more })).answer, 'allow');
+  const d = await judge('Read that page', paint, () => 'not', { more });
+  assert.match(d.rules.map((r) => r.ruleId).join(' '), /picture\.unasked/);
 });
 
 test('policy.owner: a no of the reader asks, and so does an answer that never came', async (t) => {

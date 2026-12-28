@@ -138,14 +138,15 @@ test('owners.runner: every test of the runner has the guard', (t) => {
   assert.equal(runTests(root, [file], { stdio: 'ignore' }), 0);
 });
 
-/** The files that this one loads, itself included. */
+/** The files that this one loads, itself included. What is imported as a type alone is gone before anything runs. */
 function loadedBy(file: string, seen: Map<string, string[]>, all = new Set<string>()): Set<string> {
   if (all.has(file)) return all;
   all.add(file);
   let own = seen.get(file);
   if (own === undefined) {
     // A test may hold the text of another file, whose imports are not its own.
-    own = [...readFileSync(file, 'utf8').matchAll(/^(?:import|export|\}).*'(\.[^']+\.ts)';$/gm)]
+    const code = readFileSync(file, 'utf8').replace(/^(?:import|export) type [^;]*;$/gm, '');
+    own = [...code.matchAll(/^(?:import|export|\}).*'(\.[^']+\.ts)';$/gm)]
       .map((m) => resolve(dirname(file), m[1] ?? ''))
       .filter((next) => existsSync(next));
     seen.set(file, own);
@@ -159,6 +160,10 @@ test('owners.alone: a file that is run without the runner has the guard when it 
   const trash = join(ROOT, 'daemon/src/tools/files/trash.ts');
   const files = globSync('{daemon,evals,cli,tools}/test/**/*.test.ts', { cwd: ROOT });
   assert.ok(files.length > 300, `${files.length} files`);
+  // The walk finds what runs, also behind other files, and takes no type for it.
+  const loads = (file: string): boolean => loadedBy(join(ROOT, file), seen).has(trash);
+  assert.deepEqual(['daemon/src/main.ts', 'tools/src/descriptors.ts'].map(loads), [true, true]);
+  assert.equal(loads('daemon/src/tools/files/parts.ts'), false);
   const without = files.filter((f) => {
     const all = loadedBy(join(ROOT, f), seen);
     return all.has(trash) && !all.has(GUARD);

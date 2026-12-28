@@ -90,8 +90,8 @@ public final class Relay: Sendable {
     let back = DispatchGroup()
     back.enter()
     Thread.detachNewThread { [self] in
-      Wire.pump(from: proxy, to: guest) { start in
-        guard isProbe, start.starts(with: ProbePage.answer) else { return }
+      Wire.pump(from: proxy, to: guest, first: ProbePage.answer.count) { start in
+        guard isProbe, start == ProbePage.answer else { return }
         state.withLock { $0.answered += 1 }
         heard()
       }

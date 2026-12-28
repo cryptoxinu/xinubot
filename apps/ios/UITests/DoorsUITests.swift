@@ -31,8 +31,8 @@ final class DoorsUITests: DemoCase {
   func testItIsTakenBackWithoutTheMac() {
     rules(trouble: "goes-away", dark: true)
     see("permission.takeback")
-    // Nothing on this page says when the Mac fell asleep, which it does a moment after the start.
-    RunLoop.current.run(until: Date(timeIntervalSinceNow: 5))
+    // Nothing on this page says when the Mac fell asleep, but the demo does.
+    wait(for: "away", 1)
     tap("permission.takeback")
     seeText("It ends once your Mac can be reached")
     picture("rules-offline-dark")
@@ -53,7 +53,7 @@ final class DoorsUITests: DemoCase {
   }
 
   func testNoRules() {
-    rules("empty")
+    rules("scene.no_rules")
     seeText("Nothing waits")
     picture("rules-empty")
   }

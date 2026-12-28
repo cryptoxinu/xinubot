@@ -78,8 +78,13 @@ export class Planner implements RunPlanner {
     const isWork = isOrder || run.link === 'handoff';
     // A routine has agreed what one time of it may cost, and that alone ends it (R-707).
     const inLegs = isWork || (run.automation !== undefined && run.link === undefined);
+    // The sign-in this run's way resolved to, recorded at the choice so the owner-first wait can read it from the row
+    // later without deriving it from settings that may have changed (R-637 point 5). Only on the plan lane.
+    const planAccount =
+      lane === 'runtime' && laneModel !== null ? (laneModel.profile ?? laneModel.provider) : undefined;
     return {
       ...{ mode: store.readTx((r) => modeOf(r, run.bot)), lane, inLegs },
+      ...(planAccount === undefined ? {} : { planAccount }),
       budgetMicro: this.#budget(run, isWork ? LONG * SUGGESTED_MICRO : SUGGESTED_MICRO),
       model: model === undefined ? run.model : `${model.provider}/${model.model}`,
     };

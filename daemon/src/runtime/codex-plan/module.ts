@@ -7,6 +7,9 @@
  * Not core. While its program is not installed, or nobody is signed in, a bot with such a model has its next one.
  */
 import { join } from 'node:path';
+import { queuedOwnerOn as queuedOwnerBusy } from '../../engine/plan-busy.ts';
+import { readRun } from '../../engine/rows.ts';
+import type { Run } from '../../engine/types.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
@@ -69,7 +72,24 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       // The same leave engine as the Claude plan (R-637): one engine, no rule of its own for Codex. Its crash recovery
       // runs at start (in `work`), not here — the store is not read while the modules are wired. A marked held turn
       // counts as used and one without the mark is given back (point 9).
-      planLeaves = new PlanLeaves({ store: () => h.store, clock });
+      // Owner-first (point 5): a run the owner did not start waits while the owner has a message QUEUED in another thread
+      // on a sign-in of the same company, before that queued turn has stamped its plan_account. We resolve the queued run
+      // the owner's own way (its planner) to learn which account it will draw on; `readTx` nests, so the planner's reads
+      // are safe here. The company of a sign-in is its provider; an account that is not a plan sign-in is its own company,
+      // so it never collides with the Codex plan's.
+      const companyOf = (profile: string): string => planSignInOf(h.store, profile)?.provider ?? profile;
+      const queuedOwnerOn = (account: string, exceptRunId: string): boolean => {
+        const planner = h.optional('planner');
+        if (planner === null) return false;
+        return h.store.readTx((r) =>
+          queuedOwnerBusy(r, account, exceptRunId, companyOf, (id) => {
+            const run: Run = readRun(r, id);
+            const plan = planner.plan(run);
+            return plan.lane === 'runtime' ? (plan.planAccount ?? null) : null;
+          }),
+        );
+      };
+      planLeaves = new PlanLeaves({ store: () => h.store, clock, queuedBusy: queuedOwnerOn });
       const files = new Installer({
         ...{ name: 'codex_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:codex-install'),

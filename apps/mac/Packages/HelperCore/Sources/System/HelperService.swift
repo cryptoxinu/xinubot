@@ -275,8 +275,8 @@ final class HelperSession: Sendable {
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
         loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
-        freeOutsideBytes: parts.mac.freeOutsideBytes(), volume: parts.mac.volume(),
-        memory: parts.mac.memory()))
+        freeOutsideBytes: parts.mac.freeOutsideBytes(), diskBytes: parts.mac.diskBytes(),
+        volume: parts.mac.volume(), memory: parts.mac.memory()))
   }
 
   private func tellPower(_ peer: RpcPeer) {

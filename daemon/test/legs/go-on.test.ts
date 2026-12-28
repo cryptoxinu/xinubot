@@ -385,12 +385,15 @@ test('legs.cost: the day’s limit stops the next leg and not the step under way
   assert.equal(x.lines(w.run.id)[0]?.['spentMicro'], spent);
   assert.match(bodyOf(x, w.run.id).text, /It has spent \$3\.00 of \$5\.00\./);
 
-  // Two limits have no room: when one is raised, the card asks for the other.
-  assert.deepEqual(bodyOf(x, w.run.id).raise, { limit: 'run', runId: w.run.id, ceilingMicro: 9 * DOLLAR });
+  // Two limits have no room: one card names both, and when one is raised it asks for the other.
+  const own = { limit: 'run', runId: w.run.id, ceilingMicro: 9 * DOLLAR };
+  const ofDay = { limit: 'day', ceilingMicro: 9 * DOLLAR };
+  assert.deepEqual(bodyOf(x, w.run.id).raise, { ...own, also: [ofDay] });
   x.limit(`run:${w.run.id}`, 9);
   await rest();
   assert.deepEqual(stands(x, w.run.id), held('budget'));
-  assert.deepEqual(bodyOf(x, w.run.id).raise, { limit: 'day', ceilingMicro: 9 * DOLLAR });
+  assert.deepEqual(bodyOf(x, w.run.id).raise, ofDay);
+  assert.equal(x.holds(w.run.id).length, 1);
   const again = await atWork(x, () => x.limit('day', 9));
   assert.equal(again.run.id, w.run.id);
 });
