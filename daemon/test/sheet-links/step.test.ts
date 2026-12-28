@@ -50,13 +50,19 @@ test('step.said_once: the words of the owner make the link, and pasted ones do n
     { type: 'text', text: 'What does this say?', inputKind: 'typed' },
     { type: 'text', text: 'Keep the pipeline in step with the sheet.', inputKind: 'pasted' },
   ]);
-  assert.equal(await x.refused(x.talk, 'link', { collection: 'pipeline' }), 'policy_blocked: not_said');
+  assert.equal(
+    await x.refused(x.talk, 'link', { collection: 'pipeline', said: 'in step with the sheet' }),
+    'policy_blocked: not_said',
+  );
   await x.tell(x.talk, 'Keep the pipeline in step with it.');
-  const { value } = await x.use(x.talk, 'link', { collection: 'pipeline' });
+  const { value } = await x.use(x.talk, 'link', {
+    collection: 'pipeline',
+    said: 'Keep the pipeline in step',
+  });
   assert.equal(value['says'], 'Pipeline now follows pipeline.csv. The sheet wins.');
   const [told] = x.notices('sheet_follows');
   assert.deepEqual([told?.text, told?.actions], [value['says'], ['undo', 'ack']]);
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Keep the pipeline in step' });
   assert.equal(x.notices('sheet_follows').length, 1, 'said twice it is one link');
   // What was changed in the file between the list and the link is not lost.
   await x.look();
@@ -145,7 +151,7 @@ test('step.whose_value: the first look fills what the list had to leave empty, a
     'a list fills no protected field from a file in a folder',
   );
   await x.hand('Birch', { stage: 'passed', next_step: null });
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Keep the pipeline in step' });
   await x.look();
   const { Alder, Birch } = x.now();
   assert.deepEqual(
@@ -340,7 +346,7 @@ test('step.ended: the words of the owner end it and the rows stay', async (t) =>
   assert.equal(await x.refused(x.talk, 'unlink', { collection: 'pipeline' }), 'conflict: not_followed');
   // Said again it goes on, and what the sheet has changed meanwhile comes in.
   await x.tell(x.talk, 'Follow it again.');
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Keep the pipeline in step' });
   await x.look();
   assert.equal(x.now()['Alder']?.['stage'], 'passed');
 });

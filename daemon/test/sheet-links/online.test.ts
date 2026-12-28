@@ -151,7 +151,7 @@ test('step.online: a file that lies at the service is followed too', async (t) =
   // By its address, as the owner copies it out of the browser.
   const source = 'https://drive.google.com/file/d/a-file-there/view';
   await x.use(x.talk, 'fill', { collection: 'pipeline', source });
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'keep it in step' });
   await x.look();
   x.drive.change(f, csv(but({ Alder: line('Alder', 'passed') })));
   x.since();
@@ -188,7 +188,7 @@ test('step.online: it is asked once in five minutes whether it is another one, a
   x.tracker('leads');
   await x.tell(x.talk, 'Put it into the leads as well, and keep them in step.');
   await x.use(x.talk, 'fill', { collection: 'leads', source: { fileId: FILE, account: x.account } });
-  await x.use(x.talk, 'link', { collection: 'leads' });
+  await x.use(x.talk, 'link', { collection: 'leads', said: 'keep them in step' });
   await x.look();
   assert.deepEqual(
     x.store.readTx((r) => linksIn(r, 'on')).map((l) => l.collection),
@@ -216,7 +216,7 @@ test('step.online: after a start of the daemon not all sheets ask in the same se
     collection: 'leads',
     source: { fileId: 'another-list', account: x.account },
   });
-  await x.use(x.talk, 'link', { collection: 'leads' });
+  await x.use(x.talk, 'link', { collection: 'leads', said: 'keep them in step' });
   await x.look();
   await x.look(TURN);
   await x.crash();
@@ -428,7 +428,7 @@ test('step.online: what somebody else may have written comes in only by the owne
 
   // A word to a bot is no yes to what the card shows: it is only looked at once more.
   await x.tell(x.talk, 'Keep it in step with the sheet.');
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Keep it in step' });
   await x.look();
   assert.deepEqual([x.now(), state(x)], [rows, ['held', 'review']]);
 
@@ -456,7 +456,7 @@ test('step.online: ending the link and beginning it again is no way around that 
   await x.taps(x.card('sheet_review').id, 'unfollow');
   assert.deepEqual([x.link()?.state, x.notices('sheet_review'), x.now()], ['known', [], rows]);
   await x.tell(x.talk, 'Follow it again.');
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Follow it again' });
   await x.look();
   assert.deepEqual([x.now(), state(x)], [rows, ['held', 'review']]);
   assert.match(x.card('sheet_review').text, /Alder, Someone at Alder: stage from “lead” to “passed”/);
@@ -500,7 +500,10 @@ test('step.online: a list out of a sheet that others can open is a list, and is 
   assert.equal(Object.keys(x.now()).length, 10, 'the rows are in');
   // Neither this one nor the list from before, which the owner does not mean.
   assert.equal(x.link(), null);
-  assert.equal(await x.refused(x.talk, 'link', { collection: 'pipeline' }), 'invalid_argument: source');
+  assert.equal(
+    await x.refused(x.talk, 'link', { collection: 'pipeline', said: 'keep it in step' }),
+    'invalid_argument: source',
+  );
 });
 
 test('step.online: each tap of the owner is followed by a look right away, also at a version that was just looked at', async (t) => {

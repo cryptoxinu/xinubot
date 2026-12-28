@@ -292,3 +292,52 @@ export function decideFigure(
   if (record.change === 'unchanged') throw conflict;
   return record;
 }
+
+/**
+ * The owner has said in a talk that this figure is right, as it stands or with what they said beside it. It is approved as
+ * by their hand. What waits on a card of it is taken with it. Two cards say two things, so the bot has to ask which.
+ */
+export function approveByOrder(
+  t: Tx,
+  queue: Proposals,
+  store: RecordStore,
+  c: Collection,
+  row: RowOf,
+  o: { values: Values; deviceId: string; owner: Evidence; today: string; changeId: string },
+): Written {
+  const cards = t
+    .prepare(
+      `SELECT id FROM proposals WHERE kind = 'tracker_field' AND state = 'open'
+       AND source ->> '$.metric.recordId' = ? AND change ->> 'metricRev' = ?`,
+    )
+    .all([row.id, row.rev]);
+  const isOther = Object.keys(o.values).length > 0;
+  if (cards.length > 1 && !isOther)
+    throw new XinuError(
+      'conflict',
+      'several values of this figure wait for the owner. Tell them which, and ask which one is right',
+      { reason: 'which_figure' },
+    );
+  const p = isOther || cards[0] === undefined ? null : queue.find(t, String(cards[0]['id']));
+  if (p === null && !isOther && isApproved(row.data))
+    return { id: row.id, rev: row.rev, change: 'unchanged' };
+  const asks = (p !== null && isObject(p.change) && Array.isArray(p.change['asks'])
+    ? p.change['asks']
+    : []) as unknown as Ask[];
+  const { values: there } = snapshot(row, asks);
+  const values: Values = {
+    ...there,
+    ...o.values,
+    as_of: o.values['as_of'] ?? there['as_of'] ?? o.today,
+    source: o.values['source'] ?? there['source'] ?? 'the owner, in a chat',
+  };
+  complete(values);
+  if (p !== null) queue.accepted(t, p.id, o.deviceId);
+  const { record } = store.write(t, {
+    ...{ recordId: row.id, rev: row.rev, deviceId: o.deviceId, origin: 'owner', changeId: o.changeId },
+    ...{ space: c.space, collection: c.slug, key: {}, values: { ...values, status: 'approved' } },
+    evidence: [o.owner, ...asks.flatMap((a) => a.evidence)],
+    labels: asks.map((a) => a.labels).reduce(unionLabels, NONE),
+  });
+  return record;
+}

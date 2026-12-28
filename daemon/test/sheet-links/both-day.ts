@@ -33,7 +33,7 @@ export const sheet = (changes: Record<number, string> = {}): string =>
 const turns = (source: unknown): Turn[] => [
   calls('tracker', { op: 'fill', collection: 'pipeline', source } as JsonObject),
   says('They are in.'),
-  calls('tracker', { op: 'link', collection: 'pipeline' }),
+  calls('tracker', { op: 'link', collection: 'pipeline', goes: 'both', said: 'Keep it in step' }),
   says('It goes both ways now.'),
 ];
 

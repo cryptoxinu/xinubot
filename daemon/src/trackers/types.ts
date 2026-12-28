@@ -174,6 +174,8 @@ export interface WriteRequest {
   said?: string;
   /** With `said`: code has read it in the picture that came with that message. No bot can say so. */
   photo?: true;
+  /** The message in which the owner told the bot to do this. */
+  order?: string;
   /** The device on which the owner changed it by hand. Only a route has one. */
   deviceId?: string;
   /** What this is a part of, for one Undo of all of it. */

@@ -196,6 +196,11 @@ interface Way {
    * change of a trip from outside is a question to the owner, whoever writes it.
    */
   isGenuine?: boolean;
+  /**
+   * The owner has said it in this talk, as `orderIn` has found. Then it is done, also where they wrote something themselves,
+   * and whatever the bot has read before. It has an Undo.
+   */
+  isOrdered?: boolean;
   /** All that waits for the owner is one question, with a line for each field. */
   isOneAsk?: boolean;
   /** An ordinary row edit from a device, without a proposal decision. */
@@ -317,13 +322,17 @@ export class RecordStore {
         : asked;
     const { schema } = c;
     for (const f of Object.keys({ ...w.key, ...w.values }))
-      // Not even in a clean run: only a hand on a device says that something is approved (rule 34).
+      // Not even in a clean run: only the owner says that something is approved (rule 34).
       if (
         way.isCode !== true &&
+        way.isOrdered !== true &&
         schema.owner_only.includes(f) &&
         (w.deviceId === undefined || w.said !== undefined)
       )
-        throw new XinuError('policy_blocked', `only the owner sets ${f}`, { reason: 'owner_only', field: f });
+        throw new XinuError('policy_blocked', `only the owner sets ${f}. ${IF_SAID}`, {
+          reason: 'owner_only',
+          field: f,
+        });
     const checked = { key: checkedValues(c, w.key), values: checkedValues(c, w.values) };
     const keyFields = keyFieldsOf(c);
     const odd = Object.keys(checked.key).find((k) => !keyFields.includes(k));
@@ -336,6 +345,7 @@ export class RecordStore {
         ...{ ...checked, collection: c, by: how, now: named?.data ?? null },
         ...(w.runId === undefined ? {} : { runId: w.runId }),
         ...(w.said === undefined ? {} : { said: w.said }),
+        ...(w.order === undefined ? {} : { order: w.order }),
       }) ?? checked;
     const thread = threadOfRun(t, w.runId) ?? threadOfMessage(t, w.said);
     const values = cleaned(t, given, thread);
@@ -399,11 +409,12 @@ export class RecordStore {
         way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
       const ofBooking = row !== null && c.slug === TRIPS && way.isGenuine !== true;
       const waits =
-        stands ||
-        (!isOwner(w.origin) &&
-          !isKey &&
-          fromOutside &&
-          (theirs || ofBooking || (isProtected && !(row === null && way.given === true))));
+        way.isOrdered !== true &&
+        (stands ||
+          (!isOwner(w.origin) &&
+            !isKey &&
+            fromOutside &&
+            (theirs || ofBooking || (isProtected && !(row === null && way.given === true)))));
       const because = w.because?.[field];
       if (waits)
         asks.push({
@@ -560,7 +571,7 @@ export class RecordStore {
       evidence: Evidence[];
       changeId?: string;
     } & By,
-    way: Pick<Way, 'directEdit'> = {},
+    way: Pick<Way, 'directEdit' | 'isOrdered'> = {},
   ): Written {
     const row = this.#byId(t, c, w.recordId);
     if (w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
@@ -569,14 +580,13 @@ export class RecordStore {
     const isTheirs = (): boolean =>
       [...deciders(revisionsOf(t, row.id)).values()].some((x) => x.origin === 'owner');
     // Taking a row away would replace all that the owner wrote in it (rule 12).
-    if (!isOwner(w.origin) && ((fromOutside && isTheirs()) || (keepsDrafts(c) && isApproved(row.data))))
-      throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
+    const isTold = isOwner(w.origin) || way.isOrdered === true;
+    if (!isTold && ((fromOutside && isTheirs()) || (keepsDrafts(c) && isApproved(row.data))))
+      throw new XinuError('policy_blocked', `the owner has written in this row. ${IF_SAID}`, {
         reason: 'owner_values',
       });
-    if (c.slug === TRIPS && (!isOwner(w.origin) || w.deviceId === undefined))
-      throw new XinuError('policy_blocked', 'only the owner removes a booking from their device', {
-        reason: 'booking',
-      });
+    if (c.slug === TRIPS && !(isTold && (w.deviceId !== undefined || way.isOrdered === true)))
+      throw new XinuError('policy_blocked', `no booking goes on its own. ${IF_SAID}`, { reason: 'booking' });
     const { rev } = this.revise(t, {
       ...{
         ...w,
@@ -657,6 +667,9 @@ export class RecordStore {
   }
 }
 
+/** For the bot that has not said by whose word it does this. */
+const IF_SAID =
+  'If they told you to in this talk, call again with said: their words, exactly as they wrote them';
 const isOwner = (o: Origin): boolean => o === 'owner';
 
 /** The data with these values; what is empty is not there. */

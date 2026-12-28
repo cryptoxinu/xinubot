@@ -9,7 +9,7 @@ import { FIGURES } from '../voices/claims.ts';
 import { readingsOf, whyNotSaid } from './amounts.ts';
 import { metricMail, requireMailFigure } from './metric-mail.ts';
 import { isReceipts, receiptAccount, receiptSentAt } from './receipts.ts';
-import { askedBy } from './said.ts';
+import { type Order, askedBy } from './said.ts';
 import { refuse } from './schema.ts';
 import { givesDay } from './source-days.ts';
 import { partOf } from './source-parts.ts';
@@ -164,6 +164,9 @@ function whyNot(text: string, c: Collection, f: FieldDef, v: Json): string | nul
       return null;
   }
 }
+/** Whether the owner's words hold this value. */
+export const standsIn = (words: string, c: Collection, f: FieldDef, v: Json): boolean =>
+  whyNot(words, c, f, v) === null;
 const dayIn = (f: FieldDef, v: Json): string | null =>
   f.type === 'date'
     ? textOf(v)
@@ -208,12 +211,14 @@ export function evidenceFor(
     values: Values;
     source: string | undefined;
     photo?: string | null;
+    /** The owner told the bot to write this. */
+    order?: Order | null;
     runId: string;
     labels: Labels;
     now: number;
   },
 ): Found {
-  const { collection, values, source, photo = null, runId, labels, now } = w;
+  const { collection, values, source, photo = null, order = null, runId, labels, now } = w;
   const origin: Origin = labels.untrusted ? 'untrusted' : 'agent';
   const fields = Object.entries(values).flatMap(([name, v]) => {
     const f = collection.schema.fields.find((x) => x.name === name);
@@ -284,7 +289,8 @@ export function evidenceFor(
   }
   const asked = askedBy(r, runId).filter((m) => m.isTheirs);
   const last = asked.at(-1);
-  const words = asked.map((m) => m.words).join('\n');
+  const isElse = order !== null && !asked.some((m) => m.id === order.id);
+  const words = [...asked.map((m) => m.words), ...(isElse ? [order.words] : [])].join('\n');
   const says = (f: FieldDef, v: Json): boolean => whyNot(words, collection, f, v) === null;
   const strange = labels.untrusted
     ? fields.filter(({ f, v }) => (f.type === 'number' || f.type === 'money') && !says(f, v))
@@ -294,11 +300,14 @@ export function evidenceFor(
   if (last === undefined) return { origin, evidence: [ofRun], ...ALL_SAID, unsaid };
   const of: Evidence = { kind: 'owner', ref: last.id, digest: sha256Hex(last.words), observedAt: now };
   const isTheirWord = (f: FieldDef, v: Json): boolean =>
-    f.type === 'text' || f.type === 'select'
-      ? folded(words).includes(folded(textOf(v)))
-      : f.type === 'number' || f.type === 'money' || f.type === 'url'
-        ? says(f, v)
-        : false;
+    // What a field is to hold they say in their own way. A number has to stand there.
+    order !== null && !['number', 'money', 'url'].includes(f.type)
+      ? true
+      : f.type === 'text' || f.type === 'select'
+        ? folded(words).includes(folded(textOf(v)))
+        : f.type === 'number' || f.type === 'money' || f.type === 'url'
+          ? says(f, v)
+          : false;
   // It came up earlier in the talk, so it is not said to be the word of the owner.
   const notTheirs = strange.flatMap(({ f }) =>
     collection.schema.protected.includes(f.name) ? [] : [{ ...ofRun, field: f.name }],

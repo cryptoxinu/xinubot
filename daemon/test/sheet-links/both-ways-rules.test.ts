@@ -24,7 +24,7 @@ const list = (...changes: Cell[][]): Cell[][] => [
 const HOUR = 60 * 60_000;
 const asks = async (x: SheetLab, words: string): Promise<void> => {
   await x.tell(x.talk, words);
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', goes: 'both', said: words });
 };
 /** What would go into the sheet, and what is different and stays: each by its row and its field. */
 const differences = (x: SheetLab): { outs: string[]; old: string[] } =>
@@ -246,7 +246,7 @@ test('sheet.gone: a line of a booking that is gone from the sheet removes nothin
   x.sheet.write(lines(trip(1), trip(2), trip(3), trip(4)));
   await x.tell(x.talk, 'Put this list into my trips and keep it in step.');
   await x.use(x.talk, 'fill', { collection: 'trips', source: PLACE.relPath });
-  await x.use(x.talk, 'link', { collection: 'trips' });
+  await x.use(x.talk, 'link', { collection: 'trips', said: 'keep it in step' });
   await x.look();
   const there = (): string[] =>
     x
@@ -336,7 +336,7 @@ test('sheet.stopped: a signature for one tracker begins no other one that the ow
     });
   await x.tell(x.talk, 'Put this list into both and keep them in step.');
   for (const collection of ['pipeline', 'friends']) await x.use(x.talk, 'fill', { collection, source });
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'keep them in step' });
   signs();
   await x.look(TURN);
   assert.deepEqual(states(), ['friends known', 'pipeline on']);
@@ -344,7 +344,7 @@ test('sheet.stopped: a signature for one tracker begins no other one that the ow
   await x.tell(x.talk, 'Stop following it with the pipeline.');
   await x.use(x.talk, 'unlink', { collection: 'pipeline' });
   await x.tell(x.talk, 'Keep friends in step with it.');
-  await x.use(x.talk, 'link', { collection: 'friends' });
+  await x.use(x.talk, 'link', { collection: 'friends', said: 'Keep friends in step' });
   signs();
   await x.look(TURN);
   assert.deepEqual(states(), ['friends on', 'pipeline known']);

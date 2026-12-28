@@ -108,7 +108,12 @@ for (const isFollowed of [true, false])
     const d = await trackerDay(t, [
       calls('tracker', { op: 'fill', collection: 'pipeline', source: file }),
       says('They are in.'),
-      ...(isFollowed ? [calls('tracker', { op: 'link', collection: 'pipeline' }), says('It follows.')] : []),
+      ...(isFollowed
+        ? [
+            calls('tracker', { op: 'link', collection: 'pipeline', said: 'Keep it in step' }),
+            says('It follows.'),
+          ]
+        : []),
       says('Kept.'),
     ]);
     d.tracker('pipeline');

@@ -147,7 +147,7 @@ export async function onlineSheetLab(t: TestContext, text?: string): Promise<Onl
     await x.tell(x.talk, 'Put this list into the pipeline and keep it in step.');
     const source = { fileId: FILE, account: x.account };
     await x.use(x.talk, 'fill', { collection: 'pipeline', source });
-    await x.use(x.talk, 'link', { collection: 'pipeline' });
+    await x.use(x.talk, 'link', { collection: 'pipeline', said: 'keep it in step' });
     await x.look();
     assert.deepEqual([x.link()?.state, x.link()?.why], ['on', null]);
     x.since();

@@ -1522,7 +1522,7 @@ row. A change to a `protected[]` field from an untrusted source is a proposal of
 | `company-metrics` | `metric`, `period`, `value`, `unit`, `source`, `as_of`, `status` (draft, approved) | `metric`, `period` | `value`, `unit`, `as_of`, `status` |
 
 `contact` is a text: a person's name as the owner's people have it, or an address. `last_contact`, `status` and `as_of` are
-`owner_only`: no bot writes them.
+`owner_only`: no bot writes them unless the owner told it to in the talk (`said`, CHANGES 1798).
 
 Code sets `last_contact` when a send to the linked person is confirmed, or from the timestamp of a mail or meeting with
 them, and it needs no approval. For `trips`, a change mail that matches the reference and comes from the sender domain
@@ -2454,9 +2454,10 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 |---|---|---|
 | L24, L93 | L24 | The two lanes of R-508. Where a table of this file gives a tracker name to L24, it is built by the lane that R-508 gives it to: tables, tool, routes, `writeRecord`, `Answers` are L24's; the templates' extractors, `MetricClaims`, the gates and `car-reminders` are L93's |
 | `tracker.fill` | L24 | internal_write. `collection`, `source`, `columns`; answers `{written, changed, leftOut, emptied, proposals[], undo}` (R-511) |
+| `tracker.upsert`, `tracker.remove`, `said` | L24 | The words in which the owner told the bot to do this, exactly as they stand in one of their messages of this talk: the whole of it, or three words or more. The run has to answer a message of theirs; else `not_said`. With them a value of the owner is replaced, an `owner_only` field is set and a booking is removed, with one line and an Undo (CHANGES 1798) |
 | `writeRecord(..., said?)` | L24 | The id of the owner's own message. Checked in the same transaction; any other caller gets `policy_blocked` (R-510) |
 | `private`, `when`, `also` | L24 | Keys of a tracker's schema file: private to its writers and the primary bot; the words a template is for; other names of a field's column |
-| `owner_only[]`, `primary` among `writers[]` | L24 | Keys of a tracker's schema file: fields that only a device of the owner writes; the first bot, whichever it is |
+| `owner_only[]`, `primary` among `writers[]` | L24 | Keys of a tracker's schema file: fields that only the owner writes, on a device or by an order in the talk (`said`); the first bot, whichever it is |
 | Port `trackers` | L24 | `writeRecord(t, w)`, `undoChange(t, changeId, deviceId)` and `rows(r, {space, collection, bot, view?, where?, sort?, limit, after?})`, which gives the rows as they are now with their count and labels. For the trigger of L19b, the views of L90b and the rows of L41a |
 | Port `answers` | L24 | `Answers` of the L24 brief, for L46a. `value` reads the row again at each call |
 | Notice `tracker_filled` | L24 | What one `fill` did, with Undo for all of it |
@@ -2495,7 +2496,7 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `shared/grammar/common-en.json` | L91d | The list of common English words, the same file for the daemon and both apps |
 | `sheet_links`, `sheet_base` | L94 | Content tables: the link of a tracker and a sheet, and what each line held at the last step |
 | `work_behind` | L94, L19b | No content: which runs brought about what code has done |
-| `tracker.link`, `tracker.unlink` | L94 | internal_write. `collection`; the sheet is the one that the last `fill` read (R-594). `not_said` when the owner did not say it. `list` has `follows` (`file`, `state`, `why?`) beside a tracker. `fill` takes `{fileId, account?}` of a sheet online, or its https address, as `source` too (R-629) |
+| `tracker.link`, `tracker.unlink` | L94 | internal_write. `collection`; `link` with `said` and `goes?` (`in`, `both`); the sheet is the one that the last `fill` read (R-594). `not_said` when the owner did not say it. `list` has `follows` (`file`, `state`, `why?`) beside a tracker. `fill` takes `{fileId, account?}` of a sheet online, or its https address, as `source` too (R-629) |
 | Module `sheet-links`; port `sheetLinks` | L94 | Not core; requires `trackers` and `ownJobs`. While nothing reads files, no step is taken. `remember` (after a `fill`; `place: null` when the sheet cannot be followed), `isShut` (whether the owner alone can open a sheet online), `follow`, `followFill`, `stop`, `of`. While it is off, nothing is followed and the links stay |
 | `cloudFiles.people(a, fileId, signal?)` | L36c, for L94 | Who can open a file beside the owner: `{people}` by their addresses, `open` when one of them is no person with an address, `unknown` when nobody can say it |
 | `cloudFiles.writers(a, fileId, since, signal?)` | L36c, for L94 | Who beside the owner wrote a version of a file after the state `since`, in the same form as `people`. Google puts edits that lie close together into one version, which names the last writer alone. `unknown` at Microsoft, whose versions have no address, and when that state is not kept any more |

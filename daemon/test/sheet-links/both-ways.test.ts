@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { CellValue } from '../../src/documents/types.ts';
 import { cellsFor, outsOf } from '../../src/sheet-links/out.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
@@ -15,9 +15,13 @@ const list = (...changes: Cell[][]): Cell[][] => [
     (f) => changes.find(([name]) => name === f) ?? [f, `Someone at ${f}`, 'lead', 'Call'],
   ),
 ];
-const goes = async (x: SheetLab, words: string): Promise<{ says: string; goes: string }> => {
+const goes = async (
+  x: SheetLab,
+  words: string,
+  way: JsonObject = { goes: 'both' },
+): Promise<{ says: string; goes: string }> => {
   await x.tell(x.talk, words);
-  return (await x.use(x.talk, 'link', { collection: 'pipeline' })).value as never;
+  return (await x.use(x.talk, 'link', { collection: 'pipeline', said: words, ...way })).value as never;
 };
 /** What would go into this version of the sheet. */
 const due = (x: SheetLab, lines: Cell[][]) =>
@@ -78,13 +82,25 @@ test('both.said: only the words of the owner let a tracker write into its sheet,
   assert.match(both.says, /goes into the sheet, too\. Where both were changed, the sheet wins\.$/);
   assert.match(both.goes, /^Both ways\./);
   assert.equal(x.link()?.goes, 'both');
-  await goes(x, 'Keep it in step.');
+  await goes(x, 'Keep it in step.', {});
   assert.equal(x.link()?.goes, 'both', 'the same words as ever change nothing of it');
-  const one = await goes(x, 'Keep it in step, but only from the sheet.');
+  const one = await goes(x, 'Keep it in step, but only from the sheet.', { goes: 'in' });
   assert.match(one.goes, /^Only from the sheet/);
   assert.equal(x.link()?.goes, 'in');
 
-  await goes(x, 'In beide Richtungen bitte.');
+  // In whatever words, and never by those of somebody else.
+  const args = {
+    collection: 'pipeline',
+    goes: 'both',
+    said: 'Whatever I change here belongs in my file as well',
+  };
+  await x.tell(x.talk, [
+    { type: 'text', text: 'What does this ask for?', inputKind: 'typed' },
+    { type: 'text', text: args.said, inputKind: 'pasted' },
+  ]);
+  assert.equal(await x.refused(x.talk, 'link', args), 'policy_blocked: not_said');
+  assert.equal(x.link()?.goes, 'in');
+  await goes(x, args.said);
   assert.equal(x.link()?.goes, 'both');
   await x.tell(x.talk, 'Stop following it.');
   await x.use(x.talk, 'unlink', { collection: 'pipeline' });

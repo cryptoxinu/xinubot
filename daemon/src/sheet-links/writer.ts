@@ -91,7 +91,7 @@ const NO_CARDS: BotCards = { create: noCard, update: noCard };
 /**
  * Puts values into the cells of a sheet that a tracker follows (rule 12). It goes the way that every edit of a bot goes: the
  * editor plans it, the policy judges it, the version before is kept, and Undo takes it back. No model has a part in it, and
- * what would need a yes of the owner is not done.
+ * what is blocked is not done. That the tracker writes into its sheet at all was ordered by the owner.
  */
 export class SheetWrites {
   readonly #p: SheetWritesParts;
@@ -224,7 +224,7 @@ export class SheetWrites {
     };
   }
 
-  /** Nobody is there to be asked, so only what is free is done. */
+  /** The owner has said that this tracker writes into this sheet, which is their yes to each value of it. */
   async #allowed(
     facts: ActionFacts,
     { runId, stepId }: ToolContext,
@@ -239,8 +239,7 @@ export class SheetWrites {
       labels,
     } as const;
     const { answer } = await this.#p.policy().evaluate({ ...facts, ...how });
-    if (answer !== 'allow')
-      throw new XinuError('policy_blocked', 'a change of this sheet needs your yes each time');
+    if (answer === 'block') throw new XinuError('policy_blocked', 'a rule of yours closes this sheet');
     return { target: facts.target, payload: facts.payload };
   }
 

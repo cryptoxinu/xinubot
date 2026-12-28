@@ -14,7 +14,7 @@ import { sheetsWorld } from '../support/sheets-daemon.ts';
 import { type TrackerDay, trackerDay } from '../trackers/support/day.ts';
 
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
-const link = calls('tracker', { op: 'link', collection: 'pipeline' });
+const link = calls('tracker', { op: 'link', collection: 'pipeline', said: 'Keep it in step' });
 const EVERY_MS = 2_000;
 const SOON_MS = 60_000;
 const FILE = 'orchard-pipeline';
