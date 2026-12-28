@@ -11,6 +11,8 @@ export function openingOf(c: OldChat, day?: string): string {
   return JSON.stringify([c.id ?? null, first.on ?? day ?? null, first.who, first.text]);
 }
 
+const nameOf = (source: string, base: string): string => hash('sha256', JSON.stringify([source, base]));
+
 /** A live purge leaves its key in import_items. An older backup can lack both that key and
  * every preceding one. A whole import that was still reading can lack just the last ones.
  * Only the explicit conversation refs or a missing/unfinished import can have such keys. */
@@ -65,7 +67,7 @@ export class SparseKeys {
       const opening = openingOf(c, day);
       const bytes = MIN_BYTES + Buffer.byteLength(c.said[0]?.text ?? '');
       const add = (source: string, base: string): void => {
-        const name = JSON.stringify([source, base]);
+        const name = nameOf(source, base);
         if (!this.#checked.has(name)) pending.set(name, { base, source, bytes });
       };
       add(path, opening);
@@ -107,7 +109,8 @@ export class SparseKeys {
         }
         if (n === item.last) {
           this.#checked.add(item.name);
-          work.splice(i, 1);
+          const last = work.pop();
+          if (last !== undefined && i < work.length) work[i] = last;
         }
       }
     }
@@ -115,8 +118,9 @@ export class SparseKeys {
   }
 
   keys(path: string, chat: OldChat, day?: string): string[] {
+    if (this.#found.size === 0) return [];
     const opening = openingOf(chat, day);
-    const keys = (source: string, base: string) => this.#found.get(JSON.stringify([source, base])) ?? [];
+    const keys = (source: string, base: string) => this.#found.get(nameOf(source, base)) ?? [];
     const own = keys(path, opening);
     if (chat.id === undefined) return own;
     const earlier = day !== undefined && chat.said[0]?.on === undefined ? keys('', openingOf(chat)) : [];

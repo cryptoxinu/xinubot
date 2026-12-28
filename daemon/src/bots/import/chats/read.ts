@@ -493,6 +493,7 @@ export class OldChats {
       };
       this.#retained ??= retainedLengths(r, space);
       const lengths = legacyLengths(r, space, this.#retained);
+      const recovered = new Map<string, string[]>();
       const keyed = all.map((c, index) => {
         const [first] = c.said as [OldMessage];
         const on = first.on ?? day;
@@ -511,7 +512,8 @@ export class OldChats {
           }
         }
         const marks = beginsOf(r, space, c, names[index] ?? '', lengths, day);
-        const missing = this.#sparse?.keys(path, c, day) ?? [];
+        const missing = recovered.get(begins) ?? this.#sparse?.keys(path, c, day) ?? [];
+        recovered.set(begins, missing);
         return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks, missing };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.

@@ -72,6 +72,7 @@ function matchShorter(
   r: Reader,
   group: Branch[],
   slots: Slot[],
+  originals: ReadonlyMap<string, readonly OldMessage[]>,
   free: Set<Slot>,
   assigned: Map<Branch, Keys>,
 ): void {
@@ -81,7 +82,9 @@ function matchShorter(
     'SELECT position, speaker, text, said_at FROM imported_chats WHERE chat = ? AND position < ?',
   );
   for (const slot of slots) {
-    for (const { key, count } of slot.marks) {
+    for (const { key, count, digest, counted } of slot.marks) {
+      if (counted) continue;
+      const original = originals.get(digest);
       const shorter = (b: Branch): boolean => !assigned.has(b) && b.said.length < count;
       const longest = pending.find(shorter);
       if (longest === undefined) continue;
@@ -93,6 +96,9 @@ function matchShorter(
         const crosses = gone.some((span) => span.from < b.said.length);
         if (!crosses && !free.has(slot)) continue;
         const agrees = b.said.every((m, n) => {
+          // A copy verified against the saved digest can distinguish a different answer
+          // even at a blank. Without one the blank must remain ambiguous.
+          if (original && isIn(gone, n)) return original[n]?.text === m.text;
           const row = kept.get(n);
           if (row === undefined) return isIn(gone, n);
           if (row['speaker'] !== m.who || (m.at !== null && row['said_at'] !== m.at)) return false;
@@ -131,27 +137,38 @@ function matchKept(
   }
   if (lengths.size === 0) return;
   const saved = [...free];
+  const originals = new Map<string, readonly OldMessage[]>();
   for (const branch of group) {
     if (assigned.has(branch) || !lengths.has(branch.said.length)) continue;
     const digest = new Reach(branch.said).to(branch.said.length).digest(r);
     const exact = byDigest.get(digest)?.find((slot) => free.has(slot));
     if (exact === undefined) continue;
+    originals.set(digest, branch.said);
     assigned.set(branch, exact);
     free.delete(exact);
   }
-  matchShorter(r, group, saved, free, assigned);
-  if (!allowExtensions) return;
+  if (!allowExtensions) return matchShorter(r, group, saved, originals, free, assigned);
+  const extensions = new Map<Branch, Slot[][]>();
   const counts = [...lengths].sort((a, b) => a - b);
   for (const branch of group) {
     if (assigned.has(branch)) continue;
     const read = new Reach(branch.said);
-    let match: Slot | undefined;
+    const choices: Slot[][] = [];
     for (const count of counts) {
       if (count >= branch.said.length) break;
-      const slots = byDigest.get(read.to(count).digest(r));
+      const digest = read.to(count).digest(r);
+      const slots = byDigest.get(digest);
       if (slots === undefined) continue;
-      match = slots.find((slot) => free.has(slot)) ?? match;
+      originals.set(digest, branch.said);
+      choices.push(slots);
     }
+    if (choices.length > 0) extensions.set(branch, choices);
+  }
+  matchShorter(r, group, saved, originals, free, assigned);
+  for (const [branch, choices] of extensions) {
+    if (assigned.has(branch)) continue;
+    let match: Slot | undefined;
+    for (const slots of choices) match = slots.find((slot) => free.has(slot)) ?? match;
     if (match === undefined) continue;
     assigned.set(branch, match);
     free.delete(match);
