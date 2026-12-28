@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { SyncPage } from '@xinu/proto';
+import { putNotice } from '../../src/engine/health.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import type { Statement } from '../../src/store/index.ts';
+import { chip } from '../../src/vault/chip.ts';
 import { until } from '../support/scripted-client.ts';
 import { says, withPaired } from '../support/strangers.ts';
 import { chipsOf, vaultLab } from '../support/vault-lab.ts';
@@ -384,18 +386,20 @@ test('vault.repeat: acknowledging a renewal before Undo leaves it closed', async
 });
 
 for (const privateFirst of [true, false])
-  test(`vault.repeat: restart with a stale reminder for a ${privateFirst ? 'private' : 'shared'} item`, async (t) => {
-    const { x, mac, own, shared, id, path } = await pair(t, privateFirst);
-    await x.choose(id, 'always');
-    const replaced = privateFirst ? shared : own;
-    const { messageId } = await x.say(replaced, next);
-    await x.phone.change('POST', `${path}/put-back`, { messageId, valueOnly: true });
-    // The version already has its surviving source. Only the reminder is still in the other talk.
+  test(`vault.repeat: restart restores a ${privateFirst ? 'private' : 'shared'} alert`, async (t) => {
+    const { x, mac, own, shared, id } = await pair(t, privateFirst);
+    // The surviving version already has the right source, but an older app left its reminder elsewhere.
     x.g.host.store.tx((tx) => {
-      const changed = tx
-        .prepare("UPDATE cards SET thread_id = ? WHERE state = 'open' AND body ->> 'code' = 'vault_new_value'")
-        .run([replaced]);
-      assert.equal(changed.changes, 1);
+      const value = chip(tx, id);
+      assert.ok(value);
+      const card = putNotice(tx, {
+        threadId: privateFirst ? shared : own,
+        code: 'vault_new_value',
+        text: 'This was on “Always”.',
+        actions: ['open', 'ack'],
+        chips: [value],
+      });
+      assert.ok(card);
     });
     await x.g.restart();
     for (const device of [x.phone, mac]) {
