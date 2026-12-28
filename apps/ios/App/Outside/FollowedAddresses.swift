@@ -124,9 +124,11 @@ final class FollowedAddresses {
 
   /// Makes the Mac know the addresses of these and no others. It looks at all of them, so a later call ends the one before
   /// and waits until that is over: no address arrives behind the word that takes it back. What the Mac refuses or does not
-  /// answer stays in the book, for the next call.
+  /// answer stays in the book, for the next call. Which way leads to the Mac is asked before each word: the workspace can
+  /// be another one by then.
   func settle(
-    _ live: @escaping @MainActor () -> [Live], with mac: Mac, for owner: Pairing? = nil
+    _ live: @escaping @MainActor () -> [Live],
+    with mac: @autoclosure @escaping @MainActor () -> Mac?, for owner: Pairing? = nil
   ) async {
     let pairing = owner ?? self.pairing(for: nil)
     let before = last
@@ -140,10 +142,10 @@ final class FollowedAddresses {
   }
 
   private func work(
-    _ find: @MainActor () -> [Live], _ mac: Mac, _ pairing: Pairing
+    _ find: @MainActor () -> [Live], _ mac: @MainActor () -> Mac?, _ pairing: Pairing
   ) async {
-    func goesOn() -> Bool { !Task.isCancelled && isCurrent(pairing) }
-    guard goesOn() else { return }
+    func way() -> Mac? { !Task.isCancelled && isCurrent(pairing) ? mac() : nil }
+    guard way() != nil else { return }
     let live = find()
     for old in book(pairing).given {
       let isLive = live.contains { one in
@@ -153,7 +155,7 @@ final class FollowedAddresses {
         return one.id == old.activity
       }
       if isLive { continue }
-      guard goesOn() else { return }
+      guard let mac = way() else { return }
       guard (try? await mac.unfollow(old.token)) != nil else { continue }
       guard save(book(pairing).given.filter { $0.token != old.token }, for: pairing) else { return }
     }
@@ -162,7 +164,7 @@ final class FollowedAddresses {
       let given = book(pairing).given
       let confirmed = Given(token: token, run: one.run, activity: one.id, isThere: true)
       if given.contains(confirmed) { continue }
-      guard goesOn() else { return }
+      guard let mac = way() else { return }
       let others = given.filter { $0.token != token }
       // A matching token on an owned activity identifies an older device-scoped registration.
       if given.contains(where: { $0.token == token && $0.run == one.run && $0.isThere }) {

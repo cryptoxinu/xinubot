@@ -30,8 +30,8 @@ import XinuProtocol
   private var length: CGFloat = 0
   /// What the talk said last. Like the system, it says nothing while nothing has changed.
   private var told: (y: CGFloat, length: CGFloat)?
-  /// Where the row lay when the list last laid it out.
-  private var laid: [String: CGFloat] = [:]
+  /// The page of the last layout.
+  private var page: MessageId?
   private var said: [String: RowsInView.Span] = [:]
 
   init(_ rows: [Row]) { self.rows = rows }
@@ -116,24 +116,37 @@ import XinuProtocol
     return shown
   }
 
+  /// The words of the rows are of one layout. They arrive after the talk may have been moved because of it.
   private func tell() {
     let shown = Set(draw().map { rows[$0].id })
-    for id in shown { laid[id] = at(id) }
+    let isPage = page != oldest
+    page = oldest
+    var words: [(id: String, span: RowsInView.Span)] = []
+    if isPage {
+      // As the Mac does it: each row says once more where it lay, with the new page. Then those that are out of view say
+      // that they lie right below what was laid out.
+      let old = said.sorted { $0.key < $1.key }
+      for (id, span) in old { words.append((id, span.with(oldest))) }
+      for (id, span) in old where !shown.contains(id) {
+        words.append((id, span.with(oldest, at: y + 2 * Self.room, y: y)))
+      }
+    }
+    for id in rows.map(\.id) where shown.contains(id) || (said[id] != nil && lingers) {
+      let row = rows.first { $0.id == id }
+      let place = shown.contains(id) ? at(id) : said[id]?.at ?? 0
+      let span = RowsInView.Span(
+        top: place - y, bottom: place - y + (row?.height ?? 0), at: place,
+        stays: row?.isMoment != true, oldest: oldest)
+      if said[id] != span { words.append((id, span)) }
+    }
     func tellRows() {
-      let y = y
-      for (id, at) in laid.sorted(by: { $0.key < $1.key }) {
-        guard shown.contains(id) || lingers else {
-          (laid[id], said[id]) = (nil, nil)
-          inView.remove(id)
-          continue
-        }
-        let row = rows.first { $0.id == id }
-        let span = RowsInView.Span(
-          top: at - y, bottom: at - y + (row?.height ?? 0), at: at, stays: row?.isMoment != true,
-          oldest: shown.contains(id) ? oldest : nil)
-        guard said[id] != span else { continue }
-        said[id] = span
-        inView.moved(id, to: span)
+      for word in words {
+        said[word.id] = word.span
+        inView.moved(word.id, to: word.span)
+      }
+      for id in said.keys where !shown.contains(id) && !lingers {
+        said[id] = nil
+        inView.remove(id)
       }
     }
     if tellsRowsFirst { tellRows() }
@@ -141,11 +154,23 @@ import XinuProtocol
     length = tall
     if told?.y != y || grew != 0 {
       told = (y, length)
-      _ = inView.line.looked(oldest: oldest, grew: grew, room: Self.room, isHeld: isHeld) {
-        inView.inView(room: Self.room)
-      }
+      _ = inView.line.looked(
+        oldest: oldest, grew: grew, room: Self.room, inset: 0, isHeld: isHeld
+      ) { inView.inView(room: Self.room) }
     }
     if !tellsRowsFirst { tellRows() }
+  }
+}
+
+extension RowsInView.Span {
+  fileprivate func with(_ page: MessageId?) -> Self {
+    var span = self
+    span.oldest = page
+    return span
+  }
+  fileprivate func with(_ page: MessageId?, at place: CGFloat, y: CGFloat) -> Self {
+    let top = place - y
+    return Self(top: top, bottom: top + bottom - self.top, at: place, stays: stays, oldest: page)
   }
 }
 

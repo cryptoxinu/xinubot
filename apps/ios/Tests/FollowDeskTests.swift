@@ -14,7 +14,7 @@ import XinuStore
   private func defaults() throws -> UserDefaults { try #require(UserDefaults(suiteName: suite)) }
   private func clean() { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
-  @MainActor private final class Link: ActivityConnection {
+  @MainActor fileprivate final class Link: ActivityConnection {
     let deviceId: DeviceId
     var onLive: FollowDesk.Change?
 
@@ -22,7 +22,7 @@ import XinuStore
   }
 
   /// The system may still show an activity after it has been asked to end it.
-  @MainActor @Observable private final class Phone {
+  @MainActor @Observable fileprivate final class Phone {
     var workspace = Link("first")
     var device: DeviceId {
       get { workspace.deviceId }
@@ -32,6 +32,8 @@ import XinuStore
     var trying = false
     var refuses = false
     var attempts = 0
+    /// So often something was said over a workspace that was no longer open.
+    var strays = 0
     var shown: [FollowDesk.Shown] = []
     var messages: [String] = []
     var tokens: [String: FollowDesk.Change] = [:]
@@ -63,12 +65,13 @@ import XinuStore
 
     func desk(_ defaults: UserDefaults) -> FollowDesk {
       FollowDesk(defaults: defaults, screen: screen) {
-        let device = self.device
+        let (device, workspace) = (self.device, self.workspace)
         return .init(
-          workspace: self.workspace, isTryOut: self.trying,
+          workspace: workspace, isTryOut: self.trying,
           mac: .init(
             follow: {
               self.attempts += 1
+              if workspace !== self.workspace { self.strays += 1 }
               guard self.live, !self.refuses else { throw CancellationError() }
               self.messages.append("\(device) follow \($0) \($1)")
             },
@@ -266,7 +269,7 @@ import XinuStore
     #expect(sent == ["unfollow aa", "unfollow bb", "follow cc"])
   }
 
-  @Test func aQueuedRetryCannotOutliveItsWorkspaceOnTheSameDevice() async throws {
+  @Test func aQueuedCallGoesOverTheWorkspaceThatIsOpenThen() async throws {
     defer { clean() }
     let phone = Phone()
     let desk = phone.desk(try defaults())
@@ -278,7 +281,7 @@ import XinuStore
     let queued = Task.immediate { await connected() }
     phone.workspace = Link(phone.device)
     await queued.value
-    #expect(phone.attempts == 1)
+    #expect(phone.strays == 0)
     phone.refuses = false
     await desk.look().value
     #expect(phone.messages == ["first follow run_1 aa"])

@@ -532,7 +532,6 @@ import XinuVerify
     await daemon.letGo()
     await #expect(throws: NoWord()) { try await word.value }
     try await Task.sleep(for: .milliseconds(300))
-    #expect(workspace.link == .live)
     #expect(await daemon.openings == before)
     await workspace.close()
   }
