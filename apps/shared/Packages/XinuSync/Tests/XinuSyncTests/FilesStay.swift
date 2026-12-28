@@ -7,11 +7,9 @@ import XinuStore
 @testable import XinuSync
 
 /// What becomes of the files of a message on this device, before and after it is sent.
-@MainActor @Suite struct FilesStay {
+@MainActor @Suite(.closesFirst) struct FilesStay {
   let daemon = FakeDaemon()
-  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-
-  private func clean() { try? FileManager.default.removeItem(at: folder) }
+  let folder = Opened.folder()
 
   private func open() async throws -> Workspace {
     await daemon.add(thread: plainThread())
@@ -30,7 +28,6 @@ import XinuStore
 
   /// They are shown from this device. Fetching them would cost the connection a second time.
   @Test func whatWasSentIsNeverFetched() async throws {
-    defer { clean() }
     let workspace = try await open()
     let files = try await pictures(12, workspace)
     try await workspace.send(files.map(MessageBlock.attachment), in: thread)
@@ -53,7 +50,6 @@ import XinuStore
 
   /// A message that waits for its files can take a day. Until then no other device offers its words.
   @Test func theWordsOfAMessageOnItsWayAreOfferedNowhere() async throws {
-    defer { clean() }
     let workspace = try await open()
     let files = try await pictures(1, workspace)
     let typed = UnsentText(text: "look at this", ranges: [], attachments: files)
@@ -77,7 +73,6 @@ import XinuStore
 
   /// In one step, so that an app that ends in between has it in one of the two places.
   @Test func takingBackPutsItIntoTheComposerAtOnce() async throws {
-    defer { clean() }
     let workspace = try await open()
     await workspace.pauseSync()
     let files = try await pictures(2, workspace)
@@ -98,7 +93,6 @@ import XinuStore
 
   /// A photo that was read while the owner typed goes to what stands there now, and takes no word away.
   @Test func aFileIsAddedToWhatIsThereNow() async throws {
-    defer { clean() }
     let workspace = try await open()
     let files = try await pictures(2, workspace)
     await workspace.ownerState.type(unsent("newer words"), in: thread)

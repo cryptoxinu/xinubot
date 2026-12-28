@@ -2,6 +2,7 @@
   import Foundation
   import XinuFeatures
   import XinuProtocol
+  import XinuSync
 
   /// An invented workspace with conversations of every kind, for the page on which the owner says what bots may do there.
   extension DemoConnections {

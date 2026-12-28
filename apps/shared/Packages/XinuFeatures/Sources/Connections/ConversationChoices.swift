@@ -1,6 +1,7 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 /// The conversations of one account, and what the owner lets bots do in each, before anything is signed.
 struct ConversationChoices: Equatable {

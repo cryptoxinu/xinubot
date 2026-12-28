@@ -14,6 +14,8 @@ enum OwnerWords {
     case .policy: "Confirm a change of your rules"
     case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
     case .proposal(let proposal) where proposal.confirmReplace: "Replace what is believed now"
+    case .proposal where change.flatMap(PlugInQuestion.init) != nil:
+      change.flatMap(PlugInQuestion.init)?.title ?? "Install a plug-in"
     case .proposal where change.map(ChangeWords.isDiff) == true: "Accept these changes"
     case .proposal: "Keep this suggestion"
     case .automation(let automation):
@@ -56,6 +58,8 @@ enum OwnerWords {
     case .policy: "Confirm change"
     case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
     case .proposal(let proposal) where proposal.confirmReplace: "Replace"
+    case .proposal where change.flatMap(PlugInQuestion.init) != nil:
+      change.flatMap(PlugInQuestion.init)?.act ?? "Install"
     case .proposal where change.map(ChangeWords.isDiff) == true: "Accept changes"
     case .proposal: "Keep"
     case .automation(let automation):

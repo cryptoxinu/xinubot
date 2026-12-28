@@ -87,6 +87,10 @@ struct YouPage: View {
             {
               go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
             }
+            PageCard(
+              "puzzlepiece.extension", "\(PlugInWords.title)", line: PlugInWords.card,
+              id: "you.plug_ins"
+            ) { go(.surface(PlugInsSurface.route())) }
           }
           PageCard("lightbulb", "Wishes", line: "What no bot can do yet", id: "you.wishes") {
             go(.surface(SurfaceRoute(surface: WishesSurface.id)))

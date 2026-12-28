@@ -263,7 +263,8 @@ import XinuSync
       close()
     }
     gate.open()
-    guard isHeld else { return }
+    // The store closes before its folder goes.
+    guard isHeld else { return await demo.client.quit() }
 
     // Picking them again answers it, and so does sending without them.
     await model.take([photo(2)])
@@ -276,6 +277,7 @@ import XinuSync
     defer { close() }
     try await eventually("three are there") { model.attachments.count == 3 }
     #expect(model.composer.lost == 0)
+    await demo.client.quit()
   }
 
   /// One that was late when the message went is still missing. With nothing else unsent it is said once.

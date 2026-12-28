@@ -20,6 +20,8 @@ enum TimelineRow: Equatable, Identifiable {
   case beside(MessageId)
   /// Which question the message below answers. Empty when that one is further up than what is here.
   case asked(MessageId, String)
+  /// The owner had ordered the act that the row above tells of.
+  case ordered(OwnersOrder)
   /// Which model answered, and why, under the last message of its run.
   case answered(MessageId, AnsweredBy)
   /// The pages that a bot's message names, as cards. Nothing stands there until the host has given some.
@@ -43,6 +45,7 @@ enum TimelineRow: Equatable, Identifiable {
     case .line(let message, let n, _): "line \(n) \(message)"
     case .beside(let message): "beside \(message)"
     case .asked(let message, _): "asked \(message)"
+    case .ordered(let order): "ordered \(order.action)"
     case .answered(let message, _): "answered \(message)"
     case .links(let message): "links \(message.id)"
     case .card(let card): card.id
@@ -77,8 +80,10 @@ enum Timeline {
       defer { if case .asked = row { isBelowAsked = true } else { isBelowAsked = false } }
       if case .beside = row { return TimelineItem(row: row, space: Space.tight, isOwners: true) }
       // It belongs to the message above it, and what comes next follows that message.
-      if case .line = row {
+      switch row {
+      case .line, .ordered:
         return TimelineItem(row: row, space: Space.tight, isOwners: last == .owner)
+      default: break
       }
       if case .answered = row { return TimelineItem(row: row, space: Space.tight) }
       // It brings its own space when it has cards.
@@ -106,7 +111,7 @@ enum Timeline {
 
   static func side(_ row: TimelineRow) -> Side {
     switch row {
-    case .moment, .goesOn, .ended, .line, .answered, .beside: .app
+    case .moment, .goesOn, .ended, .line, .ordered, .answered, .beside: .app
     case .card, .pictures, .work, .asked, .links: .bot
     case .waiting: .owner
     case .message(let message):
@@ -174,7 +179,51 @@ enum Timeline {
     let known = Set(content.messages.compactMap(\.clientOpId))
     rows += content.outbox.filter { $0.mutation.kind == .message && !known.contains($0.id) }
       .map(TimelineRow.waiting)
-    return beside(rows)
+    return beside(withOrders(rows, content))
+  }
+
+  /// Each act that the owner had ordered says so once, where the talk tells of it.
+  private static func withOrders(
+    _ rows: [TimelineRow], _ content: ThreadContent
+  ) -> [TimelineRow] {
+    var below: [Int: [OwnersOrder]] = [:]
+    for order in content.orders {
+      guard let place = place(of: order, in: rows, content) else { continue }
+      // One message can order several things, and one line is enough for them.
+      let isSaid = below[place, default: []].contains { $0.message?.id == order.message?.id }
+      if !isSaid { below[place, default: []].append(order) }
+    }
+    guard !below.isEmpty else { return rows }
+    var all: [TimelineRow] = []
+    for (index, row) in rows.enumerated() {
+      all.append(row)
+      all += (below[index] ?? []).map(TimelineRow.ordered)
+    }
+    return all
+  }
+
+  /// The card of the act, or else the first words of the bot after it. Nil while those are still to come, so that the
+  /// line does not move, and when the act lies further up than what is here.
+  private static func place(
+    of order: OwnersOrder, in rows: [TimelineRow], _ content: ThreadContent
+  ) -> Int? {
+    let card = rows.lastIndex {
+      if case .card(let card) = $0 { action(of: card, content) == order.action } else { false }
+    }
+    if let card { return card }
+    guard let first = content.all.first, first.createdAt <= order.at else { return nil }
+    var last: Int?
+    for (index, row) in rows.enumerated() {
+      guard case .message(let message) = row else { continue }
+      if message.createdAt < order.at {
+        last = index
+      } else if message.role == .bot {
+        return index
+      } else if message.role == .owner {
+        return last
+      }
+    }
+    return content.run?.isActive == true ? nil : last
   }
 
   /// The first words of a question, in one line.
@@ -231,18 +280,21 @@ enum Timeline {
   ) -> CardStatus {
     let draft = content.drafts.first { $0.cardId == card.id }
     let item = content.outbox.last { $0.mutation.cardId == card.id && $0.mutation.kind != .seen }
-    let action: ActionId? =
-      switch card.body {
-      case .approval(let body): body.actionId
-      case .draft(let body): draft?.actionId ?? body.actionId
-      default: nil
-      }
     return CardStatus(
       state: card.state, outbox: item?.state, held: item?.held?.id,
       heldWords: item?.held?.answer(to: card), link: link, draft: draft?.state,
-      action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
+      action: action(of: card, content).flatMap { content.actions[$0] }, refusal: item?.lastError,
       saidNo: item?.mutation.kind == .denial && item?.lastError == .conflict,
       canApprove: canApprove, now: now)
+  }
+
+  private static func action(of card: CardRecord, _ content: ThreadContent) -> ActionId? {
+    switch card.body {
+    case .approval(let body): body.actionId
+    case .draft(let body):
+      content.drafts.first { $0.cardId == card.id }?.actionId ?? body.actionId
+    default: nil
+    }
   }
 }
 

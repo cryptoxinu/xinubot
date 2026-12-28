@@ -79,6 +79,14 @@
         await quiet()
         await daemon.cameBack(Samples(now: now).restored())
       case "import": await earlierAssistant()
+      // One plug-in is new, and one that is installed has a new version.
+      case "plug_ins":
+        await quiet()
+        await daemon.turn { $0.plugIns.all = [FakePlugIns.garden] }
+      case "plug_ins.update":
+        await quiet()
+        await daemon.turn { $0.plugIns.all = [FakePlugIns.withUpdate] }
+      case "plug_ins.none": await quiet()
       // The Mac packs a space at once.
       case "export":
         await quiet()

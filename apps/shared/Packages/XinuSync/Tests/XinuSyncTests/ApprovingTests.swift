@@ -9,11 +9,9 @@ import XinuVerify
 @testable import XinuSync
 
 /// Whether a Mac that is paired may approve, and how it gets a new key for that (L35, rules 5 to 7).
-@MainActor @Suite struct ApprovingTests {
+@MainActor @Suite(.closesFirst) struct ApprovingTests {
   private let host = FakeDaemon()
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-
-  private func clean() { try? FileManager.default.removeItem(at: folder) }
+  private let folder = Opened.folder()
 
   /// A Mac that the owner's iPhone let in, on a live line.
   private func paired(hasHost: Bool = false) async throws -> (NewMac, Workspace) {
@@ -55,7 +53,6 @@ import XinuVerify
   // MARK: A new key
 
   @Test func otherFingersGetANewKeyAndNothingElseChanges() async throws {
-    defer { clean() }
     let (mac, first) = try await pairedBefore()
     let before = try #require(mac.identity)
     let old = try #require(mac.vault.approvalKeyId(before.keys))
@@ -91,7 +88,6 @@ import XinuVerify
   }
 
   @Test func aNewKeyThatNobodyLetsInGoesAgain() async throws {
-    defer { clean() }
     let (mac, workspace) = try await pairedBefore()
     let keys = try #require(mac.identity).keys
     let isAsBefore = {
@@ -125,7 +121,6 @@ import XinuVerify
 
   /// Nobody is at a Mac that closed, and letting it in would open it.
   @Test func theCodeGoesWhenTheAppCloses() async throws {
-    defer { clean() }
     let (mac, _) = try await pairedBefore()
     let keys = try #require(mac.identity).keys
     _ = mac.begin()
@@ -142,7 +137,6 @@ import XinuVerify
 
   /// The daemon cannot say which key it counts, so the Mac comes the long way, as a new device.
   @Test func withoutALineItComesAsANewDevice() async throws {
-    defer { clean() }
     let (mac, first) = try await pairedBefore()
     let before = try #require(mac.identity)
     let signPub = try mac.vault.signers(before.keys).device.publicKey
@@ -166,7 +160,6 @@ import XinuVerify
 
   /// The app ends before one of its writes. The next start finds one set of keys, and what the owner can do about it.
   @Test(arguments: 0..<7) func anEndAtAnyStepLeavesOneSetOfKeys(_ steps: Int) async throws {
-    defer { clean() }
     let (mac, workspace) = try await pairedBefore()
     mac.end.after(steps)
     _ = mac.begin()
@@ -196,7 +189,6 @@ import XinuVerify
   // MARK: A host that was restored
 
   @Test func aRestoredHostTakesTheMacBack() async throws {
-    defer { clean() }
     let (mac, first) = try await paired()
     let before = try #require(mac.identity)
     let new = FakeDaemon(host: "b.example.net")
@@ -227,9 +219,7 @@ import XinuVerify
   /// `RePairTwoClients` (ST-70). The phone comes back first, and the Mac days later. Neither brings the other along, and
   /// what each of them had not sent waits there until the owner says so.
   @Test func eachDeviceComesBackByItself() async throws {
-    defer { clean() }
-    let other = folder.appendingPathExtension("phone")
-    defer { try? FileManager.default.removeItem(at: other) }
+    let other = Opened.folder()
     let (mac, first) = try await paired()
     let new = FakeDaemon(host: "b.example.net")
     let phone = Phone([host, new], folder: other)
@@ -273,7 +263,6 @@ import XinuVerify
 
   /// Whoever has the owner's iPhone let it in, and it is not the host that this Mac knew.
   @Test func anotherHostGetsNothing() async throws {
-    defer { clean() }
     let (mac, workspace) = try await paired()
     let before = try #require(mac.identity)
     let other = FakeDaemon(host: "b.example.net")
@@ -296,7 +285,6 @@ import XinuVerify
   // MARK: Xinu Host on the same Mac
 
   @Test func aMacThatGetsXinuHostApprovesNoLonger() async throws {
-    defer { clean() }
     let (mac, workspace) = try await paired()
     let keys = try #require(mac.identity).keys
     let old = try #require(mac.vault.approvalKeyId(keys))
@@ -318,7 +306,6 @@ import XinuVerify
 
   /// Until the daemon heard it the key stays, and signs nothing.
   @Test func withoutALineTheKeyWaitsForTheDaemon() async throws {
-    defer { clean() }
     let (mac, workspace) = try await paired()
     let keys = try #require(mac.identity).keys
     try await cutOff(workspace)
@@ -333,7 +320,6 @@ import XinuVerify
 
   /// The owner signed on another device that this Mac may approve all the same (accepted risk 20).
   @Test func itKeepsApprovingWhereTheOwnerSignedThat() async throws {
-    defer { clean() }
     let (mac, workspace) = try await paired()
     await host.turn { $0.settings.choices["mac_approval_on_host"] = .string("allow") }
     mac.desks.isHere.withLock { $0 = true }
@@ -359,7 +345,6 @@ import XinuVerify
   // MARK: A sensor that rests
 
   @Test func aClosedLidIsNoLostKey() async throws {
-    defer { clean() }
     let (mac, workspace) = try await paired()
     let keys = try #require(mac.identity).keys
     mac.vault.state.withLock { $0.isResting = true }

@@ -17,7 +17,7 @@ import { askedFrom, closeGap, placeOf, setPlace } from './gaps.ts';
 import type { LinkerParts } from './link.ts';
 import { type BotMessage, type Connection, type Update, WANTED } from './methods.ts';
 import { pause } from './pause.ts';
-import { digestsOf, dropMessages, editMessage, keepMessage, keptOf, withholdAll } from './store.ts';
+import { digestsOf, dropMessages, editMessage, keepMessage, withholdAll } from './store.ts';
 
 const MINUTE = 60_000;
 /** Without news the place is written this often. */
@@ -259,7 +259,7 @@ export class Poller {
           return keepMessage(t, a, m, { isOwn, mask, now }) && !isOwn ? 'news' : 'went_on';
         }
         case 'deleted':
-          if (u.connectionId === bot.connectionId) this.#deleted(t, id, u);
+          if (bot.connectionId !== '' && u.connectionId === bot.connectionId) this.#deleted(t, id, u);
           return 'went_on';
         case 'membership':
         case 'to_bot':
@@ -272,11 +272,12 @@ export class Poller {
   }
   /** The line of the ledger comes before the row goes, so that no older copy brings it back (rule 19). */
   #deleted(t: Tx, account: string, u: Extract<Update, { kind: 'deleted' }>): void {
-    const kept = keptOf(t, account, u.chat, u.messageIds);
-    if (kept.length === 0) return;
-    const digests = digestsOf(t, account, u.chat, kept);
+    if (u.chat === '' || u.messageIds.length === 0) return;
+    // An earlier backup can still hold messages that have aged out or made room for newer ones here.
+    const ids = [...new Set(u.messageIds)];
+    const digests = digestsOf(t, account, u.chat, ids);
     this.#p.ledger().serviceDeleted(t, { id: `tgd:${account}:${u.id}`, account, digests });
-    dropMessages(t, account, u.chat, kept);
+    dropMessages(t, account, u.chat, ids);
   }
 
   /** Whether the connection has to be looked at after the commit (rules 16 and 22). */

@@ -161,7 +161,7 @@ struct Composer: View {
         }
       }
     }
-    .scrollIndicators(.hidden).scrollClipDisabled()
+    .scrollIndicators(.hidden).scrollClipDisabled().overWords()
   }
 
   /// A message during a job changes the job, unless the owner says that it is a question beside it.
@@ -170,6 +170,7 @@ struct Composer: View {
       "Ask beside the work", symbol: composer.isBeside ? "checkmark" : "arrow.triangle.branch",
       .pale, size: .small, id: "composer.beside"
     ) { composer.isBeside.toggle() }
+    .overWords()
     .accessibilityAddTraits(composer.isBeside ? .isSelected : [])
     .accessibilityHint(Text("The work goes on and does not read your question"))
   }

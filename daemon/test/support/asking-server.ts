@@ -2,9 +2,9 @@ import type { TestContext } from 'node:test';
 import { createInterface } from 'node:readline';
 import { registerSubjectRule } from '../../src/policy/registries.ts';
 import { playedComputer } from './computer-line.ts';
-import type { Turn } from './scripted-provider/script.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
 import { factsOf, fakeTool } from './tool-start.ts';
-import { wholeDaemon } from './whole-daemon.ts';
+import { BACKGROUND, wholeDaemon } from './whole-daemon.ts';
 
 /**
  * The daemon with every module that ships, for the tests of the apps that sign: its model answers each message of the
@@ -29,13 +29,18 @@ const post = fakeTool(
       ),
   },
 );
-const turns = Array.from({ length: 4 }, (): Turn[] => [
-  { events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'hi' } } }, { stop: 'tool_calls' }] },
-  { events: [{ text: 'It is sent.' }, { stop: 'end' }] },
-]).flat();
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const asks: Turn = {
+  events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'hi' } } }, { stop: 'tool_calls' }],
+};
+/** Memory is told that there is nothing to keep of what it reads; the messages themselves it keeps all the same. */
+const answers = (seen: Seen): Turn => {
+  if (seen.model === BACKGROUND) return says(JSON.stringify({ items: [] }));
+  return seen.blocks.at(-1)?.type === 'tool_result' ? says('It is sent.') : asks;
+};
 const computer = playedComputer();
-const d = await wholeDaemon(t, turns, {
-  ...{ tools: [post], swap: computer.swap },
+const d = await wholeDaemon(t, answers, {
+  ...{ tools: [post], swap: computer.swap, background: true },
   rules: () => registerSubjectRule('post', 'send', null, () => [board]),
 });
 
