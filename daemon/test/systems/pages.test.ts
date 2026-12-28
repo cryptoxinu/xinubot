@@ -84,7 +84,9 @@ async function keptDay(
   const [keep] = y.notices('system_keep');
   assert.ok(keep, y.back());
   await y.d.phone.answer(keep.id, { action: 'other' });
-  return { ...y, thread, app: appOf(y, String(s.manifest['slug'])) };
+  const { slug } = s.manifest;
+  assert.ok(typeof slug === 'string');
+  return { ...y, thread, app: appOf(y, slug) };
 }
 
 test('journey.OJ24: a running log with its form and its chart, a new field, thrown away and brought back', async (t) => {

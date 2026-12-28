@@ -199,7 +199,7 @@ export class ShownPages {
     const { view, steps = [], pictures = [], asOf } = made;
     const now = this.#o.p.clock.now();
     const zone = ownerZone(r);
-    const query = pageQuery(view as unknown as View);
+    const query = pageQuery(view);
     const read = rowsOf(r, { ...id, there, query: { ...query } });
     const { whole, faults } = checkView(view, {
       ...{ id: NO_ID, rev: 1, by: 'bot', bot: { id: id.bot, name: 'The bot' }, last: false, now, zone },
@@ -299,7 +299,7 @@ function rowsOf(
   r: Reader,
   { bot, space, there, query }: { bot: string; space: string; there: Audience; query: JsonObject },
 ): Read | Refused {
-  const id = { bot, slug: String(query['system']) };
+  const id = { bot, slug: typeof query['system'] === 'string' ? query['system'] : '' };
   const { page, digest, step } = query;
   if (typeof page === 'string') {
     // Its page holds all that it shows, so only its marks are read here.
@@ -381,7 +381,7 @@ function composed(
   const now = omit(o.isOn ? all : withoutForms(all), 'v', 'id', 'rev');
   const isPaper = o.isPaper ?? fixed.some((f) => f.kind === 'paper');
   return {
-    ...(now as unknown as JsonObject),
+    ...now,
     ...(isPaper ? { fixed: [{ kind: 'paper' }] } : {}),
     sources: [{ id: SYSTEM_VIEW, name: SYSTEM_VIEW, query: { ...o.query } }] as unknown as Json,
   };

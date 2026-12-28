@@ -206,6 +206,8 @@ test('step.book: of two that have read the same book, the second looks again bef
         store: () => store,
         clock: host.clock,
         log: () => ({ error: () => undefined, info: () => undefined }),
+        blobs: () => host.port('blobs'),
+        redactor: () => host.port('redactor'),
       },
       ...{ home: () => host.port('homeRepo'), jobs: () => host.port('ownJobs'), root: join(d.root, 'home') },
       halts: (tx, id) => host.port('ownJobs').halt(tx, id),
