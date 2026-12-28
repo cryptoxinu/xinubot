@@ -226,7 +226,7 @@ import XinuSync
     host.view = house.view
     adding.add(nil, code: "34970112332")
     try await eventually("added") { if case .added = adding.step { true } else { false } }
-    check(step(rooms, adding), "add-added", width: 393)
+    check(step(rooms, adding), "add-added", width: 393, hasMenu: true)
 
     host.pairing = HousePairAnswer(
       state: .wrongCode,
