@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
+import type { Fell } from './ran-reporter.ts';
 import { type Skipped, isMacOfGitHub, isTrialBranch, wrongSkips } from './skips.ts';
 import { ALONE, LONG, outdated, partOf } from './test-parts.ts';
 
@@ -70,6 +71,18 @@ export function withoutTests(files: readonly string[], ran: readonly string[]): 
 /** Refuses every test the folders and the Trash of whoever runs it. */
 const GUARD = join(ROOT, 'daemon/test/support/not-the-owners.ts');
 
+/**
+ * What a daemon of a file that was cut off still writes comes into a folder while it goes, so it is tried again for some
+ * seconds. What stays then is said and no more: it must not stand in the place of what the tests have shown.
+ */
+function clear(folder: string): void {
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (e) {
+    console.error(`cannot clear away ${folder}: ${(e as Error).message}`);
+  }
+}
+
 /** Runs the files with an empty temporary directory of their own; anything left in it is a failure. */
 export function runTests(
   root: string,
@@ -91,6 +104,7 @@ export function runTests(
   const list = mkdtempSync(join(tmpdir(), 'xinu-tests-list-'));
   try {
     const done: string[] = [];
+    let isCutOff = false;
     const only = name === undefined ? [] : [`--test-name-pattern=^${name.replaceAll('.', '\\.')}`];
     // Each file is a process of its own and loads much of the same code, so they share what Node compiled from it. Every
     // run begins with an empty one, outside of the folder in which nothing may be left.
@@ -132,7 +146,10 @@ export function runTests(
           killSignal: 'SIGINT',
         },
       });
-      if (error !== undefined) console.error(`the tests did not run to their end: ${error.message}`);
+      if (error !== undefined) {
+        isCutOff = true;
+        console.error(`the tests did not run to their end: ${error.message}`);
+      }
       done.push(...readFileSync(ran, 'utf8').split('\n'));
       return error === undefined ? (status ?? 1) : 1;
     };
@@ -142,13 +159,21 @@ export function runTests(
         files.filter((f) => ALONE.test(f)),
         '--test-concurrency=1',
       );
-    const named = (file: string): string => relative(realpathSync(root), realpathSync(file));
-    const skipped = done.flatMap((l) => (l.startsWith('{') ? [JSON.parse(l) as Skipped] : []));
+    const named = (file: string): string => relative(realpathSync(root), realpathSync(resolve(root, file)));
+    const told = done.flatMap((l) => (l.startsWith('{') ? [JSON.parse(l) as Skipped | Fell] : []));
+    const skipped = told.filter((x) => !('fell' in x));
+    const fell = told.filter((x) => 'fell' in x);
     const lines = done.filter((l) => l !== '' && !l.startsWith('{')).map((l) => l.split('\t'));
     const times = lines.flatMap(([file = '', ms]): [string, number][] =>
       ms === undefined ? [] : [[named(file), Number(ms) / 1000]],
     );
     o.onTimes?.(new Map(times));
+    if (isCutOff) {
+      // Node would have said it at the end. What lies about, or is missing, says nothing of a run that has none.
+      console.error(`failed before that: ${fell.length === 0 ? 'none' : fell.length}`);
+      for (const { file, fell: name, why } of fell) console.error(`✖ ${name} (${named(file)})\n${why}`);
+      return 1;
+    }
     const left = readdirSync(scratch);
     if (left.length > 0) {
       // What is in it says whose it is: the name of the folder alone does not.
@@ -185,8 +210,8 @@ export function runTests(
     }
     return status;
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
-    rmSync(list, { recursive: true, force: true });
+    clear(scratch);
+    clear(list);
   }
 }
 
