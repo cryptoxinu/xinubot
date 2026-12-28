@@ -471,7 +471,8 @@ final class ConnectionFlow {
 
   /// When the Mac cannot be asked, the sheet says so already, and what was read before stays.
   func readChats() async {
-    guard showsChats, let id, let answer = try? await host.connections(choicesOf: id) else { return }
+    guard showsChats, let id else { return }
+    guard let answer = try? await host.connections(choicesOf: id) else { return }
     chats = (answer.choices ?? []).filter { $0.kind == "chat" }
   }
 
