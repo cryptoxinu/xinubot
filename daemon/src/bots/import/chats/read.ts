@@ -494,7 +494,13 @@ export class OldChats {
         const begins = JSON.stringify([c.id ?? null, on ?? null, first.who, first.text]);
         const byPath = keyOf(path, begins);
         const place = JSON.stringify([space, c.id ?? null, first.on === undefined ? (day ?? null) : null]);
-        const byId = c.id === undefined || on === undefined ? null : keyOf('', begins);
+        let byId = c.id === undefined || on === undefined ? null : keyOf('', begins);
+        // An earlier export used the id without the file's day. Honour that key only when it exists.
+        if (c.id !== undefined && first.on === undefined) {
+          const old = keyOf('', JSON.stringify([c.id, null, first.who, first.text]));
+          const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
+          if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) byId = old;
+        }
         return { byPath, byId, begins: once((x: Reader) => beginsOf(x, place, c.said)) };
       });
       chats.open(new Map(keyed.map((k) => [k.byPath, k.begins])));
