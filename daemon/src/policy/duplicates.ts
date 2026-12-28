@@ -77,6 +77,8 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
       (d) => d !== null && (d === s.textDigest || d === s.bare),
     );
     const same = sameIntent || isSameText;
+    // All posts of an account go to one place, and one that says something else is no copy.
+    if (!same && s.send?.channel === 'x') return [];
     const rule = ruleOf(sameTarget, same, row['done'] === 1);
     return rule === null
       ? []

@@ -21,6 +21,7 @@ import { openFor } from './mandates/from-now-on.ts';
 import type { StoredMandates } from './mandates/index.ts';
 import { mint } from './minting.ts';
 import { readPayload } from './payload.ts';
+import { seriesOf } from './series.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
 
 /** What `actions.offer` keeps: enough to work the offer out again, and no content. */
@@ -119,7 +120,9 @@ export class Approvals {
     const size = t.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([a.payloadBlob])?.['size'];
     if (onlyDeny || typeof size !== 'number' || size > MAX_SHOWN_BYTES) choices = ['deny'];
     // A copy that turned up since is a condition of the floor.
-    if (earlier.length > 0) choices = choices.filter((c) => c === 'once' || c === 'deny');
+    // One of a series is allowed with all the others or not at all.
+    if (earlier.length > 0 || seriesOf(t, a.id).length > 0)
+      choices = choices.filter((c) => c === 'once' || c === 'deny');
     // A grant for a task that is over would never end.
     const run = findRun(t, a.runId);
     if (run === null || !isActive(run.state)) choices = choices.filter((c) => c !== 'task');

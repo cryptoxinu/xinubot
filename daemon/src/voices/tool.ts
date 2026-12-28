@@ -26,7 +26,7 @@ const TEXTS = { type: 'array', items: TEXT };
 const SCHEMA = {
   type: 'object',
   properties: {
-    channel: { type: 'string', description: 'mail, slack or text' },
+    channel: { enum: ['mail', 'slack', 'text', 'x'] },
     account: TEXT,
     recipients: {
       type: 'array',
@@ -44,7 +44,11 @@ const SCHEMA = {
     verbatim: TEXTS,
     subject: TEXT,
     thread: { type: 'object', description: 'ref from read' },
-    attachments: { type: 'array', items: { type: 'object' } },
+    attachments: {
+      type: 'array',
+      items: { type: 'object' },
+      description: 'Files in this chat by name and sha256. For X include a public description per picture.',
+    },
     replaces: {
       type: 'object',
       properties: { draftId: TEXT, rev: { type: 'integer' } },
@@ -63,7 +67,9 @@ const refuse = (field: string, why: string): never => {
 /** What the schema leaves out, as it costs tokens wherever it is shown. */
 function checkedArgs(args: unknown): DraftArgs {
   const a = args as DraftArgs;
-  requireSizes(args as Record<string, unknown>, MOST);
+  // A post is for whoever reads it. Whom it answers is said by the thread alone.
+  const isPost = a.channel === 'x';
+  requireSizes({ ...(args as Record<string, unknown>), ...(isPost ? { recipients: undefined } : {}) }, MOST);
   if (a.desk !== undefined && a.intent !== 'review') refuse('intent', 'must be review for a rental desk');
   if (a.points?.some((p) => p.length > 500)) refuse('points', 'have at most 500 characters each');
   if (a.verbatim?.some((p) => p.length > 1_000)) refuse('verbatim', 'have at most 1000 characters each');
@@ -75,9 +81,11 @@ function checkedArgs(args: unknown): DraftArgs {
   }
   for (const f of a.attachments ?? []) {
     const { name, sha256 } = f as Partial<typeof f>;
+    if (isPost && typeof f.description !== 'string') refuse('attachments', 'need a picture description');
     if (typeof name !== 'string' || !/^[0-9a-f]{64}$/.test(sha256 ?? ''))
       refuse('attachments', 'have a `name` and the `sha256` of a file card in this chat');
   }
+  if (isPost) return { ...a, recipients: [] };
   if (!a.recipients.some((r) => (r.kind ?? 'to') === 'to')) refuse('recipients', 'need one of the kind `to`');
   return a;
 }
@@ -228,7 +236,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Write to, tell or answer someone by mail, Slack or text in the owner's voice. Give only goal and facts. `conversation`: what to answer here.",
+      "Write to, tell or answer someone by mail, Slack or text, or post on X, in the owner's voice. Give only goal and facts. `conversation`: what to answer here.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {

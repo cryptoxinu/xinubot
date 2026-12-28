@@ -237,12 +237,18 @@ enum Timeline {
       case .draft(let body): draft?.actionId ?? body.actionId
       default: nil
       }
-    return CardStatus(
+    var status = CardStatus(
       state: card.state, outbox: item?.state, held: item?.held?.id,
       heldWords: item?.held?.answer(to: card), link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
       saidNo: item?.mutation.kind == .denial && item?.lastError == .conflict,
       canApprove: canApprove, now: now)
+    if case .draft = card.body, let item, item.state == .refused, item.mutation.kind == .answer,
+      case .object(let answer)? = item.mutation.body["answer"], answer["action"] == .string("edit")
+    {
+      status.refusedEdit = item
+    }
+    return status
   }
 }
 

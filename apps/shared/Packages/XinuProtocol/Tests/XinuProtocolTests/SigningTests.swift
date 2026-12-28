@@ -65,7 +65,9 @@ private struct SendKeys: Decodable {
   let cases: [Case]
 }
 
-private let ownerKinds = SignedKind.allCases.filter { $0 != .approval && $0 != .grant }
+private let ownerKinds = SignedKind.allCases.filter {
+  ![.approval, .approvalSeries, .grant].contains($0)
+}
 
 /// Their signatures are good, and yet no version takes their shape any more.
 private let retired: Set = ["offer, with a link key", "offer, another link key"]
@@ -128,6 +130,7 @@ struct SigningTests {
     case "PairingAnswer":
       return (try? parseCanonical(text, as: PairingAnswer.self, whole: true)) != nil && signed
     case "ApprovalBody": return accepts([.approval])
+    case "SeriesApprovalBody": return accepts([.approvalSeries])
     case "GrantBody": return accepts([.grant])
     case "OwnerBody": return accepts(ownerKinds)
     case "MandateSelection":

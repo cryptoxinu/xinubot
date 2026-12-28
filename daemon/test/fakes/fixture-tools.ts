@@ -39,6 +39,8 @@ export function subjectOfSend(target: JsonObject): Subject[] {
   if (t.channel === 'slack') return [{ kind: 'conversation', account, conversation: t.conversation }];
   if (t.channel === 'text')
     return t.participants.length === 1 ? [{ kind: 'contact', account, handle: t.participants[0] ?? '' }] : [];
+  // A post is for everybody who reads it.
+  if (t.channel === 'x') return [];
   const people = [...t.to, ...t.cc, ...t.bcc].sort();
   const contact: Subject[] =
     people.length === 1 ? [{ kind: 'contact', account, handle: people[0] ?? '' }] : [];

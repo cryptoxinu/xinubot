@@ -57,8 +57,24 @@ enum AfterSend: Equatable {
     }
   }
 
+  /// Where it goes. X answers no question about a lost send, so there the owner looks and nobody else.
+  enum By: Equatable {
+    case message, post
+    /// To follow somebody or to like a post.
+    case actOnX
+
+    init(_ draft: DraftCard) {
+      if case .x = draft.target {
+        self = draft.actOnX == nil ? .post : .actOnX
+      } else {
+        self = .message
+      }
+    }
+  }
+
   /// Each answer names what this device sees, so an answer to a send that was replaced meanwhile changes nothing.
-  var actions: [CardAction] {
+  var actions: [CardAction] { actions(by: .message) }
+  func actions(by: By) -> [CardAction] {
     switch self {
     case .goes(let action, _): [Self.undo(action)]
     case .held(let action):
@@ -69,22 +85,22 @@ enum AfterSend: Equatable {
         Self.undo(action),
       ]
     case .sending, .settled: []
-    case .open(let handoff): Self.byHand(handoff.id)
+    case .open(let handoff): Self.byHand(handoff.id, by)
     case .unsure(let settles):
       if let handoff = settles.handoffId {
-        Self.byHand(handoff)
+        Self.byHand(handoff, by)
       } else if let action = settles.actionId {
-        Self.settle(action)
+        Self.settle(action, by)
       } else {
         []
       }
-    case .unconfirmed(let action, canLook: true):
+    case .unconfirmed(let action, canLook: true) where by == .message:
       [
         CardAction(
           id: "check_again", title: "Check again", style: .main,
           effect: .answer(CardAnswerBody(action: "check_again", ["actionId": .string(action)])))
       ] + Self.settle(action, isMain: false)
-    case .unconfirmed(let action, canLook: false): Self.settle(action)
+    case .unconfirmed(let action, _): Self.settle(action, by)
     }
   }
 
@@ -94,8 +110,12 @@ enum AfterSend: Equatable {
       effect: .answer(CardAnswerBody(action: "undo", ["actionId": .string(action)])))
   }
 
-  private static func byHand(_ id: String) -> [CardAction] {
-    [("reported_sent", "I sent it", ActionStyle.main), ("not_sent", "Not sent", .plain)].map {
+  private static func byHand(_ id: String, _ by: By) -> [CardAction] {
+    let words: (yes: LocalizedStringResource, no: LocalizedStringResource) =
+      by == .actOnX ? ("I did it", "Not done") : ("I sent it", "Not sent")
+    return [
+      ("reported_sent", words.yes, ActionStyle.main), ("not_sent", words.no, .plain),
+    ].map {
       CardAction(
         id: $0.0, title: $0.1, style: $0.2,
         effect: .answer(CardAnswerBody(action: $0.0, ["handoffId": .string(id)])))
@@ -103,9 +123,13 @@ enum AfterSend: Equatable {
   }
 
   /// The owner has looked, and says what became of it.
-  static func settle(_ action: ActionId, isMain: Bool = true) -> [CardAction] {
+  static func settle(
+    _ action: ActionId, _ by: By = .message, isMain: Bool = true
+  ) -> [CardAction] {
+    let isMessage = by == .message
     let words: [(OwnerResolve.Outcome, LocalizedStringResource, ActionStyle)] = [
-      (.confirmed, "It arrived", isMain ? .main : .plain), (.failed, "It did not go", .plain),
+      (.confirmed, isMessage ? "It arrived" : "It is there", isMain ? .main : .plain),
+      (.failed, isMessage ? "It did not go" : "It is not there", .plain),
     ]
     return words.map { outcome, title, style in
       CardAction(
@@ -125,23 +149,29 @@ enum AfterSend: Equatable {
   var isCounting: Bool { if case .goes = self { true } else { false } }
 
   /// `place`: "on this Mac", or on the device that the owner calls so.
-  func title(at now: Date, place: String? = nil, uncertain: Bool = false) -> String {
+  func title(
+    at now: Date, place: String? = nil, uncertain: Bool = false, by: By = .message
+  ) -> String {
     switch self {
     case .goes(_, let at):
       let seconds = Int((Double(at - now.millis) / 1000).rounded(.up))
       return seconds > 0 ? "Goes in \(seconds) s" : "Sending"
     case .held: return uncertain ? "This send is on hold" : "Not sent yet"
     case .sending: return "Sending"
-    case .open: return "Open in Messages \(place ?? "on another device")"
-    case .unsure: return "An earlier copy may have gone"
+    case .open:
+      return "Open in \(by == .message ? "Messages" : "X") \(place ?? "on another device")"
+    case .unsure:
+      return by == .message ? "An earlier copy may have gone" : "One like this may be on X"
+    case .settled(.reported) where by != .message: return "You said it is on X"
+    case .settled(.notSent) where by != .message: return "You said it is not on X"
     case .settled(.reported): return "You said you sent this message"
     case .settled(.notSent): return "You said you didn’t send this message"
     case .settled: return "Closed"
-    case .unconfirmed: return "It may have gone"
+    case .unconfirmed: return by == .message ? "It may have gone" : "It may be on X"
     }
   }
 
-  func line(thisDevice: DeviceId?, uncertain: Bool = false) -> String? {
+  func line(thisDevice: DeviceId?, uncertain: Bool = false, by: By = .message) -> String? {
     switch self {
     case .goes, .sending, .settled: nil
     case .held: "Xinu Bot was stopped before it went."
@@ -150,6 +180,8 @@ enum AfterSend: Equatable {
     case .open(let handoff):
       handoff.deviceId == thisDevice
         ? "Xinu Bot has not sent it. Did you?" : "Xinu Bot has not sent it. Did you send it there?"
+    case .unsure where by != .message, .unconfirmed where by != .message:
+      "Look at X whether it is there. Until you say so nothing like it is posted."
     case .unsure: "Look whether it arrived. Until you say so nothing goes twice."
     case .unconfirmed:
       "There was no answer in time. Your bots do not send it a second time by themselves."
@@ -160,6 +192,7 @@ enum AfterSend: Equatable {
 /// It counts the seconds until it goes, and then says what is known. That can stand there for days, and no clock runs.
 struct AfterSendLine: View {
   let state: AfterSend
+  let by: AfterSend.By
   let stage: Stage
   let now: Date
   let uncertain: Bool
@@ -187,9 +220,11 @@ struct AfterSendLine: View {
 
   private func words(at time: Date) -> some View {
     VStack(alignment: .leading, spacing: Space.hair) {
-      Text(verbatim: state.title(at: time, place: place, uncertain: uncertain))
+      Text(verbatim: state.title(at: time, place: place, uncertain: uncertain, by: by))
         .font(Letters.message.medium).foregroundStyle(Tint.ink).monospacedDigit()
-      if let line = state.line(thisDevice: stage.host.thisDevice, uncertain: uncertain) {
+      if let line = state.line(
+        thisDevice: stage.host.thisDevice, uncertain: uncertain, by: by)
+      {
         Text(verbatim: line).font(Letters.second).foregroundStyle(Tint.text2)
       }
     }

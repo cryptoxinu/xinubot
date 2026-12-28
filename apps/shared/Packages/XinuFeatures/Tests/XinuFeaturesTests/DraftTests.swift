@@ -127,6 +127,7 @@ import XinuSync
     #expect(DraftNotes.note(.otherLanguage, in: body) == nil)
     #expect(DraftNotes.words(.otherLanguage) == "I cannot check the style in this language")
     #expect(DraftNotes.words(NoGrant.language) != DraftNotes.words(NoGrant.unknown("x")))
+    #expect(DraftNotes.words(NoGrant.public) != DraftNotes.words(NoGrant.unknown("x")))
   }
 
   @Test func whatTheOwnerTypesOutlivesARewrite() {

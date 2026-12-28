@@ -67,11 +67,20 @@ public struct ApprovalGate: Sendable {
     else { throw GateError.notOffered }
     guard approval.epoch == epoch else { throw GateError.otherEpoch }
     guard approval.expiresAt > now() else { throw GateError.expired }
+    let named = despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil
+    if let series = approval.series {
+      guard decision == .once else { throw GateError.notOffered }
+      let body = SeriesApprovalBody(
+        seriesId: series.id, members: series.parts.map(\.member),
+        expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
+        despite: named, deviceId: deviceId, nonce: Wire.nonce())
+      return Decided(authority: try await sign([.series(body)], reason: reason)[0])
+    }
     let body = ApprovalBody(
       actionId: approval.actionId, digest: approval.digest, decision: kind,
       expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
       deviceId: deviceId, nonce: Wire.nonce(),
-      despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
+      despite: named)
     switch decision {
     case .task:
       guard let grant = approval.grant(for: .task, covering: covering) else {
