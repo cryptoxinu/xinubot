@@ -19,18 +19,19 @@ else require('node:child_process')
 setInterval(() => undefined, 1000);
 `;
 /** As the library begins one: the first of a group of its own. Resolves when both are there and deaf. */
-async function begin(t: TestContext, args: readonly string[]): Promise<number> {
+async function begin(args: readonly string[]): Promise<number> {
   const child = spawn(process.execPath, ['-e', DEAF, '--', ...args], {
     ...{ detached: true, env: { ...process.env, DEAF }, stdio: ['ignore', 'pipe', 'ignore'] },
   });
   const pid = child.pid ?? 0;
   assert.ok(pid > 1);
-  t.after(() => {
-    if (isThere(pid)) process.kill(-pid, 'SIGKILL');
-  });
   await new Promise((resolve) => child.stdout?.once('data', resolve));
   return pid;
 }
+/** A test that fails leaves none of them either. */
+const clear = (pid: number): void => {
+  if (pid > 1 && isThere(pid)) process.kill(-pid, 'SIGKILL');
+};
 /** Whether anybody is left in the group. */
 function isThere(pid: number): boolean {
   try {
@@ -50,6 +51,8 @@ async function opened(t: TestContext, o: { hangs?: true } = {}) {
   mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
   writeFileSync(executable, '');
   const state = { ps: [] as Proc[], isSilent: false, pid: 0 };
+  // Before the daemon's own end, for after an end that fails no other one is asked.
+  t.after(() => clear(state.pid));
   const born = Promise.withResolvers<void>();
   const d = await wholeDaemon(t, [], {
     browser: {
@@ -78,7 +81,7 @@ async function opened(t: TestContext, o: { hangs?: true } = {}) {
   t.mock.method(chromium, 'launchPersistentContext', async (profile: string, made: { args: string[] }) => {
     const args = [...made.args, `--user-data-dir=${profile}`];
     const isChecked = !profile.endsWith('/personal');
-    const pid = isChecked ? process.pid + 1 : await begin(t, args);
+    const pid = isChecked ? process.pid + 1 : await begin(args);
     state.ps = [
       {
         ...{ pid, ppid: process.pid, pgid: pid, uid: process.getuid?.() ?? -1 },
@@ -150,7 +153,8 @@ test('lifecycle.shutdown: one that is born after the order to end ends at its bi
     other.forget();
   });
   mine.end();
-  const stands = await begin(t, ['--xinu-launch=other']);
+  const stands = await begin(['--xinu-launch=other']);
+  t.after(() => clear(stands));
   const child = spawn(
     process.execPath,
     ['-e', 'setInterval(() => undefined, 1000)', '--', '--xinu-launch=mine'],
