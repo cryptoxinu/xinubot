@@ -117,13 +117,17 @@ function unnamed(
   gone: ReadonlyMap<string, number>,
   isGone: IsGone,
   space?: unknown,
+  earlier?: ReadonlyMap<string, Talks>,
 ): Counted | null {
   if (gone.size === 0) return null;
   const names = new Set(gone.keys());
   let isChanged = false;
   const all = [...counted].flatMap(([path, { chats, beyond }]) => {
     const talks = chats.map((c) => talkOf(r, c, space));
-    if (beyond === 0 && isGone(talks)) {
+    // The first purge can erase a label needed for a later cross-key match. The recovered list still
+    // has the original keyed aliases for that file, even when the count has lost the label.
+    const saved = earlier?.get(path);
+    if (beyond === 0 && (isGone(talks) || (Array.isArray(saved) && isGone(saved)))) {
       isChanged = true;
       return [];
     }
@@ -139,16 +143,34 @@ function unnamed(
 /** What was counted, as it may be written down now. The files are still named: the purge was before this look at them. */
 export const withoutGone = (r: Reader, counted: Counted): Counted =>
   unnamed(r, counted, goneWhole(r), () => false) ?? counted;
+
+/** Only a recovered list took its membership directly from this same input. */
+function earlierFiles(report: unknown): Map<string, Talks> | undefined {
+  if (typeof report !== 'string') return undefined;
+  const files = new Map<string, Talks>();
+  for (const item of (JSON.parse(report) as ImportReport).items) {
+    if (item.talks !== undefined) files.set(item.source, item.talks);
+    item.of?.slice(0, MOST_FILE_NAMES).forEach((talks, n) => {
+      const name = item.notes[n];
+      if (name !== undefined) files.set(item.source + name, talks);
+    });
+  }
+  return files;
+}
 /** What was handed over is a file that never changes, so another one takes its place. */
 function inHanded(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
   const rows = t
-    .prepare(`SELECT i.id, i.source_blob, ${SINCE} FROM imports i WHERE i.source_blob IS NOT NULL`)
+    .prepare(
+      `SELECT i.id, i.source_blob, ${SINCE}, iif(json_type(i.report, '$.earlierKeys') = 'array', i.report, NULL) AS earlier
+       FROM imports i WHERE i.source_blob IS NOT NULL`,
+    )
     .all();
-  for (const { id, source_blob: blob, since } of rows) {
+  for (const { id, source_blob: blob, since, earlier } of rows) {
     const handed = handedIn(blobs, String(blob));
     const counted = countedIn(handed?.more ?? {});
     if (handed === null || counted === null) continue;
-    const left = unnamed(t, counted, gone, goneSince(gone, Number(since)), handed.input['space']);
+    const isGone = goneSince(gone, Number(since));
+    const left = unnamed(t, counted, gone, isGone, handed.input['space'], earlierFiles(earlier));
     if (left === null) continue;
     const now = putInput(t, blobs, { ...handed, more: { ...handed.more, ...asCounted(left) } });
     t.prepare('UPDATE imports SET source_blob = ? WHERE id = ?').run([now, String(id)]);
@@ -171,6 +193,7 @@ export function forgetNames(t: Tx, blobs: Blobs): void {
     )
     .all();
   for (const { id } of over) forgetInput(t, blobs, String(id));
-  inReports(t, blobs, gone);
+  // Read the list before removing its file names and membership.
   inHanded(t, blobs, gone);
+  inReports(t, blobs, gone);
 }
