@@ -1,8 +1,9 @@
-import type { CardRecord, Json, JsonObject } from '@xinu/proto';
+import type { CardRecord, Json, JsonObject, MessageBlock, MessageRecord } from '@xinu/proto';
 import { showsFileOf } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
+import { visibleBlocks } from '../vault/chip.ts';
 import { showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -179,16 +180,26 @@ export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: str
   // On disk an owner event with a run id means Stop. Add the side run id only on the way to the apps,
   // for both live delivery and replay. Its original blocks stay in order with later edits.
   if (e.type === 'message.created' && e.threadId !== undefined && isObject(e.payload)) {
-    const message = e.payload['message'];
-    if (
-      isObject(message) &&
-      typeof message['id'] === 'string' &&
-      message['beside'] === true &&
-      message['runId'] === undefined
-    ) {
-      const runId = v.besideRun(message['id'], e.threadId);
-      if (runId !== null) return { ...e, payload: { ...e.payload, message: { ...message, runId } } };
+    const stored = e.payload['message'];
+    if (isObject(stored) && Array.isArray(stored['blocks'])) {
+      const message = stored as unknown as MessageRecord;
+      const runId =
+        message.beside === true && message.runId === undefined ? v.besideRun(message.id, e.threadId) : null;
+      const { chips, blocks, ...rest } = message;
+      const shown = chips?.filter((chip) => v.vault(chip.item)) ?? [];
+      const record = {
+        ...rest,
+        blocks: visibleBlocks(blocks, (item) => v.vault(item)),
+        ...(shown.length === 0 ? {} : { chips: shown }),
+        ...(runId === null ? {} : { runId }),
+      };
+      return { ...e, payload: { ...e.payload, message: record as unknown as Json } };
     }
+  }
+  if (e.type === 'message.block' && isObject(e.payload) && isObject(e.payload['block'])) {
+    const block = e.payload['block'] as unknown as MessageBlock;
+    const [shown] = visibleBlocks([block], (item) => v.vault(item));
+    return { ...e, payload: { ...e.payload, block: shown as unknown as Json } };
   }
   // The stored counts are those of all threads. The present ones of this device stand in for them.
   if (e.type === 'inbox.changed' && (!v.all || v.missesCards))

@@ -233,9 +233,9 @@ function sectionOf(t: Tx, i: Item, o: About): string | null {
   }
   const m = t.prepare(MESSAGE).get([i.id]);
   if (m === undefined) return null;
-  const words = (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap(blockWords);
+  const { guest, blocks } = messageRecord(t, m, o.seen);
+  const words = blocks.flatMap(blockWords);
   if (words.length === 0) return null;
-  const { guest } = messageRecord(t, m, o.seen);
   const other = guest === undefined ? 'Another bot' : o.nameOf(guest);
   const who = { owner: 'You', bot: o.bot, peer: other, system: ME }[String(m['role'])] ?? ME;
   return `${head(who)}\n\n${words.join('\n>\n')}`;

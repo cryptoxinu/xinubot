@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { Visibility } from '../../src/gateway/private.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
@@ -144,9 +145,16 @@ test('migration.vault_version_thread: a repeated value keeps its origin and a lo
     take.run(cards[1] ?? '', item, 2, 'version');
     take.run(cards[2] ?? '', item, 2, 'same');
     take.run('missing', item, 3, 'version');
-    // Version four was added directly in the vault.
+    // The old writer named the direct save but copied a chip whose version it did not record.
+    const payload = { chip: { item, kind: 'wifi', title: 'The cabin', hint: {} }, version: 4 };
+    db.prepare(
+      "INSERT INTO events (seq, type, payload, at, created_at) VALUES (1, 'vault.changed', ?, 5, 5)",
+    ).run(JSON.stringify(payload));
   });
   const now = tempStore(t, { dir: old.dir });
+  const [change] = now.store.readEvents({ after: 0, limit: 1 });
+  assert.ok(change?.type === 'vault.changed');
+  assert.equal(now.store.readTx((r) => new Visibility(r, now.newId('dev')).event(change)), false);
   now.raw((db) => {
     assert.deepEqual(
       all(db, 'SELECT source_thread FROM vault_versions ORDER BY version').map((v) => v['source_thread']),

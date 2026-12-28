@@ -145,12 +145,14 @@ for (const privateFirst of [true, false])
     assert.deepEqual(notices, [{ private_to: privateFirst ? x.phone.id : null }]);
   });
 
-test('vault.repeat: a recorded private stand-in is filtered from history, block edits and snapshots', async (t) => {
+test('vault.repeat: a recorded stand-in stays private in history, edits and snapshots', async (t) => {
   const { x, mac, shared, id, name } = await pair(t);
   name();
   const { messageId } = await x.say(shared, next);
   await x.phone.sync();
-  const created = x.phone.applied().find((e) => e.type === 'message.created' && e.payload.message.id === messageId);
+  const created = x.phone
+    .applied()
+    .find((e) => e.type === 'message.created' && e.payload.message.id === messageId);
   assert.ok(created?.type === 'message.created');
   // A message and block edit recorded by the old writer embedded the name beside the shared words.
   const text = `Before [vault: ${title}] after`;
@@ -166,7 +168,8 @@ test('vault.repeat: a recorded private stand-in is filtered from history, block 
   const history = (await mac.call('GET', `/threads/${shared}/events`))['events'];
   const replay = (await mac.call('GET', `/sync?after=${after}&epoch=${mac.epoch}`))['events'];
   const snapshot = (await mac.snapshot()).messages.find((m) => m.id === messageId);
-  for (const part of [history, replay, snapshot]) {
+  const file = (await mac.call('GET', `/threads/${shared}/file`))['text'];
+  for (const part of [history, replay, snapshot, file]) {
     assert.match(JSON.stringify(part), /Before .* after/u);
     assert.ok(!JSON.stringify(part).includes(title));
   }
