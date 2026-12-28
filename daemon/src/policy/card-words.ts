@@ -258,7 +258,7 @@ function keptThing(r: Reader, { tool, target }: Action, bot: string): string | n
   if ((tool !== 'sign_in' && tool !== 'vault') || typeof item !== 'string' || place === undefined)
     return null;
   const { origin, prefix } = place;
-  const more = keptFor(r, item, place as VaultPlace);
+  const more = keptFor(r, item, place as unknown as VaultPlace);
   if (Array.isArray(prefix))
     return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it. The bot hears only how it ended: what it prints or writes is thrown away.${more}`;
   if (typeof origin !== 'string') return null;

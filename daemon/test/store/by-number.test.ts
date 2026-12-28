@@ -231,6 +231,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'evals/src/tasks/run.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/vault/use/module.ts': {
+    'created_at >': 'how recently the owner was told that an item is used often',
+  },
 };
 
 test('store.by_number: what came first is asked of the number of a message, a run, a card or a yes, and of no time or id', () => {

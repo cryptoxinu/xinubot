@@ -264,7 +264,7 @@ const openOffers = (r: Reader, account: string): { id: string; codes: CodeOffer 
     .prepare(
       `SELECT id, json_extract(body, '$.codes') AS codes FROM cards
        WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?
-         AND json_extract(body, '$.codes.account') = ? ORDER BY id DESC`,
+         AND json_extract(body, '$.codes.account') = ? ORDER BY rowid DESC`,
     )
     .all([CODE_SOURCE, account])
     .map((c) => ({ id: String(c['id']), codes: JSON.parse(String(c['codes'])) as CodeOffer }));
