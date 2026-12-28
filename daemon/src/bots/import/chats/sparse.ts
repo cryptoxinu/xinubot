@@ -15,10 +15,11 @@ export function openingOf(c: OldChat, day?: string): string {
 const nameOf = (source: string, base: string): string => hash('sha256', JSON.stringify([source, base]));
 
 /** A retained key says nothing about the ordinals before it. Count limits applied
- * after sorting can leave gaps even in a completed import. Include every actual
- * deleted key. If the restore predates the import or the named message, even an
- * apparent alias might be a real key: the old ledger did not tag the two kinds. */
-function ledgerKeys(r: Reader): Set<string> {
+ * after sorting can leave gaps even in a completed import. Only a surviving
+ * message can place an unindexed key in another space. If the restore predates
+ * the import or the named message, even an apparent alias might be a real key:
+ * the old ledger did not tag the two kinds. */
+function ledgerKeys(r: Reader, space: string): Set<string> {
   const rows = r.prepare(`
     WITH refs AS MATERIALIZED (
       SELECT t.id, j.value AS ref FROM tombstones t, json_each(t.match, '$.refs') j
@@ -34,12 +35,13 @@ function ledgerKeys(r: Reader): Set<string> {
     )
     SELECT DISTINCT g.chat FROM imported_chats_gone g
     WHERE g.is_alias = 0 AND NOT EXISTS (
-      SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g' AND i.said_family IS NOT NULL
+      SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g'
+        AND (i.said_family IS NOT NULL OR (SELECT space FROM imported_chats WHERE chat = i.key LIMIT 1) <> ?)
     ) AND (g.tombstone_id IN (SELECT id FROM uncertain_import)
        OR (g.to_position IS NOT NULL AND g.tombstone_id IN (SELECT id FROM uncertain_message))
        OR (g.tombstone_id, g.chat) IN (SELECT id, chat FROM explicit)
        OR EXISTS (SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g'))`);
-  return new Set(rows.all().map((row) => String(row['chat'])));
+  return new Set(rows.all([space]).map((row) => String(row['chat'])));
 }
 
 // A repeated opening requires a whole chat in recognise.ts. Charge the shortest
@@ -174,7 +176,7 @@ export class SparseKeys {
   #rows = 4 * LIMITS.chatCount;
 
   constructor(r: Reader, space: string) {
-    this.#missing = ledgerKeys(r);
+    this.#missing = ledgerKeys(r, space);
     this.#keyed = digests(r);
     this.#retained = new Retained(r, space, this.#rows);
     this.#rows -= this.#retained.size;
