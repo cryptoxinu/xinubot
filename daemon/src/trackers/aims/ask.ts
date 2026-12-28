@@ -13,7 +13,7 @@ import { conditionsOf } from '../schema.ts';
 import { type Collection, type FieldDef, textOf } from '../types.ts';
 import { digitsOf } from '../values.ts';
 import { levelOf } from './course.ts';
-import { periodOf, saysNumber, spanOn, timeOf } from './days.ts';
+import { namesRecurrence, periodOf, saysNumber, spanOn, timeOf } from './days.ts';
 import { EVERY, type Every, type What } from './types.ts';
 
 export interface Heard {
@@ -24,12 +24,22 @@ export interface Heard {
 }
 const flat = (s: string): string => s.normalize('NFKC').toLowerCase().replaceAll(/\s+/g, ' ').trim();
 
+/** Quotes may start or end beside punctuation, but never inside a word or a figure such as 20 or 2,000. */
+function quotes(text: string, phrase: string): boolean {
+  if (phrase === '') return true;
+  const tokens = tokensOf(text);
+  const cuts = (at: number): boolean => tokens.some((t) => t.from < at && at < t.to);
+  for (let i = text.indexOf(phrase); i >= 0; i = text.indexOf(phrase, i + 1))
+    if (!cuts(i) && !cuts(i + phrase.length)) return true;
+  return false;
+}
+
 /** The words of the owner on which an aim stands. They have to be in what they said now, letter for letter. */
 export function heardIn(r: Reader, w: { runId: string; space: string }, quoted: Json | undefined): Heard {
   const { number, time } = (quoted ?? {}) as JsonObject;
   const [n, at] = [flat(textOf(number)), flat(textOf(time))];
   const own = askedBy(r, w.runId).filter((m) => m.isTheirs && saidOn(r, m.id, w.space) !== null);
-  const found = own.findLast((m) => flat(m.words).includes(n) && flat(m.words).includes(at));
+  const found = own.findLast((m) => quotes(flat(m.words), n) && quotes(flat(m.words), at));
   if (found === undefined)
     throw new XinuError(
       'policy_blocked',
@@ -93,7 +103,7 @@ function goalOf(
   }
   const own = measuredBy(c, field.name)?.unit;
   if (unit !== '') {
-    if (!flat(words).includes(flat(unit))) refuse('unit', 'is a word that the owner says');
+    if (!quotes(flat(words), flat(unit))) refuse('unit', 'is a word that the owner says');
     const [is, wanted] = [measureOf(own ?? ''), measureOf(unit)];
     if (own === undefined || is.kind !== wanted.kind)
       return refuse(
@@ -108,10 +118,12 @@ function goalOf(
   return { n, field: field.name };
 }
 
-const everyOf = (v: Json | undefined): Every | undefined =>
-  v === undefined
-    ? undefined
-    : (EVERY.find((e) => e === v) ?? refuse('every', `is one of ${EVERY.join(', ')}`));
+function everyOf(v: Json | undefined, words: string): Every | undefined {
+  if (v === undefined) return undefined;
+  const every = EVERY.find((e) => e === v) ?? refuse('every', `is one of ${EVERY.join(', ')}`);
+  if (!namesRecurrence(words, every)) refuse('every', 'has to match the time the owner says');
+  return every;
+}
 
 /** An aim as the model has read it in the words of the owner, with each figure and each day of it found by code. */
 export function whatOf(
@@ -126,7 +138,7 @@ export function whatOf(
     COUNTS.find((x) => x === a['counts']) ?? refuse('counts', `is one of ${COUNTS.join(', ')}`);
   const where = conditionsOf(a['where'], c.schema.fields);
   const { field, ...given } = goalOf(r, c, a, { where }, heard.number);
-  const every = everyOf(a['every']);
+  const every = everyOf(a['every'], heard.time);
   const until = a['until'] === undefined ? undefined : textOf(a['until']);
   if ((every !== undefined || until !== undefined) && heard.time === '')
     refuse('words', 'need the time as the owner says it');
@@ -177,19 +189,24 @@ export function changedWhat(
   let next: What = was;
   if (a['until'] !== undefined || a['every'] !== undefined) {
     if (heard.time === '') refuse('words', 'need the time as the owner says it');
-    const { until: _until, every: _every, within: _within, ...rest } = was;
-    void [_until, _every, _within];
-    const every = everyOf(a['every']);
+    const every = everyOf(a['every'], heard.time) ?? was.every;
     if (isLevel && every !== undefined) refuse('every', 'is for what is counted or added up');
     const time = a['until'] === undefined ? null : timeOf(textOf(a['until']), heard.time, today);
+    const { within: _within, ...rest } = was;
+    void _within;
+    next = {
+      ...rest,
+      ...(time?.until === undefined ? {} : { until: time.until }),
+      ...(every === undefined ? {} : { every }),
+      ...(time?.within === undefined || every !== undefined ? {} : { within: time.within }),
+    };
     const since =
-      every !== undefined ? periodOf(every, today).from : time?.within === undefined ? undefined : time.since;
-    const days = { ...(time?.until === undefined ? {} : { until: time.until }) };
-    const within = time?.within === undefined || every !== undefined ? {} : { within: time.within };
-    next = { ...rest, ...days, ...within, ...(every === undefined ? {} : { every }) };
+      every === undefined
+        ? time?.within === undefined ? undefined : time.since
+        : every === was.every ? undefined : periodOf(every, today).from;
     if (since !== undefined && since !== was.since)
       next = {
-        ...{ ...next, since, from: time?.from ?? today },
+        ...{ ...next, since, from: every === undefined ? time?.from ?? today : today },
         start: levelOf(r, c, keepers, was, { since, to: today }).n,
       };
   }

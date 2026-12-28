@@ -1,5 +1,6 @@
 import { dayWords } from '../../capture/entry.ts';
-import { figuresIn } from '../../capture/numbers.ts';
+import { numbersAt } from '../../capture/numbers.ts';
+import { tokensOf } from '../../capture/tokens.ts';
 import { compare, parse } from '../../documents/decimal.ts';
 import { namesDay, namesMonth, namesWeekday } from '../../memory/days-said.ts';
 import { refuse } from '../refuse.ts';
@@ -30,6 +31,27 @@ const UNITS = { day: 'days', week: 'weeks', month: 'months', year: 'years' } as 
 const FORMS =
   'is one of 2027-06-30, this_week, this_month, this_quarter, this_year, next_week, next_month, next_quarter, next_year, month:6, weekday:5, "in:3 months"';
 
+/** A frequency needs more than the name of a unit. "This week" alone never means "every week". */
+export function namesRecurrence(words: string, every: Every): boolean {
+  const frequency = every === 'year' ? 'yearly|annually' : every + 'ly';
+  return new RegExp(`\\b(?:(?:a|each|every|per)\\s+${every}|${frequency})\\b`, 'i').test(words);
+}
+
+/** A length of time has both a number and its unit together. */
+function namesSpan(words: string, count: number, unit: string): boolean {
+  const tokens = tokensOf(words);
+  return tokens.some((token, i) => {
+    const matches = (to: number): boolean => {
+      const word = tokens[to]?.word;
+      return word === unit || word === unit + 's';
+    };
+    if (count === 1 && token.word === 'a' && matches(i + 1)) return true;
+    return numbersAt(tokens, i).some(
+      ({ value, to }) => matches(to) && compare(value, { c: BigInt(count), e: 0 }) === 0,
+    );
+  });
+}
+
 type Time = Pick<What, 'since' | 'from' | 'until' | 'within'>;
 /**
  * The days of an aim, by what the model has read in the words of the owner. Code finds the day, so the model counts none,
@@ -40,6 +62,7 @@ export function timeOf(until: string, words: string, today: string): Time {
   const named = /^(this|next)_(week|month|quarter|year)$/.exec(until);
   if (named !== null) {
     const every = EVERY.find((e) => e === named[2]) ?? 'year';
+    if (!new RegExp(`\\b${named[1]}\\s+${every}\\b`, 'i').test(words)) odd();
     const now = periodOf(every, today);
     const at = named[1] === 'this' ? now : periodOf(every, plusDays(now.to, 1));
     return { since: at.from, from: at.from > today ? at.from : today, until: at.to, within: every };
@@ -58,10 +81,9 @@ export function timeOf(until: string, words: string, today: string): Time {
     }
     const span = /^(\d{1,3}) (day|week|month|year)s?$/.exec(rest);
     if (kind === 'in' && span !== null) {
-      const [, count = '', unit] = span;
-      // "In a month": of one alone the number need not be said.
-      if (count !== '1' && !saysNumber(words, Number(count))) odd();
-      const long = UNITS[(unit ?? 'day') as keyof typeof UNITS];
+      const [, count = '', unit = 'day'] = span;
+      if (!namesSpan(words, Number(count), unit)) odd();
+      const long = UNITS[unit as keyof typeof UNITS];
       return dateOf(today)
         .add({ [long]: Number(count) })
         .toString();
@@ -78,7 +100,15 @@ export function timeOf(until: string, words: string, today: string): Time {
 /** Whether a text says this number, in digits or in words. */
 export function saysNumber(text: string, n: number): boolean {
   const wanted = parse(String(n));
-  return wanted !== null && figuresIn(text).some((d) => compare(d, wanted) === 0);
+  if (wanted === null) return false;
+  const tokens = tokensOf(text);
+  for (let i = 0; i < tokens.length;) {
+    const readings = numbersAt(tokens, i);
+    const end = Math.max(i + 1, ...readings.map((x) => x.to));
+    if (readings.some((x) => x.to === end && compare(x.value, wanted) === 0)) return true;
+    i = end;
+  }
+  return false;
 }
 
 /** The days that count on a day: those of the whole aim, or of its week, month or year in which that day is. */
