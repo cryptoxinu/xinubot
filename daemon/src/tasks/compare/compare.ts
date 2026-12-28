@@ -2,7 +2,7 @@ import { type Mended, mended } from '../ends/checks.ts';
 import { shownValue, type InputValue } from '../inputs/resolve.ts';
 import { type SourceRow, WHY_NOT } from '../plan-types.ts';
 import { checksOf } from '../rules/held.ts';
-import type { TaskJson } from '../schema/types.ts';
+import type { TaskJson, TaskRule } from '../schema/types.ts';
 import { amountsIn } from '../teach/checks.ts';
 import { type Money, decimal, less, minor, plus, shownMoney } from './money.ts';
 import { type Offer, asRow, priceOf } from './offer.ts';
@@ -97,8 +97,38 @@ function ordered(task: Comparison['task'], rows: readonly Row[]): Row[] {
   });
 }
 
+/** "Always skip basic economy": the whole rule is that one thing goes, with nothing after it that could bound it. */
+const SKIPS =
+  /^(?:please |always |from now on,? )*(?:skip|leave out|exclude|no|never show(?: me)?) (?:any |all )?(.+?)(?: from now on| any ?more| please)?[.!]*$/iu;
+const sameText = (a: string, b: string): boolean =>
+  a.trim().toLowerCase().replace(/\s+/gu, ' ') === b.trim().toLowerCase().replace(/\s+/gu, ' ');
+/**
+ * A rule that was said in one sentence has no check of its own, for at that time nobody knew what a row would hold. Now it
+ * is known: where what goes is, word for word, all that a cell says, the rows with that cell are the ones that are meant.
+ */
+function heldBy(rule: TaskRule, offers: readonly Offer[]): TaskRule[] {
+  const [, thing] = (rule.check === undefined ? SKIPS.exec(rule.words.trim()) : null) ?? [];
+  if (thing === undefined) return [rule];
+  const fields = offers.flatMap((o) =>
+    Object.entries(o.fields).flatMap(([name, value]) => (sameText(value, thing) ? [name] : [])),
+  );
+  const checked = [...new Set(fields)].map((field) => ({
+    ...rule,
+    check: { kind: 'leave_out' as const, field, op: 'eq' as const, value: thing },
+  }));
+  return checked.length === 0 ? [rule] : checked;
+}
+
 /** One comparison of what a run has read, by code alone (R-380). */
-export function comparisonOf({ task, inputs, offers, sources, rates, worthOf }: ToCompare): Comparison {
+export function comparisonOf({
+  task: taught,
+  inputs,
+  offers,
+  sources,
+  rates,
+  worthOf,
+}: ToCompare): Comparison {
+  const task = { ...taught, rules: taught.rules.flatMap((rule) => heldBy(rule, offers)) };
   const actual = mended(task, { rows: offers.map(asRow), fields: [...(task.result.fields ?? [])] });
   const kept = new Set(actual.result.rows.map((r) => r.id));
   const left = offers.filter((o) => kept.has(o.id));

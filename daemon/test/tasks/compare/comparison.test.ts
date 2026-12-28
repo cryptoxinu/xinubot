@@ -22,6 +22,37 @@ const TAXES = 'All prices include taxes. Taxes included.';
 const view = (c: Comparison) => viewOf(c, 1_000, (at) => new Date(at).toISOString().slice(0, 16));
 const idsOf = (c: Comparison): string[][] => c.groups.map((g) => g.rows.map((r) => r.offer.source));
 
+test('rule-without-check: "skip basic economy" takes the rows that say just that, and no other rule is guessed at', () => {
+  const at = site('Farefinch');
+  const offers = offersIn(
+    outlineOf(
+      [
+        ['Total 268 EUR', 'Cabin: Basic economy'],
+        ['Total 241 EUR', 'Cabin: Economy'],
+      ],
+      TAXES,
+    ),
+    at,
+  );
+  const cabins = (words: string): (string | undefined)[] =>
+    compared(taskWith([at], [words]), offers).groups.flatMap((g) =>
+      g.rows.map((r) => r.offer.fields['cabin']),
+    );
+  for (const words of [
+    ...['Always skip basic economy.', 'skip Basic Economy', 'No basic economy from now on.'],
+    'Leave out basic economy please',
+  ])
+    assert.deepEqual(cabins(words), ['Economy'], words);
+  assert.deepEqual(cabins('Skip economy.'), ['Basic economy'], 'the whole cell counts, not a word in it');
+  for (const words of [
+    ...['Skip basic economy unless it is under 100 euros.', 'Skip basic.', 'I skip breakfast.'],
+    'Never book basic economy.',
+  ])
+    assert.deepEqual(cabins(words), ['Economy', 'Basic economy'], words);
+  const [said] = compared(taskWith([at], ['Always skip basic economy.']), offers).said;
+  assert.equal(said?.words, 'left out 1 row by your rule');
+});
+
 test('numbers-from-page: of 500 offers and a model that lies, no figure is told that no page holds, and no sum is wrong', () => {
   const random = randomFrom(7);
   const sites = ['Farefinch', 'Mistral', 'Quillair', 'Larkwing', 'Harbour'].map((s) => site(s));

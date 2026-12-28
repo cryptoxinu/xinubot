@@ -38,8 +38,10 @@ test(
     const { run, state } = await d.asks(
       ...[thread, ASKS, takesUp(), opens(LARKWING), opens('Kestrel'), opens('Kestrel', { again: true })],
       calls('browser', { op: 'open', url: `https://${KESTREL}/` }),
+      // Five failures in a row would be work that brings nothing, and that waits for the owner.
+      ...cars('Rondo'),
       calls('web_fetch', { op: 'fetch', urls: [`https://${KESTREL}/results`] }),
-      ...[opens('Wayline'), ...cars('Rondo'), ...fares(), opens(LARKWING), compares()],
+      ...[opens('Wayline'), ...fares(), opens(LARKWING), compares()],
       says('Rondo is the best car.'),
     );
     assert.equal(state, 'needs_owner', d.heard.at(-1)?.slice(-3000));
@@ -62,7 +64,12 @@ test(
       d.rows("SELECT origin_url FROM accounts WHERE kind = 'site'").map((x) => x['origin_url']),
       [`https://${LARKWING}`],
     );
-    assert.equal(d.rows("SELECT id FROM cards WHERE kind IN ('question', 'approval')").length, 0);
+    assert.deepEqual(
+      d
+        .rows("SELECT body ->> '$.prompt' AS asked FROM cards WHERE kind IN ('question', 'approval')")
+        .map((x) => x['asked']),
+      ['Not all of this was done. Shall I go on with it?'],
+    );
   },
 );
 
