@@ -99,7 +99,7 @@ test('chats.legacy: a retained answer across a sorted gap gets position two afte
   assert.equal(x.count(linked, sibling, blank), 1);
 });
 
-async function restoredGap(t: TestContext) {
+async function restoredGap(t: TestContext, span = '1-1') {
   const before = await importStart(t);
   const original = ['Noon.', 'Which pier?', 'North pier.'];
   const sibling = ['Dusk.', 'Which beach?', 'East beach.'];
@@ -123,7 +123,7 @@ async function restoredGap(t: TestContext) {
   );
   assert.equal(before.count('SELECT count(*) FROM imported_chats WHERE chat = ?', kept), 4);
   assert.equal(before.count('SELECT count(*) FROM import_items WHERE key IN (?, ?)', blank, gap), 0);
-  await replay(before, 'och_01JZ0000000000000000000002', [blank], '1-1');
+  await replay(before, 'och_01JZ0000000000000000000002', [blank], span);
   await before.d.stop();
 
   const x = await importStart(t, { root: before.d.root });
@@ -149,11 +149,15 @@ test('chats.legacy: a shorter copy across a gap leaves the restored position for
   assert.equal(x.count('SELECT count(*) FROM imported_chats WHERE chat = ?', kept), 4);
 });
 
-for (const full of [false, true]) {
-  const copies = full ? 'a full sibling and shorter copies' : 'two shorter copies';
+for (const [copies, span, full] of [
+  ['two shorter copies', '1-1', false],
+  ['a full sibling and shorter copies', '1-1', true],
+  ['two copies ending before the blank', '2-2', false],
+  ['a full sibling and two copies ending before the blank', '2-2', true],
+] as const) {
   test(`chats.legacy: ${copies} leave the restored position for the original after restart`, async (t) => {
-    const { x, root, original, sibling, blank, gap, kept } = await restoredGap(t);
-    const short = sibling.slice(0, 2);
+    const { x, root, original, sibling, blank, gap, kept } = await restoredGap(t, span);
+    const short = sibling.slice(0, span === '1-1' ? 2 : 1);
     const answers = full ? [sibling, short, sibling.slice(0, 1)] : [short, short];
     writeFileSync(join(root, path), file(...answers));
     const copy = await x.bring({ root });
@@ -164,19 +168,38 @@ for (const full of [false, true]) {
     const y = await importStart(t, { root: x.d.root });
     writeFileSync(join(root, path), file(original));
     await bringAgain(y, { root });
-    const noon = y.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'");
-    assert.deepEqual([afterCopy, noon], [0, 0]);
+    const erased = span === '1-1' ? 'Noon.' : 'Which pier?';
+    assert.equal(y.count('SELECT count(*) FROM imported_chats WHERE text = ?', erased), 0, erased);
+    assert.equal(afterCopy, 0);
     assert.equal(copy.report.items.find((i) => i.source === path)?.outcome, 'unchanged');
     assert.equal(y.count('SELECT count(*) FROM import_items WHERE key = ?', gap), 0);
     const messages = (key: string) =>
       y.d.rows('SELECT text FROM imported_chats WHERE chat = ? ORDER BY position', key).map((r) => r['text']);
-    assert.deepEqual(messages(blank), [question, 'Which pier?', 'North pier.']);
+    assert.deepEqual(messages(blank), [question, ...original.filter((text) => text !== erased)]);
     assert.deepEqual(messages(kept), [question, ...sibling]);
     writeFileSync(join(root, path), file([...sibling, 'What time?']));
     await bringAgain(y, { root });
     assert.deepEqual(messages(kept), [question, ...sibling, 'What time?']);
   });
 }
+
+test('chats.legacy: a restored digest ending before the blank leaves a different answer out', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [path]: file(['Dusk.']) });
+  await bringAgain(before, { root });
+  const blank = ordinal(before, 0);
+  await replay(before, 'och_01JZ0000000000000000000002', [blank], '2-2');
+  await before.d.stop();
+
+  const x = await importStart(t, { root: before.d.root });
+  writeFileSync(join(root, path), file(['Noon.', 'Which pier?', 'North pier.']));
+  await bringAgain(x, { root });
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Which pier?'"), 0);
+  assert.deepEqual(
+    x.d.rows('SELECT text FROM imported_chats WHERE chat = ? ORDER BY position', blank).map((r) => r['text']),
+    [question, 'Dusk.'],
+  );
+});
 
 test('chats.legacy: personal conversations do not use the work lookup allowance', async (t) => {
   const x = await importStart(t);
