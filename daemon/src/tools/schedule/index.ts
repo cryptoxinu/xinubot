@@ -25,12 +25,7 @@ import { digestFor, isOurs, takesTap } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
-import {
-  type OwnMessage,
-  isOwnText,
-  isOwnWish,
-  ownMessages,
-} from '../../scheduler/own-words.ts';
+import { type OwnMessage, isOwnText, isOwnWish, ownMessages } from '../../scheduler/own-words.ts';
 import type { ReminderWords } from '../../scheduler/reminder-job.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
 import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
@@ -260,7 +255,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const { said } = args;
     const message = messages.find((m) => standsIn(said.words, m.text));
     if (message === undefined)
-      return refuse('said.words are not in the owner’s message: copy them as they stand there, or leave `said` out when the time is in something that they pasted', 'said');
+      return refuse(
+        'said.words are not in the owner’s message: copy them as they stand there, or leave `said` out when the time is in something that they pasted',
+        'said',
+      );
     const away = args.at === undefined ? null : distance(args.at);
     if (args.every !== undefined || away !== null) return { asks: {} };
     const now = p.clock.now();
@@ -836,7 +834,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
                 },
                 'everyMinutes',
               ),
-              description: 'When the owner wants to be reminded again and again until it is done, as often as they say',
+              description:
+                'When the owner wants to be reminded again and again until it is done, as often as they say',
             },
             doneWhen: { ...CONDITION, description: 'It is done by itself once this holds' },
             unless: { ...CONDITION, description: 'It does not come while this holds' },
