@@ -1077,6 +1077,9 @@ for (const [act, text, quoted, goes] of [
   ['Send', 'I just read your email', false, true],
   ['Send', 'I need help with my account', false, true],
   ['Send', 'Thanks for your help with my work account', false, true],
+  ['Send', 'Thanks for your help with my work email this morning', false, true],
+  ['Send', 'I need help with my account, I plan to send it myself', false, true],
+  ['Send', 'I use my work account to send it', false, true],
   ['Send', 'Thanks for your help with my work account, I will send it myself', false, true],
   ['Send', 'I need help with my account, the sender looks unfamiliar', false, true],
   ['Send', 'I need help with my account, email is working', false, true],
@@ -1150,6 +1153,12 @@ const DISPATCH = [
   'I need help with my account, send it around 7pm',
   'I need help with my account, send it upon approval',
   'I need help with my account, could you send it on receipt',
+  'I need help with my account, I want you to send it upon approval',
+  'I need help with my account, I want you to send it around 7pm',
+  'I need help with my account, use my work account to send it',
+  'Red and use my work email to forward this',
+  'Red I need you to send it upon approval',
+  "Red, I'd like you to send it around 7pm",
   'Send it upon approval',
   'Red — please forward this on receipt',
   'Red and email it on Friday',
@@ -1249,6 +1258,27 @@ for (const [text, changed] of [
     assert.equal(decision.answer, 'ask');
     assert.deepEqual(x.p.service.texts(), []);
     assert.deepEqual(await x.answers(words, x.call(text, ANN), truth(quotes('Send', text, ANN))), ['allow']);
+  });
+}
+
+for (const [dictated, excerpt] of [
+  ['Call US!', 'Call US'],
+  ['Call US!!', 'Call US!'],
+  ['Call US.', 'Call US'],
+  ['Call US, thanks', 'Call US'],
+  ['Thanks, Call US!', 'Call US!'],
+] as const) {
+  test(`policy.ordered: the reader must quote all of ${dictated}`, async (t) => {
+    const x = await lab(t);
+    const words = `Send ${ANN}: ${dictated}`;
+    const w = await chat(x, words, [excerpt], [ANN]);
+    const { decision } = await x.p.act(w.ctx, x.call(excerpt, ANN));
+    await w.end();
+    assert.equal(x.model.asked.length, 1);
+    assert.equal(decision.answer, 'ask');
+    assert.deepEqual(x.p.service.texts(), []);
+    const read = truth(quotes('Send', dictated, ANN));
+    assert.deepEqual(await x.answers(words, x.call(dictated, ANN), read), ['allow']);
   });
 }
 

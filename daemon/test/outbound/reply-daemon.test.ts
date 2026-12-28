@@ -205,9 +205,9 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   const offer = await sheets.stage({ space: 'work', everyday: true, add: [grant] });
   await sheets.confirm(sheets.sign(offer));
 
-  const send = async (words: string, output?: string) => {
+  const send = async (words: string, output = words, message = words) => {
     ownerText = words;
-    text = output ?? words;
+    text = output;
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     const { id } = thread as { id: string };
     const labels = { spaces: ['work'], private: true, untrusted: false, privateSources: ['mail:box'] };
@@ -218,7 +218,6 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
         intent: 'send_if_allowed',
       }),
     );
-    const message = output === undefined || words.startsWith('“') ? words : `“${words}”`;
     const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${message}`);
     const [draft] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
@@ -239,8 +238,8 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     await send(friendly),
     await send('Red only after Max agrees'),
     await send('Red at noon'),
-    await send('Call US!', 'Call us'),
-    await send('Call US!', 'Call US!'),
+    await send('Call US!', 'Call us', '“Call US!”'),
+    await send('Call US!', 'Call US!', '“Call US!”'),
   ];
   assert.deepEqual(states, ['succeeded', 'needs_owner', 'needs_owner', 'needs_owner', 'succeeded']);
   const prose = 'We were all friends at one point';
@@ -253,10 +252,22 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     await send('Red as soon as Max agrees'),
   ];
   assert.deepEqual(more, ['needs_owner', 'needs_owner', 'needs_owner', 'succeeded', 'needs_owner']);
-  assert.equal(questions.length, 12);
+  const thanks = 'Thanks for your help with my work email this morning';
+  const request = 'I need help with my account, I want you to send it upon approval';
+  const sender = 'I need help with my account, use my work account to send it';
+  const boundaries = [
+    await send('Call US', 'Call US', 'Call US!'),
+    await send(request),
+    await send(sender),
+    await send(thanks),
+    await send('Call US!'),
+  ];
+  assert.deepEqual(boundaries, ['needs_owner', 'needs_owner', 'needs_owner', 'succeeded', 'succeeded']);
+  assert.equal(questions.length, 17);
   assert.deepEqual(
     mails.taken.map((m) => m.text),
-    [plain, friendly, 'Call US!', prose],
+    [plain, friendly, 'Call US!', prose, thanks, 'Call US!'],
   );
-  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 8);
+  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 11);
+  assert.equal(d.rows("SELECT id FROM actions WHERE authorised_by LIKE 'grant:%'").length, 6);
 });
