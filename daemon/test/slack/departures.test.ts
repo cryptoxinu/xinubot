@@ -86,7 +86,10 @@ for (const restart of [false, true]) {
       return look;
     });
     const picker = async () =>
-      (await d.phone.call('GET', `/accounts?choices=${account}&conversation=D0KIM`)) as unknown as AccountsAnswer;
+      (await d.phone.call(
+        'GET',
+        `/accounts?choices=${account}&conversation=D0KIM`,
+      )) as unknown as AccountsAnswer;
     try {
       await d.waited(LOOK);
       await until('the first DM poll', () => held);
@@ -100,9 +103,11 @@ for (const restart of [false, true]) {
       resume.resolve();
     }
     if (!restart) {
-      await until('the watch to finish', () =>
-        d.rows("SELECT member FROM watches WHERE automation = 'watch' AND next_at > ?", d.host.clock.now())
-          .length === 1,
+      await until(
+        'the watch to finish',
+        () =>
+          d.rows("SELECT member FROM watches WHERE automation = 'watch' AND next_at > ?", d.host.clock.now())
+            .length === 1,
       );
       assert.deepEqual(rows(d), []);
     }
@@ -118,7 +123,8 @@ for (const restart of [false, true]) {
 }
 
 test('daemon.slack_left: an older inventory cannot retire the new membership', async (t) => {
-  const { d, account, there, web, sign } = await watching(t);
+  const x = await watching(t);
+  const { d, account, there, web } = x;
   const room = there.rooms.get('C0TEAM') ?? assert.fail();
   const picker = async (suffix = '') =>
     (await d.phone.call('GET', `/accounts?choices=${account}${suffix}`)) as unknown as AccountsAnswer;
@@ -143,7 +149,7 @@ test('daemon.slack_left: an older inventory cannot retire the new membership', a
     await until('the old inventory', () => held);
     room.members.push(OWNER);
     assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'read');
-    await sign({ in: 'C0TEAM' }, 'write');
+    await x.sign({ in: 'C0TEAM' }, 'write');
     web.set('slack.com/api/conversations.info', async () => {
       checking = true;
       await confirm.promise;
@@ -157,14 +163,44 @@ test('daemon.slack_left: an older inventory cannot retire the new membership', a
     await until('the fresh mention to reach confirmation', () => checking);
     assert.equal(rows(d)[0]?.['trigger_key'], `slack:${account}:C0TEAM:${fresh.ts}`);
     resume.resolve();
-    await inventory;
+    const list = await inventory;
     assert.equal(rows(d)[0]?.['state'], 'due');
+    assert.equal(list.choicesIncomplete, true);
   } finally {
     resume.resolve();
     confirm.resolve();
   }
   await until('the fresh mention to run', () => rows(d)[0]?.['state'] === 'done');
   assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'write');
+});
+
+test('daemon.slack_left: only the rejoined room supersedes its omission from a list', async (t) => {
+  const x = await watching(t);
+  const { d, account, web } = x;
+  const picker = async (suffix = '') =>
+    (await d.phone.call('GET', `/accounts?choices=${account}${suffix}`)) as unknown as AccountsAnswer;
+  await x.sign({ in: 'C0TEAM' }, 'write');
+  await x.sign({ in: 'C0PLAN' }, 'write');
+  const resume = Promise.withResolvers<void>();
+  let held = false;
+  web.set('slack.com/api/users.conversations', async () => {
+    held = true;
+    await resume.promise;
+    return {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, channels: [{ id: 'D0DANA', is_im: true }] }),
+    };
+  });
+  const inventory = picker();
+  try {
+    await until('the incomplete picture of both rooms', () => held);
+    assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'write');
+  } finally {
+    resume.resolve();
+  }
+  assert.equal((await inventory).choicesIncomplete, true);
+  assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'write');
+  assert.equal((await picker('&conversation=C0PLAN')).choices?.[0]?.access, 'read');
 });
 
 for (const picker of [true, false]) {

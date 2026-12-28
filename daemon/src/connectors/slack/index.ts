@@ -268,7 +268,9 @@ export class SlackConnector {
     // Any unidentified row could be a room that would otherwise appear to have been left.
     if (!page.isWhole || listed.length !== page.items.length) return { all, isWhole: false };
     const there = new Set(listed.map((x) => x.id));
-    const current = rooms.inventory(there, order, (isThere, departed) => this.#endLeft(a, isThere, o, departed));
+    const current = rooms.inventory(there, order, (isThere, departed) =>
+      this.#endLeft(a, isThere, o, departed),
+    );
     return { all, isWhole: current && all.length === listed.length };
   }
   /** A conversation named by id need not occur in the first pages. Slack must still confirm membership. */
@@ -590,7 +592,9 @@ export class SlackConnector {
   }
   /** Check the caller is still live and record this answer before the next request can stall. */
   #left(a: Account, id: string, o: MembershipOptions, rooms: Membership, order: number): boolean {
-    const current = rooms.left(id, order, (departed) => this.#endLeft(a, (other) => other !== id, o, departed));
+    const current = rooms.left(id, order, (departed) =>
+      this.#endLeft(a, (other) => other !== id, o, departed),
+    );
     if (!current) return false;
     o.onLeft?.([id]);
     return true;
