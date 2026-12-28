@@ -260,7 +260,9 @@ test('sia.who_writes: a new message that names no thread waits as well while the
   // The owner has answered them there. Nothing is left that keeps it.
   says('m3', null, 'It is me.');
   const replaces = { draftId: d.id, rev: x.now(d).rev };
-  assert.equal((await x.mail({ ...IF_ALLOWED, replaces })).state, 'sent');
+  const { threadId: chat } = d;
+  const anew = await x.mail({ ...IF_ALLOWED, replaces }, { thread: chat });
+  assert.equal(anew.state, 'sent');
 });
 
 test('sia.who_writes: they ask while it is being written, and no thread is named: nothing goes', async (t) => {

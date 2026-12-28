@@ -183,7 +183,8 @@ test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Da
   });
   x.writesNew();
   await x.make(answering('later', { kind: 'once', at: d.host.clock.now() + 5000 }));
-  await x.over('later', 1);
+  await until('it is over', () => mails.taken.length > 1 || held() !== undefined);
+  assert.equal(held(), undefined);
   assert.equal(mails.taken.length, 2, d.lines.slice(-8).join(''));
 });
 

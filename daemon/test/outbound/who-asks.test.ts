@@ -131,9 +131,10 @@ test('who.take_over: the talk is the owner’s until they send a draft there', a
   talk.messages.push({ id: 'm4', from: MIRA, at: x.clock.now(), text: 'Good. And the plan?' });
   const held = { notSent: { code: 'needs_approval', why: 'taken_over' } };
   assert.deepEqual(await again(x, d), held);
-  const next = await write();
-  assert.equal(next.context.takenOver, true);
   assert.match(x.card(d).body.notSent ?? '', /You have taken this conversation over/);
+  await x.tap(d, { action: 'discard', rev: x.now(d).rev });
+  const next = await write();
+  assert.deepEqual([next.context.takenOver, await again(x, next)], [true, held]);
   assert.deepEqual([questions(x), x.service.done.length], [[], 0]);
   await x.send(next);
   await rest();
@@ -146,6 +147,7 @@ test('who.closed: the owner has answered in another way, so the question goes', 
   talk.messages.push({ id: 'm3', from: null, at: x.clock.now(), text: 'It is me.' });
   await again(x, d);
   assert.deepEqual(questions(x), []);
+  await x.tap(d, { action: 'discard', rev: x.now(d).rev });
   // Another question is another card, and the older one is over.
   talk.messages.push({ id: 'm4', from: MIRA, at: x.clock.now(), text: ASKED });
   await write();
