@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ImportList } from '@xinu/proto';
@@ -102,6 +102,124 @@ test('chats.recognised: the forms in which such programs write what was said, an
   for (const v of ['2026-04-03T08:00:00Z', day, day / 1000, String(day / 1000)])
     assert.equal(momentOf(v), day);
   for (const v of ['soon', 12, null, {}, -1]) assert.equal(momentOf(v), null);
+});
+
+/** A conversation as one export has it: a tree, in which a question that was asked anew stands beside the first one. */
+const tree = (id: string, last?: string): object => {
+  const at = Date.UTC(2026, 3, 3, 8) / 1000;
+  const node = (key: string, parent: string | null, role: string | null, parts: unknown[], more = {}) => [
+    key,
+    {
+      ...{ id: key, parent, children: [] },
+      message:
+        role === null
+          ? null
+          : {
+              ...{ id: key, author: { role }, create_time: at + Number(key.slice(1)) },
+              ...{ content: { content_type: 'text', parts }, recipient: 'all', metadata: {}, ...more },
+            },
+    },
+  ];
+  return {
+    ...{ id, conversation_id: id, title: 'The oak', create_time: at, update_time: at + 9 },
+    ...(last === undefined ? {} : { current_node: last }),
+    mapping: Object.fromEntries([
+      node('n0', null, null, []),
+      node('n1', 'n0', 'system', ['Be brief.'], {
+        metadata: { is_visually_hidden_from_conversation: true },
+      }),
+      node('n2', 'n1', 'user', ['Which oak?']),
+      node('n3', 'n2', 'assistant', ['The dark one.']),
+      node('n4', 'n1', 'user', ['Which oak do we take?']),
+      node('n5', 'n4', 'assistant', ['look("oak")'], { recipient: 'python' }),
+      node('n6', 'n5', 'tool', ['oak: 3']),
+      node('n7', 'n6', 'assistant', [], {
+        content: { content_type: 'thoughts', thoughts: [{ content: 'It has to be light.' }] },
+      }),
+      node('n8', 'n7', 'assistant', ['The pale one.', { content_type: 'image_asset_pointer' }], {
+        content: {
+          content_type: 'multimodal_text',
+          parts: ['The pale one.', { content_type: 'image_asset_pointer', asset_pointer: 'file://1' }],
+        },
+      }),
+    ]),
+  };
+};
+const read = async (path: string, all: unknown): Promise<string[][] | null> =>
+  (await chatsIn(path, JSON.stringify(all), new Set()))?.map((c) =>
+    c.said.map((m) => `${m.who}: ${m.text}`),
+  ) ?? null;
+
+test('chats.recognised: of a conversation that is kept as a tree, the branch that was open last', async () => {
+  const last = ['owner: Which oak do we take?', 'assistant: The pale one.'];
+  assert.deepEqual(await read('conversations.json', [tree('a', 'n8')]), [last]);
+  assert.deepEqual(await read('conversations.json', [tree('a', 'n3')]), [
+    ['owner: Which oak?', 'assistant: The dark one.'],
+  ]);
+  // Without that mark, or with one that leads nowhere, the newest end counts.
+  assert.deepEqual(await read('conversations.json', [tree('a'), tree('b', 'gone')]), [last, last]);
+  const [chat] = (await chatsIn('conversations.json', JSON.stringify([tree('a', 'n8')]), new Set())) ?? [];
+  assert.deepEqual([chat?.id, chat?.said[0]?.at, chat?.dropped], ['a', Date.UTC(2026, 3, 3, 8) + 4_000, 5]);
+  const ring = {
+    id: 'r',
+    current_node: 'b',
+    mapping: Object.fromEntries(
+      ['a', 'b'].map((id, n) => [
+        id,
+        {
+          parent: id === 'a' ? 'b' : 'a',
+          message: { author: { role: n === 0 ? 'user' : 'assistant' }, content: { parts: [id] } },
+        },
+      ]),
+    ),
+  };
+  assert.deepEqual(await read('conversations.json', [ring]), [['owner: a', 'assistant: b']]);
+});
+
+test('chats.recognised: an export with a list of parts beside the text, as another one writes it', async () => {
+  const message = (sender: string, text: string, content: unknown[]) => ({
+    ...{ uuid: `${sender}-1`, sender, text, content, created_at: '2026-04-03T08:00:00Z' },
+    ...{ attachments: [], files: [] },
+  });
+  const chat = {
+    ...{ uuid: 'c-1', name: 'Oak', account: { uuid: 'x' } },
+    chat_messages: [
+      message('human', 'Which oak?', []),
+      message('assistant', '', [{ type: 'text', text: 'The pale one.' }]),
+    ],
+  };
+  assert.deepEqual(await read('conversations.json', [chat]), [
+    ['owner: Which oak?', 'assistant: The pale one.'],
+  ]);
+});
+
+test('chats.recognised: a list of many megabytes gives the same as a short one, and the others get their turns', async () => {
+  const filler = 'the "keel", [the mast] {the oar} \\ '.repeat(60);
+  const all = Array.from({ length: 1_500 }, (_, n) => ({
+    id: `c-${n}`,
+    messages: [
+      { role: 'user', content: `Question ${n}: ${filler}` },
+      { role: 'assistant', content: `Answer ${n} \\"` },
+    ],
+  }));
+  const text = JSON.stringify(all, null, 1);
+  assert.ok(text.length > 2_000_000);
+  let [turns, isOver] = [0, false];
+  const count = (): void => {
+    turns++;
+    if (!isOver) setImmediate(count);
+  };
+  setImmediate(count);
+  const long = await chatsIn('conversations.json', text, new Set());
+  isOver = true;
+  assert.ok(turns > 1, 'nobody else had a turn');
+  assert.equal(long?.length, 1_500);
+  assert.deepEqual(
+    long?.map((c) => [c.id, ...c.said.map((m) => m.text)]),
+    all.map((c) => [c.id, ...c.messages.map((m) => m.content.trim())]),
+  );
+  // One that was cut off is no list, as a short one is none.
+  assert.equal(await chatsIn('conversations.json', text.slice(0, -3), new Set()), null);
 });
 
 test('chats.recognised: a long transcript lets the others have their turns while it is taken apart', async () => {
@@ -351,14 +469,16 @@ test('chats.history_only: three hundred conversations change nothing, and are fo
   assert.deepEqual(nothing(), baseline);
 });
 
-test('chats.limits: a file of 21 MB and the oldest one beyond the most that come over are left out and counted', async (t) => {
+test('chats.limits: a file that is too large and the oldest one beyond the most that come over are left out and counted', async (t) => {
   const x = await importStart(t);
   const many = Array.from({ length: LIMITS.chatCount + 1 }, (_, n) => ({
     id: n,
     messages: [{ role: 'user', content: 'Hm', ts: Date.UTC(2026, 0, 2) + n }],
   }));
   const root = oldFolder(t, { 'sessions/many.json': JSON.stringify(many) });
-  writeFileSync(join(root, 'sessions/long.jsonl'), Buffer.alloc(21_000_000, ' '));
+  // It takes no room on the disk.
+  writeFileSync(join(root, 'sessions/long.jsonl'), '');
+  truncateSync(join(root, 'sessions/long.jsonl'), LIMITS.chatFile + 1);
   const { id, report } = await x.bring({ root });
   assert.equal(report.items.find((i) => i.source === 'sessions/long.jsonl')?.reason, 'too_large');
   assert.deepEqual([report.chats?.count, report.chats?.leftOut], [LIMITS.chatCount, 1]);

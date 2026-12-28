@@ -98,10 +98,12 @@ function messageOf(
   if (isFields(o['message']) && whoOf(o['message'], names) !== undefined)
     return messageOf(o['message'], names, when);
   const who = whoOf(o, names);
-  const words = firstOf(o, WORDS);
-  if (who === undefined || words === undefined) return null;
+  const words = WORDS.map((n) => o[n]).filter((v) => v !== undefined && v !== null);
+  if (who === undefined || words.length === 0) return null;
   if (who === null) return { said: null, dropped: 1 };
-  const { text, dropped } = wordsOf(words);
+  // Some write an empty list of parts beside the text.
+  const read = words.map((v) => wordsOf(v));
+  const { text, dropped } = read.find((x) => x.text.trim() !== '') ?? read[0] ?? { text: '', dropped: 1 };
   const calls = Array.isArray(o['tool_calls']) ? o['tool_calls'].length : 0;
   const more = dropped + calls + (Array.isArray(o['attachments']) ? o['attachments'].length : 0);
   return text.trim() === ''
@@ -120,10 +122,47 @@ function add(chat: OldChat, entry: unknown, names: ReadonlySet<string>, other = 
   return m !== null;
 }
 
+/** What the two have said in the entry of a tree. Beside it stand thoughts, code for a tool and lines that nobody saw. */
+const SAID_AS = new Set(['text', 'multimodal_text']);
+function isSaid(m: Fields): boolean {
+  const { recipient = 'all', content, metadata } = m;
+  const form = isFields(content) ? (content['content_type'] ?? 'text') : 'text';
+  const isHidden = isFields(metadata) && metadata['is_visually_hidden_from_conversation'] === true;
+  return recipient === 'all' && !isHidden && typeof form === 'string' && SAID_AS.has(form);
+}
+/**
+ * The entries of a conversation that is kept as a tree, where a question that was asked anew stands beside the first one:
+ * those on the way to the entry that was open last. What is no word of the two has nobody who said it.
+ */
+function onBranch(o: Fields): unknown[] | undefined {
+  const { mapping, current_node: last } = o;
+  if (!isFields(mapping)) return undefined;
+  const nodes = new Map(
+    Object.entries(mapping).flatMap(([id, n]) => (isFields(n) ? [[id, n] as const] : [])),
+  );
+  const timeOf = (n: Fields): number =>
+    isFields(n['message']) ? (momentOf(n['message']['create_time']) ?? 0) : 0;
+  const parents = new Set([...nodes.values()].map((n) => n['parent']));
+  const leaves = [...nodes].filter(([id]) => !parents.has(id)).sort(([, a], [, b]) => timeOf(b) - timeOf(a));
+  let at: unknown = typeof last === 'string' && nodes.has(last) ? last : leaves[0]?.[0];
+  const way: unknown[] = [];
+  for (
+    const seen = new Set<unknown>();
+    typeof at === 'string' && !seen.has(at);
+    at = nodes.get(at)?.['parent']
+  ) {
+    seen.add(at);
+    const m = nodes.get(at)?.['message'];
+    if (isFields(m)) way.push(isSaid(m) ? m : { role: 'tool', content: '' });
+  }
+  return way.reverse();
+}
+
 /** An object that holds the messages of one conversation. */
 function chatIn(o: unknown, names: ReadonlySet<string>): OldChat | null {
   if (!isFields(o)) return null;
-  const all = MESSAGES.map((n) => o[n]).find((v) => Array.isArray(v)) as unknown[] | undefined;
+  const all =
+    (MESSAGES.map((n) => o[n]).find((v) => Array.isArray(v)) as unknown[] | undefined) ?? onBranch(o);
   if (all === undefined) return null;
   const id = idOf(o, ['id', 'uuid', ...CHAT_IDS]);
   const chat: OldChat = { ...(id === undefined ? {} : { id }), said: [], dropped: 0 };
@@ -148,6 +187,58 @@ function inJson(value: unknown, names: ReadonlySet<string>): OldChat[] | null {
   const chat: OldChat = { said: [], dropped: 0 };
   const known = list.map((m) => add(chat, m, names)).some((is) => is);
   return known ? [chat] : null;
+}
+
+/** From here on a list is taken apart entry by entry, as a program can write all that was ever said into one file. */
+const LONG_LIST = 2_000_000;
+/** After so much of it the others get their turn. */
+const PART_OF_LIST = 500_000;
+const MARK = /["[\]{},]/g;
+/** The entries of a list, each as its text. Null at the end: it is no whole list. */
+function* entriesOf(text: string): Generator<string | null> {
+  const mark = new RegExp(MARK);
+  let [depth, from] = [0, 0];
+  for (let found = mark.exec(text); found !== null; found = mark.exec(text)) {
+    const [sign] = found;
+    if (sign === '"') {
+      let end = text.indexOf('"', mark.lastIndex);
+      const isEscaped = (at: number): boolean => {
+        let n = 0;
+        while (text[at - 1 - n] === '\\') n++;
+        return n % 2 === 1;
+      };
+      while (end >= 0 && isEscaped(end)) end = text.indexOf('"', end + 1);
+      if (end < 0) break;
+      mark.lastIndex = end + 1;
+      continue;
+    }
+    if (sign === '[' || sign === '{') {
+      if (++depth === 1) from = found.index + 1;
+      continue;
+    }
+    if (sign !== ',') depth--;
+    if (depth > 1 || (depth === 1 && sign !== ',')) continue;
+    const entry = text.slice(from, found.index);
+    if (entry.trim() !== '') yield entry;
+    from = found.index + 1;
+    if (depth <= 0) return;
+  }
+  yield null;
+}
+/** The conversations of such a list. Undefined: it is none, or is not whole. */
+async function inLongList(text: string, names: ReadonlySet<string>): Promise<OldChat[] | undefined> {
+  const chats: OldChat[] = [];
+  let read = 0;
+  for (const entry of entriesOf(text)) {
+    if (entry === null) return undefined;
+    const chat = chatIn(JSON.parse(entry), names);
+    if (chat !== null) chats.push(chat);
+    read += entry.length;
+    if (read < PART_OF_LIST) continue;
+    read = 0;
+    await othersFirst();
+  }
+  return chats.length === 0 ? undefined : chats;
 }
 
 /** One entry on each line: a message, or a whole conversation. */
@@ -256,7 +347,8 @@ export async function chatsIn(
   if (/\.md$/i.test(path)) return await inMarkdown(plain, names);
   if (/\.jsonl$/i.test(path)) return await inLines(plain, names);
   try {
-    return inJson(JSON.parse(plain), names);
+    const isLong = plain.length >= LONG_LIST && plain.trimStart().startsWith('[');
+    return (isLong ? await inLongList(plain, names) : undefined) ?? inJson(JSON.parse(plain), names);
   } catch {
     // Some write one entry on each line and call it `.json` all the same.
     return await inLines(plain, names);

@@ -14,6 +14,8 @@ import { type Counted, asCounted, countedIn } from './counted.ts';
  */
 
 type Blobs = Pick<BlobStore, 'addRef' | 'dropNow' | 'putIn' | 'readNow'>;
+/** So much of old conversations is looked through in one go for the files that they stood in. */
+const MOST_LOOKED_THROUGH = 20_000_000;
 const REMOVED = 'one that was removed';
 const REMOVED_FILE = 'a file whose conversations were removed';
 
@@ -170,7 +172,7 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     .all();
   const names = new Set(gone.keys());
   const possible = new Map<string, Possible>();
-  const budget = { keys: LIMITS.chatCount, comparisons: LIMITS.chatCount, bytes: LIMITS.chatFile };
+  const budget = { keys: LIMITS.chatCount, comparisons: LIMITS.chatCount, bytes: MOST_LOOKED_THROUGH };
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const { id, report, source_blob, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean; chatsClosed?: boolean };
