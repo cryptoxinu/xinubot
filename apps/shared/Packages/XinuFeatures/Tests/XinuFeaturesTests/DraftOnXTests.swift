@@ -338,6 +338,42 @@ import XinuSync
     }
   }
 
+  @Test(arguments: [true, false])
+  func aMatchingPostFollowsLaterRevisionsUntilTheOwnerTypesAgain(readFirst: Bool) throws {
+    let original = try draft(Samples.onX(["At nine."]))
+    var first = DraftTyping(original)
+    first.now.text = "At ten."
+    first.submitting(rev: original.rev)
+    let kept = try #require(first.kept)
+    var matching = try draft(Samples.onX(["At Caf\u{E9}."]))
+    matching.rev = original.rev + 1
+    var latest = try draft(Samples.onX(["At Cafe\u{301} at noon."]))
+    latest.rev = matching.rev + 1
+    let card = samples.card(.draft(latest))
+
+    var following = DraftTyping(original)
+    following.now.text = matching.text
+    if readFirst { following.goOn(from: kept) }
+    following.meet(matching)
+    var edited = following
+    let typed = "At Cafe\u{301}."
+    edited.now.text = typed
+    following.meet(latest)
+    edited.meet(latest)
+    if !readFirst {
+      following.goOn(from: kept)
+      edited.goOn(from: kept)
+    }
+
+    #expect(following.now.text.utf8.elementsEqual(latest.text.utf8))
+    #expect(!following.isBehind && !following.needsXReview(latest))
+    #expect(following.kept == nil && !following.isChanged(latest))
+    #expect(following.actions(card, CardStatus(), catalog: catalog).map(\.id) == ["send"])
+    #expect(edited.now.text.utf8.elementsEqual(typed.utf8))
+    #expect(edited.isBehind && edited.needsXReview(latest))
+    #expect(edited.actions(card, CardStatus(), catalog: catalog).isEmpty)
+  }
+
   @Test func returningToTheOriginalWordsDuringRestoreIsStillAnEdit() throws {
     let card = samples.card(Samples.onX(["Caf\u{E9}"]))
     let model = try DraftModule.model(card)
