@@ -11,6 +11,7 @@ import { TryChild } from '../../src/try/child.ts';
 import { Door } from '../../src/try/door.ts';
 import { TRY_MS, TryFolder, type TryNote } from '../../src/try/folder.ts';
 import type { TryOut } from '../../src/try/out.ts';
+import { wantedIn } from '../../src/try/wanted.ts';
 import { until } from '../support/model-lab.ts';
 import { TRIES, copyOf, inTry, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { again, gone, used } from '../support/try-used.ts';
@@ -198,7 +199,12 @@ for (const wait of ['memory', 'door'])
           removal = deleted(d, { id });
           await until('delete has begun', () => own.status().state === 'removing');
         } else if (end === 'purge') await own.purged();
-        else d.setClock(TRY_MS);
+        else {
+          assert.equal((await tryStatus(d.phone)).state, 'making');
+          d.setClock(TRY_MS);
+          assert.equal((await tryStatus(d.phone)).state, 'removing', 'expiry during restart');
+          assert.equal(d.store.readTx(wantedIn), null);
+        }
       } finally {
         held.resolve();
       }

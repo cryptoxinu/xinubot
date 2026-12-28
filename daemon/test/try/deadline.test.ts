@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { WebSocket } from 'ws';
 import { TryChild } from '../../src/try/child.ts';
 import { Door } from '../../src/try/door.ts';
 import { TRY_MS, TryFolder } from '../../src/try/folder.ts';
 import { TryOut } from '../../src/try/out.ts';
 import { wantedIn } from '../../src/try/wanted.ts';
+import { Way } from '../../src/try/way.ts';
+import { instead } from '../support/instead.ts';
 import { until } from '../support/model-lab.ts';
-import { TRIES, inTry, refused, tryIsGone, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, inTry, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { again, gone, used } from '../support/try-used.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -42,6 +48,73 @@ for (const result of ['held', 'rejected'])
       held.resolve(await TRIES.free());
     }
   });
+
+test('try.deadline: expiry removes the files while the reserve check is still pending', async (t) => {
+  const first = await used(t);
+  const folder = new TryFolder(first.root);
+  const id = idOf(first);
+  await first.stop();
+  folder.release();
+  const { tries, held, looks } = disk();
+  let resuming = true;
+  const free = (): Promise<number> => {
+    if (!resuming) return tries.free();
+    resuming = false;
+    return TRIES.free();
+  };
+  const d = await again(t, first, { tries: { ...TRIES, free } });
+  t.mock.method(own(d), 'tidy', () => Promise.resolve());
+  try {
+    await until('the reserve needs room', () => looks() === 1);
+    assert.equal(idOf(d), id);
+    await d.waited(TRY_MS);
+    assert.equal(d.store.readTx(wantedIn), null);
+    await until('physical removal before the reserve check returns', () => folder.isEmpty());
+    await gone(d);
+
+    d.setClock(-TRY_MS);
+    const next = await tryOut(d);
+    assert.notEqual(next.id, id);
+    const reserve = join(d.root, 'try', 'reserve');
+    const kept = readFileSync(reserve);
+    let opens = 0;
+    instead(t, fsp, 'open', (open) => (path, flags, mode) => {
+      if (path === reserve) opens += 1;
+      return open(path, flags, mode);
+    });
+    held.resolve(await TRIES.free());
+    await d.phone.call('GET', inTry(d, '/snapshot', next.id));
+    assert.equal(opens, 0, 'the old check never opens the new reserve');
+    assert.deepEqual(readFileSync(reserve), kept);
+    assert.deepEqual(await tryStatus(d.phone), next);
+  } finally {
+    held.resolve(await TRIES.free());
+  }
+});
+
+test('try.deadline: making a replacement ignores the expired note of the previous copy', async (t) => {
+  const d = await used(t);
+  const id = idOf(d);
+  const held = Promise.withResolvers<void>();
+  const remove = t.mock.method(TryFolder.prototype, 'remove', async function (this: TryFolder) {
+    remove.mock.restore();
+    await held.promise;
+    await this.remove();
+  });
+  try {
+    d.setClock(TRY_MS);
+    const next = await d.phone.change('POST', '/try', { model: false });
+    assert.notEqual(next['id'], id);
+    assert.equal(idOf(d), id);
+    const status = await tryStatus(d.phone);
+    assert.deepEqual([status.state, status.id], ['making', next['id']]);
+    assert.equal(d.store.readTx(wantedIn)?.id, next['id']);
+  } finally {
+    d.setClock(-TRY_MS);
+    held.resolve();
+  }
+  assert.notEqual((await tryIsOn(d)).id, id);
+});
 
 test('try.deadline: tidy removes an expired copy without asking the disk', async (t) => {
   let fails = false;
@@ -92,6 +165,35 @@ for (const access of ['status', 'HTTP', 'stream', 'pending body'])
       await refused(d.phone.connect({ path: inTry(d, '/stream', id) }), 'not_found', 'no_try');
     else await refused(d.phone.call('GET', inTry(d, '/snapshot', id)), 'not_found', 'no_try');
     await until('the copy is no longer wanted', () => d.store.readTx(wantedIn) === null);
+    await gone(d);
+  });
+
+for (const frame of ['event', 'presence'])
+  test(`try.deadline: a joined stream stops at the first expired ${frame} before the timer`, async (t) => {
+    const d = await used(t);
+    const joined = t.mock.method(Way.prototype, 'join').mock;
+    const sent = t.mock.method(WebSocket.prototype, 'send');
+    await d.phone.connect({ path: inTry(d, '/stream'), after: 0 });
+    await until('an event came through the joined stream', () => d.phone.applied().length > 0);
+    const app = joined.calls[0]?.arguments[0];
+    assert.ok(app);
+    const child = sent.mock.calls
+      .map((call) => call.this)
+      .find((ws) => ws instanceof WebSocket && ws !== app && ws !== d.phone.ws);
+    sent.mock.restore();
+    assert.ok(child instanceof WebSocket);
+    const from = frame === 'event' ? child : app;
+    const to = frame === 'event' ? app : child;
+    const text = frame === 'event' ? JSON.stringify(d.phone.applied()[0]) : '{"presence":"idle"}';
+    const forwarded = t.mock.method(to, 'send').mock;
+    // Deliver to the real gateway listeners in the same turn as the clock jump, ahead of the watch.
+    from.emit('message', Buffer.from(text), false);
+    assert.equal(forwarded.callCount(), 1);
+    d.setClock(TRY_MS);
+    from.emit('message', Buffer.from(text), false);
+    assert.equal(forwarded.callCount(), 1, 'no frame after expiry');
+    await until('the stream closes', () => d.phone.closed !== null);
+    assert.equal(d.phone.closed?.code, 1001);
     await gone(d);
   });
 
