@@ -195,6 +195,8 @@ test('owner.reader: coordinated infinitives keep the same recipient', () => {
 const dana = { names: ['Dana'], handle: 'dana@firm.example' };
 for (const text of [
   ...waitForApproval,
+  'Email Dana and ask if she got the dates before lunch, then ask if she received my consent and the file before the reply can go out.',
+  'Email Dana and ask whether she got my approval before lunch, but get the itinerary along with my written permission before sending.',
   'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
   'Email Dana and tell her to wait, but you need written permission from me first.',
   'Email Dana after I give her the code and ask her to wait, but to send it you need approval.',
@@ -241,6 +243,8 @@ for (const text of [
 
 for (const text of [
   ...askAboutReceipt,
+  'Email Dana and ask if she received the itinerary along with my written approval before yesterday’s meeting.',
+  'Email Dana and ask whether she received my approval before lunch, then ask if she got the itinerary before dinner.',
   'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
   'Email Dana and ask her to confirm she received written approval from me yesterday.',
   'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
