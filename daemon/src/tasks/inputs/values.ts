@@ -4,7 +4,7 @@ import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
-import { numericText } from './labels.ts';
+import { labelOf, numericText } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -101,22 +101,31 @@ const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rath
 const COMMA = /^\s*,\s*$/u;
 
 /** A conjunction can join words within a qualifier. At either end it starts a separate clause. */
-function linkBetween(gap: string, differentUnits: boolean) {
+function linkBetween(gap: string, differentUnits: boolean, fields: readonly TaskInput[]) {
   const link = LINK.exec(gap);
   if (!link) return null;
   const qualifier = gap.slice(link[0].length);
   const words = qualifier.split(/[ ,()]+/u).filter(Boolean);
   const conjunction = /^(?:and|und)$/iu;
   if (conjunction.test(words[0] ?? '') || conjunction.test(words.at(-1) ?? '')) return null;
-  // "or if cheaper and available" qualifies an alternative. A conjunction between a price
-  // and a passenger count separates answers, even when there are words on both sides.
-  if (differentUnits && words.some((word) => conjunction.test(word))) return null;
+  // "or if cheaper and available" qualifies an alternative. A new unit or an explicit
+  // field after the conjunction starts another answer, even for two prices in the same currency.
+  const join = words.findIndex((word) => conjunction.test(word));
+  if (join >= 0) {
+    const following = words.slice(join + 1).join(' ');
+    if (differentUnits || fields.some((field) => labelOf(field).test(following))) return null;
+  }
   if (!words.every((word) => /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u.test(word))) return null;
   return link;
 }
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
-function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set(), original = text) {
+function amountGroups(
+  text: string,
+  countStarts: ReadonlySet<number> = new Set(),
+  original = text,
+  fields: readonly TaskInput[] = [],
+) {
   const amounts = amountsIn(text);
   const numbers = new Set<number>();
   for (const m of text.matchAll(NUMBER)) {
@@ -137,7 +146,7 @@ function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()
     const counts =
       group && !group.signed && (group.noun !== '' || COUNTS.test(text.slice(group.amounts[0]!.end)));
     const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(a.start)));
-    const link = linkBetween(gap, differentUnits);
+    const link = linkBetween(gap, differentUnits, fields);
     if (group && link) {
       group.amounts.push(a);
       group.signed ||= a.currency !== undefined;
@@ -170,8 +179,13 @@ function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()
 }
 
 /** One span per answer, including every alternative and both sides of a correction. */
-export function amountSpans(text: string, counts: ReadonlySet<number>, original: string) {
-  const groups = amountGroups(text, counts, original);
+export function amountSpans(
+  text: string,
+  counts: ReadonlySet<number>,
+  original: string,
+  fields: readonly TaskInput[],
+) {
+  const groups = amountGroups(text, counts, original, fields);
   return groups.map(({ amounts, counted }, index) => {
     const previous = groups[index - 1];
     // "Not EUR 180, EUR 200": keep the label, but only the first group is refused.

@@ -31,12 +31,13 @@ interface ReplySpan {
 }
 
 const QUESTION =
-  /^\s*(?:is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|what|when|where|why|which|how|ist|sind|kann|können|wäre|wie)(?!\p{L})/iu;
+  /^\s*(?:\p{L}+n['’]t|is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|had|what|when|where|why|which|how|ist|sind|kann|können|wäre|wie)(?!\p{L})/iu;
 
 /** A comma or wrap can fall inside a label, its answer or a trailing question about that answer. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
   const { text, counts, prefixes, afterPrefix } = numericText(answer, inputs);
-  const spans: ReplySpan[] = amountSpans(text, counts, answer).map((span) => ({ ...span, kind: 'amount' }));
+  const amounts = amountSpans(text, counts, answer, inputs);
+  const spans: ReplySpan[] = amounts.map((span) => ({ ...span, kind: 'amount' }));
   for (const input of inputs) {
     if (input.type !== 'money' && input.type !== 'number') continue;
     for (const match of answer.matchAll(labelOf(input))) {
@@ -75,12 +76,12 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     }
     if (m.index < through) continue;
     const clause = text.slice(clauseStart, m.index);
-    if (question === undefined && QUESTION.test(clause)) {
-      // A new subject ("is the budget ...?") leaves a preceding answer intact. "Is that ...?"
-      // refers back to the answer before the comma, even if another number follows.
-      const namesField = first < index && spans[first]?.kind === 'label';
-      const refersBack = /^\s*\p{L}+\s+(?:that|this|it|those|these|das|es)\b/iu.test(clause);
-      question = namesField && !refersBack ? cuts.length : (subject ?? cuts.length);
+    const lead = QUESTION.exec(clause);
+    if (question === undefined && lead) {
+      // A question can give its own amount before or after the label. "Is that ...?" still
+      // refers back across the comma, even if another number follows the pronoun.
+      const refersBack = /^\s+(?:that|this|it|those|these|das|es)\b/iu.test(clause.slice(lead[0].length));
+      question = first < index && !refersBack ? cuts.length : (subject ?? cuts.length);
     }
     if (/^[?？]/u.test(m[0])) cuts.length = question ?? subject ?? cuts.length;
     if (/^[.!?？;]/u.test(m[0])) question = undefined;

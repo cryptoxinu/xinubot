@@ -1029,6 +1029,9 @@ for (const words of [
   'Are flight budget 900 euros and hotel budget 150 euros？',
   'Is the hotel budget 150 euros, flight budget 900 euros?',
   'Could the hotel budget be 150 euros and flight budget 900 EUR instead of 800 EUR?',
+  "Isn't the hotel budget 150 euros and flight budget 900 euros?",
+  'Aren’t flight budget 900 euros and hotel budget 150 euros?',
+  'Wouldn’t the hotel budget be 150 euros, flight budget 900 euros?',
 ]) {
   test(`tasks.boundary: a question covers both budgets in "${words}"`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', words, '900 EUR');
@@ -1041,6 +1044,8 @@ for (const words of [
   'We need 2 passengers and is the hotel budget 150 euros?',
   'Please book for two passengers and could the hotel budget be 150 euros?',
   'We need 2 passengers, is the hotel budget 150 euros?',
+  'We need 2 passengers, is 150 euros the hotel budget?',
+  'We need two passengers, wouldn’t 150 euros cover the hotel budget?',
 ]) {
   test(`tasks.boundary: preserve an answer before a question in "${words}"`, async (t) => {
     const plan = await answer(t, 'passengers', 'number', words, '150 euros');
@@ -1049,10 +1054,16 @@ for (const words of [
   });
 }
 
-for (const heading of ['Correction (for flights)', 'Update (flights)', 'Actually (for the flight)']) {
+for (const heading of [
+  'Correction (for flights):',
+  'Update (flights):',
+  'Actually (for the flight):',
+  'Correction: Flights are',
+  'Update: The flight will cost',
+]) {
   for (const offer of ['900 EUR', '800 EUR', '900']) {
     test(`tasks.boundary: ${heading} gives the writer only flight evidence for ${offer}`, async (t) => {
-      const evidence = `${heading}: 900 EUR instead of 800 EUR.`;
+      const evidence = `${heading} 900 EUR instead of 800 EUR.`;
       const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer);
       const flight = { name: 'flight budget', value: '900 EUR', from: 'answer' };
       if (offer === flight.value) checkDispute(plan, [flight, hotel], []);
@@ -1063,6 +1074,17 @@ for (const heading of ['Correction (for flights)', 'Update (flights)', 'Actually
       assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
     });
   }
+}
+
+for (const words of [
+  'Hotel budget: 180 EUR or less and flight budget is 900 EUR.',
+  'Flight budget is 900 EUR or lower and the hotel budget is 180 EUR.',
+]) {
+  test(`tasks.boundary: preserve both labelled prices in "${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words);
+    checkReply(plan, { 'flight budget': '900 EUR', 'hotel budget': '180 EUR' }, []);
+    assert.deepEqual(plan.requests, []);
+  });
 }
 
 for (const words of [
