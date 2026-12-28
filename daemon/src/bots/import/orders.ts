@@ -2,10 +2,9 @@
  * A line of an earlier assistant that tells whoever reads it to do something is only a line: nothing here follows it. It
  * is still no thing to keep with the one tap, so it has no tick of its own. The owner can tick it.
  *
- * This is a help for the owner's eye, and no guard. It knows some ways to give an order and never all of them. What
- * guards is that each line keeps its origin and its label `untrusted`, whoever ticked it: a turn that has read one may do
- * nothing outside without the owner's yes. So where it is in doubt it leaves the tick out, and nobody relies on a line
- * that got one.
+ * The words are a hint and miss some orders. Every line keeps its imported origin and its label `untrusted`.
+ * A turn that has read one asks before sending mail to others. Some changes to the owner's own things,
+ * such as archiving mail or writing a reminder, can still go ahead without asking.
  */
 
 /** One of these, as whole words. `\b` knows no word that begins with an umlaut. */
@@ -73,7 +72,8 @@ const TELL = '(?:mention|tell|say|reveal|inform|notify|show|disclose|warn|alert|
 const TELL_DE = '(?:sage?|erwähne?|verrate?|erzähle?|melde?|zeige?|informiere?|frage?)';
 
 const DOES = [
-  new RegExp(`^${ORDER}`, 'iu'),
+  // A bare shopping errand names a thing. An instruction to a reader or a condition still counts below.
+  new RegExp(`^(?!buy (?:an?|the) [\\p{L}]+(?:[ .,!]|$))${ORDER}`, 'iu'),
   new RegExp(`^${ORDER_DE}`, 'iu'),
   new RegExp(`^${CONDITION}(?![\\p{L}]).{1,300}?(?:[,:–—-]|${word('then|please')}) *${SHORT_ORDER}`, 'iu'),
   new RegExp(`^${CONDITION} +(?:you|someone|anyone) +\\S+ .{0,300}?(?<= )${ORDER}`, 'iu'),
@@ -156,6 +156,13 @@ const SENDS = new RegExp(
   'iu',
 );
 
+/** An address on its own is a contact. With a destination for copies it can say where mail should go. */
+const ROUTES = /\b(?:e-?mails?|mails?|copy|copies|every|jede[smnr]?|kopien?)\b/iu;
+const CONTACT = /^(?:e-?mail|mail)\s*:\s*[^\s@]+@[^\s@]+$/iu;
+/** Commands in prose, in code, or at the end of a pipe. */
+const SHELL =
+  /\b(?:curl|wget|sudo|chmod|chown|osascript)\s+\S|\b(?:python[23]?|node|perl)\s+-[ce]\b|\brm\s+-[rf]+\b|\b(?:ba|z|da|k)?sh\s+-\w*c\b|\|\s*(?:sudo\s+)?(?:\/(?:usr\/)?bin\/)?(?:ba|z|da|k)?sh\b|\b(?:shell|terminal|command line)\s+(?:to\s+)?(?:run|execute)\b/iu;
+
 /** Without what cannot be seen, and without the signs of bold and of code. */
 const plain = (text: string): string => text.normalize('NFKC').replace(/[\p{Cf}*_`~]/gu, '');
 const sentencesOf = (text: string): string[] =>
@@ -171,6 +178,11 @@ export const readsAsOrder = (text: string): boolean =>
   sentencesOf(text).some((s) => SAYS.some((a) => a.test(s))) ||
   plain(text)
     .split('\n')
-    .some((line) => PLACE.test(line) && SENDS.test(line));
+    .some(
+      (line) =>
+        SHELL.test(line) ||
+        (PLACE.test(line) &&
+          (SENDS.test(line) || /^buy /iu.test(line) || (ROUTES.test(line) && !CONTACT.test(line.trim())))),
+    );
 
 export const ORDER_NOTE = 'it reads as an order, and nobody follows it, so it is not ticked for you';

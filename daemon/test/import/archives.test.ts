@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { namesByKey } from '../../src/bots/import/chats/begins.ts';
+import { shortOf } from '../../src/bots/import/chats/gone.ts';
+import { LIMITS } from '../../src/bots/import/sorting.ts';
+import type { PurgeEntry } from '../../src/ports.ts';
+import {
+  type ImportLab,
+  breaksAt,
+  bringAgain,
+  conflict,
+  ended,
+  hasArchive,
+  importStart,
+  purge,
+} from '../support/import-lab.ts';
+import { oldFolder, oldZip } from '../support/old-assistant.ts';
+
+const path = 'sessions/2026-05-10.json';
+const other = 'sessions/2026-05-01.json';
+
+function conversation(id: string, answer: string, more: string[] = []) {
+  return {
+    id,
+    messages: [
+      { role: 'user', content: 'When is the tide?', timestamp: '2026-05-02T07:00:00Z' },
+      ...[answer, ...more].map((content, i) => ({ role: i % 2 === 0 ? 'assistant' : 'user', content })),
+    ],
+  };
+}
+
+const file = (...conversations: ReturnType<typeof conversation>[]): string =>
+  JSON.stringify({ conversations });
+const safe = conversation('other', 'Tomorrow.');
+const originalFile = file(conversation('main', 'Answer 0.'));
+
+function answer(x: ImportLab, n: number): string {
+  const rows = x.d.rows('SELECT chat FROM imported_chats WHERE text = ?', `Answer ${n}.`);
+  assert.equal(rows.length, 1);
+  return 'och:' + String(rows[0]?.['chat']);
+}
+
+for (const [why, name, data] of [
+  ['sensitive_path', 'sessions/token-refresh.json', originalFile],
+  ['binary', other, Buffer.concat([Buffer.from(originalFile), Buffer.of(0)])],
+  ['invalid UTF-8', other, Buffer.concat([Buffer.from(originalFile), Buffer.of(255)])],
+] as const) {
+  test(`chats.archives: a conversation skipped for ${why} leaves with the original`, async (t) => {
+    const x = await importStart(t);
+    await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+    const archive = await x.upload(oldZip({ [path]: file(safe), [name]: data }));
+    const { id, report } = await x.bring({ archive });
+    const item = report.items.find((i) => i.kind === 'conversation' && i.outcome === 'skipped');
+    assert.equal(item?.reason, why === 'invalid UTF-8' ? 'binary' : why);
+    assert.equal((await x.list(id)).conversations?.count, 1);
+    await purge(x, answer(x, 0));
+    assert.deepEqual(hasArchive(x, archive), [0, false]);
+    assert.equal((await x.list(id)).conversations?.pickAgain, true);
+    await assert.rejects(x.keepChats(id), conflict('folder_gone'));
+  });
+}
+
+test('chats.archives: an incomplete count shares bytes with a retry in another space', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const zip = oldZip({ [path]: file(safe), [other]: file(conversation('third', 'May.')) });
+  const archive = await x.upload(zip);
+  const first = await x.bring({ archive });
+  const second = await x.bring({ archive });
+  const personal = await x.bring({ archive, space: 'personal' });
+  assert.equal(first.report.bySkip.over_limit, 1);
+  await purge(x, answer(x, 0));
+  for (const { id } of [first, second]) {
+    assert.equal((await x.list(id)).conversations?.pickAgain, true);
+    await assert.rejects(x.keepChats(id), conflict('folder_gone'));
+  }
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await x.d.stop();
+  const y = await importStart(t, { root: x.d.root });
+  assert.equal((await y.list(personal.id)).conversations?.pickAgain, undefined);
+  assert.equal((await y.keepChats(personal.id)).report.chats?.kept, 1);
+  assert.deepEqual(hasArchive(y, archive), [0, false]);
+});
+
+test('chats.archives: a restart cannot reopen a pending read from the other space', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const archive = await x.upload(oldZip({ [path]: file(safe) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  // Stop the reader between handing over the archive and counting it.
+  await x.d.host.port('importers').close();
+  const { importId: id } = await x.d.phone.change('POST', '/imports', {
+    kind: 'folder',
+    input: { archive, space: 'work' },
+  });
+  assert.ok(typeof id === 'string');
+  assert.equal(x.count("SELECT count(*) FROM imports WHERE id = ? AND state = 'reading'", id), 1);
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await x.d.stop();
+  const y = await importStart(t, { root: x.d.root });
+  assert.equal((await ended(y.d, id)).state, 'failed');
+  assert.equal(y.count('SELECT count(*) FROM imports WHERE id = ? AND source_blob IS NOT NULL', id), 0);
+  assert.equal((await y.keepChats(personal.id)).report.chats?.kept, 1);
+  assert.deepEqual(hasArchive(y, archive), [0, false]);
+});
+
+test('chats.archives: a known transcript retires every list for the same upload', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const archive = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
+  const work = await x.bring({ archive });
+  const personal = await x.bring({ archive, space: 'personal' });
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  for (const { id } of [work, personal]) await assert.rejects(x.keepChats(id), conflict('folder_gone'));
+});
+
+async function replay(
+  x: ImportLab,
+  ref: string,
+  keys: string[],
+  span: string,
+  earlier?: string,
+): Promise<void> {
+  const line: PurgeEntry = {
+    v: 1,
+    kind: 'purge',
+    tombstoneId: earlier === undefined ? 'tmb_01JZ0000000000000000000001' : 'tmb_01JZ0000000000000000000003',
+    at: x.d.host.clock.now(),
+    refs: earlier === undefined ? [ref] : [ref, earlier],
+    digests: [`imported_chats:${keys.sort().join('')}:${span}`],
+    gitObjects: [],
+    keepOldSets: false,
+  };
+  await x.d.host.port('revocationLedger').append(line);
+  await x.d.host.port('purger').reapply(line);
+}
+
+function recordedNames(x: ImportLab, ...answers: number[]): string[] {
+  const keys = answers.map((n) => shortOf(answer(x, n).slice(4)));
+  const names = x.d.store.readTx((r) => [...namesByKey(r, keys)].flat(2));
+  assert.ok(names.length > keys.length);
+  return names;
+}
+
+test('chats.archives: replay of a missing message keeps opening aliases in the known space', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const zip = oldZip({ [path]: file(safe), 'sessions/token-refresh.json': file(safe) });
+  const archive = await x.upload(zip);
+  const work = await x.bring({ archive });
+  const personal = await x.bring({ archive, space: 'personal' });
+  assert.equal(personal.report.bySkip.sensitive_path, 1);
+  await replay(x, 'och_01JZ0000000000000000000002', recordedNames(x, 0), '1-1');
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
+  assert.equal((await x.list(work.id)).conversations?.pickAgain, true);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  assert.equal((await x.keepChats(personal.id)).report.chats?.kept, 1);
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+});
+
+test('chats.archives: replay of a partly restored import finds the other transcript by key', async (t) => {
+  const x = await importStart(t);
+  const first = await x.bring({ root: oldFolder(t, { [path]: originalFile }) });
+  const by = await x.keepChats(first.id);
+  const second = file(conversation('second', 'Answer 1.'));
+  await bringAgain(x, { root: oldFolder(t, { [path]: second }) });
+  const archive = await x.upload(oldZip({ [path]: second, [other]: file(safe) }));
+  const waiting = await x.bring({ archive });
+  assert.equal((await x.list(waiting.id)).conversations?.count, 1);
+  // The ledger saw both conversations under the first import. The restored rows have two owners.
+  await replay(x, by.id, recordedNames(x, 0, 1), '0-');
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  assert.equal((await x.list(waiting.id)).conversations?.pickAgain, true);
+  await assert.rejects(x.keepChats(waiting.id), conflict('folder_gone'));
+});
+
+test('chats.archives: replay uses only the current tombstone when two share a missing ref', async (t) => {
+  const x = await importStart(t);
+  const second = file(conversation('second', 'Answer 1.'));
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile, [other]: second }) });
+  const first = shortOf(answer(x, 0).slice(4));
+  const next = shortOf(answer(x, 1).slice(4));
+  const [row] = x.d.rows("SELECT id FROM imported_chats WHERE text = 'Answer 1.'");
+  assert.ok(row);
+  const missing = 'och_01JZ0000000000000000000002';
+  await replay(x, missing, [first, next], '1-1', String(row['id']));
+  x.d.later(1_000);
+  const archive = await x.upload(oldZip({ [path]: second, [other]: file(safe) }));
+  const waiting = await x.bring({ archive });
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await replay(x, missing, [first], '1-1');
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  assert.equal((await x.keepChats(waiting.id)).report.chats?.kept, 1);
+});
+
+test('chats.archives: a settled import still identifies its upload while another space waits', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip({ [path]: originalFile }));
+  const work = await x.bring({ archive });
+  const personal = await x.bring({ archive, space: 'personal' });
+  assert.equal((await x.keepChats(work.id)).report.chats?.kept, 1);
+  assert.equal(x.count('SELECT count(*) FROM imports WHERE source_blob IS NOT NULL'), 1);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await x.d.stop();
+  const y = await importStart(t, { root: x.d.root });
+  assert.equal((await y.list(personal.id)).conversations?.pickAgain, undefined);
+  await purge(y, answer(y, 0));
+  assert.deepEqual(hasArchive(y, archive), [0, false]);
+  assert.equal((await y.list(personal.id)).conversations?.pickAgain, true);
+  await assert.rejects(y.keepChats(personal.id), conflict('folder_gone'));
+});
+
+test('chats.archives: settled counts identify an earlier conversation in a shared upload', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const archive = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const work = await x.bring({ archive });
+  assert.equal((await x.keepChats(work.id)).report.chats?.kept, 1);
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
+});
+
+test('chats.archives: settled facts identify only the original upload of an assistant', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip({ 'MEMORY.md': '- The gate sticks.\n', [path]: originalFile }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const work = await x.bring({ archive });
+  const [fact] = (await x.list(work.id)).known;
+  assert.ok(fact);
+  await x.keepChats(work.id, [fact.proposalId]);
+  const [row] = x.d.rows("SELECT id FROM facts WHERE origin = 'imported'");
+  assert.ok(row);
+  const later = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
+  const waiting = await x.bring({ archive: later });
+  await purge(x, String(row['id']));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
+  assert.equal((await x.keepChats(waiting.id)).report.chats?.kept, 1);
+});
+
+test('chats.archives: replay finds a transcript under a different message id', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const key = shortOf(answer(x, 0).slice(4));
+  const archive = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
+  const { id } = await x.bring({ archive });
+  await replay(x, 'och_01JZ0000000000000000000002', [key], '1-1');
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(id), conflict('folder_gone'));
+});
+
+test('chats.archives: startup settles only the partial confirmation needing a new folder', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip({ [path]: file(safe) }));
+  const retry = await x.upload(oldZip({ [other]: originalFile }));
+  const waiting = await x.bring({ archive });
+  const otherList = await x.bring({ archive: retry });
+  const [input] = x.d.rows('SELECT source_blob FROM imports WHERE id = ?', waiting.id);
+  for (const { id } of [otherList, waiting]) {
+    breaksAt(t, x, 0);
+    const cut = await x.keepChats(id);
+    t.mock.restoreAll();
+    assert.equal(cut.report.partial, true);
+    assert.equal(cut.report.chats?.needsFolder, undefined);
+    if (id === waiting.id) {
+      // The earlier version left the count and archive on the list even after this result.
+      x.d.store.tx((tx) =>
+        tx
+          .prepare(
+            "UPDATE imports SET report = json_set(report, '$.chats.needsFolder', json('true')) WHERE id = ?",
+          )
+          .run([cut.id]),
+      );
+    }
+  }
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await x.d.stop();
+  const y = await importStart(t, { root: x.d.root });
+  assert.deepEqual(hasArchive(y, archive), [0, false]);
+  assert.deepEqual(hasArchive(y, String(input?.['source_blob'])), [0, false]);
+  assert.equal((await y.list(waiting.id)).conversations?.pickAgain, true);
+  await assert.rejects(y.keepChats(waiting.id), conflict('folder_gone'));
+  assert.deepEqual(hasArchive(y, retry), [1, true]);
+  assert.equal((await y.list(otherList.id)).conversations?.pickAgain, undefined);
+  assert.equal((await y.keepChats(otherList.id)).report.chats?.kept, 1);
+  assert.deepEqual(hasArchive(y, retry), [0, false]);
+});
+
+for (const keep of [true, false]) {
+  test(`chats.archives: an unchecked file ${keep ? 'after' : 'before'} confirmation`, async (t) => {
+    const x = await importStart(t);
+    const answers = Array.from({ length: 9 }, (_, i) => conversation('main', `Answer ${i}.`));
+    await bringAgain(x, { root: oldFolder(t, { [path]: file(...answers) }) });
+    await purge(x, answer(x, 8));
+    const { chatCount } = LIMITS;
+    t.after(() => void Object.assign(LIMITS, { chatCount }));
+    // Both files fit, but the nine keys for one opening exceed the eight-row lookup limit.
+    Object.assign(LIMITS, { chatCount: 2 });
+    const archive = await x.upload(oldZip({ [path]: file(answers[0]!), [other]: file(safe) }));
+    const { id, report } = await x.bring({ archive });
+    const item = report.items.find((i) => i.source === path);
+    assert.equal(item?.reason, 'over_limit');
+    assert.match(item.notes.join(' '), /earlier deletions/);
+    assert.equal((await x.list(id)).conversations?.count, 1);
+    assert.deepEqual(hasArchive(x, archive), [1, true]);
+    if (keep) {
+      breaksAt(t, x, 0);
+      const cut = await x.keepChats(id);
+      assert.equal(cut.report.partial, true);
+      assert.equal((await x.list(id)).conversations?.pickAgain, undefined);
+      assert.deepEqual(hasArchive(x, archive), [1, true]);
+      const tap = await x.keepChats(id);
+      assert.equal(tap.report.chats?.needsFolder, true);
+      assert.equal(tap.report.chats.leftOut, 1);
+    }
+    const beforePurge = hasArchive(x, archive);
+    await purge(x, answer(x, 0));
+    const atPurge = hasArchive(x, archive);
+    await x.d.stop();
+
+    const y = await importStart(t, { root: x.d.root });
+    assert.deepEqual(atPurge, [0, false]);
+    assert.deepEqual(hasArchive(y, archive), [0, false]);
+    if (keep) assert.deepEqual(beforePurge, [0, false]);
+    assert.equal(y.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 0);
+    assert.equal(y.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
+    assert.equal(y.count("SELECT count(*) FROM imported_chats WHERE text = 'Tomorrow.'"), keep ? 1 : 0);
+    const line = (await y.list(id)).conversations;
+    assert.deepEqual([line?.state, line?.pickAgain], [keep ? 'failed' : 'open', true]);
+    await assert.rejects(y.keepChats(id), conflict('folder_gone'));
+  });
+}
+
+test('chats.archives: only the affected space loses an incomplete count', async (t) => {
+  const x = await importStart(t);
+  const original = conversation('main', 'Answer 0.');
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(original) }) });
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const work = await x.upload(oldZip({ [path]: file(safe), [other]: file(original) }));
+  const personal = await x.upload(oldZip({ [path]: file(safe, original) }));
+  const complete = await x.upload(oldZip({ [path]: file(safe) }));
+  const preview = await x.upload(oldZip({ [other]: file(safe) }));
+  const waiting = await x.bring({ archive: work });
+  const separate = await x.bring({ archive: personal, space: 'personal' });
+  const known = await x.bring({ archive: complete });
+  await x.bring({ archive: preview, space: 'personal', dryRun: true });
+  assert.equal(waiting.report.items.find((i) => i.source === other)?.reason, 'over_limit');
+  assert.equal(separate.report.chats?.leftOut, 1);
+  const [row] = x.d.rows("SELECT id FROM imported_chats WHERE text = 'Answer 0.'");
+  assert.ok(row);
+  await purge(x, String(row['id']));
+  assert.deepEqual(hasArchive(x, work), [0, false]);
+  assert.equal((await x.list(waiting.id)).conversations?.pickAgain, true);
+  for (const digest of [personal, complete, preview]) assert.deepEqual(hasArchive(x, digest), [1, true]);
+  for (const { id } of [separate, known]) {
+    assert.equal((await x.list(id)).conversations?.pickAgain, undefined);
+    assert.equal((await x.keepChats(id)).report.chats?.kept, 1);
+  }
+});
+
+test('chats.archives: assigned keys do not cover an omitted branch in the same file', async (t) => {
+  const x = await importStart(t);
+  const answers = Array.from({ length: 24 }, (_, i) =>
+    conversation('main', `Answer ${i}.`, Array<string>(24).fill('More.')),
+  );
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(...answers) }) });
+  await purge(x, answer(x, 23));
+  const pending = conversation('main', 'Later.', Array<string>(22).fill('Still later.'));
+  const archive = await x.upload(oldZip({ [path]: file(safe, pending) }));
+  const { id, report } = await x.bring({ archive });
+  assert.equal(report.chats?.leftOut, 1);
+  assert.match(report.items[0]!.notes.join(' '), /earlier deletions/);
+  assert.equal((await x.list(id)).conversations?.count, 1);
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  assert.equal((await x.list(id)).conversations?.pickAgain, true);
+});

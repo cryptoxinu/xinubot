@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { jobsIn } from '../../src/bots/import/convert/schedule.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
-import { importStart, ticked } from '../support/import-lab.ts';
+import { importStart } from '../support/import-lab.ts';
 import { JOBS, oldFolder } from '../support/old-assistant.ts';
 
 test('a changed journal updates the untouched copy and leaves the owner’s edits alone', async (t) => {
@@ -12,13 +12,17 @@ test('a changed journal updates the untouched copy and leaves the owner’s edit
   const home = x.d.host.port('homeRepo');
   const source = 'memory/2026-03-01.md';
   const root = oldFolder(t, { [source]: 'The deck is oak.\n' });
-  const keep = async (): Promise<string> => {
+  const keep = async (edited = false): Promise<string> => {
     const { id, report } = await x.bring({ root });
     const path = report.items.find((i) => i.as === 'note')?.target;
     assert.ok(path);
-    const ids = ticked(await x.list(id));
-    assert.equal(ids.length, 1);
-    await x.keep(id, ids);
+    const { known } = await x.list(id);
+    assert.equal(known.length, 1);
+    const [line] = known;
+    assert.ok(line);
+    assert.equal(line.ticked, !edited);
+    if (edited) assert.match(line.notes.join(), /Keep the spare boards/);
+    await x.keep(id, [line.proposalId]);
     return path;
   };
   const path = await keep();
@@ -32,7 +36,7 @@ test('a changed journal updates the untouched copy and leaves the owner’s edit
     files: [{ path, text: edited }],
   });
   writeFileSync(join(root, source), 'The deck is ash.\n');
-  const copy = await keep();
+  const copy = await keep(true);
   assert.notEqual(copy, path);
   assert.match((await home.read(copy)) ?? '', /ash/);
   writeFileSync(join(root, source), 'The deck is pine.\n');
