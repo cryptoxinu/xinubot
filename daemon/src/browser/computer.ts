@@ -3,7 +3,7 @@ import type { ComputerId, ComputerInfo, LookCheck } from '../computers/types.ts'
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Browser } from './service.ts';
-import { IDLE_MS, type OpenTab, frontOf } from './tabs.ts';
+import { IDLE_MS, type OpenTab, computerOf, frontOf } from './tabs.ts';
 
 /** The picture of one tab for the view: L54 takes its frames and gives its input through this session (rule 44). */
 export interface ComputerPage {
@@ -67,7 +67,7 @@ declare module '../host.ts' {
 }
 /** Code types a login there now: nobody sees it, the owner neither (rule 15 of L18a). */
 const isDark = (o: OpenTab): boolean => o.hold === 'fill';
-const PREFIX = 'cmp_browser_';
+const PREFIX = computerOf('');
 const STARTS_MS = 60_000;
 
 export function browserComputers(p: {
@@ -101,7 +101,7 @@ export function browserComputers(p: {
     const work = tab?.runId == null ? undefined : { bot: browser.whoIs(tab.runId).bot, runId: tab.runId };
     return {
       ...{
-        id: `${PREFIX}${space}`,
+        id: computerOf(space),
         source: 'browser',
         space,
         name: `Browser (${name})`,

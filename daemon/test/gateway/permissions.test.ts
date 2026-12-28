@@ -105,6 +105,7 @@ test('permissions.table: a command line answers questions and notices only, and 
 /** What they do with a right signature has tests of its own: `gateway/pairing` and `vault-screens`. */
 const TESTED: readonly RouteId[] = [
   ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device', 'POST /vault/rekey'] as const),
+  ...(['POST /vault/show'] as const),
   'POST /vault/items/{id}/choice',
 ];
 
@@ -127,7 +128,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 24);
+  assert.equal(own.length, 25);
   for (const { id, route, path } of own) {
     const byName = ['POST /devices/enrol', 'POST /lock/pin', 'POST /lock/let-back'];
     const field = byName.includes(id) ? 'owner' : 'authority';
@@ -206,11 +207,22 @@ const SIGNED: Record<string, JsonObject> = {
     ...{ scope: 'full', record: false },
   },
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
+  call: {
+    sheet: {
+      ...{ actionId: 'act_1', service: { accountId: 'acc_1', generation: 1 }, business: 'Fennel Kitchen' },
+      ...{ number: '+12125550142', country: 'US', about: 'table' },
+      facts: { page: 'https://www.example.com/', line: 'landline', country: 'US', calledSidePays: false },
+      ...{ callback: { number: '+13125550167', provedAt: 0 }, opening: 'Hello.', asks: 'A table.' },
+      ...{ tells: [], mayAgree: [], hours: { zone: 'America/New_York', open: [], said: 'Always' } },
+      ...{ mostSeconds: 60, mostMicro: 1, until: 1 },
+    },
+  },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
   vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
   vault_rekey: { ownerPub: 'x', wraps: [], items: 0, former: 'x', digest: 'x' },
+  vault_show: { items: 1, digest: 'x' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },
   device: {

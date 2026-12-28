@@ -1,4 +1,4 @@
-import type { Attempt, RequestWay, SessionProof } from '@xinu/proto';
+import type { RequestWay, SessionProof } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
@@ -58,35 +58,8 @@ export interface OwnerSessions {
   ownTalk(t: Tx, q: { threadId: string; proof: string | undefined; deviceId: string }): string | null;
 }
 
-/** One try, by whoever: a request while the app was closed, a wrong PIN, a new device, an imitator, a harmful file. */
-export interface Tried {
-  kind: Attempt['kind'];
-  way: RequestWay;
-  /** A name as the owner knows it: a device, an account, a person. */
-  who: string;
-  /** The account, address or number that it came from: what "Block" blocks. */
-  address?: string;
-  /** What was asked, in its own words. */
-  asked?: string;
-  deviceId?: string;
-  /** The message that it is about, with which its words go. */
-  messageId?: string;
-  /** What became of it, in one plain sentence. */
-  done: string;
-  /** The owner is told at once, also of the first one. */
-  isUrgent?: true;
-}
-
-/** The page "Who tried" (R-704). Any lane that finds a try notes it here, and nothing else tells the owner of it. */
-export interface OwnerAttempts {
-  /** Tries that are alike within an hour are one row, and all that is new shares one notice. */
-  note(t: Tx, tried: Tried): string;
-  isBlocked(r: Reader, way: RequestWay, address: string): boolean;
-}
-
 declare module '../host.ts' {
   interface PortMap {
     ownerSessions: OwnerSessions;
-    ownerAttempts: OwnerAttempts;
   }
 }

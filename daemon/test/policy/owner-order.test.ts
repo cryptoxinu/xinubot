@@ -14,7 +14,7 @@ import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/ow
 import type { Installed, ProposedAction } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, open, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
-import { TAINTED, policyStart } from '../support/policy-start.ts';
+import { TAINTED, accountId, policyStart } from '../support/policy-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 // R-703, R-708: the owner has opened their app, and what they order in their own words asks nothing more. A model reads the
@@ -59,6 +59,7 @@ async function lab(t: TestContext) {
     },
     wire() {
       registerFacts('calendar', '*', []);
+      registerFacts('picture', '*', []);
       registerNames('slack', () => [
         { handle: 'C_TEAM', name: '#team' },
         { handle: 'C_TEAM_NEWS', name: '#team-news' },
@@ -331,9 +332,9 @@ test('policy.owner: of two boards that fit one short question says which, and on
     x
       .prepare(
         `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-         VALUES ('acc_PXANNER', 'work', 'mcp', 'Planner', 'ok', 0, 1, 1, 1, '{}', 0)`,
+         VALUES (?, 'work', 'mcp', 'Planner', 'ok', 0, 1, 1, 1, '{}', 0)`,
       )
-      .run(),
+      .run([accountId('planner')]),
   );
   const thread = p.thread();
   const say = async (words: string, ...places: string[]) => {
@@ -387,11 +388,10 @@ test('policy.owner: a no counts for the very act that it was said to, until they
 
 test('policy.owner: whoever is in it already needs no naming, and somebody new does', async (t) => {
   const { p, judge, to } = await lab(t);
-  const move = (threadPeople: string[], ...told: string[]): Call =>
-    ({
-      ...mcp(p.server, { do: 'move' }, { tool: 'calendar', target: { account: p.server } }),
-      ...{ recipients: told.map((handle) => ({ account: p.server, handle })), threadPeople },
-    }) as Call;
+  const move = (threadPeople: string[], ...told: string[]): Call => ({
+    ...mcp(p.server, { do: 'move' }, { tool: 'calendar', target: { account: p.server } }),
+    ...{ recipients: told.map((handle) => ({ account: p.server, handle })), threadPeople },
+  });
   const guests = ['ina@guest.example', 'jon@guest.example'];
   const go = async (words: string, call: Call, ...who: string[]) =>
     (await judge(words, call, yes(...who))).answer;
@@ -404,7 +404,7 @@ test('policy.owner: whoever is in it already needs no naming, and somebody new d
   assert.equal(await go('Move my lunch with Anna to one', move(guests, ...guests), 'Anna'), 'ask');
   const withAnna = [...guests, 'anna@example.com'];
   assert.equal(await go('Move my lunch with Anna to one', move(withAnna, ...withAnna), 'Anna'), 'allow');
-  const answer: Call = { ...to('anna@example.com', ...guests), threadPeople: withAnna } as Call;
+  const answer: Call = { ...to('anna@example.com', ...guests), threadPeople: withAnna };
   assert.equal(await go('Answer Anna that it is fine', answer, 'Anna'), 'allow');
 });
 
@@ -503,6 +503,18 @@ test('policy.owner: an install, a payment and a kept login go only where code ca
     if (d.answer !== answer) wrong.push(`${reason}, ${why}: ${d.answer}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test('policy.owner: a picture that costs goes on their order, also where a page was read before', async (t) => {
+  const { judge } = await lab(t);
+  const paint: Call = {
+    ...{ tool: 'picture', operation: 'make', effect: 'external_effect', account: null, target: {} },
+    ...{ payload: new TextEncoder().encode('A lighthouse'), subject: null, risks: [] },
+  };
+  const more = { labels: TAINTED };
+  assert.equal((await judge('Paint me the lighthouse on that page', paint, yes(), { more })).answer, 'allow');
+  const d = await judge('Read that page', paint, () => 'not', { more });
+  assert.match(d.rules.map((r) => r.ruleId).join(' '), /picture\.unasked/);
 });
 
 test('policy.owner: a no of the reader asks, and so does an answer that never came', async (t) => {
@@ -651,4 +663,27 @@ test('policy.owner: an answer in another form says nothing', () => {
   });
   assert.equal(ownOrderIn(JSON.stringify({ ...good, packages: ['left-pad'] })), null);
   assert.equal(ownOrderIn(JSON.stringify({ ...good, ordered: 'no', only_agrees: true })), 'which');
+});
+
+test('policy.owner: of the open figures of a draft an order names those that the owner accepted, and no other', async (t) => {
+  const { p, model, to } = await lab(t);
+  const w = await p.atWork({ words: 'Answer Anna, the price in her mail is fine', proof: OPEN, mode: 'ask' });
+  const draft: ProposedAction = {
+    ...to('anna@example.com'),
+    ...{ runId: w.run.id, stepId: 'stp_none', machine: 'host', intentId: 'msg:draft' },
+    figures: ['$20', 'Friday'],
+  };
+  const read = async (...figures: string[]) => {
+    model.says = (q) => ({ message: newest(q).id, receivers: ['Anna'], figures });
+    return p.port('ownerOrder').of(draft);
+  };
+  assert.deepEqual(await read('$20', '$90'), {
+    ...{ answer: 'ordered', message: model.last?.said[0]?.id, figures: ['$20'] },
+  });
+  assert.deepEqual(model.last?.figures, ['$20', 'Friday']);
+  await w.end();
+  assert.deepEqual(
+    ownOrderIn('{"ordered":"yes","time":"now","message":"m","receivers":["Anna"],"figures":["$20"]}'),
+    { message: 'm', receivers: ['Anna'], figures: ['$20'] },
+  );
 });

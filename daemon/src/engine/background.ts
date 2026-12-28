@@ -34,7 +34,9 @@ export const GOES_ON: Readonly<Record<string, { why: string; light?: true }>> = 
 export function closedBy(h: Host, r: Reader): Closed | null {
   const ofTheMac =
     h.optional('hostPower')?.allowsBackground() === false || isHeldBy(r, 'restart') || isHeldBy(r, 'power');
-  return ofTheMac ? 'mac' : isPaused(r) ? 'pause' : null;
+  // The pause of an owner that the disk did not take stands in memory alone.
+  const isStopped = isPaused(r) || h.optional('pauseSwitch')?.isHeld === true;
+  return ofTheMac ? 'mac' : isStopped ? 'pause' : null;
 }
 
 export function goesOn(name: string, closed: Closed | null): boolean {

@@ -645,7 +645,7 @@ export class Browser implements BrowserService {
       signal,
     });
     await this.#toFront(o);
-    const { cardId, until } = this.challenges.signIn(o, site.account);
+    const { cardId, until } = this.challenges.signIn(o, site);
     return { cardId, until };
   }
   /**

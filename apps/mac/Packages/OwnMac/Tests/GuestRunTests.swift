@@ -46,6 +46,13 @@ import Testing
   /// The helper at `LinkPort.desk`. Without it nobody listens there, and nil is silence.
   var inside: (@MainActor (InsideAsk) -> InsideSays?)?
   private(set) var desks: [LineChannel] = []
+  static let value = String(repeating: "5e", count: 32)
+  /// What whoever listens there shows first. Nil: nothing.
+  var shows: String? = FakeMachine.value
+  /// What the host wrote there, whether it was understood or not.
+  private(set) var written: [String] = []
+  /// Before a connection there stands.
+  var whileCalling: (@MainActor () async -> Void)?
   var hasScreen = true
   private(set) var screens: [FakeScreen] = []
   func openScreen() -> (any GuestScreen)? {
@@ -58,8 +65,12 @@ import Testing
     let ends = pair()
     let line = LineChannel(descriptor: ends.guest, longest: InsideSays.longest)
     desks.append(line)
+    if let shows, let hello = try? JSONEncoder().encode(InsideHello(desk: shows)) {
+      line.send(hello)
+    }
     Task {
       for await data in line.lines {
+        written.append(String(decoding: data, as: UTF8.self))
         guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data),
           let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
         else { continue }
@@ -70,7 +81,10 @@ import Testing
   }
 
   func call(port: UInt32) async -> Int32? {
-    if port == LinkPort.desk { return desk() }
+    if port == LinkPort.desk {
+      await whileCalling?()
+      return desk()
+    }
     var byte: UInt8 = 0
     // The host has ended the last one.
     _ = heard
@@ -271,6 +285,66 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     let before = lab.reports.count
     lab.run.take(.desk(attempt: 4, number: 9, ask: .releaseAll))
     #expect(lab.reports.count == before)
+  }
+
+  /// Any program inside could listen at the port of the view. Only the helper hears the value, and says it back.
+  @Test func thePortOfTheViewCountsOnlyWithTheValueThatTheHelperWasTold() async throws {
+    let left = InsideSays.left(isSecret: false, hasOwnerApps: false)
+    lab.machine.inside = { _ in left }
+    var number = 0
+    func ask() async -> DeskAnswer? {
+      number += 1
+      let mine = number
+      lab.run.take(.desk(attempt: 5, number: mine, ask: .inside(.left)))
+      func answer() -> DeskAnswer? {
+        lab.reports.lazy.compactMap {
+          if case .answered(5, mine, let answer) = $0 { answer } else { nil }
+        }.first
+      }
+      await lab.eventually { answer() != nil }
+      return answer()
+    }
+    func told() -> [String] { lab.machine.heard.compactMap(\.desk) }
+    /// The helper says it, and shows it there from now on.
+    func serves(_ value: String) async throws {
+      lab.machine.shows = value
+      var word = lab.word()
+      word.desk = value
+      word.inside = Inside(level: .normal, swap: number + 1, diskFree: 1)
+      try lab.machine.says(word)
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    try await lab.ready()
+    let first = try #require(told().last)
+    #expect(first.count == 64 && told().count == 1)
+    lab.machine.shows = first
+    #expect(await ask() == .refused(.unsupported), "the helper has not said that it is there")
+    #expect(lab.machine.desks.isEmpty)
+    try await serves(String(repeating: "0", count: 64))
+    #expect(await ask() == .refused(.unsupported))
+    #expect(lab.machine.desks.isEmpty, "that is not what it was told")
+    try await serves(first)
+    #expect(await ask() == .says(left))
+
+    lab.run.take(.rest(attempt: 5))
+    await lab.eventually { lab.isResting }
+    lab.run.take(.wake(attempt: 5, proxy: nil))
+    await lab.eventually { told().count == 2 }
+    try await serves(first)
+    #expect(await ask() == .refused(.unsupported), "it was good until the rest")
+    let second = try #require(told().last)
+    try await serves(second)
+    #expect(await ask() == .says(left))
+
+    lab.machine.hangsUp()
+    await lab.inTime { lab.machine.calls == 2 }
+    #expect(await ask() == .refused(.unsupported), "nobody has said it since")
+    await lab.eventually { told().count == 1 }
+    let third = try #require(told().last)
+    #expect(Set([first, second, third]).count == 3)
+    try await serves(third)
+    #expect(await ask() == .says(left))
   }
 
   @Test func inTheQuietHourItIsAwakeWithoutAWayOut() async throws {
@@ -523,6 +597,13 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     try lab.machine.says(lab.word())
     await lab.eventually { lab.machine.heard.contains(HostWord(way: true)) }
     #expect(lab.made == [["live", "-"]] && !lab.machine.heard.contains { $0.kit != nil })
+  }
+
+  @Test func aGuestThatTheFrameworkDoesNotRunHereSaysSo() {
+    lab.fault = ConfigurationFault.model
+    lab.start()
+    #expect(lab.reports.first == .refused(attempt: 5, shares: [], words: GuestRun.foreign))
+    #expect(lab.stage == .failed && lab.hasLeft && lab.machine.done.isEmpty)
   }
 
   @Test func aGuestThatWouldShareSomethingIsNotStarted() {

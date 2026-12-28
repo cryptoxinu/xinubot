@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, OwnerBody } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { deriveBundle, writeKey } from '../../src/backup/recovery-key.ts';
+import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp, isMine } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -22,7 +23,7 @@ interface Lab extends Paired {
   settings: (change: JsonObject) => Promise<JsonObject>;
 }
 async function lab(t: TestContext, pin: string | null = PIN): Promise<Lab> {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   const signed: Lab['signed'] = (device, path, body, more = {}) => {
     const field = path === '/lock/settings' || path === '/lock/device-code' ? 'authority' : 'owner';
     return device.change('POST', path, { [field]: device.own(body) as unknown as JsonObject, ...more });

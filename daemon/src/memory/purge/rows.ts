@@ -6,6 +6,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
@@ -15,7 +16,7 @@ import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
-import { lockRows } from '../../unlock/purge.ts';
+import { triedRows } from '../../tries/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -196,6 +197,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
+             OR (kind = 'call' AND 'cll:' || (body ->> 'callId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -331,7 +333,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...trackerRows,
   ...sheetLinkRows,
-  ...lockRows,
+  ...triedRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
@@ -425,6 +427,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...houseRows,
   ...documentRows,
   ...errandRows,
+  ...callRows,
   ...fileJobRows,
   ...systemRows,
   ...foundRows,

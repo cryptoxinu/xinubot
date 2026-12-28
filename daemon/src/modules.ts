@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
 import { attentionModule } from './attention/module.ts';
+import { attentionRulesModule } from './attention/rules.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { importerModule } from './bots/import/module.ts';
@@ -21,6 +22,8 @@ import { type Address, PORT } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import type { Phone } from './calls/line.ts';
+import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
@@ -58,6 +61,7 @@ import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
+import { triesModule } from './tries/module.ts';
 import { unlockModule } from './unlock/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
@@ -121,6 +125,8 @@ export const modules = (o: {
   browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
+  phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
   github?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
@@ -205,6 +211,12 @@ export const modules = (o: {
     ...(o.waits === undefined
       ? [{ module: errandsModule(o.forms === undefined ? {} : { isOpen: o.forms }) }]
       : []),
+    // Calls to businesses, each by a signed sheet of its own (L97). While paused it dials nothing, and it still ends a call
+    // and closes what the last process had under way.
+    ...(o.waits === undefined
+      ? [{ module: callsModule(o.phone === undefined ? {} : { phone: o.phone }), whenPaused: true as const }]
+      : []),
+    { module: callStopsModule(), whenPaused: true },
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // What the owner sends of them (L13b). Each connector below brings its own way out.
@@ -269,11 +281,15 @@ export const modules = (o: {
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
-    // The owner opens their app, and what they order in it is theirs, also while paused: "Who tried" works then too.
+    // "Who tried" is there while paused, too, and without the lock.
+    { module: triesModule(), whenPaused: true },
+    // The owner opens their app, and what they order in it is theirs, also while paused.
     { module: unlockModule(), whenPaused: true },
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },
+    // When the owner may be told of something, whichever part is missing (R-665).
+    { module: attentionRulesModule() },
     // A send that is under way has two seconds, and then its receipt is written.
     { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
@@ -354,9 +370,7 @@ export const modules = (o: {
         ]
       : [{ module: noTryModule({ root: o.waits.root }), whenPaused: true as const }]),
     // The switches of the parts that are on trial (L95b).
-    ...(o.waits === undefined
-      ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]
-      : []),
+    ...(o.waits === undefined ? [{ module: featuresModule(), whenPaused: true as const }] : []),
     {
       module: gatewayModule({
         // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.
