@@ -779,7 +779,7 @@ test('executor.found: the card says what alone was compared, for what was not is
 for (const [compared, wordsOf, card] of [
   ['text', /of its text alone/, /compared the text alone/],
   ['cells', /of its cells alone/, /compared the cells alone/],
-  ['own', /of its own places alone/, /something beside them/],
+  ['own', /of its own places alone/, /its own places.*something beside them/],
 ] as const) {
   test(`executor.unseen: partial answers keep the comparison of ${compared} now and later`, async (t) => {
     const does = (): ToolResult =>

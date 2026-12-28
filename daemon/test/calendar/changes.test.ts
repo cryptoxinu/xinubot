@@ -183,6 +183,18 @@ both('calendar.undo, a change is taken back once, and never over what was writte
   await w.end();
 });
 
+both('calendar.undo, the old version does not confirm a delayed undo', async (x) => {
+  const event = x.book(sam).put({ title: 'Dentist', start: at('10:15') });
+  const w = await x.atWork();
+  await x.tool(w, 'update', { ...(await named(x, w, 'Dentist')), changes: { title: 'Doctor' } });
+  await w.end();
+  x.calendars.acceptsNext = 'later';
+  await x.undo();
+  assert.equal(event.title, 'Doctor');
+  assert.match(String(x.cards('notice').at(-1)?.body['text']), /can’t confirm whether Undo worked/);
+  assert.equal(x.calendars.writes().length, 2);
+});
+
 both('calendar.undo, a press goes on after the service was away and after a crash', async (x) => {
   const book = x.book(sam);
   const e = book.put({ title: 'Dentist', start: at('10:15') });
