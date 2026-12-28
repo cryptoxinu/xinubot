@@ -96,7 +96,8 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))?\s*,?\s*\b(or|oder|instead\s+of|rather\s+than|statt)\s+$/iu;
+const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))?\s*,?\s*\b(or|nor|oder|instead\s+of|rather\s+than|statt)\s+$/iu;
+const COMMA = /^\s*,\s*$/u;
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
 function amountGroups(text: string) {
@@ -108,19 +109,32 @@ function amountGroups(text: string) {
     if (value === undefined) continue;
     amounts.push({ value: String(value), start: m.index, end: m.index + m[0].length });
   }
+  // Read back from "or 4 passengers". Only then do we know that earlier commas belong to a list.
   const groups: { amounts: Amount[]; correction: boolean; noun: string }[] = [];
-  for (const a of amounts.sort((x, y) => x.start - y.start)) {
+  for (const a of amounts.sort((x, y) => y.start - x.start)) {
     if (a.currency === undefined && isPart(text, a)) continue;
     const group = groups.at(-1);
-    const last = group?.amounts.at(-1);
-    const link = last && LINK.exec(text.slice(last.end, a.start));
+    const next = group?.amounts.at(-1);
+    const gap = next ? text.slice(a.end, next.start) : '';
+    const link = LINK.exec(gap);
     if (group && link) {
       group.amounts.push(a);
-      group.correction = !/^(?:or|oder)$/iu.test(link[2] ?? '');
+      group.correction = !/^(?:or|nor|oder)$/iu.test(link[2] ?? '');
       group.noun = link[1] ?? group.noun;
-    } else groups.push({ amounts: [a], correction: false, noun: '' });
+      continue;
+    }
+    if (group && group.amounts.length > 1 && !group.correction && COMMA.test(gap)) {
+      // "EUR 180, 2 or 3 passengers" starts with a separate price.
+      const counts = group.noun !== '' || COUNTS.test(text.slice(group.amounts[0]!.end));
+      if (!counts || (a.currency === undefined && !BOUNDED.test(text.slice(0, a.start)))) {
+        group.amounts.push(a);
+        continue;
+      }
+    }
+    groups.push({ amounts: [a], correction: false, noun: '' });
   }
-  return groups.map(({ amounts, correction, noun }) => {
+  return groups.reverse().map(({ amounts, correction, noun }) => {
+    amounts.reverse();
     const first = amounts[0]!;
     const last = amounts.at(-1)!;
     const before = bare(text.slice(0, first.start)).replace(/\s+/gu, ' ');
@@ -138,9 +152,16 @@ function amountGroups(text: string) {
 /** A comma or line break inside an alternative or correction does not end the labelled answer. */
 export function joinedBreaks(text: string): Set<number> {
   const breaks = new Set<number>();
-  for (const { amounts } of amountGroups(text)) {
-    if (amounts.length < 2) continue;
-    const start = amounts[0]!.end;
+  const groups = amountGroups(text);
+  for (const [index, { amounts, counted }] of groups.entries()) {
+    const previous = groups[index - 1];
+    // "Not EUR 180, EUR 200": keep the label, but only the first group is refused.
+    let start = amounts[0]!.end;
+    if (previous?.refused && !previous.counted && !counted) {
+      const end = previous.amounts.at(-1)!.end;
+      if (COMMA.test(text.slice(end, amounts[0]!.start))) start = end;
+    }
+    if (start >= amounts.at(-1)!.start) continue;
     for (const m of text.slice(start, amounts.at(-1)!.start).matchAll(/[,\n]/gu)) breaks.add(start + m.index);
   }
   return breaks;
