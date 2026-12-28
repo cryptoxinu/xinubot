@@ -37,6 +37,8 @@ const REQUEST = new RegExp(`${ASKING}${VERB}\\b`, 'iu');
 
 const NOT = "(?:don't|do not|never|not|won't|no need to|stop|without)";
 const REFUSAL = new RegExp(`\\b${NOT}\\s+(?:[\\p{L}']+\\s+){0,2}?${VERB}(?:ing|ting)?\\b`, 'iu');
+/** "Don't bother Ben": they are left alone, whatever the verb. */
+const TOLD_NOT = new RegExp(`^(?:${FILLER}[\\s,]+)*${NOT}\\b`, 'iu');
 const NO = /^(?:no|nope|stop|wait|hold on|cancel(?: (?:it|that))?|forget (?:it|that)|leave it)$/i;
 /** "Send it", "answer her again", "send the mail now": nothing in it says who or what else. */
 const NO_MORE = new RegExp(
@@ -53,16 +55,19 @@ const CONDITION =
   /\b(?:if|unless|until|till|before|beforehand|after|afterwards|once|when|whenever|while|only|solely|strictly|without|except|pending|provided|depending|upon|first|later|not yet|(?:as|so) (?:soon|long) as|in case|subject to|on condition|wait(?:s|ing)?|hold (?:off|on|it|this|that|back))\b/iu;
 const DECISION =
   /\b(?:approv\p{L}*|consent\p{L}*|permission|permit\p{L}*|authori[sz]\p{L}*|confirm\p{L}*|review\p{L}*|clearance|blessing|green light|go[- ]?ahead|sign(?:ed|s|ing)?[- ]?off|(?:my|your|an?|the|final|explicit|written|verbal) ok(?:ay)?)\b/iu;
+/** They take it back, or do it themselves. */
+const TAKEN_BACK =
+  /\b(?:never ?mind|second thoughts?|not (?:now|today)|leave (?:it|this|that)|leave .* (?:to|for) me|myself|no longer)\b|^(?:should|shall) (?:i|we)\b/iu;
 /** They want to look at it, or nothing more than a draft. */
 const LOOKS = new RegExp(
   '\\blet me\\b(?! know)|\\bshow (?:me|(?:it|this|that|them|the \\p{L}+) to me)\\b|\\b(?:ask|check (?:\\p{L}+ )?with|past|by) me\\b|\\bneed\\p{L}* .*\\b(?:me|my)\\b' +
     "|\\bi(?:'d| would|'ll| will)?(?: (?:want|need|like|have))?(?: to)? (?:\\p{L}+ )?(?:see|look|check|read|glance|go over)\\b" +
-    '|\\b(?:only|just|as) (?:an? |the )?draft\\b|\\bdraft only\\b',
+    '|\\b(?:only|just|as|an?) (?:an? |the |short |quick |rough )*draft\\b|\\bdraft only\\b',
   'iu',
 );
 /** The same in German, where the request itself is not understood. */
 const GERMAN =
-  /(?<!\p{L})(?:wenn|falls|sobald|bevor|nachdem|erst|nur|ohne|warte|zeig\p{L}*|freigabe|freigeb\p{L}*|freigegeben|genehmig\p{L}*|zustimm\p{L}*|erlaub\p{L}*|(?:nicht|nichts) (?:ab)?(?:senden|schicken))(?!\p{L})/iu;
+  /(?<!\p{L})(?:wenn|falls|sobald|bevor|nachdem|erst|nur|ohne|nicht|vorher|zuerst|später|selbst|warte|zeig\p{L}*|freigabe|freigeb\p{L}*|freigegeben|genehmig\p{L}*|zustimm\p{L}*|erlaub\p{L}*)(?!\p{L})/iu;
 /** "Send it if you may" leaves the decision with the permission itself. */
 const IF_YOU_MAY = /,? if you (?:may|can|are allowed(?: to)?)$/iu;
 const READER = "(?:(?i:her|him|them)|\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
@@ -73,9 +78,13 @@ const HER_PART = new RegExp(
   `\\b(?i:ask|tell|remind) ${READER} (?i:to|for) (?!.*(?:[,;–—]|\\s-|\\b(?i:i|me|my|mine|we|us|our|you|your|and|or|but|then)\\b)).*$`,
   'u',
 );
-/** "Email Mira tomorrow" is about when it goes. "Email Mira tomorrow's plan" is not. */
+/** "Draft a mail to Mira" asks for no more than that, unless "send it" follows. */
+const DRAFTS = new RegExp(`${ASKING}(?:draft|prepare|compose|sketch|outline)\\b`, 'iu');
+/** "Email Mira the plan tomorrow" is about when it goes. "Tell Mira we meet tomorrow" and "tomorrow's plan" are not. */
+const TIME =
+  '(?:tomorrow|tonight|next \\p{L}+|on \\p{L}+day|(?:this|in the) (?:morning|afternoon|evening)|in an? \\p{L}+|(?:in|at) \\d+(?::\\d+)?(?: ?[ap]m| \\p{L}+)?)';
 const DELAYED = new RegExp(
-  `\\b(?i:${VERB})(?: (?i:to))? ${READER} (?i:tomorrow|tonight|next|on \\p{L}+day|in an?|(?:in|at) \\d+)\\b(?!')`,
+  `\\b(?i:${VERB})(?: (?i:to))? ${READER} (?i:${TIME})(?![\\p{L}'])|^(?!.*(?::|\\b(?i:tell|that|about|i|i'm|i'll|we|you|he|she|it|they|is|are|was|will|can)\\b)).* (?i:${TIME})(?: (?i:morning|afternoon|evening|at \\d+))?$`,
   'u',
 );
 /** A word about the message itself, which is no request for it. */
@@ -83,10 +92,17 @@ const OF_MAIL = new RegExp(`\\b(?:${VERB}(?:ing|ting|s)?|drafts?|sent|go(?:es)? 
 const OWN_VIEW = /\b(?:i|me|my)\b.*\b(?:it|this|that|them)\b|\b(?:it|this|that|they)\b.*\b(?:me|my)\b/iu;
 const LEAD = new RegExp(`^(?:${FILLER}[\\s,]+)+`, 'iu');
 
+/** Only these words are about what is held already. "Email Mira" after "only with my approval" is what the condition is for. */
+const SENDS_IT =
+  /\bsend (?:it|this|that|them|(?:the|that|this) (?:draft|e?-?mail|message|reply|answer|text))\b/iu;
+
 /** Whether anything in a sentence could keep the message back. `asked`: a message is asked for in it or before it. */
 function isDoubtful(sentence: string, asked: boolean, isRequest: boolean): boolean {
   const words = sentence.replace(LEAD, '').replace(IF_YOU_MAY, '').replace(HER_QUESTION, '$1');
-  if (LOOKS.test(words) || GERMAN.test(words) || DELAYED.test(words)) return true;
+  if ([LOOKS, TAKEN_BACK, GERMAN].some((form) => form.test(words))) return true;
+  if (words.split(/,|\s-+\s|[–—]/u).some((part) => NO.test(part.trim()))) return true;
+  if (DRAFTS.test(sentence) && !SENDS_IT.test(sentence)) return true;
+  if (isRequest && DELAYED.test(words)) return true;
   if (CONDITION.test(words) && (asked || OF_MAIL.test(words))) return true;
   if (DECISION.test(words.replace(HER_PART, ''))) return true;
   return asked && !isRequest && !REFUSAL.test(words) && (OF_MAIL.test(words) || OWN_VIEW.test(words));
@@ -160,10 +176,6 @@ function isTold(clause: string, { handle, names }: Called): boolean {
     });
 }
 
-/** Only these words are about what is held already. "Email Mira" after "only with my approval" is what the condition is for. */
-const SENDS_IT =
-  /\bsend (?:it|this|that|them|(?:the|that|this) (?:draft|e?-?mail|message|reply|answer|text))\b/iu;
-
 /**
  * What these words of the owner come to for a message to `readers`. What they say later counts before what they said first,
  * and only "send it" ends a hold. Before a handoff has readers, no named refusal can be ruled out.
@@ -189,6 +201,7 @@ export function wishOf(said: string, readers: readonly Called[], isHere: boolean
           wish = { isHeld: false, isAll: wish.isAll || isAll, who: new Set([...wish.who, ...told]) };
       } else if (
         NO.test(clause) ||
+        (TOLD_NOT.test(clause) && told.length > 0) ||
         (REFUSAL.test(clause) && (readers.length === 0 || told.length > 0 || !namesSomebody(clause)))
       )
         wish = held;

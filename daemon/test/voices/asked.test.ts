@@ -317,6 +317,10 @@ for (const text of [
   'Email Dana. Do not email Ben.',
   'Find flights before Friday. Email Dana the dates.',
   'Write to Dana about the plan. It is on Monday.',
+  'Email Dana about dinner tomorrow.',
+  'Tell Dana we meet on Friday.',
+  'Tell Dana I will be there at 5.',
+  'Email Dana. Make it friendly.',
 ])
   test(`owner.plain: ${text}`, () => {
     assert.ok(!wishOf(text, [dana], false).isHeld);
@@ -405,6 +409,18 @@ test('owner.unsure: any condition, delay or look of the owner holds the send, in
     'Ask Mira to get my approval.',
     'Ask Mira if she agrees, but wait for Ben.',
     'Schreib Mira, aber erst wenn ich es freigebe.',
+    'Schreib Mira. Ich will es vorher sehen.',
+    'Write to Mira, I will send it myself.',
+    'Email Mira the plan, not now.',
+    'Email Mira. Hmm, no.',
+    'Email Mira. Actually, never mind.',
+    'Email Mira the plan tomorrow morning.',
+    'Email Mira this evening.',
+    'Draft an email to Mira.',
+    'Prepare an answer to Mira for me to look over.',
+    'Do not bother Mira.',
+    'Should I email Mira?',
+    'Email Mira: “Thanks” Cancel it.',
   ]) {
     assert.ok(wishOf(text, [mira], true).isHeld, text);
     assert.ok(!asks(text), text);
