@@ -62,8 +62,9 @@ const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:(to)|for)\\b
 const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
 // “From me” identifies the source, even for a past decision. Look for what makes it a prerequisite.
 const MINE = `(?:my ${QUALIFIED}|(?:the )?${QUALIFIED} (?:directly )?from me\\b)`;
-const RECEIPT =
-  "(?:you(?: have|'ve)? (?:have|get|got|gotten|received?|obtain(?:ed)?)|getting|receiving|receipt of)";
+// In a condition, the owner's decision can be the object of “you …” or “after …ing”.
+// Keep the verb next to its object so a nested “ask her to confirm she received” stays separate.
+const RECEIPT = "(?:you(?:'ve| have| are)? (?:(?:first|already|\\p{L}+ly) )*\\p{L}+|\\p{L}+ing|receipt of)";
 const REQUIRED = new RegExp(
   `\\b(?:after|once|when|if|until|with|without|upon|pending) (?:${RECEIPT} )?${MINE}` +
     `|\\b(?:need|require|get|obtain|wait for|ask for|(?:must|need to) have) ${MINE}` +
