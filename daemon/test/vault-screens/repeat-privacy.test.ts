@@ -290,6 +290,21 @@ test('vault.repeat: a confirmed legacy repeat survives promotion to the original
   assert.deepEqual([event?.type, message?.chips?.map((c) => c.item)], ['vault.saved', [id]]);
 });
 
+test('vault.repeat: the same read serves two devices and a missing origin ends the evidence', async (t) => {
+  const { x, mac, shared, id } = await pair(t);
+  const { messageId } = await x.say(shared, next);
+  await x.phone.sync();
+  const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
+  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'pending');
+  x.g.host.store.tx((tx) => {
+    const legacy = tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload });
+    const read = () => [x.phone, mac].map((device) => new Visibility(tx, device.id).event(legacy));
+    assert.deepEqual(read(), [true, false]);
+    tx.prepare('UPDATE vault_versions SET source_thread = NULL WHERE item_id = ? AND version = 1').run([id]);
+    assert.deepEqual(read(), [false, false]);
+  });
+});
+
 test('vault.repeat: projecting legacy changes reads a bounded number of rows per version', async (t) => {
   const { x, mac, id } = await pair(t, false);
   const count = 32;

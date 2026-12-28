@@ -48,8 +48,13 @@ export function chipFits(r: Reader, item: string, thread: string): boolean {
   return talk === '' || talk === thread;
 }
 
-/** Before the chip's own audience was recorded, a pending save could show any earlier version.
- * Require every possible origin, even if the same value was later repeated in a shared talk. */
+const SOURCE = "coalesce(json_extract(payload, '$.messageId'), json_extract(payload, '$.cardId'))";
+
+function recorded(r: Reader, talk: string, shows: (thread: string) => boolean): boolean {
+  if (talk === '') return true;
+  return r.prepare('SELECT 1 FROM threads WHERE id = ?').get([talk]) !== undefined && shows(talk);
+}
+
 export function showsVaultEvent(
   r: Reader,
   seq: number,
@@ -59,21 +64,17 @@ export function showsVaultEvent(
   shows: (thread: string) => boolean,
 ): boolean {
   const saved = r
-    .prepare(
-      `SELECT vault_chip_thread, coalesce(json_extract(payload, '$.messageId'),
-         json_extract(payload, '$.cardId')) AS source FROM events WHERE seq = ?`,
-    )
+    .prepare(`SELECT vault_chip_thread, ${SOURCE} AS source FROM events WHERE seq = ?`)
     .get([seq]);
-  const talk = saved?.['vault_chip_thread'];
-  if (typeof talk === 'string') {
-    if (talk === '') return true;
-    return r.prepare('SELECT 1 FROM threads WHERE id = ?').get([talk]) !== undefined && shows(talk);
-  }
-  const source = saved?.['source'];
+  if (saved === undefined) return false;
+  const talk = saved['vault_chip_thread'];
+  if (typeof talk === 'string') return recorded(r, talk, shows);
+  const source = saved['source'];
   return showsHistoricalChip(r, item, version, how, typeof source === 'string' ? source : null, shows);
 }
 
-/** A stored stand-in may have been made for a pending take, before the value in force was shared. */
+/** Put Back can turn either a pending take or a repeat into "new". Only the save remembers
+ * which chip stood in the message or card. A later repeat has a different source. */
 export function showsStandIn(
   r: Reader,
   source: string,
@@ -82,14 +83,29 @@ export function showsStandIn(
 ): boolean {
   const take = r
     .prepare(
-      `SELECT k.version, k.how, v.offered FROM vault_takes k
-       JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
-       WHERE k.source = ? AND k.item_id = ?`,
+      `SELECT k.version FROM vault_takes k JOIN vault_versions v
+         ON v.item_id = k.item_id AND v.version = k.version
+       WHERE k.source = ? AND k.item_id = ? AND (v.source_thread = '' OR
+         EXISTS (SELECT 1 FROM threads WHERE id = v.source_thread))`,
     )
     .get([source, item]);
   if (take === undefined) return false;
-  const how = take['offered'] === null ? take['how'] : 'offered';
-  return showsHistoricalChip(r, item, Number(take['version']), how, source, shows);
+  const version = Number(take['version']);
+  const saves = r
+    .prepare(
+      `SELECT vault_chip_thread, json_extract(payload, '$.how') AS how FROM events
+       WHERE type = 'vault.saved' AND ${SOURCE} = ? AND json_extract(payload, '$.chip.item') = ?
+         AND json_extract(payload, '$.version') = ?`,
+    )
+    .all([source, item, version]);
+  // A legacy card can have a take but no save. Its current "how" proves nothing about the old label.
+  if (saves.length === 0) return showsHistoricalChip(r, item, version, 'pending', source, shows);
+  return saves.every((save) => {
+    const talk = save['vault_chip_thread'];
+    return typeof talk === 'string'
+      ? recorded(r, talk, shows)
+      : showsHistoricalChip(r, item, version, save['how'], source, shows);
+  });
 }
 
 function showsHistoricalChip(
@@ -101,42 +117,81 @@ function showsHistoricalChip(
   shows: (thread: string) => boolean,
 ): boolean {
   if (how === 'new' || how === 'version') return true;
-  // A confirmed repeat remains evidence after a replacement. A copy of a pending take is not.
-  if (how === 'same' && source !== null) {
-    const confirmed = r
+  const origin = history(r, item).get(version);
+  if (origin === undefined) return false;
+  // A confirmed repeat can inherit the original take's role. A copy made while pending cannot
+  // establish its own audience even if the value is in force by now.
+  if (how === 'same' && source !== null && origin.confirmed) {
+    const take = r
       .prepare(
         `SELECT 1 FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
          JOIN vault_items i ON i.id = k.item_id
-         WHERE k.source = ? AND k.item_id = ? AND k.version = ? AND k.how = 'same'
+         WHERE k.source = ? AND k.item_id = ? AND k.version = ? AND k.how <> 'pending'
            AND v.version <= i.version AND v.offered IS NULL AND v.held_by IS NULL AND NOT EXISTS (
              SELECT 1 FROM vault_takes p WHERE p.item_id = k.item_id AND p.version = k.version
                AND p.how = 'pending')`,
       )
       .get([source, item, version]);
-    if (confirmed !== undefined) return true;
+    if (take !== undefined) return true;
   }
-  // Put Back promotes a repeat and moves source_thread. The original save still names its own
-  // talk. Check both, including every possible original if a version number was reused.
+  const audience = how === undefined && !origin.direct ? origin.named : origin.through;
+  return audience !== null && (audience === '' || shows(audience.thread));
+}
+
+// Each private talk belongs to exactly one device. Two different devices have no common reader.
+// Keep a representative thread for the caller's visibility check, never a device's decision.
+type Audience = '' | { thread: string; device: string } | null;
+type Origin = { named: Audience; through: Audience; direct: boolean; confirmed: boolean };
+
+function audience(thread: unknown, device: unknown): Audience {
+  if (typeof thread !== 'string') return null;
+  return typeof device === 'string' ? { thread, device } : '';
+}
+
+function both(a: Audience, b: Audience): Audience {
+  if (a === '') return b;
+  if (b === '') return a;
+  return a !== null && b !== null && a.device === b.device ? a : null;
+}
+
+type History = { changes: number; origins: Map<number, Origin> };
+const histories = new WeakMap<Reader, Map<string, History>>();
+
+/** Before the chip's audience was recorded, a pending save could show any earlier version.
+ * Fold the surviving and original talks once per item and transaction, including reused numbers.
+ * A gap defeats a prefix but not a change known to name just its own version. */
+function history(r: Reader, item: string): Map<number, Origin> {
+  const changes = Number(r.prepare('SELECT total_changes() AS n').get()?.['n']);
+  const items = histories.get(r) ?? new Map<string, History>();
+  const known = items.get(item);
+  if (known?.changes === changes) return known.origins;
   const versions = r
     .prepare(
-      `SELECT v.version, v.source_thread, h.id AS thread, e.seq, original.id AS original
+      `SELECT v.version, v.source_thread, h.id AS thread, h.private_to, e.seq,
+         original.id AS original, original.private_to AS owner, json_extract(e.payload, '$.how') AS how
        FROM vault_versions v LEFT JOIN threads h ON h.id = v.source_thread
-       LEFT JOIN events e ON e.type = 'vault.saved' AND json_extract(e.payload, '$.chip.item') = v.item_id
-         AND json_extract(e.payload, '$.version') = v.version AND json_extract(e.payload, '$.how') <> 'same'
+       LEFT JOIN events e ON e.type = 'vault.saved' AND json_extract(e.payload, '$.chip.item') = ?1
+         AND json_extract(e.payload, '$.version') = +v.version AND json_extract(e.payload, '$.how') <> 'same'
        LEFT JOIN threads original ON original.id = e.thread_id
-       WHERE v.item_id = ? AND v.version <= ? ORDER BY v.version`,
+       WHERE v.item_id = ?1 ORDER BY v.version`,
     )
-    .all([item, version]);
-  const named = versions.at(-1);
-  if (named?.['version'] !== version) return false;
-  const onlyNamed = how === undefined && named['source_thread'] !== '';
-  if (!onlyNamed && new Set(versions.map((v) => v['version'])).size !== version) return false;
-  return versions.every((v) => {
-    if (onlyNamed && v['version'] !== version) return true;
-    const thread = v['thread'];
-    const original = v['original'];
-    if (v['source_thread'] !== '' && !(typeof thread === 'string' && shows(thread))) return false;
-    if (v['seq'] === null) return v['source_thread'] === '';
-    return typeof original === 'string' && shows(original);
-  });
+    .all([item]);
+  const origins = new Map<number, Origin>();
+  let through: Audience = '';
+  for (const v of versions) {
+    const version = Number(v['version']);
+    const previous = origins.get(version);
+    if (previous === undefined && version !== origins.size + 1) through = null;
+    const direct = v['source_thread'] === '';
+    const current = direct ? '' : audience(v['thread'], v['private_to']);
+    const original = direct && v['seq'] === null ? '' : audience(v['original'], v['owner']);
+    const named = both(previous === undefined ? current : previous.named, original);
+    through = both(through, named);
+    const inForce = v['how'] === 'new' || v['how'] === 'version' || (direct && v['seq'] === null);
+    const confirmed = named !== null && previous?.confirmed !== false && inForce;
+    origins.set(version, { named, through, direct, confirmed });
+  }
+  items.set(item, { changes, origins });
+  histories.set(r, items);
+  return origins;
 }
