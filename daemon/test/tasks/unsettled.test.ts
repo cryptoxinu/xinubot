@@ -1175,8 +1175,10 @@ test('tasks.subject: a trailing budget label applies to both qualified alternati
 
 for (const words of [
   'Hotel budget: 150 euros, did you mean 150 euros per night? Passengers: 2.',
+  'Hotel budget: 150 euros, did you mean 150 euros for both passengers? Passengers: 2.',
   'Hotel budget: 150 euros, would the hotel budget cover 180 euros? Passengers: 2.',
   'Passengers: 2, would 2 nights fit the hotel budget of 150 euros?',
+  'Passengers: 2, would 2 nights and breakfast fit the hotel budget of 150 euros?',
   'Passengers: 2, could three nights cost 150 euros?',
 ]) {
   test(`tasks.followup: preserve only the passenger answer in "${words}"`, async (t) => {
@@ -1188,6 +1190,7 @@ for (const words of [
 
 for (const words of [
   'Hotel budget: 180 EUR or, if needed and approved, up to 220 EUR.',
+  'Hotel budget: 180 EUR or, if needed and approved, up to 220 EUR for 2 passengers.',
   '180 EUR or, if needed and approved, at most 220 EUR for the hotel budget.',
   'Hotel budget: 180 EUR or if needed and approved up to 220 EUR.',
 ]) {
@@ -1198,17 +1201,30 @@ for (const words of [
   });
 }
 
-for (const offer of ['900 EUR', '800 EUR', '900']) {
-  test(`tasks.followup: a dash ends an exclusion before the flight correction for ${offer}`, async (t) => {
-    const evidence = 'Correction: Not for the hotel — flights are 900 EUR instead of 800 EUR.';
-    const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer, false);
-    assert.equal(plan.requests.length, 1);
-    const request = plan.requests[0] ?? '';
-    assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'flight budget');
-    assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
-    if (offer === '900 EUR') checkReply(plan, { 'flight budget': offer }, ['hotel budget']);
-    else checkReply(plan, {}, ['flight budget', 'hotel budget']);
+for (const qualifier of ['2 passengers', 'both passengers']) {
+  test(`tasks.followup: the price alternatives still compete for ${qualifier}`, async (t) => {
+    const words = `Hotel budget: 180 EUR or, if needed and approved, up to 220 EUR for ${qualifier}.`;
+    const plan = await answer(t, 'passengers', 'number', words, '220 EUR', false);
+    checkReply(plan, {}, bothMissing);
+    assert.deepEqual(plan.requests, []);
   });
+}
+
+for (const evidence of [
+  'Correction: Not for the hotel — flights are 900 EUR instead of 800 EUR.',
+  'Correction: Not for the hotel, but flights are 900 EUR instead of 800 EUR.',
+]) {
+  for (const offer of ['900 EUR', '800 EUR', '900']) {
+    test(`tasks.followup: writer offers ${offer} for "${evidence}"`, async (t) => {
+      const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer, false);
+      assert.equal(plan.requests.length, 1);
+      const request = plan.requests[0] ?? '';
+      assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'flight budget');
+      assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+      if (offer === '900 EUR') checkReply(plan, { 'flight budget': offer }, ['hotel budget']);
+      else checkReply(plan, {}, ['flight budget', 'hotel budget']);
+    });
+  }
 }
 
 test('tasks.followup: an explicitly different budget starts its own question', async (t) => {

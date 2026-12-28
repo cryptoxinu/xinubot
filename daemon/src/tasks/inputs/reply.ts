@@ -36,14 +36,20 @@ interface ReplySpan {
 const QUESTION =
   /^\s*(?:\p{L}+n['’]t|is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|had|what|when|where|why|which|how|ist|sind|kann|können|wäre|wie)(?!\p{L})/iu;
 
-/** Look past counted modifiers ("for 2 passengers", "would 2 nights fit ...") to the field in question. */
+interface Subject {
+  cut: number;
+  spans: ReplySpan[];
+}
+
+/** When a question states a price, count nouns can qualify it. A named budget still owns its price. */
 function asksAboutAnother(previous: ReplySpan[], current: ReplySpan[]): boolean {
   const prior = previous.find((span) => span.field)?.field;
-  const named = current.find((span) => span.field && !span.counted)?.field;
+  const priced = current.some((span) => span.priced);
+  const named = current.find((s) => s.field && !s.counted && (!priced || s.field.type === 'money'))?.field;
   if (prior && named) return prior !== named;
   const type = prior?.type ?? (previous.some((span) => span.priced) ? 'money' : 'number');
   if (named) return named.type !== type;
-  return type !== 'money' && current.some((span) => span.priced);
+  return type !== 'money' && priced;
 }
 
 /** A comma or wrap can fall inside a label, its answer or a trailing question about that answer. */
@@ -79,8 +85,8 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
   // Keep cuts provisional until the sentence ends. A question can start before its first field
   // ("Is the budget ... and ...?") or refer back across a comma ("150 euros, is that ...?").
   const cuts: RegExpExecArray[] = [];
-  let question: number | undefined;
-  let subject: { cut: number; spans: ReplySpan[] } | undefined;
+  let question: { cut: number; first: number; subject: Subject | undefined; refersBack: boolean } | undefined;
+  let subject: Subject | undefined;
   let clauseStart = 0;
   let first = 0;
   let index = 0;
@@ -95,12 +101,18 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     if (question === undefined && lead) {
       const body = clause.slice(lead[0].length).trimStart();
       const refersBack = /^(?:that|this|it|those|these|das|es)\b/iu.test(body);
-      question =
-        subject && (refersBack || !asksAboutAnother(subject.spans, spans.slice(first, index)))
-          ? subject.cut
-          : cuts.length;
+      question = { cut: cuts.length, first, subject, refersBack };
     }
-    if (/^[?？]/u.test(m[0])) cuts.length = question ?? subject?.cut ?? cuts.length;
+    if (/^[?？]/u.test(m[0])) {
+      // The field or price can follow a parenthesis or a conjunction. Decide only
+      // when the whole question is in hand, using the subject from before it began.
+      if (question) {
+        const prior = question.subject;
+        const asked = spans.slice(question.first, index);
+        const related = prior && (question.refersBack || !asksAboutAnother(prior.spans, asked));
+        cuts.length = related ? prior.cut : question.cut;
+      } else if (subject) cuts.length = subject.cut;
+    }
     if (/^[.!?？;]/u.test(m[0])) question = undefined;
     const stop = spans[index]?.start === m.index;
     const next = spans[stop ? index + 1 : index];

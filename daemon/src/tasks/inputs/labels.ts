@@ -1,6 +1,6 @@
 import { wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { COUNT } from '../teach/checks.ts';
+import { COUNT, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 
 type Field = Pick<TaskInput, 'name' | 'type'>;
@@ -19,8 +19,7 @@ export const prefixOf = (input: Field): RegExp =>
 const CLAUSE_END = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu;
 
 /** A contrast ends an exclusion. Keep the positive subject on either side of it. */
-function subjectPhrase(words: string): string {
-  const clause = words.split(CLAUSE_END, 1)[0]!;
+function subjectPhrase(clause: string): string {
   const modifier = /\b(?:excluding|including|without|except|minus|not|neither|ohne|nicht)\b/iu;
   return clause
     .split(/[—–]|\s-\s|\b(?:but|sondern)\b/iu)
@@ -35,8 +34,10 @@ export function anotherField(fields: readonly Field[], before: string, between: 
   const second = fields.find((field) => labelOf(field).test(between));
   if (second) return second !== first;
   if (!first) return false;
-  const suffix = subjectPhrase(after);
-  return fields.some((field) => field !== first && labelOf(field).test(suffix));
+  // A change of unit already starts a separate answer. A noun of another type after
+  // the second amount ("220 EUR for 2 passengers") only qualifies that amount.
+  const suffix = subjectPhrase(after.split(CLAUSE_END, 1)[0]!);
+  return fields.some((field) => field !== first && field.type === first.type && labelOf(field).test(suffix));
 }
 
 /** Only a correction about the same subject can continue an empty field. */
@@ -48,8 +49,16 @@ export function startsField(words: string, previous: Field | undefined, fields: 
   if (!previous || !/^(?:correction|actually|update|korrektur)$/iu.test(name)) return true;
   // Use the first distinctive subject, whether in the heading, before the price or after it.
   // A shared word like "budget" says nothing about which field owns the correction.
-  const names = fields.map((field) => ({ field, words: meant(field.name) }));
-  for (const word of meant(subjectPhrase(words))) {
+  // Before the value a comma or conjunction can still introduce the positive subject.
+  // After the value, keep a separately supplied answer out of the correction.
+  const sentence = words.split(/[;!?？\r\n]|\.(?!\d)/u, 1)[0]!;
+  const amount = amountsIn(sentence)[0];
+  const end = amount?.end ?? 0;
+  const clause = sentence.slice(0, end) + sentence.slice(end).split(CLAUSE_END, 1)[0]!;
+  const names = fields
+    .filter((field) => !amount?.currency || field.type === 'money')
+    .map((field) => ({ field, words: meant(field.name) }));
+  for (const word of meant(subjectPhrase(clause))) {
     const matches = names.filter((n) => n.words.has(word));
     if (matches.length === 1) return matches[0]!.field !== previous;
   }
