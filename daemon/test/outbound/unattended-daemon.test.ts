@@ -251,8 +251,15 @@ test('daemon.routine_after_discard: the phone puts a draft away before a routine
   assert.deepEqual(await x.over('named', 1), ['nothing_to_do']);
   x.answers('m-1');
   await x.make(answering('later', { kind: 'once', at: d.host.clock.now() + 5000 }));
-  const latest = () => d.rows("SELECT state, context ->> 'notSent' AS why FROM drafts WHERE state <> 'discarded'")[0];
-  await until('the routine leaves a decision', () => latest()?.['state'] === 'sent' || typeof latest()?.['why'] === 'string');
+  const latest = () =>
+    d.rows("SELECT state, context ->> 'notSent' AS why FROM drafts WHERE state <> 'discarded'")[0];
+  await until(
+    'the routine leaves a decision',
+    () => latest()?.['state'] === 'sent' || typeof latest()?.['why'] === 'string',
+  );
   assert.match(String(latest()?.['why']), /put away/);
-  assert.deepEqual([latest()?.['state'], mails.taken, d.rows('SELECT uses FROM grants')[0]?.['uses']], ['open', [], 0]);
+  assert.deepEqual(
+    [latest()?.['state'], mails.taken, d.rows('SELECT uses FROM grants')[0]?.['uses']],
+    ['open', [], 0],
+  );
 });

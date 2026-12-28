@@ -74,7 +74,10 @@ const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) =
 function isTold(clause: string, { handle, names }: Called): boolean {
   // Do not read the content of a message as an instruction to write to somebody mentioned in it.
   const request = clause.replace(REQUEST, '');
-  if (request === clause) return namesHandle(clause, handle) || names.some((n) => plain(clause).includes(plain(n).split(' ')[0] ?? ''));
+  if (request === clause)
+    return (
+      namesHandle(clause, handle) || names.some((n) => plain(clause).includes(plain(n).split(' ')[0] ?? ''))
+    );
   const address = request.replace(/^(?:\s+(?:it|back|again|to))*/iu, '').trimStart();
   if (namesHandle(address.split(/\s/u)[0] ?? '', handle)) return true;
   const between =

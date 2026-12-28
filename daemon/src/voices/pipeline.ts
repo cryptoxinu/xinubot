@@ -480,7 +480,9 @@ export class Pipeline {
             ...(old.context.seeFirst === true ? { seeFirst: true as const } : {}),
             // What the owner did with it before holds for this text too, until words of theirs ask for it (rule 32).
             ...(old.context.touched === true ? { touched: true as const } : {}),
-            ...(kept.acted === undefined && old.context.acted !== undefined ? { acted: old.context.acted } : {}),
+            ...(kept.acted === undefined && old.context.acted !== undefined
+              ? { acted: old.context.acted }
+              : {}),
             ...(kept.shown === undefined && old.context.shown !== undefined
               ? { shown: old.context.shown }
               : {}),

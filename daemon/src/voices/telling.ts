@@ -5,7 +5,8 @@
  * look at a card.
  */
 
-type Subject = 'health' | 'family' | 'love' | 'loss' | 'law' | 'money' | 'work' | 'belief' | 'home' | 'place' | 'day';
+type Subject =
+  'health' | 'family' | 'love' | 'loss' | 'law' | 'money' | 'work' | 'belief' | 'home' | 'place' | 'day';
 
 /** `*`: the beginning of a word, so that "pregnant" and "pregnancy" are one. Without it the word, or more than one of it. */
 const LISTS: Readonly<Record<string, Readonly<Record<Subject, string>>>> = {
@@ -38,7 +39,8 @@ const LISTS: Readonly<Record<string, Readonly<Record<Subject, string>>>> = {
       hindu* buddhis* atheis* faith* politic* vote voted voting elect* republican* democrat* conservative* labour liberal*
       socialis*`,
     home: 'password* passcode* pin alarm* burgl* key address* passport* holiday* vacation* abroad away moving moved',
-    place: 'embassy station airport hotel shelter school university office apartment flat street avenue village town city',
+    place:
+      'embassy station airport hotel shelter school university office apartment flat street avenue village town city',
     day: `monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september
       october november december christmas easter eid ramadan passover hanukkah diwali thanksgiving birthday* anniversar*`,
   },

@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toldTo } from '../../src/policy/disclosure.ts';
 import { DANA, OWNER } from '../support/fake-slack/index.ts';
-import { LEE, SAM, connectTelegram, drafts, hears, idOf, telegramDesk } from '../support/fake-telegram/desk.ts';
+import {
+  LEE,
+  SAM,
+  connectTelegram,
+  drafts,
+  hears,
+  idOf,
+  telegramDesk,
+} from '../support/fake-telegram/desk.ts';
 import { slackDaemon } from '../support/slack-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 

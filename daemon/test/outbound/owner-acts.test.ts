@@ -118,7 +118,10 @@ test('owner.rewrite: neither a stale nor a current revision lets the bot write o
   const d = await x.mail(redo(edited.rev), { thread, said: 'Rewrite it more briefly and send it.' });
   assert.equal(d.context.touched, true);
   assert.deepEqual([d.state, x.service.texts(), uses(x)], ['open', [], 0]);
-  assert.equal(x.count("SELECT count(*) AS n FROM runs WHERE needs = 'draft_review' AND wait_ref = ?", d.id), 1);
+  assert.equal(
+    x.count("SELECT count(*) AS n FROM runs WHERE needs = 'draft_review' AND wait_ref = ?", d.id),
+    1,
+  );
 });
 
 test('owner.dispatch: the owner puts away another draft between the last look and the commit', async (t) => {
