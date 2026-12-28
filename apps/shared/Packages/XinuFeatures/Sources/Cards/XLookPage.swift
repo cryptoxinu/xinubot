@@ -55,9 +55,13 @@ final class XLookModel {
     if there.remove(draft) == nil { there.insert(draft) }
   }
 
-  /// The owner's one word. It names the state of the data that they looked at, so one restore more asks again.
+  /// Confirm the account and restore epoch that the owner saw, even when no drafts were marked.
   func areRight() async {
     guard let seen, !seen.looked, !isBusy, stage.host.link.isLive else { return }
+    guard let reviewId = seen.reviewId, !reviewId.isEmpty else {
+      problem = "Update Xinu Bot on your Mac before confirming this account. Then reopen the review."
+      return
+    }
     let marked = seen.drafts.filter { there.contains($0.draftId) }
     let revs = marked.compactMap(\.rev)
     guard marked.count == there.count, revs.count == marked.count else {
@@ -66,6 +70,7 @@ final class XLookModel {
     }
     var right: JSONObject = [
       "epoch": .integer(Int64(seen.epoch)), "there": .array(marked.map { .string($0.draftId) }),
+      "reviewId": .string(reviewId),
     ]
     if !marked.isEmpty { right["revs"] = .array(revs.map { .integer(Int64($0)) }) }
     await ask(right)
@@ -88,7 +93,12 @@ final class XLookModel {
           body: right.map { ["right": .object($0)] } ?? [:]))
       let answer = try? JSONDecoder().decode(
         XLookedAnswer.self, from: JSONEncoder().encode(said))
-      guard let answer, right == nil || answer.looked else { throw DaemonError.unreadable }
+      guard let answer else { throw DaemonError.unreadable }
+      if right != nil {
+        guard answer.looked, answer.epoch == seen?.epoch, answer.reviewId == seen?.reviewId else {
+          throw DaemonError.unreadable
+        }
+      }
       // A bare X home page names nobody. The route still identifies the exact account.
       let profile = answer.url.wholeMatch(of: #/https://x\.com/([A-Za-z0-9_]{1,30})/#)
       handle = profile.map { "@\($0.1)" }
@@ -97,13 +107,13 @@ final class XLookModel {
     } catch is CancellationError {
       problem = "The review was interrupted. Check the latest posts and drafts."
     } catch DaemonError.refused(let body) where body.code == .conflict {
-      problem = "A draft changed. Check the latest drafts and mark any that are already on X."
+      problem = "The review changed. Check the account and latest drafts before confirming."
     } catch DaemonError.refused(let body) where body.code == .staleEpoch {
       problem = "Your Mac was restored again. Check the latest posts and drafts."
     } catch {
       problem = Words.problem(error)
     }
-    (seen, there) = (nil, [])
+    (seen, there, handle) = (nil, [], nil)
   }
 }
 

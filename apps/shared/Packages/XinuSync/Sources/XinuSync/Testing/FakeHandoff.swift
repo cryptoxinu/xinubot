@@ -73,16 +73,20 @@
         }
         return $0.state == .open && target.account == account
       }
+      let reviewId = "review-\(account)-\(epoch)"
       var answer = XLookedAnswer(
-        epoch: epoch, looked: false, posts: newestOnX,
+        epoch: epoch, looked: reviewedX[account] == epoch, posts: newestOnX,
         why: newestOnX == nil ? "Open X and look at your newest posts there." : nil,
         drafts: waiting.compactMap { [now] in
-          guard case .draft(let draft) = $0.body else { return nil }
+          guard case .draft(let draft) = $0.body, case .x(let target) = draft.target,
+            target.byHand == nil
+          else { return nil }
           return XOpenDraft(
             draftId: draft.draftId, rev: draft.rev, text: draft.text, at: now().millis)
-        }, url: "https://x.com/")
+        }, url: "https://x.com/", reviewId: reviewId)
       guard let right = asked.right else { return try json(answer) }
       guard right.epoch == epoch else { throw refusal(.staleEpoch) }
+      guard !answer.looked, right.reviewId == reviewId else { throw refusal(.conflict) }
       let revs = right.revs ?? []
       guard revs.count == right.there.count, Set(right.there).count == right.there.count else {
         throw refusal(.conflict)
@@ -104,6 +108,7 @@
           $0.body = .draft(draft)
         }
       }
+      reviewedX[account] = epoch
       (answer.looked, answer.drafts) = (true, [])
       return try json(answer)
     }

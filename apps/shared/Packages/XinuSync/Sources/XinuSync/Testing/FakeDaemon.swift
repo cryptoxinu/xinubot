@@ -60,6 +60,7 @@
     public var alterPrepared: (@Sendable (inout ActionContent) -> Void)?
     /// What the look after a restore finds on X. Nil: it could not be read.
     public var newestOnX: [XNewestPost]? = []
+    var reviewedX: [String: Int] = [:]
     /// A test delivers the saved edit and the prepared action itself, one at a time.
     public var keepsDraftsQuiet = false
     /// Lists end after so many entries, as those of a daemon with much to say.
