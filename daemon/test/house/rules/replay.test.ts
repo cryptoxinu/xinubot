@@ -119,12 +119,15 @@ test('house.presence: the first word starts nothing, and the last leaves only wh
   assert.deepEqual(meansOf(doubt, 'a', 'away'), [], 'nobody saw it go');
   assert.equal(isSomebodyHome(new Map<string, Known>([...doubt, ['b', 'away']])), null);
   const presence = [
-    { id: 1, device: 'a', state: 'away' as const, at: at(1, '09:00') },
-    { id: 2, device: 'a', state: 'home' as const, at: at(1, '18:00') },
+    { id: 1, device: 'a', state: 'away' as const, at: at(1, '09:00'), receivedAt: at(1, '09:00') },
+    { id: 2, device: 'a', state: 'home' as const, at: at(1, '18:00'), receivedAt: at(1, '18:00') },
   ];
   const found = replay(
     { when: { presence: 'last_leaves' }, do: ON },
-    past({ presence, phones: new Map([['a', { id: 0, device: 'a', state: 'home', at: MONDAY - 1 }]]) }),
+    past({
+      presence,
+      phones: new Map([['a', { id: 0, device: 'a', state: 'home', at: MONDAY - 1, receivedAt: MONDAY - 1 }]]),
+    }),
   );
   assert.deepEqual(found.runs, [at(1, '09:00')]);
 });
@@ -135,11 +138,30 @@ test('house.replay: a phone expires between events and a repeated report renews 
   const history = past({
     now: renewed + DAY,
     presence: [
-      { id: 1, device: 'a', state: 'away', at: MONDAY },
-      { id: 2, device: 'a', state: 'away', at: renewed },
+      { id: 1, device: 'a', state: 'away', at: MONDAY, receivedAt: MONDAY },
+      { id: 2, device: 'a', state: 'away', at: renewed, receivedAt: renewed },
     ],
     times: [deadline, deadline + 1, renewed + 1],
   });
   const rule: HouseRule = { when: null, onlyIf: [{ home: 'nobody' }], do: ON };
   assert.deepEqual(replay(rule, history).runs, [deadline, renewed + 1]);
+});
+
+test('house.replay: a late report changes what is known only on arrival', () => {
+  const left = at(1, '09:00');
+  const receivedAt = left + 301_000;
+  const history = past({
+    presence: [
+      { id: 1, device: 'a', state: 'home', at: MONDAY, receivedAt: MONDAY },
+      { id: 2, device: 'a', state: 'away', at: left, receivedAt },
+    ],
+    times: [left + 1, receivedAt + 1],
+  });
+  assert.deepEqual(replay({ when: null, onlyIf: [{ home: 'nobody' }], do: ON }, history).runs, [
+    receivedAt + 1,
+  ]);
+  const departure: HouseRule = { when: { presence: 'last_leaves' }, do: ON };
+  const untimed = { ...history, times: [] };
+  assert.deepEqual(replay(departure, untimed).runs, []);
+  assert.deepEqual(replay({ ...departure, window: 301 }, untimed).runs, [left]);
 });
