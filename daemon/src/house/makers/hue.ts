@@ -94,10 +94,7 @@ export const HUE: Coded = {
   isSealed: true,
   note: 'The server speaks with the bridge directly, over your home network. It works only while the server is at home.',
   async pressed(ask) {
-    const { status, body } = await ask(
-      { method: 'POST', path: '/api', json: { devicetype: WHO, generateclientkey: true } },
-      'act',
-    );
+    const { status, body } = await ask({ method: 'POST', path: '/api', json: { devicetype: WHO } }, 'act');
     const [said] = isWell(status) ? listOf(body) : [];
     const key = textOf(objectOf(said?.['success'])['username']);
     if (KEY.test(key)) return key;

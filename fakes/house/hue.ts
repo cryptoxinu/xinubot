@@ -46,6 +46,8 @@ function certificate(name: string): { key: string; cert: string } {
 export class FakeHue {
   readonly lamps: FakeHueLamp[] = [];
   readonly keys = new Set<string>();
+  /** What it has handed out, each time the button was pressed. */
+  readonly given: JsonObject[] = [];
   /** Somebody has pressed the button a moment ago. */
   isPressed = false;
   /** What it was asked, as method and path, and the body of each act behind it. */
@@ -97,7 +99,10 @@ export class FakeHue {
       };
     const username = randomBytes(30).toString('base64url').replaceAll('_', '-');
     this.keys.add(username);
-    return { status: 200, body: [{ success: { username, clientkey: randomBytes(16).toString('hex') } }] };
+    // The second key is for streaming light to it, and comes only when it is asked for.
+    const second = body['generateclientkey'] === true ? { clientkey: randomBytes(16).toString('hex') } : {};
+    this.given.push({ username, ...second });
+    return { status: 200, body: [{ success: { username, ...second } }] };
   }
   #set(id: string | undefined, body: JsonObject): Told {
     const lamp = this.lamps.find((l) => l.id === id);

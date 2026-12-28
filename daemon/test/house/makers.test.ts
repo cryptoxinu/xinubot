@@ -38,6 +38,7 @@ test('house.makers.hue: a key comes with the button, and lamps come with their r
   bridge.isPressed = true;
   const key = (await HUE.pressed?.(open)) ?? assert.fail('no key');
   assert.ok(bridge.keys.has(key));
+  assert.deepEqual(bridge.given, [{ username: key }], 'a key that nobody uses is not asked for');
   const ask = asks(HUE, bridge, key);
   const things = await HUE.list(ask);
   assert.deepEqual(
