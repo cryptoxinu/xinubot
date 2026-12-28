@@ -42,7 +42,8 @@ const OTHER_PARTS = new RegExp(
 );
 /** Of a sign-in, its renewal and its move to another space. The tests of Connections kill there. */
 const OF_CONNECTIONS = [
-  ...['exchanged', 'proved', 'slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
+  ...['exchanged', 'proved', 'sign_in_signed'],
+  ...['slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
 ];
 /**
  * Of a plug-in that is imported. A kill at the first leaves an import that is still reading and what was laid out in
