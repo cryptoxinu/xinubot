@@ -458,14 +458,15 @@ for (const change of ['narrowed', 'revoked'] as const) {
        AND body ->> 'accountId' = ? AND body ->> 'reason' = 'host_permission'`,
       account,
     );
-    x.mac.says = undefined;
     if (pending !== null) {
       await until(() => x.mac.asked[1]?.what === 'look', 'the replacement proof reached the Mac');
       const next = x.mac.asked[1] ?? assert.fail();
       assert.deepEqual(next.folders, [HOUSE.id]);
       await x.mac.answer({ askId: next.askId, accounts: [CLOUD], folders: [HOUSE] });
       assert.equal(current?.words, 'working');
-    } else await allow(x, await stageOnly(x, account, HOUSE));
+    }
+    x.mac.says = undefined;
+    if (pending === null) await allow(x, await stageOnly(x, account, HOUSE));
     assert.notEqual(current?.reason, 'host_permission');
     assert.deepEqual(repairs, []);
     await works(x, account);
