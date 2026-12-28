@@ -133,6 +133,38 @@ for (const p of ['google', 'microsoft'] as const)
     assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question')"), []);
   });
 
+for (const p of ['google', 'microsoft'] as const)
+  for (const op of ['label', 'archive'] as const)
+    test(`daemon.mail_taken: a delayed ${op} is looked for until it appears: ${p}`, async (t) => {
+      const x = await played(t);
+      const { d, mails, next } = x;
+      const box = mails.box(sam);
+      box.put({ labels: ['Later'] });
+      const m = box.put({ id: 'm-1', thread: 't-1', subject: 'The offer' });
+      const { mail: account } = await x.connect(p, sam);
+      await signIn(d, x.auth[p], sam, account, { use: 'read_write' });
+      const ref = { account, threadId: m.thread, messageId: m.id };
+      // The service takes the change but does not carry it out until after the first looks.
+      mails.before = (one) => {
+        if (one.method !== 'GET') mails.refuse({ status: op === 'label' ? 202 : 200, body: '' });
+        return Promise.resolve();
+      };
+      next.push(
+        () => mail(op, op === 'label' ? { ref, add: ['Later'] } : { ref }),
+        () => says('I cannot confirm the change.'),
+      );
+      assert.equal(await d.ask(await d.thread(), 'Put the offer away for later.'), 'outcome_unknown');
+      const state = () => d.rows('SELECT state, receipt_level FROM actions').map((a) => Object.values(a));
+      assert.deepEqual(state(), [['unconfirmed', null]]);
+      assert.deepEqual([m.labels, m.folder], [[], 'inbox']);
+      if (op === 'label') m.labels = ['Later'];
+      else m.folder = 'archive';
+      await d.waited(61_000);
+      await until('the next look finds it', () => state()[0]?.[0] === 'confirmed');
+      assert.deepEqual(state(), [['confirmed', 'read_back']]);
+      assert.equal(mails.writes().length, 1);
+    });
+
 test('mail.account_rung: a search that names the mail account is sent to its tool, or nowhere', async (t) => {
   const x = await played(t);
   const { d, mails, next, web } = x;
