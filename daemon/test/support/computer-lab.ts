@@ -67,6 +67,7 @@ export class Eye {
     sockets.get('/computer/{id}')?.open(
       {
         params: { id },
+        waiting: () => 0,
         send: (text) => void (isOn() && this.#hears(JSON.parse(text))),
         sendBytes: (data) => {
           if (!isOn()) return;

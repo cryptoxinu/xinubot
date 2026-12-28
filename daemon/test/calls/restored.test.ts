@@ -7,7 +7,7 @@ import { newMac } from '../support/new-mac.ts';
 import { onNewMac, pairAgain, resume, usedDaemon } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { SERVICE, VOICE, startLine } from './support/fake-line.ts';
-import { HOST, ORDER, PATH, page, wish } from './support/office.ts';
+import { HOST, ORDER, PATH, page, signLine, wish } from './support/office.ts';
 
 async function prices(d: WholeDaemon): Promise<void> {
   const put = (provider: string, model: string, units: Record<string, number>) =>
@@ -36,6 +36,7 @@ test('call.stop_restored: a wish that is younger than the backup is kept, and a 
     async before(d) {
       assert.equal(await d.host.need('calls'), 'ready');
       await prices(d);
+      await signLine(d);
       await d.ask(await d.thread(), ORDER);
       assert.deepEqual(cardOf(d)?.step, 'number');
     },

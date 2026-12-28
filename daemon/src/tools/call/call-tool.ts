@@ -56,6 +56,11 @@ const SCHEMA = object(
     page: { ...text(2048), description: 'The page of the business itself that has the number and the hours' },
     about: { type: 'string', enum: ['table', 'opening_hours', 'appointment', 'question'] },
     asks: { ...text(400), description: 'What is asked for, in one or two sentences' },
+    opens: {
+      ...text(160),
+      description:
+        "The first sentence on the line, in the first person, as the owner would say it: “I'd like to book a table for two tonight at seven.” No name, no greeting",
+    },
     tells: {
       ...{ type: 'array', maxItems: 10, items: text(200) },
       description: 'All that may be told about the owner',

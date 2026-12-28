@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { CallAnswer, CallCard, CallSheet, Json, JsonObject } from '@xinu/proto';
+import type { CallAnswer, CallCard, CallSheet, Json, JsonObject, PhoneLineSheet } from '@xinu/proto';
 import type { Wish } from '../../../src/calls/types.ts';
 import { finds, plays, says } from '../../kept/talk.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
@@ -28,7 +28,8 @@ export const ASKS_AFTER = 'What did they say?';
 /** In millionths of a dollar. */
 export const RATES = { minute: 20_000, lookUp: 5_000, second: 1_000 };
 export const MINUTES = 5;
-export const mostOf = (r = RATES): number => r.lookUp + MINUTES * r.minute + MINUTES * 60 * r.second;
+/** The look-up, the line with the telephone of the owner as a second one, and the voice at its dearest. */
+export const mostOf = (r = RATES): number => r.lookUp + 2 * MINUTES * r.minute + MINUTES * 60 * r.second;
 
 const hourIn = (zone: string, at: number): number =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).hour;
@@ -140,10 +141,22 @@ export function phoned({ d, line }: Pick<Office, 'd' | 'line'>): Phoned {
   return x;
 }
 
+/** The number of the bot, and what all its calls of one month may cost. */
+export const BOTS_NUMBER = '+16465550120';
+export const MONTH = 500_000_000;
+/** The owner signs the sheet of the phone service. */
+export async function signLine(d: WholeDaemon, monthMicro = MONTH): Promise<PhoneLineSheet> {
+  const wish = { accountId: SERVICE.accountId, number: BOTS_NUMBER, monthMicro };
+  const { sheet } = await d.phone.change('POST', '/calls/line/offer', wish);
+  const authority = d.phone.own({ kind: 'phone_line', sheet: sheet as Json }) as unknown as JsonObject;
+  await d.phone.change('POST', '/calls/line', { authority });
+  return sheet as unknown as PhoneLineSheet;
+}
+
 /** The whole daemon with a phone line that is not real, the page of a business, and prices for everything. */
 export async function office(
   t: TestContext,
-  o: { hasPrices?: false; more?: Parameters<typeof wholeDaemon>[2] } = {},
+  o: { hasPrices?: false; isSigned?: false; more?: Parameters<typeof wholeDaemon>[2] } = {},
 ): Promise<Office> {
   const web = await startFixtureWeb(t);
   web.set(`${HOST}${PATH}`, page());
@@ -176,6 +189,7 @@ export async function office(
     },
   };
   if (o.hasPrices !== false) await x.prices();
+  if (o.isSigned !== false) await signLine(d);
   return x;
 }
 

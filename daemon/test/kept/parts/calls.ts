@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import type { CallCard, JsonObject } from '@xinu/proto';
-import { BUSINESS, HOST, ORDER, PATH, type Phoned, page, phoned, wish } from '../../calls/support/office.ts';
+import {
+  BUSINESS,
+  HOST,
+  ORDER,
+  PATH,
+  type Phoned,
+  page,
+  phoned,
+  signLine,
+  wish,
+} from '../../calls/support/office.ts';
 import type { FixtureWeb } from '../../support/fixture-web.ts';
 import type { Part, World } from '../part.ts';
 import { finds, says } from '../talk.ts';
@@ -33,6 +43,7 @@ export const calls: Part = {
   async put(w) {
     const x = phoned(w);
     await x.prices(RATES);
+    await signLine(w.d);
     await w.ask(await w.thread(), ORDER);
     const waits = await x.reached();
     await w.ask(await w.thread(), NEVER_ORDER);
@@ -68,6 +79,8 @@ export const calls: Part = {
 };
 
 async function signsWaiting(w: World, found: JsonObject): Promise<void> {
+  // An installation of before had no sheet for the phone service, and nothing is dialled without one.
+  await signLine(w.d);
   const x = phoned(w);
   const { waits } = found as unknown as Found;
   const { sheet, step, business } = cardOf(x, waits);

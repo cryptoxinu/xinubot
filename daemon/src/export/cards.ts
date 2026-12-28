@@ -1,4 +1,4 @@
-import type { CardRecord } from '@xinu/proto';
+import type { CallCard, CardRecord } from '@xinu/proto';
 
 /** What a card says once nothing on it can be tapped any more. */
 export interface CardWords {
@@ -41,6 +41,15 @@ export function wordsOf(card: Pick<CardRecord, 'kind' | 'body' | 'state' | 'fall
     ...(table === undefined ? {} : { table }),
   };
 }
+
+const callLines = ({ business, said, caller, agreed, left, promises }: CallCard): string[] =>
+  some(
+    [business, said ?? ''].join(': '),
+    caller?.wants && `They wanted: ${caller.wants}`,
+    ...(agreed ?? []).map((a) => `- Agreed: ${a.what}`),
+    ...(left ?? []).map((l) => `- Left open: ${l}`),
+    ...(promises ?? []).map((p) => `- Promised: ${p.what}`),
+  );
 
 function said(card: CardRecord): CardWords {
   switch (card.kind) {
@@ -98,7 +107,7 @@ function said(card: CardRecord): CardWords {
     case 'errand':
       return { title: 'Errand', lines: some(card.body.purpose) };
     case 'call':
-      return { title: 'Call', lines: some([card.body.business, card.body.said ?? ''].join(': ')) };
+      return { title: 'Call', lines: callLines(card.body) };
     case 'challenge':
     case 'grant_renewal':
     case 'mandate':

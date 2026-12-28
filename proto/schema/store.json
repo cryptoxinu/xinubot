@@ -3141,7 +3141,7 @@
         "text": { "type": "text", "mark": "content" },
         "state": {
           "type": "text",
-          "values": ["hearing", "said", "cut"],
+          "values": ["said", "cut"],
           "mark": "metadata"
         },
         "at": { "type": "integer", "mark": "metadata" },

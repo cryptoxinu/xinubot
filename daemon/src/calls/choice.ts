@@ -1,4 +1,4 @@
-import type { CallVoice } from '@xinu/proto';
+import type { CallVoice, JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Tx } from '../store/index.ts';
@@ -17,7 +17,7 @@ const FIRST: CallsChosen = { keepText: false, takes: 'app', opening: 'plain', vo
 
 export const chosenOf = (r: Reader): CallsChosen => ({
   ...FIRST,
-  ...readMeta<object>(r, 'calls_choice', {}),
+  ...readMeta<JsonObject>(r, 'calls_choice', {}),
 });
 export function choose(t: Tx, change: Partial<CallsChosen>, now: number): void {
   writeMeta(t, 'calls_choice', { ...chosenOf(t), ...change } as never, now);

@@ -68,7 +68,9 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
   // Without them a call would pass for one that never was, and who does not want one could be called.
-  ...['calls', 'call_callbacks', 'call_stops'],
+  ...['calls', 'call_callbacks', 'call_stops', 'call_sheets', 'call_talks', 'call_ins', 'call_promises'],
+  // The text of calls, where the owner has it kept.
+  'call_lines',
   ...['learn_findings', 'skill_loads'],
   // Without them the mail of the last weeks would be read, and paid for, once more.
   ...['contact_times', 'extracted_items'],
@@ -118,6 +120,9 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   online_reads: { why: 'which files online a conversation has read, for a short time' },
   // The files that came of them lie with their cards.
   file_jobs: { why: 'work on files that is over, kept for a short time' },
+  call_lines_now: {
+    why: 'what is said in a call that goes on. Only the owner can have it kept, and then it stands elsewhere',
+  },
   sign_ins: {
     why: 'sign-ins under way and how the last ones went; the tab and the device are gone after a restore',
   },

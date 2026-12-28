@@ -59,7 +59,8 @@ export function rewrite(
 const JSONS: ReadonlySet<string> = new Set([
   ...['wiki_pages.aliases', 'wiki_sources.ref', 'telegram_messages.attachment', 'house_groups.members'],
   ...['imports.report', 'entities.card_names', 'errands.outcome', 'errand_lines.source'],
-  ...['calls.request', 'calls.sheet', 'calls.looked'],
+  ...['calls.request', 'calls.sheet', 'calls.looked', 'call_ins.caller', 'call_talks.agreed'],
+  ...['call_talks.left_open', 'call_promises.event'],
   'import_parts.report',
 ]);
 

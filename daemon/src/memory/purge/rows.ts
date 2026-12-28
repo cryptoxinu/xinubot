@@ -196,7 +196,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
-             OR (kind = 'call' AND 'cll:' || (body ->> 'callId') IN ${REFS})
+             OR (kind = 'call' AND ('cll:' || (body ->> 'callId') IN ${REFS} OR 'cli:' || (body ->> 'callId') IN ${REFS}))
+             OR (kind = 'notice' AND body ->> '$.opens.place' = 'call' AND ('cll:' || (body ->> '$.opens.id') IN ${REFS}
+               OR 'cli:' || (body ->> '$.opens.id') IN ${REFS}))
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),

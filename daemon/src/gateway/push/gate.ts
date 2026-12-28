@@ -23,6 +23,8 @@ const SAFETY = new Set([
   'house_not_safe',
   'outcome_unchecked',
   'outcome_unknown',
+  // Somebody waits on the line for the owner, for some twenty seconds (R-697).
+  'call_wants_you',
 ]);
 /** Worth one quiet notice: bots stand still, or money runs out. Every other notice waits in the inbox. */
 const WORTH_KNOWING = new Set([
@@ -39,6 +41,8 @@ const WORTH_KNOWING = new Set([
   ...['sandbox_off', 'held_summary', 'away_report'],
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
+  // Somebody has called, and the bot has answered (R-698). Or it can answer and call nobody any more.
+  ...['call_answered', 'phone_line_closed'],
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */

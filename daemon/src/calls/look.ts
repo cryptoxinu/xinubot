@@ -156,10 +156,10 @@ export async function connected(p: CallParts, signal?: AbortSignal): Promise<Con
   if (phone === null) throw new NotCallable('no phone service is connected');
   const sheet = p.store().readTx(lineOn);
   if (sheet === null) throw new NotCallable('no phone service is signed for: connect one under Calls');
-  const conn = await serviceOf(p, phone, { accountId: sheet.service.accountId }, signal);
-  if (conn.service.generation !== sheet.service.generation)
+  const { service, voice } = await serviceOf(p, phone, { accountId: sheet.service.accountId }, signal);
+  if (service.generation !== sheet.service.generation)
     throw new NotCallable('the phone service was connected anew: sign its sheet once more under Calls');
-  return conn;
+  return { phone, service, rates: ratesOf(p.prices(), service, voice, (s) => phone.voice.most(s)) };
 }
 
 /** The same for an account that is not signed for yet. */
@@ -168,7 +168,7 @@ export async function serviceOf(
   phone: Phone,
   { accountId }: { accountId: string },
   signal?: AbortSignal,
-): Promise<Connected> {
+): Promise<{ service: LineService; voice: Awaited<ReturnType<Phone['voice']['service']>> }> {
   const [service, voice] = await asked(
     p.clock,
     (s) => Promise.all([phone.line.service(s, accountId), phone.voice.service(s)]),
@@ -188,7 +188,7 @@ export async function serviceOf(
   if (service.recording !== 'off')
     throw new NotCallable('the phone service does not say that recording is off');
   if (voice.recording !== 'off') throw new NotCallable('the voice does not say that recording is off');
-  return { phone, service, rates: ratesOf(p.prices(), service, voice, (s) => phone.voice.most(s)) };
+  return { service, voice };
 }
 
 /** Whoever hears it first writes it down, and no call is tried after that. */

@@ -373,7 +373,8 @@ export class Answers implements AnsweredCalls {
       {
         ...{ phone, rates, id: c.serviceId, callId: c.id, mostSeconds, mostMicro: c.mostMicro, paidMicro: 0 },
         ...{ isConnected: c.state === 'connected', until: c.createdAt + mostSeconds * 1000 + SLACK_MS },
-        isThere: () => p.store().readTx((r) => findIn(r, c.id)) !== null,
+        // A purge ends the talk before the call is over.
+        isThere: () => p.store().readTx((r) => findTalk(r, c.id)?.endedAt === null),
         connected: () => {
           p.store().tx((t) => {
             const now = p.clock.now();
@@ -444,12 +445,13 @@ export class Answers implements AnsweredCalls {
       };
       const over = moveIn(t, c.id, RUNS, patch, now);
       if (over === null) return;
+      const isPurged = findTalk(t, c.id)?.endedAt !== null;
       endTalk(t, c.id, { keeps: chosenOf(t).keepText, costs: o.costs ?? null, now });
       endWanted(t, c.id);
       // One that had hung up before it was taken has no card, and is no news.
       if (over.cardId === null) return;
       drawIn(p, t, over);
-      if (over.caller.kind !== 'spam') tellAnswered(t, over);
+      if (over.caller.kind !== 'spam' && !isPurged) tellAnswered(t, over);
     });
     this.#o.lines.tell(c.id);
     p.followed();

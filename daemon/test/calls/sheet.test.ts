@@ -181,8 +181,8 @@ test('call.first_sentence: the sheet has the first sentences word for word, and 
   const { sheet, id } = await x.sheet();
   assert.equal(
     sheet.opening,
-    `Hello, I am an automated assistant calling for ${OWNER.name}. This call is not recorded. ` +
-      `You can call back at ${OWNER.number}.`,
+    `Hi, I'd like a table for two tonight at seven. The name is ${OWNER.name}, my number is ${OWNER.number}. ` +
+      "I'm taking notes while we talk.",
   );
   await x.sign(sheet);
   await x.shows('over', id);

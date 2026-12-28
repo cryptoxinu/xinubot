@@ -81,6 +81,12 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   errand_lines: ['label', 'value', 'source'],
   calls: ['request', 'sheet', 'authority', 'looked', 'note'],
   call_callbacks: ['name', 'number'],
+  call_sheets: ['sheet', 'authority'],
+  call_talks: ['agreed', 'left_open'],
+  call_lines: ['text'],
+  call_lines_now: ['text'],
+  call_ins: ['number', 'caller', 'note'],
+  call_promises: ['what', 'event'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';

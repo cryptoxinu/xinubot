@@ -299,6 +299,8 @@ export class Content {
           this.#skip('other_spaces', id);
           return [];
         }
+        // Where the owner had the text of a call kept, it stands under its card.
+        if (card.kind === 'call') words.lines.push(...this.#callText(card.body.callId));
         const { title, lines, table } = words;
         const name = card.kind === 'file' ? card.body.name : '';
         const all = [title, name, ...lines, ...(table?.columns ?? []), ...(table?.rows.flat() ?? [])].join(
@@ -313,6 +315,14 @@ export class Content {
         const isEmpty = words.title === '' && words.lines.length === 0 && words.table === undefined;
         return [{ id, at, words: isEmpty ? [] : [words], files }];
       });
+  }
+
+  #callText(callId: string): string[] {
+    const WHO: Readonly<Record<string, string>> = { bot: 'Bot', them: 'They', owner: 'You', note: 'Note' };
+    return this.#r
+      .prepare('SELECT who, text FROM call_lines WHERE call_id = $callId ORDER BY n')
+      .all({ callId })
+      .map((l) => `${WHO[text(l['who'])] ?? ''}: ${text(l['text'])}`);
   }
 
   // -- Files

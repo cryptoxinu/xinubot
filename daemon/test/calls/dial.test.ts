@@ -92,6 +92,11 @@ const CHANGED: Case[] = [
     said: /recording is off/,
   },
   {
+    what: 'the owner could not take the call over any more',
+    change: (x) => void (x.line.service = { ...SERVICE, handsOver: false }),
+    said: /could not take a call over/,
+  },
+  {
     what: 'the service no longer ends a call by itself',
     change: (x) => void (x.line.service = { ...SERVICE, keepsTime: false }),
     said: /cannot end a call by itself/,
@@ -100,14 +105,13 @@ const CHANGED: Case[] = [
     what: 'the service was connected anew',
     change: (x) => void (x.line.service = { ...SERVICE, generation: 2 }),
     said: /connected anew/,
-    anew: /connected anew/,
   },
   {
     what: 'the voice is dearer',
     change: (x) => x.prices({ second: 3 * RATES.second }),
     back: (x) => x.prices(),
     said: /cost more now/,
-    anew: /It may cost up to \$1\.01 now/,
+    anew: /It may cost up to \$1\.11 now/,
   },
   {
     what: 'they do not want to be called',
@@ -157,7 +161,7 @@ test('call.callback_changed: another number to call back needs its own code and 
   const second = await x.shows('sheet');
   await x.answer(second, { kind: 'other_number' });
   const now = await x.reached({ name: 'Robin Lark', number: '(312) 555-0188' });
-  assert.match(now.body.sheet?.opening ?? '', /\(312\) 555-0188\.$/);
+  assert.match(now.body.sheet?.opening ?? '', /my number is \(312\) 555-0188\./);
 
   await x.sign(first.sheet);
   const over = await x.shows('over', first.id);

@@ -78,7 +78,7 @@ export class CallsPage {
   }
 
   choose(t: Tx, { clientOpId: _, ...change }: CallsChoice): CallsView {
-    const all = Object.values(change);
+    const all: unknown[] = Object.values(change);
     if (all.includes('unknown')) return refuse('invalid_argument', 'there is no such choice');
     const { phone } = this.#p;
     if (change.voice !== undefined && phone !== null && !phone.voice.ready(t).includes(change.voice))

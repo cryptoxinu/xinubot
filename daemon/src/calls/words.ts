@@ -27,8 +27,10 @@ const hasSecretDigits = (text: string): boolean =>
   /\b\d{3}-\d{2}-\d{4}\b/u.test(text) || digitsOf(text).some(isCard);
 
 /** Why no sheet is put up for this, in words for the bot; null: nothing in it forbids that. */
-export function wordsForbid(w: Pick<Wish, 'business' | 'asks' | 'tells' | 'mayAgree'>): string | null {
-  const all = [w.asks, ...w.tells, ...w.mayAgree];
+export function wordsForbid(
+  w: Pick<Wish, 'business' | 'asks' | 'tells' | 'mayAgree' | 'opens'>,
+): string | null {
+  const all = [w.asks, ...w.tells, ...w.mayAgree, ...(w.opens === undefined ? [] : [w.opens])];
   if (NOT_CALLED.test(w.business)) return 'hospitals, care homes and emergency services are not called';
   if (all.some((x) => SELLS.test(x))) return 'no call is made to sell, to advertise or to ask for money';
   if (all.some((x) => OBLIGES.test(x)))
