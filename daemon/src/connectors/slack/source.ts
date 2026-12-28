@@ -405,7 +405,12 @@ export class SlackSource implements TriggerSource<ByMessage> {
     };
   }
   /** Right before the work: whoever has deleted a message wants nothing done about it. */
-  async confirm(w: Watch<ByMessage>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> {
+  async confirm(
+    w: Watch<ByMessage>,
+    keys: readonly string[],
+    signal: AbortSignal,
+    onGone?: (key: string) => void,
+  ): Promise<StillTrue> {
     const { slack, store } = this.#p;
     const { under, version } = store().readTx((r) => ({
       under: this.#underNow(r, w),
@@ -413,6 +418,8 @@ export class SlackSource implements TriggerSource<ByMessage> {
     }));
     if (under === null) return { keys: [] };
     const { a, signIn, activation } = under;
+    // Keep departures across a credential retry too. One departure settles every queued key of that room.
+    const gone = new Set<string>();
     return slack.at(
       a,
       async (c) => {
@@ -431,15 +438,24 @@ export class SlackSource implements TriggerSource<ByMessage> {
           )
             throw new XinuError('superseded', 'The Slack check is no longer current');
         };
+        const onLeft = (ids: readonly string[]): void => {
+          store().readTx(beforeEnd);
+          for (const key of keys) {
+            const n = namedIn(key);
+            if (n?.account !== a.id || !ids.includes(n.channel)) continue;
+            gone.add(key);
+            onGone?.(key);
+          }
+        };
         const here: string[] = [];
         const later: string[] = [];
         for (const key of keys) {
           const n = namedIn(key);
-          if (n === null || n.account !== a.id) continue;
+          if (n === null || n.account !== a.id || gone.has(key)) continue;
           try {
             slack.mustBeOn(a, n.channel);
             const refused = new Set<string>();
-            const [of] = await slack.byId(c, a, [n.channel], refused, { beforeEnd });
+            const [of] = await slack.byId(c, a, [n.channel], refused, { beforeEnd, onLeft });
             if (of === undefined) {
               if (refused.has(n.channel)) later.push(key);
               continue;
@@ -456,7 +472,9 @@ export class SlackSource implements TriggerSource<ByMessage> {
             if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
           }
         }
-        return later.length === 0 ? { keys: here } : { keys: here, later };
+        const live = here.filter((key) => !gone.has(key));
+        const waiting = later.filter((key) => !gone.has(key));
+        return waiting.length === 0 ? { keys: live } : { keys: live, later: waiting };
       },
       { signal, signIn },
     );

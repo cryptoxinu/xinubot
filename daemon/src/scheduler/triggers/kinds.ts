@@ -253,7 +253,7 @@ export function watchedParts(o: {
         }),
       );
     },
-    async confirm(id, a, keys, signal) {
+    async confirm(id, a, keys, signal, onGone) {
       const fired = o.store().readTx((r) => {
         const all = firedOf(r, id, a, keys);
         // It asks with the sign-in of the account, so that is judged as before a look (rules 34 and 36).
@@ -269,12 +269,18 @@ export function watchedParts(o: {
         fired.map(async (f): Promise<[FiredMember, Confirmed]> => {
           const { w, own, source } = f;
           if (isAway(f)) return [f, { keys: [], later: own }];
+          const gone = new Set<string>();
+          const lost = (key: string): void => {
+            if (signal.aborted || !own.includes(key)) return;
+            gone.add(key);
+            onGone?.(f.prefix + key);
+          };
           try {
-            return [f, (await source?.confirm?.(w, own, signal)) ?? { keys: own }];
+            return [f, (await source?.confirm?.(w, own, signal, lost)) ?? { keys: own }];
           } catch (e) {
             // A member that does not answer keeps no other from its work.
             errors.push(e);
-            return [f, { keys: [], later: own }];
+            return [f, { keys: [], later: own.filter((key) => !gone.has(key)) }];
           }
         }),
       );

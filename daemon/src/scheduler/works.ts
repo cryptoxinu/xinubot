@@ -195,11 +195,15 @@ async function confirmed(
   signal: AbortSignal,
 ): Promise<(StillTrue & { isGone: boolean }) | null> {
   const over = new AbortController();
+  const gone = new Set<string>();
   try {
-    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]));
+    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]), (key) => gone.add(key));
     return await timed(p, asked, signal, CONFIRM_MS);
   } catch (error) {
-    if (!signal.aborted) p.log().error('scheduler.not_known', error, { automation: nameOf(s) });
+    if (signal.aborted) return null;
+    p.log().error('scheduler.not_known', error, { automation: nameOf(s) });
+    // The deadline can win before a source returns. Nothing starts on a partial answer.
+    if (gone.size > 0) return { keys: [], isGone: true, later: keys.filter((key) => !gone.has(key)) };
     return null;
   } finally {
     // One that was cut off asks no longer.
