@@ -381,7 +381,7 @@ final class ConnectionFlow {
   private func chooseNotes(_ id: AccountId) async throws {
     notes = nil
     show(.waiting)
-    let found = try await host.connections(choicesOf: id)
+    let found = try await host.connections(choicesOf: id, conversation: nil)
     guard let choices = NotesChoices(found.choices ?? []) else {
       show(.guide)
       missing = "The list of notes is no longer available. Check again."
@@ -514,7 +514,7 @@ final class ConnectionFlow {
   /// When the Mac cannot be asked, the sheet says so already, and what was read before stays.
   func readChats() async {
     guard showsChats, let id else { return }
-    guard let answer = try? await host.connections(choicesOf: id) else { return }
+    guard let answer = try? await host.connections(choicesOf: id, conversation: nil) else { return }
     chats = (answer.choices ?? []).filter { $0.kind == "chat" }
   }
 

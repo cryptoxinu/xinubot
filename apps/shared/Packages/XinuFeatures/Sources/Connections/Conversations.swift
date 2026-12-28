@@ -58,16 +58,15 @@ struct ConversationsPage: View {
         let places = choices.places(now: access, named: words)
         if !places.isEmpty { group(access, places) }
       }
-      if Self.order.allSatisfy({ choices.places(now: $0, named: words).isEmpty }) {
-        let id = words.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if choices.incomplete && id.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil {
-          WordButton("Look up this ID in Slack", id: "conversations.lookup") {
-            await flow.findConversation(id)
-          }
-        } else if !choices.incomplete {
-          Say(ConnectionWords.noSuchConversation, font: Letters.second)
-            .accessibilityIdentifier("conversations.not_found")
+      if let id = choices.lookupID(for: words) {
+        WordButton("Look up this ID in Slack", id: "conversations.lookup") {
+          await flow.findConversation(id)
         }
+      } else if !choices.incomplete,
+        Self.order.allSatisfy({ choices.places(now: $0, named: words).isEmpty })
+      {
+        Say(ConnectionWords.noSuchConversation, font: Letters.second)
+          .accessibilityIdentifier("conversations.not_found")
       }
     }
   }

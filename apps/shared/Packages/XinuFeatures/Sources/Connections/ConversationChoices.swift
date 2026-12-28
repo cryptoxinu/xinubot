@@ -100,6 +100,14 @@ struct ConversationChoices: Equatable {
     places.filter { $0.given == access && $0.has(words) }
   }
 
+  func lookupID(for words: String) -> String? {
+    let id = words.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    guard incomplete, id.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil,
+      !places.contains(where: { $0.has(words) })
+    else { return nil }
+    return id
+  }
+
   mutating func choose(_ access: Access, in id: String) {
     guard let index = places.firstIndex(where: { $0.id == id }) else { return }
     places[index].access = access
