@@ -31,6 +31,10 @@ export interface KnownMaker {
   routes: readonly Route[];
   /** What is so beside the way, or in the place of one. */
   said?: string;
+  /** Its own rules let nothing like Xinu Bot in, so `said` is the whole answer, wherever it is named. */
+  refuses?: true;
+  /** What works in its place, where things at home can be reached. */
+  instead?: string;
 }
 export const KNOWN_MAKERS = rows as readonly KnownMaker[];
 
@@ -87,4 +91,12 @@ export function makerAskedFor(text: string): KnownMaker | null {
   if (behind === about || !FROM.test(behind)) return null;
   const second = makerAt(behind.replace(FROM, ''));
   return second === null || past(THING, second.rest) !== '' ? null : second.maker;
+}
+
+/** Those that let nothing like Xinu Bot in and that are named in one of these texts. */
+export function refusersIn(texts: readonly string[]): KnownMaker[] {
+  const said = texts.map((text) => ` ${wordsOf(text).join(' ')} `);
+  return KNOWN_MAKERS.filter(
+    (m) => m.refuses === true && m.names.some((n) => said.some((text) => text.includes(` ${n} `))),
+  );
 }

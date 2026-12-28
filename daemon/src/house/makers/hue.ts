@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import type { Done, Thing } from '../describe/run.ts';
 import { isWell, trouble } from '../describe/run.ts';
 import { hueOf, mired, pointOf } from '../colour.ts';
@@ -67,7 +67,7 @@ function bodyOf({ ability, value, quiet }: Wish): JsonObject | null {
   const on = quiet ? {} : { on: { on: true } };
   if (ability === 'power') return { on: { on: value === 'on' } };
   if (ability === 'level')
-    return value === 0 ? { on: { on: false } } : { ...on, dimming: { brightness: value as Json } };
+    return value === 0 ? { on: { on: false } } : { ...on, dimming: { brightness: value } };
   if (ability === 'white') {
     const mirek = Math.min(500, Math.max(153, mired(Number(value))));
     return { ...on, color_temperature: { mirek } };

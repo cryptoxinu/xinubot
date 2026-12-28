@@ -22,7 +22,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { By } from '../connections/attempt.ts';
-import { reasonOf } from '../connections/oauth.ts';
+import { ConnectionError, reasonOf } from '../connections/oauth.ts';
 import { allRows, changeRow, isUnfinished } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
 import type { Account } from '../connections/types.ts';
@@ -731,6 +731,18 @@ export class House {
       });
     } finally {
       this.#reading.delete(part);
+    }
+  }
+
+  /** What the owner has saved by a name in the app of the maker of this speaker. Nothing when nobody can tell now. */
+  async favourites(part: string): Promise<string[]> {
+    const row = this.#o.store().readTx((r) => readPart(r, part));
+    if (row?.via === undefined || this.accounts === null || whyStopped(row) !== null) return [];
+    try {
+      return await this.accounts.favourites(row.via);
+    } catch (e) {
+      if (e instanceof XinuError || e instanceof ConnectionError) return [];
+      throw e;
     }
   }
 

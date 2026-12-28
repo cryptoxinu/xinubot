@@ -8,7 +8,7 @@ import type { Clock } from '../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import type { House } from './house.ts';
-import { KNOWN_MAKERS, type KnownMaker, type Route, makerAskedFor } from './known-makers.ts';
+import { KNOWN_MAKERS, type KnownMaker, type Route, makerAskedFor, refusersIn } from './known-makers.ts';
 import { readParts } from './rows.ts';
 import * as words from './words.ts';
 
@@ -45,19 +45,32 @@ export class Helped {
   handle(m: FirstMessage, { read }: Pick<HandlerContext, 'read'>): HandlerAnswer {
     const maker = makerAskedFor(m.words);
     if (maker === null) return 'pass';
+    if (maker.refuses === true) return { handled: (t) => this.refuses(t, m, maker.name) };
     if (!this.#isOld(maker) || read((r) => this.#standing(r, maker)) !== null)
       return { handled: (t) => void this.#answer(t, m, maker) };
     // No way and no step comes from an old row. The run goes on, and its model gets the row with `note`.
     return { also: (t) => void say(t, m, words.readsAgain(maker.name, maker.checked)) };
   }
 
-  /** For the model of a run: what an old row says, when the owner asks in it for the things of that maker. */
+  /** Says why nothing here speaks with this one, and what works in its place. */
+  refuses(t: Tx, m: Pick<FirstMessage, 'threadId' | 'runId'>, name: string): void {
+    const maker = KNOWN_MAKERS.find((k) => k.name === name);
+    if (maker !== undefined) say(t, m, this.#refusal(maker));
+  }
+  #refusal = ({ said = '', instead = '' }: KnownMaker): string =>
+    [said, this.#o.house.isNearOpen ? instead : ''].filter((s) => s !== '').join(' ');
+
+  /**
+   * For the model of a run: what an old row says, when the owner asks in it for the things of that maker, and what is so of
+   * one that lets nothing like it in, wherever they name it.
+   */
   note(r: Reader, said: readonly string[]): string {
     const makers = new Set(said.flatMap((s) => makerAskedFor(s) ?? []));
-    return [...makers]
-      .filter((m) => this.#isOld(m) && this.#standing(r, m) === null)
-      .map((m) => words.oldNote(m.name, m.checked, knownOf(m)))
-      .join('\n');
+    const old = [...makers]
+      .filter((m) => m.refuses !== true && this.#isOld(m) && this.#standing(r, m) === null)
+      .map((m) => words.oldNote(m.name, m.checked, knownOf(m)));
+    const shut = refusersIn(said).map((m) => words.shutNote(m.name, this.#refusal(m)));
+    return [...old, ...shut].join('\n');
   }
   #isOld({ checked }: KnownMaker): boolean {
     return this.#o.clock.now() - Date.parse(checked) > OLD_MS;
@@ -151,7 +164,7 @@ export class Helped {
   }
 }
 
-const say = (t: Tx, { threadId, runId }: FirstMessage, ...said: string[]): void =>
+const say = (t: Tx, { threadId, runId }: Pick<FirstMessage, 'threadId' | 'runId'>, ...said: string[]): void =>
   void t.putMessage({
     ...{ role: 'bot', source: 'bot', origin: 'system', threadId, runId },
     blocks: [{ type: 'text', text: said.filter((s) => s !== '').join(' ') }],

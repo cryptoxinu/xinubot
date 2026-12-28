@@ -10,7 +10,13 @@ import { type AskPlayer, MOST_SPEAKERS } from '../../src/house/makers/sonos/play
 import { readXml } from '../../src/house/makers/sonos/xml.ts';
 import type { Value } from '../../src/house/model.ts';
 import { clipped, stepped } from '../../src/house/volume.ts';
-import { NOTHING_LINED_UP, NO_STATION, notTurnedDown } from '../../src/house/words.ts';
+import {
+  NOTHING_LINED_UP,
+  NO_STATION,
+  noneSaved,
+  notTurnedDown,
+  severalSaved,
+} from '../../src/house/words.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 
 const RADIO = 'x-sonosapi-stream:s1?sid=254&flags=32';
@@ -238,6 +244,82 @@ test('house.sonos.act: the radio is the first station that the owner has saved, 
   h.bath.uri = '';
   const empty = await h.act(h.bath, 'playing');
   assert.deepEqual([empty.result, empty.words, acts(h.bath)], ['refused', NOTHING_LINED_UP, []]);
+});
+
+const JAZZ = 'x-rincon-cpcontainer:1006206cjazz';
+/** Two playlists, an album and a station among the favourites of the owner. */
+function saves(h: ReturnType<typeof rooms>): void {
+  h.home.stations = [
+    { title: 'Dinner Jazz', uri: JAZZ },
+    { title: 'Morning run', uri: 'file:///jffs/settings/savedqueues.rsq#3' },
+    { title: 'Morning calm', uri: 'x-rincon-cpcontainer:1006206ccalm' },
+    { title: 'Radio One', uri: RADIO },
+    { title: 'A shortcut', uri: '' },
+  ];
+  h.home.lists.set(JAZZ, [{ title: 'Blue one', by: 'A trio' }, { title: 'Blue two' }]);
+}
+const starts = (s: FakeSpeaker): string[] =>
+  s.asked.filter((a) => /^(?:Play|Pause|Next|Set|Become|Add|Seek)/.test(a));
+
+test('house.sonos.favourite: what the owner has saved is put behind what plays now and begins, and nothing leaves the queue', async (t) => {
+  const h = rooms(t);
+  saves(h);
+  assert.deepEqual(await h.sonos.favourites(h.ask, h.kitchen.ref), [
+    ...['Dinner Jazz', 'Morning run', 'Morning calm', 'Radio One'],
+  ]);
+  const done = await h.act(h.kitchen, { favourite: 'my dinner jazz playlist' });
+  assert.deepEqual(starts(h.kitchen), [`AddURIToQueue ${JAZZ}`, 'Seek 2', 'Play']);
+  assert.deepEqual(
+    [done.result, toldOf(done)],
+    ['confirmed', { play: 'playing', title: 'Blue one', by: 'A trio', volume: 20, with: [] }],
+  );
+  assert.deepEqual(
+    h.kitchen.tracks.map((x) => x.title),
+    ['First song', 'Blue one', 'Blue two', 'Second song'],
+  );
+  // A station that plays has to make room for the queue first, and a station is taken as it is.
+  assert.equal((await h.act(h.bath, { favourite: 'radio one' })).result, 'confirmed');
+  assert.deepEqual(starts(h.bath), [`SetAVTransportURI ${RADIO}`, 'Play']);
+  assert.equal((await h.act(h.bath, { favourite: 'jazz' })).result, 'confirmed');
+  assert.deepEqual(starts(h.bath).slice(2), [
+    ...[`AddURIToQueue ${JAZZ}`, `SetAVTransportURI x-rincon-queue:${h.bath.ref}#0`, 'Seek 2', 'Play'],
+  ]);
+});
+
+test('house.sonos.favourite: another station is only there once the speaker names it, and a name nobody can place starts nothing', async (t) => {
+  const h = rooms(t);
+  saves(h);
+  h.home.stations.push({ title: 'Radio Two', uri: 'x-sonosapi-stream:s2?sid=254' });
+  Object.assign(h.kitchen, { uri: RADIO, play: 'PLAYING', lies: true });
+  assert.equal(
+    (await h.act(h.kitchen, { favourite: 'radio two' })).result,
+    'failed',
+    'the old one still plays',
+  );
+  for (const [name, words] of [
+    ['polka', noneSaved('polka')],
+    ['morning', severalSaved('morning')],
+    ['a shortcut', noneSaved('a shortcut')],
+  ] as const) {
+    const said = await h.act(h.bath, { favourite: name });
+    assert.deepEqual([said.result, said.words], ['refused', words]);
+  }
+  assert.deepEqual(starts(h.bath), []);
+});
+
+test('house.sonos.favourite: it is no louder than it may be, and an answer that got lost is told and not sent again', async (t) => {
+  const h = rooms(t);
+  saves(h);
+  h.kitchen.volume = 80;
+  await h.act(h.kitchen, { favourite: 'dinner jazz' }, 30);
+  assert.deepEqual(starts(h.kitchen).slice(0, 2), ['SetVolume 30', `AddURIToQueue ${JAZZ}`]);
+  h.bath.losesNext = true;
+  const lost = await h.act(h.bath, { favourite: 'dinner jazz' });
+  assert.deepEqual(
+    [lost.result, lost.words],
+    [...['failed', "I couldn't confirm playback. I may have put it in the queue."]],
+  );
+  assert.deepEqual(starts(h.bath), [`AddURIToQueue ${JAZZ}`]);
 });
 
 test('house.sonos.lost: an act whose answer got lost is looked up and never sent a second time', async (t) => {

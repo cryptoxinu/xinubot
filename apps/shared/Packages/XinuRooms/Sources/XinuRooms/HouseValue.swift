@@ -151,6 +151,8 @@ extension HouseSetting {
     switch ability {
     case .level: return near(value.whole, told.whole, 1)
     case .white: return near(value.whole, told.whole, 60)
+    // One that counts in whole degrees Fahrenheit is up to 0.3 degrees off.
+    case .target: return near(value.whole, told.whole, 3)
     case .colour:
       let turn = abs((value.fields["hue"]?.whole ?? 0) - (told.fields["hue"]?.whole ?? 0))
       return min(turn, 360 - turn) <= 3

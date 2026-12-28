@@ -158,8 +158,8 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   });
   house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
-  const media = new MediaTalk({ house, talk, clock });
   const helped = new Helped({ house, clock, connections: () => h.port('connections') });
+  const media = new MediaTalk({ house, talk, clock, noSpotify: (t, at) => helped.refuses(t, at, 'Spotify') });
 
   const describing = new Describing({
     store,

@@ -67,6 +67,7 @@ const about = (inside: string, attributes = ''): string =>
 /** What each of its acts asks for, as it stands in `asked`. */
 const ACTS: Readonly<Record<string, string>> = {
   ...{ Play: '', Pause: '', Next: '', BecomeCoordinatorOfStandaloneGroup: '' },
+  ...{ AddURIToQueue: 'EnqueuedURI', Seek: 'Target' },
   ...{ SetVolume: 'DesiredVolume', SetMute: 'DesiredMute', SetAVTransportURI: 'CurrentURI' },
 };
 class SaysNo extends Error {
@@ -79,6 +80,8 @@ class SaysNo extends Error {
 
 export class FakeHousehold {
   readonly speakers: FakeSpeaker[] = [];
+  /** What is in a playlist or an album among its favourites, by its address. */
+  readonly lists = new Map<string, FakeTrack[]>();
   stations: FakeStation[] = [{ title: 'Radio One', uri: 'x-sonosapi-stream:s1?sid=254&flags=32' }];
   readonly #servers = new Map<string, Server>();
   /** The speakers whose number begins with this one's are of one household. */
@@ -225,6 +228,17 @@ export class FakeHousehold {
       if (action === 'Play') {
         if (s.uri === '') throw new SaysNo(701);
         [s.play, s.changing] = ['PLAYING', s.play === 'PLAYING' ? 0 : 1];
+      } else if (action === 'AddURIToQueue') {
+        const added = this.lists.get(arg('EnqueuedURI'));
+        if (added === undefined) throw new SaysNo(804);
+        const at = s.tracks.length === 0 ? 0 : s.at + 1;
+        s.tracks = [...s.tracks.slice(0, at), ...added, ...s.tracks.slice(at)];
+        return { FirstTrackNumberEnqueued: String(at + 1), NumTracksAdded: String(added.length) };
+      } else if (action === 'Seek') {
+        const n = Number(arg('Target'));
+        if (arg('Unit') !== 'TRACK_NR' || isRadio(s.uri) || s.tracks[n - 1] === undefined)
+          throw new SaysNo(711);
+        s.at = n - 1;
       } else if (action === 'Pause') {
         if (s.play !== 'PLAYING') throw new SaysNo(701);
         s.play = 'PAUSED_PLAYBACK';

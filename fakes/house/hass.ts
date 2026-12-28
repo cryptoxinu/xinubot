@@ -1,5 +1,5 @@
 import type { Announced } from './announce.ts';
-import { type Json, type JsonObject, type Request, Served, type Told } from './served.ts';
+import { type JsonObject, type Request, Served, type Told } from './served.ts';
 
 // A Home Assistant by its published REST interface (developers.home-assistant.io/docs/api/rest, read 2026-12-28). It does not
 // render a template: it answers the one that Xinu Bot sends with what that gives. No real one was asked.
@@ -45,7 +45,7 @@ export class FakeHass {
   }
   #does(domain: string, name: string, data: JsonObject): Told {
     const { entity_id, ...more } = data;
-    const e = this.entities.get(String(entity_id));
+    const e = this.entities.get(typeof entity_id === 'string' ? entity_id : '');
     this.acts.push(`${domain}.${name} ${JSON.stringify(data)}`);
     // An entity that is not there is no fault to it: nothing has changed.
     if (e === undefined || !e.entity_id.startsWith(`${domain}.`)) return { status: 200, body: [] };

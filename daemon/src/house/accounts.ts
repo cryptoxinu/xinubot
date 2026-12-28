@@ -69,6 +69,8 @@ const AGAIN_MS = 60_000;
 const LIST_MS = 10_000;
 /** A thing at home is looked for, has its program started, is asked, and all of that once more when it says nothing. */
 const NEAR_LIST_MS = 16_000;
+/** Somebody waits for the answer to a sentence while this is read. */
+const SAVED_MS = 2_400;
 /** A bridge gives out a key for so long after its button was pressed, and so long is it asked for one. */
 const PRESS_MS = 30_000;
 const PRESS_AGAIN_MS = 2_000;
@@ -620,6 +622,21 @@ export class Accounts {
   /** The owner asks for one thing: all of its account comes with it. */
   async read(account: string): Promise<void> {
     await this.#met(account, () => this.look(account));
+  }
+
+  /** What the owner has saved by a name in the app of a speaker's maker. Nothing for what has no such list. */
+  async favourites({ account, ref }: NonNullable<PartRow['via']>): Promise<string[]> {
+    const { clock, connections, store } = this.#o;
+    const d = this.#needed(account);
+    if (!isSpoken(d)) return [];
+    const home = this.#homeFor(d);
+    const until = clock.elapsed() + SAVED_MS;
+    const { known } = store().readTx((r) => this.#o.speakers(r));
+    return connections().use(account, HOME_SPACE, (_c, signal) =>
+      within(clock, SAVED_MS, signal, (s) =>
+        this.#sonos.favourites(this.#wayToSpeakers(until, home, s, known), ref),
+      ),
+    );
   }
 
   async act({ account, ref }: NonNullable<PartRow['via']>, m: MakerAct): Promise<MakerDone> {

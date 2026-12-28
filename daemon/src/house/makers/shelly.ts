@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import type { Done, Thing } from '../describe/run.ts';
 import { type Ability, type Value, isWhatWasAsked } from '../model.ts';
 import type { NearAsk } from '../accounts.ts';
@@ -90,13 +90,13 @@ function actOf(sort: Sort, id: number, { ability, value, quiet }: Wish): [string
   if (ability === 'power' && sort !== 'cover') return [`${name}.Set`, { id, on: value === 'on' }];
   if (ability === 'level' && sort === 'light') {
     if (value === 0) return [`${name}.Set`, { id, on: false }];
-    return [`${name}.Set`, { id, ...(quiet ? {} : { on: true }), brightness: value as Json }];
+    return [`${name}.Set`, { id, ...(quiet ? {} : { on: true }), brightness: value }];
   }
   if (ability !== 'cover' || sort !== 'cover') return null;
   if (value === 'stop') return ['Cover.Stop', { id }];
   // To its ends it goes without knowing where it is.
   if (value === 100) return ['Cover.Open', { id }];
-  return value === 0 ? ['Cover.Close', { id }] : ['Cover.GoToPosition', { id, pos: value as Json }];
+  return value === 0 ? ['Cover.Close', { id }] : ['Cover.GoToPosition', { id, pos: value }];
 }
 
 export const SHELLY: Coded = {

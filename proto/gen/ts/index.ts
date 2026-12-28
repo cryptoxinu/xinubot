@@ -2273,7 +2273,7 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
   unsaid?: boolean;
   missed?: boolean;
-  plays?: ("next" | "radio" | "together" | "step")[];
+  plays?: ("next" | "radio" | "together" | "step" | "favourite")[];
   loudest?: number;
 }
 

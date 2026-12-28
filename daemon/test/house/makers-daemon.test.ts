@@ -25,6 +25,8 @@ const TOKEN = 'canary-token-77be1d';
 
 async function atHome(t: TestContext) {
   const { d, home } = await withHouse(t, [], nearHere());
+  // What the house says by itself needs a talk to stand in.
+  await d.thread();
   const hears = async (sign: Announced, key: string): Promise<void> => {
     home.others.add(sign);
     await d.host.port('house').find();
@@ -105,6 +107,8 @@ test('daemon.house_makers: a Hue bridge is added with its button, and its key go
   home.others.vanish(sign);
   home.others.add(await bridge.on());
   const count = bridge.asked.length;
+  // The first act still goes to where it was a moment ago, and is not sent twice.
+  await tap(d, named(d, 'Desk lamp'), 'power', 'off');
   const no = await tap(d, named(d, 'Desk lamp'), 'power', 'off');
   assert.equal(no.code, 'house_refused');
   assert.equal(bridge.asked.length, count, 'it was told nothing, and so not the key');
@@ -198,8 +202,9 @@ test('daemon.house_makers: SmartThings and a Home Assistant with an address of i
   await a.enter(first.id, 'key', TOKEN);
   assert.equal((await a.check(first.id))['status'], 'connected');
   await until('its lamp is in the house', () => now(d).parts.length === 1);
-  assert.equal((await tap(d, named(d, 'Porch lamp'), 'level', 60)).outcomes[0]?.result, 'sent');
-  await until('the next look says what became of it', () => states(named(d, 'Porch lamp'))['level'] === 60);
+  // It only hands a command on, and the look that follows says what became of it while the tap still waits.
+  assert.equal((await tap(d, named(d, 'Porch lamp'), 'level', 60)).outcomes[0]?.result, 'confirmed');
+  assert.equal(states(named(d, 'Porch lamp'))['level'], 60);
 
   const ha = new FakeHass();
   ha.tokens.add(TOKEN);

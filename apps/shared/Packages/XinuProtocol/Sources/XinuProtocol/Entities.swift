@@ -2615,9 +2615,10 @@ public struct HouseLimits: Codable, Sendable, Equatable {
     case radio
     case together
     case step
+    case favourite
     case unknown(String)
 
-    public static let known: [Self] = [.next, .radio, .together, .step]
+    public static let known: [Self] = [.next, .radio, .together, .step, .favourite]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2625,6 +2626,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case "radio": self = .radio
       case "together": self = .together
       case "step": self = .step
+      case "favourite": self = .favourite
       default: self = .unknown(rawValue)
       }
     }
@@ -2635,6 +2637,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case .radio: "radio"
       case .together: "together"
       case .step: "step"
+      case .favourite: "favourite"
       case .unknown(let value): value
       }
     }

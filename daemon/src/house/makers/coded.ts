@@ -43,7 +43,7 @@ export interface Coded {
   /** What the sheet says before anything is asked. */
   readonly note?: string;
   /** Without a key that somebody typed: one request, over and over until a button is pressed. Null: not pressed yet. */
-  pressed?(ask: AskMaker): Promise<string | null>;
+  readonly pressed?: (ask: AskMaker) => Promise<string | null>;
   list(ask: AskMaker): Promise<Thing[]>;
   act(ask: AskMaker, w: Wish): Promise<Done>;
 }

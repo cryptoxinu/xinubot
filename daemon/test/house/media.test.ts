@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { HouseLimits, Json } from '@xinu/proto';
 import { quietUntil } from '../../src/attention/quiet.ts';
+import type { House } from '../../src/house/house.ts';
 import { MediaTalk } from '../../src/house/media/talk.ts';
-import { type MediaSaid, mediaSaid } from '../../src/house/media/said.ts';
+import { type MediaSaid, mediaSaid, namesSaid, withoutSpotify } from '../../src/house/media/said.ts';
+import { savedAs } from '../../src/house/media/saved.ts';
 import {
   type Value,
   asActs,
@@ -18,7 +20,7 @@ import { codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
 import { type FakeDriver, prt } from './support/fake-house.ts';
 
-const PLAYS: NonNullable<HouseLimits['plays']> = ['next', 'radio', 'together', 'step'];
+const PLAYS: NonNullable<HouseLimits['plays']> = ['next', 'radio', 'together', 'step', 'favourite'];
 const [KITCHEN, LIVING, BATH] = [1, 2, 3].map(prt);
 const speaker =
   (n: number, room: string, more: Record<string, Json> = {}) =>
@@ -32,10 +34,27 @@ const threeRooms = (d: FakeDriver): void => {
   d.has(4, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on' }, room: 'Kitchen' });
 };
 
+/** The house as it is, but for what one of its methods says. */
+const withOwn = (house: House, own: Pick<House, 'favourites'>): House =>
+  new Proxy(house, {
+    get(of, name) {
+      if (name === 'favourites') return own.favourites;
+      const v: unknown = Reflect.get(of, name, of);
+      return typeof v === 'function' ? (v.bind(of) as unknown) : v;
+    },
+  });
 /** The house in a talk, in which code reads what is said of music before anything else does. */
 async function musicHouse(t: TestContext, has: (d: FakeDriver) => void = threeRooms) {
   const h = await chatHouse(t, has);
-  const media = new MediaTalk({ house: h.house, talk: h.talk, clock: h.clock });
+  /** What is saved in the app of the maker, and how often somebody has said no for Spotify. */
+  const saved: { titles: string[]; refused: number } = { titles: [], refused: 0 };
+  const noSpotify = (): void => void (saved.refused += 1);
+  const media = new MediaTalk({
+    house: withOwn(h.house, { favourites: () => Promise.resolve(saved.titles) }),
+    talk: h.talk,
+    clock: h.clock,
+    noSpotify,
+  });
   /** What was asked of which speaker, in order. */
   const did: [string, Value][] = [];
   const act = h.driver.act.bind(h.driver);
@@ -44,7 +63,7 @@ async function musicHouse(t: TestContext, has: (d: FakeDriver) => void = threeRo
     return act(part, ability, value, o);
   };
   return {
-    ...{ ...h, did },
+    ...{ ...h, did, saved },
     /** True: code has answered it. */
     async hears(words: string): Promise<boolean> {
       const at = h.wrote(words);
@@ -67,13 +86,30 @@ async function musicHouse(t: TestContext, has: (d: FakeDriver) => void = threeRo
 
 test('house.media.value: a speaker is asked only for what it can, and an older one for no more than before', () => {
   const [all, few]: HouseLimits[] = [{ plays: [...PLAYS] }, {}];
-  for (const v of ['next', 'radio', 'alone', { step: -3 }, { step: 1 }, { with: KITCHEN ?? '' }] as Value[]) {
+  for (const v of [
+    'next',
+    'radio',
+    'alone',
+    { favourite: 'dinner jazz' },
+    { step: -3 },
+    { step: 1 },
+    { with: KITCHEN ?? '' },
+  ] as Value[]) {
     assert.equal(isAct('media', v, all ?? {}), true, JSON.stringify(v));
     assert.equal(isAct('media', v, few ?? {}), false, JSON.stringify(v));
   }
   for (const v of ['playing', 'paused', { volume: 0 }, { volume: 100 }] as Value[])
     assert.equal(isAct('media', v, few ?? {}), true);
-  for (const v of [{ step: 0 }, { step: 4 }, { volume: 101 }, { step: 1, volume: 3 }, {}, 'loud'] as Value[])
+  for (const v of [
+    { step: 0 },
+    { step: 4 },
+    { volume: 101 },
+    { step: 1, volume: 3 },
+    {},
+    'loud',
+    { favourite: '' },
+    { favourite: 'a\nb' },
+  ] as Value[])
     assert.equal(isAct('media', v, all ?? {}), false, JSON.stringify(v));
 });
 
@@ -85,6 +121,7 @@ test('house.media.value: what it tells settles what it was asked, but for "next"
     ['radio', true],
     ['next', false],
     ['alone', false],
+    [{ favourite: 'Radio One' }, false],
     [{ with: 'b' }, true],
     [{ with: 'c' }, false],
     [{ volume: 21 }, true],
@@ -373,4 +410,79 @@ test('house.media.undo: "Undo" of a volume leaves what plays, and that of a paus
     [KITCHEN, 'paused'],
     [KITCHEN, 'playing'],
   ]);
+});
+
+test('house.media.favourite: a name is that of the one that is called so, or of the only one it stands in', () => {
+  const titles = [
+    'Dinner Jazz',
+    'Morning run',
+    'Morning calm',
+    'The Sunday playlist',
+    'Dinner Jazz',
+    'Café “Nuit”',
+  ];
+  const cases: [string, number | 'none' | 'several'][] = [
+    ['dinner jazz', 0],
+    ['my Dinner Jazz playlist', 0],
+    ['jazz', 0],
+    ['morning', 'several'],
+    ['morning calm', 2],
+    ['sunday', 3],
+    ['café nuit', 5],
+    ['run', 1],
+    ['ning', 'none'],
+    ['polka', 'none'],
+    ['', 'none'],
+  ];
+  for (const [said, is] of cases) assert.equal(savedAs(said, titles), is, said);
+});
+
+test('house.media.favourite: a sentence is read in each way that it can be meant, the whole of it first', async (t) => {
+  const h = await musicHouse(t);
+  const read = (text: string) =>
+    namesSaid(text, h.view(), new Set([KITCHEN, LIVING, BATH] as string[])).map((n) => [n.name, n.place]);
+  assert.deepEqual(read('Play Dinner Jazz in the kitchen, please'), [
+    ['dinner jazz in the kitchen', null],
+    ['dinner jazz', [KITCHEN]],
+  ]);
+  assert.deepEqual(read('play dinner jazz from my favourites'), [['dinner jazz', null]]);
+  assert.deepEqual(read('start the vacuum'), []);
+  assert.deepEqual(read('do you like jazz?'), []);
+  assert.deepEqual(
+    ['pause Spotify', 'play jazz on the Spotify app in the kitchen', 'play jazz'].map(withoutSpotify),
+    ['pause', 'play jazz in the kitchen', null],
+  );
+});
+
+test('house.media.favourite: it plays in the room that was named, and what is called like nothing goes to the model', async (t) => {
+  const h = await musicHouse(t);
+  h.saved.titles = ['Dinner Jazz'];
+  assert.equal(await h.hears('play dinner jazz in the kitchen'), true);
+  assert.deepEqual(h.did, [[KITCHEN, { favourite: 'dinner jazz' }]]);
+  assert.match(h.last().body.line, /^Kitchen speaker: “dinner jazz”/);
+  assert.equal(await h.hears('play chess with me'), false);
+  assert.equal(
+    await h.hears('play dinner jazz on Spotify in the bath'),
+    true,
+    'it is saved, so Sonos plays it',
+  );
+  assert.deepEqual(h.did.slice(1), [[BATH, { favourite: 'dinner jazz' }]]);
+  assert.equal(h.saved.refused, 0);
+});
+
+test('house.media.spotify: whoever wants Spotify from the bot hears why not, and what plays on a speaker can be paused', async (t) => {
+  const h = await musicHouse(t);
+  for (const words of [
+    'play some jazz on Spotify',
+    'play Spotify',
+    'pause Spotify',
+    'skip this song on Spotify',
+  ])
+    assert.equal(await h.hears(words), true, words);
+  assert.deepEqual([h.saved.refused, h.did], [4, []]);
+  assert.equal(await h.hears('What does Spotify cost?'), false);
+  h.is(1, { play: 'playing' });
+  await h.clock.advance(20);
+  assert.equal(await h.hears('pause Spotify'), true);
+  assert.deepEqual([h.saved.refused, h.did], [4, [[KITCHEN, 'paused']]]);
 });

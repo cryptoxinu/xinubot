@@ -88,6 +88,8 @@ test('house.helped: a sentence that tells of a thing of a maker, and nothing els
     ['connect my LIFX account', null],
     ['turn on the Hue lamp', null],
     ['Is Sonos a good company?', null],
+    ['Can you control Spotify?', 'Spotify'],
+    ['connect Spotify', 'Spotify'],
     ['I have a Blorbo lamp', null],
     ['I have a meeting', null],
     ['', null],
@@ -225,4 +227,20 @@ test('house.helped.old_row: from what was read more than a year ago comes no way
   assert.equal(told.split('What this program knows').length, 2, 'once for each maker');
   assert.match(note('I have a Sonos speaker'), /more than a year ago: There was no way for Xinu Bot\. /);
   assert.equal(note('I have a meeting'), '');
+});
+
+test('house.helped: a maker whose own rules shut the bot out is answered plainly, with what works, and the model is told as well', async (t) => {
+  for (const isNearOpen of [false, true]) {
+    const { h, helped, say, open } = await helpedHouse(t, isNearOpen);
+    const said = say('Can you control Spotify?') ?? '';
+    assert.match(said, /^Spotify does not allow an assistant to control it, so I can’t\./);
+    assert.equal(said.includes('Sonos'), isNearOpen, 'what is not open here is not named');
+    assert.deepEqual(open(), []);
+    const note = (text: string): string => h.store.readTx((r) => helped.note(r, [text]));
+    assert.match(
+      note('Find a way to start my Spotify playlist at seven'),
+      /^About Spotify: .*Do not look for another way/,
+    );
+    assert.equal(note('Find me a new playlist'), '');
+  }
 });

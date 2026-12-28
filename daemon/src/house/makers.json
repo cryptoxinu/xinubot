@@ -292,5 +292,14 @@
         ]
       }
     ]
+  },
+  {
+    "name": "Spotify",
+    "names": ["spotify"],
+    "checked": "2026-12-28",
+    "routes": [],
+    "refuses": true,
+    "said": "Spotify does not allow an assistant to control it, so I can’t. Start your music in the Spotify app.",
+    "instead": "What does work is a Sonos speaker: there I can pause what plays, skip, set the volume, and start a playlist by its name once you have saved it as a favourite in the Sonos app."
   }
 ]

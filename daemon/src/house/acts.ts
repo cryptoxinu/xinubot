@@ -15,6 +15,7 @@ import {
   LIGHT,
   type Value,
   asTold,
+  favouriteIn,
   isAct,
   isFailure,
   isPassing,
@@ -58,6 +59,8 @@ export const SLOW_MS = 30_000;
  * more when that took long. A start was measured at 0.7 seconds on GitHub's Mac, and here it may take more than two.
  */
 const NEAR_MS = 6_000;
+/** Something that the owner has saved is looked up, put in the queue and gone to before it begins: several requests, one by one. */
+const SAVED_MS = 15_000;
 /** What the program does not get of it: its answer has to be here before the wait is over. */
 const REST_MS = 300;
 /** A word that comes after the wait still says how an act ended that the device had taken, for so long. Later it can be anybody's. */
@@ -141,7 +144,8 @@ const AWAY = { away: NOT_HOME, unsure: NOT_KNOWN_YET, lost: RECONNECTING } as co
 const EXPECTED: ReadonlySet<string> = new Set(['house_no_answer', 'house_away', 'house_refused']);
 
 const key = (part: string, ability: string): string => `${part}|${ability}`;
-const waitOf = ({ kind, via }: Pick<PartRow, 'kind' | 'via'>, ability: Ability): number => {
+const waitOf = ({ kind, via }: Pick<PartRow, 'kind' | 'via'>, ability: Ability, value: Value): number => {
+  if (ability === 'media' && favouriteIn(value) !== undefined) return SAVED_MS;
   if (ability === 'lock' || ability === 'cover' || kind === 'valve') return SLOW_MS;
   return via?.isNear === true ? NEAR_MS : CONFIRM_MS;
 };
@@ -282,7 +286,7 @@ export class Acts {
       started.steps.push({ target, outcome: null, row, ...cut });
       sends.push({
         ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
-        ...{ isSafer: isGuarding, way: wayOf(t, part), waitMs: waitOf(part, ability) },
+        ...{ isSafer: isGuarding, way: wayOf(t, part), waitMs: waitOf(part, ability, value) },
         ...(part.via !== undefined && ability === 'media' && value === 'next' ? { request } : {}),
         ...(most === undefined ? {} : { most: most.volume }),
         ...(most?.isNight === undefined ? {} : { isNight: most.isNight }),

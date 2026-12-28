@@ -64,18 +64,30 @@ function isMediaAct(v: unknown, { plays = [] }: Limits): boolean {
   if (v === 'next' || v === 'radio') return can(v);
   if (v === 'alone') return can('together');
   if (!isObject(v) || Object.keys(v).length !== 1) return false;
+  if (v['favourite'] !== undefined) return can('favourite') && favouriteIn(v) !== undefined;
   if (v['with'] !== undefined) return can('together') && typeof v['with'] === 'string';
   if (v['step'] !== undefined)
     return can('step') && whole(v['step'], -MOST_STEP, MOST_STEP) && v['step'] !== 0;
   return whole(v['volume'], 0, 100);
 }
 
+/** The name by which something that the owner has saved is asked for. One line, as it stands on a card. */
+export function favouriteIn(v: unknown): string | undefined {
+  const name = isObject(v) ? v['favourite'] : undefined;
+  return typeof name === 'string' && name !== '' && shownText(name) === name ? name : undefined;
+}
+
 /** Whether an act may ask this of a part. */
 export const isAct = (ability: Ability, value: Value, limits: Limits): boolean =>
   ACTS[ability]?.(value, limits) ?? false;
-/** The next title and a step louder are done and over: nothing ever stands so, and nobody can wait for it. */
+/**
+ * The next title, a step louder and what was saved by a name are done and over: nothing that is told ever says that it
+ * stands so, and nobody can wait for it.
+ */
 export const isPassing = (ability: Ability, value: Value): boolean =>
-  ability === 'media' && (value === 'next' || (isObject(value) && value['step'] !== undefined));
+  ability === 'media' &&
+  (value === 'next' ||
+    (isObject(value) && (value['step'] !== undefined || value['favourite'] !== undefined)));
 
 /**
  * Whether the newer of two acts takes the place of the older one. Of a speaker only what undoes it does: a volume another
@@ -86,6 +98,7 @@ export function isUndoneBy(ability: Ability, older: Value, newer: Value): boolea
   return ability !== 'media' || (sort !== undefined && sort === mediaSort(newer));
 }
 function mediaSort(v: Value): 'plays' | 'volume' | 'group' | undefined {
+  if (favouriteIn(v) !== undefined) return 'plays';
   if (isPassing('media', v)) return undefined;
   if (isObject(v)) return v['volume'] === undefined ? 'group' : 'volume';
   return v === 'alone' ? 'group' : 'plays';
@@ -165,6 +178,8 @@ const near = (a: unknown, b: unknown, by: number): boolean =>
 export function isWhatWasAsked(ability: Ability, asked: Value, told: Value): boolean {
   if (ability === 'level') return near(asked, told, 1);
   if (ability === 'white') return near(asked, told, 60);
+  // One that counts in whole degrees Fahrenheit is up to 0.3 degrees off.
+  if (ability === 'target') return near(asked, told, 3);
   if (ability === 'colour' && isObject(asked) && isObject(told)) {
     const [a, b] = [Number(asked['hue']), Number(told['hue'])];
     return (
@@ -186,6 +201,7 @@ function isMediaAsAsked(asked: Value, told: JsonObject): boolean {
   if (asked === 'radio') return told['play'] === 'playing' && told['radio'] === true;
   if (asked === 'alone') return Array.isArray(told['with']) && others.length === 0;
   if (!isObject(asked)) return told['play'] === asked;
+  if (asked['favourite'] !== undefined) return false;
   if (asked['with'] !== undefined) return others.includes(asked['with']);
   if (asked['step'] !== undefined || (asked['volume'] !== 0 && told['muted'] === true)) return false;
   return near(asked['volume'], told['volume'], 1);
@@ -210,6 +226,7 @@ function mediaAsTold(asked: Value, was: JsonObject): JsonObject {
   if (asked === 'next' || (asked === 'radio' && was['radio'] !== true))
     return { ...without(was, ['title', 'by']), play: 'playing' };
   if (asked === 'radio') return { ...was, play: 'playing' };
+  if (favouriteIn(asked) !== undefined) return { ...without(was, ['title', 'by', 'radio']), play: 'playing' };
   if (asked === 'alone') return { ...was, with: [] };
   if (!isObject(asked)) return { ...was, play: asked };
   if (typeof asked['with'] === 'string') return { ...was, with: [asked['with']] };
@@ -245,11 +262,11 @@ function mediaActs(told: JsonObject): Value[] {
  */
 export function mediaBefore(asked: Value, now: Value, lowersTo = 100): JsonObject | null {
   if (!isObject(now) || asked === 'next') return null;
-  if (asked === 'radio' && now['play'] === 'playing') return null;
+  const isNew = asked === 'radio' || favouriteIn(asked) !== undefined;
+  if (isNew && now['play'] === 'playing') return null;
   const isJoining = isObject(asked) && asked['with'] !== undefined;
-  const isMoved = isJoining || asked === 'alone' ? 'with' : isObject(asked) ? 'volume' : 'play';
-  const isLowered =
-    (isJoining || asked === 'playing' || asked === 'radio') && Number(now['volume']) > lowersTo;
+  const isMoved = isJoining || asked === 'alone' ? 'with' : isObject(asked) && !isNew ? 'volume' : 'play';
+  const isLowered = (isJoining || asked === 'playing' || isNew) && Number(now['volume']) > lowersTo;
   const names = [isMoved, ...(isLowered ? ['volume'] : [])];
   const was = Object.fromEntries(Object.entries(now).filter(([k]) => names.includes(k)));
   return was[isMoved] === undefined ? null : was;

@@ -1467,7 +1467,7 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
   unsaid?: boolean;
   missed?: boolean;
-  plays?: ("next" | "radio" | "together" | "step" | "unknown")[];
+  plays?: ("next" | "radio" | "together" | "step" | "favourite" | "unknown")[];
   loudest?: number;
 }
 

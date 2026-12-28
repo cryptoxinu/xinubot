@@ -47,6 +47,10 @@ const FOLLOWS = 'x-rincon:';
 const RADIO =
   /^(?:x-sonosapi-(?:stream|radio|hls|hls-static)|x-rincon-mp3radio|hls-radio|aac|x-sonosapi-rtrecent):/;
 export const isRadio = (uri: string): boolean => RADIO.test(uri);
+/** What is put into the queue before it plays: a playlist, an album, or one title. */
+const QUEUED =
+  /^(?:x-rincon-(?:cpcontainer|playlist)|x-sonos-(?:http|spotify)|x-file-cifs|file:\/\/\/jffs\/settings\/savedqueues\.rsq#\d)/;
+export const queueOf = (ref: string): string => `x-rincon-queue:${ref}#0`;
 
 export interface Source {
   uri: string;
@@ -62,7 +66,8 @@ export interface Track {
   title?: string;
   by?: string;
 }
-export interface Station {
+/** A favourite of the owner that can be started: a station, or what goes into the queue. */
+export interface Saved {
   title: string;
   uri: string;
   meta: string;
@@ -276,8 +281,8 @@ export class Player {
   async groups(): Promise<Group[]> {
     return groupsIn(await this.#call('ZoneGroupTopology', 'GetZoneGroupState', {}));
   }
-  /** The stations among its favourites, in the order in which the owner has put them. */
-  async stations(): Promise<Station[]> {
+  /** Its favourites that can be started, in the order in which the owner has put them. */
+  async saved(): Promise<Saved[]> {
     const read = await this.#call('ContentDirectory', 'Browse', {
       ...{ ObjectID: 'FV:2', BrowseFlag: 'BrowseDirectChildren', Filter: '*' },
       ...{ StartingIndex: '0', RequestedCount: '100', SortCriteria: '' },
@@ -286,7 +291,7 @@ export class Player {
     if (list === undefined) return [];
     return allOf(list, 'item').flatMap((x) => {
       const [uri = '', title = '', meta = ''] = [textOf(x, 'res'), textOf(x, 'title'), textOf(x, 'resMD')];
-      return isRadio(uri) ? [{ uri, title, meta }] : [];
+      return isRadio(uri) || QUEUED.test(uri) ? [{ uri, title, meta }] : [];
     });
   }
 
@@ -300,6 +305,22 @@ export class Player {
   unmute = (volume: number) => this.#sound('SetMute', { DesiredMute: '0' }, 'own', volume);
   take = (groups: readonly Membership[], uri: string, meta = '') =>
     this.#transport('SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: meta }, groups);
+  /** Behind what plays now, so that nothing which stands there is lost. Gives the place where it begins. */
+  async add(groups: readonly Membership[], { uri, meta }: Saved): Promise<number> {
+    const read = await this.#transport(
+      'AddURIToQueue',
+      {
+        ...{ EnqueuedURI: uri, EnqueuedURIMetaData: meta },
+        ...{ DesiredFirstTrackNumberEnqueued: '0', EnqueueAsNext: '1' },
+      },
+      groups,
+    );
+    const n = textOf(read, 'FirstTrackNumberEnqueued') ?? '';
+    if (!/^[1-9]\d{0,5}$/.test(n)) throw new ConnectionError('bad_answer');
+    return Number(n);
+  }
+  goTo = (groups: readonly Membership[], track: number) =>
+    this.#transport('Seek', { Unit: 'TRACK_NR', Target: String(track) }, groups);
   follow = (groups: readonly Membership[], lead: string) => this.take(groups, `${FOLLOWS}${lead}`);
   standAlone = ([lead = this.ref, ...refs]: readonly string[]) =>
     this.#transport('BecomeCoordinatorOfStandaloneGroup', {}, [{ lead, refs }]);

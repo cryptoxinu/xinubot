@@ -2,12 +2,15 @@ import type { HouseView } from '@xinu/proto';
 import en from '../../../../shared/grammar/media.en.json' with { type: 'json' };
 import { languageOf } from '../commands.ts';
 import { type Language, type Words, wordsOf } from '../grammar.ts';
+import { shownText } from '../model.ts';
 import { Names } from '../names.ts';
 
 /** What a sentence about music asks for. `same`: as was just asked for, or what plays now, somewhere else as well. */
 export type MediaWish =
   | { do: 'play' | 'pause' | 'radio' | 'next' | 'same' | 'alone' }
   | { do: 'step'; by: number }
+  /** Something that they have saved in the app of the maker, by the name that they said. */
+  | { do: 'favourite'; name: string }
   | { do: 'volume'; to: number };
 export interface MediaSaid {
   wish: MediaWish;
@@ -53,6 +56,51 @@ export function mediaSaid(text: string, view: HouseView, speakers: ReadonlySet<s
   // Of two readings the one that takes the longer name for a place comes first, and they mostly mean the same.
   const ways = new Set(found.map((f) => JSON.stringify(f)));
   return ways.size === 1 ? (found[0] ?? null) : null;
+}
+
+/** A name that they may have saved, and where it is to play. */
+export interface NameSaid extends Pick<MediaSaid, 'place' | 'isEverywhere'> {
+  name: string;
+}
+/**
+ * "Play Dinner Jazz in the kitchen": each way to read a name in it, the whole of it first, as a name can have a place in
+ * it too. Whether anything is called so only the speakers can say.
+ */
+export function namesSaid(text: string, view: HouseView, speakers: ReadonlySet<string>): NameSaid[] {
+  const l = languageOf('en');
+  const plain = withoutManners(l.tidy(wordsOf(text)), l);
+  if (plain === null || plain.words.length > MAX_WORDS) return [];
+  const begins = l.of(en.start).at(plain.words, 0);
+  if (begins === 0) return [];
+  const names = new Names(view, l);
+  const from = l.of(en.from);
+  const bare = (words: Words): Words => words.slice(0, words.length - from.atEnd(words));
+  const all = bare(plain.words.slice(begins));
+  const said = (words: Words, at: Pick<NameSaid, 'place' | 'isEverywhere'>): NameSaid[] => {
+    const name = shownText(joined(bare(words)));
+    return name === '' ? [] : [{ name, ...at }];
+  };
+  const cuts = all.map((_, i) => i).slice(1);
+  return [
+    ...said(all, { place: null, isEverywhere: false }),
+    ...cuts.flatMap((at) => {
+      const place = placeOf(all.slice(at), names, l, speakers);
+      if (place === null || place.isBare) return [];
+      return said(all.slice(0, at), { place: place.parts, isEverywhere: place.isEverywhere });
+    }),
+  ];
+}
+
+const SPOTIFY = 'spotify';
+/** "Pause Spotify", "play jazz on Spotify": the same without its name. Null where it is not named. */
+export function withoutSpotify(text: string): string | null {
+  const words = wordsOf(text);
+  const at = words.indexOf(SPOTIFY);
+  if (at < 0) return null;
+  const isBefore = (w: string | undefined): boolean => w !== undefined && en.by.includes(w);
+  let from = at;
+  while (isBefore(words[from - 1])) from -= 1;
+  return [...words.slice(0, from), ...words.slice(at + (words[at + 1] === 'app' ? 2 : 1))].join(' ');
 }
 
 /** Without what only makes it polite. Null for a question that asks for nothing. `isAlso`: "... too", "also ...". */

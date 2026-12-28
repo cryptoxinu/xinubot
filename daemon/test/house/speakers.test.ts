@@ -94,7 +94,7 @@ test('daemon.house_speakers: one tap adds every room, and the four sentences mov
     shown.candidates.filter((c) => c.driver === 'sonos'),
     [],
   );
-  assert.deepEqual(h.part(kitchen).limits.plays, ['next', 'radio', 'together', 'step']);
+  assert.deepEqual(h.part(kitchen).limits.plays, ['next', 'radio', 'together', 'step', 'favourite']);
   assert.deepEqual(
     (await app(d.phone).list()).accounts.map((a) => a.service),
     ['house_maker.sonos'],
@@ -116,6 +116,15 @@ test('daemon.house_speakers: one tap adds every room, and the four sentences mov
   await until('it plays along', () => living.lead === kitchen.ref);
   await until('both tiles know it', () =>
     [kitchen, living].every((s) => h.media(s).with?.length === 1 && h.media(s).play === 'playing'),
+  );
+  h.sonos.stations.push({ title: 'Dinner Jazz', uri: 'x-rincon-cpcontainer:1006206cjazz' });
+  h.sonos.lists.set('x-rincon-cpcontainer:1006206cjazz', [{ title: 'Blue one', by: 'A trio' }]);
+  h.sonos.keepsGroup = true;
+  await says('Play Dinner Jazz in the kitchen');
+  await until('the playlist plays', () => h.media(kitchen).title === 'Blue one');
+  await until(
+    'the card says so',
+    () => h.lines().at(-1)?.startsWith('Kitchen speaker: “dinner jazz”.') === true,
   );
   await says('pause everywhere');
   await until('nothing plays', () => kitchen.play === 'PAUSED_PLAYBACK');

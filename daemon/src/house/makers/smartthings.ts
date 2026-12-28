@@ -160,7 +160,13 @@ function commandOf({ ability, value }: Wish, isFahrenheit: boolean): JsonObject 
       return does('windowShadeLevel', 'setShadeLevel', value);
     case 'target':
       return does('thermostatHeatingSetpoint', 'setHeatingSetpoint', degrees(Number(value), isFahrenheit));
-    default:
+    case 'mode':
+    case 'lock':
+    case 'media':
+    case 'vacuum':
+    case 'sensor':
+    case 'energy':
+    case 'camera':
       return null;
   }
 }

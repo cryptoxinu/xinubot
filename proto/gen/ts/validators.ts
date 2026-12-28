@@ -37116,7 +37116,7 @@ return errors === 0;
 }
 
 const checkHouseLimits = validate797;
-const schema319 = {"type":"object","additionalProperties":false,"required":[],"properties":{"min":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"max":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"heats":{"type":"boolean"},"modes":{"type":"array","items":{"type":"string","maxLength":40},"maxItems":16},"tellsOnly":{"type":"array","items":{"$ref":"#/$defs/HouseAbility"},"maxItems":13},"unsaid":{"type":"boolean"},"missed":{"type":"boolean"},"plays":{"type":"array","items":{"type":"string","enum":["next","radio","together","step"]},"maxItems":4},"loudest":{"type":"integer","minimum":0,"maximum":100}}};
+const schema319 = {"type":"object","additionalProperties":false,"required":[],"properties":{"min":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"max":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"heats":{"type":"boolean"},"modes":{"type":"array","items":{"type":"string","maxLength":40},"maxItems":16},"tellsOnly":{"type":"array","items":{"$ref":"#/$defs/HouseAbility"},"maxItems":13},"unsaid":{"type":"boolean"},"missed":{"type":"boolean"},"plays":{"type":"array","items":{"type":"string","enum":["next","radio","together","step","favourite"]},"maxItems":5},"loudest":{"type":"integer","minimum":0,"maximum":100}}};
 
 function validate797(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -37308,8 +37308,8 @@ let data9 = data.plays;
 const _errs19 = errors;
 if(errors === _errs19){
 if(Array.isArray(data9)){
-if(data9.length > 4){
-validate797.errors = [{instancePath:instancePath+"/plays",schemaPath:"#/properties/plays/maxItems",keyword:"maxItems",params:{limit: 4},message:"must NOT have more than 4 items"}];
+if(data9.length > 5){
+validate797.errors = [{instancePath:instancePath+"/plays",schemaPath:"#/properties/plays/maxItems",keyword:"maxItems",params:{limit: 5},message:"must NOT have more than 5 items"}];
 return false;
 }
 else {
@@ -37322,7 +37322,7 @@ if(typeof data10 !== "string"){
 validate797.errors = [{instancePath:instancePath+"/plays/" + i2,schemaPath:"#/properties/plays/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((data10 === "next") || (data10 === "radio")) || (data10 === "together")) || (data10 === "step"))){
+if(!(((((data10 === "next") || (data10 === "radio")) || (data10 === "together")) || (data10 === "step")) || (data10 === "favourite"))){
 validate797.errors = [{instancePath:instancePath+"/plays/" + i2,schemaPath:"#/properties/plays/items/enum",keyword:"enum",params:{allowedValues: schema319.properties.plays.items.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

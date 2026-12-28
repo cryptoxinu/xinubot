@@ -1,5 +1,5 @@
 import type { HousePart, Json } from '@xinu/proto';
-import { type Ability, type Value, isAct } from '../model.ts';
+import { type Ability, type Value, favouriteIn, isAct } from '../model.ts';
 import { degrees, listed, saying } from '../words.ts';
 import type { RuleSpan } from './pills.ts';
 import { can, groupIn, isGuarded, partIn } from './reach.ts';
@@ -122,6 +122,7 @@ const levels = (ability: Ability, value: Value): Value[] => {
   if (ability === 'white') return [2200, 2700, 3000, 4000, 5000, 6500];
   if (ability === 'vacuum') return ['cleaning', 'paused', 'docked'];
   if (ability === 'media' && typeof value === 'string') return ['playing', 'paused'];
+  if (ability === 'media' && favouriteIn(value) !== undefined) return [value];
   if (ability === 'media') return [10, 20, 30, 40, 50, 60, 70, 80].map((volume) => ({ volume }));
   return [];
 };
