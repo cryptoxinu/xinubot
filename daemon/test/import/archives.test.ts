@@ -191,6 +191,36 @@ test('chats.archives: a settled import still identifies its upload while another
   await assert.rejects(y.keepChats(personal.id), conflict('folder_gone'));
 });
 
+test('chats.archives: settled counts identify an earlier conversation in a shared upload', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const archive = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const work = await x.bring({ archive });
+  assert.equal((await x.keepChats(work.id)).report.chats?.kept, 1);
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
+});
+
+test('chats.archives: settled facts identify only the original upload of an assistant', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip({ 'MEMORY.md': '- The gate sticks.\n', [path]: originalFile }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const work = await x.bring({ archive });
+  const [fact] = (await x.list(work.id)).known;
+  assert.ok(fact);
+  await x.keepChats(work.id, [fact.proposalId]);
+  const [row] = x.d.rows("SELECT id FROM facts WHERE origin = 'imported'");
+  assert.ok(row);
+  const later = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
+  const waiting = await x.bring({ archive: later });
+  await purge(x, String(row['id']));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
+  assert.equal((await x.keepChats(waiting.id)).report.chats?.kept, 1);
+});
+
 test('chats.archives: replay finds a transcript under a different message id', async (t) => {
   const x = await importStart(t);
   await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
