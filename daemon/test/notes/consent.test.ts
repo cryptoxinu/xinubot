@@ -20,6 +20,7 @@ import {
   works,
 } from '../support/fake-notes.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { Refused } from '../support/scripted-client.ts';
 
 const change = async (x: NotesDesk, id: string, value: Json): Promise<PolicyPendingAnswer> => {
   const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
@@ -45,7 +46,9 @@ test('notes.account_limit: a full page needs an explicit end before a device or 
   const x = await notesDesk(t);
   const id = await connectNotes(x);
   for (let i = 1; i < 20; i++) x.mac.accounts.push({ id: `extra-${i}`, name: `Other ${i}` });
-  const kind = async () => (await x.phone.list(`?choices=${id}`)).choices?.[0]?.kind;
+  const setup = await x.phone.add('apple_notes', 'work');
+  await look(x, setup.id);
+  const kind = async () => (await x.phone.list(`?choices=${setup.id}`)).choices?.[0]?.kind;
   assert.equal(await kind(), 'mac_partial');
   await assert.rejects(change(x, id, house(x)), { code: 'invalid_argument' });
   await ask(x, 'choose');
@@ -77,8 +80,13 @@ for (const from of ['device', 'chat']) {
         .run([old.pendingId]),
     );
     x.mac.folders = [HOUSE, { ...PLAIN, name: HOUSE.name }];
-    await assert.rejects(allow(x, old), { code: 'conflict' });
-    assert.match(await ask(x, 'find'), /Packing list/);
+    const result = await allow(x, old).catch((e: unknown) => {
+      if (e instanceof Refused) return e.code;
+      throw e;
+    });
+    const before = await ask(x, 'find');
+    assert.equal(result, 'conflict');
+    assert.match(before, /Packing list/);
 
     const changes = x.d.host.port('policyChanges');
     assert.ok(changes instanceof PolicyChanges);
@@ -121,11 +129,14 @@ test('notes.revoke_one: the signed words and subsequent search concern only the 
   const revoke = await change(x, first, null);
   const words = (await pending(x)).find((p) => p.pendingId === revoke.pendingId)?.words;
   await allow(x, revoke);
-  assert.deepEqual(x.mac.asked, []);
+  assert.equal(x.mac.asked.length, 0);
   const after = await ask(x, 'find');
   assert.match(after, /Agenda/);
   assert.doesNotMatch(after, /Paint for the hall/);
-  assert.deepEqual(x.mac.asked.map((q) => q.accounts), [[OFFICE.id]]);
+  assert.deepEqual(
+    x.mac.asked.map((q) => q.accounts),
+    [[OFFICE.id]],
+  );
   assert.match(revoke.diff, /Notes connection "Notes" in Personal/);
   assert.match(revoke.diff, /"iCloud" on the Mac "Desk"/);
   assert.doesNotMatch(revoke.diff, /Exchange|read nothing of Apple's Notes/);
