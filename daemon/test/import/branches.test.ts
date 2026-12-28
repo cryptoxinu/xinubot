@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { cpSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { matchBranches } from '../../src/bots/import/chats/claims.ts';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
+import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
 import { type ImportLab, bringAgain, importStart, purge } from '../support/import-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
@@ -221,4 +223,148 @@ test('chats.branches: one positional entry applies to the full and shorter copie
   assert.equal(chatOf(x, 'Thanks.'), kept);
   assert.notEqual(chatOf(x, 'Dusk.'), kept);
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+});
+
+const full = [...long, 'North pier.'];
+const extended = [...full, 'Thanks.'];
+const opening = JSON.stringify(['main', time, 'owner', question]);
+
+function ordinal(x: ImportLab, n: number): string {
+  return x.d.store.readTx((r) => new Keys('', () => 0).of(r, '', opening + (n || ''), 'chat:work'));
+}
+
+for (const [what, answers] of Object.entries({
+  duplicate: [full, full],
+  continuation: [full, extended],
+  reversed: [extended, full],
+})) {
+  test(`chats.branches: a historical blank follows every ${what} after restart`, async (t) => {
+    const before = await importStart(t);
+    const root = oldFolder(t, { [path]: file(full) });
+    await bringAgain(before, { root });
+    const key = chatOf(before, 'North pier.');
+    const [one] = before.d.rows("SELECT id FROM imported_chats WHERE text = 'Noon.'");
+    assert.ok(one);
+    before.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+    await replay(before, String(one['id']), [key], '1-1');
+    const saved = history(before);
+    await before.d.stop();
+    const x = await importStart(t, { root: before.d.root });
+    writeFileSync(join(root, path), file(...answers));
+    const { id } = await x.bring({ root });
+    const offered = (await x.list(id)).conversations;
+    if (offered?.state === 'open') await x.keepChats(id);
+    assert.deepEqual(history(x), what === 'duplicate' ? saved : [...saved, [key, 4, 'Thanks.']]);
+    assert.equal(offered?.count, what === 'duplicate' ? undefined : 1);
+    assert.equal((await x.list((await x.bring({ root })).id)).conversations, undefined);
+  });
+}
+
+for (const n of [0, 2]) {
+  test(`chats.branches: a position at ordinal ${n} predates all restored rows`, async (t) => {
+    const before = await importStart(t);
+    const key = ordinal(before, n);
+    await replay(before, 'och_01JZ0000000000000000000002', [key], '1-1');
+    await before.d.stop();
+    const x = await importStart(t, { root: before.d.root });
+    const root = oldFolder(t, { [path]: file(long, full) });
+    const { id } = await x.bring({ root });
+    const offered = (await x.list(id)).conversations;
+    if (offered?.state === 'open') await x.keepChats(id);
+    const saved = [
+      [key, 0, question],
+      [key, 2, 'Which pier?'],
+      [key, 3, 'North pier.'],
+    ];
+    assert.deepEqual(history(x), saved);
+    assert.equal(offered?.count, 1);
+    writeFileSync(join(root, path), file(full, long));
+    assert.equal((await x.list((await x.bring({ root })).id)).conversations, undefined);
+    assert.deepEqual(history(x), saved);
+  });
+}
+
+test('chats.branches: a sorted count leaves a gap before a retained ledger key', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [path]: file(short) });
+  await bringAgain(before, { root });
+  const saved = history(before);
+  const later = file(short, sibling, long).replace('"Which pier?"', '"Which pier?","timestamp":"2026-05-03"');
+  writeFileSync(join(root, path), later);
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const count = await before.bring({ root });
+  assert.equal(count.report.chats?.leftOut, 2);
+  const tap = await before.keepChats(count.id);
+  Object.assign(LIMITS, { chatCount });
+  const removed = ordinal(before, 2);
+  assert.equal(chatOf(before, 'Which pier?'), removed);
+  assert.equal(before.count('SELECT count(*) FROM import_items WHERE key = ?', ordinal(before, 1)), 0);
+  before.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+  await before.d.stop();
+  const x = await importStart(t, { root: before.d.root });
+  await replay(x, tap.id, [removed]);
+  assert.equal(x.count('SELECT count(*) FROM import_items WHERE key = ?', removed), 1);
+  assert.deepEqual(history(x), saved);
+  writeFileSync(
+    join(root, path),
+    file(long).replace('"Which pier?"', '"Which pier?","timestamp":"2026-05-03"'),
+  );
+  const { id } = await x.bring({ root });
+  const offered = (await x.list(id)).conversations;
+  if (offered?.state === 'open') await x.keepChats(id);
+  assert.deepEqual(history(x), saved);
+  assert.equal(offered, undefined);
+});
+
+test('chats.branches: an unresolved older key still leaves room for ten unrelated dated ids', async (t) => {
+  const x = await importStart(t);
+  const removed = ordinal(x, 2);
+  await replay(x, 'och:' + removed, [removed]);
+  const conversations = Array.from({ length: 10 }, (_, id) => ({
+    id,
+    messages: [{ role: 'user', content: 'Q', timestamp: time }],
+  }));
+  const root = oldFolder(t, { [path]: JSON.stringify({ conversations }) });
+  const { id, report } = await x.bring({ root });
+  assert.equal(report.chats?.leftOut, 0);
+  assert.equal((await x.list(id)).conversations?.count, 10);
+  await x.keepChats(id);
+  assert.equal(history(x).length, 10);
+});
+
+test('chats.branches: matching shorter answers does bounded work per branch', async (t) => {
+  const x = await importStart(t);
+  const size = 180;
+  const answers = Array.from({ length: size }, (_, i) => [`Answer ${i}`, 'More.']);
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(...answers) }) });
+  const [row] = x.d.rows("SELECT id FROM imported_chats WHERE text = 'More.' LIMIT 1");
+  assert.ok(row);
+  await purge(x, String(row['id']));
+  let reads = 0;
+  const slots = answers.map((_, i) => ({ byId: ordinal(x, i), byPath: 'path-' + i }));
+  const branches = answers.map((_, i) => {
+    const said = [
+      { who: 'owner', text: question, on: time, at: Date.parse(time) },
+      { who: 'assistant', text: `Answer ${size - 1 - i}`, at: null },
+    ] as const;
+    return {
+      ...slots[i]!,
+      opening,
+      idOpening: opening,
+      begins: [],
+      missing: [],
+      get said() {
+        reads++;
+        return said;
+      },
+    };
+  });
+  x.d.store.readTx((r) => matchBranches(r, branches, [], () => ({ byPath: 'extra', byId: null })));
+  assert.deepEqual(
+    branches.map((b) => b.byId),
+    slots.map((s) => s.byId).reverse(),
+  );
+  assert.ok(reads <= 25 * size, `${reads} inspections for ${size} branches`);
 });
