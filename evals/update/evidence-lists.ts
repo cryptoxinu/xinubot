@@ -30,10 +30,12 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
     'com.apple.developer.team-identifier': team,
     'com.apple.security.app-sandbox': true,
     'com.apple.security.application-groups': [`${team}.${prefix}`],
+    'com.apple.security.automation.apple-events': true,
     'com.apple.security.device.audio-input': true,
     'com.apple.security.files.user-selected.read-write': true,
     'com.apple.security.network.client': true,
     'com.apple.security.network.server': true,
+    'com.apple.security.temporary-exception.apple-events': ['com.apple.Notes'],
     'keychain-access-groups': [`${team}.${prefix}.client`],
   }),
 };
@@ -100,7 +102,7 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
     'NSNetworkVolumesUsageDescription',
     'NSRemovableVolumesUsageDescription',
   ],
-  client: ['NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
+  client: ['NSAppleEventsUsageDescription', 'NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
 };
 
 /** Each set of permission texts that an app may have. */

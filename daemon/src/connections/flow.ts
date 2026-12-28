@@ -22,7 +22,7 @@ import {
   scopesIn,
 } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { beginning, descriptorOf, guideOf, suiteOf } from './registry.ts';
+import { beginning, descriptorOf, guideOf, hasNoKey, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
 import { Registrations, entersItself, waysBack } from './registrations.ts';
 import type { Removals } from './remove.ts';
@@ -368,7 +368,7 @@ export class Flow {
     const d = target.parts[0]?.d;
     const asks = d === undefined ? undefined : beginning(d, root);
     const { entered = {}, slots } = await this.#p.bundles.read(root.id);
-    const wanted = d?.signIn === 'none' ? [] : (d?.entries ?? [ONE_KEY]);
+    const wanted = d !== undefined && hasNoKey(d) ? [] : (d?.entries ?? [ONE_KEY]);
     const before = slots[stateOf(root).inForce]?.entries ?? {};
     const given = Object.fromEntries(
       wanted.flatMap((x) => {

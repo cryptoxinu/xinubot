@@ -736,6 +736,113 @@ public struct PlaceAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct NotesAccount: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+
+  public init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+}
+
+public struct NotesFolder: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var account: String
+  public var shared: Bool?
+
+  public init(id: String, name: String, account: String, shared: Bool? = nil) {
+    self.id = id
+    self.name = name
+    self.account = account
+    self.shared = shared
+  }
+}
+
+/// excerpt: some words around what was looked for. A locked note has its title alone.
+public struct FoundNote: Codable, Sendable, Equatable {
+  public var id: String
+  public var title: String
+  public var account: String
+  public var folder: String
+  public var folderName: String
+  public var changed: Millis
+  public var created: Millis?
+  public var locked: Bool?
+  public var shared: Bool?
+  public var excerpt: String?
+
+  public init(id: String, title: String, account: String, folder: String, folderName: String, changed: Millis, created: Millis? = nil, locked: Bool? = nil, shared: Bool? = nil, excerpt: String? = nil) {
+    self.id = id
+    self.title = title
+    self.account = account
+    self.folder = folder
+    self.folderName = folderName
+    self.changed = changed
+    self.created = created
+    self.locked = locked
+    self.shared = shared
+    self.excerpt = excerpt
+  }
+}
+
+/// askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on.
+public struct NotesAnswer: Codable, Sendable, Equatable {
+  public var askId: String
+  public var reason: Reason?
+  public var accounts: [NotesAccount]?
+  public var folders: [NotesFolder]?
+  public var notes: [FoundNote]?
+  public var text: String?
+  public var cut: Bool?
+  public var more: Bool?
+
+  public init(askId: String, reason: Reason? = nil, accounts: [NotesAccount]? = nil, folders: [NotesFolder]? = nil, notes: [FoundNote]? = nil, text: String? = nil, cut: Bool? = nil, more: Bool? = nil) {
+    self.askId = askId
+    self.reason = reason
+    self.accounts = accounts
+    self.folders = folders
+    self.notes = notes
+    self.text = text
+    self.cut = cut
+    self.more = more
+  }
+
+  public enum Reason: OpenEnum {
+    case waiting
+    case refused
+    case closed
+    case gone
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.waiting, .refused, .closed, .gone, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "waiting": self = .waiting
+      case "refused": self = .refused
+      case "closed": self = .closed
+      case "gone": self = .gone
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .waiting: "waiting"
+      case .refused: "refused"
+      case .closed: "closed"
+      case .gone: "gone"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct LedgerRequest: Codable, Sendable, Equatable {
   public var entries: [ClientEntry]
 
@@ -11841,6 +11948,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/computers/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),

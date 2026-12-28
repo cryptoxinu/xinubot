@@ -12,6 +12,7 @@ import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import { notesIn, notesWords, scopeIn } from './notes-items.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 import { sendIfAllowed } from '../voices/ports.ts';
 
@@ -114,6 +115,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   if (mail !== null) return ofMail(r, mail, value);
   const telegram = setupIn(key);
   if (telegram !== null) return ofTelegram(r, telegram, value);
+  const notes = notesIn(key);
+  if (notes !== null) return ofNotes(r, notes, value);
   const slack = slackItemIn(key);
   if (slack !== null) return ofSlack(r, slack, value);
   if (key.startsWith(SHEET_KEYS)) {
@@ -208,6 +211,18 @@ function ofTelegram(r: Reader, account: string, value: Json): string[] | null {
   return value === null
     ? [`Nothing more is read from the Telegram connection ${name}, and nothing goes out from it.`]
     : [SETUP_WORDS, `This is for the Telegram connection ${name}.`];
+}
+
+/** Which notes the bots of a space may read, and on which Mac. */
+function ofNotes(r: Reader, account: string, value: Json): string[] | null {
+  const row = findRow(r, account);
+  if (row === null)
+    return value === null
+      ? ['What was signed for notes that are not connected any more counts no more.']
+      : null;
+  if (value === null) return [`Your bots in ${capital(row.space)} read nothing of Apple's Notes any more.`];
+  const scope = scopeIn(value);
+  return scope === null ? null : [...notesWords(scope, quote), `This is for ${capital(row.space)}.`];
 }
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */

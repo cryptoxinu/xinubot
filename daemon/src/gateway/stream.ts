@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseNow, JsonObject } from '@xinu/proto';
+import type { HouseNow, JsonObject, NotesAsked, PlaceAsked } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -183,6 +183,10 @@ class Client {
   }
 }
 
+/** What one device is asked, live, and answers by a request of its own. */
+export type DeviceQuestion =
+  { type: 'place.asked'; payload: PlaceAsked } | { type: 'notes.asked'; payload: NotesAsked };
+
 /** All open streams. One commit goes to each, and none waits for another. */
 export class Streams implements DeltaSink {
   readonly #h: Host;
@@ -191,8 +195,16 @@ export class Streams implements DeltaSink {
   readonly #clients = new Set<Client>();
   readonly #text: Coalescer;
   readonly #undo: (() => void)[];
+  readonly #left: (deviceId: string) => void;
 
-  constructor(o: { host: Host; devices: Devices; presence: PresenceBook }) {
+  /** `left`: the last stream of a device has ended. */
+  constructor(o: {
+    host: Host;
+    devices: Devices;
+    presence: PresenceBook;
+    left?: (deviceId: string) => void;
+  }) {
+    this.#left = o.left ?? (() => undefined);
     this.#h = o.host;
     this.#devices = o.devices;
     this.#presence = o.presence;
@@ -223,9 +235,9 @@ export class Streams implements DeltaSink {
   }
 
   /** To one device alone, and to nobody when it has gone. */
-  askPlace(deviceId: string, askId: string): void {
-    const text = JSON.stringify({ type: 'place.asked', payload: { askId }, at: this.#h.clock.now() });
-    for (const client of this.#clients) if (client.device.id === deviceId) client.latest('place', text);
+  ask(deviceId: string, q: DeviceQuestion): void {
+    const text = JSON.stringify({ ...q, at: this.#h.clock.now() });
+    for (const client of this.#clients) if (client.device.id === deviceId) client.latest(q.type, text);
   }
 
   /** After the signed first frame. Null when the client was sent away for a snapshot. */
@@ -253,6 +265,7 @@ export class Streams implements DeltaSink {
       client.ended();
       this.#clients.delete(client);
       this.#presence.closed(device.id, client);
+      if (!this.#presence.connected(device.id)) this.#left(device.id);
     });
     // Says that every change of owner state from here on arrives, so that the client can now read those before.
     client.ping(clock.now());

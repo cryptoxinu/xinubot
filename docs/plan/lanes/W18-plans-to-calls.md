@@ -18,7 +18,7 @@
 | 4 | R-642 (W46) | L25e | Four health numbers, the label that keeps cloud models out, off and purge apart | nothing | **Yes**, with made-up days | The switch, and Apple's question on the phone |
 | 5 | R-638 (W15) | E2 for Antigravity, then L32 | First the look at the program's tools without a sign-in; then the adapter over ACP | nothing | **The look, yes.** The adapter only when all of it was seen and is good | The first sign-in with the owner there, and the word that data use is off |
 | 6 | L44, with R-108 and R-130 | L44 | The X account against a fake X; the hand-off | L42c joined | **Yes**, against the fake | The account at X, credit and a limit. A first post and answer are the owner's to try, no gate |
-| 7 | R-640 (W31) | A trial on a runner; L23 for the tool; L91b for the way | Whether the sandboxed Mac app may read Notes; then the connection and three operations | The trial; the way of L91b to the owner's Mac | **The trial, yes.** The rest waits for L91b | The connection and macOS's question |
+| 7 | R-640 (W31) | L91b | Read Notes on the owner's Mac and hand over text to save | The sandbox trial and the Mac app | Built in 1415, pending Mac verification | The connection and macOS's question |
 | 8 | R-639 (W30) | L92k | A look at a fake camera; later one maker's way | The fake: nothing. A maker's way: L92d | **The fake, yes** | The signature for each camera; which cameras there are |
 | 9 | R-643 (W53) | L97 | The sheet, the proofs and one dialling on a fake line; then the voice | The first half: nothing. The voice: L26 | **The first half, yes** | A phone service and its limit, a lawyer's look, each call |
 | 10 | R-589, W48 | L25a | Nothing new: the picture of a bot is built. Its line in L25 is corrected | | done | |
@@ -152,11 +152,10 @@ after the other.
   whether accounts and folders have ids that last, whether the script says for certain that a folder is the owner's
   alone, who reads a shared one, and whether it gives back the id of a new note. A no is written down, and the tool
   keeps saying why.
-- **Then L91b,** with the way that it builds for Reminders: the connection `apple_notes`, `notes.find`, `get` and
-  `create`. The order for a new note names Mac, account, folder, the names that were shown, generation, readers and
-  digest; the Mac app reads them again right before and answers `conflict` when one is another. Where the readers cannot
-  be compared it makes nothing, and the share sheet is offered. It writes the attempt under the id of the order before
-  it makes the note, and the id that Notes gave back after it. An unknown outcome is said and not tried again.
+- **Then L91b (built, CHANGES 1415):** the connection `apple_notes`, and `find`, `get` and `folders` by a live question to
+  the Mac app, as the phone is asked where it is. The way for Reminders is not built yet and can use the same one
+  (`daemon/src/gateway/device-asks.ts`). The trial showed that the readers of a folder cannot be compared, so no note is
+  made: `hand_over` offers the text with the share sheet.
 - **Do not** change a note that exists, copy notes to the host, or use the helper of the host.
 
 ## 8. L92k: a look at a camera (R-639)

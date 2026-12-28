@@ -30,6 +30,7 @@ import {
   descriptorNamed,
   descriptorNow,
   descriptorOf,
+  hasNoKey,
   partsOf,
   suiteOf,
 } from './registry.ts';
@@ -470,7 +471,7 @@ export class Connections {
       throw new XinuError('conflict', 'it is being removed');
     if (openGuide(root) !== null) return this.#o.guides.advance(root.id);
     const d = await descriptorOf(a);
-    if (d?.signIn === 'none' && stateOf(a).inForce === 0) return this.#o.flow.tryEntered(root, by);
+    if (d !== null && hasNoKey(d) && stateOf(a).inForce === 0) return this.#o.flow.tryEntered(root, by);
     const { entered } = d?.signIn === 'key' ? await this.#o.bundles.read(root.id) : {};
     if (entered !== undefined) return this.#o.flow.tryEntered(root, by);
     // It works, and only the signature is missing.

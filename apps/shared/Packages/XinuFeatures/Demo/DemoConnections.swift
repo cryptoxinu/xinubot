@@ -32,6 +32,8 @@
       /// Where a sign-in leads.
       public var signInPage = "https://signin.example.com/authorize"
       public var steps = 0
+      /// What stands in the way in Notes on the Mac.
+      public var missingOnMac: String?
       public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
       public var rules = PolicyNow(policyVersion: 3, items: [], pending: [])
@@ -375,6 +377,15 @@
       if item.key.hasPrefix(chatKey) { return settle(&state, item) }
       state.rules.items.removeAll { $0.key == item.key }
       state.rules.items.append(item)
+      // The daemon ends the set-up by itself.
+      if item.key.hasPrefix("notes.") {
+        let id = String(item.key.split(separator: ".")[1])
+        change(&state, id) {
+          ($0.words, $0.next, $0.step, $0.pendingId) = (.working, nil, nil, nil)
+          $0.label = "On Desk"
+        }
+        return id
+      }
       guard
         let row = state.rows.first(where: { row in
           row.settings.map { item.key == $0 || item.key.hasPrefix($0 + ":") } == true
@@ -420,6 +431,16 @@
       let row = try row(state, id)
       guard let service = state.services.first(where: { $0.id == row.service }) else {
         throw refusal("not_supported")
+      }
+      if let at = row.step, service.signIn == .macPermission {
+        if let missing = state.missingOnMac { return Step(step: at, missing: missing) }
+        let step = ConnectionStep(guide: at.guide, n: at.of, of: at.of)
+        let change =
+          row.pendingId
+          ?? ask(&state, [DemoRule("notes.\(row.id).read", .object(["v": .integer(1)]))])
+          .pendingId
+        Self.change(&state, row.id) { ($0.step, $0.pendingId) = (step, change) }
+        return Step(step: step, missing: "Allow this first. Nothing is read before that.")
       }
       if let at = row.step, let guide = service.guide {
         var n = at.n
@@ -595,6 +616,22 @@
         id: "notes", name: "Notes", aliases: [], group: "other", route: "mcp", setup: .none,
         available: true, signIn: .oauth, redirect: .appScheme,
         can: ConnectionCan(reads: ["your notes"], asks: ["changes a note"])),
+      ServiceView(
+        id: "apple_notes", name: "Apple Notes", aliases: [], group: "apple", route: "built_in",
+        setup: .once, minutes: 1, place: "Your Mac", available: true,
+        note:
+          "Notes are read on your Mac, by the Xinu Bot app there, while it is open. Xinu Bot changes nothing in Notes.",
+        signIn: .macPermission,
+        can: ConnectionCan(reads: ["your notes in Apple's Notes"], asks: []),
+        guide: ServiceGuide(
+          id: "apple_notes", name: "Notes on your Mac", ownedBy: .personalAccount,
+          steps: [
+            GuideStep(
+              say:
+                "Open Xinu Bot on the Mac with your notes. macOS asks there once whether it may use Notes: choose Allow.",
+              kind: .check),
+            GuideStep(say: "Look through what your bots may read, and allow it.", kind: .check),
+          ])),
       ServiceView(
         id: "lists", name: "Lists", aliases: [], group: "other", route: "built_in", setup: .none,
         available: true, signIn: .key,

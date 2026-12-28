@@ -114,6 +114,9 @@ export async function descriptorOf(a: Account): Promise<ConnectionDescriptor | n
   return (await sources.get(a.kind)?.get(a)) ?? null;
 }
 
+/** Nothing is typed and nobody signs in: what the owner allowed, here or on their Mac, is tried as it is. */
+export const hasNoKey = (d: Pick<ConnectionDescriptor, 'signIn'>): boolean =>
+  d.signIn === 'none' || d.signIn === 'mac_permission';
 /** To be called before the key is fetched. */
 export const beginning = (d: ConnectionDescriptor, a: Account): Questions => d.begins?.(a) ?? d;
 
