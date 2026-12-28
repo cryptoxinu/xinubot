@@ -69,3 +69,23 @@ test('owner.confirm: a conditional instruction leaves the decision with the owne
   for (const text of ['Email Mira only if I confirm.', 'Send it if I approve.', 'Reply once I confirm.'])
     assert.ok(wishOf(text, [mira], true).isHeld, text);
 });
+
+test('owner.approval: a condition on completed review is still a condition', () => {
+  for (const text of [
+    'Email Mira only after I have approved it.',
+    'Reply once I’ve confirmed.',
+    'Send it when I have reviewed it.',
+    'Email Mira only after my approval.',
+  ]) {
+    assert.ok(wishOf(text, [mira], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+  assert.ok(asks('I have approved it. Email Mira.'));
+  assert.ok(asks('Email Mira after lunch.'));
+});
+
+test('owner.refusal: a named refusal holds before the reader is known', () => {
+  for (const text of ['Do not email Mira.', 'Do not email mira@holt.example.'])
+    assert.ok(wishOf(text, [], true).isHeld, text);
+  assert.ok(!wishOf('Do not email Ben.', [mira], true).isHeld);
+});
