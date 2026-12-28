@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { houseCard } from '../../src/house/cards.ts';
+import { calledIn, houseCard } from '../../src/house/cards.ts';
+import { readParts } from '../../src/house/rows.ts';
+import { tryFirst } from '../../src/house/words.ts';
 import { NeverBegun } from '../../src/tools/limits.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
@@ -218,6 +220,15 @@ test('house.tool: a rule goes before the owner, a fault goes back with its field
   const wrong = await h.calls('rule', { name: 'Morning', rule, trigger });
   assert.equal(wrong.result.isError, true);
   assert.match(JSON.stringify(wrong.json), /do\.0\.part/);
+  // A mistake in the form is no text from outside, or the bot could not put it right. A name that a device gave is one.
+  assert.equal(wrong.result.labels?.untrusted, false);
+  h.rules.faults.splice(0, 1, { field: 'do.0', what: tryFirst('Kitchen lamp') });
+  const named = await h.calls('rule', { name: 'Morning', rule, trigger });
+  assert.equal(named.result.labels?.untrusted, true);
+  const [part] = h.store.readTx((r) => readParts(r));
+  assert.ok(part !== undefined);
+  const odd = { ...part, name: 'Lamp "x"' };
+  assert.equal(calledIn(tryFirst(odd.name), [odd]).length, 1);
   await assert.rejects(
     h.calls('rule', { name: 'Morning', rule, trigger }, { attended: false }),
     codeIs('policy_blocked'),

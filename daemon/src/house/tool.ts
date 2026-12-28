@@ -406,8 +406,10 @@ export function houseTool(p: HouseToolParts): Tool {
     );
     if ('faults' in made) {
       const faults = made.faults as unknown as JsonObject[];
+      // What is wrong is said by code. Only the name in it can be from a device, and no mistake in a form is.
+      const named = read((r) => calledIn(made.faults.map((f) => f.what).join('\n'), readParts(r)));
       return {
-        ...answer({ error: 'invalid_argument', faults }, labelsOf([], true)),
+        ...answer({ error: 'invalid_argument', faults }, labelsOf(named)),
         isError: true,
         applied: false,
       };
