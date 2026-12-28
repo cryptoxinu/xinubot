@@ -1246,7 +1246,6 @@ for (const words of [
 }
 
 const prices = '180 EUR for both passengers or, if needed and approved, up to 220 EUR for both passengers';
-const countedPrices = '180 EUR for 2 passengers or, if needed and approved, up to 220 EUR for 2 passengers';
 for (const remembered of [false, true]) {
   test(`tasks.qualifiers: neither budget takes a competing price (memory ${remembered})`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', `Hotel budget: ${prices}.`, '220 EUR', remembered);
@@ -1254,26 +1253,31 @@ for (const remembered of [false, true]) {
     else checkReply(plan, {}, ['flight budget', 'hotel budget']);
     assert.deepEqual(plan.requests, []);
   });
-
-  for (const [name, type] of [
-    ['flight budget', 'money'],
-    ['passengers', 'number'],
-  ] as const) {
-    test(`tasks.counted: competing hotel prices beside ${name} (memory ${remembered})`, async (t) => {
-      const plan = await answer(t, name, type, `Hotel budget: ${countedPrices}.`, '220 EUR', remembered);
-      if (remembered) checkDispute(plan, [hotel], [name]);
-      else checkReply(plan, {}, [name, 'hotel budget']);
-      assert.deepEqual(plan.requests, []);
-    });
-  }
 }
 
-test('tasks.counted: a separate passenger answer survives competing prices', async (t) => {
-  const words = `Hotel budget: ${countedPrices} and Passengers: 3.`;
-  const plan = await answer(t, 'passengers', 'number', words, '220 EUR');
-  checkDispute(plan, [{ name: 'passengers', value: '3', from: 'answer' }, hotel], []);
-  assert.deepEqual(plan.requests, []);
-});
+for (const who of ['2 passengers', 'the 2 passengers', 'our two passengers']) {
+  const choice = `Hotel budget: 180 EUR for ${who} or, if needed and approved, up to 220 EUR for ${who}`;
+  for (const remembered of [false, true]) {
+    for (const [name, type] of [
+      ['flight budget', 'money'],
+      ['passengers', 'number'],
+    ] as const) {
+      test(`tasks.counted: prices for ${who} beside ${name} (memory ${remembered})`, async (t) => {
+        const plan = await answer(t, name, type, `${choice}.`, '220 EUR', remembered);
+        if (remembered) checkDispute(plan, [hotel], [name]);
+        else checkReply(plan, {}, [name, 'hotel budget']);
+        assert.deepEqual(plan.requests, []);
+      });
+    }
+  }
+
+  test(`tasks.counted: a separate passenger answer survives prices for ${who}`, async (t) => {
+    const words = `${choice} and Passengers: 3.`;
+    const plan = await answer(t, 'passengers', 'number', words, '220 EUR');
+    checkDispute(plan, [{ name: 'passengers', value: '3', from: 'answer' }, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
 
 test('tasks.qualifiers: keep the independent flight amount after a qualified choice', async (t) => {
   const words = `Hotel budget: ${prices} and Flight budget: 900 EUR.`;
@@ -1282,7 +1286,7 @@ test('tasks.qualifiers: keep the independent flight amount after a qualified cho
   assert.deepEqual(plan.requests, []);
 });
 
-for (const subject of ['flights', '2 flights']) {
+for (const subject of ['flights', '2 flights', 'the 2 flights', 'those 2 flights']) {
   const label = subject === 'flights' ? 'flight' : subject;
   const evidence = `Correction: 900 EUR instead of 800 EUR, for ${subject} only.`;
   const words = `Hotel budget:\n${evidence}`;
