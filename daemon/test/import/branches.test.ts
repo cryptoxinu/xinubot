@@ -771,7 +771,9 @@ test('chats.branches: the tap remembers both an unresolved branch and an older o
   t.after(() => void Object.assign(LIMITS, { chatCount }));
   Object.assign(LIMITS, { chatCount: 1 });
   const safe = (extra: string[][]) =>
-    file(['Tomorrow.'], ['Later.'], ...extra).replace('"main"', '"first"').replace('"main"', '"second"');
+    file(['Tomorrow.'], ['Later.'], ...extra)
+      .replace('"main"', '"first"')
+      .replace('"main"', '"second"');
   const root = oldFolder(t, { [path]: safe([full]) });
   const count = await x.bring({ root });
   assert.equal((await x.list(count.id)).conversations?.count, 1);
