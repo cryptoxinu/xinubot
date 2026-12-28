@@ -220,6 +220,35 @@ import XinuCardsTesting
     #expect(rest == (coasting ? 34 : nil))
   }
 
+  /// The idle phase can see part or all of the correction before the next geometry callback.
+  @Test(arguments: [1, -1] as [CGFloat], [10, 34, -47] as [CGFloat])
+  func idleCountsOnlyTheCorrectionStillToCome(direction: CGFloat, progress: CGFloat) {
+    let rows = RowsInView()
+    var place = KeptPlace()
+    let before = KeptPlace.Look(y: 700, length: 4000, topInset: 20)
+    let first = KeptPlace.Look(y: 700, length: 7900, topInset: 20)
+    let second = KeptPlace.Look(y: 756, length: 10_900, topInset: 20)
+    let both = KeptPlace.Look(y: 7600, length: second.length, topInset: 20)
+    _ = place.move(before, before, oldest: "m3", isAtEnd: false)
+    _ = place.move(before, first, oldest: "m2", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    _ = place.move(first, second, oldest: "m1", isAtEnd: false, isRunning: true)
+    _ = place.move(second, both, oldest: "m1", isAtEnd: false, isRunning: true)
+    let measured = KeptPlace.Row(id: "read", at: 7700 + direction * 34)
+    #expect(place.correct(measured, isCoasting: true) == direction * 34)
+    rows.offset = both.y + both.topInset + direction * progress
+    let rest = rows.changed(to: .idle, place: &place)
+    if progress == 34 {
+      #expect(rest == nil)
+    } else {
+      // An ordinary coast in the other direction carries the destination along with it.
+      let target = both.y + direction * (34 + min(0, progress))
+      #expect(rest.map { rows.offset + $0 - both.topInset } == target)
+    }
+    #expect(rows.changed(to: .idle, place: &place) == nil)
+  }
+
   /// The talk hears of a scroll before its rows do. Until then a row still says where it lay.
   @Test func aRowThatHasNotHeardOfTheScrollIsNotAsked() {
     let rows = RowsInView()

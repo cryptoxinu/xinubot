@@ -332,6 +332,47 @@ import XinuProtocol
     #expect(place.endCoasting(atRest: true) == 34)
   }
 
+  /// The first correction can land before the retry of the page that asked for it.
+  @Test(arguments: [34, -34] as [CGFloat])
+  func aDelayedCorrectionCanLandBeforeThePageRetry(off: CGFloat) {
+    var place = KeptPlace()
+    let second = requestBothPages(&place)
+    let both = KeptPlace.Look(y: 7600, length: second.length)
+    let earlier = KeptPlace.Look(y: 4600, length: second.length)
+    let measured = KeptPlace.Row(id: "read", at: 7700 + off)
+    let corrected = KeptPlace.Look(y: both.y + off, length: second.length)
+    #expect(place.move(second, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(measured, isCoasting: true) == off)
+    #expect(place.move(both, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    #expect(place.move(earlier, corrected, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.owed == 0)
+    #expect(place.correct(measured, isCoasting: true) == nil)
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
+  @Test func aFirstPageRevisedBeforeTheSecondCanStillArriveLate() {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let part = KeptPlace.Look(y: 756, length: first.length)
+    let coast = KeptPlace.Look(y: 709, length: first.length)
+    let next = place.move(Self.before, first, oldest: "m2", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    #expect(next == 4600)
+    #expect(place.move(first, part, oldest: "m2", isAtEnd: false, isRunning: true) == 4600)
+    #expect(place.move(part, coast, oldest: "m2", isAtEnd: false, isRunning: true) == 4553)
+    let second = KeptPlace.Look(y: coast.y, length: 10_900)
+    let both = KeptPlace.Look(y: 7553, length: second.length)
+    let earlier = KeptPlace.Look(y: 4600, length: second.length)
+    #expect(place.move(coast, second, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    #expect(place.move(second, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.move(both, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    #expect(place.owed == 2953)
+    #expect(place.move(earlier, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(.init(id: "read", at: 7734), isCoasting: true) == 34)
+  }
+
   @Test func aDelayedFirstPageReturnsToTheRevisedDestination() {
     var place = KeptPlace()
     let second = requestBothPages(&place)
