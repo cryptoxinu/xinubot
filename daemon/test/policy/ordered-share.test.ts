@@ -1131,6 +1131,8 @@ for (const [act, text] of [
   ['Envia', 'Vermelho assim que Max confirmar'],
   ['Send', 'Red please send it quietly'],
   ['Send', 'Red at twenty past seven'],
+  ['Send', 'Red at twenty-five past seven'],
+  ['Send', 'Red at one point at seven'],
   ['Send', 'Red at five minutes to eight'],
   ['Send', 'Red at noon'],
   ['Send', 'Red at midnight'],
@@ -1228,4 +1230,14 @@ test('policy.ordered: a count in ordinary prose is not an hour', async (t) => {
   await w.end();
   assert.equal(decision.answer, 'allow');
   assert.deepEqual(x.p.service.texts(), [text]);
+});
+
+test('policy.ordered: two quotations do not hide the condition between them', async (t) => {
+  const x = await lab(t);
+  const text = 'Red” if Max agrees “Blue';
+  const w = await chat(x, `Send ${ANN}: “${text}”`, [text], [ANN]);
+  const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
+  await w.end();
+  assert.equal(decision.answer, 'ask');
+  assert.deepEqual(x.p.service.texts(), []);
 });

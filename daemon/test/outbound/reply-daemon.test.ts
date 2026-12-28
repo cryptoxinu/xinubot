@@ -261,12 +261,13 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   const prose = 'We were all friends at one point';
   const more = [
     await send('Red at twenty past seven'),
-    await send('Red as soon as Max agrees'),
     await send('Red please send it quietly'),
     await send('“Call US!”', '“Call us!”'),
     await send(prose),
+    // Repeated "as" can change the language of a subsequent draft if this one gets through.
+    await send('Red as soon as Max agrees'),
   ];
-  assert.deepEqual(more, ['needs_owner', 'needs_owner', 'needs_owner', 'needs_owner', 'succeeded']);
+  assert.deepEqual(more, ['needs_owner', 'needs_owner', 'needs_owner', 'succeeded', 'needs_owner']);
   assert.equal(questions.length, 12);
   assert.deepEqual(
     mails.taken.map((m) => m.text),

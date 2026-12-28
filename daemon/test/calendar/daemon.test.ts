@@ -132,17 +132,19 @@ test('daemon.calendar_ordered: "put dinner with Sam in and invite him" is done a
   const day = date.toLocaleString('en', { weekday: 'long' });
   const questions: string[] = [];
   /** The model that reads the order says yes, with the words that are the truth of the first message. */
-  const reads = (): Turn => {
+  const reads = (notes?: string): Turn => {
     const asked = x.heard();
     questions.push(asked);
     const message = [...asked.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
-    const quoted = { act: 'Put', receivers: ['Sam'], content: ['dinner with Sam'], time: 'now' };
+    const content = ['dinner with Sam', ...(notes === undefined ? [] : [notes])];
+    const quoted = { act: 'Put', receivers: ['Sam'], content, time: 'now' };
     const event = { begins: [`on ${day} at 7`], invites: 'invite him' };
     return says(JSON.stringify({ ordered: true, message, ...quoted, ...event }));
   };
-  const create = (title: string) => (): Turn =>
+  const create = (title: string, notes?: string) => (): Turn =>
     use('calendar', 'create', {
       ...{ title, start: { at: `${date.toString()}T19:00` }, attendees: ['Sam Reed'] },
+      ...(notes === undefined ? {} : { notes }),
     });
   next.push(create('Dinner with Sam'), reads, () => says('It is in, and Sam is invited.'));
   const words = `Put dinner with Sam on ${day} at 7 and invite him`;
@@ -161,11 +163,17 @@ test('daemon.calendar_ordered: "put dinner with Sam in and invite him" is done a
   assert.equal(await d.ask(await d.thread(), marked), 'succeeded');
   assert.deepEqual(mails.at(-1), { to: SAM, about: 'dinner with Sam', what: 'invited' });
 
+  const notes = 'Bring cake';
+  next.push(create('dinner with Sam', notes), () => reads(notes), () => says('Sam is invited.'));
+  const detailed = marked.replace('and invite', `with notes: “${notes}” and invite`);
+  assert.equal(await d.ask(await d.thread(), detailed), 'succeeded');
+  assert.deepEqual(mails.at(-1), { to: SAM, about: 'dinner with Sam', what: 'invited' });
+
   // The same yes of the model, and the owner has not said that he is invited to it.
   next.push(create('Dinner with Sam and the band'), reads);
   assert.equal(await d.ask(await d.thread(), `${words}, and tell the band`), 'needs_owner');
   assert.equal(waiting(x).length, 1);
-  assert.equal(mails.length, 2);
+  assert.equal(mails.length, 3);
 });
 
 test('daemon.calendar_killed: killed right after the service took it, the next daemon finds the event and makes no other', async (t) => {
