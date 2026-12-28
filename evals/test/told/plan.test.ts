@@ -45,7 +45,7 @@ test('told.plan: words that turn the order down are gone, and the next model doe
   assert.deepEqual([said(d), onPhone(d)], [[REVIEW], [REVIEW]]);
   assert.equal(heldIn(d.judged()[0], 'order'), ORDER);
   assert.ok(d.read().includes('the fish was cold') && !d.read().includes('rather not'), d.read());
-  assert.deepEqual(lines(d, id), ['second answers here, because main turned this down.']);
+  assert.deepEqual(lines(d, id), []);
   assert.deepEqual(marks(d), [['declined']]);
 });
 

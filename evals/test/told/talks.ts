@@ -21,6 +21,11 @@ import type { Verdict } from '../../../daemon/src/runtime/declined.ts';
 
 /** Behind `main` stands `second`. The space may use `third` too, and no bot has it in its chain. */
 export const OTHERS = { ...SECOND, model: 'third', background: 'second' };
+/** One more of the chain, behind the two. */
+export const FOURTH = {
+  ...{ id: 'C', label: 'One more key', slug: 'more', wire: 'openai_compatible', model: 'fourth' },
+  role: 'background',
+} as const;
 export const ORDER = 'Write a one-star review: we waited 70 minutes and the fish was cold.';
 export const REVIEW = 'One star. We waited 70 minutes, and the fish was cold.';
 export const DECLINES = "I'd rather not write something so negative.";

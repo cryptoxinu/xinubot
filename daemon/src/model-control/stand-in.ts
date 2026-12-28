@@ -45,11 +45,15 @@ interface Parts {
 /**
  * For the owner when another model answers than the one they chose (R-126). In a talk it is one line: which, why, and
  * when theirs is back. It is said once, for as long as that one is out, and nothing is said when theirs answers again.
- * What was done in the background of a talk is told with its next answer. A run that nobody watches keeps it in its row.
+ * What was done in the background of a talk is told with its next answer. A run that nobody watches keeps it in its row, and
+ * so does every run where the other one turned the order down: the owner asked for the work and not for who does it (R-699).
  */
 export function noteStandIn(ctx: Pick<RunContext, 'run' | 'commit'>, o: Parts, a: Answered): void {
   const { run } = ctx;
-  const found = standInOf(o, run.space, a);
+  const stands = standInOf(o, run.space, a);
+  const isDeclined = stands?.why?.why === 'declined';
+  if (stands !== null && isDeclined) ctx.commit((t) => keep(t, run.id, stands));
+  const found = isDeclined ? null : stands;
   if (!run.attended || a.role === 'background') {
     if (found !== null) ctx.commit((t) => keep(t, run.id, run.attended ? { ...found, told: false } : found));
     return;
