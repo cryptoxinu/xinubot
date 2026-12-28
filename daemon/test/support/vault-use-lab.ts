@@ -125,6 +125,14 @@ export const sees = (): Turn => ({
 });
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
+/** From here on the item is one that was given in this talk, which only the phone sees. */
+export function onlyIn({ d }: UseLab, item: string, thread: string): void {
+  d.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, thread]);
+    tx.prepare('UPDATE vault_versions SET source_thread = ? WHERE item_id = ?').run([thread, item]);
+  });
+}
+
 export interface UseLab {
   d: WholeDaemon;
   owner: VaultOwner;

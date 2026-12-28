@@ -166,8 +166,9 @@ export class Giver {
     this.#p.store().readTx((r) => {
       if (isPaused(r)) throw new EffectNotApplied();
       const { item, place } = use;
-      const now = useOf(r, readRun(r, runId), { item, field: use.fields[0], place });
-      if (now === null || !stillMay(r, use, needsAlways) || (needsAlways && !now.isAlways))
+      const run = readRun(r, runId);
+      const now = useOf(r, run, { item, field: use.fields[0], place });
+      if (now === null || !stillMay(r, use, run, needsAlways) || (needsAlways && !now.isAlways))
         throw new XinuError(
           'policy_blocked',
           'this may not be used without the owner any more. Nothing was sent; ask once more',

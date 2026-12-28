@@ -13,13 +13,15 @@ import { KINDS } from '../kinds.ts';
 import { type CommandArgs, commandPlace, commandSink, commandText } from '../sinks/command.ts';
 import { type RequestArgs, planRequest, requestSink, requestText } from '../sinks/request.ts';
 import { type Giver, type Sink, targetOf } from './give.ts';
-import { type ItemUse, type KeptItem, itemsFor, useOf } from './items.ts';
+import { type ItemUse, type KeptItem, hiddenFrom, itemsFor, useOf } from './items.ts';
 
 export const VAULT_TOOL = 'vault';
 const MOST_FOUND = 40;
 const TIMEOUT_MS = 11 * 60_000;
 /** An answer is cut here, once the value has been looked for in all of it. */
 const MAX_CHARS = 60_000;
+const NOT_SHOWN =
+  'So many more are kept, and this chat may not show them. They can be used in the chat that they were given in. If what you look for is not here, say this and not that it is not kept.';
 
 export interface VaultToolParts {
   store: () => Store;
@@ -95,7 +97,10 @@ export function vaultTool(p: VaultToolParts): Tool {
 
   function find({ query }: { query?: string }, ctx: ToolContext): ToolResult {
     const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    const all = p.store().readTx((r) => itemsFor(r, readRun(r, ctx.runId)));
+    const { all, hidden } = p.store().readTx((r) => {
+      const run = readRun(r, ctx.runId);
+      return { all: itemsFor(r, run), hidden: hiddenFrom(r, run) };
+    });
     const fit = all.filter((x) => {
       const text = JSON.stringify([x.title, x.kind, x.hint, x.places]).toLowerCase();
       return words.every((w) => text.includes(w));
@@ -103,7 +108,15 @@ export function vaultTool(p: VaultToolParts): Tool {
     const items = fit.slice(0, MOST_FOUND).map(shownOf);
     const more = fit.length - items.length;
     return {
-      content: [{ type: 'text', text: JSON.stringify({ items, ...(more > 0 ? { more } : {}) }) }],
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            ...{ items, ...(more > 0 ? { more } : {}) },
+            ...(hidden > 0 ? { notShownHere: hidden, note: NOT_SHOWN } : {}),
+          }),
+        },
+      ],
       origin: 'system',
       labels: { ...NONE, private: true, privateSources: ['vault'] },
     };

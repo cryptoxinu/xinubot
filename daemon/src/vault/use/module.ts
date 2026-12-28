@@ -15,6 +15,7 @@ import { type Tx, openOf } from '../../store/index.ts';
 import type {} from '../../tools/shell/module.ts';
 import { SIGN_IN_TOOL } from '../../tools/sign-in/sign-in-tool.ts';
 import type { ToolResult } from '../../tools/types.ts';
+import { vaultTalk } from '../visibility.ts';
 import type {} from '../../web/module.ts';
 import { Http } from '../../web/http.ts';
 import { Giver } from './give.ts';
@@ -208,7 +209,7 @@ function signInOn(h: Host, offers: Offers, fill?: UseParts['fill']): VaultSignIn
 }
 
 /** Once a day for one item. */
-function tellOfMany(t: Tx, item: string, now: number): void {
+export function tellOfMany(t: Tx, item: string, now: number): void {
   if (usesSince(t, item, now - HOUR_MS) <= MANY) return;
   const row = t.prepare('SELECT title, space FROM vault_items WHERE id = ?').get([item]);
   if (row === undefined) return;
@@ -221,6 +222,8 @@ function tellOfMany(t: Tx, item: string, now: number): void {
     )
     .get([now - DAY_MS, text]);
   if (told !== undefined) return;
-  const threadId = noticeThread(t, [space]);
+  // What only one talk may show is named in no other.
+  const talk = vaultTalk(t, item);
+  const threadId = talk === '' ? noticeThread(t, [space]) : talk;
   if (threadId !== null) putNotice(t, { code: 'vault_many_uses', text, threadId });
 }

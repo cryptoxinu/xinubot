@@ -10531,7 +10531,8 @@ which a command line or a device in question had a word asks each time, whatever
 **R-671. A sign-in with a kept login goes through the one tool `sign_in` (L82a).** A bot names a connection or a site and
 never an item: code finds the login that is kept for that very origin and for this bot. Where there are two that fit,
 where the page is another one than the last time, or where a login was refused, nothing is typed and the owner signs in by
-hand as before. A login goes out once in a run. A stop after it was sent leaves "not known", and it is not sent again by
+hand as before. A login that only one talk may show (R-691) is typed for work that began there and for no other, and a
+notice about it stands there too. A login goes out once in a run. A stop after it was sent leaves "not known", and it is not sent again by
 itself.
 
 **R-672. The key for one use comes from Xinu Host, and its signature says so (L82a).** A device wraps the item's key only

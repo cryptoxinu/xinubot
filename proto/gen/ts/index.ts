@@ -1803,8 +1803,8 @@ export interface VaultChip {
 
 export type VaultChoice = "always" | "ask" | "never";
 
-/** `not_paid`: a purchase that was asked about and not made. */
-export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed";
+/** `not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked. */
+export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed" | "not_known";
 
 /** One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's. */
 export interface VaultUse {

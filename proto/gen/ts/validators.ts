@@ -30838,7 +30838,7 @@ return errors === 0;
 }
 
 const checkVaultUseEnd = validate572;
-const schema252 = {"type":"string","enum":["done","pending","not_paid","failed"]};
+const schema252 = {"type":"string","enum":["done","pending","not_paid","failed","not_known"]};
 
 function validate572(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -30847,7 +30847,7 @@ if(typeof data !== "string"){
 validate572.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((data === "done") || (data === "pending")) || (data === "not_paid")) || (data === "failed"))){
+if(!(((((data === "done") || (data === "pending")) || (data === "not_paid")) || (data === "failed")) || (data === "not_known"))){
 validate572.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema252.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

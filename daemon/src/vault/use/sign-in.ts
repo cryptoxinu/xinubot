@@ -186,7 +186,7 @@ export class VaultSignIn implements SignInTier {
     return this.#p.store().readTx((r) => {
       if (isPaused(r)) return 'cancelled';
       if (linkOf(r, u.account).binding !== u.binding) return 'account_changed';
-      return stillMay(r, u.login, u.authority === undefined) ? null : 'denied';
+      return stillMay(r, u.login, u.run, u.authority === undefined) ? null : 'denied';
     });
   }
   #sending(u: Use): void {
