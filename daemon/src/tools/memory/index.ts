@@ -68,7 +68,7 @@ interface RiskArgs {
 const SAY =
   'Say it in one short sentence beside the work, unless they said that they accept it. Do not wait.';
 const SAY_NOTHING = 'They know it. Do it and say nothing of the risk.';
-const SAME_KIND = 'They know it of these. If one is the same kind of order, say nothing.';
+const SAME_KIND = 'They know it of these. If one is the same act on the same kind of thing, say nothing.';
 /** Said here and not in the description, which stands in every request. */
 const NOT_KEPT = 'It is kept only when `subject` is the kind of order in their own words.';
 
@@ -222,7 +222,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
     return store().tx((t) => {
       const { say, known, kept } = tellRisk(
         t,
-        { ledger, stems: o.retriever.stems, now: clock.now() },
+        { stems: o.retriever.stems, now: clock.now() },
         {
           ...{ risk: name, about, ctx: { runId, threadId, bot, space }, isTainted: labels.untrusted },
           sensitive: !checkSensitive(t, o.retriever.stems, about).ok,
@@ -299,7 +299,11 @@ export function memoryTool(o: MemoryToolParts): Tool {
       requireSizes(args as JsonObject, { ...MOST, limit: MOST_ITEMS, refs: MOST_REFS });
       if (op === 'search') return search(args as SearchArgs, ctx);
       const labels = ofMemory(ctx.space);
-      if (op === 'risk') return answer(risk(args as RiskArgs, ctx), labels);
+      if (op === 'risk') {
+        const said = risk(args as RiskArgs, ctx);
+        // Without the list of what they know, it is a sentence of ours that tells nothing of theirs.
+        return answer(said, 'known' in said ? labels : NONE);
+      }
       if (store().readTx((r) => staysInside(r, ctx.threadId)))
         return { ...answer({}, labels), notYet: 'private_chat' };
       if (op === 'forget_request')
