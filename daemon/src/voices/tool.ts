@@ -47,7 +47,7 @@ const SCHEMA = {
     attachments: {
       type: 'array',
       items: { type: 'object' },
-      description: 'Chat file name, sha256 and public description for X.',
+      description: 'Chat filename, sha256, public X description.',
     },
     replaces: {
       type: 'object',
@@ -236,7 +236,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Mail, Slack, text or X in the owner's voice. Goal and facts only. `conversation` reads this thread.",
+      "Write, tell or answer in the owner's voice. Mail, Slack, text or X. Goal and facts. `conversation`: read.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {
