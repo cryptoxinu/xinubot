@@ -3,7 +3,9 @@ import Testing
 
 @testable import Installations
 
-@Test("remove.order and receipt.fields: a signed word is enough, and services are told before the keys go")
+@Test(
+  "remove.order and receipt.fields: a signed word is enough, and services are told before the keys go"
+)
 func order() throws {
   let host = try FakeHost()
   defer { host.clean() }
@@ -26,7 +28,9 @@ func order() throws {
   #expect(one.text.contains("the person's own copy and their recovery key"))
 }
 
-@Test("remove.resumes: broken off at each step, a second run ends it, and the key stays as long as the volume does")
+@Test(
+  "remove.resumes: broken off at each step, a second run ends it, and the key stays as long as the volume does"
+)
 func resumes() throws {
   for step in ["deleteVolume", "deleteAccount", "forgetTraces"] {
     let host = try FakeHost()
@@ -39,7 +43,9 @@ func resumes() throws {
     one.answers = names + [Command.discardWords, "yes"]
     #expect(one.run("remove", "--discard", "1") == 1)
     #expect(one.text.contains("step 5 did not work"), "\(one.text)")
-    #expect(FileManager.default.fileExists(atPath: host.paths.key(record.account)) == (step == "deleteVolume"))
+    #expect(
+      FileManager.default.fileExists(atPath: host.paths.key(record.account))
+        == (step == "deleteVolume"))
     one.answers = ["wrong"]
     #expect(one.run("remove", "--discard", "1") == 1)
     one.answers = names + ["yes"]
@@ -51,7 +57,8 @@ func resumes() throws {
   }
 }
 
-@Test("remove.offline: one that cannot run is removed too, and the receipt says what nobody confirmed")
+@Test(
+  "remove.offline: one that cannot run is removed too, and the receipt says what nobody confirmed")
 func offline() throws {
   let host = try FakeHost()
   defer { host.clean() }
@@ -59,7 +66,9 @@ func offline() throws {
   host.signedIn.remove(record.uid)
   host.running[record.uid] = []
   let one = Operator(host)
-  one.answers = [record.account, String(record.volumeUUID.prefix(8)), "1", Command.discardWords, ""]
+  one.answers = [
+    record.account, String(record.volumeUUID.prefix(8)), "1", Command.discardWords, "",
+  ]
   #expect(one.run("remove", "--discard", "1") == 0, "\(one.text)")
   #expect(one.text.contains("connections at services: it was not running"))
   #expect(one.text.contains("the operator typed that the data is given up"))

@@ -3,9 +3,10 @@ import Testing
 
 @testable import Installations
 
-private func standing(_ host: FakeHost, _ record: HostedRecord, _ change: (inout HostedRecord) -> Void = { _ in },
-  bound: Bool = true, marked: Bool = true) -> Standing
-{
+private func standing(
+  _ host: FakeHost, _ record: HostedRecord, _ change: (inout HostedRecord) -> Void = { _ in },
+  bound: Bool = true, marked: Bool = true
+) -> Standing {
   var seen = record
   change(&seen)
   return Registry(host.paths).standing(
@@ -82,7 +83,9 @@ func generationOnce() throws {
   defer { host.clean() }
   let record = try host.hosted()
   let one = Operator(host)
-  one.answers = [record.account, String(record.volumeUUID.prefix(8)), "1", Command.discardWords, "yes"]
+  one.answers = [
+    record.account, String(record.volumeUUID.prefix(8)), "1", Command.discardWords, "yes",
+  ]
   #expect(one.run("remove", "--discard", "1") == 0, "\(one.text)")
   #expect(try Registry(host.paths).nextGeneration() == 2)
   #expect(one.run("start", "1") == 1)

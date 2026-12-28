@@ -67,7 +67,9 @@ func levels() {
   #expect(clock.warden.file.level == .red)
 }
 
-@Test("warden.stops_account, warden.switches_off: over its budget for thirty seconds, and off after the third time")
+@Test(
+  "warden.stops_account, warden.switches_off: over its budget for thirty seconds, and off after the third time"
+)
 func stops() {
   var clock = Clock()
   clock.memoryMB = 3600
@@ -95,7 +97,8 @@ func disk() {
   #expect(clock.run(seconds: 5).map(\.1) == [.stop(generation: 1, uid: 30_002)])
 }
 
-@Test("a guest of the operator's runs only while nobody uses the hosted one and there is room for both")
+@Test(
+  "a guest of the operator's runs only while nobody uses the hosted one and there is room for both")
 func guest() {
   var clock = Clock()
   clock.room.freeMB = 16_500
@@ -118,7 +121,8 @@ func leavesOthers() throws {
   defer { host.clean() }
   let record = try host.hosted()
   let own = host.own
-  host.running[record.uid]?.append(.init(pid: 104, memoryMB: 4000, cpuMs: 0, isOfInstallation: true))
+  host.running[record.uid]?.append(
+    .init(pid: 104, memoryMB: 4000, cpuMs: 0, isOfInstallation: true))
   var round = WardenRound(host, host.paths)
   for _ in 0..<8 {
     host.clock += 5000
@@ -146,7 +150,9 @@ func unreadable() throws {
   defer { host.clean() }
   let reader = LevelReader(host.paths, generation: 1)
   #expect(reader.read(now: host.clock) == .red)
-  let put = { (file: LevelFile) in try RootFile.write(json(file), to: host.paths.level(1), mode: 0o644) }
+  let put = { (file: LevelFile) in
+    try RootFile.write(json(file), to: host.paths.level(1), mode: 0o644)
+  }
   try put(.init(level: .green, at: host.clock))
   #expect(reader.read(now: host.clock) == .green)
   #expect(reader.read(now: host.clock + 200_000) == .red)
@@ -175,7 +181,9 @@ func heavy() throws {
 
 @Test("hosted.unsupported: the helper's own no, without a look at any permission")
 func profile() {
-  for name in ["desktop.click", "apple.messages.send", "files.read", "vm.start", "system.file_find"] {
+  for name in [
+    "desktop.click", "apple.messages.send", "files.read", "vm.start", "system.file_find",
+  ] {
     #expect(HostedProfile.refuses(name), "\(name)")
   }
   for name in ["system.health", "system.level", "vault.seal", "docs.start", "system.file_place"] {

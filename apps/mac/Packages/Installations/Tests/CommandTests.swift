@@ -7,7 +7,9 @@ private let confirmed = { (record: HostedRecord) in
   [record.account, String(record.volumeUUID.prefix(8)), String(record.generation)]
 }
 
-@Test("lifecycle.add_remove: one act makes all of it, one act takes all of it, and the operator's own is as before")
+@Test(
+  "lifecycle.add_remove: one act makes all of it, one act takes all of it, and the operator's own is as before"
+)
 func addRemove() throws {
   let host = try FakeHost()
   defer { host.clean() }
@@ -31,7 +33,9 @@ func addRemove() throws {
   #expect(host.touchedOwn == [])
 }
 
-@Test("operator.own_refused: no act reaches the operator's own, by a number, a name or a changed record")
+@Test(
+  "operator.own_refused: no act reaches the operator's own, by a number, a name or a changed record"
+)
 func ownRefused() throws {
   let host = try FakeHost()
   defer { host.clean() }
@@ -43,8 +47,14 @@ func ownRefused() throws {
 
   // A record that somebody has led to the operator's own account, or to its volume.
   let forged: [(inout HostedRecord) -> Void] = [
-    { $0.uid = 21_000; $0.accountUUID = host.all[1].uuid },
-    { $0.uid = 501; $0.accountUUID = host.all[0].uuid },
+    {
+      $0.uid = 21_000
+      $0.accountUUID = host.all[1].uuid
+    },
+    {
+      $0.uid = 501
+      $0.accountUUID = host.all[0].uuid
+    },
     { $0.volumeUUID = host.disks[0].uuid },
   ]
   for (n, change) in forged.enumerated() {
@@ -54,10 +64,13 @@ func ownRefused() throws {
     for act in [["remove", "--discard", "1"], ["place", "1", host.ownApp], ["start", "1"]] {
       one.answers = confirmed(other) + [Command.discardWords, "yes"]
       let asked = try #require(Asked.read(act))
-      #expect(Command(
-        host, host.paths, ownApp: host.ownApp, operatorUid: 501,
-        talk: .init(say: { _ in }, ask: { _ in one.answers.isEmpty ? nil : one.answers.removeFirst() }, wait: { _ in })
-      ).run(asked) == 1, "\(act) with forged record \(n)")
+      #expect(
+        Command(
+          host, host.paths, ownApp: host.ownApp, operatorUid: 501,
+          talk: .init(
+            say: { _ in }, ask: { _ in one.answers.isEmpty ? nil : one.answers.removeFirst() },
+            wait: { _ in })
+        ).run(asked) == 1, "\(act) with forged record \(n)")
     }
     if n < 2 { #expect(one.run("stop", "1") == 1) }
   }
@@ -74,7 +87,8 @@ func removeAsks() throws {
   let one = Operator(host)
   let right = confirmed(record)
   let wrong: [[String]] = [
-    [], ["xinubot"] + right.dropFirst(), [right[0], "00000000", right[2]], [right[0], right[1], "2"],
+    [], ["xinubot"] + right.dropFirst(), [right[0], "00000000", right[2]],
+    [right[0], right[1], "2"],
     right + ["yes"],
   ]
   for answers in wrong {
@@ -91,7 +105,8 @@ func removeAsks() throws {
 @Test("add.undo: whatever fails, what was made before it is taken away, and the number is spent")
 func addUndo() throws {
   for step in [
-    "makeAccount", "makeKey", "makeVolume", "openVolume", "copy", "give", "letRead", "startAtSignIn",
+    "makeAccount", "makeKey", "makeVolume", "openVolume", "copy", "give", "letRead",
+    "startAtSignIn",
   ] {
     let host = try FakeHost()
     defer { host.clean() }
@@ -102,7 +117,9 @@ func addUndo() throws {
     #expect(one.run("add", "--name", "Sam") == 1, "\(step)")
     #expect(host.all.count == 2 && host.disks.count == 1, "\(step)")
     #expect(host.record(1) == nil && host.own == own, "\(step)")
-    for path in [host.paths.home(ofVolume: "xinuhosted1"), host.paths.releases(1), host.paths.drop(1)] {
+    for path in [
+      host.paths.home(ofVolume: "xinuhosted1"), host.paths.releases(1), host.paths.drop(1),
+    ] {
       #expect(!FileManager.default.fileExists(atPath: path), "\(step): \(path)")
     }
     #expect(try Registry(host.paths).nextGeneration() == 2, "\(step)")
@@ -136,7 +153,8 @@ func limits() throws {
   let one = Operator(host)
   #expect(one.run("limits", "1", "--peak-mb", "3000", "--runs", "1") == 0, "\(one.text)")
   #expect(host.record(1)?.limits == .init(diskGB: 30, peakMB: 3000, runs: 1))
-  #expect(one.run("limits", "1", "--peak-mb", "7500") == 1 && one.text.contains("are needed for both"))
+  #expect(
+    one.run("limits", "1", "--peak-mb", "7500") == 1 && one.text.contains("are needed for both"))
   host.disks[1].usedGB = 20
   #expect(one.run("limits", "1", "--disk-gb", "10") == 1 && one.text.contains("uses 20 GB already"))
 }
@@ -153,30 +171,38 @@ func stopOne() throws {
   #expect(host.running[record.uid]?.map(\.pid) == [100])
   #expect(host.record(1)?.off?.why == .operator)
   #expect(host.signedIn.contains(record.uid))
-  #expect(host.did.filter { $0.hasPrefix("end") } == [
-    "end \(record.uid) 101,102,103 asked", "end \(record.uid) 101,102,103 by force",
-  ])
+  #expect(
+    host.did.filter { $0.hasPrefix("end") } == [
+      "end \(record.uid) 101,102,103 asked", "end \(record.uid) 101,102,103 by force",
+    ])
   #expect(host.own == own)
   let lines = ActLog(host.paths).all().filter { $0.kind == .stop }
   #expect(lines.count == 1 && lines[0].appliedAt != nil && lines[0].result == "done")
   #expect(one.run("start", "1") == 0 && host.record(1)?.off == nil)
 }
 
-@Test("list.hostile_status and list.old_status: nothing that an installation wrote is printed but words of the lists")
+@Test(
+  "list.hostile_status and list.old_status: nothing that an installation wrote is printed but words of the lists"
+)
 func hostileStatus() throws {
   let host = try FakeHost()
   defer { host.clean() }
   let record = try host.hosted()
   let one = Operator(host)
   let mark = "QX7MARKZ"
-  for hostile in ["\(mark)", "\u{1B}[2J\(mark)", "$(touch \(mark))", "fault:\(mark)", "1.0.0-\(mark)", "../\(mark)"] {
+  for hostile in [
+    "\(mark)", "\u{1B}[2J\(mark)", "$(touch \(mark))", "fault:\(mark)", "1.0.0-\(mark)",
+    "../\(mark)",
+  ] {
     let all: [String: Any] = [
       "v": 1, "at": host.clock, "state": hostile, "appVersion": hostile, "installId": hostile,
       "daemonKeyHash": hostile, "linkId": hostile, "startedAt": hostile, "carriedAt": hostile,
-      "ready": ["version": hostile, "digest": hostile], "retire": ["choice": hostile, "set": hostile],
+      "ready": ["version": hostile, "digest": hostile],
+      "retire": ["choice": hostile, "set": hostile],
       "restoredFrom": hostile, hostile: hostile,
     ]
-    try JSONSerialization.data(withJSONObject: all).write(to: URL(fileURLWithPath: host.paths.status(1)))
+    try JSONSerialization.data(withJSONObject: all).write(
+      to: URL(fileURLWithPath: host.paths.status(1)))
     for act in [["list"], ["invite", "1"], ["stop", "1"], ["start", "1"], ["remove", "1"]] {
       let asked = try #require(Asked.read(act))
       var said: [String] = []
@@ -241,7 +267,8 @@ func invite() throws {
   #expect(one.run("invite", "1") == 0, "\(one.text)")
   let body = one.text.replacingOccurrences(of: "xinubot://join/", with: "")
     .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-  let bytes = try #require(Data(base64Encoded: body + String(repeating: "=", count: (4 - body.count % 4) % 4)))
+  let bytes = try #require(
+    Data(base64Encoded: body + String(repeating: "=", count: (4 - body.count % 4) % 4)))
   let sent = try JSONDecoder().decode(Invitation.self, from: bytes)
   #expect(sent.hosted && sent.generation == 1 && sent.operatorName == "Sam")
   #expect(sent.link.id == String(repeating: "e", count: 64))

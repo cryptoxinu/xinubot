@@ -15,7 +15,8 @@ public enum HostedProfile {
   }
 
   /// A device that may not be let in: another Mac that works for the bot, and an approval key on a Mac that runs Xinu Host.
-  public static func refuses(deviceKind: String, hostInstalled: Bool, hasApprovalKey: Bool) -> Bool {
+  public static func refuses(deviceKind: String, hostInstalled: Bool, hasApprovalKey: Bool) -> Bool
+  {
     deviceKind == "node" || (hostInstalled && hasApprovalKey)
   }
 }

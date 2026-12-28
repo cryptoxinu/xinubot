@@ -277,7 +277,9 @@ public struct WardenRound {
 
   private mutating func write(_ look: WardenLook, _ deeds: [WardenDeed]) throws {
     let level = warden.file.level
-    if deeds.isEmpty, let written, written.level == level, look.at - written.at < Self.writeMs { return }
+    if deeds.isEmpty, let written, written.level == level, look.at - written.at < Self.writeMs {
+      return
+    }
     written = (level, look.at)
     try RootFile.write(json(warden.file), to: paths.warden, mode: 0o600)
     try RootFile.write(json(warden.notice(look)), to: paths.host, mode: 0o644)
@@ -292,10 +294,14 @@ public struct WardenRound {
   private func act(_ deed: WardenDeed, _ wait: (Int) -> Void) throws {
     switch deed {
     case .stop(let generation, let uid):
-      guard case .hosted(let record)? = registry.entry(generation), record.uid == uid else { return }
+      guard case .hosted(let record)? = registry.entry(generation), record.uid == uid else {
+        return
+      }
       try Self.stop(record, system, wait)
     case .switchOff(let generation):
-      guard case .hosted(var record)? = registry.entry(generation), record.off == nil else { return }
+      guard case .hosted(var record)? = registry.entry(generation), record.off == nil else {
+        return
+      }
       record.off = .init(at: system.now(), why: .warden)
       try registry.write(record)
     }
@@ -305,7 +311,8 @@ public struct WardenRound {
   /// once more, as what is ended may have begun something in the meantime. macOS starts services of its own for whoever is
   /// signed in, so what counts at the end is that nothing of the installation is left. `andSession`: at a removal.
   static func stop(
-    _ record: HostedRecord, _ system: any HostSystem, andSession: Bool = false, _ wait: (Int) -> Void
+    _ record: HostedRecord, _ system: any HostSystem, andSession: Bool = false,
+    _ wait: (Int) -> Void
   ) throws {
     let running = {
       try system.processes(of: record.uid, releases: record.releaseDir, data: record.dataRoot)
@@ -322,6 +329,8 @@ public struct WardenRound {
       wait(500)
       if !andSession, try !running().contains(where: \.isOfInstallation) { return }
     }
-    guard try running().isEmpty else { throw ActFault("programs of \(record.account) go on running") }
+    guard try running().isEmpty else {
+      throw ActFault("programs of \(record.account) go on running")
+    }
   }
 }

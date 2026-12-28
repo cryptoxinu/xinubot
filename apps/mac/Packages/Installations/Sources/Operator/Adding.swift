@@ -3,7 +3,9 @@ import Foundation
 /// One act that makes the whole of it, and undoes each step when a later one fails (R-249, point 1).
 extension Command {
   func add(_ name: String) throws {
-    if try beginWarden() { throw ActFault("this Mac is measured from now on. Come back after a day of its usual work") }
+    if try beginWarden() {
+      throw ActFault("this Mac is measured from now on. Come back after a day of its usual work")
+    }
     let entries = try registry.entries()
     if entries.contains(where: { if case .damaged = $0 { true } else { false } }) {
       throw ActFault("a record in the registry is damaged. Nothing was changed")
@@ -22,7 +24,9 @@ extension Command {
       try !system.volumes().contains(where: { $0.name == volumeName }),
       !FileManager.default.fileExists(atPath: paths.home(ofVolume: accountName))
     else {
-      throw ActFault("there is an account, a volume or a folder with the name of number \(generation) already. Nothing was changed")
+      throw ActFault(
+        "there is an account, a volume or a folder with the name of number \(generation) already. Nothing was changed"
+      )
     }
 
     try logged(.add, generation, shows: false) {
@@ -41,8 +45,12 @@ extension Command {
     }
     talk.say("number \(generation) is made. What only you can do now:")
     talk.say("  1. Sign in to \(accountName) at this Mac once. Do not sign in to iCloud there")
-    talk.say("  2. Lock the screen and do not sign out. After each restart of this Mac, sign in there again")
-    talk.say("  3. `xinu-install invite \(generation)` gives the invitation for the person. Send it to them")
+    talk.say(
+      "  2. Lock the screen and do not sign out. After each restart of this Mac, sign in there again"
+    )
+    talk.say(
+      "  3. `xinu-install invite \(generation)` gives the invitation for the person. Send it to them"
+    )
     talk.say("  4. When they join, read them the code that Xinu Host shows in that account")
   }
 

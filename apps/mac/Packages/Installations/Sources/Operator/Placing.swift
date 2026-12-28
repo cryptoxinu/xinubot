@@ -47,10 +47,13 @@ extension Command {
     let made = try system.check(build: build)
     let status = status(bound.record)
     // Without an owner there is nobody whose word it would need, and nothing that could be lost.
-    let isEmpty = bound.record.installId == nil || (status?.fresh == true && status?.carriedAt == nil)
+    let isEmpty =
+      bound.record.installId == nil || (status?.fresh == true && status?.carriedAt == nil)
     if !isEmpty || status?.ready != nil {
       guard let ready = status?.ready, ready == made else {
-        throw ActFault("the person has not agreed to version \(made.version) yet, or their bot has not made its backup for it. Nothing was changed. They see \"A new version is ready\" in the app")
+        throw ActFault(
+          "the person has not agreed to version \(made.version) yet, or their bot has not made its backup for it. Nothing was changed. They see \"A new version is ready\" in the app"
+        )
       }
     }
     let from = placed(generation)
@@ -58,7 +61,8 @@ extension Command {
     let runs = try system.isSignedIn(bound.record.uid) && bound.record.off == nil
     try logged(.place, generation) {
       var journal = Journal(
-        op: UUID().uuidString.lowercased(), from: from, to: made.version, step: .ready, ranBefore: runs)
+        op: UUID().uuidString.lowercased(), from: from, to: made.version, step: .ready,
+        ranBefore: runs)
       try journal.write(paths, generation)
       try bring(build, made.version, generation)
       try turn(bound, &journal, to: made.version, step: .placed)
@@ -83,7 +87,9 @@ extension Command {
     talk.say("back")
   }
 
-  private func turn(_ bound: Bound, _ journal: inout Journal, to version: String, step: Journal.Step)
+  private func turn(
+    _ bound: Bound, _ journal: inout Journal, to version: String, step: Journal.Step
+  )
     throws
   {
     let generation = bound.record.generation
@@ -116,6 +122,7 @@ extension Command {
     record.off = .init(at: system.now(), why: .operator)
     try registry.write(record)
     try WardenRound.stop(record, system, talk.wait)
-    return "needs_operator: version \(journal.to) did not say that it runs, so it was stopped. `place --back \(generation)` brings the one before"
+    return
+      "needs_operator: version \(journal.to) did not say that it runs, so it was stopped. `place --back \(generation)` brings the one before"
   }
 }

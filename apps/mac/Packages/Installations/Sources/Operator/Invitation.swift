@@ -41,7 +41,8 @@ public struct Invitation: Codable, Sendable, Equatable {
     else { return [] }
     return Array(
       all.filter {
-        ["own", "free"].contains($0.kind) && $0.url.hasPrefix("https://") && $0.url.utf8.count <= 256
+        ["own", "free"].contains($0.kind) && $0.url.hasPrefix("https://")
+          && $0.url.utf8.count <= 256
       }.prefix(4))
   }
 }

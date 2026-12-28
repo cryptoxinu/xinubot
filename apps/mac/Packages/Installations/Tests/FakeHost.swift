@@ -11,7 +11,8 @@ final class FakeHost: HostSystem {
   var clock = 1_800_000_000_000
   var all: [HostAccount] = [
     .init(name: "owner", uid: 501, uuid: UUID().uuidString, home: "/x/owner", isAdmin: true),
-    .init(name: "xinubot", uid: 21_000, uuid: UUID().uuidString, home: "/x/xinubot", isAdmin: false),
+    .init(
+      name: "xinubot", uid: 21_000, uuid: UUID().uuidString, home: "/x/xinubot", isAdmin: false),
   ]
   var disks: [HostVolume] = [
     .init(name: "XinuBot-xinubot", uuid: UUID().uuidString, usedGB: 12, openAt: "/own/data")
@@ -32,9 +33,11 @@ final class FakeHost: HostSystem {
   var isStubborn = false
 
   init() throws {
-    base = FileManager.default.temporaryDirectory.appendingPathComponent("xinu-host-\(UUID().uuidString)")
+    base = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "xinu-host-\(UUID().uuidString)")
     let root = base.path
-    paths = HostPaths(root: "\(root)/host", volumes: "\(root)/home", jobs: "\(root)/jobs", homes: "\(root)/users")
+    paths = HostPaths(
+      root: "\(root)/host", volumes: "\(root)/home", jobs: "\(root)/jobs", homes: "\(root)/users")
     for one in [paths.root, paths.volumes, paths.jobs, paths.homes] {
       try FileManager.default.createDirectory(atPath: one, withIntermediateDirectories: true)
     }
@@ -84,7 +87,9 @@ final class FakeHost: HostSystem {
     try doing("makeKey", "")
     try RootFile.write(Data("secret".utf8), to: path, mode: 0o400)
   }
-  func openVolume(_ volume: HostVolume, at place: String, for account: HostAccount, job: String) throws {
+  func openVolume(_ volume: HostVolume, at place: String, for account: HostAccount, job: String)
+    throws
+  {
     try doing("openVolume", volume.name)
     let n = disks.firstIndex { $0.uuid == volume.uuid }!
     disks[n].openAt = place
@@ -100,7 +105,8 @@ final class FakeHost: HostSystem {
     running[uid] ?? []
   }
   func end(_ pids: [Int32], of uid: UInt32, force: Bool) {
-    did.append("end \(uid) \(pids.map(String.init).joined(separator: ",")) \(force ? "by force" : "asked")")
+    did.append(
+      "end \(uid) \(pids.map(String.init).joined(separator: ",")) \(force ? "by force" : "asked")")
     if force || !isStubborn { running[uid]?.removeAll { pids.contains($0.pid) } }
     if running[uid]?.contains(where: \.isSession) != true { signedIn.remove(uid) }
   }
@@ -124,7 +130,9 @@ final class FakeHost: HostSystem {
   }
   func letRead(_ account: HostAccount, _ path: String) throws { try doing("letRead", account.name) }
   func give(_ account: HostAccount, folder path: String) throws { try doing("give", account.name) }
-  func startAtSignIn(_ account: HostAccount, app: String) throws { try doing("startAtSignIn", account.name) }
+  func startAtSignIn(_ account: HostAccount, app: String) throws {
+    try doing("startAtSignIn", account.name)
+  }
   func forgetTraces(of account: HostAccount) throws { try doing("forgetTraces", account.name) }
 }
 
@@ -143,7 +151,8 @@ final class Operator {
     let command = Command(
       host, host.paths, ownApp: host.ownApp, operatorUid: 501,
       talk: .init(
-        say: { self.said.append($0) }, ask: { _ in self.answers.isEmpty ? nil : self.answers.removeFirst() },
+        say: { self.said.append($0) },
+        ask: { _ in self.answers.isEmpty ? nil : self.answers.removeFirst() },
         wait: { ms in
           self.host.clock += ms
           self.waits(ms)
@@ -159,7 +168,8 @@ extension FakeHost {
     var file = WardenFile()
     file.at = clock
     file.hours = (0..<hours).map {
-      .init(at: clock / 3_600_000 * 3_600_000 - $0 * 3_600_000, freeMB: freeMB, freeDiskGB: freeDiskGB)
+      .init(
+        at: clock / 3_600_000 * 3_600_000 - $0 * 3_600_000, freeMB: freeMB, freeDiskGB: freeDiskGB)
     }
     try RootFile.write(json(file), to: paths.warden, mode: 0o600)
     try RootFile.write(Data(), to: paths.wardenJob, mode: 0o644)
@@ -199,14 +209,20 @@ extension FakeHost {
   /// Everything of the operator's own, to be the same before and after.
   var own: [String] {
     let files = FileManager.default
-    let kept = files.contents(atPath: paths.list("xinubot")).map { String(decoding: $0, as: UTF8.self) }
-    return ["\(all.prefix(2))", "\(disks.first!)", kept ?? "gone", "\(running[501]!)", "\(running[21_000]!)"]
+    let kept = files.contents(atPath: paths.list("xinubot")).map {
+      String(decoding: $0, as: UTF8.self)
+    }
+    return [
+      "\(all.prefix(2))", "\(disks.first!)", kept ?? "gone", "\(running[501]!)",
+      "\(running[21_000]!)",
+    ]
   }
   /// Whether an act named something of the operator's own.
   var touchedOwn: [String] {
     did.filter {
       $0.hasSuffix(" owner") || $0.hasSuffix(" xinubot") || $0.contains("XinuBot-xinubot")
-        || $0.hasPrefix("end 501 ") || $0.hasPrefix("end 21000 ") || $0.hasSuffix(".open-volume.xinubot")
+        || $0.hasPrefix("end 501 ") || $0.hasPrefix("end 21000 ")
+        || $0.hasSuffix(".open-volume.xinubot")
     }
   }
 }

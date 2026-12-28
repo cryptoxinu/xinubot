@@ -3,7 +3,8 @@ import Foundation
 /// How far a removal came. A second run goes on from the step that failed (L70, rule 32).
 struct Removal: Codable, Equatable {
   enum Step: Int, Codable, CaseIterable {
-    case told = 1, link, services, stopped, deleted, marked, relay, receipt
+    case told = 1
+    case link, services, stopped, deleted, marked, relay, receipt
   }
   var record: HostedRecord
   var account: String
@@ -22,7 +23,9 @@ extension Command {
   /// What has to be typed when nobody has signed that they have their copy or give the data up.
   static let discardWords = "give up the data"
 
-  private func removalPath(_ generation: Int) -> String { "\(paths.root)/removals/\(generation).json" }
+  private func removalPath(_ generation: Int) -> String {
+    "\(paths.root)/removals/\(generation).json"
+  }
   private func unfinished(_ generation: Int) -> Removal? {
     FileManager.default.contents(atPath: removalPath(generation))
       .flatMap { try? JSONDecoder().decode(Removal.self, from: $0) }
@@ -38,14 +41,20 @@ extension Command {
       let bound = try bound(generation)
       let status = status(bound.record)
       if !discard, status?.retire == nil {
-        throw ActFault("the person has not signed in the app that they leave. Nothing was changed. If they cannot, and the data is given up: xinu-install remove --discard \(generation)")
+        throw ActFault(
+          "the person has not signed in the app that they leave. Nothing was changed. If they cannot, and the data is given up: xinu-install remove --discard \(generation)"
+        )
       }
       talk.say("This deletes for good, on this Mac:")
       talk.say("  the account \(bound.account.name) with its home folder \(bound.account.home)")
-      talk.say("  the volume \(bound.volume.name), \(bound.volume.uuid.prefix(8)), with \(bound.volume.usedGB) GB: everything that bot knows")
+      talk.say(
+        "  the volume \(bound.volume.name), \(bound.volume.uuid.prefix(8)), with \(bound.volume.usedGB) GB: everything that bot knows"
+      )
       talk.say("  its own copy of the app, its record and its folders. Your own bot is not touched")
       try confirm(bound.record)
-      if discard, talk.ask("Nobody has signed for this. Type: \(Self.discardWords)") != Self.discardWords {
+      if discard,
+        talk.ask("Nobody has signed for this. Type: \(Self.discardWords)") != Self.discardWords
+      {
         throw ActFault("Nothing was changed")
       }
       removal = Removal(
@@ -58,7 +67,9 @@ extension Command {
         do {
           try take(step, &removal)
         } catch let fault as ActFault {
-          throw ActFault("step \(step.rawValue) did not work: \(fault.description). Run the same again, and it goes on from there")
+          throw ActFault(
+            "step \(step.rawValue) did not work: \(fault.description). Run the same again, and it goes on from there"
+          )
         }
         removal.done.append(step)
         try keep(removal)
@@ -66,7 +77,9 @@ extension Command {
     }
     try FileManager.default.removeItem(atPath: removalPath(generation))
     if let text = FileManager.default.contents(atPath: paths.receipt(generation)) {
-      for line in String(decoding: text, as: UTF8.self).split(separator: "\n") { talk.say(String(line)) }
+      for line in String(decoding: text, as: UTF8.self).split(separator: "\n") {
+        talk.say(String(line))
+      }
     }
   }
 
@@ -101,14 +114,17 @@ extension Command {
       if let link = removal.linkId {
         talk.say("Take this key out of HOST_KEYS of your relay: \(link)")
       } else {
-        talk.say("It never said which key it had at the relay. Take out every key of HOST_KEYS that is not your own")
+        talk.say(
+          "It never said which key it had at the relay. Take out every key of HOST_KEYS that is not your own"
+        )
       }
     case .services:
       // It ends its connections at the services while it has its keys, as soon as it reads that it is being removed.
       guard let account, record.off == nil, try system.isSignedIn(account.uid),
         status(record)?.isFresh(system.now()) == true
       else {
-        removal.unconfirmed.append("connections at services: it was not running, so none of them was ended")
+        removal.unconfirmed.append(
+          "connections at services: it was not running, so none of them was ended")
         return
       }
       let since = system.now()
@@ -116,7 +132,8 @@ extension Command {
         if let now = status(record), let at = now.at, at >= since, now.state == .stopped { return }
         talk.wait(5000)
       }
-      removal.unconfirmed.append("connections at services: it did not say in 15 minutes that they are ended")
+      removal.unconfirmed.append(
+        "connections at services: it did not say in 15 minutes that they are ended")
     case .stopped:
       var stopped = record
       stopped.off = .init(at: system.now(), why: .operator)
@@ -125,11 +142,14 @@ extension Command {
     case .deleted: try delete(&removal, account)
     case .marked: try registry.retire(n, at: system.now())
     case .relay:
-      let answer = talk.ask("Is that key out of HOST_KEYS at the relay? Type yes, or press Return if not yet")
+      let answer = talk.ask(
+        "Is that key out of HOST_KEYS at the relay? Type yes, or press Return if not yet")
       if answer?.lowercased() != "yes" {
-        removal.unconfirmed.append("the key at the relay: take \(removal.linkId ?? "it") out of HOST_KEYS")
+        removal.unconfirmed.append(
+          "the key at the relay: take \(removal.linkId ?? "it") out of HOST_KEYS")
       }
-    case .receipt: try RootFile.write(Data(receipt(removal).utf8), to: paths.receipt(n), mode: 0o600)
+    case .receipt:
+      try RootFile.write(Data(receipt(removal).utf8), to: paths.receipt(n), mode: 0o600)
     }
   }
   static let servicesMs = 15 * 60 * 1000
@@ -179,16 +199,22 @@ extension Command {
 
   private func receipt(_ removal: Removal) -> String {
     let lines =
-      ["Receipt for the removal of number \(removal.record.generation)", "Begun \(Self.time(removal.begunAt))"]
-      + [removal.isDiscard
-        ? "Nobody signed for it: the operator typed that the data is given up."
-        : "The person signed in the app that they leave."]
+      [
+        "Receipt for the removal of number \(removal.record.generation)",
+        "Begun \(Self.time(removal.begunAt))",
+      ]
+      + [
+        removal.isDiscard
+          ? "Nobody signed for it: the operator typed that the data is given up."
+          : "The person signed in the app that they leave."
+      ]
       + ["", "Removed:"] + removal.removed.map { "  \($0)" }
       + ["", "Not confirmed:"]
       + (removal.unconfirmed.isEmpty ? ["  nothing"] : removal.unconfirmed.map { "  \($0)" })
       + [
         "", "What stays with others, and this command cannot reach:",
-        "  the person's own copy and their recovery key", "  their accounts at services and at the makers of models",
+        "  the person's own copy and their recovery key",
+        "  their accounts at services and at the makers of models",
         "  their entry as a tester of the app", "  what macOS keeps for its own diagnosis",
         "  any backup or snapshot of this Mac that was made by other means", "",
       ]

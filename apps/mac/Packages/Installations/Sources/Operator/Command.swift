@@ -212,7 +212,9 @@ public final class Command {
   func bound(_ generation: Int, mayDiffer: Bool = false) throws -> Bound {
     let record = try self.record(generation)
     if !mayDiffer, isMismatch(record) {
-      throw ActFault("identity_mismatch: another installation answers as number \(generation). Only `list` and `stop` work on it")
+      throw ActFault(
+        "identity_mismatch: another installation answers as number \(generation). Only `list` and `stop` work on it"
+      )
     }
     let account = try theirs(record)
     let volumes = try system.volumes().filter { same($0.uuid, record.volumeUUID) }
@@ -240,7 +242,8 @@ public final class Command {
   /// The account of the record, and never the operator's own or one that administers this Mac.
   func theirs(_ record: HostedRecord) throws -> HostAccount {
     let changed = ActFault(
-      "the account of number \(record.generation) is not the one that was made for it. Nothing was changed")
+      "the account of number \(record.generation) is not the one that was made for it. Nothing was changed"
+    )
     let same = try system.accounts().filter {
       $0.uid == record.uid || $0.name == record.account
         || self.same($0.uuid, record.accountUUID)
@@ -317,11 +320,14 @@ public final class Command {
         try system.startSession(bound.account, job: signInJob(bound.account))
       }
     }
-    if wasWarden { talk.say("it had been switched off because it took too much of this Mac three times in a day") }
+    if wasWarden {
+      talk.say("it had been switched off because it took too much of this Mac three times in a day")
+    }
     talk.say(
       try system.isSignedIn(bound.record.uid)
         ? "number \(generation) starts"
-        : "number \(generation) may start. Sign in to \(bound.account.name) at this Mac, and then lock the screen")
+        : "number \(generation) may start. Sign in to \(bound.account.name) at this Mac, and then lock the screen"
+    )
   }
 
   func signInJob(_ account: HostAccount) -> String {
@@ -336,7 +342,9 @@ public final class Command {
       guard disk >= bound.volume.usedGB else {
         throw ActFault("it uses \(bound.volume.usedGB) GB already. Nothing was changed")
       }
-      throw ActFault("macOS sets the size of a volume once, when it is made. A larger or smaller one needs a new installation, into which the person restores their copy")
+      throw ActFault(
+        "macOS sets the size of a volume once, when it is made. A larger or smaller one needs a new installation, into which the person restores their copy"
+      )
     }
     if let peak { new.peakMB = peak }
     if let runs { new.runs = runs }
@@ -348,7 +356,9 @@ public final class Command {
       bound.record.limits = new
       try registry.write(bound.record)
     }
-    talk.say("number \(generation): \(new.diskGB) GB of disk, \(new.peakMB) MB of memory, \(new.runs) runs at once")
+    talk.say(
+      "number \(generation): \(new.diskGB) GB of disk, \(new.peakMB) MB of memory, \(new.runs) runs at once"
+    )
   }
 
   private func invite(_ generation: Int) throws {
@@ -356,7 +366,8 @@ public final class Command {
     guard let status = status(record), status.isFresh(system.now()), let link = status.linkId,
       let daemon = status.daemonKeyHash
     else {
-      throw ActFault("number \(generation) does not run now, so its address is not known. `list` says how it is")
+      throw ActFault(
+        "number \(generation) does not run now, so its address is not known. `list` says how it is")
     }
     let invitation = Invitation(
       link: .init(id: link, relays: Invitation.relays(paths)), daemonKeyHash: daemon,
@@ -373,17 +384,23 @@ public final class Command {
       .filter { $0.at >= now - Figures.measurementDays * 86_400_000 && $0.at <= now }
     guard hours.count >= Figures.measuredHours else {
       let ready = now + (Figures.measuredHours - hours.count) * 3_600_000
-      throw ActFault("measuring, come back after \(Self.time(ready)). This Mac should do its usual work meanwhile")
+      throw ActFault(
+        "measuring, come back after \(Self.time(ready)). This Mac should do its usual work meanwhile"
+      )
     }
     let free = hours.map(\.freeMB).min() ?? 0
     let needed = Figures.reserveMB(peakMB: peakMB)
     guard free >= needed else {
-      throw ActFault("this Mac had only \(free) MB of memory free at its busiest, and \(needed) MB are needed for both. Nothing was changed")
+      throw ActFault(
+        "this Mac had only \(free) MB of memory free at its busiest, and \(needed) MB are needed for both. Nothing was changed"
+      )
     }
     // The whole limit counts, not what it takes at first.
     let disk = min(hours.map(\.freeDiskGB).min() ?? 0, try system.room().freeDiskGB)
     guard disk - diskGB >= Figures.startDiskFloorGB else {
-      throw ActFault("\(Figures.startDiskFloorGB) GB have to stay free on the disk of this Mac after \(diskGB) GB for the new bot, and it had \(disk) GB at its fullest. Nothing was changed")
+      throw ActFault(
+        "\(Figures.startDiskFloorGB) GB have to stay free on the disk of this Mac after \(diskGB) GB for the new bot, and it had \(disk) GB at its fullest. Nothing was changed"
+      )
     }
   }
 
@@ -408,7 +425,9 @@ public final class Command {
       count += 1
     }
     if count == 0 { talk.say("no hosted bot on this Mac") }
-    if let warden { talk.say("this Mac: \(now - warden.at > 120_000 ? "?" : warden.level.rawValue)") }
+    if let warden {
+      talk.say("this Mac: \(now - warden.at > 120_000 ? "?" : warden.level.rawValue)")
+    }
   }
 
   /// The fields of R-247 and no other. How it is comes from the system first; what the installation wrote is added only
@@ -436,7 +455,8 @@ public final class Command {
         status?.state?.rawValue ?? "?"
       }
     talk.say("number \(n), account \(record.account): \(state)")
-    talk.say("  version \(status?.appVersion ?? "?"), started \(status?.startedAt.map(Self.time) ?? "?")")
+    talk.say(
+      "  version \(status?.appVersion ?? "?"), started \(status?.startedAt.map(Self.time) ?? "?")")
     talk.say("  disk \(volume.map { String($0.usedGB) } ?? "?") of \(record.limits.diskGB) GB")
     talk.say(
       "  memory now \(seen.map { String($0.memoryMB) } ?? "?") MB, at its peak \(seen.map { String($0.peakMB) } ?? "?") of \(record.limits.peakMB) MB, stops in the last day \(seen.map { String($0.stops.count) } ?? "?")"

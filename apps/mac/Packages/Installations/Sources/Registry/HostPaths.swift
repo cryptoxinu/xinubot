@@ -42,8 +42,12 @@ public struct HostPaths: Sendable, Equatable {
   public func list(_ account: String) -> String { "\(home(ofVolume: account))/installed.txt" }
   public func key(_ account: String) -> String { "\(home(ofVolume: account))/volume.key" }
   public func opener(_ account: String) -> String { "\(home(ofVolume: account))/open-volume" }
-  public func openerJob(_ account: String) -> String { "\(jobs)/\(Self.openerLabel(account)).plist" }
-  public static func openerLabel(_ account: String) -> String { "local.xinubot.open-volume.\(account)" }
+  public func openerJob(_ account: String) -> String {
+    "\(jobs)/\(Self.openerLabel(account)).plist"
+  }
+  public static func openerLabel(_ account: String) -> String {
+    "local.xinubot.open-volume.\(account)"
+  }
   public var wardenJob: String { "\(jobs)/\(Self.wardenLabel).plist" }
   public static let wardenLabel = "local.xinubot.warden"
 }
