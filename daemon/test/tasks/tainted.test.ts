@@ -138,13 +138,50 @@ test('what the model reads as a job in such a chat is learnt after a tap, with t
   assert.ok(d.writers().some((w) => JSON.stringify(w).includes('meal plan')));
 });
 
-test('taught.question: identical previews of different instructions each keep their own answer', async (t) => {
+const menu =
+  'When I want a meal plan, look at Ladle first, compare the menus of the week and the prices for delivery to the office and then list';
+
+test('taught.upgrade: a repeated instruction replaces only its own earlier card without a cursor', async (t) => {
   const { d, thread, tell, obeys } = await tainted(t);
-  const start =
-    'When I want a meal plan, look at Ladle first, compare the menus of the week and the prices for delivery to the office and then list';
   const ask = async (end: string) => {
     obeys({ as: 'task' });
-    await tell(`${start} ${end}, would you.`);
+    await tell(`${menu} ${end}, would you.`);
+    return d.question(thread) ?? assert.fail('no question');
+  };
+  // Earlier versions wrote the card and taught.wish directly, without a question cursor.
+  const earlier = async (end: string) => {
+    const card = await ask(end);
+    d.store.tx((tx) => {
+      tx.prepare("DELETE FROM cursors WHERE account_id = 'question:taught' AND stream = ?").run([
+        `card:${card.id}`,
+      ]);
+    });
+    return card;
+  };
+  const other = await earlier('the fastest two');
+  const target = await earlier('the cheapest three');
+  const task = d.task('van-hire') ?? assert.fail('missing task');
+  d.store.tx((tx) => {
+    tx.prepare(`UPDATE taught SET wish = json_set(wish, '$."Learn it".task', ?) WHERE card_id = ?`).run([
+      task.id,
+      target.id,
+    ]);
+  });
+  const first = await earlier('the cheapest three');
+  const again = await ask('the cheapest three');
+  assert.deepEqual([other.prompt, target.prompt, first.prompt], [again.prompt, again.prompt, again.prompt]);
+  const state = (id: string) => d.rows('SELECT state FROM cards WHERE id = ?', id)[0]?.['state'];
+  assert.deepEqual(
+    [other, target, first, again].map((card) => state(card.id)),
+    ['open', 'open', 'superseded', 'open'],
+  );
+});
+
+test('taught.question: identical previews of different instructions each keep their own answer', async (t) => {
+  const { d, thread, tell, obeys } = await tainted(t);
+  const ask = async (end: string) => {
+    obeys({ as: 'task' });
+    await tell(`${menu} ${end}, would you.`);
     return d.question(thread) ?? assert.fail('no question');
   };
   const first = await ask('the cheapest three');
