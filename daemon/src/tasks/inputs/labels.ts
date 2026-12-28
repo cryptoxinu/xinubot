@@ -17,6 +17,22 @@ export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
 const CLAUSE_END = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu;
+const MODIFIER = /\b(?:for|per|with|für|pro|mit)\s+/iu;
+
+/** A preposition can introduce several objects ("for two nights and both passengers"). */
+export function qualifiesAmount(words: string): boolean {
+  return MODIFIER.test(words) && !/[:;.!?？\r\n]/u.test(words);
+}
+
+/** A comma before a trailing subject belongs to the price unless another value follows. */
+function afterAmount(words: string): string {
+  const end = CLAUSE_END.exec(words);
+  if (!end) return words;
+  const first = words.slice(0, end.index);
+  if (end[0] !== ',') return first;
+  const tail = words.slice(end.index + 1).trimStart().split(CLAUSE_END, 1)[0]!;
+  return MODIFIER.exec(tail)?.index === 0 && !amountsIn(tail).length ? `${first} ${tail}` : first;
+}
 
 /** A contrast ends an exclusion. Keep the positive subject on either side of it. */
 function subjectPhrase(clause: string): string {
@@ -36,7 +52,7 @@ export function anotherField(fields: readonly Field[], before: string, between: 
   if (!first) return false;
   // A change of unit already starts a separate answer. A noun of another type after
   // the second amount ("220 EUR for 2 passengers") only qualifies that amount.
-  const suffix = subjectPhrase(after.split(CLAUSE_END, 1)[0]!);
+  const suffix = subjectPhrase(afterAmount(after));
   return fields.some((field) => field !== first && field.type === first.type && labelOf(field).test(suffix));
 }
 
@@ -54,7 +70,7 @@ export function startsField(words: string, previous: Field | undefined, fields: 
   const sentence = words.split(/[;!?？\r\n]|\.(?!\d)/u, 1)[0]!;
   const amount = amountsIn(sentence)[0];
   const end = amount?.end ?? 0;
-  const clause = sentence.slice(0, end) + sentence.slice(end).split(CLAUSE_END, 1)[0]!;
+  const clause = sentence.slice(0, end) + afterAmount(sentence.slice(end));
   const names = fields
     .filter((field) => !amount?.currency || field.type === 'money')
     .map((field) => ({ field, words: meant(field.name) }));

@@ -1280,3 +1280,21 @@ for (const remembered of [false, true]) {
     });
   }
 }
+
+test('tasks.qualifiers: a separate passenger question leaves the hotel answer intact', async (t) => {
+  const words = 'Hotel budget: 180 EUR, how many passengers can we take?';
+  const plan = await answer(t, 'passengers', 'number', words, '180 EUR');
+  checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
+  assert.deepEqual(plan.requests, []);
+});
+
+test('tasks.qualifiers: a separate flight amount does not take the hotel correction', async (t) => {
+  const evidence = 'Hotel budget:\nCorrection: 180 EUR instead of 150 EUR';
+  const words = `${evidence}, for the flight budget 900 EUR.`;
+  const plan = await answer(t, 'flight budget', 'money', words, '180 EUR');
+  checkReply(plan, { 'flight budget': '900 EUR', 'hotel budget': '180 EUR' }, []);
+  assert.equal(plan.requests.length, 1);
+  const request = plan.requests[0] ?? '';
+  assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'hotel budget');
+  assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+});
