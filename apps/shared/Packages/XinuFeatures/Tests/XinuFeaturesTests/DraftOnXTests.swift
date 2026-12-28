@@ -138,6 +138,48 @@ import XinuSync
     }
   }
 
+  @Test func aBusySaveTapDoesNotCountAsARetry() async throws {
+    let card = samples.card(Samples.onX(["At nine."]))
+    let model = try DraftModule.model(card)
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    var typing = DraftTyping(model.draft)
+    typing.now.text = String(repeating: "x", count: 20_001)
+
+    // The editor makes the edit at the tap. Hold the first queue write open across the second tap.
+    @MainActor func save() -> Task<Void, Never>? {
+      guard let effect = typing.edit(model, CardStatus()) else { return nil }
+      return Task.immediate { await stage.perform(effect, card: card) }
+    }
+    var release: CheckedContinuation<Void, Never>?
+    host.whenQueuing = { await withCheckedContinuation { release = $0 } }
+    let first = save()
+    host.whenQueuing = nil
+    #expect(stage.busy.contains(card.id) && host.queued.isEmpty)
+    let second = save()
+    await second?.value
+    release?.resume()
+    await first?.value
+    #expect(host.queued.count == 1)
+
+    let store = try Store(.memory, of: "one")
+    let id = UUID()
+    try await store.enqueue(try #require(host.queued.first), id: id, at: 1)
+    typing.now.text = model.draft.text
+    var reopened = DraftTyping(model.draft)
+    reopened.goOn(from: try #require(typing.kept))
+    try await store.settle(id.uuidString.lowercased(), .refused, error: .invalidArgument)
+    var content = ThreadContent()
+    content.outbox = try await store.outbox()
+    let refused = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
+    #expect(refused.refusedEdit?.id == id.uuidString.lowercased())
+    for editor in [typing, reopened] {
+      #expect(editor.actions(card, CardStatus(), catalog: catalog).isEmpty)
+      #expect(editor.afterRefusal(refused).kept == nil)
+      #expect(editor.actions(card, refused, catalog: catalog).map(\.id) == ["send"])
+    }
+  }
+
   @Test func aConflictingRetryWaitsForTheFirstSavedPost() async throws {
     try await checkRefusedRetry(.conflict)
   }
@@ -212,6 +254,40 @@ import XinuSync
     var later = DraftTyping(saved)
     later.goOn(from: kept)
     #expect(later.now.text == original.text && later.needsXReview(saved))
+  }
+
+  @Test(arguments: [false, true])
+  func aSavedPostDuringRestoreIsNotAConflictingRewrite(revert: Bool) throws {
+    let card = samples.card(Samples.onX(["At nine."]))
+    let model = try DraftModule.model(card)
+    var first = DraftTyping(model.draft)
+    first.now.text = "Caf\u{E9}"
+    let edit = first.edit(model, CardStatus())
+    _ = try #require(edit)
+    let kept = try #require(first.kept)
+    let later = revert ? model.draft.text : "Still typing at Cafe\u{301}."
+
+    // A rewrite that only differs from the submitted post in bytes is still somebody else's.
+    for (words, conflict) in [(first.now.text, false), ("Cafe\u{301}", true)] {
+      var next = try draft(Samples.onX([words]))
+      next.rev = model.draft.rev + 1
+      var readFirst = DraftTyping(model.draft)
+      if revert { readFirst.now.text = "Changed my mind." }
+      readFirst.now.text = later
+      var cardFirst = readFirst
+      readFirst.goOn(from: kept)
+      readFirst.meet(next)
+      cardFirst.meet(next)
+      cardFirst.goOn(from: kept)
+      let refreshed = samples.card(.draft(next))
+      for var editor in [readFirst, cardFirst] {
+        #expect(editor.now.text.utf8.elementsEqual(later.utf8))
+        #expect(editor.isBehind == conflict)
+        #expect(editor.actions(refreshed, CardStatus(), catalog: catalog).isEmpty)
+        editor.now.text = words
+        #expect(editor.kept == nil && !editor.needsXReview(next))
+      }
+    }
   }
 
   @Test func returningToTheOriginalWordsDuringRestoreIsStillAnEdit() throws {
