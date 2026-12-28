@@ -79,7 +79,8 @@ for (const access of ['status', 'HTTP', 'stream', 'pending body'])
     if (access === 'pending body') {
       // The gateway looks up the way before it awaits the request body.
       const way = out.way.bind(out);
-      t.mock.method(out, 'way', (asked: string) => {
+      const lookup = t.mock.method(out, 'way', (asked: string) => {
+        lookup.mock.restore();
         const found = way(asked);
         assert.ok(found);
         d.setClock(TRY_MS);
@@ -87,7 +88,7 @@ for (const access of ['status', 'HTTP', 'stream', 'pending body'])
       });
     } else d.setClock(TRY_MS);
     if (access === 'status') assert.equal((await tryStatus(d.phone)).state, 'removing');
-    else if (access === 'stream') await refused(d.phone.connect({ path: inTry(d, '/stream', id) }), 'not_found', 'no_try');
+    else if (access === 'stream')      await refused(d.phone.connect({ path: inTry(d, '/stream', id) }), 'not_found', 'no_try');
     else await refused(d.phone.call('GET', inTry(d, '/snapshot', id)), 'not_found', 'no_try');
     await until('the copy is no longer wanted', () => d.store.readTx(wantedIn) === null);
     await gone(d);
