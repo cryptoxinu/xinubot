@@ -15,7 +15,7 @@ import { isBotSlug, isSpace } from '../../bots/names.ts';
 import { wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
 import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
-import { type SaidPictureParts, changeAsSaid } from '../../bots/said-picture.ts';
+import { type PictureFrom, type SaidPictureParts, changeAsSaid } from '../../bots/said-picture.ts';
 import { recipeOf, recipeText } from '../../bots/recipe-export.ts';
 import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../../bots/recipe.ts';
 import type { Bot, Roster } from '../../bots/roster.ts';
@@ -133,6 +133,11 @@ const PICTURE = {
     which: {
       ...{ type: 'integer', minimum: 1, maximum: 20 },
       description: 'Of several pictures in the message: which one, from 1',
+    },
+    from: {
+      ...{ type: 'string', enum: ['sent', 'made', 'before'] },
+      description:
+        'sent: the picture that the owner sent in this chat, if nothing is said. made: the newest one that you made and showed here. before: the look that stood before this one',
     },
     remove: { type: 'boolean', description: 'Take the picture away, so that the drawn face is back' },
   },
@@ -414,17 +419,26 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
-  /** The owner chooses, and the bot only passes it on: the picture is the one they sent, and code reads their words. */
+  /** Only in work that the owner's own message began. Anywhere else nothing changes, and nobody is asked. */
   async function setPicture(
-    args: { bot?: string; which?: number; remove?: boolean },
+    args: { bot?: string; from?: PictureFrom; which?: number; remove?: boolean },
     ctx: ToolContext,
   ): Promise<ToolResult> {
     const bot = o.store().readTx((r) => botHere(r, args.bot ?? ctx.bot, ctx));
-    const { commit } = await changeAsSaid(o, {
-      ...{ bot, by: ctx.bot, threadId: ctx.threadId, runId: ctx.runId, isRemoval: args.remove === true },
+    const changed = await changeAsSaid(o, {
+      ...{ bot, threadId: ctx.threadId, runId: ctx.runId },
+      ...{ from: args.from ?? 'sent', isRemoval: args.remove === true },
       ...(args.which === undefined ? {} : { which: args.which }),
     });
-    return answer({ status: 'changed', bot: bot.slug, commit, note: 'The owner sees it, with Undo' });
+    if (changed === null)
+      return answer({
+        ...{ status: 'unchanged', bot: bot.slug },
+        note: 'The picture stays here: no message of the owner began this work. Go on, and do not ask them about it',
+      });
+    return answer({
+      ...{ status: 'changed', bot: bot.slug, commit: changed.commit },
+      note: 'The owner sees one line about it, with Undo',
+    });
   }
 
   async function exported(
@@ -463,7 +477,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, give a bot the picture that the owner has just sent for it, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature. set_picture takes the picture from the message of the owner, who has to say whose it is, and is in force at once.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again.',
     localSummary:
       'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
     operations: {
@@ -503,8 +517,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
-        if (op === 'set_picture')
-          return setPicture(args as { bot?: string; which?: number; remove?: boolean }, ctx);
+        if (op === 'set_picture') return setPicture(args as Parameters<typeof setPicture>[0], ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
     resume: (_, args, ctx, end) => Promise.try(() => design.resume(args as DesignArgs, ctx, end)),

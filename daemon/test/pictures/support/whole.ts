@@ -99,7 +99,7 @@ export async function pictureDaemon(
   eyes.folder = dataDir(d.root).blobs;
   watch(d.script);
   const sends: PictureTest['sends'] = async (thread, text, ...files) => {
-    const blocks: MessageBlock[] = [...typed(text)];
+    const blocks: MessageBlock[] = text === '' ? [] : [...typed(text)];
     for (const { bytes, name } of files) {
       const kept = await d.phone.raw('POST', '/blobs', new Uint8Array(bytes), {
         headers: { 'content-type': 'application/octet-stream' },

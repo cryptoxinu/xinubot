@@ -4024,10 +4024,11 @@ The owner's own picture (W48, CHANGES 1368), decided on 2026-12-27:
    comes and goes with the large one. It is in no file.
 3. **On the bot's page** the face is tapped like the photo of a contact: Camera, Photos, Files, or a picture dropped on
    it. It stands at once, with nothing to save, and the drawn face is one tap away.
-4. **By a sentence** ("Use this picture for Poppy") the bot calls `bot_admin.set_picture`. Code, not the model, reads the
-   owner's own newest words: they must name the bot or be said to it, order it, and speak of a picture. The picture is
-   the one the owner sent in that chat within a day. Anything else is refused with the sentence that works, so neither
-   a bot, a mail nor a page changes a face. A notice says it and has Undo for a day.
+4. **By a sentence, in whatever words,** the bot calls `bot_admin.set_picture`: with the picture that the owner sent in
+   that chat within a day, the newest one that a bot made there, the look that stood before, or none. Code reads no words.
+   It asks only whether a message of the owner began the work (`ownersRun`), by itself or through a bot that passed it on.
+   In work that a mail, a page or a schedule began the picture stays, without a refusal and without a question. One line
+   says what changed and has Undo for a day. (Amended by CHANGES 1788: until then lists of words decided.)
 5. **The drawn face stands** wherever the picture is missing, still loading or cannot be read.
 6. **It travels only with the owner:** in a backup and in an export of the bot's space, never in a recipe.
 

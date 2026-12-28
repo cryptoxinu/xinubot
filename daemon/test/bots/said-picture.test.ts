@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import type { Bot } from '../../src/bots/roster.ts';
-import { ordersPicture } from '../../src/bots/said-picture.ts';
 import { copyOf, smallCopyOf } from '../pictures/support/eyes.ts';
 import { answers, leftOver, pictureDaemon } from '../pictures/support/whole.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { WHY, automation } from '../support/automations.ts';
+import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 const sets = (args: JsonObject = {}): Turn => ({
   events: [
@@ -19,82 +21,128 @@ const sets = (args: JsonObject = {}): Turn => ({
     { stop: 'tool_calls' },
   ],
 });
+const withPicture = (blob: string) => ({
+  ...{ picture: sha256Hex(copyOf(blob)), small: sha256Hex(smallCopyOf(blob)) },
+});
 
-test('bot.said_picture: what the owner says of a picture that they sent is in force at once, with Undo, and a bot alone changes nothing', async (t) => {
-  const d = await pictureDaemon(t, [
-    ...[sets(), answers('That is me now.')],
-    ...[sets(), answers('I see a tree.')],
-    ...[sets(), answers('Done.')],
-    ...[sets({ remove: true }), answers('Back to my own face.')],
-  ]);
+/** The whole daemon, with the face of its first bot and the line that tells of a new one. */
+async function lab(t: TestContext, turns: Turn[]) {
+  const d = await pictureDaemon(t, turns);
   assert.equal(await d.host.need('bots'), 'ready');
-  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
   const look = () => d.store.readTx((r) => d.host.port('roster').look(r, 'primary'));
   const { shape, colour } = look();
-  const drawn = { shape, colour };
-  const withPicture = (blob: string) => ({
-    ...{ ...drawn, picture: sha256Hex(copyOf(blob)), small: sha256Hex(smallCopyOf(blob)) },
-  });
-  const line = () => {
-    const [card] = d.rows(
-      "SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = 'bot_picture' ORDER BY id DESC",
-    );
-    return {
-      id: String(card?.['id']),
-      text: (JSON.parse(String(card?.['body'])) as { text: string }).text,
-    };
+  const lines = () =>
+    d
+      .rows(
+        "SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = 'bot_picture' ORDER BY id DESC",
+      )
+      .map((card) => ({
+        id: String(card['id']),
+        text: (JSON.parse(String(card['body'])) as { text: string }).text,
+      }));
+  return {
+    ...{ d, look, lines, drawn: { shape, colour } },
+    line: () => lines()[0] ?? assert.fail('no line tells of it'),
+    results: () => JSON.stringify(d.server.calls().at(-1)),
   };
-  const results = () => JSON.stringify(d.server.calls().at(-1));
+}
+
+test('bot.said_picture: in whatever words the owner says it, their picture is in force at once, with one line and Undo', async (t) => {
+  // None of these names a bot, or has the words that an order would have to have.
+  const said = [
+    'Update your profile picture to this',
+    'Replace your picture with this one',
+    'Swap your avatar for this photo',
+    "Don't ask, just use this",
+    // A photo alone is a message too.
+    '',
+  ];
+  const { d, look, line, lines, drawn, results } = await lab(t, [
+    ...said.flatMap(() => [sets(), answers('That is me now.')]),
+    ...[sets({ from: 'before' }), answers('As before.')],
+    ...[sets({ remove: true }), answers('Back to my own face.')],
+    ...[sets({ from: 'before' }), answers('And the picture again.')],
+  ]);
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
   assert.deepEqual(look(), drawn);
-
   const thread = await d.thread();
-  const first = d.eyes.picture();
-  await d.shows(thread, 'Use this picture for yourself, please.', { bytes: first.bytes, name: 'IMG_1.HEIC' });
-  assert.deepEqual(look(), withPicture(first.blob), results());
-  assert.match(line().text, /has your picture now/);
-  for (const copy of [copyOf(first.blob), smallCopyOf(first.blob)])
+  const sent: string[] = [];
+  for (const [i, text] of said.entries()) {
+    const { bytes, blob } = d.eyes.picture();
+    await d.shows(thread, text, { bytes, name: `IMG_${i}.HEIC` });
+    assert.deepEqual(look(), { ...drawn, ...withPicture(blob) }, `${text}: ${results()}`);
+    assert.equal(lines().length, i + 1, text);
+    assert.match(line().text, /has your picture now/);
+    sent.push(blob);
+  }
+  const [last = '', before = ''] = sent.toReversed();
+  for (const copy of [copyOf(last), smallCopyOf(last)])
     assert.equal((await other.raw('GET', `/blobs/${sha256Hex(copy)}`)).status, 200);
+
+  await d.shows(thread, 'Go back to how you looked before');
+  assert.deepEqual(look(), { ...drawn, ...withPicture(before) }, results());
+  assert.match(line().text, /has its picture from before again/);
   await d.phone.answer(line().id, { action: 'undo' });
-  assert.deepEqual(look(), drawn, 'one tap brings the drawn face back');
+  assert.deepEqual(look(), { ...drawn, ...withPicture(last) }, 'one tap takes it back');
 
-  const second = d.eyes.picture();
-  await d.shows(thread, 'What is on this photo of you?', { bytes: second.bytes, name: 'IMG_2.HEIC' });
-  assert.deepEqual(look(), drawn, 'a question about a picture is no order');
-  assert.match(results(), /only the owner chooses the picture of a bot/);
-
-  await d.shows(thread, 'Now make it your face');
-  assert.deepEqual(look(), withPicture(second.blob), results());
-  await d.shows(thread, 'Take your picture away again');
+  await d.shows(thread, 'Take it away again');
   assert.deepEqual(look(), drawn, results());
   assert.match(line().text, /has its drawn face again/);
+  await d.shows(thread, 'No, that was better');
+  assert.deepEqual(look(), { ...drawn, ...withPicture(last) }, results());
   assert.deepEqual(leftOver(d), []);
   d.script.check();
 });
 
-test('bot.said_picture: which words of the owner order it', () => {
-  const bot = { slug: 'poppy', file: { name: 'Poppy' } } as unknown as Bot;
-  const orders = (text: string, by = 'primary', isRemoval = false) =>
-    ordersPicture(text, { bot, by, isRemoval });
-  for (const text of [
-    'Use this picture for Poppy',
-    'use this for poppy.',
-    "Make that Poppy's photo",
-    "This is Poppy's new face",
-    'Nimm dieses Bild für Poppy',
-    'Usa esta foto para Poppy',
-  ])
-    assert.ok(orders(text), text);
-  for (const text of [
-    'What is on this picture?',
-    'Use this picture',
-    'Is this a photo of Poppy?',
-    'Do not use this picture for Poppy',
-    'Use this picture for Poppyseed',
-    'Poppy, how are you?',
-  ])
-    assert.ok(!orders(text), text);
-  assert.ok(orders('Use this as your picture', 'poppy'), 'said to the bot itself');
-  assert.ok(!orders('Use this as your picture', 'primary'), 'said to another one');
-  assert.ok(orders("Remove Poppy's picture", 'primary', true));
-  assert.ok(!orders('Remove the picture', 'primary', true));
+test('bot.said_picture: a picture that the bot made in this chat can be its face, and the drawn one comes back', async (t) => {
+  const { d, look, line, drawn, results } = await lab(t, [
+    answers('Hello.'),
+    ...[sets({ from: 'made' }), answers('I wear it.')],
+    ...[sets({ from: 'before' }), answers('As I was.')],
+  ]);
+  const thread = await d.thread();
+  await d.shows(thread, 'Hello');
+  const { bytes, blob } = d.eyes.picture();
+  d.store.tx((x) => {
+    d.host.port('blobs').putIn(x, bytes, { mediaType: 'image/png', origin: 'agent', labels: NO_LABELS });
+    x.putCard({
+      ...{ kind: 'file', body: { blob, name: 'me.png' }, threadId: thread },
+      ...{ createdBy: 'bot', labels: NO_LABELS },
+    });
+  });
+  await d.shows(thread, 'Lovely, wear that one');
+  assert.deepEqual(look(), { ...drawn, ...withPicture(blob) }, results());
+  assert.match(line().text, /has a new picture/);
+  await d.shows(thread, 'Go back to how you looked before');
+  assert.deepEqual(look(), drawn, results());
+  d.script.check();
+});
+
+test('bot.said_picture: work that no message of the owner began changes no picture, and asks nobody', async (t) => {
+  const { d, look, lines, drawn, results } = await lab(t, [
+    ...[sets(), answers('That is me now.')],
+    ...[sets({ remove: true }), answers('Done.')],
+  ]);
+  const { bytes, blob } = d.eyes.picture();
+  await d.shows(await d.thread(), 'Wear this', { bytes, name: 'IMG_1.HEIC' });
+  const now = { ...drawn, ...withPicture(blob) };
+  assert.deepEqual(look(), now, results());
+
+  assert.equal(await d.host.need('scheduler'), 'ready');
+  const app = automationApp(d.phone);
+  const { ref } = await app.put(automation({ prompt: 'Look at the shop.', why: WHY, tools: ['bot_admin'] }));
+  await app.enable(ref);
+  await app.run('shop');
+  await until(
+    'it is over',
+    () => d.rows("SELECT id FROM runs WHERE automation = 'shop' AND state = 'succeeded'").length === 1,
+  );
+  assert.deepEqual(look(), now);
+  assert.match(results(), /no message of the owner began this work/);
+  assert.equal(lines().length, 1, 'only of the picture that the owner chose');
+  assert.deepEqual(
+    d.rows("SELECT kind FROM cards WHERE state = 'open' AND kind IN ('approval', 'question')"),
+    [],
+  );
+  d.script.check();
 });
