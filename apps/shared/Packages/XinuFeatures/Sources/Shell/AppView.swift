@@ -238,6 +238,7 @@ struct WorkspaceView: View {
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
+    .modifier(BringsPasswords(workspace: workspace))
     .environment(rooms)
     .environment(kept)
     .modifier(ShowLayer(workspace: workspace))

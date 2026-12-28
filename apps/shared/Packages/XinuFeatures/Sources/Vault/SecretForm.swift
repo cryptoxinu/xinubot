@@ -92,7 +92,7 @@ private struct SecretFormFields: View {
   }
 
   @ViewBuilder private var entry: some View {
-    MaskedFields(fields: fields, id: "form", typed: $typed)
+    MaskedFields(fields: fields, id: "form", typed: $typed, isLogin: form.itemKind == .login)
     Text(verbatim: VaultWords.whatBotsSee(form.itemKind, fields))
       .font(Letters.small).foregroundStyle(Tint.text2)
     if let problem {

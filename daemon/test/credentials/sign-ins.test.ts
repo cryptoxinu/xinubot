@@ -12,6 +12,7 @@ import { SignIns, type SignInsParts } from '../../src/credentials/sign-ins.ts';
 import { CODES_SPENT, nextOf } from '../../src/credentials/words.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
+import { sheetLogins } from '../../src/vault/keep.ts';
 import { FakeStage, StageRefusal } from '../support/fake-stage.ts';
 import { CARD, DEVICE, NO_LABELS, codeIs, tempStore } from '../support/temp-store.ts';
 
@@ -32,9 +33,9 @@ const no = (reason: Exclude<SignInFailure, 'needs_code' | 'to_confirm'>): Filled
 });
 /**
  * Where the sign-in waits for something: the page is looked at before a stage and once more, the helper is asked for the
- * stage, for a field and for the login, the login is there, it was sent.
+ * stage, for a field and for the login, the login is there, it was sent, the helper is asked to seal it.
  */
-type At = 'open' | 'stage' | 'put' | 'looked' | 'release' | 'given' | 'sent';
+type At = 'open' | 'stage' | 'put' | 'looked' | 'release' | 'given' | 'sent' | 'keep';
 /** What the others may do goes through a microtask or two. */
 const settled = (): Promise<void> => new Promise((r) => setImmediate(r));
 
@@ -64,6 +65,10 @@ function bench(t: TestContext) {
         if (m === 'cred.stage_put') return stage.put(p as HelperParams['cred.stage_put']);
         if (m === 'cred.stage_seal') return stage.seal(p as HelperParams['cred.stage_seal']);
         if (m === 'cred.release_for_fill') return stage.release(p as HelperParams['cred.release_for_fill']);
+        if (m === 'cred.stage_keep') {
+          await at.keep?.();
+          return stage.keep(p as HelperParams['cred.stage_keep']);
+        }
         if (m === 'cred.stage_drop') return stage.drop(p as HelperParams['cred.stage_drop']);
       } catch (e) {
         throw e instanceof StageRefusal ? new XinuError(e.code, e.message) : e;
@@ -92,6 +97,8 @@ function bench(t: TestContext) {
     cardId: CARD,
     /** Where the code of a sign-in can be read, where a test has that. */
     codes: null as ReturnType<SignInsParts['codes']>,
+    /** Whether the vault takes logins in, and whether the owner is still asked about the device. */
+    ...{ keeps: false, isHeld: false },
   };
   const light = (): void => void (tab.hold = 'owner_sign_in');
   const over = (o: FillOrder, done: Filled): Filled => {
@@ -125,10 +132,13 @@ function bench(t: TestContext) {
     return over(o, done);
   };
   let last: FillOrder | null = null;
+  const audit = { append: (_t: unknown, e: { body: JsonObject }) => void x.audits.push(e.body) };
+  const logins = sheetLogins(() => ({ clock, audit, isHeld: () => x.isHeld }));
   const signIns = new SignIns({
     ...{ clock, log: s.log, store: () => store, helper: () => helper },
-    audit: () => ({ append: (_t, e) => void x.audits.push(e.body) }),
+    audit: () => audit,
     codes: () => x.codes,
+    vault: () => (x.keeps ? logins : null),
     fill: {
       open: async () => {
         if ('why' in x.opens) return x.opens;
@@ -184,9 +194,9 @@ function bench(t: TestContext) {
   });
   const begin = (from: 'sheet' | 'code' = 'sheet', device = DEVICE) =>
     signIns.begin(ACCOUNT, x.cardId, from, device);
-  const enter = async (id: string, device = DEVICE): Promise<string> => {
-    assert.deepEqual(await signIns.put(id, 'username', NAME, device), {});
-    return (await signIns.put(id, 'password', CANARY, device)).token ?? assert.fail('no token');
+  const enter = async (id: string, device = DEVICE, password = CANARY, name = NAME): Promise<string> => {
+    assert.deepEqual(await signIns.put(id, 'username', name, device), {});
+    return (await signIns.put(id, 'password', password, device)).token ?? assert.fail('no token');
   };
   const body = (a: { attempt: string; address: string }, token: string, keep = false, device = DEVICE) => ({
     ...{ v: 1 as const, kind: 'site_fill' as const, expiresAt: clock.now() + 60_000, epoch: 1 },
@@ -1114,4 +1124,128 @@ void test('code.fill: a stop while the message is looked for types nothing more'
   const done = await x.fill(x.body(a, await x.enter(a.stageId)));
   assert.deepEqual([done.ok, done.why, x.typed.length, x.gaveUp], [false, 'unconfirmed', 1, 1]);
   isOver(x);
+});
+
+// Kept for the next time (L52a).
+
+/** What the vault has: the item, its version in force, the choice and who it is for. */
+const kept = (x: Bench): unknown[] =>
+  x.store
+    .readTx((r) =>
+      r.prepare('SELECT title, version, choice, places, plain, state FROM vault_items ORDER BY rowid').all(),
+    )
+    .map(({ title, version, choice, places, plain, state }) => [
+      ...[title, version, choice, state],
+      ...[JSON.parse(String(places)), JSON.parse(String(plain))],
+    ]);
+const PLACES = [{ kind: 'site', origin: 'https://shop.example.org' }];
+/** The way in that the connection knows, which a later sign-in without the owner needs. */
+const way = (x: Bench): unknown => (JSON.parse(x.config()) as { kept?: unknown }).kept;
+const again = async (x: Bench, password: string, name = NAME, keep = true): Promise<FillAnswer> => {
+  const a = await x.begin();
+  return x.fill(x.body(a, await x.enter(a.stageId, DEVICE, password, name), keep));
+};
+/** The site shows who it is, so the connection stays the same one. */
+function keeping(t: TestContext): Bench {
+  const x = bench(t);
+  x.keeps = true;
+  return x;
+}
+
+void test('keep.after_ok: a login that worked goes into the vault at "Ask me", with the way in that worked', async (t) => {
+  const x = keeping(t);
+  const a = await x.begin();
+  assert.equal(a.canKeep, true);
+  const done = await x.fill(x.body(a, await x.enter(a.stageId), true));
+  assert.deepEqual([done.ok, done.kept], [true, true]);
+  assert.deepEqual(kept(x), [['Shop', 1, 'ask', 'provisional', PLACES, { user: NAME }]]);
+  assert.deepEqual(
+    x.order.slice(-2),
+    ['cred.stage_keep', 'cred.stage_drop'],
+    'sealed before the helper forgets it',
+  );
+  const { item, ...rest } = way(x) as { item: string };
+  assert.deepEqual(rest, { version: 1, loginUrl: PAGE, flow: FLOW });
+  assert.match(item, /^itm_/);
+  isOver(x);
+  assert.equal(JSON.stringify(x.audits).includes(CANARY), false);
+  assert.equal(x.signIns.answer(a.attempt).kept, true, 'whoever asks once more hears the same');
+});
+
+void test('keep.only_then: without the tick, or when it did not work, nothing is kept', async (t) => {
+  const x = keeping(t);
+  assert.equal((await x.whole()).kept, undefined);
+  for (const why of ['rejected', 'unconfirmed'] as const) {
+    x.page = () => no(why);
+    assert.equal((await x.whole(true)).kept, undefined, why);
+  }
+  assert.equal(x.order.includes('cred.stage_keep'), false);
+  assert.deepEqual(kept(x), []);
+  isOver(x);
+});
+
+void test('keep.next_version: a new password is the next version of that login, and another name another login', async (t) => {
+  const x = keeping(t);
+  await again(x, CANARY);
+  assert.equal((await again(x, CANARY)).kept, true, 'the same one is there already');
+  assert.equal((await again(x, 'canary-8890-Heron')).kept, true);
+  assert.deepEqual(
+    kept(x).map((i) => (i as unknown[])[1]),
+    [2],
+  );
+  assert.equal((way(x) as { version: number }).version, 2);
+  x.page = () => no('rejected');
+  await again(x, 'canary-0001-Wrong');
+  assert.deepEqual((kept(x)[0] as unknown[])[1], 2, 'one that the site refuses leaves the older one');
+  x.page = () => ok;
+  assert.equal((await again(x, 'canary-5512-Finch', 'canary-alex')).kept, true);
+  assert.deepEqual(
+    kept(x).map((i) => (i as unknown[]).at(-1)),
+    [{ user: NAME }, { user: 'canary-alex' }],
+  );
+});
+
+void test('keep.their_word: at a site without a name it is kept once the owner has said that it is them', async (t) => {
+  const x = keeping(t);
+  x.page = () => toConfirm;
+  const a = await x.begin();
+  const answer = await x.fill(x.body(a, await x.enter(a.stageId), true));
+  assert.equal(answer.why, 'to_confirm');
+  assert.deepEqual(kept(x), []);
+  assert.equal(x.card('solved', 'owner', as(3)), true);
+  await x.signIns.run(a.attempt);
+  assert.equal(x.signIns.answer(a.attempt).kept, true);
+  assert.equal(kept(x).length, 1);
+  assert.equal(x.stage.stages.size, 0);
+});
+
+void test('keep.fails: when the vault cannot take it the owner is signed in, and hears that it was not kept', async (t) => {
+  const x = keeping(t);
+  x.at.keep = () => {
+    throw new XinuError('host_locked', 'locked');
+  };
+  const done = await x.whole(true);
+  assert.deepEqual([done.ok, done.kept], [true, false]);
+  // Another one at that very moment: what was sealed belongs to a connection that is no more.
+  x.at.keep = () => {
+    x.change('UPDATE accounts SET binding = binding + 1');
+  };
+  x.page = () => ({ ...ok, seen: as(3, ROBIN) });
+  assert.deepEqual([(await x.whole(true)).kept, kept(x)], [false, []]);
+  isOver(x);
+});
+
+void test('keep.held_device: what a device in question gives never takes the place of the one in force', async (t) => {
+  const x = keeping(t);
+  await again(x, CANARY);
+  x.isHeld = true;
+  await again(x, 'canary-8890-Heron');
+  assert.equal((kept(x)[0] as unknown[])[1], 1);
+  assert.equal((way(x) as { version: number }).version, 1);
+});
+
+void test('keep.odd_name: a name that is made like a password is shown nowhere', async (t) => {
+  const x = keeping(t);
+  assert.equal((await again(x, CANARY, 'Kx7#pQz9!mLw')).kept, true);
+  assert.deepEqual((kept(x)[0] as unknown[]).at(-1), {});
 });

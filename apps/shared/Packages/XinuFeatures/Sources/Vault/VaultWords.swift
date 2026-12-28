@@ -469,6 +469,15 @@ enum VaultWords {
     return kind == .login || kind == .wifi ? known + hidden : hidden + known
   }
 
+  /// What the app Passwords can fill into this field of a login. It has no seed for codes to give away.
+  static func loginEntry(_ field: String) -> LoginEntry? {
+    switch field {
+    case "user": .username
+    case "password": .password
+    default: nil
+    }
+  }
+
   /// "https://Shop.example/basket" and "shop.example" are the same place. Nil when it is no site that can be kept.
   static func origin(_ typed: String) -> String? { try? Origin.of(typed).get() }
 

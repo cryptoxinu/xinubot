@@ -4,11 +4,13 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, JsonObject, StageAnswer, StageFieldAnswer } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
+import { VAULT_KEEP } from '../../src/vault/keep.ts';
 import { openSites, testChrome } from '../support/browser-lab.ts';
 import { cards, says } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { until } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -148,6 +150,42 @@ test(
     // The same look finds what is there.
     writeFileSync(join(d.root, 'kept.txt'), Buffer.from(PASSWORD).toString('base64'));
     assert.notDeepEqual(finds(PASSWORD, filesIn(d.root)), []);
+  },
+);
+
+test(
+  'daemon.keep: a login that worked on the sheet is in the vault at "Ask me", and nowhere else',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    web.set('/', () => ({ body: isThere ? '<title>Club</title><h1>Your orders</h1>' : LOGIN }));
+    web.set('/session', () => {
+      isThere = true;
+      return { body: '<h1>Hello</h1>' };
+    });
+    VAULT_KEEP.open = true;
+    t.after(() => {
+      VAULT_KEEP.open = false;
+    });
+    const d = await shop(t, web, [ASKS_TO, says('You are signed in to the shop.')]);
+    const { card, change, entered, run } = await sheet(d);
+    const went = await (await entered())({ keep: true });
+    assert.equal(went.why, 'to_confirm');
+    assert.deepEqual(d.rows('SELECT id FROM vault_items'), [], 'not before it has worked');
+    await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    const kept = () => d.rows('SELECT kind, choice, places FROM vault_items').map((r) => ({ ...r }));
+    await until(() => kept().length > 0, 'the login in the vault');
+    assert.deepEqual(kept(), [
+      { kind: 'login', choice: 'ask', places: JSON.stringify([{ kind: 'site', origin: SHOP }]) },
+    ]);
+    await until(() => d.mac.stage.stages.size === 0, 'the helper forgets it');
+    const seen = new Map([
+      ['a request', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+      ['the log', d.lines.join('')],
+    ]);
+    assert.deepEqual([...finds(PASSWORD, seen), ...lies(d, PASSWORD)], []);
   },
 );
 

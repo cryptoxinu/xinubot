@@ -110,7 +110,7 @@ struct VaultAddView: View {
           SiteNote(typed: site)
         }
       }
-      MaskedFields(fields: fields, id: "vault.new", typed: $typed)
+      MaskedFields(fields: fields, id: "vault.new", typed: $typed, isLogin: kind == .login)
       Text("It goes to your Mac locked. Bots ask you each time until you choose something else.")
         .font(Letters.small).foregroundStyle(Tint.text2)
       Picker("Space", selection: $space) {
