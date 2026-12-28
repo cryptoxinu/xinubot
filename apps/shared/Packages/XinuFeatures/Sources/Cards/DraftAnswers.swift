@@ -122,7 +122,7 @@ struct DraftTyping: Equatable {
     // Save the same bytes as the daemon. Trimming alone need not produce a new card.
     if isX {
       now.text = cutEnds(now.text)
-      guard !now.text.isEmpty, !now.text.utf8.elementsEqual(card.text.utf8) || !now.without.isEmpty
+      guard !now.text.isEmpty, !sameText(now.text, card.text) || !now.without.isEmpty
       else { return }
     }
     // A spelling change alone produces no new revision on the daemon.
@@ -137,11 +137,12 @@ struct DraftTyping: Equatable {
   }
 
   /// The outbox keeps refusals. A retry can have exactly the same revision and words.
-  /// An absent item may be an accepted save whose new card has not arrived yet.
+  /// A conflict can mean the first save was accepted and only its retry was refused.
+  /// Keep waiting for that revision even if the first item has already left the outbox.
   func afterRefusal(_ status: CardStatus) -> Self {
     guard let sent = submitted, let text = sent.xText,
       status.outbox == .refused, let item = status.refusedEdit, item.id != sent.previousRefusal,
-      case .object(let fields)? = item.mutation.body["answer"],
+      item.lastError != .conflict, case .object(let fields)? = item.mutation.body["answer"],
       fields["rev"] == .integer(Int64(sent.rev)), case .string(let words)? = fields["text"],
       words.utf8.elementsEqual(text.utf8)
     else { return self }
@@ -208,11 +209,14 @@ struct DraftTyping: Equatable {
     }
   }
 
+  func isChanged(_ draft: DraftCard) -> Bool {
+    !sameText(now.text, draft.text) || target(of: draft) != draft.target
+  }
+
   /// The length, links and charge on an X card are for the saved words and attachments.
   func needsXReview(_ draft: DraftCard) -> Bool {
     guard case .x = draft.target else { return false }
-    return submitted?.xText != nil || !now.text.utf8.elementsEqual(draft.text.utf8)
-      || target(of: draft) != draft.target || now.withSignature != draft.withSignature
+    return submitted?.xText != nil || isChanged(draft) || now.withSignature != draft.withSignature
   }
 
   /// Only prepare takes edits in the same request. X, Messages and Copy need the saved revision.
@@ -239,13 +243,21 @@ struct DraftTyping: Equatable {
     .filter { !$0.isEmpty }
   }
 
+  // Swift considers composed and decomposed accents equal. X saves the exact bytes.
+  private func sameText(_ a: String, _ b: String) -> Bool {
+    isX ? a.utf8.elementsEqual(b.utf8) : a == b
+  }
+
+  private func sameFields(_ a: Fields, _ b: Fields) -> Bool {
+    a == b && sameText(a.text, b.text)
+  }
+
   /// What this device keeps of it: the owner's words, and those of the card that they were written over. Nil while the
   /// two are the same. The switch is no part of it, for it is sent at once.
   var kept: JSONObject? {
     var before = card
     before.withSignature = now.withSignature
-    let changedBytes = isX && !now.text.utf8.elementsEqual(before.text.utf8)
-    guard now != before || submitted?.xText != nil || changedBytes,
+    guard !sameFields(now, before) || submitted?.xText != nil,
       let data = try? JSONEncoder().encode(
         Kept(submitted: submitted, now: now, card: before, files: files))
     else { return nil }
@@ -255,9 +267,16 @@ struct DraftTyping: Equatable {
   /// Goes on from what was kept. Whatever the card has got since is met like any other change of it. Words that are
   /// typed already stay.
   mutating func goOn(from kept: JSONObject) {
-    guard now == card, let data = try? JSONEncoder().encode(kept),
+    guard submitted?.xText == nil, let data = try? JSONEncoder().encode(kept),
       let then = try? JSONDecoder().decode(Kept.self, from: data)
     else { return }
+    guard sameFields(now, card) else {
+      // New typing wins the read, but the previous save may still change this revision.
+      if isX, let sent = then.submitted, sent.xText != nil, sent.rev == revision {
+        submitted = sent
+      }
+      return
+    }
     let (next, there) = (card, files)
     (now, card, files) = (then.now, then.card, then.files)
     now.withSignature = next.withSignature
@@ -332,11 +351,13 @@ struct DraftTyping: Equatable {
     }
 
     var isLost = false
-    func follow<Value: Equatable>(_ field: WritableKeyPath<Fields, Value>) {
-      if now[keyPath: field] == card[keyPath: field] {
+    func follow<Value: Equatable>(
+      _ field: WritableKeyPath<Fields, Value>, equal: (Value, Value) -> Bool = (==)
+    ) {
+      if equal(now[keyPath: field], card[keyPath: field]) {
         now[keyPath: field] = next[keyPath: field]
-      } else if next[keyPath: field] != card[keyPath: field],
-        next[keyPath: field] != now[keyPath: field]
+      } else if !equal(next[keyPath: field], card[keyPath: field]),
+        !equal(next[keyPath: field], now[keyPath: field])
       {
         isLost = true
       }
@@ -348,7 +369,7 @@ struct DraftTyping: Equatable {
         && !next.text.utf8.elementsEqual(card.text.utf8)
         && !next.text.utf8.elementsEqual(now.text.utf8)
     } else {
-      follow(\.text)
+      follow(\.text, equal: sameText)
     }
     follow(\.subject)
     follow(\.to)
@@ -358,6 +379,6 @@ struct DraftTyping: Equatable {
     card = next
     var words = now
     words.without = []
-    isBehind = words != next && (isBehind || isLost)
+    isBehind = !sameFields(words, next) && (isBehind || isLost)
   }
 }

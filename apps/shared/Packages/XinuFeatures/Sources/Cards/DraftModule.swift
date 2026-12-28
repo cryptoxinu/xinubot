@@ -350,7 +350,27 @@ private struct DraftEditor: View {
 
   private var canEdit: Bool { model.isEditable && context.isOpen }
 
+  // JSONObject compares strings by canonical equivalence. A change of X bytes alone also needs a write.
+  private struct Edits: Equatable {
+    let words: JSONObject?
+    let post: Data?
+  }
+
+  private var edits: Edits {
+    Edits(words: typing.kept, post: model.draft.x == nil ? nil : Data(typing.now.text.utf8))
+  }
+
   var body: some View {
+    // A queued answer switches the editor to the card and back. Observe both together.
+    content
+      .onChange(of: model.draft) { _, draft in typing.meet(draft) }
+      .onChange(of: hasRead ? context.status.refusedEdit : nil, initial: true) { _, _ in
+        typing = typing.afterRefusal(context.status)
+      }
+      .onChange(of: edits) { _, edits in half.keep(edits.words) }
+  }
+
+  @ViewBuilder private var content: some View {
     if canEdit {
       VStack(alignment: .leading, spacing: Space.l) {
         if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
@@ -386,7 +406,7 @@ private struct DraftEditor: View {
         files
         if typing.afterRefusal(context.status).needsXReview(model.draft) {
           NoteLine(symbol: "arrow.clockwise", text: Text("Save changes to review this post again."))
-        } else if let x = model.draft.x {
+        } else if hasRead, let x = model.draft.x {
           XSays(x: x)
         }
         DraftNotes(draft: model.draft)
@@ -398,21 +418,16 @@ private struct DraftEditor: View {
           )
           .accessibilityIdentifier("draft.behind")
         }
-        let actions = editorActions
+        let actions = hasRead ? editorActions : []
         Pill(
           "Save changes", actions.contains { $0.style == .main } ? .pale : .main,
           size: .large, id: "draft.save"
         ) {
           if let edit = typing.edit(model, context.status) { context.perform(edit) }
         }
-        .disabled(!typing.isChanged(model.draft))
-        context.draftActions(actions).disabled(!hasRead)
+        .disabled(!hasRead || !typing.isChanged(model.draft))
+        context.draftActions(actions)
       }
-      .onChange(of: model.draft) { _, draft in typing.meet(draft) }
-      .onChange(of: hasRead ? context.status.refusedEdit : nil, initial: true) { _, _ in
-        typing = typing.afterRefusal(context.status)
-      }
-      .onChange(of: typing.kept) { _, words in half.keep(words) }
       .task {
         if let before = await half.read() { typing.goOn(from: before) }
         half.keep(typing.kept)
@@ -420,7 +435,6 @@ private struct DraftEditor: View {
       }
     } else {
       DraftView(model: model, context: context)
-        .onChange(of: model.draft) { _, draft in typing.meet(draft) }
     }
   }
 
@@ -461,13 +475,6 @@ private struct DraftEditor: View {
 }
 
 extension DraftTyping {
-  func isChanged(_ draft: DraftCard) -> Bool {
-    if case .x = draft.target {
-      return !now.text.utf8.elementsEqual(draft.text.utf8) || target(of: draft) != draft.target
-    }
-    return now.text != draft.text || target(of: draft) != draft.target
-  }
-
   mutating func edit(_ model: DraftModule.Model, _ status: CardStatus) -> ActionEffect? {
     submitting(rev: model.draft.rev, after: status.refusedEdit?.id)
     if case .x = model.draft.target, !isChanged(model.draft) || now.text.isEmpty { return nil }
