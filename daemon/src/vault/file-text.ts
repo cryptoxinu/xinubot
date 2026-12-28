@@ -66,12 +66,15 @@ function inConnector(text: string): Found[] {
   const code = PROGRAM_PART.exec(text);
   if (code === null) return inTables(text);
   // A quotation mark is one again, and every place in the text stays where it was.
-  const lines = code[0].replaceAll('\\"', ' "');
+  const [part] = code;
+  const lines = part.replaceAll('\\"', ' "');
+  // The space before the mark that ends a value is no part of the value.
+  const endOf = (end: number): number => (lines[end] === '"' && part[end - 1] === '\\' ? end - 1 : end);
   return [
     ...inTables(text.slice(0, code.index)),
     ...recogniseProgram(lines).map((f) => ({
       ...f,
-      ...{ start: code.index + f.start, end: code.index + f.end },
+      ...{ start: code.index + f.start, end: code.index + endOf(f.end) },
     })),
   ];
 }

@@ -99,9 +99,10 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   assert.match(JSON.stringify(d.server.calls().at(-1)), /A routine can unlock only when you arrive/);
   assert.deepEqual(waiting(), []);
   turns = [rule({ presence: 'i_arrive' }), says('It is on the card.')];
-  await d.ask(thread, 'Unlock the front door when I come home.');
+  const ended = await d.ask(thread, 'Unlock the front door when I come home.');
   const [asked] = waiting();
-  assert.ok(asked !== undefined, JSON.stringify(d.server.calls().at(-1)).slice(-3000));
+  const results = JSON.stringify(d.server.calls().at(-1)).match(/tool_result.{0,900}/g) ?? [];
+  assert.ok(asked !== undefined, `${ended} ${String(turns.length)} ${results.slice(-2).join('\n')}`);
   const accept = (more: JsonObject = {}) =>
     d.phone.change('POST', `/proposals/${String(asked?.['id'])}/resolve`, { decision: 'accept', ...more });
   await assert.rejects(accept(), /needs_approval/);

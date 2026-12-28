@@ -90,7 +90,7 @@ export function codeOf(given: unknown, kind: unknown, faults: string[]): Code {
     );
     const path = one.get('path', isPath, 'path');
     one.done();
-    return { method: method as Method, path: String(path) };
+    return { method: method as Method, path: path as string };
   });
   const canDo = (v: unknown): boolean =>
     (ABILITIES as readonly unknown[]).includes(v) && !NOT_HERE.has(v as string);
