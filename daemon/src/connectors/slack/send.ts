@@ -1,4 +1,4 @@
-import { type CanSend, type JsonObject, type Receipt, type SendTarget, type SlackTarget } from '@xinu/proto';
+import type { CanSend, DraftFact, JsonObject, Receipt, SendTarget, SlackTarget } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { findRow, mustBeSignIn, rootOf, signInOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
@@ -7,12 +7,14 @@ import type { Reader } from '../../engine/rows.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
+import { isStillSo } from '../../voices/stated.ts';
 import { objectIn, textIn } from '../shared/api-reader.ts';
 import { accessOf } from './access.ts';
 import { SlackRefused, isRefusal } from './api.ts';
 import { type RecordParts, noteAudience } from './audience-record.ts';
 import { type SlackConnector, configOf, reasonIn, slackRow } from './index.ts';
 import { digestOf, readersOf } from './members.ts';
+import { slackStated } from './stated.ts';
 import { outgoing } from './text.ts';
 import { isTs, tsAt } from './types.ts';
 
@@ -26,7 +28,7 @@ export interface SendParts extends RecordParts {
 /** The clocks of Slack and of this Mac differ by less. */
 const CLOCKS_MS = 5 * 60_000;
 /** Slack cuts off what is longer. */
-const MOST_CHARS = 40_000;
+const MOST_CHARS = 4000;
 const MOST_LOOKED = 1000;
 const EVENT = 'xinu_post';
 /** Slack may take a mark from the token of a program and not from that of a person. */
@@ -68,7 +70,9 @@ export class SlackSender implements Sender {
         async (c) => {
           const body = await before(() => this.#bodyOf(c, row, target, text));
           isHanded = true;
-          ts = await this.#post(c, row, body, markOf(key), () => this.#mayGo(row.id, target, signIn));
+          ts = await this.#post(c, row, body, markOf(key), () =>
+            this.#mayGo(row.id, target, signIn, { text, shown: a.facts.shown }),
+          );
         },
         ...([signal, signIn] as const),
       );
@@ -92,11 +96,14 @@ export class SlackSender implements Sender {
       throw new XinuError('approval_mismatch', 'who can read this conversation has changed since');
     }
     const { members } = now.audience;
+    const wire = outgoing(text, (id) => (members.includes(id) ? now.people.get(id)?.name : undefined));
+    if (wire.length > MOST_CHARS)
+      throw new XinuError('too_large', 'the escaped message exceeds 4,000 characters');
     return {
       channel: target.conversation,
-      text: outgoing(text, (id) => (members.includes(id) ? now.people.get(id)?.name : undefined)),
+      text: wire,
       ...(target.threadTs === undefined ? {} : { thread_ts: target.threadTs }),
-      ...{ unfurl_links: false, unfurl_media: false, link_names: false, parse: 'none' },
+      ...{ unfurl_links: false, unfurl_media: false, link_names: false, mrkdwn: false, parse: 'none' },
     };
   }
   /** One post. Only a refusal that says that nothing was posted leads to a second one, without the mark. */
@@ -109,6 +116,25 @@ export class SlackSender implements Sender {
   ): Promise<string> {
     const post = async (more: JsonObject): Promise<string> => {
       const said = await this.#p.slack.api.post(c, row.id, 'chat.postMessage', { ...body, ...more }, mayGo);
+      const warnings = objectIn(said, 'response_metadata')?.['warnings'];
+      const split = said['split_message_timestamps'];
+      if (
+        said['warning'] === 'message_truncated' ||
+        (Array.isArray(warnings) && warnings.includes('message_truncated')) ||
+        (Array.isArray(split) && split.length > 0)
+      ) {
+        // A mark on one fragment cannot later confirm the approved message.
+        this.#p
+          .store()
+          .tx((t) =>
+            t
+              .prepare(
+                "INSERT OR IGNORE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, '1', ?)",
+              )
+              .run([row.id, `slack.partial.${mark}`, this.#p.clock.now()]),
+          );
+        throw new XinuError('provider_error', 'Slack split or shortened the message. Check it in Slack.');
+      }
       const ts = textIn(said, 'ts');
       // It said yes, and nobody can say to which message.
       if (!isTs(ts)) throw new XinuError('provider_error', 'Slack did not say which message it made');
@@ -132,6 +158,17 @@ export class SlackSender implements Sender {
     if (this.#p.store().readTx((r) => isStopped(r, row.id))) return null;
     const target = a.target as unknown as SlackTarget;
     const mark = markOf(a.idempotencyKey);
+    if (
+      this.#p
+        .store()
+        .readTx(
+          (r) =>
+            r
+              .prepare('SELECT 1 FROM cursors WHERE account_id = ? AND stream = ?')
+              .get([row.id, `slack.partial.${mark}`]) !== undefined,
+        )
+    )
+      return null;
     const owner = configOf(row).ownerUserId ?? '';
     const found = await this.#p.connections().use(
       ...([row.id, row.space] as const),
@@ -170,9 +207,12 @@ export class SlackSender implements Sender {
     if (target.attachments.length > 0) return 'unsupported';
     if (access === 'none') return 'no_right';
     if (!mayWrite(row)) return 'out_of_scope';
-    if (text !== undefined && new TextDecoder().decode(text).length > MOST_CHARS) return 'too_large';
+    if (text !== undefined && outgoing(new TextDecoder().decode(text), () => undefined).length > MOST_CHARS)
+      return 'too_large';
     try {
       const of = await this.#p.slack.at(row, (c) => this.#p.slack.conversation(c, row, target.conversation));
+      // Nothing is looked at after this refusal, so the owner is told here that it was archived since the draft.
+      if (of.isArchived) await this.liveTarget(target);
       return of.isMember && !of.isArchived ? 'ok' : 'no_right';
     } catch (e) {
       if (e instanceof XinuError && e.code === 'not_found') return 'no_right';
@@ -198,13 +238,21 @@ export class SlackSender implements Sender {
       return { row, slot: stateOf(root).inForce, binding: root.binding, signIn: signInOf(r, row) };
     });
   }
-  #mayGo(account: string, { conversation }: SlackTarget, signIn: string): void {
+  #mayGo(
+    account: string,
+    target: SlackTarget,
+    signIn: string,
+    { text, shown = [] }: { text: string; shown: DraftFact[] | undefined },
+  ): void {
+    const { conversation } = target;
     this.#p.store().readTx((r) => {
       const row = slackRow(r, account);
       mustBeSignIn(r, row, signIn);
       if (isStopped(r, account)) throw new XinuError('paused', 'the owner has paused this account');
       if (accessOf(r, row, conversation) === 'none')
         throw new XinuError('policy_blocked', 'the owner has closed this conversation to bots');
+      if (!isStillSo(slackStated(r, target as unknown as JsonObject, text).facts, shown))
+        throw new XinuError('approval_mismatch', 'what the owner was told of this post is not so any more');
     });
   }
   stop(): Promise<void> {

@@ -178,14 +178,20 @@ test('start.closed: settled answers ready, or off after a first try that failed'
 });
 
 test('start.missing_port: a missing port, a second owner and a stand-in stop the start by name', async (t) => {
-  const left = (name: string): DaemonModule => fakeModule(name, { wire: (h) => h.provide('testLeft', []) });
-  await refused(t, [fakeModule('needy', { requires: ['testNobody'] })], ['step wire', 'needy', 'testNobody']);
+  const left = (name: string): DaemonModule =>
+    fakeModule(name, { core: true, wire: (h) => h.provide('testLeft', []) });
+  await refused(
+    t,
+    [fakeModule('needy', { core: true, requires: ['testNobody'] })],
+    ['step wire', 'needy', 'testNobody'],
+  );
   await refused(t, [left('first'), left('second')], ['step wire', 'first', 'second', 'testLeft']);
   await refused(t, [left('same'), left('same')], ['same', 'twice']);
-  const audit = fakeModule('policy', { wire: (h) => h.provide('testAudit', new DevAuditSink()) });
+  const audit = fakeModule('policy', { core: true, wire: (h) => h.provide('testAudit', new DevAuditSink()) });
   await refused(t, [audit], ['policy', 'testAudit', 'stand-in'], { buildKind: 'release' });
   await (await fakeStart(t).start([audit])).stop();
-  const twice = (name: string): DaemonModule => fakeModule(name, { wire: () => mount(ROUTE, handler) });
+  const twice = (name: string): DaemonModule =>
+    fakeModule(name, { core: true, wire: () => mount(ROUTE, handler) });
   await refused(t, [twice('one'), twice('two')], ['one', 'two', ROUTE]);
 });
 
@@ -204,7 +210,10 @@ test('start.core_fails: a failure before serving leaves nothing listening and na
 });
 
 test('start.core_fails: a module that fails before serving is named, and its message is not repeated', async (t) => {
-  const bad = (o: Partial<DaemonModule>): DaemonModule[] => [fakeModule('fine'), fakeModule('broken', o)];
+  const bad = (o: Partial<DaemonModule>): DaemonModule[] => [
+    fakeModule('fine'),
+    fakeModule('broken', { core: true, ...o }),
+  ];
   const no = (): never => {
     throw new Error('the words of the owner');
   };
@@ -216,16 +225,64 @@ test('start.core_fails: a module that fails before serving is named, and its mes
   await refused(t, bad({ wire: () => void fetch('http://127.0.0.1:1') }), [...wire, 'network']);
   await refused(t, bad({ wire: () => Promise.resolve() as unknown as void }), [...wire, 'synchronous']);
   await refused(t, bad({ wire: (h) => h.extend('blobs', no) }), wire);
-  await refused(t, bad({ core: true, reconcile: () => Promise.reject(new Error('x')) }), [
+  await refused(t, bad({ reconcile: () => Promise.reject(new Error('x')) }), [
     ...['step reconcile', 'broken'],
   ]);
   const later = async (): Promise<void> => {
     await settle();
     await fetch('http://127.0.0.1:1');
   };
-  await refused(t, bad({ core: true, reconcile: later }), ['step reconcile', 'broken', 'network']);
+  await refused(t, bad({ reconcile: later }), ['step reconcile', 'broken', 'network']);
   const own = globalThis.fetch;
   await fakeStart(t).start([fakeModule('fine', { core: true, reconcile: settle })]);
   assert.equal(globalThis.fetch, own);
-  await refused(t, bad({ reconcile: () => Promise.resolve() }), [...wire, 'only a core module']);
+  await refused(t, bad({ core: false, reconcile: () => Promise.resolve() }), [
+    ...[...wire, 'only a core module'],
+  ]);
+});
+
+test('start.part_fails: a part that is not core and cannot be wired is left out with its ports, and so is what requires it', async (t) => {
+  const f = fakeStart(t);
+  let host!: Host;
+  const seen: string[] = [];
+  const no = (): never => {
+    throw new Error('the words of the owner');
+  };
+  const modules = [
+    fakeModule('heart', {
+      core: true,
+      wire(h) {
+        host = h;
+        h.provide('testLeft', seen);
+      },
+    }),
+    fakeModule('torn', {
+      wire(h) {
+        h.provide('testNobody', 1 as never);
+        h.extend('testLeft', (list) => list.push('torn'));
+        no();
+      },
+    }),
+    fakeModule('needy', {
+      requires: ['testNobody'],
+      wire: (h) => h.extend('testLeft', (l) => l.push('needy')),
+    }),
+    fakeModule('whole', { wire: (h) => h.extend('testLeft', (l) => l.push('whole')) }),
+  ];
+  const running = await f.start(modules, { mayBeShort: true });
+  assert.deepEqual(seen, ['whole'], 'nobody works with half of a part');
+  assert.deepEqual(host.without(), ['torn', 'needy']);
+  assert.equal(host.optional('testNobody'), null);
+  assert.throws(() => host.port('testNobody'), /Not available now: torn is off/);
+  assert.equal(await host.need('torn'), 'off');
+  const off = running.health().filter((h) => h.isOut === true);
+  assert.deepEqual(
+    off.map((h) => [h.module, h.state]),
+    [
+      ['torn', 'degraded'],
+      ['needy', 'degraded'],
+    ],
+  );
+  assert.ok(!JSON.stringify([off, f.lines]).includes('the words of the owner'));
+  await running.stop();
 });

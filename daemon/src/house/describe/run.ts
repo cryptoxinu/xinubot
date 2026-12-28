@@ -207,7 +207,9 @@ export async function thingsOf(d: Description, w: Ways): Promise<Thing[]> {
   // One switch of the owner's stands for all of its parts, so a thing with more of them than a thing has is refused.
   if (isNear && list.length > MOST_PARTS) throw new ConnectionError('bad_answer');
   // One that is starting may answer before it knows who it is. That is no word on whether it is there.
-  if (isNear && !list.some((v) => refOf(d, v) !== null)) throw new ConnectionError('bad_answer');
+  // One that says of itself that it has nothing has answered.
+  if (isNear && list.length > 0 && !list.some((v) => refOf(d, v) !== null))
+    throw new ConnectionError('bad_answer');
   const all = list.slice(0, MOST_THINGS).flatMap((v) => thingOf(d, v, keyOf(d, w)));
   // One that is named twice is one thing.
   return [...new Map(all.map((x) => [x.ref, x])).values()];

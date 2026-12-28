@@ -1,6 +1,7 @@
 import { globSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { directDependencies } from '../deps.ts';
+import type { PinnedTool } from '../fetch-tools.ts';
 import { relayVersion } from '../vulns.ts';
 
 /** Something of a repository at GitHub, at the version that we have. */
@@ -8,6 +9,9 @@ export interface Pinned {
   name: string;
   repository: string;
   have: string;
+  /** The day on which its maker was seen to mark every release as a first try. Then the mark says nothing. */
+  allMarkedFirstTry?: string;
+  held?: NonNullable<PinnedTool['held']>;
 }
 interface Ends {
   on: string;
@@ -66,10 +70,17 @@ export function haveOf(root: string): Have {
         ? []
         : [{ name: repository, repository, have: version }];
     });
-  const tools = json<{ name: string; version: string; url: string }[]>('tools/pinned-tools.json').flatMap(
-    ({ name, version, url }) => {
+  const tools = json<PinnedTool[]>('tools/pinned-tools.json').flatMap(
+    ({ name, version, url, allMarkedFirstTry: seen, held }) => {
       const repository = repositoryIn(url);
-      return repository === undefined ? [] : [{ name, repository, have: version }];
+      if (repository === undefined) return [];
+      return [
+        {
+          ...{ name, repository, have: version },
+          ...(seen === undefined ? {} : { allMarkedFirstTry: seen }),
+          ...(held === undefined ? {} : { held }),
+        },
+      ];
     },
   );
   const sdk = json<{ package: string; version: string }>('daemon/src/runtime/claude-plan/sdk-pins.json');

@@ -267,8 +267,14 @@ export interface DraftContext {
   answersTo?: string[];
   /** Addresses that only a text from outside gave: the owner has not named them, and nobody they know has them. */
   outside?: string[];
+  /** The voice in which it is written, where code found nothing in the text that a sample of that voice says. */
+  freeOf?: string;
+  /** Some text of this draft had something of the samples, or nobody has looked: a bot may know it from here. */
+  quoted?: true;
   /** Facts that the model said it was missing (R-125). */
   missing: string[];
+  /** Questions of other runs about a figure of this draft. What the owner answers there holds for it too. */
+  askedOn?: string[];
   /** Exemplars of the owner that the voice had when it was written. */
   accepted: number;
   /** The signature block that follows the text, as it was then. */
@@ -283,12 +289,18 @@ export interface DraftContext {
   untouched: boolean;
   /** The words that were asked for, with which it is written again in another voice. */
   ask: { brief: string; points: string[]; verbatim: string[]; subject?: string };
+  /** The owner has done something with it on its card since a bot wrote it: another text by a bot ends that. */
+  touched?: true;
+  /** The owner asked for it to look at it: no rule and no permission sends it, whoever writes it again (rule 38). */
+  seeFirst?: true;
   /** The owner has said who this is, and the text is still in the voice before. */
   stale?: true;
   /** Why the channel could not send it at the last try. Absent: it could, or nobody has tried. */
   canSend?: CanSend;
-  /** Why the owner's last Send did not go, for the card. An edit takes it away, and so does the next Send. */
+  /** Why the last Send, of the owner or of a bot, did not go, for the card. An edit ends it, and so does the next Send. */
   notSent?: string;
+  /** What stood in its way: the ids of earlier copies that may have gone. It ends with `notSent`. */
+  copies?: string[];
   /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
   mayHaveGone?: true;
   /** The messages that it was at each restore. Nothing that is done with the draft changes them, and only a purge ends them. */

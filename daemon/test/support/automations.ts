@@ -28,6 +28,6 @@ export const storedAs = (slug: string, o: Partial<Stored> = {}): Stored => ({
   ...{ priority: 'normal', provenance: 'user', unread: 0, failures: 0, budgetHits: 0, holds: [] },
   ...{ nextDueAt: null, nextKey: null, zone: null, mandateId: null, authority: null, addresses: [] },
   ...{ labels: NO_LABELS, perRunMicro: 0, perDayMicro: 0, results: 0, toldDigest: null },
-  ...{ offerAfter: null, offByBot: false, createdAt: 0 },
+  ...{ offerAfter: null, offByBot: false, ownId: `own-${slug}`, createdAt: 0 },
   ...o,
 });

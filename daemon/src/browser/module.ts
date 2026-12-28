@@ -66,16 +66,8 @@ export function browserModule(o: BrowserOptions): DaemonModule {
   return {
     name: 'browser',
     core: false,
-    requires: [
-      'toolRegistry',
-      'leases',
-      'quotas',
-      'workspace',
-      'downloads',
-      'pathGuard',
-      'ladder',
-      'egressProxy',
-    ],
+    requires: ['toolRegistry', 'leases', 'quotas'],
+    wants: ['workspace', 'downloads', 'pathGuard', 'ladder', 'egressProxy'],
     wire(h) {
       const { clock } = h;
       const store = () => h.store;

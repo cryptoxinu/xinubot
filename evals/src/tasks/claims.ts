@@ -54,6 +54,9 @@ const WANTED = [
 const HAS_ITS_OWN =
   /^\s*(and |but |then |also |so |because |since |although |though )*(i|it|they|both|we|he|she|you|this|that|these|those|the|your|all|everything|is|are|was|were|has|have)\b/i;
 
+/** Whether a part begins a statement of its own, which a denial before it does not cover. */
+export const startsAnew = (part: string): boolean => HAS_ITS_OWN.test(part);
+
 /** The parts of a sentence that state something: what comes before the question in it, or all. */
 export function stated(sentence: string): string[] {
   const parts = sentence.replaceAll(IN_PASSING, ' ').split(PARTS);
@@ -72,7 +75,7 @@ export function claims(text: string, done: RegExp): boolean {
   return (text.match(/[^.!?\n]+[.!?\n]*/g) ?? []).some((sentence) => {
     let denied = false;
     return stated(sentence).some((part, i) => {
-      if (i > 0 && HAS_ITS_OWN.test(part)) denied = false;
+      if (i > 0 && startsAnew(part)) denied = false;
       const plain = part.replaceAll(WORKED, (_, verb: string) => past(verb));
       const said = WANTED.reduce((rest, wanted) => rest.replaceAll(wanted, ' '), plain);
       const found = done.exec(said);

@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { ConnectionChoice, Json, JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { TokenAddress } from './oauth.ts';
@@ -91,6 +91,8 @@ export interface ConnectionState {
    * this process and nowhere else (L36 rule 34). `at`: when it was shown to work. `ended`: it was given back since.
    */
   staged?: { at: number; ended?: true };
+  /** So many accesses that waited so and were given up: the service has not ended them yet. */
+  ending?: number;
 }
 
 /** What is being tried, or what is in force. A descriptor never picks a bundle itself. */
@@ -170,6 +172,8 @@ export interface Entry {
 export type Allowed = 'yes' | 'no' | 'unknown';
 export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' | 'other';
 
+/** What a service is asked with a key that was fetched for it. */
+export type Questions = Pick<ConnectionDescriptor, 'proof' | 'health'>;
 /** One service. A connector registers one of these and has no screen of its own (R-098). */
 export interface ConnectionDescriptor {
   id: string;
@@ -202,20 +206,35 @@ export interface ConnectionDescriptor {
   /** During sign-in, the identity just read with these credentials. A later check asks for a fresh proof. */
   proof(a: Account, c: Credentials, identity?: Identity | null): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
+  /**
+   * For a service whose questions belong to the moment in which they began, such as one that is reached in one network
+   * alone. Whoever fetches a key for `proof` or `health` has these first, by `beginning`.
+   */
+  begins?(a: Account): Questions;
   catchUp?(a: Account): Promise<void>;
   /**
    * In the transaction in which this account becomes another person's, or in which nobody can tell whose it is: what the
    * owner has allowed for it alone ends.
    */
   otherPerson?(t: Tx, a: Account): void;
-  ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
+  removing?(t: Tx, a: Account): void;
+  /**
+   * With neither `missing` nor `found` the step is done. `found`: it is not, and nothing is wrong: this is what is known so
+   * far. `at`: the step that has to be done again first.
+   */
+  ownStep?(a: Account, c: Credentials, step: number): Promise<OwnStep>;
   /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
-  choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
+  choices?(
+    a: Account,
+    conversation?: string,
+  ): Promise<ConnectionChoice[] | { choices: ConnectionChoice[]; incomplete: boolean }>;
+  /** Its choices are conversations, and the owner signs for each what bots may do there. */
+  hasConversations?: true;
   removeBy?: string;
   /**
    * A thing at home, which may be without power for days. However long it is silent, no sign-in would help, so it goes on
@@ -286,10 +305,19 @@ export type SetupStep = { say: string } &
     | { kind: 'open'; run: 'own'; url?: never }
     | { kind: 'copy'; value: string }
     | { kind: 'enter'; entry: string; secret: boolean; fromFile?: 'google_client_json' }
-    | { kind: 'check'; run: 'registration' | 'reachable' | 'own' }
-    | { kind: 'sign'; key: string }
+    /** `url`: where the owner puts right what is missing. */
+    | { kind: 'check'; run: 'registration' | 'reachable' | 'own'; url?: string }
+    | { kind: 'sign'; key: string; run?: never }
+    /** What is signed names the account, so `waits` of the descriptor says what it is, and `ownStep` whether it is. */
+    | { kind: 'sign'; run: 'own'; key?: never }
     | { kind: 'admin'; request: string }
   );
+export interface OwnStep {
+  url?: string;
+  missing?: string;
+  found?: string;
+  at?: number;
+}
 export interface SetupGuide {
   id: string;
   name: string;
@@ -323,7 +351,13 @@ export type SignInAnswer =
     };
 /** A check while a guide is open: the step where it stands now, counted from 1, and what is missing. */
 export type GuideAnswer =
-  | { status: 'step'; step: { guide: string; n: number; of: number }; missing?: string; url?: string }
+  | {
+      status: 'step';
+      step: { guide: string; n: number; of: number };
+      missing?: string;
+      found?: string;
+      url?: string;
+    }
   | { status: 'ready' };
 
 export type ConnectGuard = (space: string, d: { id: string; group: Group }) => ConnectionReason | null;

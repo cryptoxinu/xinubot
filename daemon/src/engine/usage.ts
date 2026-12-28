@@ -1,5 +1,5 @@
 import type { Tx } from '../store/index.ts';
-import { type Cost, PROVIDER } from './types.ts';
+import type { Cost } from './types.ts';
 import type { Period } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -90,49 +90,52 @@ export function held(r: Reader, s: Scope): number {
 export const spent = (r: Reader, s: Scope): number => settled(r, s) + held(r, s);
 
 /**
- * What the requests of this leg have taken since then, with those of all runs below it. A request that went out before
- * counts where it began, whenever its bill comes.
+ * What the requests of this leg have cost, with those of all runs below it, and what is held for those since then. No time
+ * decides what has cost something: that would count twice, or never, once the clock was set back.
  */
 export function takenBy(
   r: Reader,
-  { runId, leg, from: since }: { runId: string; leg: number; from: number },
+  { runId, leg, since }: { runId: string; leg: number; since: number },
 ): { settled: number; held: number } {
   const tree = ofTree(runId);
   const row = r
     .prepare(
       `SELECT ifnull(sum(c.cost_micro), 0) AS settled,
-         ifnull(sum(CASE WHEN u.state = 'held' THEN u.amount_micro END), 0) AS held
+         ifnull(sum(CASE WHEN u.state = 'held' AND u.created_at >= ? THEN u.amount_micro END), 0) AS held
        FROM reservations u ${FROM} LEFT JOIN usage c ON c.reservation_id = u.id
-       WHERE ${tree.where} AND u.leg = ? AND u.created_at >= ?`,
+       WHERE ${tree.where} AND u.leg = ?`,
     )
-    .get([...tree.params, leg, since]);
+    .get([since, ...tree.params, leg]);
   return { settled: Number(row?.['settled']), held: Number(row?.['held']) };
 }
 
 /**
- * Whose legs keep money (`r` is the run). One that is over keeps nothing, and neither does one that waits for money, else
- * two of them could wait for each other, nor one whose computer the owner has, as nobody knows for how long.
+ * What a leg may still cost: as much as the dearest one before it (`most`), less what it has cost. A request that is still
+ * out counts in the day and the month in which it began, and nobody knows its bill yet, so only one since `since` is taken
+ * off. When the bill of an older one comes, the leg has less left for it, and never more.
  */
-export const KEEPS = `(r.state = 'running' OR (r.state = 'needs_owner' AND r.needs <> 'owner_takeover'
-  AND NOT (r.needs = 'limit' AND r.wait_ref IS NOT '${PROVIDER}')))`;
+export function restOf(r: Reader, leg: { runId: string; leg: number; most: number; since: number }): number {
+  const { settled, held } = takenBy(r, leg);
+  return Math.max(0, leg.most - settled - held);
+}
 /**
- * What the legs under way have reserved and not spent yet, each under the day and the month for which it did. `but`: those
- * runs do not count, for what a run keeps is there for itself and all below it.
+ * What the legs with a claim keep, each under the day and the month for which it has it. `but`: those runs do not count,
+ * for what a run keeps is there for itself and all below it.
  */
 export function kept(r: Reader, s: Scope, but: readonly string[] = []): number {
   return r
     .prepare(
-      `SELECT u.run_id AS id, u.leg AS leg, u.reserved_micro AS most, u.created_at AS since
-       FROM (SELECT run_id, leg, reserved_micro, reserved_from AS created_at, '' AS step_id FROM run_legs
-         WHERE ended_at IS NULL AND leg > 1 AND reserved_micro IS NOT NULL) u ${from(s)}
-       WHERE ${KEEPS} AND ${s.where}${during(s.period)}`,
+      `SELECT u.run_id AS id, u.leg AS leg, u.created_at AS since,
+         (SELECT ifnull(max(w.spent_micro), 0) FROM run_legs w WHERE w.run_id = u.run_id) AS most
+       FROM (SELECT run_id, leg, reserved_from AS created_at, '' AS step_id FROM run_legs
+         WHERE ended_at IS NULL AND leg > 1 AND reserved_from IS NOT NULL) u ${from(s)}
+       WHERE ${s.where}${during(s.period)}`,
     )
     .all([...s.params, ...times(s.period)])
     .filter((x) => !but.includes(String(x['id'])))
     .reduce((n, x) => {
-      const of = { runId: String(x['id']), leg: Number(x['leg']), from: Number(x['since']) };
-      const taken = takenBy(r, of);
-      return n + Math.max(0, Number(x['most']) - taken.settled - taken.held);
+      const [leg, most, since] = [Number(x['leg']), Number(x['most']), Number(x['since'])];
+      return n + restOf(r, { runId: String(x['id']), leg, most, since });
     }, 0);
 }
 

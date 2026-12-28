@@ -1056,7 +1056,7 @@
       }
     },
     "HouseLimits": {
-      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it.",
+      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -1067,7 +1067,13 @@
         "modes": { "type": "array", "items": { "type": "string", "maxLength": 40 }, "maxItems": 16 },
         "tellsOnly": { "type": "array", "items": { "$ref": "#/$defs/HouseAbility" }, "maxItems": 13 },
         "unsaid": { "type": "boolean" },
-        "missed": { "type": "boolean" }
+        "missed": { "type": "boolean" },
+        "plays": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["next", "radio", "together", "step"] },
+          "maxItems": 4
+        },
+        "loudest": { "type": "integer", "minimum": 0, "maximum": 100 }
       }
     },
     "HousePart": {
@@ -1242,7 +1248,18 @@
         "names": { "type": "array", "items": { "$ref": "#/$defs/HouseName" }, "maxItems": 5000 },
         "bare": { "type": "array", "items": { "$ref": "#/$defs/HouseDevice" }, "maxItems": 2000 },
         "often": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 20 },
-        "counts": { "$ref": "#/$defs/HouseCounts" }
+        "counts": { "$ref": "#/$defs/HouseCounts" },
+        "held": { "$ref": "#/$defs/HouseHeld" }
+      }
+    },
+    "HouseHeld": {
+      "description": "So many rules for the home stand still, and why. Without it none does.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rules", "words"],
+      "properties": {
+        "rules": { "type": "integer", "minimum": 1 },
+        "words": { "type": "string", "maxLength": 500 }
       }
     },
     "HouseName": {

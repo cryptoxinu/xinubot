@@ -21,7 +21,8 @@ export function attentionModule(): DaemonModule {
   return {
     name: 'attention',
     core: false,
-    requires: ['reminders', 'homeRepo', 'brief'],
+    requires: ['homeRepo'],
+    wants: ['reminders', 'brief'],
     wire(h) {
       const parts = {
         clock: h.clock,

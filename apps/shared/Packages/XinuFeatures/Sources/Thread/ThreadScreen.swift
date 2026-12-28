@@ -22,6 +22,8 @@ public struct ThreadScreen: View {
   private let go: (Place) -> Void
   private let openBot: () -> Void
   @State private var isAtEnd = true
+  /// Something of the last row still lies below the field, and no finger put it there.
+  @State private var isCovered = false
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
   @State private var end: KeptEnd
   @State private var scroll = ScrollPhase.idle
@@ -156,7 +158,7 @@ public struct ThreadScreen: View {
 
   /// An earlier assistant comes over into the space of this talk. Anything else goes along with the next message.
   private func drop(_ files: [URL]) {
-    if workspace.canImportAssistant,
+    if workspace.takesAssistants,
       let space = model.content.thread?.space,
       let old = ImportSurface.assistant(in: files)
     {
@@ -191,6 +193,13 @@ public struct ThreadScreen: View {
       let isKnown = model.content.isKnown
       rows.task(id: isKnown) { if isKnown { await bringBack(scroll) } }
         .task(id: find?.hit) { await show(find?.hit, scroll) }
+        .task(id: model.sought) {
+          guard let sought = model.sought else { return }
+          await show(sought, scroll)
+          // Long enough to see which message is meant.
+          try? await Task.sleep(for: .seconds(2))
+          if !Task.isCancelled { model.endSeeking() }
+        }
     }
     // It goes there in a step or two, which nobody has to see.
     .opacity(wanted == nil ? 1 : 0)
@@ -208,7 +217,7 @@ public struct ThreadScreen: View {
             item: item, model: model, bot: bot, stage: stage, live: item.own(live),
             face: face, goOn: goOn
           )
-          .background { if let hit = find?.hit, hit.row == item.id { FoundMark() } }
+          .background { if (model.sought ?? find?.hit)?.row == item.id { FoundMark() } }
           .told(as: item.id, to: desk == nil ? nil : inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
@@ -273,6 +282,16 @@ public struct ThreadScreen: View {
         if !macEnd.isGliding { position.scrollTo(edge: .bottom) }
       }
     }
+    // What stands over the field can come after the talk has gone to its end, and with large letters it is as high as a
+    // row. So once the talk rests, it looks again whether its end can be read.
+    .task(id: follows && isCovered && scroll == .idle) {
+      guard Compat.isPhone else { return }
+      for _ in 0..<5 {
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled, follows, isCovered, scroll == .idle, wanted == nil else { return }
+        shift(to: inView.endOffset)
+      }
+    }
     .onChange(of: Compat.growth) { macEnd.grows() }
     .defaultScrollAnchor(.bottom)
     // A short talk starts at the top.
@@ -294,7 +313,9 @@ public struct ThreadScreen: View {
     } action: { old, edges in
       keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
+      isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
+      inView.endOffset = edges.end + edges.top
       correctPlace()
       guard wanted == nil else { return }
       if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
@@ -330,6 +351,10 @@ public struct ThreadScreen: View {
     let length: CGFloat
     let y: CGFloat
     let top: CGFloat
+
+    /// Where the talk lies when its last row stands right above the field.
+    var end: CGFloat { max(length - room, -top) }
+    var isCovered: Bool { end - y > 1 }
   }
 
   private func keepPlace(_ old: Edges, _ edges: Edges) {
@@ -615,6 +640,8 @@ private struct TimelineRowView: View {
         .padding(.horizontal, Space.l).frame(maxWidth: .infinity, alignment: .trailing)
     case .asked(_, let words): AskedLine(words: words)
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
+    case .ordered(let order):
+      OrderedLine(order: order, isOwners: item.isOwners) { model.seek(order) }
     case .answered(_, let answered):
       AnsweredLine(
         answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),
@@ -635,7 +662,8 @@ private struct TimelineRowView: View {
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
-        isLive: model.workspace.link.isLive, shares: model.workspace.shares
+        isLive: model.workspace.link.isLive,
+        waitsForRestart: model.workspace.news.macBackAt != nil, shares: model.workspace.shares
       ) { Task { await model.composer.takeBack(item) } }
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }

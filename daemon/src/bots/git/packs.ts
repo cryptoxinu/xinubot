@@ -1,6 +1,7 @@
 import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
+import type { XinuError } from '../../errors.ts';
 import { type GitObject, MAX_OBJECT_BYTES, type ObjectType, damaged } from './objects.ts';
 
 /** The kinds of entry in a pack, by their number. The last two are differences to another object. */
@@ -162,12 +163,19 @@ function unpacked(data: Buffer, size: number): Buffer {
   throw damaged('a pack of the history');
 }
 
-/** Applies a difference: pieces copied from `base`, and pieces that it brings itself. */
-function patched(base: Buffer, delta: Buffer): Buffer {
+/** Below this many bytes a loop is quicker than a call for each piece. */
+const SHORT = 64;
+/**
+ * Applies a difference: pieces copied from `base`, and pieces that it brings itself. All of it goes into one buffer of the
+ * size that the difference says, which is never larger than `most`. As in git, a step brings at least one byte, and none
+ * reaches beyond its source or beyond that size, so the work is no more than what comes out.
+ */
+export function patched(base: Buffer, delta: Buffer, most = MAX_OBJECT_BYTES): Buffer {
+  const wrong = (): XinuError => damaged('a pack of the history');
   let at = 0;
   const next = (): number => {
     const byte = delta[at++];
-    if (byte === undefined) throw damaged('a pack of the history');
+    if (byte === undefined) throw wrong();
     return byte;
   };
   const size = (): number => {
@@ -177,23 +185,30 @@ function patched(base: Buffer, delta: Buffer): Buffer {
       if (!(byte & 0x80)) return n;
     }
   };
-  if (size() !== base.length) throw damaged('a pack of the history');
+  if (size() !== base.length) throw wrong();
   const length = size();
-  if (length > MAX_OBJECT_BYTES) throw damaged('a pack of the history');
-  const parts: Buffer[] = [];
+  if (length > most) throw wrong();
+  const body = Buffer.allocUnsafeSlow(length);
+  let to = 0;
+  const put = (source: Buffer, from: number, count: number): void => {
+    if (count === 0 || from + count > source.length) throw wrong();
+    if (count > length - to) throw wrong();
+    if (count > SHORT) source.copy(body, to, from, from + count);
+    else for (let i = 0; i < count; i++) body[to + i] = source[from + i] ?? 0;
+    to += count;
+  };
   while (at < delta.length) {
     const code = next();
     if (code & 0x80) {
       let [from, count] = [0, 0];
       for (let i = 0; i < 4; i++) if (code & (1 << i)) from += next() * 256 ** i;
       for (let i = 0; i < 3; i++) if (code & (16 << i)) count += next() * 256 ** i;
-      parts.push(base.subarray(from, from + (count === 0 ? 0x10000 : count)));
+      put(base, from, count === 0 ? 0x10000 : count);
     } else {
-      parts.push(delta.subarray(at, at + code));
+      put(delta, at, code);
       at += code;
     }
   }
-  const body = Buffer.concat(parts);
-  if (body.length !== length) throw damaged('a pack of the history');
+  if (to < length) throw wrong();
   return body;
 }

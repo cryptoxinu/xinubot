@@ -1,3 +1,4 @@
+import { mayBegin } from './background.ts';
 import type { Engine } from './engine.ts';
 import { automationGateOwner } from './registry.ts';
 import type { Run } from './types.ts';
@@ -24,7 +25,7 @@ export class Admission {
     const awaited = run.source === 'owner' || (run.link !== undefined && run.attended);
     if (!awaited) {
       // On a low battery the owner is still answered, and nothing else begins (L85b, rule 12).
-      if (this.#e.h.optional('hostPower')?.allowsBackground() === false) return false;
+      if (!mayBegin(this.#e.h, 'run')) return false;
       if (this.#e.pieces.level !== 'calm') return false;
       if (host.tooBusy && this.#e.clock.now() - run.createdAt < PATIENCE_MS) return false;
     }

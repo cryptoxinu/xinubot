@@ -64,7 +64,7 @@ import { LASTING, mayCall } from './permissions.ts';
 import { type Door, type Listener, requestChecks, transients } from './ports.ts';
 import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
-import { type Match, findAnywhere } from './router.ts';
+import { type InTry, type Match, findAnywhere } from './router.ts';
 import { Upgrades } from './upgrade.ts';
 import { deedOf } from './under-question.ts';
 import { outside } from './versions.ts';
@@ -493,13 +493,13 @@ export class GatewayServer {
   }
 
   /** To the try-out and back (L95). The app is known here, and it hears the real daemon in any case. */
-  async #passOn(req: IncomingMessage, res: ServerResponse, caller: Caller, path: string): Promise<void> {
+  async #passOn(req: IncomingMessage, res: ServerResponse, caller: Caller, to: InTry): Promise<void> {
     this.#fits(req.socket);
     const { claims, device, match } = caller;
     const isFile = BRINGS_BYTES.has(match.id);
     const maxBytes = isFile ? MAX_FILE : ROUTE_CHECKS[match.id].body === null ? 0 : MAX_JSON;
     checkLength(req, maxBytes);
-    const way = this.#h.optional('tryOut')?.way() ?? null;
+    const way = this.#h.optional('tryOut')?.way(to.id) ?? null;
     if (way === null) throw noTry();
     this.#continue(req, res);
     const limits = { maxBytes, digest: claims.body, quietMs: QUIET_MS, wholeMs: JSON_MS };
@@ -508,7 +508,7 @@ export class GatewayServer {
     // Read from a copy, as reading wipes it.
     if (match.route.approvalKey !== null) refuseSigned(readJson(Buffer.from(body)));
     const answer = await way.ask({
-      ...{ deviceId: device.id, method: match.route.method, path, epoch: claims.epoch, body },
+      ...{ deviceId: device.id, method: match.route.method, path: to.path, epoch: claims.epoch, body },
       type: isFile ? req.headers['content-type'] : 'application/json',
     });
     // It can have taken a minute, and nothing goes on to a device that has ended.
@@ -551,10 +551,19 @@ export class GatewayServer {
     return now;
   }
 
+  /** Of a route that nobody answers: a part of this start is missing, or the version does not have it. */
+  #nobody(): XinuError {
+    const isShort = this.#h.without().length > 0;
+    return new XinuError(
+      'unsupported',
+      isShort ? 'Not available now: a part of Xinu Bot is off' : 'no part of this version does this yet',
+    );
+  }
+
   async #plain(res: ServerResponse, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const { id, route } = caller.match;
     const h = routes.get(id);
-    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    if (h === undefined) throw this.#nobody();
     const { owners } = this.#p;
     await (route.method === 'GET' ? owners.forRead(routes.moduleOf(id)) : owners.need(routes.moduleOf(id)));
     this.#mayStill(caller);
@@ -571,7 +580,7 @@ export class GatewayServer {
   async #mutation(req: IncomingMessage, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const { id, route } = caller.match;
     const h = routes.get(id);
-    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    if (h === undefined) throw this.#nobody();
     const body = q.body as JsonObject;
     const clientOpId = body['clientOpId'] as string;
     const content = TAKES_A_SECRET.has(id) ? '' : caller.claims.body;
@@ -669,7 +678,7 @@ export class GatewayServer {
   /** SEC-171: claimed first, run once, and any repeat only tells the present state. */
   async #transient(req: IncomingMessage, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const h = transients.get(caller.match.id);
-    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    if (h === undefined) throw this.#nobody();
     const clientOpId = (q.body as JsonObject)['clientOpId'] as string;
     const { store } = this.#h;
     const known = store.readTx((r) =>

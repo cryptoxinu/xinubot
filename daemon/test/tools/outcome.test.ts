@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { DraftCard } from '@xinu/proto';
+import type { DraftCard, JsonObject } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
-import { LeaseLost, type LookedUp } from '../../src/engine/types.ts';
+import { type Action, LeaseLost, type LookedUp } from '../../src/engine/types.ts';
 import { Quoted, XinuError, errorFields, withMore } from '../../src/errors.ts';
 import { unread } from '../../src/runtime/input.ts';
 import { readOnce } from '../../src/tools/files/reading.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import { provably } from '../../src/tools/files/parts.ts';
+import { standing } from '../../src/tools/outcome.ts';
 import { Tools } from '../../src/tools/registry.ts';
 import { Gate } from '../../src/gateway/push/gate.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
@@ -522,6 +523,25 @@ test('executor.draft_stands: while its card is open, a send that came to nothing
     }
     await m.w.end();
   });
+  await t.test('a later try has sent it, or is sending it: that is what is told', async (t) => {
+    const later = [
+      ['sent', 'resolved', /has been sent since, from its card\. Do not write it or send it again/],
+      ['sending', 'open', /is on its way at this moment/],
+    ] as const;
+    for (const [state, card, says] of later) {
+      const m = await mailOnCard(t);
+      over(m.x, m.id, 'stricter');
+      m.x.tx((tx) => {
+        tx.prepare('UPDATE drafts SET state = ?, action_id = NULL').run([state]);
+        tx.updateCard(CARD, card === 'open' ? { state: card } : { state: card, resolvedBy: null });
+      });
+      for (const text of [textIn(await m.now()), m.later()]) {
+        assert.match(text, says);
+        assert.doesNotMatch(text, /was not done|did not happen|still on a card/);
+      }
+      await m.w.end();
+    }
+  });
   await t.test('a restore: what went out after the backup was made is not in its data', async (t) => {
     for (const allowed of [false, true]) {
       const m = await mailOnCard(t);
@@ -542,6 +562,42 @@ test('executor.draft_stands: while its card is open, a send that came to nothing
       await m.w.end();
     }
   });
+});
+
+test('executor.unseen: what nobody has seen is told as not known, until a look has found it', async (t) => {
+  const does = (): ToolResult =>
+    words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
+  for (const [found, says] of [
+    ['applied', /^it was taken\nit was looked up since: it is there$/],
+    ['in_part', /^it was taken\nit was looked up since: only a part of it is there/],
+  ] as const) {
+    const { state, result, w } = await approved(t, 'external_effect', does, () => Promise.resolve(found));
+    assert.equal(state, 'confirmed');
+    assert.match(textIn(result ?? words('')), says);
+    await w.end();
+  }
+  const { state, result, w } = await approved(t, 'external_effect', does);
+  assert.deepEqual([state, result], ['unconfirmed', null]);
+  assert.equal((await w.end()).state, 'outcome_unknown');
+});
+
+test('executor.unseen: a row that says more than was seen is not told as done', async (t) => {
+  const { x, w } = await approved(t, 'external_effect', () => words('done'));
+  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+  const online = { target: { online: true } };
+  const of = (level: 'submitted' | 'read_back', ref: JsonObject, more: Partial<Action> = {}): string => {
+    const a: Action = { ...x.action(id), ...more, receiptLevel: level, receipt: { level, ref, at: 1 } };
+    return textIn(x.store.readTx((r) => standing(r, a)));
+  };
+  const unknown = /^outcome_unknown: it was taken, and nobody knows/;
+  assert.match(of('submitted', { unseen: true }), unknown);
+  // A file online from before a receipt could say it, and an effect of which nobody ever says more.
+  assert.match(of('submitted', {}, online), unknown);
+  assert.match(of('submitted', {}), /^done: submitted/);
+  assert.match(of('submitted', { part: true }, online), /^only a part of it is there/);
+  assert.match(of('read_back', {}, online), /^done: read_back(\.|$)/);
+  assert.match(of('read_back', { compared: 'text' }, online), /^done: read_back, of its text alone/);
+  await w.end();
 });
 
 const ON_ITS_WAY = /is on its way at this moment.*Do not make this call again/;

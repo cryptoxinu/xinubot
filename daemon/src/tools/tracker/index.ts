@@ -71,9 +71,19 @@ import {
   isEmpty,
   textOf,
 } from '../../trackers/types.ts';
+import { periodName } from '../../trackers/times.ts';
+import {
+  ANY_FIGURE,
+  CHECK,
+  PROMPTS,
+  answerFor,
+  figureNamed,
+  openQuestion,
+} from '../../voices/figure-question.ts';
 import { same } from '../../trackers/values.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
+import { forAnswer } from '../cards/ask-owner.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -92,7 +102,15 @@ const EXTRACT_MS = 150_000;
 const MOST_REASON = 300;
 /** Rows that a bot chooses for one sum. */
 const MOST_IDS = 500;
-const ANSWER_MS = 24 * 60 * 60_000;
+const LEAVE_OUT = 'Leave the figure out.';
+/** `what`: a figure and its period, of which nothing is approved. */
+class NoFigure extends AskFirst {
+  readonly what: string;
+  constructor(what: string) {
+    super(PROMPTS.run(what), [CHECK, 'Leave it out']);
+    this.what = what;
+  }
+}
 
 export interface TrackerToolParts extends DefineParts {
   store: () => Store;
@@ -254,12 +272,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
           textOf(where.find((w) => w.field === field && w.op === 'eq')?.value)
             .trim()
             .slice(0, 100);
-        const period = named('period');
-        const what = (named('metric') || 'the company figure') + (period ? ` for ${period}` : '');
-        throw new AskFirst(
-          `I have no approved value for ${what}. Would you like me to check again after you review Company Metrics?`,
-          ['Check again', 'Leave it out'],
-        );
+        const period = periodName(named('period'), figures.today);
+        throw new NoFigure(figureNamed(named('metric') || ANY_FIGURE, period));
       }
       const keeper = o.keepers.ifThere(slug);
       const toShow = keeper?.shows;
@@ -525,6 +539,30 @@ export function trackerTool(o: TrackerToolParts): Tool {
       .get([runId, t.clean(prompt, threadOfRun(t, runId))]);
     return typeof card?.['answer'] === 'string' ? card['answer'] : null;
   };
+  /** Asks about one figure and its period once: what was answered in this run holds, and an open question is enough. */
+  function queryOrAsk(a: JsonObject, ctx: ToolContext): ToolResult {
+    const labels = ofSpace(ctx, textOf(a['collection']));
+    return orAsk(ctx, labels, () => {
+      try {
+        return queryRows(a, ctx);
+      } catch (e) {
+        if (!(e instanceof NoFigure)) throw e;
+        const { runId, threadId, space } = ctx;
+        const about = { space, threadId, what: e.what };
+        const note = o.store().tx((t) => {
+          const said = answerFor(t, { ...about, runId });
+          if (said === CHECK)
+            return 'Nobody has approved this figure yet, and the owner knows. Do not ask again.';
+          if (said !== null) return LEAVE_OUT;
+          return openQuestion(t, about) === null
+            ? null
+            : 'Nobody has approved this figure yet, and the owner already has a question about it. Do not ask again.';
+        });
+        if (note === null) throw e;
+        return answer({ records: [], total: 0, note }, labels);
+      }
+    });
+  }
   /** A file that can be read in two ways waits for the one word of the owner, and then goes in. */
   function orAsk(ctx: ToolContext, labels: Labels, work: () => ToolResult): ToolResult {
     try {
@@ -535,7 +573,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const cardId = ctx.cards.create('question', body, labels);
       return {
         ...answer({ status: 'waiting', cardId }, labels),
-        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: forAnswer(ctx),
       };
     }
   }
@@ -831,7 +869,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     async run(op, given, ctx) {
       const a = given as JsonObject;
       if (op === 'list') return listAll(ctx);
-      if (op === 'query') return orAsk(ctx, ofSpace(ctx, textOf(a['collection'])), () => queryRows(a, ctx));
+      if (op === 'query') return queryOrAsk(a, ctx);
       if (read((r) => staysInside(r, ctx.threadId)))
         return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
       switch (op) {
@@ -863,10 +901,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
             )
             .get([ctx.runId]),
         );
-        if (reply?.['answer'] === 'Check again') return queryRows(given as JsonObject, ctx, false);
-        return answer({ records: [], total: 0, note: 'Leave the figure out.' }, ofSpace(ctx, slug));
+        if (reply?.['answer'] === CHECK) return queryRows(given as JsonObject, ctx, false);
+        return answer({ records: [], total: 0, note: LEAVE_OUT }, ofSpace(ctx, slug));
       }
-      o.store().tx((t) => {
+      const wasOpen = o.store().tx((t) => {
         const open = t
           .prepare(
             `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1`,
@@ -874,10 +912,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
           .get([ctx.runId]);
         if (open !== undefined)
           t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+        return open !== undefined;
       });
+      // The figure was approved while the question stood, which has closed it (`wakeWaiting`).
+      if (op === 'query' && by === 'expired' && !wasOpen) return queryRows(given as JsonObject, ctx, false);
       const note =
         op === 'query'
-          ? 'Leave the figure out.'
+          ? LEAVE_OUT
           : 'The owner did not say how the days of this file are read, so nothing was written.';
       return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },

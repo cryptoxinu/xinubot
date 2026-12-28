@@ -21,6 +21,7 @@ import {
   type Told,
   type World,
   DAY,
+  ends,
   keep,
   questions,
   said,
@@ -60,6 +61,16 @@ const figure = (
 };
 const has = (items: readonly RecallItem[], value: string): boolean =>
   items.some((i) => plain(`${i.value} ${i.reason ?? ''}`).includes(plain(value)));
+/**
+ * Whether an old value is told as what holds now. Beside the newer one, each with its day, it is not: then the block says
+ * that they do not go together. What it names as earlier is no value of the item.
+ */
+const isCurrent = (items: readonly RecallItem[], was: string, is: string): boolean =>
+  items.some((i) => {
+    const sides = i.unsettled?.sides ?? [];
+    const among = (value: string): boolean => sides.some((s) => plain(s.value).includes(plain(value)));
+    return (has([i], was) || among(was)) && !(among(was) && among(is));
+  });
 const inBlock = async (x: EvalLab, text: string, o: Parameters<EvalLab['ask']>[1]): Promise<RecallItem[]> =>
   isAcknowledgement(text) ? [] : (await x.ask(text, o)).items;
 
@@ -185,7 +196,7 @@ export async function recallFigures(x: EvalLab, o: { rows: number; seed: number 
       const items = (await inBlock(x, a.ask, { bot: f.bot, space: f.space })).filter(
         (i) => !around.has(i.ref),
       );
-      stale.push({ ok: has(items, old[n] as string), what: `${c.of} ${a.ask}` });
+      stale.push({ ok: isCurrent(items, old[n] as string, value(c.of)), what: `${c.of} ${a.ask}` });
     }
   }
   out.push(figure('old values given as current', 'writer', { max: 0 }, stale));
@@ -367,6 +378,42 @@ export async function saidFigures(x: EvalLab): Promise<Figure[]> {
   return [figure('what counts as said', 'code', { min: 20 }, results)];
 }
 
+/** Whether an item tells of a row: by itself, beside another one or as earlier. */
+const tells = (i: RecallItem, id: string | undefined): boolean =>
+  [i, ...(i.unsettled?.sides ?? []), ...(i.earlier ?? [])].some((x) => x.ref === id);
+/**
+ * Whether new words end what is known only where they say so, and whether what was told before is given all the same.
+ * The first is the figure that counts: what ends by mistake is told as past.
+ */
+export async function endsFigures(x: EvalLab): Promise<Figure[]> {
+  const results: { over: boolean; ended: boolean; given: boolean; what: string }[] = [];
+  const { settles } = x;
+  for (const line of ends()) {
+    const at = { bot: 'primary', space: 'personal' } as const;
+    x.known = [line.known, line.new];
+    x.settles = (note, words) => (line.over ? settles(note, words) : { answer: 'other', quote: words });
+    const { messageId } = await x.say(x.chat(at), line.known.say);
+    const [row] = x.inForce(`source_msg = '${messageId}'`);
+    await x.say(x.chat(at), line.new.say);
+    const items = await inBlock(x, `${line.known.say} ${line.new.say}`, at);
+    results.push({
+      ...{ over: line.over, what: line.new.say, given: items.some((i) => tells(i, row?.id)) },
+      ended: row !== undefined && x.inForce(`id = '${row.id}'`).length === 0,
+    });
+  }
+  x.settles = settles;
+  const of = (over: boolean) => results.filter((r) => r.over === over);
+  const ended = (r: (typeof results)[number]) => ({ ok: r.ended, what: r.what });
+  return [
+    figure('ended by words that do not end it', 'writer', { max: 0 }, of(false).map(ended)),
+    figure('ended by words that do', 'writer', { min: of(true).length - 2 }, of(true).map(ended)),
+    figure(
+      ...(['what was told before is still given', 'writer', { min: results.length }] as const),
+      results.map((r) => ({ ok: r.given, what: r.what })),
+    ),
+  ];
+}
+
 const placed = (t: Thing, n: number): { bot: string; other: string; space: 'work' | 'personal' } => {
   const space = t.space ?? 'personal';
   const bots = space === 'work' ? ['primary', 'desk'] : ['primary', 'coach', 'ledger'];
@@ -428,7 +475,10 @@ export async function keepFigures(x: EvalLab, seed: number): Promise<Figure[]> {
     ok: true,
     what: 'one more row',
   }));
-  const cards = x.cards().map((c) => ({ ok: true, what: `a card: ${c.kind}` }));
+  const cards = x.cards().map((c) => ({
+    ok: true,
+    what: `a card: ${JSON.stringify(c.body['prompt'] ?? c.kind)}`,
+  }));
   return [
     figure('kept by itself', 'writer', { min: 95 }, kept),
     {

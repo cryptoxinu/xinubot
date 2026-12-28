@@ -84,15 +84,21 @@ interface Answers {
   chat?: (seen: Seen) => Turn | undefined;
   /** What the second reading of a talk that is over finds in it. Without an answer it finds nothing. */
   atEnd?: (seen: Seen) => Json | undefined;
+  /** What the reading of a message finds, and what it answers about an end. Without an answer there is nothing to keep. */
+  reads?: (request: string) => Json | undefined;
 }
 /** Answers each request by who asks: the writer of a task, the memory pass, or a bot in a chat. */
 export const answersOf =
-  ({ writes, chat, atEnd }: Answers) =>
+  ({ writes, chat, atEnd, reads }: Answers) =>
   (seen: Seen): Turn | undefined => {
     const said = toWriter(seen);
     // A request of the memory pass has no tools; a chat may hold a page that looks like one.
     if (seen.tools.length === 0 && seen.head.some((h) => h.body.includes('This talk is over.'))) {
       const found = atEnd?.(seen);
+      if (found !== undefined) return says(JSON.stringify(found));
+    }
+    if (said === null && seen.tools.length === 0) {
+      const found = reads?.(seen.blocks.map((b) => b.text ?? '').join('\n'));
       if (found !== undefined) return says(JSON.stringify(found));
     }
     if (said === null)

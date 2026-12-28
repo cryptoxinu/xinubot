@@ -45,6 +45,8 @@ public final class Workspace {
   public let live: LiveTexts
   public let connection: Connection
   public let news: News
+  /// What still holds everything back after the owner's last word on a pause, in the words of the Mac. Nil: nothing.
+  public private(set) var stillHeld: String?
   /// What the stream says of the house.
   public let house: HouseFeed
   /// How far the files of waiting messages are.
@@ -71,7 +73,7 @@ public final class Workspace {
   /// Xinu Host is on this very Mac, so what lies in a folder here can be read there too.
   public var isOnHost: Bool { hasHost() }
   /// Only the demo daemon accepts a folder until the importer passes its release checks.
-  public var canImportAssistant: Bool {
+  public var takesAssistants: Bool {
     #if DEBUG
       usesFakeTransport
     #else
@@ -155,9 +157,10 @@ public final class Workspace {
     onSecret: @escaping @Sendable () async -> Void,
     onLink: @escaping @Sendable (LinkView) async -> Void,
     hasHost: @escaping @MainActor @Sendable () -> Bool = { false },
-    onTryOutEnd: (@Sendable (TryOutEnd) async -> Void)? = nil
+    tryOut: String? = nil,
+    onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
   ) throws {
-    let isTryOut = onTryOutEnd != nil
+    let isTryOut = tryOut != nil
     self.isTryOut = isTryOut
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -197,11 +200,11 @@ public final class Workspace {
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
-        daemonPub: identity.daemonPub, epoch: identity.epoch, isTryOut: isTryOut, now: now),
+        daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      whereabouts: platform.whereabouts, clock: clock,
+      whereabouts: platform.whereabouts, notes: platform.notes, clock: clock,
       onEpoch: onEpoch,
-      onRevoked: onRevoked, onTryOutEnd: onTryOutEnd ?? { _ in })
+      onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
@@ -330,9 +333,9 @@ public final class Workspace {
 
   /// Whether there is a verified link before the limit, and while it is still wanted.
   func isLive(within limit: Duration, while isWanted: () -> Bool) async -> Bool {
-    let end = ContinuousClock.now + limit
+    let spent = clock.stopwatch()
     while !link.isLive {
-      guard ContinuousClock.now < end, isWanted(), !Task.isCancelled else { return false }
+      guard spent() < limit, isWanted(), !Task.isCancelled else { return false }
       try? await Task.sleep(for: .milliseconds(50))
     }
     return isWanted()
@@ -1032,7 +1035,7 @@ public final class Workspace {
   private func rider(_ epoch: Int) async throws -> ApprovalGate.Rider? {
     guard setsUpVault, link.isLive, secrets.content.isRead, !secrets.content.isSetUp
     else { return nil }
-    let body = try fill(await setUp(OwnerKey()), epoch: epoch)
+    let body = try fill(await setUp(beginKey()), epoch: epoch)
     return ApprovalGate.Rider(body, words: "This also sets up your vault.") {
       [weak self] signed in
       Task { @MainActor [weak self] in try? await self?.sendSetUp(signed) }
@@ -1070,6 +1073,14 @@ public final class Workspace {
 
   // MARK: The vault
 
+  /// The key of a vault that begins, for the first time or again. No other place makes a key of the owner that no former
+  /// one has opened, so `VaultSetUp` holds for every way there. "Change the vault's key" and a new Mac go on with a vault
+  /// that is there already.
+  func beginKey() throws -> OwnerKey {
+    guard setsUpVault else { throw VaultProblem.notYet }
+    return OwnerKey()
+  }
+
   /// The private half goes with the wraps alone: for this device, and for the recovery key when the Mac has one. It is in
   /// memory for as long as the caller holds the key.
   private func setUp(_ owner: OwnerKey) async throws -> OwnerBody {
@@ -1103,9 +1114,8 @@ public final class Workspace {
 
   /// Makes the owner's key, signs its set-up and answers with both, for the item that is wanted at once.
   func setUpVault(reason: String) async throws -> (OwnerKey, any OwnerGesture) {
-    guard setsUpVault else { throw VaultProblem.notYet }
+    let owner = try beginKey()
     guard link.isLive, secrets.content.isRead else { throw VaultProblem.needsLink }
-    let owner = OwnerKey()
     let body = try await setUp(owner)
     let gesture = try await gesture(.openAndSign, reason: reason)
     try await sendSetUp(sign(body, with: gesture))
@@ -1122,9 +1132,14 @@ public final class Workspace {
     }
   }
 
-  func sign(_ body: OwnerBody, with gesture: any OwnerGesture) async throws -> OwnerSigned {
+  func sign(
+    _ body: OwnerBody, with gesture: any OwnerGesture,
+    checking review: @MainActor () throws -> Void = {}
+  ) async throws -> OwnerSigned {
     let gate = try await gate()
-    return try gate.sign(try fill(body, epoch: await store.link().epoch), with: gesture)
+    let filled = try fill(body, epoch: await store.link().epoch)
+    try review()
+    return try gate.sign(filled, with: gesture)
   }
 
   func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
@@ -1235,6 +1250,13 @@ public final class Workspace {
         let answer = try await now(
           Mutation(kind: .other, route: route.path, body: fields), patience: Self.patience(asked))
         if case .object(let said) = answer, said["countsLater"] == .bool(true) { allCount = false }
+        if case .resume = asked {
+          if case .object(let said) = answer, case .string(let held)? = said["held"] {
+            stillHeld = held
+          } else {
+            stillHeld = nil
+          }
+        }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }
     return allCount

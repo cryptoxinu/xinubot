@@ -4,6 +4,7 @@ import type { Account } from '../../connections/types.ts';
 import { accessOf } from '../../connectors/slack/access.ts';
 import { SlackRefused, isRefusal } from '../../connectors/slack/api.ts';
 import { type Conversation, slackRow } from '../../connectors/slack/index.ts';
+import { atOf } from '../../connectors/slack/types.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { type Action, EffectNotApplied, type LookedUp } from '../../engine/types.ts';
@@ -35,7 +36,8 @@ function postedAt(r: Reader, account: string, { channelId, ts }: ChangeArgs): nu
          AND target ->> '$.conversation' = ? AND receipt ->> '$.ref.ts' = ? ORDER BY created_at DESC LIMIT 1`,
     )
     .get([account, channelId, ts]);
-  return row === undefined ? null : Number(row['at']);
+  // The receipt of a post that was looked for has the time at which it was found, and Slack has that of the post.
+  return row === undefined ? null : Math.min(Number(row['at']), atOf(ts));
 }
 function mustBeOurs(r: Reader, account: string, a: ChangeArgs, now: number): void {
   const at = postedAt(r, account, a);

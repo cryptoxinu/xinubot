@@ -11,6 +11,7 @@ import type {
   UsageQuery,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { OUT, PARTS } from '../../parts.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type Row, type Tx, cardRecord, cardWaits, eventRow, fitting } from '../../store/index.ts';
 import { proofHolds } from '../identity.ts';
@@ -141,7 +142,10 @@ export function mountReads(p: Parts): void {
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
         ...{ counts, badge, items: h().optional('inboxItems')?.(t, seen) ?? [] },
-        cards: cards.map(cardRecord).filter((x) => cardWaits(x) && seen.card(x)),
+        cards: cards
+          .map(cardRecord)
+          .filter((x) => cardWaits(x) && seen.card(x))
+          .map((x) => seen.cardForDevice(x)),
       });
     },
   });
@@ -173,10 +177,15 @@ export function mountReads(p: Parts): void {
       const modules = h()
         .health()
         .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module))
-        .map(({ module, state, reason }) => ({
-          ...{ component: module, state },
-          ...(reason === undefined ? {} : { detail: reason }),
-        }));
+        .map(({ module, state, reason, isOut }) => {
+          const title = state === 'degraded' ? PARTS[module] : undefined;
+          const detail = isOut === true ? OUT : reason;
+          return {
+            ...{ component: module, state },
+            ...(title === undefined ? {} : { title }),
+            ...(detail === undefined ? {} : { detail }),
+          };
+        });
       // The numbers since the start: how often each was done, and nothing of what (rule 24 of the vault).
       const numbers = (component: string, counts: object) => ({
         ...{ component, state: 'ok' },

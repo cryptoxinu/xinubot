@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { Visibility } from '../../src/gateway/private.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
@@ -116,3 +117,84 @@ test('migration.vault_form: the table of the cards is as it was, with every inde
     assert.deepEqual(all(db, "SELECT name FROM sqlite_schema WHERE sql LIKE '%cards_next%'"), []);
   });
 });
+
+test('migration.vault_version_thread: a repeated value keeps its origin and a lost card stays unknown', (t) => {
+  const old = tempStore(t, { migrations: shippedMigrations().filter((m) => m.version < 197) });
+  const [shared, own] = [old.thread(), old.thread()];
+  const item = old.newId('itm');
+  old.raw((db) => {
+    db.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(old.newId('dev'), own);
+    putCard(db, 1, shared, 'secret_form');
+    putCard(db, 2, own, 'secret_form');
+    putCard(db, 3, shared, 'secret_form');
+    db.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+         created_at, updated_at)
+       VALUES (?, 'work', 'wifi', 'The cabin', '[]', '[]', '{}', '{}', 2, 'ask', 'provisional', 'owner', 5, 5)`,
+    ).run(item);
+    for (const version of [1, 2, 3, 4])
+      db.prepare(
+        `INSERT INTO vault_versions (item_id, version, envelope, fields, hint, plain, created_at)
+         VALUES (?, ?, '{}', '[]', '{}', '{}', 5)`,
+      ).run(item, version);
+    const take = db.prepare(
+      `INSERT INTO vault_takes (source, item_id, version, how, said, created_at) VALUES (?, ?, ?, ?, '', 5)`,
+    );
+    const cards = all(db, 'SELECT id FROM cards ORDER BY rowid').map((c) => String(c['id']));
+    take.run(cards[0] ?? '', item, 1, 'new');
+    take.run(cards[1] ?? '', item, 2, 'version');
+    take.run(cards[2] ?? '', item, 2, 'same');
+    take.run('missing', item, 3, 'version');
+    // The old writer named the direct save but copied a chip whose version it did not record.
+    const payload = { chip: { item, kind: 'wifi', title: 'The cabin', hint: {} }, version: 4 };
+    db.prepare(
+      "INSERT INTO events (seq, type, payload, at, created_at) VALUES (1, 'vault.changed', ?, 5, 5)",
+    ).run(JSON.stringify(payload));
+  });
+  const now = tempStore(t, { dir: old.dir });
+  const [change] = now.store.readEvents({ after: 0, limit: 1 });
+  assert.ok(change?.type === 'vault.changed');
+  assert.equal(
+    now.store.readTx((r) => new Visibility(r, now.newId('dev')).event(change)),
+    false,
+  );
+  now.raw((db) => {
+    assert.deepEqual(
+      all(db, 'SELECT source_thread FROM vault_versions ORDER BY version').map((v) => v['source_thread']),
+      [shared, own, null, ''],
+    );
+  });
+});
+
+for (const version of [197, 202])
+  test(`migration.vault_survivor: upgrade from ${version} follows the remaining take`, (t) => {
+    const old = tempStore(t, { migrations: shippedMigrations().filter((m) => m.version <= version) });
+    const [shared, own] = [old.thread(), old.thread()];
+    const [item, owner, other] = [old.newId('itm'), old.newId('dev'), old.newId('dev')];
+    old.raw((db) => {
+      db.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(owner, own);
+      putCard(db, 1, own, 'secret_form');
+      const source = String(all(db, 'SELECT id FROM cards')[0]?.['id']);
+      db.prepare(
+        `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state,
+           origin, created_at, updated_at)
+         VALUES (?, 'work', 'wifi', 'Oak', '[]', '[]', '{}', '{}', 1, 'ask', 'provisional', 'owner', 5, 5)`,
+      ).run(item);
+      for (const n of [1, 2])
+        db.prepare(
+          `INSERT INTO vault_versions (item_id, version, envelope, fields, hint, plain, created_at, source_thread)
+           VALUES (?, ?, '{}', '[]', '{}', '{}', 5, ?)`,
+        ).run(item, n, shared);
+      const take = db.prepare(
+        `INSERT INTO vault_takes (source, item_id, version, how, said, created_at)
+         VALUES (?, ?, ?, ?, '', 5)`,
+      );
+      take.run(source, item, 1, 'new');
+      take.run('lost', item, 2, 'version');
+    });
+    old.close();
+    const now = tempStore(t, { dir: old.dir });
+    const sees = (device: string, n: number) =>
+      now.store.readTx((r) => new Visibility(r, device).vault(item, n));
+    assert.deepEqual([sees(owner, 1), sees(other, 1), sees(other, 2)], [true, false, false]);
+  });

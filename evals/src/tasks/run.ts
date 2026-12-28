@@ -40,6 +40,8 @@ import { systemClock } from '../../../daemon/src/clock.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import { wholeText } from '../../../daemon/src/tools/cut.ts';
 import { type StoredCall, readBlob, readJson } from '../../../daemon/src/tools/stored.ts';
+import { fileOf, isTimed, parseAutomation } from '../../../daemon/src/scheduler/automation.ts';
+import { nextTimes } from '../../../daemon/src/scheduler/missed.ts';
 import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
 import type {
@@ -327,6 +329,26 @@ export function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNulla
     })),
     readBack: did.lastIndexOf('query') > Math.max(did.lastIndexOf('upsert'), -1) && did.includes('upsert'),
   };
+}
+
+/** So many of the next times of an automation are looked at. */
+const TIMES = 8;
+/**
+ * When these automations begin by the clock, from now on. The moments alone do not tell it: what was due between them is
+ * long past when the clock jumps, and the daemon leaves it out.
+ */
+function dueOf(d: WholeDaemon, all: readonly { bot: string; slug: string }[]): number[] {
+  const texts = d.store.readTx((r) => {
+    const home = d.host.port('homeRepo').view(r);
+    return all.map((id) => home?.read(fileOf(id)) ?? assert.fail(`${id.slug} has no file`));
+  });
+  return texts
+    .flatMap((text) => {
+      const { trigger } = parseAutomation(text);
+      return trigger.kind === 'group' ? trigger.any : [trigger];
+    })
+    .flatMap((x) => (isTimed(x) ? nextTimes(x, ZONE, d.host.clock.now(), TIMES) : []))
+    .sort((a, b) => a - b);
 }
 
 /** After a jump of hours the daemon takes the Mac to have slept, and makes up for what it missed two minutes later. */
@@ -623,15 +645,15 @@ export async function runTask(
     state = await rested();
   }
 
-  const begun = d.rows(
-    'SELECT slug FROM automations WHERE enabled = 1 AND origin_thread = ?',
-    threadId,
-  ).length;
+  const begun = d
+    .rows('SELECT bot, slug FROM automations WHERE enabled = 1 AND origin_thread = ?', threadId)
+    .map((a) => ({ bot: String(a['bot']), slug: String(a['slug']) }));
   const came =
     task.moments === undefined
       ? {}
       : {
-          begun,
+          begun: begun.length,
+          due: dueOf(d, begun),
           around: await around(d, task.moments, () => (live === undefined ? d.script.seen : asked).length),
         };
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n");

@@ -149,9 +149,20 @@ struct HouseTold {
     var setting: HouseSetting?
     let told = states.compactMap { state -> HouseState? in
       guard state.source == .assumed else { return state }
-      setting = HouseSetting(ability: state.ability, value: state.value)
-      return before.first { $0.ability == state.ability }
+      let was = before.first { $0.ability == state.ability }
+      setting = HouseSetting(
+        ability: state.ability,
+        value: state.ability == .media ? state.value.changed(from: was?.value) : state.value)
+      return was
     }
     return (told, setting)
+  }
+}
+
+extension JSONValue {
+  /// Of all that a speaker tells only what is another now: that is what was asked of it.
+  fileprivate func changed(from before: JSONValue?) -> JSONValue {
+    guard let before else { return self }
+    return .object(fields.filter { before.fields[$0.key] != $0.value })
   }
 }

@@ -154,7 +154,7 @@ test('house.tool: it reads with ids and ages, explains who did it, and marks wha
   assert.equal((await h.calls('explain', { part: prt(1) })).result.labels?.untrusted, false);
 });
 
-test('house.tool: names, rooms and groups in his words, and a rule is not built yet', async (t) => {
+test('house.tool: names, rooms and groups in his words', async (t) => {
   const h = await chatHouse(t, some);
   await h.calls('name', { part: prt(2), alias: 'Boss lamp' }, { said: 'call the desk lamp boss lamp' });
   await h.calls('room', { part: prt(2), room: 'Attic' }, { said: 'it moved to the attic' });
@@ -171,8 +171,39 @@ test('house.tool: names, rooms and groups in his words, and a rule is not built 
     h.calls('group', { name: 'Morning', parts: [prt(1)] }, { said: 'hm' }),
     codeIs('policy_blocked'),
   );
-  const { notYet } = h.tool.operations['rule'] ?? {};
-  assert.equal(h.tool.notYet?.[notYet ?? '']?.lane, 'L92b');
+});
+
+test('house.tool: a rule goes before the owner, a fault goes back with its field, and nobody but he begins one', async (t) => {
+  const h = await chatHouse(t, some);
+  const rule = { when: null, do: [{ part: prt(1), ability: 'power', value: 'on' }] };
+  const trigger = { kind: 'cron', expr: '0 7 * * *', tz: 'owner' };
+  const made = await h.calls('rule', { name: 'Morning', rule, trigger });
+  assert.equal(made.effect, 'internal_write');
+  assert.deepEqual([made.json['proposed'], made.json['slug']], [true, 'home-rule']);
+  assert.deepEqual(h.rules.wished, [{ name: 'Morning', rule, trigger }]);
+  assert.equal(h.cards().length, 0, 'the tool draws no card of its own');
+
+  h.rules.faults.push({ field: 'do.0.part', what: 'no such part in the house' });
+  const wrong = await h.calls('rule', { name: 'Morning', rule, trigger });
+  assert.equal(wrong.result.isError, true);
+  assert.match(JSON.stringify(wrong.json), /do\.0\.part/);
+  await assert.rejects(
+    h.calls('rule', { name: 'Morning', rule, trigger }, { attended: false }),
+    codeIs('policy_blocked'),
+  );
+});
+
+test('house.tool: the town of the house is one that the owner has said', async (t) => {
+  const h = await chatHouse(t, some);
+  const place = { label: 'Berlin', latTenths: 525, lonTenths: 134, tz: 'Europe/Berlin' };
+  await assert.rejects(h.calls('place', place, { said: 'at sunset' }), codeIs('policy_blocked'));
+  await assert.rejects(
+    h.calls('place', { ...place, tz: 'Mars/Base' }, { said: 'we live in Berlin' }),
+    codeIs('invalid_argument'),
+  );
+  assert.deepEqual(h.rules.places, []);
+  await h.calls('place', place, { said: 'we live in Berlin' });
+  assert.deepEqual(h.rules.places, [{ label: 'Berlin', lat: 525, lon: 134, tz: 'Europe/Berlin' }]);
 });
 
 test('house.tool: a search says what was heard, how it is added, and no address', async (t) => {

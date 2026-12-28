@@ -21,7 +21,8 @@ struct LinkWords {
   /// What the banner over the talks says. A pause is no trouble with the link, so the pages that show one keep their own
   /// way of saying it.
   @MainActor static func banner(_ workspace: Workspace) -> LinkWords? {
-    LinkWords(workspace) ?? banner(workspace.link)
+    LinkWords(workspace) ?? emptied(workspace.link, at: workspace.news.emptyAt)
+      ?? banner(workspace.link)
   }
   static func banner(_ link: LinkState, only: LinkRelay.Kind? = nil) -> LinkWords? {
     guard link == .paused else { return LinkWords(link, only: only) }
@@ -36,13 +37,37 @@ struct LinkWords {
       workspace.link, backAt: workspace.news.macBackAt, now: workspace.now())
     {
       self = restart
+    } else if workspace.link != .paused,
+      let empty = Self.emptied(workspace.link, at: workspace.news.emptyAt)
+    {
+      self = empty
     } else {
       self.init(workspace.link, only: workspace.connection.view?.only)
     }
   }
 
+  /// The battery of the Mac was nearly empty when it was heard last. Nil when it was not, or the silence is on this side.
+  static func emptied(_ link: LinkState, at percent: Int?) -> LinkWords? {
+    guard let percent else { return nil }
+    switch link {
+    case .paused:
+      return Self(
+        title: "The battery of your Mac is nearly empty",
+        words:
+          "It was at \(percent) percent, so everything has stopped before the Mac switches off. Plug it in, and your bots go on by themselves.",
+        symbol: "battery.25percent")
+    case .hostSilent, .daemonDown, .unreachable:
+      return Self(
+        title: "The battery of your Mac is probably empty",
+        words:
+          "It was at \(percent) percent and not plugged in when it was heard last. Plug it in and start it. What you write is sent when it is there.",
+        symbol: "battery.0percent")
+    default: return nil
+    }
+  }
+
   /// Xinu Host goes on by itself this long after the time that was named, so the silence has another reason then.
-  private static let givesUp: TimeInterval = 30 * 60
+  private static let givesUp = TimeInterval(News.givesUp) / 1000
 
   /// The Mac is away because the owner had it restarted. Nil when it is there, or away for another reason.
   static func restarting(_ link: LinkState, backAt: Millis?, now: Date) -> LinkWords? {

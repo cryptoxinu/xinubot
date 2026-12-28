@@ -16,17 +16,17 @@ let package = Package(
     .target(name: "MacCore", path: "Sources/MacCore"),
     .target(
       name: "OwnMac",
-      dependencies: ["MacCore", .product(name: "HelperCore", package: "HelperCore")],
+      dependencies: ["MacCore", .product(name: "HostLine", package: "HelperCore")],
       path: "Sources/OwnMac"),
     .target(
       name: "GuestCore",
-      dependencies: ["MacCore", .product(name: "HelperCore", package: "HelperCore")],
+      dependencies: ["MacCore", .product(name: "HostLine", package: "HelperCore")],
       path: "Sources/GuestCore"),
     .testTarget(
       name: "OwnMacTests",
       dependencies: [
         "GuestCore", "MacCore", "OwnMac",
-        .product(name: "HelperCore", package: "HelperCore"),
+        .product(name: "HostLine", package: "HelperCore"),
         .product(name: "HelperTestSupport", package: "HelperCore"),
       ],
       path: "Tests"),

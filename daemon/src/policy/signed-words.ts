@@ -1,6 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { SEND_KEY, isAccessKey } from './access-items.ts';
-import { accessText } from './access.ts';
+import { type Changed, LOOKS_OUTSIDE, accessText } from './access.ts';
 import { findRow, signInOf } from '../connections/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -9,10 +9,12 @@ import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
 import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
-import { visible } from './odd-characters.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import { notesIn, notesKey, notesWords, scopeIn } from './notes-items.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
+import { sendIfAllowed } from '../voices/ports.ts';
+import { insideQuotes, outsideName } from './outside-name.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -30,7 +32,7 @@ const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 /** The names that stand in a value, each marked, on one line. */
 const listed = (v: Json | undefined): string =>
   Array.isArray(v) && v.length > 0 ? v.map((x) => quote(typeof x === 'string' ? x : '?')).join(', ') : '';
-const quote = (s: string): string => `"${visible(s).replaceAll('"', "'")}"`;
+const quote = (s: string): string => `"${insideQuotes(s)}"`;
 const fields = (v: Json): JsonObject => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
 
 /**
@@ -42,7 +44,7 @@ export function wordsOfItem(
   kind: string,
   key: string,
   value: Json,
-  all: readonly string[] = [key],
+  all: readonly Changed[] = [{ key, value }],
 ): string[] {
   const words =
     kind === 'thing_setting'
@@ -56,7 +58,7 @@ export function wordsOfItem(
   return words;
 }
 
-function ofThing(r: Reader, key: string, value: Json, all: readonly string[]): string[] | null {
+function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): string[] | null {
   if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value, all);
   if (key === HOST_APPROVAL)
     return value === 'allow'
@@ -113,6 +115,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly string[]): s
   if (mail !== null) return ofMail(r, mail, value);
   const telegram = setupIn(key);
   if (telegram !== null) return ofTelegram(r, telegram, value);
+  const notes = notesIn(key);
+  if (notes !== null) return ofNotes(r, notes, value);
   const slack = slackItemIn(key);
   if (slack !== null) return ofSlack(r, slack, value);
   if (key.startsWith(SHEET_KEYS)) {
@@ -209,6 +213,22 @@ function ofTelegram(r: Reader, account: string, value: Json): string[] | null {
     : [SETUP_WORDS, `This is for the Telegram connection ${name}.`];
 }
 
+/** Which notes the bots of a space may read, and on which Mac. */
+function ofNotes(r: Reader, account: string, value: Json): string[] | null {
+  const row = findRow(r, account);
+  if (row === null)
+    return value === null
+      ? ['What was signed for notes that are not connected any more counts no more.']
+      : null;
+  if (value === null) {
+    const name = calledIn(r, 'thing_setting', notesKey(account));
+    const connection = name ?? `the Notes connection ${quote(row.label)} in ${capital(row.space)}`;
+    return [`Your bots may no longer read notes through ${connection}.`];
+  }
+  const scope = scopeIn(value);
+  return scope === null ? null : [...notesWords(scope, quote), `This is for ${capital(row.space)}.`];
+}
+
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
 function ofResumed(r: Reader, id: string): string[] | null {
   const row = r.prepare('SELECT label, space FROM accounts WHERE id = ?').get([id]);
@@ -266,7 +286,7 @@ function ofSkill(
   value: Json,
 ): string[] {
   const from = bot !== undefined ? ` of the bot ${bot}` : source === 'shared' ? '' : ` from ${source}`;
-  const name = `The skill "${skill}"${from}`;
+  const name = `The skill "${outsideName(skill)}"${from}`;
   if (value === null) return [`${name} has no setting any more.`];
   const { enabled, bots, scripts, vouched, localSummary } = fields(value);
   if (enabled !== true) return [`${name} is off.`];
@@ -289,9 +309,10 @@ export function ofBot(key: string, value: Json): string[] | null {
     case 'mode':
       if (value === 'run_everything')
         return [
-          `${name} works without asking first while you are there. What always needs your signature still asks.`,
+          `${name} works without asking first in work that you began, while you are there and until it has read something from outside. ${sendIfAllowed() === null ? '' : 'It then sends messages to people you have written to without your Send. '}It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
         ];
-      if (value === 'read_only') return [`${name} only reads. It changes nothing and sends nothing.`];
+      if (value === 'read_only')
+        return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];
       return [`${name} asks first, before anything has an effect outside.`];
     case 'spaces':
       if (value === null) return [`${name} goes back to the spaces that it began with.`];

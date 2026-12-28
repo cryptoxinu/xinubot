@@ -39,7 +39,8 @@ export function triggersModule(o: {
   return {
     name: 'triggers',
     core: false,
-    requires: ['triggerHost', 'fire', 'roster', 'secretSource', 'secretCarrier'],
+    requires: ['roster', 'secretSource', 'secretCarrier'],
+    wants: ['triggerHost', 'fire'],
     wire(h) {
       before = () => Promise.all([h.need('bots'), h.need('scheduler')]);
       const store = () => h.store;

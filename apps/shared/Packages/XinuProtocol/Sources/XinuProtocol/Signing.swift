@@ -1684,6 +1684,7 @@ public struct SignedExportLocks: Codable, Sendable, Equatable {
   }
 }
 
+/// Lets go of the owner's own pause. With only, of the one before a restart of the Mac instead. Whatever else holds everything back stays (CHANGES 1366).
 public struct OwnerResume: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1691,22 +1692,24 @@ public struct OwnerResume: Codable, Sendable, Equatable {
   public var epoch: Int
   public var deviceId: String
   public var nonce: String
+  public var only: String?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, only: String? = nil) {
     self.v = 1
     self.kind = "resume"
     self.expiresAt = expiresAt
     self.epoch = epoch
     self.deviceId = deviceId
     self.nonce = nonce
+    self.only = only
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce
+    case v, kind, expiresAt, epoch, deviceId, nonce, only
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "only"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1720,6 +1723,8 @@ public struct OwnerResume: Codable, Sendable, Equatable {
     try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
     self.nonce = try values.decode(String.self, forKey: .nonce)
     try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.only = try values.decodeIfPresent(String.self, forKey: .only)
+    try decoder.require(self.only == nil || (self.only! == "restart"), "only")
   }
 }
 

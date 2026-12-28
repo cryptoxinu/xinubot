@@ -2,10 +2,13 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { type Finder, finderOf } from '../memory/purge/texts.ts';
+import { tiesOf } from '../memory/rivals.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
+import { Visibility } from '../gateway/private.ts';
 import type { Row } from '../store/driver.ts';
+import { visibleBlocks } from '../vault/chip.ts';
 import { type CardWords, wordsOf } from './cards.ts';
 import { type EarlierChat, earlierChatsOf } from './earlier.ts';
 import { Names } from './names.ts';
@@ -59,6 +62,8 @@ export interface FactOut {
   /** Until when it held, and what took its place. */
   to: number | null;
   replacedBy: string | null;
+  /** What else was said of the same matter and holds too: nobody has said which of them is so now. */
+  unsettledWith?: string[];
 }
 export interface PersonOut {
   name: string;
@@ -102,6 +107,7 @@ export class Content {
   readonly counts: Counts;
   readonly leftOut: LeftOut[];
   readonly #r: Reader;
+  readonly #seen: Visibility;
   readonly #who: { space: string; device: string };
   readonly #left = new Map<LeftOutKind, number>();
   /** What the owner has had forgotten: its words are in no text of the export. */
@@ -123,6 +129,7 @@ export class Content {
     },
   ) {
     this.#r = r;
+    this.#seen = new Visibility(r, o.device);
     this.#who = { space: o.space, device: o.device };
     this.#blobs = o.blobs;
     this.#lost = o.lost ?? new Set();
@@ -248,7 +255,8 @@ export class Content {
     };
     const named: string[] = [];
     if (Number(m['hidden']) === 1) return this.#gone(id);
-    const blocks = JSON.parse(text(m['blocks'])) as MessageBlock[];
+    const stored = JSON.parse(text(m['blocks'])) as MessageBlock[];
+    const blocks = visibleBlocks(stored, (item, source = id) => this.#seen.standIn(item, source));
     const attached = blocks.flatMap((b) => (b.type === 'attachment' ? [b] : []));
     for (const b of blocks) {
       if (b.type === 'attachment') continue;
@@ -281,10 +289,11 @@ export class Content {
         const id = text(c['id']);
         const at = Number(c['created_at']);
         const card = {
+          id,
           ...{ kind: c['kind'], state: c['state'], body: JSON.parse(text(c['body'])) as unknown },
           ...(c['fallback'] === null ? {} : { fallback: c['fallback'] }),
         } as CardRecord;
-        const words = wordsOf(card);
+        const words = wordsOf(this.#seen.cardForDevice(card));
         if (words === null) return [];
         if (Number(c['mixed']) === 1) {
           this.#skip('other_spaces', id);
@@ -383,10 +392,14 @@ export class Content {
   facts(): FactOut[] {
     const facts = this.#facts(false);
     const there = new Set(facts.map((f) => f.id));
+    const open = new Set(facts.filter((f) => f.to === null).map((f) => f.id));
+    const ties = tiesOf(this.#r, [...open]).filter((x) => open.has(x.older) && open.has(x.newer));
     // What is not in the export is not named in it either.
-    return facts.map((f) =>
-      f.replacedBy === null || there.has(f.replacedBy) ? f : { ...f, replacedBy: null },
-    );
+    return facts.map((f) => {
+      const beside = ties.flatMap((x) => (x.older === f.id ? [x.newer] : x.newer === f.id ? [x.older] : []));
+      const replacedBy = f.replacedBy !== null && there.has(f.replacedBy) ? f.replacedBy : null;
+      return { ...f, replacedBy, ...(beside.length === 0 ? {} : { unsettledWith: beside }) };
+    });
   }
 
   people(): PersonOut[] {

@@ -22,7 +22,10 @@ function flat(s: string, max = 300): string {
   return line.length <= max ? line : line.slice(0, line.lastIndexOf(' ', max)).slice(0, max);
 }
 
-const valueLine = (i: InputValue): string => `${i.name}: ${shownValue(i.value)} (from: ${i.from})`;
+const NOT_SETTLED =
+  '; the owner has said something else of it too, and it is not settled: say so with the result';
+const valueLine = (i: InputValue): string =>
+  `${i.name}: ${shownValue(i.value)} (from: ${i.from}${i.isOpen === true ? NOT_SETTLED : ''})`;
 /** Where a value stands whole when the note has no room for it. */
 const READ_IN: Readonly<Record<From, string>> = {
   ...{ message: "the owner's message", thread: 'an earlier message of the owner', memory: 'your memory' },

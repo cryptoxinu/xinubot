@@ -100,7 +100,8 @@ export function webModule(o: WebOptions): DaemonModule {
   return {
     name: 'web',
     core: false,
-    requires: ['toolRegistry', 'labels', 'policy', 'quotas', 'budget', 'audit', 'prices', 'secretSource'],
+    requires: ['toolRegistry', 'labels', 'policy', 'quotas', 'budget', 'audit', 'secretSource'],
+    wants: ['prices'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

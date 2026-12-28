@@ -21,6 +21,7 @@ import { Describing } from './describing.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide, NearSide } from './ports.ts';
+import { MediaTalk } from './media/talk.ts';
 import { mountHouse } from './routes.ts';
 import { readRooms } from './rows.ts';
 import { simulatedHost, simulatedNear } from './simulated-host.ts';
@@ -34,6 +35,7 @@ declare module '../host.ts' {
   }
 }
 
+const MEDIA_MS = 3_000;
 const ROOMS = 'house/rooms.json';
 /** Who writes these copies, as the history of `home/` names it. */
 const OURS = 'system:house';
@@ -92,7 +94,8 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
   return {
     name: 'house',
     core: false,
-    requires: ['toolRegistry', 'labels', 'connections'],
+    requires: ['toolRegistry', 'labels'],
+    wants: ['connections'],
     wire(h) {
       let host = given ?? xinuHost(h);
       let isSimulated = false;
@@ -147,12 +150,14 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     onRooms: (t) => rooms(h, t),
     live: (key, make) => h.optional('deltas')?.house(key, make),
     connections: () => h.port('connections'),
+    up: () => h.optional('upRecord'),
     onReady: (t) => helped.ready(t),
     onAdded: (t) => helped.added(t),
     onDropped: (t, slug) => copy(h, t, connectorFile(slug), null),
   });
   house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
+  const media = new MediaTalk({ house, talk, clock });
   const helped = new Helped({ house, clock, connections: () => h.port('connections') });
 
   const describing = new Describing({
@@ -163,8 +168,14 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   });
 
   h.provide('house', house);
+  h.provide('houseTalk', talk);
   h.extend('toolRegistry', (r) =>
-    r.register(houseTool({ house, talk, store, describing, labels: () => h.port('labels') })),
+    r.register(
+      houseTool({
+        ...{ house, talk, store, describing, labels: () => h.port('labels') },
+        rules: () => h.optional('houseRules'),
+      }),
+    ),
   );
   h.extend('updates', (u) =>
     u.onAgain('house', async (refs) => {
@@ -176,12 +187,19 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   h.extend('devices', (d) => d.onDisowned(namedOfHouse));
   registerFacts('house', '*', []);
   registerKnownLines('house', knownNames);
-  registerTurnHandler('house', 40, async (m, ctx) => {
-    // After a start of the daemon its turn comes within a minute, and he does not wait for that.
-    await h.need('house');
-    const answer = talk.handle(m, ctx);
-    return answer === 'pass' ? helped.handle(m, ctx) : answer;
-  });
+  registerTurnHandler(
+    'house',
+    40,
+    async (m, ctx) => {
+      // After a start of the daemon its turn comes within a minute, and he does not wait for that.
+      await h.need('house');
+      const ofMedia = await media.handle(m, ctx);
+      const answer = ofMedia === 'pass' ? talk.handle(m, ctx) : ofMedia;
+      return answer === 'pass' ? helped.handle(m, ctx) : answer;
+    },
+    // Only what is said of music may wait: for a word of speakers that were not heard for a while.
+    { ms: MEDIA_MS },
+  );
   // Only what he wrote himself in this message counts, and the text is made by code.
   promptPart(
     'volatile',

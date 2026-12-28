@@ -1,5 +1,6 @@
 import Foundation
 import IOKit.ps
+import Synchronization
 import XinuProtocol
 import notify
 
@@ -28,8 +29,9 @@ extension HostPowerState {
 
 /// What macOS says of one source: the battery inside, or a box beside the Mac that bridges a power cut.
 struct PowerSource: Equatable {
-  var isInternal: Bool
-  var isPresent: Bool
+  /// Nil when macOS did not say what it is, or whether it is there.
+  var isInternal: Bool?
+  var isPresent: Bool?
   /// Nil when macOS did not say what it draws from.
   var onMains: Bool?
   var level: Int?
@@ -40,7 +42,23 @@ struct PowerSource: Equatable {
 public struct SystemPower: PowerReading {
   public init() {}
 
-  public func now() -> HostPowerState {
+  /// The number of the last reading. It goes by a clock that only rises until the Mac starts anew, so that the numbers of
+  /// the next Xinu Host are higher than those of this one.
+  private static let last = Mutex(0)
+
+  /// One reading after the other, each with its number: the order of the numbers is that in which they were taken.
+  static func numbered(_ read: () -> HostPowerState) -> HostPowerState {
+    last.withLock { last in
+      last = max(last + 1, Int(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1000))
+      var state = read()
+      state.n = last
+      return state
+    }
+  }
+
+  public func now() -> HostPowerState { Self.numbered(Self.read) }
+
+  private static func read() -> HostPowerState {
     guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
       let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
     else { return .unread }
@@ -49,7 +67,7 @@ public struct SystemPower: PowerReading {
     }
     // One that says nothing could be the battery.
     guard told.count == list.count else { return .unread }
-    return Self.state(of: told.map(Self.source))
+    return state(of: told.map(source))
   }
 
   public func changes() -> AsyncStream<HostPowerState> {
@@ -71,8 +89,8 @@ public struct SystemPower: PowerReading {
   static func source(_ told: [String: Any]) -> PowerSource {
     let minutes = told[kIOPSTimeToEmptyKey] as? Int
     return PowerSource(
-      isInternal: told[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
-      isPresent: told[kIOPSIsPresentKey] as? Bool ?? false,
+      isInternal: (told[kIOPSTypeKey] as? String).map { $0 == kIOPSInternalBatteryType },
+      isPresent: told[kIOPSIsPresentKey] as? Bool,
       onMains: (told[kIOPSPowerSourceStateKey] as? String).map { $0 == kIOPSACPowerValue },
       level: told[kIOPSCurrentCapacityKey] as? Int, most: told[kIOPSMaxCapacityKey] as? Int,
       // -1 while macOS still works it out.
@@ -81,11 +99,15 @@ public struct SystemPower: PowerReading {
 
   /// A Mac without a battery and without such a box has no source at all, and runs on mains as long as it runs.
   static func state(of sources: [PowerSource]) -> HostPowerState {
-    let there = sources.filter(\.isPresent)
+    // One of which that was not said could be the battery, so nothing is known.
+    guard
+      sources.allSatisfy({ $0.isPresent != nil && ($0.isPresent == false || $0.isInternal != nil) })
+    else { return .unread }
+    let there = sources.filter { $0.isPresent == true }
     let onMains: Nullable<Bool> =
       there.contains { $0.onMains == false }
       ? .value(false) : there.contains { $0.onMains == nil } ? .null : .value(true)
-    guard let battery = there.first(where: \.isInternal) else {
+    guard let battery = there.first(where: { $0.isInternal == true }) else {
       return HostPowerState(onMains: onMains, hasBattery: .value(false), percent: .null)
     }
     var percent: Nullable<Int> = .null

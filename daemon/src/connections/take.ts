@@ -160,6 +160,8 @@ export class Taking {
         staged: undefined,
         // Whoever ended what was left at the service ended this one with it, and signs in again now.
         ...(root.state === 'ok' ? {} : { left: undefined }),
+        // What shares its program and came to nothing stays there from now on.
+        ...(this.#attempts.sharing.isAwaited(attempt) ? { left: now } : {}),
         ...{
           lastCheck: now,
           deadlines: deadlinesOf(x.slot.tokens, lasts, x.at),

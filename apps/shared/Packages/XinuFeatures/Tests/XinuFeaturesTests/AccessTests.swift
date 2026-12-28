@@ -230,29 +230,49 @@ import XinuSync
     #expect(!lead.contains("without your review") && !lead.contains("can’t recall"))
   }
 
-  /// A signed permission and the mode of a bot can each let a message go beside full access, so no line says that all of
-  /// them wait.
-  @Test func whatElseLetsAMessageGoIsSaidFirst() throws {
-    let page = try #require(FullAccessWords(Samples.access))
-    let first = try #require(page.consequences.first)
-    #expect(first.hasPrefix("Full access alone sends no messages or posts in this version."))
-    #expect(first.contains("under another permission you signed"))
-    #expect(first.contains("A tool from an outside service"))
-    #expect(first.contains("“Off” and “Ask each time” still apply."))
-    #expect(first.contains("the bot’s own mode is to work without asking and you are there"))
-    #expect(!page.consequences.contains { $0.contains("still need your OK") })
+  /// What the daemon says of messages and of the mode of a bot, as both sides read it from one file
+  /// (`daemon/test/policy/access.test.ts`).
+  private func shared() throws -> (noneSends: String, onlyReads: String, grantSends: String) {
+    struct Said: Decodable {
+      let noneSends: String
+      let onlyReads: String
+      let grantSends: String
+    }
+    var root = URL(filePath: #filePath)
+    for _ in 0..<7 { root.deleteLastPathComponent() }
+    let file = root.appending(path: "proto/fixtures/access-words.json")
+    let said = try JSONDecoder().decode(Said.self, from: Data(contentsOf: file))
+    return (said.noneSends, said.onlyReads, said.grantSends)
   }
 
-  /// The daemon may say more after the beginning that both sides keep.
-  @Test func onlyTheBeginningOfTheLineOfTheDaemonIsLookedAt() throws {
+  @Test func whatElseLetsABotReachOthersIsSaidFirstAndInTheWordsOfTheDaemon() throws {
+    let said = try shared().noneSends
+    let page = try #require(FullAccessWords(Samples.access))
+    #expect(page.consequences.first == said)
+    #expect(try #require(FullAccessWords(Samples.newAccess)).consequences.first == said)
+    #expect(RuleWords.noneSends == said, "the page of full access says the same")
+    #expect(GrantWords.sends == (try shared().grantSends), "and so does the sheet of a permission")
+    for part in [
+      "A permission that you signed", "waits for your Send", "own mode is to work without asking",
+      "while you are there",
+    ] {
+      #expect(said.contains(part), "\(part)")
+    }
+  }
+
+  /// The daemon may say more after the beginning that both sides keep, and that is what the owner reads.
+  @Test func theLineOfTheDaemonIsShownAsItIs() throws {
     let start = "In this version full access lets no bot send by itself"
-    let other = Samples.access.split(separator: "\n").map {
-      $0.hasPrefix(start) ? "\(start). A permission or the mode of the bot can." : String($0)
-    }.joined(separator: "\n")
-    #expect(other != Samples.access)
-    let page = try #require(FullAccessWords(other))
+    let other = "\(start). A permission or the mode of the bot can."
+    let text = Samples.access.split(separator: "\n").map {
+      $0.hasPrefix(start) ? other : String($0)
+    }
+    .joined(separator: "\n")
+    let page = try #require(FullAccessWords(text))
     let before = try #require(FullAccessWords(Samples.access))
-    #expect(page.consequences == before.consequences && page.risks == before.risks)
+    #expect(page.consequences.first == other)
+    #expect(page.consequences.dropFirst() == before.consequences.dropFirst())
+    #expect(page.risks == before.risks)
   }
 
   /// "Show me first" is a choice for full access too, and promises no review of what something else lets go.
@@ -266,20 +286,21 @@ import XinuSync
       In this version full access lets no bot send by itself.
       """
     let lead = try #require(FullAccessWords(change)).consequences
-    #expect(lead.first?.hasPrefix("Full access alone sends no messages or posts") == true)
+    #expect(lead.first == "In this version full access lets no bot send by itself.")
     #expect(lead.contains("Messages to people you’ve written to are set to “show me first”."))
     #expect(lead.contains("Public posts are set to “send”."))
     #expect(!lead.contains { $0.contains("You review") || $0.contains("without your review") })
   }
 
-  @Test func theRiskOfOutsideTextSaysThatMessagesStillAsk() throws {
+  @Test func theRiskOfOutsideTextSaysWhatItCanDoInThisVersion() throws {
     for (text, reach) in [
-      (Samples.access, "Once you sign for a version that can send, a message that gets past"),
+      (Samples.access, "Once you sign for a version that can send, it could also trick a bot"),
       (sending, "If that check misses something, a message could still reach people you set to"),
     ] {
       let risks = try #require(FullAccessWords(text)).risks
       let outside = try #require(risks.first { $0.contains("Outside text") })
-      #expect(outside.contains("changing files") && outside.contains("asks before it sends"))
+      #expect(outside.contains("changing files"))
+      #expect(outside.contains("asks before it sends") == (text == sending))
       #expect(outside.contains(reach) && outside.contains("people you set to “send”"))
     }
     let now = try #require(FullAccessWords(Samples.access)).risks.joined(separator: " ")
@@ -294,7 +315,7 @@ import XinuSync
         "Messages to people you’ve written to can go out without your review.",
         "You can’t recall a sent message.",
       ])
-    #expect(!lead.contains { $0.contains("Full access alone") })
+    #expect(!lead.contains { $0.contains("lets no bot send") })
   }
 
   @Test func theLeadFollowsTheNewChoiceForEachRecipient() throws {
@@ -330,24 +351,26 @@ import XinuSync
       Samples.access.components(separatedBy: "thing_setting send.").first)
     for text in [Samples.access, alone] {
       let first = try #require(FullAccessWords(text)?.consequences.first)
-      #expect(first.hasPrefix("Full access alone sends no messages or posts in this version."))
+      #expect(first == RuleWords.noneSends)
     }
   }
 
   @Test func aNewWebPermissionDoesNotAnnounceFilesProgramsOrSending() throws {
     let page = try #require(FullAccessWords(Samples.newAccess))
     #expect(page.consequences.count == 1 && page.risks.isEmpty)
-    #expect(page.consequences[0].hasPrefix("Full access alone sends no messages or posts"))
+    #expect(page.consequences[0] == RuleWords.noneSends)
   }
 
   /// The mode comes first: a bot that only looks things up changes nothing, whatever is signed.
   @Test func theSheetTellsASignedPermissionFromABotThatOnlyLooksThingsUp() throws {
-    let names = "Only looking things up is the mode of poppy. Whatever you sign here, such a bot"
+    let does = try shared().onlyReads
+    let line = "Only looking things up is the mode of poppy. \(does)"
     let every = Samples.access.replacing(
-      "What this turns on:", with: "\(names) changes nothing.\nWhat this turns on:")
+      "What this turns on:", with: "\(line)\nWhat this turns on:")
     let all = try #require(FullAccessWords(every))
     #expect(all.title == "Bots can do more without asking")
-    #expect(all.consequences.contains { $0.hasPrefix("Poppy only looks things up.") })
+    #expect(all.consequences.contains("Poppy only looks things up. \(does)"))
+    #expect(does.contains("still goes to where it looks") && !does.contains("sends nothing"))
     let one = every.replacing(
       "thing_setting full_access:", with: "thing_setting poppy.full_access:")
     let page = try #require(FullAccessWords(one))
@@ -365,10 +388,14 @@ import XinuSync
 
   @Test func aBotThatOnlyLooksThingsUpHasNothingTurnedOn() async throws {
     let (demo, workspace) = try await open(.empty)
+    let bot = "poppy"
+    await demo.daemon.turn {
+      $0.bots = [
+        BotRecord(slug: bot, name: "Poppy", state: .active, primary: true, spaces: ["personal"])
+      ]
+    }
     let access = AccessModel(workspace: workspace)
     try await turnedOn(access, workspace)
-    let bots = await demo.daemon.bots
-    let bot = try #require(bots.first?.slug)
     #expect(access.isFull(bot) && !access.waitsForMode(bot))
     let mode = Rules.Item(
       kind: "bot_permission", key: "\(bot).mode", value: .string("read_only"))

@@ -20,6 +20,9 @@ const WHY: Readonly<Record<string, string>> = {
   duplicate_unresolved: 'An earlier copy may have gone. Look there before you send it again.',
   device_revoked: 'The device that you sent it from has been removed.',
   timeout: 'The service did not answer in time.',
+  paused: 'This account is paused.',
+  needs_approval: 'Something has changed since, so look at it before you send it.',
+  run_ended: 'Xinu Bot was stopped before it could go.',
 };
 
 /**
@@ -36,3 +39,10 @@ export function whyNot(
   const what = mayHaveGone === true ? 'This time it was not sent.' : 'It was not sent.';
   return why === undefined ? what : `${what} ${why}`;
 }
+
+/** Why a draft that a bot was to send by itself waits on its card. `why`: a code that has its words here, or the words. */
+export const heldBack = (why: string): string => {
+  const words = WHY[why] ?? (/^[a-z_]+$/.test(why) ? undefined : why);
+  const what = 'Xinu Bot did not send this by itself.';
+  return words === undefined ? what : `${what} ${words}`;
+};

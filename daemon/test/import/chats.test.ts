@@ -8,7 +8,7 @@ import { LIMITS } from '../../src/bots/import/sorting.ts';
 import { idMaker } from '../../src/ids.ts';
 import { DocumentIndex } from '../../src/memory/indexer.ts';
 import { plays, says, uses } from '../kept/talk.ts';
-import { type ImportLab, importStart, isKept, purge, ticked } from '../support/import-lab.ts';
+import { type ImportLab, importStart, isKept, postTool, purge, ticked } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import {
   CARD,
@@ -21,7 +21,6 @@ import {
   oldZip,
 } from '../support/old-assistant.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
 const YARD = 'agents/harbour/sessions/2026-02-14.jsonl';
 const LEASE = 'You decided to renew the lease for two years, from June on.';
@@ -103,6 +102,22 @@ test('chats.recognised: the forms in which such programs write what was said, an
   for (const v of ['2026-04-03T08:00:00Z', day, day / 1000, String(day / 1000)])
     assert.equal(momentOf(v), day);
   for (const v of ['soon', 12, null, {}, -1]) assert.equal(momentOf(v), null);
+});
+
+test('chats.recognised: a long transcript lets the others have their turns while it is taken apart', async () => {
+  const COUNT = 60_000;
+  const text = Array.from({ length: COUNT }, (_, n) => `${n % 2 === 0 ? 'User' : 'Assistant'}: line ${n}`);
+  let [turns, isOver] = [0, false];
+  const other = (): void => {
+    if (isOver) return;
+    turns++;
+    setImmediate(other);
+  };
+  setImmediate(other);
+  const all = await chatsIn('transcripts/long.md', text.join('\n'), new Set());
+  isOver = true;
+  assert.equal(all?.[0]?.said.length, COUNT);
+  assert.ok(turns >= 20, `the others had ${turns} turns`);
 });
 
 test('chats.recognised, chats.only_said: what the two have said comes over, and nothing that stood beside it', async (t) => {
@@ -272,18 +287,7 @@ test('chats.list_line: a full disk ends it with what it has, a new tap goes on, 
 });
 
 test('chats.history_only: three hundred conversations change nothing, and are found when the owner asks about the past', async (t) => {
-  const post = fakeTool(
-    'post',
-    { send: { effect: 'external_effect', does: () => Promise.resolve(words('It is sent.')) } },
-    {
-      facts: () => {
-        const target = { app: 'com.example.chat', recipients: ['sam'] };
-        return Promise.resolve(
-          factsOf({ risks: ['desktop_commit'], target, payload: Buffer.from('a payload') }),
-        );
-      },
-    },
-  );
+  const post = postTool();
   const NOW = 'What is my favourite drink?';
   const THEN = 'What did we say about my favourite drink?';
   const SEND = 'Tell Sam about it.';

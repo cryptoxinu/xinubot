@@ -56,25 +56,28 @@ const unread = (typed: number | null): Place => ({
   },
 });
 
-test('online.unseen: an edit that nobody could read again is not told as done after a stop', async (t) => {
-  const x = await killedAt(t, 'online_ended', unread(99));
-  assert.deepEqual(x.atDeath, { times: 1, isRight: true });
-  assert.deepEqual([x.written().times, x.ends()], [1, ['confirmed']]);
-  const [told = ''] = x.told();
-  assert.ok(PART.test(told) || LOOKED_FOR.test(told), told);
-  assert.deepEqual(await x.rows(), ['settled']);
-  assert.equal(x.receipt()['part'], true);
-});
+// Right after the receipt nothing has said yet what came of it, and the answer of the tool is not kept.
+for (const point of ['online_ended', 'after_receipt_commit']) {
+  test(`online.unseen: at ${point} an edit that nobody could read again is not told as done after a stop`, async (t) => {
+    const x = await killedAt(t, point, unread(99));
+    assert.deepEqual(x.atDeath, { times: 1, isRight: true });
+    assert.deepEqual([x.written().times, x.ends()], [1, ['confirmed']]);
+    const [told = ''] = x.told();
+    assert.ok(PART.test(told) || LOOKED_FOR.test(told), told);
+    assert.deepEqual(await x.rows(), ['settled']);
+    assert.equal(x.receipt()['part'], true);
+  });
 
-test('online.unseen: once it can be read again after a stop and is there, it is done', async (t) => {
-  const x = await killedAt(t, 'online_ended', unread(null));
-  assert.deepEqual([x.written(), x.ends()], [{ times: 1, isRight: true }, ['confirmed']]);
-  const [told = ''] = x.told();
-  assert.ok(DONE.test(told) || LOOKED_FOR.test(told), told);
-  isQuiet(x.see);
-  assert.deepEqual(await x.rows(), ['settled']);
-  assert.equal(x.receipt()['part'], undefined);
-});
+  test(`online.unseen: at ${point} one that can be read again after the stop and is there is done`, async (t) => {
+    const x = await killedAt(t, point, unread(null));
+    assert.deepEqual([x.written(), x.ends()], [{ times: 1, isRight: true }, ['confirmed']]);
+    const [told = ''] = x.told();
+    assert.ok(DONE.test(told) || LOOKED_FOR.test(told), told);
+    isQuiet(x.see);
+    assert.deepEqual(await x.rows(), ['settled']);
+    assert.equal(x.receipt()['part'], undefined);
+  });
+}
 
 /** A copy that somebody saves over while no daemon runs. `isShut`: until then nobody can read it. */
 const savedOver = (isShut: boolean): Place => ({
@@ -102,6 +105,7 @@ for (const [point, isShut] of [
   ['online_copy_sent', false],
   ['online_copy_taken', false],
   ['online_copy_ended', true],
+  ['after_receipt_commit', true],
 ] as const)
   test(`online.unseen: at ${point} a copy that holds something else is not told as done after a stop`, async (t) => {
     const x = await killedAt(t, point, savedOver(isShut));

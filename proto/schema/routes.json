@@ -189,19 +189,30 @@
       "properties": { "commit": { "type": "string" } }
     },
     "TryFault": {
-      "description": "no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.",
+      "description": "no_room: too little is free on the Mac. no_memory: other work on the Mac needs its memory. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.",
       "type": "string",
-      "enum": ["no_room", "purge_running", "not_up", "fell", "failed", "not_reached", "not_ours", "macos_old"]
+      "enum": [
+        "no_room",
+        "no_memory",
+        "purge_running",
+        "not_up",
+        "fell",
+        "failed",
+        "not_reached",
+        "not_ours",
+        "macos_old"
+      ]
     },
     "TryStart": {
-      "description": "model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs.",
+      "description": "model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. id: the copy that is started again. When it is gone the answer is no_try, and no new one is made.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "model"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "model": { "type": "boolean" },
-        "version": { "type": "string", "maxLength": 40 }
+        "version": { "type": "string", "maxLength": 40 },
+        "id": { "type": "string", "maxLength": 40 }
       }
     },
     "TryEnd": {
@@ -429,6 +440,63 @@
       "properties": {
         "askId": { "type": "string", "maxLength": 64 },
         "place": { "$ref": "#/$defs/PhonePoint" }
+      }
+    },
+    "NotesAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "name": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "NotesFolder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "account"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "name": { "type": "string", "maxLength": 500 },
+        "account": { "type": "string", "maxLength": 512 },
+        "shared": { "type": "boolean" }
+      }
+    },
+    "FoundNote": {
+      "description": "excerpt: some words around what was looked for. A locked note has its title alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "account", "folder", "folderName", "changed"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "title": { "type": "string", "maxLength": 500 },
+        "account": { "type": "string", "maxLength": 512 },
+        "folder": { "type": "string", "maxLength": 512 },
+        "folderName": { "type": "string", "maxLength": 500 },
+        "changed": { "$ref": "common.json#/$defs/Millis" },
+        "created": { "$ref": "common.json#/$defs/Millis" },
+        "locked": { "type": "boolean" },
+        "shared": { "type": "boolean" },
+        "excerpt": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "NotesAnswer": {
+      "description": "askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "reason": {
+          "type": "string",
+          "enum": ["waiting", "refused", "closed", "gone", "failed"]
+        },
+        "accounts": { "type": "array", "items": { "$ref": "#/$defs/NotesAccount" }, "maxItems": 20 },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/NotesFolder" }, "maxItems": 500 },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/FoundNote" }, "maxItems": 50 },
+        "text": { "type": "string", "maxLength": 100000 },
+        "cut": { "type": "boolean" },
+        "more": { "type": "boolean" }
       }
     },
     "LedgerRequest": {
@@ -1341,6 +1409,11 @@
         },
         "mayHaveGone": { "description": "As on the card.", "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } },
+        "facts": {
+          "description": "As on the card. The yes is for these: when one of them has changed before it goes, nothing goes.",
+          "type": "array",
+          "items": { "$ref": "cards.json#/$defs/DraftFact" }
+        },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" }
       }
     },
@@ -1957,7 +2030,15 @@
         "state": { "type": "string", "enum": ["open", "reading", "kept", "failed"] },
         "importId": { "type": "string" },
         "kept": { "type": "integer" },
-        "leftOut": { "type": "integer" }
+        "leftOut": { "type": "integer" },
+        "pickAgain": {
+          "type": "boolean",
+          "description": "No tap brings them any more: the folder has to be picked once more. It has neither a tick nor a second try."
+        },
+        "since": {
+          "type": "integer",
+          "description": "So many have changed, gone on or come since they were counted, and stayed out as far as they did. A new import of the folder brings them."
+        }
       }
     },
     "ImportList": {
@@ -2008,7 +2089,324 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["extensions"],
-      "properties": { "extensions": { "type": "array", "items": { "x-json": true } } }
+      "properties": { "extensions": { "type": "array", "items": { "$ref": "#/$defs/ExtensionShown" } } }
+    },
+    "ExtensionShown": {
+      "description": "One plug-in, as it is installed, or as it waits for the owner. `since`: when this version came. `files`: how many it has.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "digest", "state", "importId", "since", "name", "items", "unsupported", "skipped"],
+      "properties": {
+        "id": { "type": "string" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "state": { "type": "string", "enum": ["offered", "installed", "files_changed"] },
+        "importId": { "type": "string" },
+        "since": { "type": "integer" },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "description": { "type": "string" },
+        "author": { "type": "string" },
+        "homepage": { "type": "string" },
+        "license": { "type": "string" },
+        "source": { "$ref": "#/$defs/ExtensionSource" },
+        "git": { "$ref": "#/$defs/ExtensionCommit" },
+        "files": { "type": "integer" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ExtensionItem" } },
+        "unsupported": { "type": "array", "items": { "$ref": "#/$defs/ExtensionUnsupported" } },
+        "skipped": { "type": "array", "items": { "$ref": "#/$defs/ExtensionSkipped" } },
+        "variables": { "type": "array", "items": { "$ref": "#/$defs/ExtensionVariable" } },
+        "previousDigest": {
+          "$ref": "common.json#/$defs/Sha256",
+          "description": "The version before is still here, so the owner can go back to it."
+        },
+        "proposalId": {
+          "$ref": "common.json#/$defs/ProposalId",
+          "description": "What waits for the signature of the owner: this version, or that of `update`."
+        },
+        "update": { "$ref": "#/$defs/ExtensionUpdate" },
+        "off": { "$ref": "#/$defs/ExtensionOff" }
+      }
+    },
+    "ExtensionUpdate": {
+      "description": "Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "way",
+        "proposalId",
+        "importId",
+        "digest",
+        "name",
+        "files",
+        "items",
+        "added",
+        "changed",
+        "gone",
+        "unsupported",
+        "skipped"
+      ],
+      "properties": {
+        "way": {
+          "type": "string",
+          "enum": ["update", "back"],
+          "description": "`back`: to the version that was installed before."
+        },
+        "proposalId": { "$ref": "common.json#/$defs/ProposalId" },
+        "importId": { "type": "string" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "description": { "type": "string" },
+        "author": { "type": "string" },
+        "homepage": { "type": "string" },
+        "license": { "type": "string" },
+        "source": { "$ref": "#/$defs/ExtensionSource" },
+        "git": { "$ref": "#/$defs/ExtensionCommit" },
+        "files": { "type": "integer" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ExtensionItem" } },
+        "added": { "type": "array", "items": { "type": "string" } },
+        "changed": { "type": "array", "items": { "type": "string" } },
+        "gone": { "type": "array", "items": { "type": "string" } },
+        "unsupported": { "type": "array", "items": { "$ref": "#/$defs/ExtensionUnsupported" } },
+        "skipped": { "type": "array", "items": { "$ref": "#/$defs/ExtensionSkipped" } },
+        "variables": { "type": "array", "items": { "$ref": "#/$defs/ExtensionVariable" } },
+        "differences": { "type": "array", "items": { "$ref": "#/$defs/ExtensionDifference" } },
+        "moreDifferences": { "type": "integer" }
+      }
+    },
+    "ExtensionOff": {
+      "description": "Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `import_again`: automatic fetching stopped after two interruptions. The owner can import it again. `not_known`: nothing says any more where it came from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["since", "found"],
+      "properties": {
+        "since": { "type": "integer" },
+        "found": {
+          "type": "string",
+          "enum": [
+            "not_looked",
+            "looking",
+            "offered",
+            "same_files",
+            "other_files",
+            "unreachable",
+            "import_again",
+            "not_known"
+          ]
+        }
+      }
+    },
+    "ExtensionSource": {
+      "description": "Where it came from, in the words of the `source` of its import, so that an app can ask for the same once more.",
+      "oneOf": [
+        { "$ref": "#/$defs/ExtensionFolder" },
+        { "$ref": "#/$defs/ExtensionArchive" },
+        { "$ref": "#/$defs/ExtensionCatalogue" },
+        { "$ref": "#/$defs/ExtensionRepository" }
+      ]
+    },
+    "ExtensionFiles": {
+      "oneOf": [{ "$ref": "#/$defs/ExtensionFolder" }, { "$ref": "#/$defs/ExtensionArchive" }]
+    },
+    "ExtensionFolder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "place"],
+      "properties": {
+        "kind": { "const": "folder" },
+        "place": { "$ref": "helper.json#/$defs/Place" }
+      }
+    },
+    "ExtensionArchive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "blob"],
+      "properties": { "kind": { "const": "archive" }, "blob": { "$ref": "common.json#/$defs/Sha256" } }
+    },
+    "ExtensionCatalogue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "in"],
+      "properties": {
+        "kind": { "const": "catalogue" },
+        "in": { "$ref": "#/$defs/ExtensionFiles" },
+        "entry": { "type": "string" }
+      }
+    },
+    "ExtensionRepository": {
+      "description": "As it was asked for: at a commit, or at a version, which was looked up once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "const": "git" },
+        "url": { "type": "string" },
+        "commit": { "type": "string" },
+        "version": { "type": "string" },
+        "subdir": { "type": "string" }
+      }
+    },
+    "ExtensionCommit": {
+      "description": "The one commit that it was fetched from, also for an entry of a catalogue that names one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "commit"],
+      "properties": {
+        "url": { "type": "string" },
+        "commit": { "type": "string" },
+        "version": { "type": "string" },
+        "subdir": { "type": "string" }
+      }
+    },
+    "ExtensionItem": {
+      "oneOf": [
+        { "$ref": "#/$defs/ExtensionSkill" },
+        { "$ref": "#/$defs/ExtensionScript" },
+        { "$ref": "#/$defs/ExtensionLocalServer" },
+        { "$ref": "#/$defs/ExtensionRemoteServer" }
+      ]
+    },
+    "ExtensionSkill": {
+      "description": "`key` and `digest` are those of the setting that turns it on. `scripts`: how many of its files are programs, which stay off. `hidden`: what nobody sees on a screen. `command`: only the owner starts it, by its name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "text",
+        "state",
+        "name",
+        "description",
+        "key",
+        "digest",
+        "files",
+        "scripts",
+        "hidden",
+        "enabled"
+      ],
+      "properties": {
+        "kind": { "const": "skill" },
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "state": { "const": "can_enable" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "key": { "type": "string" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "files": { "type": "integer" },
+        "scripts": { "type": "integer" },
+        "hidden": { "$ref": "#/$defs/ExtensionHidden" },
+        "command": { "type": "boolean" },
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "ExtensionHidden": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["characters", "comments"],
+      "properties": { "characters": { "type": "integer" }, "comments": { "type": "integer" } }
+    },
+    "ExtensionNotBuilt": {
+      "description": "What the apps say in the place of a switch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "lane"],
+      "properties": { "kind": { "const": "not_built" }, "lane": { "type": "string" } }
+    },
+    "ExtensionScript": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "text", "state", "path", "sha256", "unsupported"],
+      "properties": {
+        "kind": { "const": "script" },
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "state": { "const": "needs_container" },
+        "path": { "type": "string" },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" },
+        "unsupported": { "$ref": "#/$defs/ExtensionNotBuilt" }
+      }
+    },
+    "ExtensionLocalServer": {
+      "description": "A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "text",
+        "state",
+        "name",
+        "commandLine",
+        "hosts",
+        "readPaths",
+        "writePaths",
+        "secrets",
+        "more",
+        "unsupported"
+      ],
+      "properties": {
+        "kind": { "const": "local_server" },
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "state": { "const": "needs_container" },
+        "name": { "type": "string" },
+        "commandLine": { "type": "array", "items": { "type": "string" } },
+        "hosts": { "type": "array", "items": { "type": "string" } },
+        "readPaths": { "type": "array", "items": { "type": "string" } },
+        "writePaths": { "type": "array", "items": { "type": "string" } },
+        "secrets": { "type": "array", "items": { "type": "string" } },
+        "more": { "type": "array", "items": { "type": "string" } },
+        "unsupported": { "$ref": "#/$defs/ExtensionNotBuilt" }
+      }
+    },
+    "ExtensionRemoteServer": {
+      "description": "A server on the web, which the owner adds under Connections. `secrets`: names of headers, never a value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "text", "state", "name", "origin", "secrets", "more"],
+      "properties": {
+        "kind": { "const": "remote_server" },
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "state": { "const": "by_address" },
+        "name": { "type": "string" },
+        "origin": { "type": "string" },
+        "secrets": { "type": "array", "items": { "type": "string" } },
+        "more": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ExtensionUnsupported": {
+      "description": "A part that will never run.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["hook", "agent", "program", "other"] },
+        "path": { "type": "string" }
+      }
+    },
+    "ExtensionSkipped": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "reason"],
+      "properties": { "path": { "type": "string" }, "reason": { "type": "string" } }
+    },
+    "ExtensionVariable": {
+      "description": "A value that the owner would fill in. Nothing asks for it yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "ExtensionDifference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "path"],
+      "properties": {
+        "what": { "type": "string", "enum": ["new", "changed", "gone"] },
+        "path": { "type": "string" }
+      }
     },
     "ProposalsQuery": {
       "type": "object",
@@ -2840,13 +3238,14 @@
       "properties": { "after": { "type": "integer", "minimum": 0 } }
     },
     "AutomationPutRequest": {
-      "description": "automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.",
+      "description": "automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. baseTag: the tag of what it began from, and absent for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "automation"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "baseVersion": { "type": "integer", "minimum": 0 },
+        "baseTag": { "$ref": "#/$defs/AutomationTag" },
         "automation": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
@@ -3028,14 +3427,21 @@
         "seen": { "$ref": "#/$defs/AutomationSeen" }
       }
     },
+    "AutomationTag": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "maxLength": 32,
+      "examples": ["00000000000000000000000000000001"]
+    },
     "AutomationSeen": {
-      "description": "The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.",
+      "description": "The versions that the owner had on the screen when they acted, and the tag of the view, if it had one. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.",
       "type": "object",
       "additionalProperties": false,
       "required": ["version"],
       "properties": {
         "version": { "type": "integer", "minimum": 0 },
-        "approvedVersion": { "type": "integer", "minimum": 0 }
+        "approvedVersion": { "type": "integer", "minimum": 0 },
+        "tag": { "$ref": "#/$defs/AutomationTag" }
       }
     },
     "AutomationRunRequest": {
@@ -3048,13 +3454,13 @@
       }
     },
     "AutomationRunAnswer": {
-      "description": "What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.",
+      "description": "What became of it at once. started: somebody has taken it up, so this was asked before. soon: it begins in a moment. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.",
       "type": "object",
       "additionalProperties": false,
       "required": ["fired", "state"],
       "properties": {
         "fired": { "type": "string", "enum": ["created", "folded", "repeat", "skipped"] },
-        "state": { "type": "string", "enum": ["started", "next", "waits", "not"] },
+        "state": { "type": "string", "enum": ["started", "soon", "next", "waits", "not"] },
         "joined": {
           "description": "One waited for its turn already, and this one is done together with it.",
           "type": "boolean"
@@ -3086,13 +3492,14 @@
       }
     },
     "TaskSeen": {
-      "description": "Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.",
+      "description": "Who had the task, how it stood, and the run that had claimed it, on the screen of the owner. When one of them is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state"],
       "properties": {
         "toBot": { "$ref": "common.json#/$defs/Slug" },
-        "state": { "$ref": "entities.json#/$defs/TaskState" }
+        "state": { "$ref": "entities.json#/$defs/TaskState" },
+        "claimedBy": { "type": "string", "maxLength": 64 }
       }
     },
     "CostLine": {
@@ -3177,6 +3584,10 @@
         "name": { "type": "string" },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "version": { "type": "integer", "minimum": 0 },
+        "tag": {
+          "description": "Which routine this is and how it stands. It says nothing by itself: an act sends back the one that was on the screen, and does nothing when it is another by now, as after an edit by hand or when the routine was made anew under its name.",
+          "$ref": "#/$defs/AutomationTag"
+        },
         "approvedVersion": { "type": "integer", "minimum": 0 },
         "enabled": { "type": "boolean" },
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } },
@@ -3266,14 +3677,15 @@
       }
     },
     "AutomationPutAnswer": {
-      "description": "free: it runs. Without it a version waits, and ref is what to sign.",
+      "description": "free: it runs. Without it a version waits, and ref is what to sign. tag: how it stands now, for the next change.",
       "type": "object",
       "additionalProperties": false,
       "required": ["free", "ref"],
       "properties": {
         "free": { "type": "boolean" },
         "ref": { "$ref": "signing.json#/$defs/AutomationRef" },
-        "proposalId": { "type": "string" }
+        "proposalId": { "type": "string" },
+        "tag": { "$ref": "#/$defs/AutomationTag" }
       }
     },
     "RowCondition": {
@@ -3928,7 +4340,10 @@
     "AccountsQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "choices": { "$ref": "common.json#/$defs/AccountId" } }
+      "properties": {
+        "choices": { "$ref": "common.json#/$defs/AccountId" },
+        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+      }
     },
     "ConnectionStep": {
       "type": "object",
@@ -4023,6 +4438,10 @@
         "bots": { "type": "array", "items": { "type": "string" } },
         "can": { "$ref": "#/$defs/ConnectionCan" },
         "canAdd": { "type": "array", "items": { "type": "string" } },
+        "hasConversations": {
+          "description": "The owner says for each of its conversations what bots may do there. They are the choices of this account.",
+          "type": "boolean"
+        },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionPart" } },
         "on": {
           "description": "The name of another device of the owner, where a sign-in of this row is open or was just finished.",
@@ -4130,7 +4549,20 @@
       "properties": {
         "id": { "type": "string" },
         "title": { "type": "string" },
-        "kind": { "type": "string" }
+        "kind": { "type": "string" },
+        "access": {
+          "description": "What bots may do there now: nothing, read, or read and write.",
+          "type": "string",
+          "enum": ["none", "read", "write"]
+        },
+        "setting": {
+          "description": "The key of the thing_setting with which the owner signs what bots may do there: none, write, or null for reading alone.",
+          "type": "string"
+        },
+        "external": {
+          "description": "Somebody of another company reads it too.",
+          "type": "boolean"
+        }
       }
     },
     "AccountsAnswer": {
@@ -4140,6 +4572,7 @@
       "properties": {
         "accounts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionView" } },
         "services": { "type": "array", "items": { "$ref": "#/$defs/ServiceView" } },
+        "choicesIncomplete": { "type": "boolean" },
         "choices": { "type": "array", "items": { "$ref": "#/$defs/ConnectionChoice" } }
       }
     },
@@ -4420,7 +4853,7 @@
       }
     },
     "ModelAllowRequest": {
-      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
+      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "profile", "spaces"],
@@ -4433,6 +4866,7 @@
         "models": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 },
         "automatic": { "type": "boolean" },
         "trainsNot": { "type": "boolean" },
+        "trainsNotIn": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 20 },
         "noExtraUse": { "type": "boolean" }
       }
     },
@@ -4863,7 +5297,7 @@
       }
     },
     "VaultInBackups": {
-      "description": "The backup sets that still hold an item that was removed, and when they go. Without it there are none.",
+      "description": "The backup sets that still hold an item that was removed. Without it there are none. They go once a newer set was made and read back that no longer holds it, and not before `goBy`; while the disk with the backups is away they stay. `isAway`: it cannot be reached now.",
       "type": "object",
       "additionalProperties": false,
       "required": ["sets", "goBy"],
@@ -4873,7 +5307,8 @@
           "type": "array",
           "items": { "$ref": "common.json#/$defs/Millis" }
         },
-        "goBy": { "$ref": "common.json#/$defs/Millis" }
+        "goBy": { "$ref": "common.json#/$defs/Millis" },
+        "isAway": { "type": "boolean" }
       }
     },
     "VaultSaveRequest": {
@@ -4968,20 +5403,22 @@
       }
     },
     "VaultItemsAnswer": {
-      "description": "`setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off \"Always\".",
+      "description": "`setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off \"Always\" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them.",
       "type": "object",
       "additionalProperties": false,
       "required": ["items", "setUp", "opens"],
       "properties": {
         "items": { "type": "array", "items": { "$ref": "entities.json#/$defs/VaultItem" } },
         "setUp": { "type": "boolean" },
+        "closed": { "type": "boolean" },
         "opens": { "type": "boolean" },
         "key": { "type": "string", "maxLength": 64 },
         "ownerPub": { "type": "string", "maxLength": 128 },
         "paper": { "type": "string", "enum": ["ready", "waits", "none"] },
         "host": { "type": "string", "enum": ["same", "none", "other"] },
         "asks": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
-        "wereAlways": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } }
+        "wereAlways": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } },
+        "renewed": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } }
       }
     },
     "VaultItemAnswer": {
@@ -5111,11 +5548,12 @@
       "properties": { "open": { "$ref": "#/$defs/VaultEnvelopeAnswer" }, "said": { "type": "string" } }
     },
     "VaultEnvelopeAnswer": {
-      "description": "`ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer.",
+      "description": "`ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. `at`: when this version came into the vault.",
       "type": "object",
       "additionalProperties": false,
       "required": ["envelope", "ownerPub", "ownerWrap"],
       "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
         "envelope": { "$ref": "helper.json#/$defs/VaultEnvelope" },
         "ownerPub": { "type": "string", "maxLength": 128 },
         "ownerWrap": { "type": "string", "maxLength": 512 },
@@ -5186,12 +5624,13 @@
       }
     },
     "VaultAddAnswer": {
-      "description": "`leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "`version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": ["chip"],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
@@ -5637,6 +6076,12 @@
           "type": "string",
           "maxLength": 40
         },
+        "loudest": {
+          "description": "Of a speaker: the volume above which nothing here sets it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
         "leaveAlone": { "type": "boolean" },
         "order": { "type": "integer", "minimum": 0 }
       }
@@ -5663,6 +6108,39 @@
           "items": { "$ref": "entities.json#/$defs/HouseMember" },
           "maxItems": 500
         }
+      }
+    },
+    "HousePresenceRequest": {
+      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "state", "at"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": { "type": "string", "enum": ["home", "away"] },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HouseRulePatch": {
+      "description": "One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version", "field", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
+        "value": { "x-json": true, "x-maxSize": 8000 }
+      }
+    },
+    "HouseRuleTry": {
+      "description": "Try it now: the first acts of a rule once. version: as in HouseRulePatch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "integer", "minimum": 1 }
       }
     },
     "HouseSceneRequest": {
@@ -6817,6 +7295,12 @@
       "request": { "$ref": "#/$defs/PlaceAnswer" },
       "response": { "x-json": true }
     },
+    "POST /notes/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/NotesAnswer" },
+      "response": { "x-json": true }
+    },
     "GET /computers": {
       "auth": "device",
       "mutation": false,
@@ -7053,6 +7537,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/HouseSceneRequest" },
       "response": { "$ref": "#/$defs/HouseSceneAnswer" }
+    },
+    "POST /house/presence": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HousePresenceRequest" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/rules/{bot}/{slug}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseRulePatch" },
+      "response": { "x-json": true }
+    },
+    "POST /house/rules/{bot}/{slug}/try": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseRuleTry" },
+      "response": { "x-json": true }
     },
     "POST /house/remove": {
       "auth": "device",

@@ -2,6 +2,8 @@ import type { Json } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import type { Row, Tx } from '../../store/index.ts';
 import type { AutomationId } from '../automation.ts';
+import { foldedIn, splitOff } from '../occurrences.ts';
+import { occurrencesWhere } from '../rows.ts';
 import type { SourceName } from './port.ts';
 
 /** A row of `watches`. */
@@ -78,5 +80,48 @@ export function patchWatched(
     ...[w.bot, w.slug, w.member],
   ]);
 }
+/** What was learned between two looks. A look that is at work is thereby one of an older state, and is taken once more. */
+export const patchState = (t: Tx, w: Place, state: Json): void =>
+  void t
+    .prepare('UPDATE watches SET state = ? WHERE bot = ? AND automation = ? AND member = ?')
+    .run([t.clean(JSON.stringify(state), null), w.bot, w.slug, w.member]);
 export const dropWatched = (t: Tx, id: AutomationId): void =>
   void t.prepare('DELETE FROM watches WHERE bot = ? AND automation = ?').run([id.bot, id.slug]);
+
+/** A definitive answer can cover several watches and more than one batch. Only keys already waiting
+ * for this source and account count. Keep their rows for deduplication even after a rejoin. */
+export function retireQueued(
+  t: Tx,
+  source: SourceName,
+  account: string,
+  matches: (key: string) => boolean,
+  now: number,
+): void {
+  const heads = occurrencesWhere(
+    t,
+    `state = 'due' AND EXISTS (
+       SELECT 1 FROM watches w WHERE w.bot = occurrences.bot AND w.automation = occurrences.automation
+       AND w.source = ? AND w.account_id = ?)`,
+    [source, account],
+  );
+  const end = t.prepare(
+    `UPDATE occurrences SET state = 'gated_out', folded_into = NULL, reason = 'changed',
+       ended_at = ?, unknown_since = NULL WHERE bot = ? AND automation = ? AND trigger_key = ?`,
+  );
+  const watches = t.prepare(
+    'SELECT member FROM watches WHERE bot = ? AND automation = ? AND source = ? AND account_id = ?',
+  );
+  for (const head of heads) {
+    const members = watches.all([head.bot, head.slug, source, account]).map((w) => Number(w['member']));
+    const all = foldedIn(t, head);
+    const gone = all.flatMap(({ key }) => {
+      const prefix = /^m(\d+):/.exec(key);
+      const member = Number(prefix?.[1] ?? 0);
+      return members.includes(member) && matches(key.slice(prefix?.[0].length ?? 0)) ? [key] : [];
+    });
+    if (gone.length === 0) continue;
+    // If the head leaves, the first survivor takes its place, including the lease of an active check.
+    splitOff(t, all, gone);
+    for (const key of gone) end.run([now, head.bot, head.slug, key]);
+  }
+}

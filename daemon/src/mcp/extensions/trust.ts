@@ -4,7 +4,8 @@ import { XinuError } from '../../errors.ts';
 import { SKILL_FILE, readSkill } from '../../skills/folder.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
 import { bytesIn, jsonIn, textIn } from './files.ts';
-import { type Layout, type Manifest, layoutOf, readManifest } from './manifest.ts';
+import type { GitAt } from './git/address.ts';
+import { type Layout, type Manifest, isNamedHook, layoutOf, readManifest } from './manifest.ts';
 import { type FoundSkill, skillsIn } from './skills.ts';
 import {
   type Clean,
@@ -16,7 +17,9 @@ import {
   isObject,
   line,
   pathLine,
+  told,
 } from './types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 /** Never unpacked, however deep they lie. */
 const ARCHIVE = /\.(?:zip|tar|tgz|tbz2?|txz|gz|bz2|xz|zst|7z|rar|jar|skill|plugin|mcpb|dxt|dmg|pkg|xip)$/i;
@@ -29,6 +32,11 @@ const PROGRAMS = new Set([
 const OTHER_KEYS = ['lspServers', 'monitors', 'outputStyles', 'statusLine', 'channels', 'rules'];
 /** The report goes to every device, so a list of thousands of files is cut, and says so. */
 const MOST_LISTED = 300;
+/**
+ * What a plug-in asks for is told whole or refused: so many servers, so much for each kind of thing that one asks for, and
+ * so many characters of it all.
+ */
+const [MOST_SERVERS, MOST_ASKED, MOST_TOLD] = [300, 200, 400_000];
 
 const MAX_NAME = 60;
 const NOT_YET = 'Not yet: it runs only once Xinu Bot has containers.';
@@ -40,10 +48,13 @@ export async function inspect(o: {
   digest: string;
   files: readonly PinnedFile[];
   source: ImportSource;
+  git: GitAt | null;
   /** What `nameIn` gave. */
   name: string;
   /** What was not copied. */
   left: readonly string[];
+  /** What its repository only names. */
+  notes: readonly Skipped[];
   clean: Clean;
 }): Promise<{ report: TrustReport; found: FoundSkill[]; hooks: ReadonlySet<string> }> {
   const { root, id, digest, files, clean } = o;
@@ -72,6 +83,7 @@ export async function inspect(o: {
       ...{ id, name: o.name },
       ...Object.fromEntries(Object.entries(texts).filter(([, text]) => text !== '')),
       ...{ source: o.source, digest, files: files.length },
+      ...(o.git === null ? {} : { git: o.git }),
       items: [
         ...found.map((f) => skillItem(f, clean)),
         ...found.flatMap((f) => scriptItems(f, files, clean)),
@@ -83,7 +95,7 @@ export async function inspect(o: {
       ),
       skipped: cut(
         [
-          ...[...layout.skipped, ...skipped, ...servers.skipped].map(shown),
+          ...[...o.notes, ...servers.skipped, ...layout.skipped, ...skipped].map(shown),
           ...o.left.map((path) => shown({ path, reason: 'left out: no plug-in needs it' })),
           ...paths
             .filter((p) => ARCHIVE.test(p))
@@ -105,10 +117,13 @@ export async function nameIn(
   has: (path: string) => boolean,
   o: { folder: string; clean: Clean },
 ): Promise<string> {
-  const { said } = await readManifest(root, has);
-  const named = line(o.clean, said['name'], MAX_NAME);
+  const manifest = await readManifest(root, has);
+  const named = line(o.clean, manifest.said['name'], MAX_NAME);
   if (named !== '') return named;
-  const skill = has(SKILL_FILE) ? skillNameIn(await textIn(root, SKILL_FILE)) : null;
+  const skill =
+    has(SKILL_FILE) && !isNamedHook(manifest, SKILL_FILE)
+      ? skillNameIn(await textIn(root, SKILL_FILE))
+      : null;
   return line(o.clean, skill, MAX_NAME) || line(o.clean, o.folder, MAX_NAME) || 'plug-in';
 }
 function skillNameIn(text: string): string | null {
@@ -140,7 +155,7 @@ function scriptItems({ skill, at }: FoundSkill, files: readonly PinnedFile[], cl
     .map(({ path, sha256 }) => ({
       ...{ id: `script:${sha256.slice(0, 12)}:${pathLine(clean, path)}`, kind: 'script' },
       ...{ state: 'needs_container', path: pathLine(clean, path), sha256 },
-      text: `A program of the skill ${skill.name}. ${NOT_YET}`,
+      text: `A program of the skill ${outsideName(skill.name)}. ${NOT_YET}`,
     }));
 }
 
@@ -161,41 +176,82 @@ async function serversOf(
       skipped.push({ path: where, reason: e.message });
       continue;
     }
-    const all = isObject(given) && isObject(given['mcpServers']) ? given['mcpServers'] : given;
-    for (const [name, server] of Object.entries(isObject(all) ? all : {}).slice(0, MOST_LISTED)) {
-      const item = isObject(server) ? serverItem(name, server, clean) : null;
-      if (item === null) skipped.push({ path: `${where}: ${name}`, reason: 'this is no server' });
-      else items.push(item);
+    const all = isObject(given) && given['mcpServers'] !== undefined ? given['mcpServers'] : given;
+    if (!isObject(all)) {
+      skipped.push({ path: where, reason: 'this is no list of servers by name' });
+      continue;
     }
+    const servers = Object.entries(all);
+    if (items.length + servers.length > MOST_SERVERS)
+      throw new XinuError('invalid_argument', `it brings more than ${MOST_SERVERS} servers`);
+    for (const [name, server] of servers)
+      try {
+        const item = serverItem(name, server, clean);
+        if (items.some((i) => i.id === item.id))
+          throw new XinuError('invalid_argument', 'another server in it has the same name');
+        items.push(item);
+      } catch (e) {
+        if (!(e instanceof XinuError)) throw e;
+        skipped.push({ path: `${where}: ${name}`, reason: e.message });
+      }
   }
+  if (JSON.stringify(items).length > MOST_TOLD)
+    throw new XinuError('invalid_argument', 'its servers ask for more than can be shown');
   return { items, skipped };
 }
-const texts = (v: Json | undefined): string[] =>
-  Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-const namesIn = (v: Json | undefined): string[] => (isObject(v) ? Object.keys(v) : []);
+const wrong = (why: string): never => {
+  throw new XinuError('invalid_argument', why);
+};
+/** Each text of a list, whole. One that is no text, or one too many, refuses what they belong to. */
+function allOf(clean: Clean, v: Json | undefined, what: string): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) return wrong(`${what} is no list`);
+  if (v.length > MOST_ASKED) return wrong(`${what} has more than ${MOST_ASKED} parts`);
+  return v.map((x) => told(clean, x, what));
+}
+/** The names alone: what stands behind them is not told and not kept. */
+function namesOf(clean: Clean, v: Json | undefined, more: Json | undefined, what: string): string[] {
+  if (v !== undefined && !isObject(v)) return wrong(`${what} is no list by name`);
+  return [...new Set([...allOf(clean, Object.keys(v ?? {}), what), ...allOf(clean, more, what)])];
+}
+/** What the set-up of a server names beside what is told of it in words. */
+const unread = (clean: Clean, o: JsonObject, known: readonly string[], before = ''): string[] =>
+  allOf(
+    clean,
+    Object.keys(o).flatMap((k) => (known.includes(k) ? [] : [`${before}${k}`])),
+    'its set-up',
+  );
+const OF_BOTH = ['type', 'name', 'description'];
 
-function serverItem(given: string, s: JsonObject, clean: Clean): TrustItem | null {
-  const name = line(clean, given, 60);
-  const { command, url } = s;
-  if (typeof command === 'string') {
-    const sandbox = isObject(s['sandbox']) ? s['sandbox'] : {};
+function serverItem(given: string, s: Json, clean: Clean): TrustItem {
+  if (!isObject(s)) return wrong('this is no server');
+  const name = told(clean, given, 'its name');
+  const { command, url, sandbox = {} } = s;
+  if (command !== undefined && url !== undefined) return wrong('it names a program and an address');
+  if (command !== undefined) {
+    if (!isObject(sandbox)) return wrong('its sandbox is no list by name');
     return {
       ...{ id: `local_server:${name}`, kind: 'local_server', state: 'needs_container', name },
-      commandLine: [command, ...texts(s['args'])].slice(0, 50).map((x) => line(clean, x)),
-      hosts: texts(sandbox['networkHosts']).map((x) => line(clean, x)),
-      paths: [...texts(sandbox['readPaths']), ...texts(sandbox['writePaths'])].map((x) => line(clean, x)),
-      // Only the names: what stands behind them is not told and not kept.
-      secrets: [...namesIn(s['env']), ...texts(s['envSecretKeys'])].map((x) => line(clean, x, 80)),
+      commandLine: [told(clean, command, 'its command'), ...allOf(clean, s['args'], 'its command')],
+      hosts: allOf(clean, sandbox['networkHosts'], 'the list of its hosts'),
+      readPaths: allOf(clean, sandbox['readPaths'], 'the list of its folders'),
+      writePaths: allOf(clean, sandbox['writePaths'], 'the list of its folders'),
+      secrets: namesOf(clean, s['env'], s['envSecretKeys'], 'the list of its variables'),
+      more: [
+        ...unread(clean, s, [...OF_BOTH, 'command', 'args', 'env', 'envSecretKeys', 'sandbox']),
+        ...unread(clean, sandbox, ['networkHosts', 'readPaths', 'writePaths'], 'sandbox.'),
+      ],
       text: `A program of its own with tools for the bots. ${NOT_YET}`,
     };
   }
-  if (typeof url !== 'string' || !URL.canParse(url)) return null;
+  if (typeof url !== 'string' || !URL.canParse(url)) return wrong('this is no server');
   const { origin, protocol } = new URL(url);
-  if (protocol !== 'https:' && protocol !== 'http:') return null;
+  if (protocol !== 'https:' && protocol !== 'http:') return wrong('its address is none on the web');
   return {
     ...{ id: `remote_server:${name}`, kind: 'remote_server', state: 'by_address', name },
-    origin: line(clean, origin),
-    secrets: [...namesIn(s['headers']), ...texts(s['headerSecretKeys'])].map((x) => line(clean, x, 80)),
+    origin: told(clean, origin, 'its address'),
+    secrets: namesOf(clean, s['headers'], s['headerSecretKeys'], 'the list of its headers'),
+    more: unread(clean, s, [...OF_BOTH, 'url', 'headers', 'headerSecretKeys']),
     text: 'A server on the web with tools for the bots. The plug-in does not connect it: add its address under Connections.',
   };
 }
@@ -246,9 +302,14 @@ async function saysHowToRun(root: string, path: string, bytes: number): Promise<
 /** What it asks the owner to fill in: names, and what each is for. Nothing asks for them yet. */
 function variablesOf(said: JsonObject, clean: Clean): JsonObject | null {
   const given = said['variables'] ?? said['userConfig'];
-  if (!isObject(given)) return null;
-  const all = Object.entries(given).slice(0, 50);
+  if (given === undefined) return null;
+  if (!isObject(given)) return wrong('what it asks you to fill in is no list by name');
+  const all = Object.entries(given);
+  if (all.length > MOST_ASKED) return wrong(`it asks you to fill in more than ${MOST_ASKED} values`);
   return Object.fromEntries(
-    all.map(([name, v]) => [line(clean, name, 80), line(clean, isObject(v) ? v['description'] : v)]),
+    all.map(([name, v]) => [
+      told(clean, name, 'the name of a value to fill in'),
+      line(clean, isObject(v) ? v['description'] : v),
+    ]),
   );
 }

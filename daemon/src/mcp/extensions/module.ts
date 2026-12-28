@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import type { Importer } from '../../bots/import/registry.ts';
+import type { JsonObject } from '@xinu/proto';
+import type { Importer, Importers } from '../../bots/import/registry.ts';
 import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
 import { mountExtensions } from '../../gateway/routes/extensions.ts';
@@ -11,12 +12,17 @@ import { scriptIn } from '../../skills/scripts.ts';
 import { SKILL_KEY, settingIn } from '../../skills/settings.ts';
 import { InstalledSkills } from '../../skills/sources/installed.ts';
 import type { Store } from '../../store/index.ts';
+import type { Folders } from '../../tools/paths/folders.ts';
+import { Http } from '../../web/http.ts';
 import { ServerIds } from '../begin.ts';
 import { PinnedCopies } from '../pinned-copy.ts';
+import { requireNoKey } from './git/address.ts';
+import { GitFetcher } from './git/fetch.ts';
 import { PlugIns } from './plug-ins.ts';
 import { currentOf, reportOf, versionsOf } from './rows.ts';
 import { filesOfSource, inputOf } from './source.ts';
-import { CONTAINERS } from './types.ts';
+import { CONTAINERS, notNow } from './types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 /** The key of a part that runs code, which nobody can sign yet: `extension:<id>:<part>`. */
 const PARTS = 'extension:';
@@ -57,57 +63,77 @@ function wordsOf(r: Reader, { key }: ChangedItem): string[] {
   if (at === null || report === null) return [];
   const item = report.items.find((i) => i.kind === 'skill' && i.name === at.name);
   return [
-    `a skill of the plug-in "${report.name}", in the words of its author`,
+    `a skill of the plug-in "${outsideName(report.name)}", in the words of its author`,
     ...(item?.kind === 'skill' && item.description !== '' ? [`it says: ${item.description}`] : []),
   ];
 }
 
+/** The archive that an import reads, also one that holds a catalogue. */
+function blobOf(body: JsonObject): string | null {
+  const files = filesOfSource(inputOf(body).source);
+  return files?.kind === 'archive' ? files.blob : null;
+}
+
 /** Plug-ins of somebody else (L28b): imported as data, installed and turned on by two signatures, and never run. */
-export function extensionsModule(o: { /** The data folder. */ folder: string }): DaemonModule {
+export function extensionsModule(o: {
+  /** The data folder. */
+  folder: string;
+  /** For tests, whose repositories have certificates that nobody else knows. */
+  ca?: string;
+}): DaemonModule {
   let plugIns: PlugIns | null = null;
+  let imports: Importers | null = null;
   let unhook: (() => void) | null = null;
   return {
     name: 'extensions',
     core: false,
-    requires: [
-      'importers',
-      'proposals',
-      'skills',
-      'folders',
-      'policy',
-      'audit',
-      'quotas',
-      'redactor',
-      'blobs',
-    ],
+    // Only what is always there. The others can be off, and Xinu Bot starts without them: what needs one says so.
+    requires: ['policy', 'audit', 'quotas', 'redactor', 'blobs'],
     wire(h) {
       const store = (): Store => h.store;
+      const folders = (): Folders => h.optional('folders') ?? notNow('folders');
+      const copies = new PinnedCopies({
+        folder: join(o.folder, 'extensions'),
+        room: () => h.port('quotas').assertRoom('files'),
+      });
+      const clean = (text: string): string => h.port('redactor').redact(text, 'store', { thread: null }).text;
       const made = new PlugIns({
-        ...{ store, clock: h.clock, log: () => h.log, ids: new ServerIds(store) },
-        ...{ blobs: () => h.port('blobs'), folders: () => h.port('folders') },
-        ...{ proposals: () => h.port('proposals'), audit: () => h.port('audit') },
-        copies: new PinnedCopies({
-          folder: join(o.folder, 'extensions'),
-          room: () => h.port('quotas').assertRoom('files'),
-        }),
-        clean: (text) => h.port('redactor').redact(text, 'store', { thread: null }).text,
+        ...{ store, clock: h.clock, log: () => h.log, copies },
+        ids: new ServerIds(store, (id) => copies.isOfOther(id, 'plugIn')),
+        ...{ blobs: () => h.port('blobs'), folders },
+        ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
+        clean,
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
+        git: new GitFetcher(
+          new Http({
+            ...{ dialer: () => h.optional('guardedDialer') ?? notNow('guardedDialer'), clock: h.clock },
+            ...(o.ca === undefined ? {} : { ca: o.ca }),
+          }),
+          h.clock,
+        ),
       });
       plugIns = made;
       const importer: Importer = {
         kind: 'extension',
+        // It can wait for a server on the web.
+        isLong: true,
+        archiveOf: (body) => blobOf(body),
         check(r, body, deviceId) {
           const { source, space } = inputOf(body);
+          if (source.kind === 'git') requireNoKey(source, clean);
           const files = filesOfSource(source);
           if (files?.kind === 'archive') {
             const seen = new Files({ store: h.store, r, deviceId, now: h.clock.now() });
-            if (seen.held(files.blob) === null)
+            // A purge of an earlier import can have taken the file before the record of its upload ends.
+            if (
+              seen.held(files.blob) === null ||
+              r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([files.blob]) === undefined
+            )
               throw new XinuError('not_found', 'no such file', { field: 'blob' });
           }
           if (
             files?.kind === 'folder' &&
-            !h
-              .port('folders')
+            !folders()
               .list(space)
               .some((f) => f.id === files.place.folderId)
           )
@@ -117,7 +143,10 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
         },
         start: (body, job) => made.import(body, job),
       };
-      h.extend('importers', (i) => i.register(importer));
+      h.extend('importers', (i) => {
+        i.register(importer);
+        imports = i;
+      });
       h.extend('proposals', (p) =>
         p.addApplier({
           kind: 'extension',
@@ -129,22 +158,30 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
         }),
       );
       h.extend('skills', (s) => s.addSource(new InstalledSkills(made)));
+      // While the skills are off, the policy itself refuses such a key: nobody would carry it out.
       onPolicyChange('thing_setting', { check: checkSkill, words: wordsOf }, SKILL_KEY);
       // Nothing with such a key is ever in force: whoever asks for it hears why.
       onPolicyChange('thing_setting', { check: notBuilt }, PARTS);
       onPolicyConfirm('thing_setting', PARTS, notBuilt);
-      mountExtensions({ plugIns: made, proposals: () => h.port('proposals') });
+      mountExtensions({ plugIns: made, proposals: () => h.optional('proposals') });
     },
     async work(h) {
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'purge.applied')) plugIns?.tidySoon();
+        // The owner has signed a sheet, which may have opened a folder, or lets everything go on after a restore.
+        if (events.some((e) => e.type === 'system.resumed' || e.type === 'proposal.resolved'))
+          plugIns?.offerSoon();
       });
-      await h.need('bots');
+      // The wishes and the imports are theirs. Without them the plug-ins that are here still work and can be removed.
+      if (h.optional('proposals') !== null) await h.need('bots');
       await plugIns?.begin();
+      // What a stop has cut off goes on, and nobody waits for it.
+      void imports?.again('extension');
     },
     async stop() {
       unhook?.();
       unhook = null;
+      await imports?.close();
       await plugIns?.close();
     },
   };

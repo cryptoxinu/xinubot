@@ -60,8 +60,10 @@ enum RoutineWords {
     case "running": "At work since \(Words.moment(Date(millis: last.at), now: now))"
     case "done": "Ran \(at)"
     case "nothing_to_do": "Ran \(at), with nothing to tell"
-    case "gated_out": "Looked \(at), and nothing was new"
+    case "gated_out": "Looked \(at), and found nothing to report in what it checked"
     case "failed": "Failed \(at)"
+    case "skipped" where last.reason == "changed_since":
+      "Not started \(at): it had changed since you tapped \(startNow)"
     case "skipped": "Left out \(at)"
     default: "Last seen \(at)"
     }
@@ -101,6 +103,7 @@ enum RoutineWords {
     let state: String? =
       switch answer.state {
       case .started: "Started."
+      case .soon: "It starts in a moment."
       case .next: "It is next, as soon as your Mac has room for it."
       case .waits: why == nil ? "It waits for its turn." : nil
       case .not: "It did not start."

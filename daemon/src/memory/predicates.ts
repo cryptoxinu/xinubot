@@ -65,6 +65,17 @@ export const valueKey = (text: string): string => `${VALUE}${digest(slug(text))}
 export const shownKey = (key: string): string => key.replace(new RegExp(`[/_]${VALUE}.*`), '');
 /** What the second part of a key says. */
 export const secondOf = (key: string): string => shownKey(key).split('/')[1] ?? '';
+/**
+ * Whether two keys name the very same thing: `doctor/dentist` is not `doctor/therapist`, and of a kind with many values two
+ * that say nothing more are one only when they are the same to the letter.
+ */
+export const isOneKey = (a: string, b: string): boolean =>
+  a.toLowerCase() === b.toLowerCase() ||
+  (shownKey(a).toLowerCase() === shownKey(b).toLowerCase() &&
+    (secondOf(a) !== '' || predicateOf(a)?.many !== true));
+/** Whether the same value under both can be one thing said twice: one name can be that of the dentist and of the therapist. */
+export const mayBeOne = (a: string, b: string): boolean =>
+  isOneKey(a, b) || predicateOf(a)?.many === true || [a, b].some((x) => secondOf(x) === '');
 /** A key for a thing that stands beside one of the same key. */
 export const besideKey = (key: string, value: string): string =>
   `${shownKey(key)}${secondOf(key) === '' ? '/' : '_'}${valueKey(`${key} ${value}`)}`;
@@ -98,6 +109,9 @@ const AMOUNT = new RegExp(
 );
 const HOW_OFTEN =
   /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
+/** Whether a value says how often or at what time of day: two of these in one breath are no change of each other. */
+export const isTimed = (value: string): boolean => value.replace(ONLY_NOW, ' ').search(HOW_OFTEN) >= 0;
+const ONLY_NOW = /(?<!\p{L})(?:now|instead|only)(?!\p{L})/giu;
 /** The amounts of money and medicine in a value: "5 mg", "€300", "EUR 300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
 export const besideAmounts = (value: string): string =>
@@ -112,12 +126,22 @@ export function nameOf(value: string): string {
   const left = amountsIn(value).length === 0 ? '' : besideAmounts(value);
   return /\p{L}{3}/u.test(left) ? left : value;
 }
-/** A new amount alone, in the place of the one that a value has: the rest of it stays. Null when the two do not fit. */
+/**
+ * A new amount alone, in the place of the one that a value has: the rest of it stays, but not how often, where the new one
+ * says that itself. Null when the two do not fit.
+ */
 export function withAmount(old: string, now: string): string | null {
   const [was, ...others] = amountsIn(old);
   const [is, ...more] = amountsIn(now);
   if (was === undefined || is === undefined || others.length + more.length > 0) return null;
-  return /\p{L}{3}/u.test(besideAmounts(now)) ? null : old.replace(was, () => is);
+  if (/\p{L}{3}/u.test(besideAmounts(now))) return null;
+  const often = now.replace(ONLY_NOW, ' ').replace(/\s+/g, ' ').trim();
+  if (often.search(HOW_OFTEN) < 0) return old.replace(was, () => is);
+  return old
+    .replace(HOW_OFTEN, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(was, () => often);
 }
 export const slug = (text: string): string =>
   text

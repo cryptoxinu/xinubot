@@ -84,6 +84,37 @@ test('mandate.daemon: what the owner allows on a card holds from then on, until 
   d.script.check();
 });
 
+/** The page of the rules ends one permission, not its whole sheet. It goes over the wire as the app sends it. */
+test('mandate.daemon_grant: a permission that is taken back holds no more, whoever does it and however soon', async (t) => {
+  const round = [posts, says('Posted.'), posts];
+  const { d, post } = await withBoard(t, [...round, ...round, ...round, ...round]);
+  const later = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  const rounds = [d.phone, later].flatMap((phone) => [false, true].map((atOnce) => ({ phone, atOnce })));
+  for (const [n, { phone, atOnce }] of rounds.entries()) {
+    const app = mandateApp(d, phone);
+    const thread = await d.thread();
+    const grants = async () =>
+      ((await phone.call('GET', '/policy')) as unknown as { grants: { id: string }[] }).grants;
+    assert.equal(await d.ask(thread, 'Tell the board.'), 'needs_owner', d.lines.slice(-8).join(''));
+    const card = cardsOf<ApprovalCard>(d, 'approval').findLast((c) => c.state === 'open');
+    assert.ok(card !== undefined);
+    await app.fromNowOn(card.body);
+    const done = d.settled(card.run, 'needs_owner');
+    // The task that asked may still be at work when the owner changes their mind.
+    if (!atOnce) assert.equal(await done, 'succeeded', d.lines.slice(-8).join(''));
+    const [grant, ...others] = await grants();
+    assert.ok(grant !== undefined && others.length === 0);
+
+    assert.deepEqual(await phone.change('POST', `/grants/${grant.id}/revoke`), { grantId: grant.id });
+    assert.deepEqual(await grants(), []);
+    assert.equal(await done, 'succeeded', 'the yes for this one act stands');
+    assert.deepEqual(await grants(), []);
+    assert.equal(await d.ask(thread, 'And again.'), 'needs_owner', 'the next one asks');
+    assert.equal(post.ran.length, n + 1);
+  }
+  d.script.check();
+});
+
 test('mandate.daemon: a bot lays a sheet before the owner, and only the owner gives it force', async (t) => {
   const wish = {
     purpose: 'Keeps the board up to date.',
@@ -125,6 +156,37 @@ test('mandate.daemon: a bot lays a sheet before the owner, and only the owner gi
   const told = textOf(d.script.seen.at(-1) ?? assert.fail());
   assert.match(told, /Keeps the board up to date\./);
   assert.match(told, /3 left today/);
+  d.script.check();
+});
+
+test('mandate.daemon_private: of what a private talk had signed, a shared one and another device learn nothing', async (t) => {
+  const wish = {
+    purpose: 'Keeps the secret board.',
+    add: [{ tool: 'post', operation: 'send', subject: { ...board }, perDay: 3 }],
+  };
+  const { d, app } = await withBoard(t, [
+    ...[mandateCall('propose', wish), says('It waits for you.')],
+    ...[mandateCall('status', {}), says('Nothing is signed.')],
+    ...[mandateCall('status', {}), says('It may post three times a day.')],
+  ]);
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  const [own, open] = [await d.thread(), await d.thread()];
+  d.store.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
+  assert.equal(await d.ask(own, 'Look after the board.'), 'succeeded', d.lines.slice(-8).join(''));
+  await app.confirm(app.sign((await app.all()).waiting[0] ?? assert.fail('no sheet waits')));
+  const told = (): string => textOf(d.script.seen.at(-1) ?? assert.fail());
+  assert.equal(await d.ask(open, 'What may you do?'), 'succeeded');
+  assert.doesNotMatch(told(), /secret board/);
+  assert.equal(await d.ask(own, 'What may you do?'), 'succeeded');
+  assert.match(told(), /secret board/);
+  for (const [device, hears] of [
+    [d.phone, true],
+    [other, false],
+  ] as const) {
+    await device.sync();
+    const all = [device.applied(), await device.snapshot(), await device.call('GET', '/mandates')];
+    assert.equal(JSON.stringify(all).includes('secret board'), hears);
+  }
   d.script.check();
 });
 

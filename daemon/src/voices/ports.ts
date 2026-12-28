@@ -1,6 +1,5 @@
-import type { ErrorCode, JsonObject, SendTarget } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
 import type { CallContext } from '../ports.ts';
@@ -20,6 +19,8 @@ export interface ThreadSource {
    * text and signature block, masked.
    */
   ownLast(account: Account, to: string[], ref?: ThreadRef): Promise<string[]>;
+  /** Where those are from. Without it they are the owner's own words from this account. */
+  ownLabels?(account: Account, to: string[]): Labels;
 }
 /** Makes the target of a send. With none for a channel nothing can be drafted for it. */
 export interface TargetBuilder {
@@ -35,6 +36,8 @@ export interface TargetBuilder {
   signature?(account: Account): Promise<string | null>;
   /** Whether an address is one of this channel. Without it, any is that a person has. */
   fits?(handle: string): boolean;
+  /** What the card calls an address that is only a number, when nobody has a name for it. A stranger may have chosen it. */
+  nameOf?(account: Account, handle: string): Promise<string | null>;
   /** Of several accounts the one from which these people are written to. Without it the bot has to name one. */
   choose?(accounts: readonly Account[], to: readonly string[]): Promise<string | null>;
   /** The addresses to which a message wants its answers, when they are not of who wrote it. Only the owner picks one. */
@@ -85,18 +88,14 @@ export type SentOrNot = { sent: { receiptLevel: string } } | { notSent: { code: 
 export interface ToSend {
   runId: string;
   stepId: string;
+  /** The draft as this call has made it. Another revision is somebody else's, and does not go. */
+  rev: number;
   signal: AbortSignal;
 }
 type SendIfAllowed = (draftId: string, by: ToSend) => Promise<SentOrNot>;
 const sendIfs = new Registry<'send', SendIfAllowed>('way to send without a tap');
 export const registerSendIfAllowed = (fn: SendIfAllowed): void => sendIfs.add('send', fn);
 export const sendIfAllowed = (): SendIfAllowed | null => sendIfs.get('send') ?? null;
-
-/** Which conversation a chat was opened for, in the transaction that opens it. */
-export const openedFor = (t: Tx, threadId: string, ref: ThreadRef, now: number): void =>
-  writeMeta(t, `reply_to:${threadId}`, { ...ref }, now);
-export const repliesTo = (r: Reader, threadId: string): ThreadRef | null =>
-  readMeta<ThreadRef | null>(r, `reply_to:${threadId}`, null);
 
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 

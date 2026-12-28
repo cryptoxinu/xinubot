@@ -1,16 +1,19 @@
 import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Labels } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
+import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
-import { onCardAnswer, registerAnswerRef } from '../gateway/mount.ts';
+import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
 import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
+import { PlanLeaves } from '../runtime/plan-leaves.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { wireSchedule } from '../tools/schedule/wire.ts';
@@ -34,8 +37,20 @@ import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { Held } from './held.ts';
+import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
-import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
+import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
+import {
+  type Fired,
+  type Firing,
+  fire,
+  fireLater,
+  foldedIn,
+  labelsOfAll,
+  latestOccurrence,
+  staleIn,
+  triggerKeys,
+} from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
 import { StoredOwnJobs } from './own-jobs.ts';
 import type { Parts } from './parts.ts';
@@ -44,7 +59,7 @@ import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
-import { isImmediate } from './registries.ts';
+import { awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
@@ -57,9 +72,12 @@ import { Versions } from './versions.ts';
 
 /** Starts an automation once for this key, in the transaction of whoever saw why. */
 export type Fire = (t: Tx, id: AutomationId, f: Firing) => Fired;
+/** The later step of a firing that has begun, in the transaction of its first one. */
+export type FireLater = (t: Tx, id: AutomationId, f: { of: string; dueAt: number; labels: Labels }) => void;
 declare module '../host.ts' {
   interface PortMap {
     fire: Fire;
+    fireLater: FireLater;
     holds: Holds;
     /** For the module that watches what starts an automation (L19b). */
     triggerHost: TriggerHost;
@@ -93,6 +111,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let bots = (): Promise<unknown> => Promise.resolve();
   const pulse = (): void => scheduler?.pulse();
   let follow = (): (() => void) => () => undefined;
+  let pay = (): void => undefined;
+  let lookAtLeft = (): void => undefined;
   return {
     name: 'scheduler',
     core: false,
@@ -113,6 +133,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       bots = () => h.need('bots');
       const p = partsOf(h, o);
       const holds = new StoredHolds(p, pulse);
+      pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
         ...{ proposals: () => h.port('proposals'), holds, tools },
@@ -237,6 +258,10 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         pulse();
         return how;
       });
+      h.provide('fireLater', (t, id, f) => {
+        fireLater(p, t, id, f);
+        pulse();
+      });
       const held = new Held(p, {
         reminders,
         rows: () => h.optional('reminderRows'),
@@ -279,8 +304,17 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           });
         }),
       );
+      const cancel = (runId: string, by: string): void => h.port('engine').cancel(runId, by);
+      onNoticeAction(PRIVATE_LEFT, (t, _card, action, c) => {
+        if (action !== 'other') throw new XinuError('unsupported', 'this notice has no such button');
+        endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
+      });
+      // A restore ends devices while nothing of this runs.
+      lookAtLeft = () => h.store.tx((t) => pauseLeft(t, holds, p.clock.now()));
       h.extend('devices', (d) => {
-        const cancel = (runId: string, by: string): void => h.port('engine').cancel(runId, by);
+        d.onRevoked((t, _, { approvalOnly }) => {
+          if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
+        });
         d.onDisowned((t, gone) => takeBackAutomations(t, { holds, cancel }, gone));
       });
       h.extend('mandates', (m) => {
@@ -299,15 +333,22 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           }
         });
       });
-      setAutomationGate((t, run) => whyNot(p, t, run), {
+      const gate = (t: Tx, run: Run): string | null => {
+        payHolds(t, holds);
+        return whyNot(p, t, run);
+      };
+      setAutomationGate(gate, {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
+        takesBack: (t, run) => takesBack(p, t, run),
       });
     },
     async work(_, attempt) {
       // Before it the bots are not there, and their work would look as if it were nobody's.
       await bots();
       if (attempt.signal.aborted) return;
+      pay();
+      lookAtLeft();
       scheduler?.begin();
       const unfollow = follow();
       attempt.signal.addEventListener(
@@ -339,6 +380,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
       folder: join(o.dir.root, 'workspaces', '.automations'),
       developer: developerTools(),
     });
+  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
   return {
     runLog: new RunLog({ store: () => h.store, clock: h.clock }, join(o.dir.root, 'logs', 'automations')),
     ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
@@ -346,6 +388,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ roster: () => h.port('roster'), mandates: () => h.port('mandates'), blobs: () => h.port('blobs') },
     modelControl: () => h.optional('modelControl'),
     modelChoice: () => h.optional('modelChoice'),
+    planLeaves: () => planLeaves,
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
@@ -359,9 +402,33 @@ function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   if (s === null || run.occurrenceId === undefined) return 'removed';
   const o = readOccurrence(t, run.occurrenceId);
   if (o.state !== 'running' || o.runId !== run.rootId) return 'over';
+  // It was started by hand and waits still. Its firing goes back, and is judged there against what is in force.
+  const isNew = run.state === 'queued' && run.generation === 0;
+  if (isNew && staleIn(foldedIn(t, o), s).length > 0) return 'changed_since';
   const j = judge(p, t, s);
-  return j.ok ? null : j.why;
+  if (!j.ok) return j.why;
+  // It waits as under a hold, and its firing begins again once its source is back.
+  return awayOf(t, s, j.a, triggerKeys(t, j.a, foldedIn(t, o))) === 'none' ? null : 'held';
 }
+/**
+ * One that was at work when the daemon stopped, and whose source is not here any more, begins again once that is back.
+ * What it has shown or done would be there twice then, so one that has come so far goes on.
+ */
+function takesBack(p: SchedulerParts, t: Tx, run: Run): boolean {
+  if (run.id !== run.rootId || run.automation === undefined || run.occurrenceId === undefined) return false;
+  const s = findAutomation(t, { bot: run.bot, slug: run.automation });
+  const a = s === null ? null : inForce(p, t, s);
+  if (s === null || a === null) return false;
+  const all = foldedIn(t, readOccurrence(t, run.occurrenceId));
+  return awayOf(t, s, a, triggerKeys(t, a, all)) !== 'none' && !hasBegunToAct(t, run.id);
+}
+const hasBegunToAct = (r: Reader, rootId: string): boolean =>
+  ['actions', 'cards'].some(
+    (table) =>
+      r
+        .prepare(`SELECT 1 FROM ${table} WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) LIMIT 1`)
+        .get([rootId]) !== undefined,
+  );
 const accountsIn = (p: SchedulerParts, run: Run): string[] => {
   const { automation: slug } = run;
   if (slug === undefined) return [];

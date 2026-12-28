@@ -77,7 +77,11 @@ export function choose(
   work: Work,
   o: { bot: string; space: string; job: string; threadId: string },
 ): { mandateId: string } | { cardId: string } | null {
-  const fits = fitting(t, o, p.clock.now());
+  // The question names them, so one that is private is only for a talk of its device.
+  const talk = t.prepare('SELECT private_to FROM threads WHERE id = ?').get([o.threadId]);
+  const fits = fitting(t, o, p.clock.now()).filter(
+    (m) => m.privateTo === undefined || m.privateTo === talk?.['private_to'],
+  );
   const [only, ...more] = fits;
   if (only === undefined) return null;
   if (more.length === 0) {

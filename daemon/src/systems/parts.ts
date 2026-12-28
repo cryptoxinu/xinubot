@@ -13,4 +13,6 @@ export interface SystemParts {
   /** The folder `home/` on the disk. */
   root: string;
   jobs: () => OwnJobs;
+  /** In a start without the scheduler nothing begins, and later each step asks its system first, so it goes without it. */
+  halts: OwnJobs['halt'];
 }

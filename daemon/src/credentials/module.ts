@@ -16,7 +16,8 @@ export function credentialsModule(): DaemonModule {
   return {
     name: 'credentials',
     core: false,
-    requires: ['signInBrowser', 'audit'],
+    requires: ['audit'],
+    wants: ['signInBrowser'],
     wire(h) {
       const browser = () => h.port('signInBrowser');
       const all = (): SignIns => {

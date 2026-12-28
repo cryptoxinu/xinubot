@@ -129,7 +129,7 @@ extension Workspace {
     _ blocks: [MessageBlock], of bot: Slug?, within limit: Duration,
     while isWanted: @escaping @MainActor () -> Bool
   ) async throws -> Asked {
-    let end = ContinuousClock.now + limit
+    let spent = clock.stopwatch()
     guard let bot = try await active(bot) else { return .noBot }
     let reach = min(Self.askReach, limit)
     guard let thread = try await talk(with: bot, within: reach, while: isWanted) else {
@@ -138,7 +138,7 @@ extension Workspace {
     let id = UUID()
     try await send(blocks, in: thread, id: id)
     // From here on the words are kept, whatever happens to the wait.
-    guard await sent(id, within: min(reach, ContinuousClock.now.duration(to: end))) else {
+    guard await sent(id, within: min(reach, limit - spent())) else {
       return .waits(thread)
     }
     let op = id.uuidString.lowercased()
@@ -154,7 +154,7 @@ extension Workspace {
       return nil
     }
     let watch = Task {
-      while ContinuousClock.now < end, isWanted(), !Task.isCancelled {
+      while spent() < limit, isWanted(), !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(100))
       }
       waiting.cancel()

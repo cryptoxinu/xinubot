@@ -6,7 +6,9 @@ import type { Operation, ToolContext, ToolResult } from '../tools/types.ts';
 import type { CodeViews } from '../views/from-code.ts';
 import type { Citations } from '../web/citations.ts';
 import { webResult } from '../web/results.ts';
+import { audienceOfRun } from '../engine/automation-visibility.ts';
 import { ownerZone } from '../engine/zone.ts';
+import type { Asker } from './desk.ts';
 import type { AskParts } from './first-ask.ts';
 import { SERVICES, type Service } from './services.ts';
 import { type Units, unitsOf } from './units.ts';
@@ -31,6 +33,12 @@ export interface LookupParts extends AskParts {
   views: () => CodeViews | null;
   ownerPlace: () => OwnerPlace | null;
 }
+
+/** For whom a tool asks: whoever sees the talk of its run. */
+export const askerOf = (p: Pick<LookupParts, 'store'>, { runId, space, signal }: ToolContext): Asker => ({
+  ...{ space, signal },
+  audience: p.store().readTx((r) => audienceOfRun(r, runId)),
+});
 
 /** What is known of these: a field without a value is left out. */
 export const given = (fields: Record<string, Json | null | undefined>): JsonObject =>

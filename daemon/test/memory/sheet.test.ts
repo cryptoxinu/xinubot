@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, OwnerBody } from '@xinu/proto';
 import { registerKnownLines } from '../../src/memory/known-lines.ts';
-import { item, row as named } from '../support/capture-lab.ts';
+import { isOver, item, row as named } from '../support/capture-lab.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { DEVICE, codeIs } from '../support/temp-store.ts';
@@ -42,6 +42,7 @@ async function lab(t: TestContext): Promise<{ x: MemoryTest; thread: string }> {
       ? [item({ predicate: 'allergic_to', value: 'peanuts', sensitive: true })]
       : []),
   ];
+  x.settles = (_, words) => isOver(words);
   const thread = x.chat();
   await x.tell(thread, 'Orla Quist is a potter. I am allergic to peanuts.');
   return { x, thread };

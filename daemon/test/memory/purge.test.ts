@@ -26,7 +26,7 @@ import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { crashAt, reasonOf, settled } from '../support/race.ts';
 import { calls, filler, says, textOf } from '../support/loop-lab.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 const HOUR = 60 * 60_000;
@@ -256,19 +256,24 @@ test('purge.held: what a tool answer keeps beside itself goes with it, and what 
   assert.ok(!readdirSync(join(x.dir.root, 'blobs')).includes(mine));
 });
 
-test('purge.settled: the line about a debt that was paid back goes with the debt, and its undo with it', async (t) => {
+test('purge.settled: the line about a medicine that is over goes with the medicine, and its undo with it', async (t) => {
   const x = await memoryStart(t);
-  const debt = (more: object): ReturnType<typeof item> =>
-    item({ predicate: 'debt/quokkatown', value: '€500', sensitive: true, ...more });
-  x.writer = () => [debt({})];
+  const dose = (more: object): ReturnType<typeof item> =>
+    item({ predicate: 'medication/quokkatown', value: '5 mg', sensitive: true, ...more });
+  x.writer = () => [dose({})];
   const chat = x.chat();
-  await x.tell(chat, 'I owe Quokkatown €500', says('Noted.'));
+  await x.tell(chat, 'I take Quokkatown, 5 mg', says('Noted.'));
   await x.wait(1);
   const [row] = x.rows();
   x.writer = () => [
-    debt({ stance: 'done', value: '', span: 'I paid Quokkatown back', updates: row?.id ?? '' }),
+    dose({ stance: 'denied', value: '', span: 'I stopped the Quokkatown', updates: row?.id ?? '' }),
   ];
-  await x.tell(chat, 'I paid Quokkatown back', says('Good.'));
+  await x.tell(chat, 'I stopped the Quokkatown', says('Good.'));
+  await x.wait(1);
+  const [card] = x.openCards('question');
+  assert.ok(card !== undefined);
+  const body = { ...card.body, answer: 'Yes, quokkatown is over' } as never;
+  x.tx((tx) => tx.updateCard(card.id, { state: 'resolved', body, resolvedBy: DEVICE }));
   await x.wait(1);
   const lines = (): string[] =>
     x.store.readTx((r) =>
@@ -277,7 +282,7 @@ test('purge.settled: the line about a debt that was paid back goes with the debt
         .all()
         .map((c) => String(c['body'])),
     );
-  assert.match(lines().join(), /Quokkatown's €500: settled/);
+  assert.match(lines().join(), /Quokkatown is over/);
   await purge(x, [row?.id ?? '']);
   assert.deepEqual(lines(), []);
   assert.ok(!columnsWith(x).some((c) => c.startsWith('memory_audit') || c.startsWith('cards')));

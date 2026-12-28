@@ -5,20 +5,25 @@ import { type Trigger, runsADay } from '../../src/scheduler/automation.ts';
 import { rest } from '../support/engine-start.ts';
 import { HOUR, MINUTE, id } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { Feed, triggersLab, watches } from '../support/triggers-lab.ts';
+import { Feed, speaks, triggersLab, watches } from '../support/triggers-lab.ts';
 
 const from = (name: string, params: JsonObject = {}): Trigger => ({
   ...{ kind: 'event_source', source: { type: 'registered', name, params } },
   ...{ extract: { type: 'text' }, state: 'new_items', cooldown: 0 },
 });
 /** Its money is enough for a hundred runs, so only the count can stop it. */
-const cheap = { prompt: 'Say what failed.', budget: { perRunMicro: 1, perDayMicro: 100 } };
+const cheap = {
+  ...{ prompt: 'Say what failed.', budget: { perRunMicro: 1, perDayMicro: 100 } },
+  // Three answers that nobody opened would stop any other.
+  priority: 'high',
+} as const;
 const checks = (slug = 'check') => watches(slug, from('github'), cheap);
 
 async function start(t: TestContext) {
   const feed = new Feed();
   const other = new Feed();
   const lab = await triggersLab(t, { 'registered:github': feed, 'registered:places': other });
+  lab.b.worker.usual = speaks(lab, 'The build failed.');
   let n = 0;
   return {
     ...{ lab, feed, other },
@@ -176,11 +181,24 @@ test('github.stale: what does not hold any more takes no place, whoever says so'
   isGreen = false;
   await x.comes(5);
   assert.equal(x.runs(), 5);
+});
 
-  // Green again after the fifth: there is nothing to count, either.
-  isGreen = true;
+test('github.limit: after the last run of the day nobody is asked about what comes, and the next day it is asked again', async (t) => {
+  const x = await start(t);
+  await x.lab.make(checks());
+  let asked = 0;
+  x.feed.confirm = (_, keys) => {
+    asked++;
+    return Promise.resolve({ keys });
+  };
+  await x.comes(5);
+  assert.deepEqual([asked, x.runs()], [5, 5]);
+  await x.comes(3);
+  assert.deepEqual([asked, x.runs(), x.last()], [5, 5, LEFT_OUT]);
+  assert.match(x.told().join(), /3 more notices came/);
+  await x.lab.pass(15 * HOUR, HOUR);
   await x.comes(1);
-  assert.deepEqual([x.last(), x.told()], [['gated_out', 'changed'], []]);
+  assert.deepEqual([asked, x.runs()], [6, 6]);
 });
 
 test('github.held: what a hold kept starts as one run, on the count of the day on which it starts', async (t) => {
@@ -204,7 +222,7 @@ test('github.held: what a hold kept starts as one run, on the count of the day o
   assert.equal(x.runs(), 5);
   x.hold(false);
   await lab.pass(MINUTE);
-  assert.deepEqual([x.runs(), x.last()], [6, ['nothing_to_do', undefined]]);
+  assert.deepEqual([x.runs(), x.last()], [6, ['done', undefined]]);
 });
 
 test('github.held: a run that was held back before it began gives its place back, and one that had begun does not', async (t) => {
@@ -226,7 +244,7 @@ test('github.held: a run that was held back before it began gives its place back
   assert.deepEqual([x.runs(), x.last()], [5, LEFT_OUT]);
   back(0);
   await x.comes(1);
-  assert.deepEqual([x.runs(), x.last()], [6, ['nothing_to_do', undefined]]);
+  assert.deepEqual([x.runs(), x.last()], [6, ['done', undefined]]);
   await x.comes(1);
   assert.deepEqual([x.runs(), x.last()], [6, LEFT_OUT]);
 });
@@ -245,7 +263,7 @@ test('github.once: a new start of the daemon forgets no run, and what had not be
   await lab.b.crash();
   isThere = true;
   await lab.pass(5 * MINUTE, MINUTE);
-  assert.deepEqual([x.runs(), x.last()], [5, ['nothing_to_do', undefined]]);
+  assert.deepEqual([x.runs(), x.last()], [5, ['done', undefined]]);
   await x.comes(1);
   assert.deepEqual([x.runs(), x.last()], [5, LEFT_OUT]);
   await lab.b.crash();

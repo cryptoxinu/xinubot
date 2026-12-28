@@ -18,7 +18,7 @@ import { imports } from './imports.ts';
 import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
 import { mail } from './mail.ts';
-import { memory } from './memory.ts';
+import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
 import { pictures } from './pictures.ts';
 import { reminders } from './reminders.ts';
@@ -45,6 +45,7 @@ export const PARTS: readonly Part[] = [
     rules,
     choices,
     memory,
+    rivals,
     told,
     tasks,
     files,

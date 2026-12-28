@@ -28,7 +28,8 @@ export function githubNoticesModule({
   return {
     name: 'github-notices',
     core: false,
-    requires: ['connections', 'guardedDialer', 'redactor'],
+    requires: ['redactor'],
+    wants: ['connections', 'guardedDialer'],
     wire(h) {
       if (!isOpen) return;
       const { clock } = h;

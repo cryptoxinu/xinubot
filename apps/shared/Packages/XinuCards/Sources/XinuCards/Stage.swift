@@ -426,6 +426,21 @@ public final class Stage {
 
   public func endSigning() { signing = nil }
 
+  /// Returns once no signing sheet is open.
+  public func signingEnds() async {
+    while signing != nil {
+      await withCheckedContinuation { go in
+        withObservationTracking {
+          _ = signing
+        } onChange: {
+          go.resume()
+        }
+      }
+      // The change is told right before it is made.
+      await Task.yield()
+    }
+  }
+
   /// A card as a sheet, or none.
   public func open(_ card: CardId?, in thread: ThreadId? = nil) {
     (opened, openedThread) = (card, thread)

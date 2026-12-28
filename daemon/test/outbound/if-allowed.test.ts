@@ -1,58 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json } from '@xinu/proto';
 import { grantLimit } from '../../src/connectors/shared/send-guard.ts';
-import { epochOf } from '../../src/engine/rows.ts';
-import { registerSendFacts } from '../../src/outbound/facts.ts';
 import { setUnattendedGate } from '../../src/policy/registries.ts';
 import type { Claim, MetricClaims } from '../../src/voices/claims.ts';
-import { type SentOrNot, sendIfAllowed } from '../../src/voices/ports.ts';
-import type { Draft, ThreadRef } from '../../src/voices/types.ts';
+import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
 import { rest } from '../support/engine-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
+import {
+  HOUR,
+  IF_ALLOWED,
+  account,
+  actions,
+  again,
+  answer,
+  codeOf,
+  everything,
+  lost,
+  signed,
+  told,
+  uses,
+  waiting,
+  withThread,
+} from '../support/if-allowed.ts';
 import { MIRA, type OutboundTest, UNDO_MS, WORDS, outboundStart, toMira } from '../support/outbound-start.ts';
 import { crashAt } from '../support/race.ts';
-import { putItem, signItem } from '../support/signer.ts';
-import { DEVICE } from '../support/temp-store.ts';
 
-const HOUR = 60 * 60_000;
-const IF_ALLOWED = {
-  ...{ channel: 'mail', brief: 'the plan comes tomorrow', subject: 'plan', intent: 'send_if_allowed' },
-  recipients: [{ handle: MIRA, kind: 'to' }],
-};
 /** The key of the owner's setting for every send of every bot. */
 const SEND = '*/*/draft_message.send';
-const COVERS = { coversTainted: true, coversDisclosure: true };
-
-const uses = (x: OutboundTest): number => x.count('SELECT ifnull(sum(uses), 0) AS n FROM grants');
-const actions = (x: OutboundTest): number => x.count('SELECT count(*) AS n FROM actions');
-const waiting = (x: OutboundTest, d: Draft): [string, string | null] => {
-  const row = x.store.readTx((r) =>
-    r.prepare('SELECT state, needs, wait_ref FROM runs WHERE id = ?').get([d.runId]),
-  );
-  const { state, needs, wait_ref: ref } = row ?? {};
-  if (state === 'needs_owner') assert.equal(ref, d.id);
-  return [String(state), typeof needs === 'string' ? needs : null];
-};
-/** What the bot was told about its call. */
-const told = (x: OutboundTest): string =>
-  JSON.stringify(x.asked.filter((r) => r.output === undefined).at(-1)?.messages ?? '');
-/** Asks for the same once more, for the reason that it gives. */
-const again = async (d: Draft): Promise<SentOrNot | undefined> =>
-  sendIfAllowed()?.(d.id, { runId: d.runId, stepId: '', signal: new AbortController().signal });
-const codeOf = (s: SentOrNot | undefined): string =>
-  s === undefined ? 'nothing' : 'sent' in s ? 'sent' : s.notSent.code;
-
-/** The owner has signed this item. */
-const signed = (x: OutboundTest, kind: string, key: string, value: Json): void =>
-  x.tx((tx) => {
-    const item = { kind, key, value, at: x.clock.now() };
-    putItem(tx, { ...item, by: DEVICE, signature: signItem(x.signer, { ...item, epoch: epochOf(tx) }) });
-  });
-const everything = (x: OutboundTest): void => signed(x, 'bot_permission', 'primary.mode', 'run_everything');
-const account = (x: OutboundTest, set: string): void =>
-  void x.tx((tx) => tx.prepare(`UPDATE accounts SET ${set} WHERE kind = 'mail'`).run());
 
 test('grant.drafts: a clean draft in a voice that knows the owner goes by the grant, once, and is counted', async (t) => {
   const x = await outboundStart(t);
@@ -67,7 +42,7 @@ test('grant.drafts: a clean draft in a voice that knows the owner goes by the gr
   assert.match(told(x), /It has gone out/);
   assert.equal(waiting(x, d)[0], 'succeeded');
   assert.equal(x.count('SELECT count(*) AS n FROM style_events'), 0, 'the owner has said nothing of it');
-  assert.equal(codeOf(await again(d)), 'sent');
+  assert.equal(codeOf(await again(x, d)), 'sent');
   assert.deepEqual([x.service.done.length, uses(x)], [1, 1], 'asked for again, it is the same send');
 });
 
@@ -79,6 +54,27 @@ test('sia.table: allowed by the mode that the owner signed it goes with no grant
   assert.deepEqual([...x.states(d), x.service.done.length], ['sent', 'confirmed', 'resolved', 1]);
   assert.deepEqual(x.channel.given, [null]);
   assert.equal(x.count("SELECT count(*) AS n FROM actions WHERE authorised_by = 'policy'"), 1);
+});
+
+const staysHome = (x: OutboundTest, d: Draft): void => {
+  assert.deepEqual([...x.states(d), actions(x)], ['open', null, 'open', 0]);
+  assert.deepEqual([x.service.texts(), waiting(x, d)], [[], ['needs_owner', 'draft_review']]);
+};
+test('sia.mode: by the mode alone nothing goes with nobody there', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  everything(x);
+  x.writes(() => {
+    x.tx((tx) => tx.prepare("UPDATE runs SET attended = 0 WHERE state = 'running'").run());
+    return WORDS;
+  });
+  staysHome(x, await x.mail(IF_ALLOWED));
+});
+test('sia.mode: by the mode alone nothing goes once a message from outside was read', async (t) => {
+  const { x, thread } = await withThread(t);
+  x.tx((tx) => tx.prepare('DELETE FROM grants').run());
+  everything(x);
+  staysHome(x, await answer(x, thread));
 });
 
 const KEPT: [what: string, before: (x: OutboundTest) => void, code: string][] = [
@@ -138,7 +134,7 @@ const waitsForOwner = async (
   assert.deepEqual(x.states(d), ['open', null, 'open']);
   assert.deepEqual([x.service.texts(), actions(x), uses(x)], [[], 0, 0]);
   assert.deepEqual(waiting(x, d), ['needs_owner', 'draft_review']);
-  assert.equal(codeOf(await again(d)), code);
+  assert.equal(codeOf(await again(x, d)), code);
   assert.deepEqual(
     x.f.lines.filter((l) => l.includes('outbound.send_if_allowed')),
     [],
@@ -198,25 +194,8 @@ test('sia.table: with nobody there it goes by the grant until the owner has been
   const stays = await x.draft({ ...IF_ALLOWED, brief: other });
   assert.deepEqual([...x.states(stays), uses(x), x.service.done.length], ['open', null, 'open', 1, 1]);
   assert.deepEqual(waiting(x, stays), ['needs_owner', 'draft_review']);
-  assert.equal(codeOf(await again(stays)), 'policy_blocked');
+  assert.equal(codeOf(await again(x, stays)), 'policy_blocked');
 });
-
-/** A daemon that knows who is in a thread, a thread with Mira, and the owner's grant to answer there. */
-async function withThread(
-  t: Parameters<typeof outboundStart>[0],
-): Promise<{ x: OutboundTest; thread: ThreadRef; talk: FixtureThread }> {
-  const wire = (): void => registerSendFacts('mail', () => Promise.resolve({ threadPeople: [MIRA] }));
-  const x = await outboundStart(t, { modules: [fakeModule('mail-facts', { wire })] });
-  x.hasVoice();
-  const at = x.clock.now() - HOUR;
-  const messages = [{ id: 'm1', from: MIRA, at, text: 'When does the plan come?' }];
-  const talk: FixtureThread = { conversation: 'c1', subject: 'plan', people: [], messages };
-  const thread = x.channel.thread('mail', 'work', talk);
-  x.grants({ ...toMira, replyTo: { threadId: 'c1', messageId: 'm1' } }, COVERS);
-  return { x, thread, talk };
-}
-const answer = (x: OutboundTest, thread: ThreadRef): Promise<Draft> =>
-  x.mail({ ...IF_ALLOWED, thread, subject: undefined });
 
 test('sia.thread: an answer goes by the permission for its conversation', async (t) => {
   const { x, thread } = await withThread(t);
@@ -262,7 +241,7 @@ for (const [what, why, does] of MOVED)
     const d = await answer(x, thread);
     assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
     assert.deepEqual(waiting(x, d), ['needs_owner', 'draft_review']);
-    assert.deepEqual(await again(d), { notSent: { code: 'needs_approval', why } });
+    assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why } });
   });
 
 test('sia.draft_review: the run goes on once, also when the owner puts it away or lets the day pass', async (t) => {
@@ -323,6 +302,14 @@ test('sia.stricter: a permission taken back at the last moment keeps it at home,
   assert.deepEqual([x.service.texts(), ...x.states(d), uses(x)], [[], 'open', null, 'open', 0]);
   assert.ok(x.card(d).body.notSent);
   assert.equal(waiting(x, d)[0], 'needs_owner');
+
+  // That try was replaced. What the bot hears in the end is what became of the draft.
+  x.channel.during = null;
+  await x.send(d);
+  await rest();
+  assert.deepEqual([x.states(d)[0], x.service.done.length, waiting(x, d)[0]], ['sent', 1, 'succeeded']);
+  assert.match(told(x), /The owner has sent it|has been sent since/);
+  assert.doesNotMatch(told(x), /this send did not happen|was not done|still on (?:a|its) card/);
 });
 
 test('sia.claims: a figure whose approval ends at the last moment waits for the owner, who may still send it', async (t) => {
@@ -359,20 +346,8 @@ test('sia.unknown: when nobody knows whether it went the bot does not write it a
   const x = await outboundStart(t);
   x.hasVoice();
   x.grants(toMira);
-  x.service.mode = 'lose';
-  x.service.canLook = false;
-  const call = { isOver: false };
-  const asked = x
-    .mail(IF_ALLOWED)
-    .then(
-      () => 'it went on',
-      (e: Error) => e.message,
-    )
-    .finally(() => (call.isOver = true));
-  while (x.service.done.length === 0 && !call.isOver) await rest(1);
-  // The run waits as long as the service is looked at again.
-  for (let i = 0; i < 20 && !call.isOver; i++) await x.wait(5_000);
-  assert.match(await asked, /^outcome_unknown/);
+  const asked = await lost(x);
+  assert.match(asked, /^outcome_unknown/);
   const [d, ...others] = x.drafts();
   assert.ok(d !== undefined && others.length === 0);
   assert.deepEqual([...x.states(d), x.service.done.length], ['sending', 'unconfirmed', 'open', 1]);
@@ -381,7 +356,10 @@ test('sia.unknown: when nobody knows whether it went the bot does not write it a
 
 // Where the daemon is killed, whether the service had it by then, and what the draft is after the start.
 const KILLED: [point: string, went: number, after: string[], used: number][] = [
+  // It was allowed, and nothing had left.
   ['before_dispatch_commit', 0, ['open', 'open'], 0],
+  // It was on its way, and nobody has an answer: neither the bot nor the daemon sends it again.
+  ['after_dispatch_commit', 0, ['sending', 'open'], 1],
   ['after_effect_call', 1, ['sent', 'resolved'], 1],
 ];
 for (const [point, went, after, used] of KILLED)
@@ -408,6 +386,9 @@ for (const [point, went, after, used] of KILLED)
     assert.ok(d !== undefined && others.length === 0, x.f.lines.slice(-5).join('\n'));
     const [draft, , card] = x.states(d);
     assert.deepEqual([[draft, card], x.service.done.length, uses(x)], [after, went, used]);
+    await x.wait(HOUR);
+    await rest();
+    assert.equal(x.service.done.length, went, 'nor later');
   });
 
 test('limits.recipient: five in an hour to one person, and the sixth waits for the owner', async (t) => {

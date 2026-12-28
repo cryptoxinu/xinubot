@@ -70,7 +70,7 @@ export class Helped {
     const hears = heard.length === 0 ? '' : words.hears(maker.name, heard.length);
     const route = this.#routeOf(maker, heard);
     if (route === null) return void say(t, m, hears, words.cannotReach(maker.name), maker.said ?? '');
-    if (route.by === 'account') {
+    if (route.by === 'account' || route.by === 'near') {
       const some = maker.routes.find((r) => r.by === 'matter')?.some;
       const made = this.#o.connections().offer(t, { runId: m.runId, messageId: m.id }, route.service ?? '');
       const how = made === null ? words.IN_CONNECTIONS(maker.name) : '';
@@ -104,7 +104,10 @@ export class Helped {
    * heard to have it, or when there is no other.
    */
   #routeOf({ routes }: KnownMaker, heard: readonly HouseCandidate[]): Route | null {
-    const open = routes.filter((r) => r.by === 'matter' || r.by === 'account');
+    const { isNearOpen } = this.#o.house;
+    const open = routes.filter(
+      (r) => r.by === 'matter' || r.by === 'account' || (r.by === 'near' && isNearOpen),
+    );
     const speaksMatter = heard.some((c) => c.sign === 'matter' || c.sign === 'matter_new');
     return open.find((r) => r.some === undefined || speaksMatter) ?? open[0] ?? null;
   }

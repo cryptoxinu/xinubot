@@ -13,10 +13,13 @@ import type { Approvals } from './approvals.ts';
 import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
+import { takesPrivate } from './disclosure.ts';
 import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
+import type { OrderAsked, ReadOrder } from './order-reader.ts';
+import { mayBeOrdered } from './ordered-share.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import type {
@@ -24,6 +27,7 @@ import type {
   ApprovalOutcome,
   Decision,
   LabelStore,
+  OrderRead,
   Policy,
   ProposedAction,
   StoreAccess,
@@ -33,7 +37,7 @@ import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
 
-/** A judgement that takes longer is a block. Only the look-up of who wrote in a thread waits for anything. */
+/** What is read for a judgement and takes longer is a block. The question about an order has a time of its own. */
 const EVALUATE_MS = 10_000;
 
 export interface PolicyParts {
@@ -46,6 +50,8 @@ export interface PolicyParts {
   dataRoot: string;
   approvals: Approvals;
   verify: Verify;
+  /** Says which words of the owner order an act. Null: there is no model to ask. */
+  readOrder: () => ReadOrder | null;
 }
 
 /** One function answers for every action of every bot (rule 1). What it cannot judge, it blocks. */
@@ -63,9 +69,11 @@ export class StoredPolicy implements Policy {
       const p = copyOf(given);
       const late = (): Error => new XinuError('timeout', 'the action was not judged in time');
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
+      const order = await this.#orderOf(prepared.p, prepared.keys);
+      const asked = order === null ? prepared.p : { ...prepared.p, order };
       return store().tx((t) => {
-        const judged = this.#judge(t, prepared.p, prepared.keys);
-        record(t, this.#o, prepared.p, judged);
+        const judged = this.#judge(t, asked, prepared.keys);
+        record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
         return judged.decision;
       });
@@ -104,6 +112,36 @@ export class StoredPolicy implements Policy {
       repliedTo = repliedTo.filter((h) => found.has(handleOf(h)));
     }
     return { p: { ...p, repliedTo }, keys: keysFor(store, send, new TextDecoder().decode(p.payload)) };
+  }
+
+  /**
+   * Which words of the owner order this, as a model reads them. It is asked only where such an order is all that is missing
+   * and its words can be there at all. No answer, in time or at all, leaves the question to the owner.
+   */
+  async #orderOf(p: ProposedAction, keys: SendKeys | null): Promise<OrderRead | null> {
+    const read = this.#o.readOrder();
+    if (read === null) return null;
+    const question = this.#o.store().tx((t) => this.#questionOf(t, p, keys));
+    if (question === null) return null;
+    try {
+      return await read(question);
+    } catch (e) {
+      this.#o.log.error('policy.read_order', e, { run: p.runId, tool: p.tool });
+      return null;
+    }
+  }
+  #questionOf(t: Tx, p: ProposedAction, keys: SendKeys | null): OrderAsked | null {
+    const { clock, dataRoot } = this.#o;
+    const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
+    if (!takesPrivate(c)) return null;
+    const found = mayBeOrdered(c);
+    if (found === null || judge(c, { dataRoot, grant: undefined }).decision.answer !== 'ask') return null;
+    if (judge(c, { dataRoot, grant: undefined, asIfOrdered: true }).decision.answer !== 'allow') return null;
+    const { id: runId, bot, space, threadId } = c.run;
+    return {
+      ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels },
+      ...{ ...found, tool: p.tool, operation: p.operation },
+    };
   }
 
   #judge(t: Tx, p: ProposedAction, keys: SendKeys | null): Judged {
@@ -182,12 +220,13 @@ export class StoredPolicy implements Policy {
 const addressText = (d: Decision): string | null =>
   d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
 
-/** What the caller says of the run, of who has access and of who gets it is left out: the policy reads each itself. */
+/** What the caller says of the run, of who has access, of who gets it and of an order is left out: the policy reads each itself. */
 function copyOf(p: ProposedAction): ProposedAction {
   const { payload, ...rest } = p;
   if (!(payload instanceof Uint8Array)) throw new XinuError('invalid_argument', 'an action has a payload');
   delete rest.run;
   delete rest.store;
   delete rest.audience;
+  delete rest.order;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }

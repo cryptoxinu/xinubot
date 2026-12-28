@@ -41,7 +41,11 @@
     /// The recovery key of the Mac.
     var paper: P256.KeyAgreement.PrivateKey?
     var asks: [DeviceId: String] = [:]
+    /// An older daemon returns only the chip for a form.
+    var omitsSavedVersion = false
     var wereAlways: [ItemId] = []
+    /// Those of them that have a new value since.
+    var renewed: Set<ItemId> = []
     /// New locks that wait for a new key.
     var waiting: [ItemId: VaultWrap] = [:]
     /// Somebody puts something in, just before the locks are handed in.
@@ -104,6 +108,18 @@
 
     // MARK: Who opens it
 
+    /// The way in of the recovery key of now.
+    var paperState: VaultItemsAnswer.Paper? {
+      paper.map {
+        let pub = base64url($0.publicKey.x963Representation)
+        return wraps[VaultDesk.paperName]?.vaultPub == pub ? .ready : .waits
+      }
+    }
+    /// It was set up, and neither a device nor the recovery key opens it any more.
+    var isClosed: Bool {
+      ownerPub != nil && !wraps.keys.contains { $0 != VaultDesk.paperName } && paperState != .ready
+    }
+
     /// The word of Xinu Host, signed as the real one signs it.
     func said(_ nonce: String) throws -> VaultWord {
       guard !hostIsSilent else { throw Refusal(.vaultUnavailable) }
@@ -160,6 +176,8 @@
       }
     }
     mutating func rekey(_ signed: OwnerVaultRekey) throws {
+      // What never was is not begun again.
+      guard ownerPub != nil else { throw Refusal(.conflict) }
       try mayChangeKey()
       if disturb > 0 {
         disturb -= 1
@@ -171,7 +189,7 @@
           VaultNewLock(item: lock.item, version: lock.version, from: "", owner: $0)
         }
       }
-      let isBegin = wraps.isEmpty
+      let isBegin = isClosed
       guard isBegin || new.count == locks.count, signed.items == new.count,
         signed.digest == VaultNewLock.digest(new)
       else { throw Refusal(.conflict) }
@@ -184,8 +202,9 @@
 
     /// The same set on another Mac: nothing is on "Always", and Xinu Host has other keys and no key of the owner.
     mutating func restore() {
-      wereAlways = kept.map(\.item).filter { $0.choice == .always }.map(\.id)
+      // A restore leaves earlier open notices in place, including those for a new value.
       for index in kept.indices where kept[index].item.choice == .always {
+        wereAlways.append(kept[index].item.id)
         kept[index].item.choice = .ask
       }
       (ways, hostOwner, asks) = ([:], nil, [:])
@@ -222,7 +241,7 @@
       guard let ownerPub, let wrap = wraps[device] else { throw Refusal(.needsDevice) }
       guard let envelope = kept.envelope else { throw Refusal(.vaultUnavailable) }
       return VaultEnvelopeAnswer(
-        envelope: envelope, ownerPub: ownerPub, ownerWrap: wrap.wrap,
+        at: kept.item.updatedAt, envelope: envelope, ownerPub: ownerPub, ownerWrap: wrap.wrap,
         hostPub: hostIsSilent ? nil : hostPub)
     }
 
@@ -248,7 +267,6 @@
       kept[index].item.limit = signed.limit
       kept[index].item.count = signed.count
       kept[index].item.closing = nil
-      wereAlways.removeAll { $0 == id }
       if signed.choice == .always {
         kept[index].item.lastSigned = VaultSignedScope(
           places: signed.places, everyBot: signed.everyBot, bots: signed.bots)
@@ -272,6 +290,32 @@
       // The row says it at once, and Xinu Host as soon as it answers.
       kept[index].item.closing = hostIsSilent ? true : nil
       try close(index)
+    }
+
+    /// As in vault/choice.ts, either kind of choice settles the reminder and changes the list.
+    mutating func chosen(_ id: ItemId) throws -> VaultChanged {
+      let item = kept[try index(id)].item
+      wereAlways.removeAll { $0 == id }
+      renewed.remove(id)
+      return VaultChanged(chip: FakeDaemon.chip(item), version: item.version)
+    }
+
+    /// Another value for an item. It is on "Ask me" until the owner signs for this version (L18, rule 32).
+    mutating func renew(
+      _ index: Int, _ values: [(name: String, secret: Bool, value: String)], at: Millis
+    ) throws {
+      kept[index].values = values
+      kept[index].item.version += 1
+      kept[index].item.updatedAt = at
+      let item = kept[index].item
+      ways[item.id] = nil
+      if item.choice == .always {
+        kept[index].item.choice = .ask
+        kept[index].item.count += 1
+        wereAlways.append(item.id)
+        renewed.insert(item.id)
+      }
+      try seal(index)
     }
 
     private mutating func close(_ index: Int) throws {
@@ -345,9 +389,11 @@
       }
     }
 
-    public func backUp(at: [Millis], goBy: Millis) {
-      room.backups = VaultInBackups(sets: at, goBy: goBy)
+    public func backUp(at: [Millis], goBy: Millis, isAway: Bool? = nil) {
+      room.backups = VaultInBackups(sets: at, goBy: goBy, isAway: isAway)
     }
+    /// Every device and the recovery key are gone: nothing opens the vault any more.
+    public func loseEveryKey() { room.wraps = [:] }
     /// The Mac has a recovery key from now on.
     public func makePaper() { room.paper = P256.KeyAgreement.PrivateKey() }
     /// Whether the recovery key opens what the vault holds.
@@ -412,18 +458,16 @@
 
     private func list(for device: DeviceId) -> VaultItemsAnswer {
       let own = room.wraps[device]
-      let paper: VaultItemsAnswer.Paper? = room.paper.map { key in
-        let pub = base64url(key.publicKey.x963Representation)
-        return room.wraps[VaultDesk.paperName]?.vaultPub == pub ? .ready : .waits
-      }
+      let ownerPub = room.wraps.isEmpty ? nil : room.ownerPub
       return VaultItemsAnswer(
         items: room.kept.map(\.item), setUp: room.ownerPub != nil || !room.isNew,
-        opens: own != nil, key: own.flatMap { keyId(of: $0.vaultPub) }, ownerPub: room.ownerPub,
-        paper: paper,
+        closed: room.isClosed ? true : nil, opens: own != nil,
+        key: own.flatMap { keyId(of: $0.vaultPub) }, ownerPub: ownerPub, paper: room.paperState,
         host: room.ownerPub == nil
           ? nil : room.hostOwner == nil ? VaultItemsAnswer.Host.none : .same,
         asks: room.asks.isEmpty ? nil : room.asks.keys.sorted(),
-        wereAlways: room.wereAlways.isEmpty ? nil : room.wereAlways)
+        wereAlways: room.wereAlways.isEmpty ? nil : room.wereAlways,
+        renewed: room.renewed.isEmpty ? nil : room.renewed.sorted())
     }
 
     /// What was typed under the lock becomes a message with a stand-in where the value was.
@@ -459,7 +503,26 @@
         secrets.reduce(title) { $0.replacingOccurrences(of: $1, with: "") }
           .trimmingCharacters(in: .whitespaces)
       }
-      let time = Date().millis
+      let time = now().millis
+      let user = values.first { $0.name == "user" }?.value
+      if let user, let site,
+        let index = room.kept.firstIndex(where: {
+          $0.item.kind == kind && $0.item.space == (request.item?.space ?? "personal")
+            && $0.item.places == site
+            && $0.values.contains { $0.name == "user" && $0.value == user }
+        })
+      {
+        let previous = room.kept[index].values
+        let same = values.allSatisfy { field in
+          previous.contains {
+            $0.name == field.name && $0.value.utf8.elementsEqual(field.value.utf8)
+          }
+        }
+        if !same { try room.renew(index, values, at: time) }
+        let (chip, version) = (Self.chip(room.kept[index].item), room.kept[index].item.version)
+        append(.vaultChanged(VaultChanged(chip: chip, version: version)), in: nil)
+        return VaultAddAnswer(chip: chip, version: room.omitsSavedVersion ? nil : version)
+      }
       let item = VaultItem(
         id: id("itm"), space: request.item?.space ?? "personal", kind: kind,
         title: title ?? request.item?.site ?? "Password", hint: VaultHint(),
@@ -469,7 +532,9 @@
         places: site ?? [], everyBot: true, bots: [], version: 1, choice: .ask, count: 0,
         isProvisional: room.ownerPub == nil, uses: 0, createdAt: time, updatedAt: time)
       try keep(item, values)
-      return VaultAddAnswer(chip: Self.chip(item), leftOut: title == typed ? nil : ["title"])
+      return VaultAddAnswer(
+        chip: Self.chip(item), version: room.omitsSavedVersion ? nil : item.version,
+        leftOut: title == typed ? nil : ["title"])
     }
   }
 #endif

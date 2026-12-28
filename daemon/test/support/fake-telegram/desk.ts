@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { ConnectionView, DraftCard, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { namedIn } from '../capture-lab.ts';
 import { app } from '../connections-journey.ts';
+import { PUBLIC } from '../fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from '../fixture-web.ts';
 import { textOf } from '../loop-lab.ts';
-import { mayConnect } from '../mail-daemon.ts';
+import { mayConnect, sameInternet } from '../mail-daemon.ts';
 import { until } from '../model-lab.ts';
 import type { Seen, Turn } from '../scripted-provider/script.ts';
-import { type WholeDaemon, wholeDaemon } from '../whole-daemon.ts';
+import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../whole-daemon.ts';
 import { type FakeBot, FakeBotApi, type Somebody } from './bot-api.ts';
 
 export const HOUR = 60 * 60_000;
@@ -34,6 +38,8 @@ export interface TelegramDesk {
   api: FakeBotApi;
   /** What the model says next. Without one it says that it is done. */
   next: Turn[];
+  /** What memory finds in what the owner says next, with the option `background`. */
+  kept: JsonObject[];
   phone: ReturnType<typeof app>;
 }
 /** The daemon as it ships, with a stand-in for the Bot API on its internet. */
@@ -44,11 +50,15 @@ export async function telegramDesk(
 ): Promise<TelegramDesk> {
   const web = given?.web ?? (await startFixtureWeb(t));
   const api = given?.api ?? new FakeBotApi(web);
-  const next: Turn[] = [];
-  const d = await wholeDaemon(t, () => next.shift() ?? says('Done.'), { ...o, web, rules: mayConnect });
+  const [next, kept]: [Turn[], JsonObject[]] = [[], []];
+  const answers = (seen: Seen): Turn =>
+    seen.model === BACKGROUND
+      ? says(JSON.stringify({ items: namedIn(textOf(seen), kept.splice(0)) }))
+      : (next.shift() ?? says('Done.'));
+  const d = await wholeDaemon(t, answers, { ...o, web, rules: mayConnect });
   for (const name of ['connections', 'telegram', 'outbound', 'scheduler', 'triggers'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
-  return { d, web, api, next, phone: app(d.phone) };
+  return { d, web, api, next, kept, phone: app(d.phone) };
 }
 
 export const quiet = (x: Pick<TelegramDesk, 'api'>, bot: FakeBot): Promise<void> =>
@@ -83,6 +93,7 @@ export interface Guided {
   status?: string;
   step?: { n: number };
   missing?: string;
+  found?: string;
   url?: string;
 }
 export const look = ({ phone }: Pick<TelegramDesk, 'phone'>, id: string): Promise<Guided> => phone.check(id);
@@ -100,8 +111,9 @@ export async function toLink(
   space = 'personal',
 ): Promise<{ id: string; link: string }> {
   const { id } = await x.phone.add('telegram', space);
+  const before = x.api.countOf(bot, 'getUpdates');
   assert.equal((await pasteToken(x, id, bot.token)).step?.n, 6);
-  assert.equal(x.api.count('getUpdates'), 0, 'something was read before the owner allowed it');
+  assert.equal(x.api.countOf(bot, 'getUpdates'), before, 'something was read before the owner allowed it');
   await allow(x, id);
   const { step, url = '' } = await look(x, id);
   assert.equal(step?.n, 7);
@@ -137,13 +149,14 @@ export interface Linked {
   connection: string;
 }
 /** The whole guide, as the owner goes through it. */
-export async function connectTelegram(x: TelegramDesk, space = 'personal'): Promise<Linked> {
+export async function connectTelegram(x: TelegramDesk, space = 'personal', user = SAM): Promise<Linked> {
   const bot = x.api.bot();
   const { id, link } = await toLink(x, bot, space);
-  x.api.toBot(bot, SAM, startOf(link));
+  x.api.toBot(bot, user, startOf(link));
   await quiet(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^That was Sam Acorn\. In Telegram open Settings/);
-  const connection = x.api.connect(bot, SAM);
+  const { found, missing } = await look(x, id);
+  assert.deepEqual([found, missing], [`That was ${user.first_name} ${user.last_name ?? ''}.`, undefined]);
+  const connection = x.api.connect(bot, user);
   await finish(x, id);
   await quiet(x, bot);
   return { bot, id, connection };
@@ -212,3 +225,12 @@ export const notices = (d: Pick<WholeDaemon, 'rows'>): { id: string; code: strin
   });
 export const texts = (d: Pick<WholeDaemon, 'rows'>, where = '1'): unknown[] =>
   d.rows(`SELECT text FROM telegram_messages WHERE ${where} ORDER BY seq`).map((r) => r['text']);
+
+/** The same internet for a daemon that is a process of its own, which can be killed. Gives what it is started with. */
+export async function onItsOwn({ d, web }: Pick<TelegramDesk, 'd' | 'web'>): Promise<NodeJS.ProcessEnv> {
+  const folder = join(dirname(d.root), 'authority');
+  mkdirSync(folder);
+  web.net.places.set(`${PUBLIC.a}:443`, web.port);
+  await d.phone.snapshot();
+  return sameInternet(web, folder);
+}
