@@ -34,7 +34,7 @@ import { DEVICE } from '../support/temp-store.ts';
 const list = (x: OutboundTest, deviceId = DEVICE): ActivityRow[] => {
   const c = { deviceId, kind: 'phone', epoch: 1 } as const;
   const input = { params: {}, query: {}, body: null };
-  const said = x.tx((t) => routes.get('GET /activity')?.handle(t, input as never, c, undefined));
+  const said = x.tx((t) => routes.get('GET /activity')?.handle(t, input, c, undefined));
   return (said as unknown as { response: { rows: ActivityRow[] } }).response.rows;
 };
 
@@ -151,7 +151,7 @@ test('reply.pause: a pause of everything takes it back, and going on sends nothi
   await x.e.pause('owner');
   await passes(x);
   assert.equal(x.service.done.length, 0);
-  x.e.resume('owner');
+  await x.e.resume('owner');
   await stays(w);
 });
 

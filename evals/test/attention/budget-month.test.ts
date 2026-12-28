@@ -66,8 +66,8 @@ test('attention.budget_month: a month at four times the normal day never rings m
   d.later(start - 3 * HOUR - now());
   const app = automationApp(d.phone);
   for (const { hour, things } of SLOTS)
-    for (let n = 1; n <= things; n++) {
-      const { ref } = await app.put(
+    for (let n = 1; n <= things; n++)
+      await app.on(
         automation({
           ...{ slug: `news-${hour}-${n}`, name: `News ${hour}-${n}` },
           trigger: every(`0 ${hour} * * *`, 'UTC'),
@@ -75,8 +75,6 @@ test('attention.budget_month: a month at four times the normal day never rings m
           ...{ job: { runner: 'news', params: {} }, priority: 'high' },
         }),
       );
-      await app.enable(ref);
-    }
 
   const count = (sql: string): number => Number(d.rows(sql)[0]?.['n']);
   const cards = (): { id: string; at: number }[] =>

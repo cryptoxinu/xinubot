@@ -11,7 +11,7 @@ import { countOf, itemOf } from './first-look.ts';
 import { isBeingLookedThrough } from './looked.ts';
 import { IS_OPEN, findsWhere } from './rows.ts';
 import type { Find } from './types.ts';
-import { FIND, MORNING, clockAt, plusDays } from './words.ts';
+import { FIND, clockAt, plusDays } from './words.ts';
 import { weigh, worthOf } from './worth.ts';
 
 // The day and the week, looked back at and ahead (R-455, points 4 to 6). Code writes them out of what was noticed.
