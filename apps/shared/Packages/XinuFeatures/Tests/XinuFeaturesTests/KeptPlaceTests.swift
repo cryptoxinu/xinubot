@@ -1,6 +1,5 @@
 import CoreGraphics
 import Testing
-import XinuProtocol
 
 @testable import XinuFeatures
 
@@ -43,7 +42,7 @@ import XinuProtocol
       talk.tellsRowsFirst = rowsFirst
       for page in 1...3 {
         expectStill(talk, by: way) {
-          talk.add(FakeTalk.page(page, Self.heights(seed * 5 + page)), as: "page \(page)")
+          talk.add(FakeTalk.page(page, Self.heights(seed * 5 + page)))
         }
         // On to the next page, past rows that nobody has drawn yet. While the page finds its place, a few steps of
         // the reader can be lost. Then the text stands still for some frames, which nobody takes for a jump.
@@ -64,15 +63,36 @@ import XinuProtocol
     let talk = talk()
     talk.tellsRowsFirst = rowsFirst
     expectStill(talk, by: -20) {
-      talk.add(FakeTalk.page(1, Self.heights(3)), as: "page 1")
-      talk.add(FakeTalk.page(2, Self.heights(9)), as: "page 2")
+      talk.add(FakeTalk.page(1, Self.heights(3)))
+      talk.add(FakeTalk.page(2, Self.heights(9)))
     }
   }
 
   @Test func aMoveThatIsTakenInPartsArrivesAllTheSame() {
     let talk = talk()
     talk.most = 2500
-    expectStill(talk, by: -20) { talk.add(FakeTalk.page(1, Self.heights(4)), as: "page 1") }
+    expectStill(talk, by: -20) { talk.add(FakeTalk.page(1, Self.heights(4))) }
+  }
+
+  /// Whoever reads further up is left alone, however much is said meanwhile, and a page finds its place as before.
+  @Test(arguments: [false, true]) func newWordsAtTheEndMoveNothing(rowsFirst: Bool) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      for (index, height) in Self.heights(seed * 3, 24).enumerated() {
+        expectStill(talk) { talk.append([.init(id: "new \(index)", height: height)]) }
+        // Under a finger too.
+        expectStill(talk, by: index.isMultiple(of: 2) ? -40 : 40) {
+          talk.append([.init(id: "more \(index)", height: height)])
+        }
+      }
+      expectStill(talk) { talk.add(FakeTalk.page(1, Self.heights(seed + 5))) }
+      expectStill(talk) { talk.append([.init(id: "last", height: 900)]) }
+      expectStill(talk) {
+        talk.add(FakeTalk.page(2, Self.heights(seed + 7)))
+        talk.append([.init(id: "at once", height: 400)])
+      }
+    }
   }
 
   /// The day above the first message goes when what was said before on that day comes in.
@@ -82,14 +102,14 @@ import XinuProtocol
     talk.frame()
     expectStill(talk) {
       talk.drop("day")
-      talk.add(FakeTalk.page(1, Self.heights(2)), as: "page 1")
+      talk.add(FakeTalk.page(1, Self.heights(2)))
     }
   }
 
   @Test func aRowThatTheListNoLongerLaysOutIsNotBelieved() {
     let talk = talk()
     talk.lingers = true
-    talk.add(FakeTalk.page(1, Self.heights(8)), as: "page 1")
+    talk.add(FakeTalk.page(1, Self.heights(8)))
     let read = talk.read
     talk.frame()
     #expect(talk.y > 2000, "it went back to \(talk.y), to \(read)")
@@ -99,16 +119,16 @@ import XinuProtocol
   @Test func aRowThatWasMissedIsFoundByItsName() {
     let still = StillTalk(y: 440)
     let line = KeptPlace(still)
-    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, oldest: "b")
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, page: 0)
     #expect(
-      !line.looked(oldest: "b", grew: 0, room: 700, inset: 60, isHeld: true) { ["read": read] })
+      !line.looked(page: 0, grew: 0, room: 700, inset: 60, isHeld: true) { ["read": read] })
     #expect(line.missing() == nil)
-    #expect(line.looked(oldest: "a", grew: 4000, room: 700, inset: 60, isHeld: true) { [:] })
+    #expect(line.looked(page: 1, grew: 4000, room: 700, inset: 60, isHeld: true) { [:] })
     #expect(still.y == 4440)
     #expect(line.missing() == "read")
     // It is found a good deal further down, at the top of the window.
     still.y = 6540
-    line.heard("read", .init(top: 0, bottom: 200, at: 6600, oldest: "a"))
+    line.heard("read", .init(top: 0, bottom: 200, at: 6600, page: 1))
     #expect(still.y == 6440)
     #expect(line.missing() == nil)
   }
@@ -116,12 +136,12 @@ import XinuProtocol
   @Test func whoeverWentElsewhereIsNotFetchedBack() {
     let still = StillTalk(y: 500)
     let line = KeptPlace(still)
-    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, oldest: "b")
-    _ = line.looked(oldest: "b", grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
-    _ = line.looked(oldest: "a", grew: 4000, room: 700, inset: 0, isHeld: true) { [:] }
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, page: 0)
+    _ = line.looked(page: 0, grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
+    _ = line.looked(page: 1, grew: 4000, room: 700, inset: 0, isHeld: true) { [:] }
     still.y = 0
     #expect(line.missing() == nil)
-    line.heard("read", .init(top: 4600, bottom: 4800, at: 4600, oldest: "a"))
+    line.heard("read", .init(top: 4600, bottom: 4800, at: 4600, page: 1))
     #expect(still.y == 0)
   }
 
@@ -129,7 +149,7 @@ import XinuProtocol
   @Test func whoeverGoesToTheTopStaysThere() {
     for seed in 1...12 {
       let talk = talk(seed)
-      talk.add(FakeTalk.page(1, Self.heights(seed + 3)), as: "page 1")
+      talk.add(FakeTalk.page(1, Self.heights(seed + 3)))
       talk.frame()
       talk.frame(by: -100_000)
       if let row = talk.inView.line.missing() { talk.show(row) }
@@ -143,7 +163,7 @@ import XinuProtocol
     let talk = talk()
     talk.isHeld = false
     let y = talk.y
-    talk.add(FakeTalk.page(1, Self.heights(2)), as: "page 1")
+    talk.add(FakeTalk.page(1, Self.heights(2)))
     talk.frame()
     #expect(talk.y == y)
   }

@@ -1,5 +1,4 @@
 import CoreGraphics
-import XinuProtocol
 
 /// What moves the talk. It answers at once, so nobody has to guess whether a move was taken.
 @MainActor protocol TalkScroller: AnyObject {
@@ -23,7 +22,8 @@ import XinuProtocol
   /// Where the talk lay when the page came, and how far it was moved from here since.
   private var start: CGFloat = 0
   private var moved: CGFloat = 0
-  private var oldest: MessageId?
+  /// The number of the last page. A new message at the end is none.
+  private var page: Int?
   /// The page is among the rows, and the length of the talk does not show it yet.
   private var isDue = false
   private var isHolding = false
@@ -59,7 +59,7 @@ import XinuProtocol
 
   /// A row says where it lies now.
   func heard(_ id: String, _ span: RowsInView.Span) {
-    guard isHolding || isDue || span.oldest != oldest else {
+    guard isHolding || isDue || span.page != page else {
       before[id] = span.isInView(room) ? span : nil
       return
     }
@@ -82,12 +82,12 @@ import XinuProtocol
 
   /// The whole talk has another length or lies elsewhere. True when a row has to be waited for from now on.
   func looked(
-    oldest first: MessageId?, grew: CGFloat, room: CGFloat, inset: CGFloat, isHeld: Bool,
+    page new: Int, grew: CGFloat, room: CGFloat, inset: CGFloat, isHeld: Bool,
     inView: () -> [String: RowsInView.Span]
   ) -> Bool {
     (self.room, self.inset) = (room, inset)
-    if oldest != nil, first != oldest { isDue = true }
-    oldest = first
+    if let page, new != page { isDue = true }
+    page = new
     guard isHeld else {
       letGo()
       return false

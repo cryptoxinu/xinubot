@@ -211,7 +211,7 @@ public struct ThreadScreen: View {
 
   private func rows(_ reader: ScrollViewProxy) -> some View {
     // Match a geometry report to the rows it laid out, even if the store already delivered another page.
-    let oldest = model.content.all.first?.id
+    let page = model.page
     return ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
@@ -220,7 +220,7 @@ public struct ThreadScreen: View {
             face: face, goOn: goOn
           )
           .background { if (model.sought ?? desk?.find.hit)?.row == item.id { FoundMark() } }
-          .told(as: item.id, stays: !item.row.isMoment, oldest: oldest, to: inView)
+          .told(as: item.id, stays: !item.row.isMoment, page: page, to: inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
         }
@@ -315,7 +315,7 @@ public struct ThreadScreen: View {
         top: geometry.contentInsets.top)
     } action: { old, edges in
       let hasToWait = inView.line.looked(
-        oldest: oldest, grew: edges.length - old.length, room: edges.room, inset: edges.top,
+        page: page, grew: edges.length - old.length, room: edges.room, inset: edges.top,
         isHeld: wanted == nil && seeks == 0 && !follows && scroll != .animating
       ) { inView.inView(room: edges.room) }
       if hasToWait { find(reader) }

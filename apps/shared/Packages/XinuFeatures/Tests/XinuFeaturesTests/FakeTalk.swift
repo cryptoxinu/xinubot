@@ -1,5 +1,4 @@
 import CoreGraphics
-import XinuProtocol
 
 @testable import XinuFeatures
 
@@ -19,7 +18,8 @@ import XinuProtocol
   private(set) var rows: [Row]
   private(set) var y: CGFloat = 0
   lazy var inView = RowsInView(self)
-  var oldest: MessageId = "page 0"
+  /// So many pages came in above.
+  private var pages = 0
   /// Which of the two the list tells first.
   var tellsRowsFirst = false
   /// The most that one move is taken for.
@@ -31,7 +31,7 @@ import XinuProtocol
   /// What the talk said last. Like the system, it says nothing while nothing has changed.
   private var told: (y: CGFloat, length: CGFloat)?
   /// The page of the last layout.
-  private var page: MessageId?
+  private var laid: Int?
   private var said: [String: RowsInView.Span] = [:]
 
   init(_ rows: [Row]) { self.rows = rows }
@@ -65,16 +65,22 @@ import XinuProtocol
     return rows[rows.count - 1].id
   }
 
-  func add(_ page: [Row], as name: MessageId) {
+  /// What was said before.
+  func add(_ page: [Row]) {
+    rows.insert(contentsOf: guessed(page), at: 0)
+    pages += 1
+  }
+  /// What is said now.
+  func append(_ new: [Row]) { rows += guessed(new) }
+
+  private func guessed(_ new: [Row]) -> [Row] {
     let drawn = rows.filter(\.isDrawn).map(\.height)
     let guess = (drawn.reduce(0, +) / CGFloat(max(1, drawn.count))).rounded()
-    rows.insert(
-      contentsOf: page.map { row in
-        var row = row
-        row.guess = guess
-        return row
-      }, at: 0)
-    oldest = name
+    return new.map { row in
+      var row = row
+      row.guess = guess
+      return row
+    }
   }
   func change(_ id: String, to height: CGFloat) {
     guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
@@ -119,16 +125,16 @@ import XinuProtocol
   /// The words of the rows are of one layout. They arrive after the talk may have been moved because of it.
   private func tell() {
     let shown = Set(draw().map { rows[$0].id })
-    let isPage = page != oldest
-    page = oldest
+    let isPage = laid != pages
+    laid = pages
     var words: [(id: String, span: RowsInView.Span)] = []
     if isPage {
       // As the Mac does it: each row says once more where it lay, with the new page. Then those that are out of view say
       // that they lie right below what was laid out.
       let old = said.sorted { $0.key < $1.key }
-      for (id, span) in old { words.append((id, span.with(oldest))) }
+      for (id, span) in old { words.append((id, span.with(pages))) }
       for (id, span) in old where !shown.contains(id) {
-        words.append((id, span.with(oldest, at: y + 2 * Self.room, y: y)))
+        words.append((id, span.with(pages, at: y + 2 * Self.room, y: y)))
       }
     }
     for id in rows.map(\.id) where shown.contains(id) || (said[id] != nil && lingers) {
@@ -136,7 +142,7 @@ import XinuProtocol
       let place = shown.contains(id) ? at(id) : said[id]?.at ?? 0
       let span = RowsInView.Span(
         top: place - y, bottom: place - y + (row?.height ?? 0), at: place,
-        stays: row?.isMoment != true, oldest: oldest)
+        stays: row?.isMoment != true, page: pages)
       if said[id] != span { words.append((id, span)) }
     }
     func tellRows() {
@@ -155,7 +161,7 @@ import XinuProtocol
     if told?.y != y || grew != 0 {
       told = (y, length)
       _ = inView.line.looked(
-        oldest: oldest, grew: grew, room: Self.room, inset: 0, isHeld: isHeld
+        page: pages, grew: grew, room: Self.room, inset: 0, isHeld: isHeld
       ) { inView.inView(room: Self.room) }
     }
     if !tellsRowsFirst { tellRows() }
@@ -163,14 +169,14 @@ import XinuProtocol
 }
 
 extension RowsInView.Span {
-  fileprivate func with(_ page: MessageId?) -> Self {
+  fileprivate func with(_ page: Int) -> Self {
     var span = self
-    span.oldest = page
+    span.page = page
     return span
   }
-  fileprivate func with(_ page: MessageId?, at place: CGFloat, y: CGFloat) -> Self {
+  fileprivate func with(_ page: Int, at place: CGFloat, y: CGFloat) -> Self {
     let top = place - y
-    return Self(top: top, bottom: top + bottom - self.top, at: place, stays: stays, oldest: page)
+    return Self(top: top, bottom: top + bottom - self.top, at: place, stays: stays, page: page)
   }
 }
 
