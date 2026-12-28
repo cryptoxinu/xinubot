@@ -42,14 +42,14 @@ async function rooms(t: TestContext, together = true) {
   const lead = speakers.speaker('Kitchen', { play: 'PLAYING', tracks });
   const member = speakers.speaker('Bath');
   if (together) speakers.joins(member, lead);
-  let silent = false;
+  const memberLost = new Set<string>();
   const lost = new Set<string>();
   t.mock.method(ByNear.prototype, 'ask', (thing: string, { soap }: NearQuestion) => {
     const ref = thing.slice('sonos:'.length);
     const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
-    if (silent && ref === member.ref && action === 'GetMediaInfo')
-      return Promise.reject(new XinuError('house_no_answer', 'The room did not answer.'));
     const answer = speakers.answer(ref, action, soap?.body ?? '');
+    if (ref === member.ref && memberLost.has(action))
+      return Promise.reject(new XinuError('house_no_answer', 'The room did not answer.'));
     if (ref === lead.ref && lost.has(action) && (action !== 'GetPositionInfo' || lead.at > 0))
       return Promise.reject(new XinuError('house_no_answer', 'The answer was lost.'));
     return Promise.resolve(answer);
@@ -67,10 +67,10 @@ async function rooms(t: TestContext, together = true) {
   // The owner tries the connection before a rule can use it.
   assert.equal((await tap(lead, { volume: 20 })).outcomes[0]?.result, 'confirmed');
   await d.host.need('houseRules');
-  const make = async (name: string, presence: string) => {
+  const make = async (name: string, presence: string, targets = [lead, member]) => {
     const rule = {
       when: { presence },
-      do: [lead, member].map((s) => ({ part: id(s), ability: 'media', value: 'next' })),
+      do: targets.map((s) => ({ part: id(s), ability: 'media', value: 'next' })),
     };
     turns.push(finds('house', 'rule', { name, rule }), says('Ready.'));
     assert.equal(await d.ask(await d.thread(), `Make the rule ${name}.`), 'succeeded');
@@ -89,19 +89,31 @@ async function rooms(t: TestContext, together = true) {
       "SELECT part_id, cause, result FROM house_log WHERE cause LIKE 'rule:%' AND t_out IS NOT NULL ORDER BY id",
     );
   const skips = () => lead.asked.filter((a) => a === 'Next').length;
-  const setSilent = (value: boolean) => {
-    silent = value;
+  const restart = async (cause: string) => {
+    await d.stop();
+    memberLost.clear();
+    lost.clear();
+    const again = await start(false);
+    await again.host.need('houseRules');
+    // At startup the scheduler can be ahead of the house. Let its retries finish before counting writes.
+    await until(
+      'the restarted occurrence finishes',
+      () =>
+        again.rows("SELECT 1 FROM occurrences WHERE 'rule:' || id = ? AND state <> 'due'", cause).length > 0,
+      40_000,
+    );
+    return log(again);
   };
-  return { d, lead, member, id, tap, make, run, log, skips, setSilent, lost, start };
+  return { d, speakers, lead, member, id, tap, make, run, log, skips, memberLost, lost, restart };
 }
 
 for (const uncertain of [false, true]) {
   const answer = uncertain ? 'unanswered' : 'confirmed';
   test(`daemon.rule_next: restart after Next is ${answer} keeps one skip for the occurrence`, async (t) => {
-    const { d, lead, member, id, make, run, log, skips, setSilent, lost, start } = await rooms(t);
+    const { lead, member, id, make, run, log, skips, memberLost, lost, restart } = await rooms(t);
     const slug = await make('Arrival music', 'i_arrive');
     const follower = id(member);
-    setSilent(true);
+    memberLost.add('GetMediaInfo');
     if (uncertain) {
       lost.add('Next');
       lost.add('GetPositionInfo');
@@ -114,27 +126,90 @@ for (const uncertain of [false, true]) {
     );
     assert.equal(skips(), 1);
     const cause = String(log()[0]?.['cause']);
-    await d.stop();
-    setSilent(false);
-    lost.clear();
-    const again = await start(false);
-    await again.host.need('houseRules');
-    // At startup the scheduler can be ahead of the house. Let its retries finish before counting writes.
-    await until(
-      'the restarted occurrence finishes',
-      () =>
-        again.rows("SELECT 1 FROM occurrences WHERE 'rule:' || id = ? AND state <> 'due'", cause).length > 0,
-      40_000,
-    );
-    const retry = log(again)
-      .slice(2)
-      .findLast((r) => r['part_id'] === follower);
+    const retry = (await restart(cause)).slice(2).findLast((r) => r['part_id'] === follower);
     assert.equal(retry?.['cause'], cause);
     assert.equal(skips(), 1, 'one physical Next across daemon restart');
     assert.equal(lead.at, 1);
     assert.equal(retry?.['result'], uncertain ? 'no_answer' : 'confirmed');
   });
 }
+
+for (const resume of ['retry', 'restart']) {
+  for (const change of ['leader', 'membership']) {
+    test(`daemon.rule_next: stale ${change} on ${resume} cannot confirm a former group's skip`, async (t) => {
+      const { d, speakers, lead, member, id, make, run, log, memberLost, restart } = await rooms(t);
+      const slug = await make('Arrival music', 'i_arrive');
+      const follower = id(member);
+      memberLost.add('GetMediaInfo');
+      await run(slug);
+      await until(
+        'the first skip finishes',
+        () => log().length === 2 && log().every((r) => r['result'] !== 'sent'),
+      );
+      assert.deepEqual(
+        log().map((r) => r['result']),
+        ['confirmed', 'no_answer'],
+      );
+      const cause = String(log()[0]?.['cause']);
+      // The follower's source still points at Kitchen. Only one of the other reports has caught up.
+      const hall = speakers.speaker('Hall');
+      if (change === 'leader') lead.uri = `x-rincon:${hall.ref}`;
+      else member.lead = hall.ref;
+      memberLost.clear();
+      if (resume === 'retry') {
+        await d.waited(10_001);
+        await until('the follower answers', () => log().length > 2 && log()[2]?.['result'] !== 'sent');
+      }
+      const rows = resume === 'retry' ? log() : await restart(cause);
+      const retry = rows.slice(2).findLast((r) => r['part_id'] === follower);
+      assert.equal(retry?.['cause'], cause);
+      assert.deepEqual(
+        [lead, member, hall].map((s) => s.asked.filter((a) => a === 'Next').length),
+        [1, 0, 0],
+      );
+      assert.equal(retry?.['result'], 'refused');
+    });
+  }
+}
+
+test('daemon.rule_next: paused Next retries a follower volume timeout before any write', async (t) => {
+  const { d, lead, member, make, run, log, memberLost, skips } = await rooms(t);
+  lead.play = 'PAUSED_PLAYBACK';
+  const slug = await make('Arrival music', 'i_arrive', [lead]);
+  memberLost.add('GetVolume');
+  await run(slug);
+  await until('the volume check ends', () => log().length === 1 && log()[0]?.['result'] !== 'sent');
+  assert.equal(log()[0]?.['result'], 'no_answer');
+  assert.equal(skips(), 0);
+  memberLost.clear();
+  await d.waited(10_001);
+  await until('the retry ends', () => log().length === 2 && log()[1]?.['result'] !== 'sent');
+  assert.equal(log()[1]?.['cause'], log()[0]?.['cause']);
+  assert.equal(log()[1]?.['result'], 'confirmed');
+  assert.equal(skips(), 1);
+  assert.equal(
+    member.asked.some((a) => a.startsWith('SetVolume')),
+    false,
+  );
+});
+
+test('daemon.rule_next: a follower volume timeout after a reduction keeps the partial effect', async (t) => {
+  const { d, lead, make, run, log, memberLost, skips } = await rooms(t);
+  lead.play = 'PAUSED_PLAYBACK';
+  const slug = await make('Arrival music', 'i_arrive', [lead]);
+  lead.volume = 90;
+  memberLost.add('GetVolume');
+  await run(slug);
+  await until('the reduction ends', () => log().length === 1 && log()[0]?.['result'] !== 'sent');
+  memberLost.clear();
+  await d.waited(10_001);
+  assert.deepEqual(
+    log().map((r) => r['result']),
+    ['failed'],
+  );
+  assert.ok(lead.volume < 90);
+  assert.equal(skips(), 0);
+});
 
 test('daemon.rule_next: two different groups advance independently in one occurrence', async (t) => {
   const { lead, member, make, run, log } = await rooms(t, false);
@@ -163,9 +238,9 @@ test('daemon.rule_next: a transient transport read can recover before the first 
 });
 
 test('daemon.rule_next: a room that finds its leader on retry shares the first skip', async (t) => {
-  const { d, lead, member, id, make, run, log, skips, setSilent } = await rooms(t);
+  const { d, lead, member, id, make, run, log, skips, memberLost } = await rooms(t);
   const slug = await make('Arrival music', 'i_arrive');
-  setSilent(true);
+  memberLost.add('GetMediaInfo');
   await run(slug);
   await until('both first answers', () => log().length === 2 && log().every((r) => r['result'] !== 'sent'));
   assert.deepEqual(
@@ -176,7 +251,7 @@ test('daemon.rule_next: a room that finds its leader on retry shares the first s
     ],
   );
   assert.equal(skips(), 1);
-  setSilent(false);
+  memberLost.clear();
   await d.waited(10_001);
   await until('the member answers on retry', () => log()[2]?.['result'] === 'confirmed');
   assert.equal(log()[2]?.['part_id'], id(member));

@@ -522,7 +522,8 @@ export class Sonos {
   }
   async #playbackGroup(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
     const playing = await leadOf(p, ask);
-    if (this.#notMine().length > 0) await this.#group(p, playing.lead);
+    // A follower can still name its former leader. Check before sharing even a completed Next.
+    if (playing.lead.ref !== p.ref || this.#notMine().length > 0) await this.#group(p, playing.lead);
     return playing;
   }
   #ours(refs: readonly string[]): void {
@@ -579,6 +580,7 @@ export class Sonos {
     const { lower, unsure } = w.changes;
     let stopped: CannotDo | undefined;
     let ownError: unknown;
+    let silentReads = 0;
     await atOnce(ASK_AT_ONCE, refs, async (ref) => {
       const { name, most } = w.allowed(ref);
       const p = new Player(ref, ask);
@@ -627,13 +629,25 @@ export class Sonos {
         if (ref === w.ref) ownError = e;
         if (checked) tooLoud.push(name);
         else if (sent) unsure.set(ref, name);
-        else unheard.push(name);
+        else {
+          unheard.push(name);
+          if (isSilent(e) && reasonOf(e) !== 'bad_answer') silentReads++;
+        }
       }
     });
     if (stopped !== undefined) throw stopped;
     if (changed(w.changes) && (unsure.size > 0 || tooLoud.length + unheard.length > 0))
       throw new PartialStart(partialStart(w, undefined, tooLoud, unheard));
     if (ownError instanceof Error) throw ownError;
+    // A rule can retry its reads. Refusals, unconfirmed reductions and partial effects stay final.
+    if (
+      w.value === 'next' &&
+      w.request instanceof RuleSkips &&
+      tooLoud.length === 0 &&
+      silentReads > 0 &&
+      silentReads === unheard.length
+    )
+      throw new ConnectionError('server_unreachable');
     if (tooLoud.length + unheard.length > 0) throw new CannotDo(notTurnedDown(tooLoud, unheard));
   }
   /** What it does once it has made up its mind. */
@@ -714,12 +728,14 @@ function groupFor(groups: readonly Group[], ref: string): Group | undefined {
 const withOf = (g: Group, ref: string): string[] =>
   [...new Set([...g.members.map((m) => m.ref), g.lead])].filter((m) => m !== ref);
 
-/** Whom to ask about what plays. The speaker says itself whom it follows, so no list of groups can be an old one. */
+/** A follower and the leader it names must agree on who leads. */
 async function leadOf(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
   const source = await p.source();
   if (source.follows === undefined) return { lead: p, source };
   const lead = new Player(source.follows, ask);
-  return { lead, source: await lead.source() };
+  const playing = await lead.source();
+  if (playing.follows !== undefined) throw new CannotDo('The speaker group changed.');
+  return { lead, source: playing };
 }
 /** Null while it changes: what it was is over, and what comes is not there yet. */
 async function playsOf(lead: Player): Promise<JsonObject | null> {
