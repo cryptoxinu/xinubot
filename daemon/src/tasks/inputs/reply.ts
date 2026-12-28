@@ -22,7 +22,8 @@ function clauses(answer: string, inputs: TaskInput[]) {
       named = true;
       // Read the negation in the same words that matched the label. Keep the original amount intact.
       if (NOT_THIS.test(words.slice(0, at))) excluded.add(input.name);
-      else wanted.push(input);
+      // A positive label must still be removable from the original text below.
+      else if (new RegExp(RegExp.escape(input.name), 'iu').test(part)) wanted.push(input);
     }
     if (!named) return true;
     const [only] = wanted;
