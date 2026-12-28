@@ -143,9 +143,10 @@ async function answer(
         ],
       }),
     reads(request) {
-      if (request.includes('<names>')) {
+      const names = /<names>\n([^]*?)\n<\/names>/.exec(request)?.[1];
+      if (names !== undefined) {
         requests.push(request);
-        return { [name]: fallback ?? null, ...(remembered ? {} : { 'hotel budget': fallback ?? null }) };
+        return Object.fromEntries(names.split('\n').map((field) => [field, fallback ?? null]));
       }
       const over = settledIn(request, NOT_SAID);
       if (over instanceof Error) throw over;
