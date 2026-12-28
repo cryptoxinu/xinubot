@@ -310,12 +310,14 @@ test('daemon.vault_repeat: a shared repeat survives promotion between private de
     set.run([other.id, b]);
   });
   const original = await d.phone.send(a, first);
-  await d.settled(String(original['runId']));
+  assert.ok(typeof original['runId'] === 'string' && typeof original['messageId'] === 'string');
+  await d.settled(original['runId']);
   const item = String(d.rows('SELECT id FROM vault_items')[0]?.['id']);
   await owner.choose(item, 'always');
   const second = await other.send(b, first);
-  await d.settled(String(second['runId']));
-  const take = d.rows('SELECT how FROM vault_takes WHERE source = ?', String(second['messageId']));
+  assert.ok(typeof second['runId'] === 'string' && typeof second['messageId'] === 'string');
+  await d.settled(second['runId']);
+  const take = d.rows('SELECT how FROM vault_takes WHERE source = ?', second['messageId']);
   assert.equal(take[0]?.['how'], 'same');
   await d.ask(threadId, first);
   await d.phone.sync();
@@ -328,7 +330,7 @@ test('daemon.vault_repeat: a shared repeat survives promotion between private de
     const change = tx.append({ type: 'vault.changed', payload: { chip, version } });
     return { repeat, change };
   });
-  await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: String(original['messageId']) });
+  await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: original['messageId'] });
   const promoted = d.rows('SELECT source_thread FROM vault_versions WHERE item_id = ?', item);
   assert.equal(promoted[0]?.['source_thread'], b);
   for (const device of [d.phone, other]) {
