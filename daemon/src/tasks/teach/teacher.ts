@@ -5,6 +5,7 @@ import type { Logger } from '../../log.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { TALK } from '../route/cues.ts';
+import { LIMITS } from '../schema/check.ts';
 import {
   ADDRESS,
   addressedTo,
@@ -624,7 +625,9 @@ export function saved(
 /** Why something was not kept, in one line and without a word of what it was. */
 function notKept(e: XinuError): string {
   if (/ skills of its own that are on/u.test(e.message)) return SO_MANY;
-  const { field, limit } = e.details ?? {};
+  const { field, limit, taskLimit } = e.details ?? {};
+  if (taskLimit === 'steps' || taskLimit === 'rules')
+    return `I couldn’t save this teaching. A task can have up to ${LIMITS[taskLimit]} ${taskLimit}. Please split it into smaller tasks.`;
   if (limit !== undefined)
     return 'I could not keep that: the list of your rules is full. Take one out first.';
   if (field === 'the file')

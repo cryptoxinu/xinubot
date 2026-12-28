@@ -150,6 +150,8 @@ export interface ToolContext {
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;
+  /** Only set when policy judged the call as taking something away. */
+  judgedDeletion?: true;
   /** The id of the action, in an external effect only. */
   key?: string;
   /**

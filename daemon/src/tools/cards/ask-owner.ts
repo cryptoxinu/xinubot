@@ -152,7 +152,8 @@ export function questionEnded(
 
 /**
  * Closes the questions and forms of runs that are over: nobody would read an answer. The buttons at the end of a task are
- * for a run that is over, so they stay until the talk goes on. The question for the figure of a draft ends with the draft.
+ * for a run that is over, so they stay until the talk goes on. The teacher still handles its own questions after a run.
+ * The question for the figure of a draft ends with the draft.
  */
 export function closeQuestions(t: Tx): void {
   const left = t
@@ -161,6 +162,7 @@ export function closeQuestions(t: Tx): void {
        WHERE (c.kind IN ('question', 'screen_help', 'secret_form') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
          AND c.state = 'open' AND r.ended_at IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
+         AND NOT EXISTS (SELECT 1 FROM taught a WHERE a.card_id = c.id AND a.state = 'asked')
          AND NOT EXISTS (SELECT 1 FROM cursors q WHERE q.account_id = ? AND q.stream = 'card:' || c.id)`,
     )
     .all([`question:${OF_DRAFTS}`]);

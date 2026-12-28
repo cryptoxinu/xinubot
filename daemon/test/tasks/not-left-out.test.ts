@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { proposal, says, teachDay } from '../support/teach-day.ts';
+import { decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
 import { putItem } from '../support/vault-row.ts';
 
 // What the owner says when they teach is in the task, and the receipt says no more than is so.
@@ -77,3 +77,33 @@ test('not-left-out: the receipt says "with your codes" place by place, and a log
     ['I have no code of yours for Rondo and Wayline yet.'],
   );
 });
+
+for (const [part, limit, last] of [
+  ['steps', 40, 'compare the final totals'],
+  ['rules', 30, 'never delete anything'],
+] as const) {
+  test(`not-left-out: one more instruction beyond ${limit} ${part} leaves no partial task`, async (t) => {
+    const when = 'Whenever I ask for a survey';
+    const lines = Array.from({ length: limit }, (_, i) =>
+      part === 'steps' ? `read section ${i + 1}` : `always show figure ${i + 1}`,
+    );
+    const d = await teachDay(t, {
+      chat: decidesBy(() => ({ as: 'task' })),
+      writes: () =>
+        proposal({
+          ...{ title: 'Survey', when },
+          [part]: lines.map((words) => (part === 'steps' ? { words, source: null } : { words, check: null })),
+        }),
+    });
+    const thread = await d.thread();
+    const words = [when, ...lines, last].join(', ') + '.';
+    assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-6).join(''));
+    assert.equal(d.writers().length, 2, d.said(thread).text);
+    assert.match(JSON.stringify(d.writers()[1]), new RegExp(last));
+    const answer = d.said(thread);
+    assert.equal(d.task('survey')?.name, undefined, answer.text);
+    assert.deepEqual(answer.receipts, []);
+    assert.match(answer.text, new RegExp(`${limit} ${part}`));
+    assert.match(answer.text, /split/i);
+  });
+}

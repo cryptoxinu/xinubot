@@ -39,6 +39,7 @@ import {
   listOf,
   mapped,
   dropRows,
+  rowsToDrop,
   pastedIn,
   separatorOf,
 } from '../../trackers/fill.ts';
@@ -600,7 +601,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     }
   }
 
-  async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
+  async function readFill(a: JsonObject, ctx: ToolContext) {
     const slug = textOf(a['collection']);
     const source = a['source'] as string | Given;
     const { labels: before } = o.labels().read(ctx.threadId);
@@ -630,7 +631,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
         : await readPasted(Buffer.from(pasted), before, ask, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
-      return { ...got.known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
+      const fault: ToolResult = {
+        ...got.known,
+        isError: true,
+        content: [{ type: 'text', text: `${code}: ${message}` }],
+      };
+      return { fault };
     }
     const { known, tag } = got;
     // Giving it with the message that asks for it is the owner's yes to what it holds.
@@ -643,6 +649,44 @@ export function trackerTool(o: TrackerToolParts): Tool {
         'only a file that the owner gave, or one in a folder that they opened, fills this tracker, and only when they ask',
         { reason: 'not_given' },
       );
+    const words = asked.map((m) => m.words).join('\n');
+    const keptAt = (r: Tx, collection: Collection) =>
+      keeper?.list(r, {
+        ...{ collection, table: got.table, columns, every, words },
+        answered: (prompt) => answeredIn(r, ctx.runId, prompt),
+      });
+    return { slug, got, keeper, columns, table, asked, isGiven, isPasted, keptAt };
+  }
+
+  /** Only a file that may replace other rows needs a look before policy. */
+  async function fillDeletes(a: JsonObject, ctx: ToolContext): Promise<boolean> {
+    const slug = textOf(a['collection']);
+    const other = o.keepers.ifThere(slug)?.replaces(slug);
+    if (other == null || read((r) => staysInside(r, ctx.threadId))) return false;
+    if (read((r) => countRows(r, { space: ctx.space, slug: other })) === 0) return false;
+    const file = await readFill(a, ctx);
+    if (file.fault !== undefined) return false;
+    return o.store().tx((r) => {
+      const c = findCollection(r, ctx.space, slug);
+      if (c === null) return true;
+      try {
+        return (file.keptAt(r, c)?.also ?? []).some(({ collection, gone = [] }) => {
+          const part = findCollection(r, ctx.space, collection);
+          return part !== null && rowsToDrop(r, part, gone).length > 0;
+        });
+      } catch (e) {
+        // A question about the file has to be settled before it can be read as a replacement.
+        if (e instanceof AskFirst) return true;
+        throw e;
+      }
+    });
+  }
+
+  async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
+    const file = await readFill(a, ctx);
+    if (file.fault !== undefined) return file.fault;
+    const { slug, got, keeper, columns, table, asked, isGiven, isPasted, keptAt } = file;
+    const { known, tag } = got;
     const labels = unionLabels(o.labels().read(ctx.threadId).labels, {
       ...known.labels,
       untrusted: known.labels.untrusted || known.origin === 'untrusted',
@@ -674,11 +718,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         requireRight(t, old, ctx.bot);
         complete(t);
         const c = findCollection(t, ctx.space, slug) ?? old;
-        const words = asked.map((m) => m.words).join('\n');
-        const kept = keeper?.list(t, {
-          ...{ collection: c, table: got.table, columns, every, words },
-          answered: (prompt) => answeredIn(t, ctx.runId, prompt),
-        });
+        const kept = keptAt(t, c);
         const { list, unmapped } =
           kept === undefined ? plainList(c, got.table, columns) : { list: kept, ...kept };
         const from = {
@@ -697,7 +737,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
           );
           requireRight(t, other, ctx.bot);
           const and = fillRows(t, records, other, { ...from, list: more });
-          const dropped = dropRows(t, records, other, { ...from, gone });
+          const ids = rowsToDrop(t, other, gone);
+          // Another import or a change of file since the decision must not turn an addition into a deletion.
+          if (ids.length > 0 && ctx.judgedDeletion !== true)
+            throw new XinuError(
+              'conflict',
+              'The list has changed. Nothing was written. Try the import again.',
+            );
+          const dropped = dropRows(t, records, other, { ...from, ids });
           isDone ||= and.written + and.changed + dropped > 0;
           proposals.push(
             ...and.proposals,
@@ -875,7 +922,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection', 'source'],
         ),
-        ...{ effect: 'internal_write', deletes: false, labels: 'per_result', timeoutMs: FILL_MS },
+        ...{ effect: 'internal_write', deletes: 'by_call', labels: 'per_result', timeoutMs: FILL_MS },
       },
       aim: {
         schema: object(
@@ -978,7 +1025,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           : 'The owner did not say how the days of this file are read, so nothing was written.';
       return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },
-    facts(op, given, ctx) {
+    async facts(op, given, ctx) {
       const a = given as JsonObject;
       const about = read((r): { target: JsonObject; removed: number } => {
         const target = { collection: textOf(a['collection']) };
@@ -997,6 +1044,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       return Promise.resolve({
         ...{ subject: null, account: null, machine: 'host', target: about.target },
         risks: op === 'remove' && about.removed >= BULK ? ['bulk_trash' as const] : [],
+        ...(op === 'fill' ? { deletes: await fillDeletes(a, ctx) } : {}),
         ...(op === 'aim' ? { deletes: a['drop'] === true } : {}),
         ...(op === 'upsert' ? { deletes: Object.values(a['values'] ?? {}).includes(null) } : {}),
         payload: bytes(JSON.stringify(a)),

@@ -51,15 +51,20 @@ async function tidyDay(t: Parameters<typeof teachDay>[0], o: Parameters<typeof t
     assert.deepEqual(d.task('tidying')?.rules[0]?.check, { kind: 'never_act', act: ['delete'] });
   };
   /** One call in a new talk about the work, after what it has to look at first, and what the bot was answered. */
-  const tidies = async (turn: Turn, ...looks: Turn[]): Promise<{ state: string; answer: string }> => {
+  const askFor = async (
+    words: string,
+    turn: Turn,
+    ...looks: Turn[]
+  ): Promise<{ state: string; answer: string }> => {
     queue.push(...looks, turn, says('It is tidy.'));
     answers.length = 0;
-    const state = await d.ask(await d.thread(), 'Tidying, please.');
+    const state = await d.ask(await d.thread(), words);
     if (state === 'needs_owner') return { state, answer: '' };
     assert.equal(queue.length, 0, tail(d));
     return { state, answer: answers.at(-1) ?? '' };
   };
-  return { d, teach, tidies };
+  const tidies = (turn: Turn, ...looks: Turn[]) => askFor('Tidying, please.', turn, ...looks);
+  return { d, teach, tidies, askFor };
 }
 const tail = (d: TeachDay): string => d.lines.slice(-8).join('');
 
@@ -180,4 +185,86 @@ test('gone: a server that moves a thing into a Trash is held back, and one that 
   const body = JSON.stringify(JSON.parse(String(card?.['body'])) as ApprovalCard);
   assert.match(body, /Your rule for \W+Tidying\W+: \W*never delete anything/);
   assert.match(body, /Nobody can tell beforehand whether this takes something away, so you are asked\./);
+});
+
+test('gone: one holdings file adds two lots and the next cannot take one away under the rule', async (t) => {
+  const folder = join(ownerRoot(t), 'exports');
+  mkdirSync(folder, { recursive: true });
+  const first = join(folder, 'first.csv');
+  const next = join(folder, 'next.csv');
+  const header = 'Account,Name,Quantity,Average cost,Purchase date,Currency,As of';
+  const one = 'Depot,Wren Foods,10,20.00,2023-02-01,EUR,2024-12-30';
+  const two = 'Depot,Wren Foods,20,26.00,2024-05-06,EUR,2024-12-30';
+  writeFileSync(first, [header, one, two].join('\n'));
+  writeFileSync(next, [header, two.replace('2024-12-30', '2024-12-31')].join('\n'));
+  const { d, teach, tidies, askFor } = await tidyDay(t, {
+    swap: (m, root) =>
+      m.name === 'documents'
+        ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+        : onOneDisk(m, root),
+  });
+  await openFolder(d, folder);
+  await turnOn(d);
+  await teach();
+  const fill = (source: string) => calls('tracker', { op: 'fill', collection: 'holdings', source });
+  const held = () =>
+    d
+      .rows(
+        `SELECT collection, data ->> '$.quantity' AS quantity FROM records
+       WHERE collection IN ('holdings', 'holding-lots') AND deleted_at IS NULL ORDER BY quantity`,
+      )
+      .map((r) => [r['collection'], r['quantity']]);
+  const added = await tidies(fill(first));
+  const before = held();
+  assert.deepEqual(
+    before,
+    [
+      ['holding-lots', 10],
+      ['holding-lots', 20],
+      ['holdings', 30],
+    ],
+    added.answer + tail(d),
+  );
+  const changed = await tidies(fill(next));
+  assert.deepEqual(held(), before, changed.answer);
+  assert.match(changed.answer, FORBIDDEN);
+
+  // The same file replaces nothing. Outside the task the newer file may take the sold lot away.
+  const same = await tidies(fill(first));
+  assert.match(same.answer, /unchanged/);
+  assert.deepEqual(held(), before);
+  // A file replaced after it was checked must not change either table.
+  const books = d.host.port('workbooks');
+  const read = books.rows.bind(books);
+  const swapped = t.mock.method(books, 'rows', async (...args: Parameters<typeof read>) => {
+    const result = await read(...args);
+    writeFileSync(first, readFileSync(next));
+    return result;
+  });
+  const stale = await tidies(fill(first));
+  swapped.mock.restore();
+  assert.match(stale.answer, /Nothing was written/);
+  assert.deepEqual(held(), before);
+
+  // A private chat cannot fill a tracker. Even a check for removed lots must leave its file alone.
+  const inside = await d.thread();
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, inside]));
+  const thread = t.mock.method(d, 'thread', () => Promise.resolve(inside));
+  const unopened = t.mock.method(books, 'rows');
+  const hidden = await askFor('Import my latest statement.', fill(next));
+  thread.mock.restore();
+  assert.equal(unopened.mock.callCount(), 0, hidden.answer);
+  unopened.mock.restore();
+  assert.deepEqual(held(), before);
+
+  const ordinary = await askFor('Import my latest statement.', fill(next));
+  assert.equal(ordinary.state, 'succeeded', ordinary.answer);
+  assert.deepEqual(
+    held().sort(),
+    [
+      ['holding-lots', 20],
+      ['holdings', 20],
+    ],
+    ordinary.answer,
+  );
 });

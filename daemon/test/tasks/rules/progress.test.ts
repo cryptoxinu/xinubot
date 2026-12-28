@@ -168,6 +168,8 @@ test('progress: the word of the bot closes a step that was tried, and makes none
   const [first, second, book] = TASK.steps;
   assert.ok(first !== undefined && second !== undefined && book !== undefined);
   assert.equal(closedByWord(TASK, NONE, first, 'nothing_found'), 'not_tried');
+  const later: Reached = { steps: [], sources: [{ id: 'kestrel', state: 'waiting', rows: 0 }] };
+  assert.equal(closedByWord(TASK, later, first, 'nothing_found'), 'not_tried');
   assert.equal(closedByWord(TASK, NONE, second, 'nothing_found'), 'too_early');
   const read = after(TASK, [look(KESTREL), DONE]);
   // The page came, and what stood on it was a wall.

@@ -1,3 +1,4 @@
+import { XinuError } from '../../errors.ts';
 import { idFor } from './names.ts';
 import { LIMITS, ruleCheck, withActs } from '../schema/check.ts';
 import {
@@ -160,8 +161,22 @@ function isToldBy(when: string, words: string): boolean {
   return about.length > 0 && about.every((w) => told.has(w));
 }
 
+/** Keep both kinds of instructions whole, including refusals and what the writer missed. */
+export function requireFits(task: TaskJson): void {
+  for (const part of ['steps', 'rules'] as const)
+    if (task[part].length > LIMITS[part])
+      throw new XinuError('invalid_argument', 'too many instructions for one task', { taskLimit: part });
+}
+
 /** Makes a task of a proposal: only what the owner's words hold, with where each part stands in them (R-371, point 4). */
-export function madeOf(
+export function madeOf(p: Proposal, said: readonly Said[], o: Parameters<typeof assembled>[2]): Made {
+  const made = assembled(p, said, o);
+  requireFits(made.task);
+  return made;
+}
+
+/** The first reading may be over the limit. The writer still gets its one chance to include missing words. */
+function assembled(
   p: Proposal,
   said: readonly Said[],
   o: {
@@ -231,7 +246,7 @@ export function madeOf(
   const steps: TaskStep[] = [];
   /** What was proposed as a step, and what the owner has refused in the same breath. */
   const refused: Span[] = [];
-  for (const s of p.steps.slice(0, LIMITS.steps)) {
+  for (const s of p.steps) {
     const at = quoted(s.words, 'the step');
     if (at === null) continue;
     const refusal = refusalAt(said, at);
@@ -250,7 +265,7 @@ export function madeOf(
     .filter((f) => f !== '' && isNamed(said, f))
     .slice(0, 30);
   const rules: TaskRule[] = [];
-  for (const r of p.rules.slice(0, LIMITS.rules)) {
+  for (const r of p.rules) {
     const quote = quoted(r.words, 'the rule');
     const at = quote === null ? null : (refusalAt(said, quote) ?? quote);
     if (at === null || rules.some((x) => x.from.start === at.start && x.from.messageId === at.messageId))
@@ -258,7 +273,7 @@ export function madeOf(
     rules.push(ruleAt(said, at, { fields, sources, proposed: r.check, id: `r${rules.length + 1}` }));
   }
   for (const at of refused)
-    if (rules.length < LIMITS.rules && !rules.some((x) => overlap(x.from, at)))
+    if (!rules.some((x) => overlap(x.from, at)))
       rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
   used.push(...rules.map((r) => r.from));
   const named = [...p.inputs.flatMap((i) => [i.assume ?? '', ...(i.choices ?? [])]), ...p.result.fields];
@@ -268,9 +283,9 @@ export function madeOf(
   const whole = o.whole === undefined ? [] : [...o.whole, ...besideIt(said, o.whole, placed)];
   const missed = leftOut(said, whole, used);
   for (const at of missed) {
-    if (isRule(wordsAt(said, at)) && rules.length < LIMITS.rules)
+    if (isRule(wordsAt(said, at)))
       rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
-    else if (steps.length < LIMITS.steps) {
+    else {
       const step = { n: 0, text: short(wordsAt(said, at), LIMITS.text), from: [at] };
       const next = steps.findIndex((s) => (s.from[0]?.start ?? 0) > at.start);
       steps.splice(next < 0 ? steps.length : next, 0, step);
@@ -325,7 +340,7 @@ export function madeOf(
 }
 /** What of the words of a statement a proposal does not hold. */
 export const missedBy = (p: Proposal, said: readonly Said[]): string[] =>
-  madeOf(p, said, {
+  assembled(p, said, {
     ...{ id: '', places: { siteOf: () => null }, at: 0, taken: new Set<string>(), madeBy: 'owner' },
     whole: said.map((s) => ({ messageId: s.messageId, start: 0, end: s.words.length })),
   }).missed;

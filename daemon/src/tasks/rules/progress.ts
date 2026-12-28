@@ -146,7 +146,8 @@ export function closedByWord(task: Of, now: Reached, step: TaskStep, why: SaidWh
   if (isInOrder(task) && task.steps.some(isOpen)) return 'too_early';
   const place = task.sources.find((s) => s.id === step.source);
   const was = now.sources.find((s) => s.id === step.source);
-  const isTried = now.at === id || stateOf(id) !== undefined || was !== undefined;
+  const isTried =
+    now.at === id || stateOf(id) !== undefined || (was !== undefined && was.state !== 'waiting');
   if (place !== undefined && hasPlace(place) && !isTried) return 'not_tried';
   const steps = withRow(now.steps, { id, state: 'closed', why, isSaid: true });
   // What another step has brought from the same place stays read.

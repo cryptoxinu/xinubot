@@ -490,8 +490,11 @@ export class Executor implements ToolExecutor {
     const outside = ready.effect === 'external_effect';
     let ran: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
-        const effect = { approved: { target, payload }, ...(outside ? { key } : {}) };
+      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target, facts }, payload) => {
+        const effect = {
+          ...{ approved: { target, payload }, ...(outside ? { key } : {}) },
+          ...(facts.deletes === true ? { judgedDeletion: true as const } : {}),
+        };
         // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
@@ -543,13 +546,14 @@ export class Executor implements ToolExecutor {
   async #attempt(
     at: At,
     { tool, op, effect }: Ready,
-    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> } = {},
+    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved' | 'judgedDeletion'> } = {},
   ): Promise<Outcome> {
     try {
       const out: Outcome = await at.limits.run(
         async (signal) =>
           await tool.run(at.operation, structuredClone(at.args), {
             ...this.#context(at, signal, op),
+            ...(at.judged?.deletes === true ? { judgedDeletion: true } : {}),
             ...o.effect,
           }),
         o.signal,
