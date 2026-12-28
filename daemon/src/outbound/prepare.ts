@@ -11,6 +11,7 @@ import type {
 } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
+import { mustBeLooked } from '../connectors/x/looked.ts';
 import { actionContent } from '../engine/freeze.ts';
 import { type Reader, epochOf, isBlanked, meta, readAction } from '../engine/rows.ts';
 import { keysFor, keysUnder } from '../engine/send-keys.ts';
@@ -174,10 +175,19 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const id = params['id'] ?? '';
     if (body.text.trim() === '') throw new XinuError('invalid_argument', 'there is nothing in it to send');
     const first = o.store().readTx((r) => note(r, id, body.rev, c));
-    // Even an older client must not turn an X hand-off back into a paid send.
-    if (first.d.channel === 'x' && first.d.context.canSend === 'copy_only') {
-      const no = refusalOf('copy_only');
-      if (no !== null) throw no;
+    if (first.d.channel === 'x') {
+      // Even an older client must not turn an X hand-off back into a paid send.
+      if (first.d.context.canSend === 'copy_only') {
+        const no = refusalOf('copy_only');
+        if (no !== null) throw no;
+      }
+      // X charges even for refreshing the thread. Keep the owner's edit if review is still pending.
+      try {
+        o.store().readTx((r) => mustBeLooked(r, first.account.id));
+      } catch (e) {
+        if (e instanceof XinuError) return { noted: first, refused: refusal(e) };
+        throw e;
+      }
     }
     try {
       await read('the thread', () => o.voices().look(id));
