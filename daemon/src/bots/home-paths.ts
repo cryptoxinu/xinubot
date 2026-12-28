@@ -21,6 +21,7 @@ export type HomeKind =
   | 'journal'
   | 'skill'
   | 'automation'
+  | 'system'
   | 'house';
 
 const SLUG = '[a-z0-9][a-z0-9-]{0,63}';
@@ -49,6 +50,7 @@ const KINDS: readonly [HomeKind, string, number?][] = [
   ['journal', `bots/${BOT}/journal/\\d{4}-\\d{2}-\\d{2}\\.md`],
   ['skill', `(?:bots/${BOT}/)?skills/${SLUG}/${BELOW}`],
   ['automation', `bots/${BOT}/automations/${SLUG}/${BELOW}`],
+  ['system', `bots/${BOT}/systems/${SLUG}/${BELOW}`],
   ['house', 'house/(?:rooms|connectors/own_[a-z0-9_]{1,28})\\.json'],
 ];
 const TABLE = KINDS.map(([kind, form, cap]) => ({ kind, form: new RegExp(`^${form}$`), cap }));

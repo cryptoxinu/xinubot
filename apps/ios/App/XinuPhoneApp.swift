@@ -88,12 +88,17 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     #endif
     reader = PushReader(identities: identities, keys: keys)
     notifier = PhoneNotifier(reader: reader)
+    let alarms = PhoneAlarms(
+      records: KeychainAlarmRecords(service: PhoneKeychain.service, group: PhoneKeychain.shared),
+      answer: { [notifier] in await notifier.answer($0) })
+    // The system starts the app for a button of an alarm, also when no screen is there.
+    AppDependencyManager.shared.add(dependency: alarms)
     let carrier = UploadCarrier(background: (XinuPhoneApp.uploads, PhoneVault.waiting))
     client = Client(
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main),
-        whereabouts: PhoneWhereabouts()),
+        whereabouts: PhoneWhereabouts(), alarms: alarms),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
     shares = ShareDesk(

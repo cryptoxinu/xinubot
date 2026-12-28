@@ -10,8 +10,8 @@ import XinuSync
 public enum ReminderNotices: NoticeKind {
   static let title = "A reminder"
   private static let done = "done"
-  /// What the route takes as the time of a snooze, for each action.
-  private static let later = ["hour": "1h", "tomorrow": "tomorrow"]
+  /// What the route takes as the time of a snooze, for each action. The first is the button of a real alarm.
+  private static let later = ["soon": "10m", "hour": "1h", "tomorrow": "tomorrow"]
 
   public static let category = NoticeCategory(
     id: CardKind.reminder.rawValue,

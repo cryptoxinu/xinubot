@@ -31,12 +31,22 @@ import { isAway } from '../../store/datadir.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
 import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
+import { endReplies, letGoOfReplies } from '../../voices/reply-to.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
-import { type Match, digests, matchOf, openPurges, putTombstone } from '../tombstones.ts';
+import { type Match, digests, endsOf, matchOf, openPurges, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
-import { accountsIn, cameFrom, letGoOfInvitations, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
+import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
+import {
+  accountsIn,
+  cameFrom,
+  letGoOfInvitations,
+  letGoOfReads,
+  letGoOfThreads,
+  runsOf,
+  writtenBy,
+} from './accounts.ts';
 import { copiesOf } from './copies.ts';
 import {
   BLOBS,
@@ -100,6 +110,8 @@ export interface PurgerParts {
   actions: () => ActionPurge;
   others: Omit<Others, 'action'> & { told: (t: Tx, o: { tombstoneId: string; things: number }) => void };
   revocations: () => RevocationLedger | null;
+  /** The parts that this start is without. What one of them keeps would stay, and nobody would say so. */
+  without: () => readonly string[];
 }
 /** What a purge of some refs takes, and what else holds the same words. */
 export interface Gathered {
@@ -190,6 +202,7 @@ export class DataPurger implements Purger {
   readonly #given: PurgePlace[] = [];
   readonly #leftOut: { name: string; isThere: () => boolean | Promise<boolean> }[] = [];
   readonly #after: ((t: Tx) => void)[] = [];
+  readonly #recorded: ((t: Tx, refs: readonly string[]) => void)[] = [];
   readonly #unnamed: ((t: Tx, accounts: readonly string[]) => string[])[] = [];
   readonly #health = new HealthReports();
   #forgets: ((e: ForgetEntry) => Promise<string>) | null = null;
@@ -226,6 +239,10 @@ export class DataPurger implements Purger {
    */
   onAccounts(fn: (t: Tx, accounts: readonly string[]) => string[]): void {
     this.#unnamed.push(fn);
+  }
+  /** Told, in the transaction that begins a purge, of all that goes. */
+  onRecord(fn: (t: Tx, refs: readonly string[]) => void): void {
+    this.#recorded.push(fn);
   }
   /** Memory's own way to do a forget, or its undo, again. */
   onForget(fn: (e: ForgetEntry) => Promise<string>): void {
@@ -551,6 +568,11 @@ export class DataPurger implements Purger {
         .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
         .map((x) => String(x['ref'])),
       ...checkpointsWith(r, refs),
+      // "I no longer live there" says it as well.
+      ...endsOf(
+        r,
+        r.prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))').all([ids]),
+      ).map((x) => String(x['id'])),
       // Also the rows that another part takes out: it is told which, and does not know accounts itself.
       ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];
@@ -586,6 +608,7 @@ export class DataPurger implements Purger {
 
   /** `deviceId`: who asks. What is kept from that device is not on the card either. */
   async card(refs: readonly string[], deviceId: string): Promise<PurgeCard> {
+    this.#requireAll();
     const { store, clock, root } = this.#p;
     const shown = <T extends { ref: string }>(items: readonly T[]): T[] =>
       store().readTx((r) => {
@@ -638,7 +661,8 @@ export class DataPurger implements Purger {
     const refs = both(g.match.refs, o.as?.from.refs);
     const others = both(g.match.others, old?.others);
     // They stand beside the tombstone, as every search reads what is in it.
-    const kept = new Set(this.#given.flatMap((p) => p.bars?.(t, refs, id, others) ?? []));
+    const said = o.as === undefined ? null : others;
+    const kept = new Set(this.#given.flatMap((p) => p.bars?.(t, refs, id, said) ?? []));
     const match: PurgeMatch = {
       refs,
       keyDigests: both(g.match.keyDigests, old?.keyDigests),
@@ -664,6 +688,7 @@ export class DataPurger implements Purger {
       const { state } = readAction(t, ref);
       if (state === 'proposed' || state === 'approved') states().supersede(t, ref, 'purged');
     }
+    for (const fn of this.#recorded) fn(t, match.refs);
     this.#note(t, 'purge', id);
     // The line is in the ledger already.
     if (o.as !== undefined) this.#note(t, 'purge_ledger', id, '0');
@@ -731,7 +756,10 @@ export class DataPurger implements Purger {
     }
     this.#waiting.get(id)?.();
     FAULT: await faultAt('purge_after_ledger');
-    if (!this.#has('purge_rows', id)) await this.#removeAll(id);
+    if (!this.#has('purge_rows', id)) {
+      this.#requireAll();
+      await this.#removeAll(id);
+    }
     FAULT: await faultAt('purge_after_rows');
     const { match, objects } = this.#read(id);
     const digest = store().readTx(digests);
@@ -842,7 +870,13 @@ export class DataPurger implements Purger {
         ...refs.filter((x) => x.startsWith('blob:')),
         ...this.#files(t, refs, digest).map((sha) => blobRef(digest, sha)),
       ]);
+      // Of a chat in which some of this was said nothing tells any more which conversation it was to answer.
+      const talks = [
+        ...conversations(t, refs).map((c) => c.threadId),
+        ...refs.flatMap((ref) => (ref.startsWith('title:') ? [ref.slice('title:'.length)] : [])),
+      ];
       const about = { tombstoneId: id, now: clock.now(), digest };
+      letGoOfReads(t, [...refs, ...conversations(t, refs).map((c) => c.threadId)]);
       for (const p of this.#mine()) if (p.table !== 'events') removeRows(t, p, { ...about, refs });
       removeBlobs(t, blobs(), (sha) => files.has(blobRef(digest, sha)), {
         ...{ tombstoneId: id, log: this.#p.log() },
@@ -859,9 +893,12 @@ export class DataPurger implements Purger {
       for (const p of events) removeRows(t, p, { ...about, refs: seqs });
       this.#withoutTarget(t, refs);
       letGoOfThreads(t, accountsIn(refs));
+      letGoOfReplies(t, accountsIn(refs));
+      endReplies(t, talks);
       letGoOfInvitations(t, accountsIn(refs));
       letGoOfPeople(t, accountsIn(refs));
       letGoOfGroups(t, accountsIn(refs), clock.now());
+      endLeavesForPurge(t, accountsIn(refs), clock.now());
       clearState(t, refs);
       const proof = this.#p.revocations()?.proof(id);
       t.append({
@@ -876,6 +913,13 @@ export class DataPurger implements Purger {
       this.#note(t, 'purge_rows', id);
       FAULT: fault('purge_before_rows_commit');
     });
+  }
+
+  /** A purge that a missing part has not seen would say that all is gone. So it waits for a start with every part. */
+  #requireAll(): void {
+    const [name] = this.#p.without();
+    if (name !== undefined)
+      throw new XinuError('unsupported', `Not available now: ${name} is off, and it may keep some of this`);
   }
 
   /** The path is not logged: its name can hold the words. */

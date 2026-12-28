@@ -29,7 +29,7 @@ export const OID = /^[0-9a-f]{40}$/;
 const framed = (type: ObjectType, body: Buffer): Buffer =>
   Buffer.concat([Buffer.from(`${type} ${body.length}\0`), body]);
 export const oidOf = (type: ObjectType, body: Buffer): string =>
-  createHash('sha1').update(framed(type, body)).digest('hex');
+  createHash('sha1').update(`${type} ${body.length}\0`).update(body).digest('hex');
 
 export const damaged = (what: string): XinuError => new XinuError('tool_failed', `${what} is damaged`);
 

@@ -116,7 +116,8 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   return {
     name: 'core-shell',
     core: false,
-    requires: ['toolRegistry', 'fileParts'],
+    requires: ['toolRegistry'],
+    wants: ['fileParts'],
     wire(h) {
       const mac: MacSandbox = new MacSandbox({
         ...{ clock: h.clock, log: h.log, developer, runtime: ownRuntime(), ...kept },

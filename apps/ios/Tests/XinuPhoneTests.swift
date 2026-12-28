@@ -19,6 +19,12 @@ import XinuSecurity
   for file in files { #expect(UIImage(named: file) != nil, "\(file)") }
 }
 
+/// Without this line the system sets no alarm at all, and says so to nobody.
+@Test func theBuiltAppSaysWhyItSetsAlarms() throws {
+  let line = Bundle.main.object(forInfoDictionaryKey: "NSAlarmKitUsageDescription") as? String
+  #expect(try !#require(line).isEmpty)
+}
+
 /// The system would take it and stay silent.
 @Test func aNoticeForAPlaceNeedsThePlace() async {
   await #expect(throws: NoticeError.placeNotAllowed) {

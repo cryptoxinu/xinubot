@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { type EvalLab, evalLab, keep } from '../../memory/lab.ts';
 import {
   type Figure,
+  endsFigures,
   keepFigures,
   passed,
   pauseFigures,
@@ -55,5 +56,11 @@ test('memory.figures: the month, and nothing of another bot or space in it', (t)
   check(t, (x) => recallFigures(x, { rows: 0, seed: 7 })));
 test('memory.figures: the month among 2,000 other rows', (t) =>
   check(t, (x) => recallFigures(x, { rows: 2_000, seed: 11 })));
+test('memory.figures: the month, with a model that finds in no words that something ends', (t) =>
+  check(t, (x) => {
+    x.settles = (_, words) => ({ answer: 'not_said', quote: words });
+    return recallFigures(x, { rows: 0, seed: 7 });
+  }));
+test('memory.figures: new words end only what they say', (t) => check(t, endsFigures));
 test('memory.figures: what counts as said', (t) => check(t, saidFigures));
 test('memory.figures: a quiet half hour', (t) => check(t, pauseFigures));

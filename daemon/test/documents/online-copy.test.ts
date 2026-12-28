@@ -5,7 +5,7 @@ import type { Called } from '../../src/tools/types.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import type { Stored } from '../support/fake-cloud.ts';
-import { oneSheet } from '../fixtures/workbooks/book.ts';
+import { type Content, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
 import { makeWord, para, run } from '../fixtures/workbooks/docs.ts';
 import { type OnlineLab, onlineTools } from './support/online.ts';
 import { ANA, done, set } from './support/orders.ts';
@@ -136,18 +136,93 @@ test('online.copy: a folder that is closed to this app is said, and the copy lie
 
 test('online.copy: marks that the drive of an organisation writes into a file change nothing of it', async (t) => {
   const x = await lab(t, 'microsoft');
-  // A remark behind the last record of the archive.
-  x.one.marks = (f) => {
-    const [own, remark] = [Buffer.from(f.body), Buffer.from('a mark of the service')];
-    own.writeUInt16LE(remark.length, own.length - 2);
-    f.body = Buffer.concat([own, remark]);
-  };
+  x.one.marks = remarked;
   assert.equal(done(await x.edit(x.w, x.source, DEARER))['state'], 'copy');
   // Another value in it is no such mark.
   x.one.marks = (f) => void (f.body = RENT);
   const answer = done(await x.edit(x.w, x.source, DEARER));
   assert.equal(answer['state'], 'partial');
   assert.match(answer['why'] as string, /somebody has saved it since/);
+});
+
+/** A remark behind the last record of the archive, as a drive writes one. */
+const remarked = (f: Stored): void => {
+  const [own, remark] = [Buffer.from(f.body), Buffer.from('a mark of the service')];
+  own.writeUInt16LE(remark.length, own.length - 2);
+  f.body = Buffer.concat([own, remark]);
+};
+const HEADS = ['Item', 'Price', 'Weight'];
+const book = (...rows: Content[][]): Buffer =>
+  makeBook({ sheets: [{ name: 'Data', rows: [HEADS, ...rows] }] });
+/** Shown without its digits behind the point. */
+const about = (v: string | number): Content => ({ v, z: '0' });
+
+test('online.copy: a copy counts as what was sent only with the same values, kinds and formulas in the same cells', async (t) => {
+  const last = [null, null, about(6.2)];
+  const variants: Record<string, Buffer> = {
+    'another number that looks the same': book(['Tea', 5], [null, null, about(6.4)]),
+    'a text that looks like the number': book(['Tea', 5], [null, null, about('6')]),
+    'a formula with the same value': book(['Tea', 5], [null, null, { f: '3.1*2', v: 6.2, z: '0' }]),
+    'a value in the row below': book(['Tea'], [null, 5, about(6.2)]),
+  };
+  for (const [what, body] of Object.entries(variants))
+    await t.test(what, async (t) => {
+      const x = await lab(t, 'microsoft', { body: book(['Tea', 4], last) });
+      x.one.marks = (f) => void (f.body = body);
+      const answer = done(await x.edit(x.w, x.source, DEARER));
+      assert.equal(answer['state'], 'partial', JSON.stringify(answer));
+      assert.match(answer['why'] as string, /somebody has saved it since/);
+    });
+  await t.test('the same in every cell', async (t) => {
+    const x = await lab(t, 'microsoft', { body: book(['Tea', 4], last) });
+    x.one.marks = remarked;
+    const c = await x.edit(x.w, x.source, DEARER);
+    assert.equal(done(c)['state'], 'copy', words(c));
+    assert.match(done(c)['why'] as string, /its cells alone were compared.*Nobody has compared the rest/);
+    assert.equal(x.actionOf(c).receipt?.ref['compared'], 'cells');
+  });
+});
+
+test('online.copy: of a letter that the service has written into only the text is said to be the same', async (t) => {
+  const letter = makeWord({ body: para(run('The rent is 900 euros.')) });
+  const x = await lab(t, 'microsoft', { id: 'letter!one', name: 'Letter.docx', type: WORD, body: letter });
+  const tagged = said(await x.call(x.w, 'doc', { op: 'read', source: x.source, part: 'outline' }));
+  const baseTag = ((tagged['file'] as JsonObject | undefined)?.['tag'] ?? tagged['tag']) as string;
+  x.one.marks = remarked;
+  const edits = [{ find: '900', replace: '950' }];
+  const c = await x.call(x.w, 'doc', { op: 'edit', source: x.source, baseTag, edits });
+  const answer = done(c);
+  assert.equal(answer['state'], 'copy');
+  assert.match(
+    answer['why'] as string,
+    /the text that a bot can read .* and nothing else.*pictures and the look/,
+  );
+  assert.equal(x.actionOf(c).receipt?.ref['compared'], 'text');
+});
+
+test('online.copy: one from before anybody wrote down whether it was seen is not known', async (t) => {
+  const x = await lab(t, 'google');
+  let isShut = true;
+  x.drive.instead = (path, r) =>
+    isShut && r.path.includes('alt=media') && x.drive.files.some((f) => f !== x.f && path === `/${f.id}`)
+      ? { status: 500, body: '' }
+      : null;
+  const end = await x.unsure(x.edit(x.w, x.source, DEARER));
+  assert.ok(end === null || end.isError, end === null ? '' : words(end));
+  x.p.tx((tx) => {
+    tx.prepare("UPDATE doc_edits SET earlier = NULL, online = json_remove(online, '$.isUnseen')").run([]);
+  });
+  isShut = false;
+  const [row] = x.edits();
+  const copy = x.drive.files.find((f) => f !== x.f) ?? assert.fail('no copy');
+  const sent = copy.body;
+  copy.body = RENT;
+  const looks = async (): Promise<string> =>
+    (await x.p.port('effects').reconcile(String(row?.['action_id']))).state;
+  assert.deepEqual([row?.['state'], await looks()], ['settled', 'unconfirmed']);
+  // Only the very bytes that went out say it now.
+  copy.body = sent;
+  assert.deepEqual([await looks(), uploads(x)], ['confirmed', 1]);
 });
 
 test('online.copy: the card says that it is a copy, how it is called and who can open it', async (t) => {
@@ -190,6 +265,22 @@ test('online.copy: a copy in a folder that others can open asks first, also when
     // One that nobody else can open asks nobody.
     folder.others = [];
     assert.equal(done(await x.edit(x.w, x.source, DEARER))['state'], 'copy');
+  }
+});
+
+test('online.copy: a yes is for who can open the file and for who can open the folder, each by itself', async (t) => {
+  for (const isFileShared of [true, false]) {
+    const x = await lab(t, 'google', { folder: 'team-folder', others: isFileShared ? [ANA] : [] });
+    const folder = x.drive.add({
+      ...{ id: 'team-folder', name: 'Team', type: 'application/vnd.google-apps.folder' },
+      others: isFileShared ? [] : [ANA],
+    });
+    const c = await x.edit(x.w, x.source, DEARER);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    // The two change places, and the wider one of both is what it was.
+    [x.f.others, folder.others] = [folder.others, x.f.others];
+    refusedWith(await x.answer(x.w, c), 'conflict', /who can open/);
+    assert.equal(uploads(x), 0);
   }
 });
 

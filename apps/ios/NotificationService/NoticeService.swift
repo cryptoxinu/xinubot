@@ -12,6 +12,7 @@ final class NoticeService: UNNotificationServiceExtension {
     // This phone may have set the same one by itself, for the case that nothing comes. It has come.
     let id = request.identifier
     UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+    let alarm = Self.alarm(of: id)
     let identities = KeychainIdentityStore(
       service: PhoneKeychain.service, group: PhoneKeychain.shared)
     let reader = PushReader(
@@ -27,6 +28,15 @@ final class NoticeService: UNNotificationServiceExtension {
     Task {
       let content = await LocalNotices.push(
         alreadyShown: {
+          if let number = body.alarm, let alarm {
+            let speaks = alarm.speaks(for: number, now: Date(), standing: AlarmList.standing())
+            // The notice behind the alarm stays until somebody has heard that.
+            if alarm.isHeard || !speaks {
+              UNUserNotificationCenter.current().removePendingNotificationRequests(
+                withIdentifiers: [alarm.net])
+            }
+            if speaks { return true }
+          }
           guard body.once == true else { return false }
           return await UNUserNotificationCenter.current().deliveredNotifications().contains {
             $0.request.identifier == id
@@ -49,5 +59,12 @@ final class NoticeService: UNNotificationServiceExtension {
         })
       hand(content ?? original)
     }
+  }
+
+  /// What the app noted about a real alarm for the same reminder. Without a note the push sounds.
+  private static func alarm(of notice: String) -> AlarmRecord? {
+    let records = KeychainAlarmRecords(
+      service: PhoneKeychain.service, group: PhoneKeychain.shared)
+    return (try? records.read())?[notice: notice]
   }
 }

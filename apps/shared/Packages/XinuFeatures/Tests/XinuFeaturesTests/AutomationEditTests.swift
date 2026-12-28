@@ -22,10 +22,12 @@ import XinuSync
   }
 
   /// One that is on and asks for nothing. Only its file has all of it.
-  private func opened() async throws -> (host: HarnessHost, stage: Stage, model: RoutineModel) {
+  private func opened(
+    _ fields: JSONObject = Samples.routine("plants", name: "Water the plants")
+  ) async throws -> (host: HarnessHost, stage: Stage, model: RoutineModel) {
     let host = HarnessHost()
     try show(Samples.routineView("plants", name: "Water the plants"), on: host)
-    host.answers[Self.file] = try text(Samples.routine("plants", name: "Water the plants"))
+    host.answers[Self.file] = try text(fields)
     let stage = Stage(host: host, catalog: Catalog(registrations))
     let model = RoutineModel(bot: "poppy", slug: "plants", stage: stage)
     await model.load()
@@ -74,15 +76,12 @@ import XinuSync
   }
 
   @Test func whatThisAppDoesNotKnowGoesBackAsItCame() async throws {
-    let (host, _, model) = try await opened()
     var fields = Samples.routine("plants", name: "Water the plants")
     fields["moon"] = .object(["phase": .string("full")])
-    host.answers[Self.file] = try text(fields)
-    let other = RoutineModel(bot: "poppy", slug: "plants", stage: model.list.stage)
-    await other.load()
-    other.draft?.set(missed: "skip")
+    let (host, _, model) = try await opened(fields)
+    model.draft?.set(missed: "skip")
     host.answer = try answer(2)
-    await other.save()
+    await model.save()
     guard case .object(let sent)? = host.sentNow.last?.body["automation"] else {
       Issue.record("nothing was sent")
       return

@@ -24,8 +24,12 @@ import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 
-/** Why a leave does not cover a turn now. `waits`: the owner is being answered (it retries, it is not given back). */
-export type LeaveRefusal = 'no_leave' | 'foreign_origin' | 'share_used' | 'waits' | 'account_changed';
+/**
+ * Why a leave does not cover a turn now. `waits`: the owner is being answered (it retries, it is not given back).
+ * `already`: this identity's turn was marked or settled already, so it grants no fresh send (R-637 point 9).
+ */
+export type LeaveRefusal =
+  'no_leave' | 'foreign_origin' | 'share_used' | 'waits' | 'account_changed' | 'already';
 export interface ReservedTurn {
   id: string;
   leaveId: string;
@@ -45,14 +49,17 @@ export interface ReserveInput {
   attended: boolean;
 }
 
-/** The run that began the work, across every step of handing on (the same way up as money by R-597). */
-interface OriginRun {
-  id: string;
-  rootId: string;
-  origin: 'owner' | 'job_fired' | 'other';
+/** What a leave can be bound to. */
+export interface Work {
   bot: string;
   automation: string | null;
   mandate: string | null;
+}
+/** The run that began the work, across every step of handing on (the same way up as money by R-597). */
+interface OriginRun extends Work {
+  id: string;
+  rootId: string;
+  origin: 'owner' | 'job_fired' | 'other';
 }
 /** One scope a turn could draw on, narrowest first. `work` is its stored key; the rest finds its leave. */
 interface Candidate {
@@ -66,6 +73,30 @@ interface Leave {
 }
 
 const HELD_OR_USED = "('held', 'used')";
+
+/**
+ * The purge of an account reaches the leaves and turns that name it (R-637). A held turn is settled first, the engine's
+ * own way: one whose prompt went out (marked) counts as used, one that was never sent is given back. Every live leave of
+ * the sign-in then ends as the sign-in itself does (points 10, 14). What must stay — a used turn for the day's count, an
+ * ended leave for the record — stays, but names the account no more: its `account_id` is blanked, the one trace of it.
+ * Idempotent, so a re-apply on an older copy of the database does no harm (the memory purge runs it inside its own tx).
+ */
+export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: number): void {
+  if (accounts.length === 0) return;
+  const ids = JSON.stringify(accounts);
+  const inAccounts = 'account_id IN (SELECT value FROM json_each(?))';
+  // A marked turn's prompt reached the vendor, so it counts as used; an unmarked one sent nothing and is released.
+  t.prepare(
+    `UPDATE plan_turns SET state = CASE WHEN marked_at IS NOT NULL THEN 'used' ELSE 'released' END
+       WHERE ${inAccounts} AND state = 'held'`,
+  ).run([ids]);
+  t.prepare(
+    `UPDATE plan_leaves SET ended_at = ?, ended_by = 'sign_in' WHERE ${inAccounts} AND ended_at IS NULL`,
+  ).run([now, ids]);
+  // The rows stay for the count and the record, but name the account no more.
+  t.prepare(`UPDATE plan_turns SET account_id = '' WHERE ${inAccounts}`).run([ids]);
+  t.prepare(`UPDATE plan_leaves SET account_id = '' WHERE ${inAccounts}`).run([ids]);
+}
 
 export class PlanLeaves {
   readonly #store: () => Store;
@@ -85,6 +116,18 @@ export class PlanLeaves {
   /** `look` on its own read transaction, for a caller that holds none (the plan runtime's model gate). */
   probe(run: { id: string; attended: boolean }, account?: string): boolean {
     return this.#store().readTx((r) => this.look(r, run, account));
+  }
+
+  /**
+   * The same for work that has no run yet, as the sheet of a routine names it before the owner signs: whether its turns
+   * may draw on this sign-in at all, whatever today has used. The caller vouches that the work is the owner's own.
+   */
+  coversWork(r: Reader, work: Work, account?: string): boolean {
+    for (const cand of this.#candidates(work)) {
+      const leaves = this.#leavesFor(r, cand, account);
+      if (leaves.length > 0) return leaves.some((l) => l.turnsADay > 0);
+    }
+    return false;
   }
 
   look(r: Reader, run: { id: string; attended: boolean }, account?: string): boolean {
@@ -113,13 +156,20 @@ export class PlanLeaves {
     return this.#store().tx((t) => {
       const had = t
         .prepare(
-          'SELECT id, leave_id AS leaveId, work, state FROM plan_turns WHERE run_id = ? AND step_id = ? AND attempt = ?',
+          'SELECT id, leave_id AS leaveId, work, state, marked_at AS marked FROM plan_turns WHERE run_id = ? AND step_id = ? AND attempt = ?',
         )
         .get([input.runId, input.stepId, input.attempt]);
-      if (had !== undefined && String(had['state']) !== 'released')
-        return {
-          turn: { id: String(had['id']), leaveId: String(had['leaveId']), work: String(had['work']) },
-        };
+      if (had !== undefined) {
+        const state = String(had['state']);
+        // Only a still-reserved turn (held, unmarked) is handed back as the same reservation (point 5). One that was
+        // marked or settled already grants no fresh reservation and no second send (point 9); a released one is taken up
+        // anew below under its unchanged identity.
+        if (state === 'held' && had['marked'] === null)
+          return {
+            turn: { id: String(had['id']), leaveId: String(had['leaveId']), work: String(had['work']) },
+          };
+        if (state === 'used' || had['marked'] !== null) return { refused: 'already' };
+      }
 
       const o = this.#originRun(t, input.runId);
       if (o === null) return { refused: 'no_leave' };
@@ -172,61 +222,60 @@ export class PlanLeaves {
   }
 
   /**
-   * The durable mark, right before the prompt leaves (point 6). It looks once more, in one transaction: the account is
-   * still this sign-in's, no message of the owner waits, and a leave of this scope still covers what the day has used. A
-   * leave taken back, narrowed below what is used, or a sign-in that is another account by now: nothing is sent and the
-   * turn is given back. Idempotent: a second call after the mark returns ok and marks nothing again.
+   * The durable mark, the ONE transition from reserved to sending, right before the prompt leaves (points 4, 6). Only a
+   * still-reserved turn (held, unmarked) may take it; a turn already marked, settled or given back grants no fresh send
+   * (`already`, point 9). It reads everything anew in one transaction and binds to the reservation: the sign-in is still
+   * this account, no prompt of another run is on its way, the root origin is still the owner's (a missing ancestor means
+   * no, point 4), the clock is still sure of the owner's day (point 8), and the SAME leave id and revision it reserved
+   * against is still the narrowest in force for this work (points 4, 7). Anything different: nothing is sent and the
+   * reservation goes back. The reserved `leave_id` is never swapped for another revision, so a re-signed or narrowed
+   * leave can never carry a turn it did not grant.
    */
   send(turnId: string, account: string): SendResult {
     return this.#store().tx((t) => {
       const turn = t
         .prepare(
-          'SELECT account_id AS acc, work, day, state, marked_at AS marked, run_id AS run FROM plan_turns WHERE id = ?',
+          `SELECT account_id AS acc, work, day, state, marked_at AS marked, run_id AS run, leave_id AS leave
+             FROM plan_turns WHERE id = ?`,
         )
         .get([turnId]);
       if (turn === undefined) return { refused: 'no_leave' };
-      if (String(turn['state']) !== 'held')
-        return turn['marked'] !== null ? { ok: true } : { refused: 'no_leave' };
-      if (turn['marked'] !== null) return { ok: true };
+      // Only reserved -> sending sends; every other state (marked already, settled, given back) permits none.
+      if (String(turn['state']) !== 'held' || turn['marked'] !== null) return { refused: 'already' };
       if (String(turn['acc']) !== account) {
         this.#release(t, turnId);
         return { refused: 'account_changed' };
       }
       if (this.#inFlightOther(t, account, String(turn['run']))) return { refused: 'waits' };
+      const o = this.#originRun(t, String(turn['run']));
+      if (o === null || o.origin !== 'owner') {
+        this.#release(t, turnId);
+        return { refused: 'foreign_origin' };
+      }
+      if (
+        periodAt(t, 'day', timeFor(t, this.#clock.now(), this.#attendedOf(t, String(turn['run'])))).unsure !==
+        null
+      ) {
+        this.#release(t, turnId);
+        return { refused: 'share_used' };
+      }
       const work = String(turn['work']);
-      const leave = this.#leaveForScope(t, account, work);
-      if (leave === null) {
+      // The narrowest leave in force for this run now: it must be the very leave the turn reserved against, by its id.
+      const gov = this.#governing(t, o, account);
+      if (gov === null || gov.work !== work || gov.leave.id !== String(turn['leave'])) {
         this.#release(t, turnId);
         return { refused: 'no_leave' };
       }
       // `used` counts this still-held turn; a leave narrowed below it since the reservation no longer covers it.
-      if (leave.turnsADay < this.#usedToday(t, account, work, String(turn['day']))) {
+      if (gov.leave.turnsADay < this.#usedToday(t, account, work, String(turn['day']))) {
         this.#release(t, turnId);
         return { refused: 'share_used' };
       }
-      t.prepare("UPDATE plan_turns SET marked_at = ?, leave_id = ? WHERE id = ? AND state = 'held'").run([
-        this.#clock.now(),
-        leave.id,
-        turnId,
-      ]);
+      t.prepare(
+        "UPDATE plan_turns SET marked_at = ? WHERE id = ? AND state = 'held' AND marked_at IS NULL",
+      ).run([this.#clock.now(), turnId]);
       return { ok: true };
     });
-  }
-
-  /**
-   * Whether the run's most recent reservation carried the mark — its prompt went out (R-637 point 6). On a restart a
-   * run whose last turn was sent is not taken up again as new input: its prompt reached the vendor and must not be sent
-   * twice (point 15). A turn reserved but not marked (the crash came before the prompt) has no mark and is re-sent.
-   */
-  lastSent(runId: string): boolean {
-    return this.#store().readTx(
-      (r) =>
-        r
-          .prepare(
-            'SELECT marked_at AS m FROM plan_turns WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
-          )
-          .get([runId])?.['m'] != null,
-    );
   }
 
   /** The request got its answer: the turn is used. */
@@ -239,15 +288,6 @@ export class PlanLeaves {
   /** Nothing was sent: the turn is given back. */
   release(turnId: string): void {
     this.#store().tx((t) => this.#release(t, turnId));
-  }
-
-  /**
-   * After a restart a reservation with the mark counts as used and is not sent again; one without it never left and is
-   * given back (point 9). Run once at start, in the caller's transaction.
-   */
-  recover(t: Tx): void {
-    t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);
-    t.prepare("UPDATE plan_turns SET state = 'released' WHERE state = 'held' AND marked_at IS NULL").run([]);
   }
 
   /**
@@ -291,8 +331,16 @@ export class PlanLeaves {
     });
   }
 
+  /** Gives back a still-reserved turn only. A marked turn's prompt is on its way, so it is never released (point 9). */
   #release(t: Tx, turnId: string): void {
-    t.prepare("UPDATE plan_turns SET state = 'released' WHERE id = ? AND state = 'held'").run([turnId]);
+    t.prepare(
+      "UPDATE plan_turns SET state = 'released' WHERE id = ? AND state = 'held' AND marked_at IS NULL",
+    ).run([turnId]);
+  }
+
+  /** Whether the run is the owner's attended talk, so its day is read as the owner's attended day (point 8). */
+  #attendedOf(r: Reader, runId: string): boolean {
+    return Number(r.prepare('SELECT attended FROM runs WHERE id = ?').get([runId])?.['attended'] ?? 0) === 1;
   }
 
   /** A prompt of another run is already on its way on this sign-in (point 11, one turn at a time). */
@@ -307,7 +355,7 @@ export class PlanLeaves {
   }
 
   /** The scopes this run could draw on, narrowest first: one automation, then a mandate, then all of the owner's work. */
-  #candidates(o: OriginRun): Candidate[] {
+  #candidates(o: Work): Candidate[] {
     const out: Candidate[] = [];
     if (o.automation !== null)
       out.push({

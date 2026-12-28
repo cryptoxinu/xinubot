@@ -53,9 +53,10 @@ const roster = async (x: WholeDaemon): Promise<string[]> =>
   ((await x.phone.call('GET', '/bots'))['bots'] as { slug: string }[]).map((b) => b.slug);
 const kind = (x: WholeDaemon, k: string) =>
   x.rows('SELECT id, state, body FROM cards WHERE kind = ? ORDER BY id', k);
-/** What the way to make a bot said of this wish, as the model read it. */
-const interviewIn = (x: WholeDaemon): string =>
-  /"interview":\{.*?"note"/s.exec(JSON.stringify(x.script.seen.at(1)).replaceAll(/\\+"/g, '"'))?.[0] ?? '';
+/** The id of the interview, as the model reads it in the result of its call. */
+const interviewIn = (text: string): string =>
+  [...text.replaceAll('\\"', '"').matchAll(/"interview":"(\w+)"/g)].at(-1)?.[1] ?? '';
+const heard = (words: string): JsonObject => ({ said: { value: words, words } });
 /** Below the first draft the owner reads three answers of the bot, and not a sentence about them. */
 function requireSamples(x: WholeDaemon, thread: string): void {
   const texts = x
@@ -66,17 +67,30 @@ function requireSamples(x: WholeDaemon, thread: string): void {
 }
 const count = (x: WholeDaemon): number => x.rows('SELECT n FROM home_changes').length;
 
+const interviews = (x: WholeDaemon): number =>
+  x.rows("SELECT key FROM meta WHERE key GLOB 'bot_interview:*'").length;
+const WISH = 'I need a bot to run our conference plans.';
+
 test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks first and is removed', async (t) => {
   const x = await world(t, [
     () => tool('skill', 'load', { name: 'designing-a-bot' }),
     () =>
-      calls('ask_owner', {
-        op: 'ask',
-        prompt: 'Whom may it write to?',
-        options: ['Nobody', 'The organisers'],
+      tool('bot_admin', 'design', {
+        wish: WISH,
+        fields: { outcome: heard('run our conference plans'), people: { open: true } },
+        ask: {
+          prompt: 'Whom may it write to?',
+          ...{ fields: ['people'], options: ['Nobody', 'The organisers'] },
+        },
       }),
-    // With that answer all is known, and one more question is kept from the owner.
-    () => calls('ask_owner', { op: 'ask', prompt: 'And what else should I know?' }),
+    (text) =>
+      tool('bot_admin', 'design', { interview: interviewIn(text), fields: { people: heard('Nobody') } }),
+    // With that answer it is known, and asking for it in other words is kept from the owner.
+    (text) =>
+      tool('bot_admin', 'design', {
+        interview: interviewIn(text),
+        ask: { prompt: 'And who gets its letters?', fields: ['people'] },
+      }),
     () => write(SOUL, 'one'),
     () => show('one'),
     () => says(ANSWERS),
@@ -87,12 +101,12 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
       tool('bot_admin', 'create', {
         slug: 'trips',
         recipeBlob: blobIn(text),
-        reason: 'You asked for a bot for conferences',
+        ...{ interview: interviewIn(text), reason: 'You asked for a bot for conferences' },
       }),
     () => says('Trips is there. It writes to you in its own chat.'),
   ]);
   const thread = await x.thread();
-  const { runId } = await x.phone.send(thread, 'I need a bot to run our conference plans.');
+  const { runId } = await x.phone.send(thread, WISH);
   const run = runId as string;
   assert.equal(await x.settled(run), 'needs_owner', x.lines.slice(-8).join(''));
   const [question] = kind(x, 'question');
@@ -100,8 +114,9 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
     answer: { option: 'Nobody' },
   });
   assert.equal(await x.settled(run, 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
-  assert.match(interviewIn(x), /"open":\["people"\]/, 'only what the wish leaves open');
-  assert.ok(JSON.stringify(x.script.seen).includes('nothing is open for this bot'));
+  const read = JSON.stringify(x.script.seen).replaceAll(/\\+"/g, '"');
+  assert.match(read, /"said":\{"outcome":"run our conference plans","people":"Nobody"\}.*?"questionsLeft":5/);
+  assert.match(read, /the owner has said this for the interview stp_\w+: people \(“Nobody”\)/);
   requireSamples(x, thread);
   const before = count(x);
   assert.deepEqual([kind(x, 'question').length, await roster(x)], [1, ['primary']]);
@@ -113,10 +128,10 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
 
   // Words are no signature: the folder is not there before the owner has signed what the sheet shows.
   assert.equal(await x.ask(thread, 'That is right, make it.'), 'needs_owner', x.lines.slice(-8).join(''));
-  assert.deepEqual([count(x), await roster(x)], [before, ['primary']]);
+  assert.deepEqual([count(x), await roster(x), interviews(x)], [before, ['primary'], 1]);
   assert.equal(x.rows("SELECT path FROM home_paths WHERE path LIKE 'bots/trips/%'").length, 0);
   assert.equal(await x.settled(await x.approve(), 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
-  assert.deepEqual([count(x), await roster(x)], [before + 1, ['primary', 'trips']]);
+  assert.deepEqual([count(x), await roster(x), interviews(x)], [before + 1, ['primary', 'trips'], 0]);
   const soul = await x.phone.call('GET', '/home/file?path=bots%2Ftrips%2FSOUL.md');
   assert.equal(soul['text'], CORRECTED, 'the correction is in the file');
 
@@ -161,18 +176,28 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
 });
 
 test('S9.whole_wish: a wish that says it all gets the draft at once, with no question', async (t) => {
+  const wish =
+    'Make me a bot that plans my conference trips, writes to nobody, sends nothing without asking and looks for new dates each morning.';
   const x = await world(t, [
     () => tool('skill', 'load', { name: 'designing-a-bot' }),
+    () =>
+      tool('bot_admin', 'design', {
+        wish,
+        fields: {
+          ...{ outcome: heard('plans my conference trips'), people: heard('writes to nobody') },
+          ...{ never: heard('sends nothing without asking') },
+          unasked: heard('looks for new dates each morning'),
+        },
+      }),
     () => write(SOUL, 'one'),
     () => show('one'),
     () => says(ANSWERS),
   ]);
-  const wish =
-    'Make me a bot that plans my conference trips, writes to nobody, sends nothing without asking and looks for new dates each morning.';
   const thread = await x.thread();
   assert.equal(await x.ask(thread, wish), 'succeeded', x.lines.slice(-8).join(''));
   assert.deepEqual([kind(x, 'question').length, kind(x, 'file').length], [0, 1]);
   assert.match(x.script.seen.at(1)?.blocks.at(-1)?.body ?? '', /Before you ask/, 'the way to do it says so');
-  assert.match(interviewIn(x), /"open":\[\],"questionsLeft":6/, 'and code has found all six');
+  const read = JSON.stringify(x.script.seen.at(2)).replaceAll(/\\+"/g, '"');
+  assert.match(read, /"defaults":\{"space":"[^"]+","tools":"[^"]+"\},"open":\[\],"questionsLeft":6/);
   requireSamples(x, thread);
 });

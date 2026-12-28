@@ -87,6 +87,19 @@ export function shownTo(r: Reader, o: Asks): (ref: string) => boolean {
     );
     return hiddenFiles.has(ref);
   };
+  let copies: Map<string, boolean> | null = null;
+  /** Copies of the web say themselves for whom they were read. Undefined: no copy, or one that says nothing. */
+  const isCopyShown = (ref: string): boolean | undefined => {
+    copies ??= new Map(
+      r
+        .prepare(
+          `SELECT blob, max(private_to IN ('', ?)) AS shown FROM cache WHERE private_to IS NOT NULL GROUP BY blob`,
+        )
+        .all([o.deviceId])
+        .map((c) => [blobRef(o.digest, String(c['blob'])), c['shown'] === 1]),
+    );
+    return copies.get(ref);
+  };
   const isPathShown = pathShownTo(r, o);
   let paths: ReadonlyMap<string, string> | null = null;
   return (ref) => {
@@ -99,6 +112,8 @@ export function shownTo(r: Reader, o: Asks): (ref: string) => boolean {
       const row = r.prepare('SELECT * FROM events WHERE seq = ?').get([Number(ref.slice(start.length))]);
       return row === undefined || seen.event(eventRow(row));
     }
+    const isShown = start === 'blob:' ? isCopyShown(ref) : undefined;
+    if (isShown !== undefined) return isShown;
     if (seen.all) return true;
     if (start === 'title:') return seen.thread(ref.slice(start.length));
     if (start === 'state:') return seen.stateKey(ref.slice(start.length));

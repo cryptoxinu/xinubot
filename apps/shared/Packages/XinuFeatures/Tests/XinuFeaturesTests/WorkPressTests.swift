@@ -137,7 +137,10 @@
       #expect(try #require(page.find("tasks.stop.tsk_1")).accessibilityPerformPress())
       try await eventually("the question is there") { page.answer("Stop") != nil }
       #expect(host.tries == 0, "nothing ends without the answer")
-      #expect(try #require(page.answer("Stop")).accessibilityPerformPress())
+      // While the question comes up its buttons take no press.
+      try await eventually("the question takes the answer") {
+        page.answer("Stop")?.accessibilityPerformPress() == true || !host.sentNow.isEmpty
+      }
       try await eventually("the Mac was told") { !host.sentNow.isEmpty }
       #expect(host.sentNow.map(\.route) == ["POST /tasks/tsk_1/cancel"])
     }

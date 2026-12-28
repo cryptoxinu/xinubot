@@ -3,19 +3,22 @@ import type { Reader } from '../engine/rows.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Cause, Started, Target } from './acts.ts';
+import type { Cause, Started, Step, Target } from './acts.ts';
 import { type CardParts, type Says, UNDO_MS, houseCard, outcomeLine } from './cards.ts';
 import { classOf } from './classes.ts';
 import type { House } from './house.ts';
 import { LIGHT, asActs, isWhatWasAsked, stateOf } from './model.ts';
 import { type CutOff, askedIn } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
-import { cutOff, isOffNow, together } from './words.ts';
+import { volumeIn } from './volume.ts';
+import { asLoudAs, cutOff, isOffNow, together } from './words.ts';
 
 /** Things that are done by one wish. `says`: of a scene, or of what is set back, which is no one value for all. */
 export interface Group {
   targets: readonly Target[];
   says?: Says;
+  /** The scene that it sets, for the rules that wait for one. */
+  scene?: string;
   /** They seem to be so already. The card speaks of them only when they do not do it. */
   isBeside?: true;
 }
@@ -53,6 +56,7 @@ export class Doings {
   begin(t: Tx, d: Doing, put: (c: CardParts) => string): { started: Started; cardId: string } {
     const targets = d.groups.flatMap((g) => g.targets);
     const started = this.#p.house.start(t, targets, d.cause);
+    for (const { scene } of d.groups) if (scene !== undefined) this.#p.house.sceneRan(t, scene, d.cause);
     const f = { ...d, started, until: this.#p.clock.now() + UNDO_MS };
     const cardId = put(this.#bodyOf(t, f));
     const of = t.prepare('UPDATE house_log SET card_id = ? WHERE id = ? AND card_id IS NULL');
@@ -66,7 +70,8 @@ export class Doings {
     const [first] = steps;
     const also = f.also ?? '';
     if (first === undefined) return { line: `Nothing to do.${also}`, parts: [] };
-    const all = steps.map(({ target, outcome, row }) => ({
+    const all = steps.map(({ target, outcome, row, ...of }) => ({
+      ...of,
       target,
       part: readPart(t, target.part),
       outcome: outcome ?? (row === null ? null : this.#p.house.acts.outcomeOf(row, t)),
@@ -80,7 +85,7 @@ export class Doings {
     const lines = groups.map(({ says, mine }) =>
       outcomeLine(
         mine.flatMap(({ target: { ability, value }, part, outcome }) =>
-          part === null ? [] : [{ part, ability, value, outcome }],
+          part === null ? [] : [{ part, ability, value: reached(value, part, outcome), outcome }],
         ),
         says,
       ),
@@ -94,7 +99,7 @@ export class Doings {
     }
     const parts = [...new Set(shown.map((s) => s.target.part))];
     return {
-      line: `${[...new Set(lines)].filter((l) => l !== '').join(' ')}${darkOf(all, f.isUndo === true)}${also}`,
+      line: `${[...new Set(lines)].filter((l) => l !== '').join(' ')}${darkOf(all, f.isUndo === true)}${loudOf(all)}${also}`,
       parts,
       ...(groups.filter((g) => g.mine.length > 0).length > 1 ? {} : { ability: first.target.ability }),
       ...(f.isUndo === true || f.until <= this.#p.clock.now()
@@ -125,6 +130,28 @@ export class Doings {
 
 const wasSo = (before: readonly HouseBefore[], { part, ability, value }: Target): boolean =>
   before.some((b) => b.part === part && b.ability === ability && isWhatWasAsked(ability, value, b.value));
+
+/** "Louder" ends somewhere, and once it is known where, the card says that. */
+function reached(value: Target['value'], part: PartRow, outcome: HouseActOutcome | null): Target['value'] {
+  if (stepIn(value) === 0 || outcome?.result !== 'confirmed') return value;
+  const now = volumeIn(stateOf(part.state, 'media')?.value);
+  return now === undefined ? value : { volume: now };
+}
+const stepIn = (v: Target['value']): number =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? Number(v['step'] ?? 0) : 0;
+/** Whoever asked for more hears why it is not louder. */
+function loudOf(
+  all: readonly (Pick<Step, 'target' | 'outcome' | 'ceiling' | 'isCut'> & { part: PartRow | null })[],
+): string {
+  const lines = all.flatMap(({ target, part, outcome, ceiling, isCut }) => {
+    if (ceiling === undefined || part === null || (outcome !== null && outcome.result !== 'confirmed'))
+      return [];
+    const now = volumeIn(stateOf(part.state, 'media')?.value) ?? 0;
+    const isAtTop = stepIn(target.value) > 0 && outcome !== null && now >= ceiling.volume;
+    return isCut === true || isAtTop ? [asLoudAs(ceiling.volume, ceiling.isNight)] : [];
+  });
+  return [...new Set(lines)].map((l) => ` ${l}`).join('');
+}
 
 /** The space of the talk that a card is in, or null when there is no such card. */
 export function spaceOf(r: Reader, cardId: string): string | null {

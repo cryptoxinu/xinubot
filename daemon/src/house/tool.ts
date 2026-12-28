@@ -1,6 +1,8 @@
 import type { HouseCandidate, HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { orderRun } from '../engine/again.ts';
+import { type Audience, audienceOfRun } from '../engine/automation-visibility.ts';
+import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -21,11 +23,15 @@ import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
 import { originOf } from './describe/near.ts';
 import { calledOf } from './describe/own.ts';
-import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts';
+import { ABILITIES, type Ability, type Value, isAct, isOfNow, loudestOf } from './model.ts';
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
+import { type Trigger, requireZone } from '../scheduler/automation.ts';
+import type { RuleMaker } from './rules/maker.ts';
+import { isSomebodyHome, readPhones } from './rules/presence.ts';
+import { RULE_WORDS } from './rules/types.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
 import { SAY_WHAT, refusal, saying, showsOnly, wouldDo } from './words.ts';
 
@@ -48,7 +54,7 @@ const form = (properties: JsonObject, required: string[] = []): JsonObject => ({
 const PARTS = { type: 'array', items: id('prt'), minItems: 1, maxItems: 100 };
 const VALUE = {
   description:
-    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume}. vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
+    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with} and "alone". vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
 };
 const ACT = form(
   { parts: PARTS, group: id('grp'), ability: { type: 'string', enum: [...ABILITIES] }, value: VALUE },
@@ -74,18 +80,25 @@ export interface HouseToolParts {
   /** What marks a talk, and what in it came from outside. */
   labels: () => Pick<LabelStore, 'read'>;
   describing: Describing;
+  /** Null: no rule can be made here. */
+  rules: () => Pick<RuleMaker, 'make' | 'ranBy' | 'place'> | null;
 }
+const MOST_ACROSS = 1800;
+const MOST_NORTH = 900;
 
 export function houseTool(p: HouseToolParts): Tool {
   const read = <T>(fn: (r: Reader) => T): T => p.store().readTx(fn);
   const { house, talk } = p;
+  const sceneOf = (r: Reader, args: unknown) => {
+    const name = asWords((args as { name: string }).name);
+    return readGroups(r).find((g) => g.kind === 'scene' && asWords(g.name) === name);
+  };
 
   /** What an act is, checked. Throws for what no signature can allow yet, before anything is asked (R-475). */
   function targetsOf(r: Reader, op: string, args: unknown): Target[] {
     let targets: Target[];
     if (op === 'scene') {
-      const name = asWords((args as { name: string }).name);
-      const scene = readGroups(r).find((g) => g.kind === 'scene' && asWords(g.name) === name);
+      const scene = sceneOf(r, args);
       if (scene === undefined) throw new XinuError('invalid_argument', 'no scene of the house has this name');
       targets = house.targetsOf(r, scene.id);
     } else {
@@ -163,7 +176,13 @@ export function houseTool(p: HouseToolParts): Tool {
     }));
     // They all go out together, so this is the one place to look.
     requireGoing(ctx);
-    const started = p.store().tx((t) => talk.do(t, at, targets, `bot:${ctx.runId}`));
+    const started = p.store().tx((t) => {
+      const cause = `bot:${ctx.runId}` as const;
+      const done = talk.do(t, at, targets, cause);
+      const scene = op === 'scene' ? sceneOf(t, args) : undefined;
+      if (scene !== undefined) house.sceneRan(t, scene.id, cause);
+      return done;
+    });
     const outcomes = await house.ended(started, ANSWER_MS);
     const rows = read((r) => targets.flatMap((x) => readPart(r, x.part) ?? []));
     const result = answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows));
@@ -214,15 +233,10 @@ export function houseTool(p: HouseToolParts): Tool {
     return answer({ until, heard, hubs: counts.hubs }, labelsOf([], true));
   }
 
-  async function show({
-    room,
-    part,
-    group,
-  }: {
-    room?: string;
-    part?: string;
-    group?: string;
-  }): Promise<ToolResult> {
+  async function show(
+    { room, part, group }: { room?: string; part?: string; group?: string },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
     if (part !== undefined) {
       const row = read((r) => readPart(r, part));
       if (row !== null && !row.tells) await house.read(part);
@@ -231,6 +245,8 @@ export function houseTool(p: HouseToolParts): Tool {
       const view = house.view(r);
       const members = view.groups.find((g) => g.id === group)?.members.map((m) => String(m.part));
       const all = readParts(r);
+      // Never when, and never to a run that nobody watches (R-485).
+      const isHome = ctx.attended ? isSomebodyHome(readPhones(r)) : null;
       const rows = all.filter(
         (x) =>
           (room === undefined || x.room === room) &&
@@ -240,6 +256,7 @@ export function houseTool(p: HouseToolParts): Tool {
       return answer(
         {
           ...{ place: view.place, line: view.line },
+          ...(isHome === null ? {} : { home: isHome ? 'Somebody is home now.' : 'Nobody is home now.' }),
           rooms: view.rooms.map((x) => ({ id: x.id, name: x.name })),
           groups: view.groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind })),
           parts: house.shown(rows).map((x) => brief(x, view.asOf)),
@@ -250,8 +267,9 @@ export function houseTool(p: HouseToolParts): Tool {
     });
   }
 
-  function explain({ part, around }: { part: string; around?: number }): ToolResult {
+  function explain({ part, around }: { part: string; around?: number }, ctx: ToolContext): ToolResult {
     return read((r) => {
+      const there = audienceOfRun(r, ctx.runId);
       const row = readPart(r, part);
       if (row === null) throw new XinuError('not_found', 'no such part in the house');
       const [from, to] =
@@ -264,13 +282,74 @@ export function houseTool(p: HouseToolParts): Tool {
         .all([part, from, to, MOST_LOG]);
       const changes = log.map((l) => ({
         ...{ at: Number(l['at']), ability: String(l['ability']), result: String(l['result']) },
-        ...{ from: parsed(l['value_from']), by: byOf(String(l['cause'])) },
+        ...{ from: parsed(l['value_from']), ...byOf(r, String(l['cause']), there) },
         // What was only asked for is no state that it had.
         ...{ [SO.has(String(l['result'])) ? 'to' : 'asked']: parsed(l['value_to']) },
         ...(l['left_out'] === null ? {} : { turnsBeforeItLeftOut: Number(l['left_out']) }),
       }));
       const [{ reach } = row] = house.shown([row]);
       return answer({ part: row.name, reach, changes }, labelsOf([row]));
+    });
+  }
+
+  /** Who did it. A rule is named beside it, as text that somebody has written. */
+  function byOf(r: Reader, cause: string, there: Audience): JsonObject {
+    const [who = '', id = ''] = cause.split(':');
+    const by = SAID[who] ?? 'unknown';
+    const ran = who === 'rule' ? (p.rules()?.ranBy(r, id, there) ?? null) : null;
+    if (ran === 'hidden') return { by: 'another rule' };
+    return ran === null ? { by } : { by, rule: ran.name, ran: ran.how };
+  }
+
+  /** A rule that the bot has typed goes before the owner, whose tap turns it on. The card is made by code (R-479). */
+  function rule(args: unknown, ctx: ToolContext): ToolResult {
+    const rules = p.rules();
+    if (rules === null) throw new XinuError('unsupported', 'no rule for the home can be made here now');
+    if (!ctx.attended)
+      throw new XinuError('policy_blocked', 'a rule for the home is made only when the owner asks for it');
+    const { labels } = p.labels().read(ctx.threadId);
+    const made = p.store().tx((t) =>
+      rules.make(t, args as { name: string; rule: unknown; trigger?: Trigger }, {
+        ...{ bot: ctx.bot, space: ctx.space, runId: ctx.runId, threadId: ctx.threadId, labels },
+        provenance: 'bot',
+      }),
+    );
+    if ('faults' in made) {
+      const faults = made.faults as unknown as JsonObject[];
+      return {
+        ...answer({ error: 'invalid_argument', faults }, labelsOf([], true)),
+        isError: true,
+        applied: false,
+      };
+    }
+    const note =
+      'A card says the rule in one sentence, with what it would have done last week. It is off until the owner turns it on there. Do not say it again in your own words.';
+    return answer({ proposed: true, slug: made.slug, note }, labelsOf([]));
+  }
+
+  /** Where the house is, for the sun: the town that the owner has named, rounded so far that it says no more than that. */
+  function placeIs(args: unknown, ctx: ToolContext): ToolResult {
+    const rules = p.rules();
+    if (rules === null) throw new XinuError('unsupported', 'no rule for the home can be made here now');
+    const {
+      label,
+      latTenths: lat,
+      lonTenths: lon,
+      tz,
+    } = args as {
+      label: string;
+      latTenths: number;
+      lonTenths: number;
+      tz?: string;
+    };
+    return p.store().tx((t) => {
+      if (!` ${asWords(ownWords(t, ctx.runId))} `.includes(` ${asWords(label)} `))
+        throw new XinuError('policy_blocked', 'the owner has not said this place in this chat');
+      if (tz === 'owner')
+        throw new XinuError('invalid_argument', 'the house has a zone of its own', { field: 'tz' });
+      if (tz !== undefined) requireZone(tz);
+      rules.place(t, { label, lat, lon, tz: tz ?? ownerZone(t) });
+      return answer({ ok: true }, labelsOf([]));
     });
   }
 
@@ -361,7 +440,7 @@ export function houseTool(p: HouseToolParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
+      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. Make a rule for what the home does by itself: at a time, at sunset, when somebody comes or goes, when a sensor or a thing changes. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
     localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
     operations: {
       find: { ...look(form({})), timeoutMs: 30_000 },
@@ -378,16 +457,31 @@ export function houseTool(p: HouseToolParts): Tool {
         ...look(form({ description: descriptionForm(house.isNearOpen) }, ['description'])),
         effect: 'external_effect',
       },
-      rule: {
-        ...inside(form({ name: text(64), rule: { type: 'object' } }, ['name', 'rule'])),
-        notYet: 'rule',
-      },
-    },
-    notYet: {
-      rule: {
-        ...{ kind: 'not_built', what: 'Rules for the home are not built yet.', lane: 'L92b' },
-        ...{ nearest: 'It saves the lights as a scene, and sets that when you ask.', build: 'job' },
-      },
+      rule: inside(
+        form(
+          {
+            name: text(64),
+            rule: { type: 'object', description: RULE_WORDS },
+            trigger: {
+              type: 'object',
+              description:
+                'only with when null: {kind:"cron", expr, tz:"owner"} or another trigger of the schedule tool',
+            },
+          },
+          ['name', 'rule'],
+        ),
+      ),
+      place: inside(
+        form(
+          {
+            label: { ...text(80), description: 'the town, in the words of the owner' },
+            latTenths: { type: 'integer', minimum: -MOST_NORTH, maximum: MOST_NORTH },
+            lonTenths: { type: 'integer', minimum: -MOST_ACROSS, maximum: MOST_ACROSS },
+            tz: { ...text(64), description: 'the zone of that town, as "Europe/Berlin"' },
+          },
+          ['label', 'latTenths', 'lonTenths'],
+        ),
+      ),
     },
     facts(op, args, ctx): Promise<ActionFacts> {
       return Promise.try(() => {
@@ -403,10 +497,12 @@ export function houseTool(p: HouseToolParts): Tool {
       if (op === 'act' || op === 'scene') return act(op, args, ctx);
       if (op === 'describe') return describe(ctx);
       if (op === 'find') return find(ctx);
-      if (op === 'read') return show(args as { room?: string; part?: string; group?: string });
-      return Promise.try(() =>
-        op === 'explain' ? explain(args as { part: string; around?: number }) : write(op, args, ctx),
-      );
+      if (op === 'read') return show(args as { room?: string; part?: string; group?: string }, ctx);
+      return Promise.try(() => {
+        if (op === 'explain') return explain(args as { part: string; around?: number }, ctx);
+        if (op === 'rule') return rule(args, ctx);
+        return op === 'place' ? placeIs(args, ctx) : write(op, args, ctx);
+      });
     },
     // What a thing was asked for is not looked up again: it says itself what it is.
     looksUp: ['describe'],
@@ -420,7 +516,7 @@ export function houseTool(p: HouseToolParts): Tool {
           explain: 'Reading what changed',
         },
         ...{ act: 'Setting something at home', scene: 'Setting a scene' },
-        describe: 'Describing a connector',
+        ...{ describe: 'Describing a connector', rule: 'Writing a rule for the home' },
       })[op] ?? 'Changing the home',
   };
 }
@@ -439,6 +535,7 @@ function brief(p: HousePart, now: number): JsonObject {
     ...(p.room === undefined ? {} : { room: p.room }),
     ...(p.nameBy === 'device' ? { nameByDevice: true } : {}),
     ...(p.leaveAlone ? { leaveAlone: true } : {}),
+    ...(p.limits.plays === undefined ? {} : { plays: p.limits.plays, loudest: loudestOf(p.limits) }),
     ...(p.limits.unsaid === true ? { ownerHasToSayWhatItMoves: true } : {}),
     ...(asked === undefined ? {} : { asked: { ability: asked.ability, value: asked.value } }),
     abilities: p.abilities,
@@ -452,13 +549,9 @@ function brief(p: HousePart, now: number): JsonObject {
 }
 /** How a row of the log ended when the thing was so. */
 const SO: ReadonlySet<string> = new Set(['told', 'confirmed']);
-const byOf = (cause: string): string => {
-  const [who] = cause.split(':');
-  const said: Record<string, string> = {
-    ...{ you: 'the owner, in Xinu Bot', bot: 'a bot', rule: 'a rule' },
-    ...{ switch: 'a switch, or another app', maker: 'the maker or the device itself' },
-  };
-  return said[who ?? ''] ?? 'unknown';
+const SAID: Readonly<Record<string, string>> = {
+  ...{ you: 'the owner, in Xinu Bot', bot: 'a bot', rule: 'a rule' },
+  ...{ switch: 'a switch, or another app', maker: 'the maker or the device itself' },
 };
 
 /** What the owner typed or spoke himself in this run. */

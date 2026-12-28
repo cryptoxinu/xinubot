@@ -47,6 +47,18 @@ export class Keys {
     return isMine ? { was: 'asked', proposalId } : { was: 'there', proposalId };
   }
 
+  /** Up to which message an old conversation was read, and the digest of all of them. Null: nobody has written it down. */
+  markOf(r: Reader, key: string): { count: number; digest: string } | null {
+    const row = r.prepare('SELECT said_count, said_digest FROM import_items WHERE key = ?').get([key]);
+    const { said_count: count, said_digest: digest } = row ?? {};
+    return typeof count === 'number' && typeof digest === 'string' ? { count, digest } : null;
+  }
+  mark(t: Tx, key: string, count: number, digest: string): void {
+    t.prepare('UPDATE import_items SET said_count = ?, said_digest = ? WHERE key = ?').run([
+      ...[count, digest, key],
+    ]);
+  }
+
   put(t: Tx, key: string, proposalId: string | null): void {
     t.prepare(
       `INSERT INTO import_items (key, import_id, proposal_id, created_at) VALUES (?, ?, ?, ?)

@@ -18,6 +18,7 @@ import { SKILL_FILE, digestOf, plainLine } from './folder.ts';
 import type { Library } from './library.ts';
 import type { Doubted, Sceptic } from './learn/challenge.ts';
 import { loopRunOf, requireNarrow } from './learn/limits.ts';
+import { type Pattern, patternOf } from './learn/refused.ts';
 import { lineFromName } from './listed.ts';
 import { allowing } from './scripts.ts';
 import { settingsOf } from './settings.ts';
@@ -48,8 +49,8 @@ export interface ProposingParts {
   trials: Trials;
   /** Of the weekly look back alone: argues against each change before the owner sees it. */
   sceptic: Sceptic;
-  /** The owner said no. */
-  refused: (t: Tx, p: Proposal) => void;
+  /** The owner said no to what rests on these cases. */
+  refused: (t: Tx, evidence: readonly string[], pattern: Pattern) => void;
 }
 /** A change that may be asked for, with whose words it is made of and the weekly look back that wants it, if one does. */
 interface Plan extends PlannedChange {
@@ -75,6 +76,8 @@ interface OfSkill {
   /** Of all its files, as they were when it was proposed; null: there was none. */
   base: string | null;
   retire?: true;
+  /** What its cases have in common, for a no. */
+  pattern?: Pattern;
 }
 const skillIn = (p: Pick<Proposal, 'change'>): OfSkill | null =>
   (p.change as { skill?: OfSkill } | null)?.skill ?? null;
@@ -198,6 +201,7 @@ export class SkillProposals {
     const skill: OfSkill = {
       ...{ folder, key, base: digestOrNone(before) },
       ...(isRetired ? { retire: true } : {}),
+      ...(ask.evidence === undefined ? {} : { pattern: patternOf(t, by, ask.evidence, this.#o.clock.now()) }),
     };
     const title = lineFromName(ask.name);
     const reason = plainLine(ask.reason, 500);
@@ -210,12 +214,13 @@ export class SkillProposals {
       : labels.untrusted
         ? draftOfSkill(t, o, files)
         : draftOfFiles(t, o, files);
-    const asks = scripts.length > 0 || tools.length > 0;
+    const asks = scripts.length > 0 || tools.length > 0 || plan.isWider;
     const change = {
       ...(drafted.change as JsonObject),
-      ...{ skill: { ...skill } as JsonObject, ...(asks ? { asks: true } : {}) },
+      ...{ skill: { ...skill } as unknown as JsonObject, ...(asks ? { asks: true } : {}) },
     };
-    const diff = drafted.diff + allowing(key, plan.after, scripts);
+    const notes = plan.notes.map((note) => `\n${note}\n`).join('');
+    const diff = drafted.diff + notes + allowing(key, plan.after, scripts);
     // A signature lets run what stood on the card, and nothing that stood in a file beside it.
     if (scripts.length > 0 && isLong(diff))
       throw new XinuError('invalid_argument', 'the scripts are too long to be read on one card', {
@@ -283,7 +288,10 @@ export class SkillProposals {
   }
 
   refused(t: Tx, p: Proposal): void {
-    if (skillIn(p) !== null) this.#o.refused(t, p);
+    const { evidence = [] } = p.source as { evidence?: string[] };
+    const skill = skillIn(p);
+    if (skill === null || evidence.length === 0) return;
+    this.#o.refused(t, evidence, skill.pattern ?? { keys: [], about: [] });
   }
 
   /** After a change of these folders: what was proposed for another state of one can be accepted no more. */

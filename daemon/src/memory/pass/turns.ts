@@ -3,9 +3,7 @@ import { Strangers } from '../../engine/in-question.ts';
 import { masked } from '../secrets.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { Tx } from '../../store/index.ts';
-import type { Day } from '../dates.ts';
-import type { Ledger } from '../ledger.ts';
-import type { Fact, Reader } from '../types.ts';
+import type { Reader } from '../types.ts';
 import type { Group, Said } from './apply.ts';
 import { MOST_WORDS, asSent } from './ask.ts';
 import { SAID } from './decide.ts';
@@ -121,17 +119,6 @@ export function groupOf(
     labels: JSON.parse(String(first['labels'])) as Labels,
   };
   return { group, messages };
-}
-
-/** The owner's words, and their day, that a row was kept from. */
-export function saidOf(r: Reader, ledger: Ledger, f: Fact): { words: string; day: Day } | null {
-  const m = r
-    .prepare(
-      `SELECT blocks, created_at FROM messages WHERE id = ? AND role = 'owner' AND id NOT IN (${HIDDEN})`,
-    )
-    .get([f.source ?? '']);
-  if (m === undefined) return null;
-  return { words: wordsOf(blocksOf(m)), day: ledger.dayOf(r, Number(m['created_at'])) };
 }
 
 export const textOf = (blocks: readonly MessageBlock[]): string =>

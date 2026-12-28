@@ -6,6 +6,7 @@ import type {
   OwnerSigned,
   ProposalKind,
   ProposalRecord,
+  ProposedRule,
   ProposedTask,
 } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
@@ -57,6 +58,8 @@ export interface ProposalDraft {
   items?: { id: string; text: string }[];
   /** Of a way of doing something: what it means, for the card. */
   task?: ProposedTask;
+  /** Of a rule for the home: its sentence, and what it would have done. */
+  rule?: ProposedRule;
 }
 export interface Proposal extends ProposalRecord {
   change: Json;
@@ -192,6 +195,7 @@ export class ProposalQueue implements Proposals {
           ...(d.metricRev === undefined ? {} : { metricRev: d.metricRev }),
           ...(d.items === undefined ? {} : { items: d.items }),
           ...(d.task === undefined ? {} : { task: d.task }),
+          ...(d.rule === undefined ? {} : { rule: d.rule }),
         },
       });
     return id;

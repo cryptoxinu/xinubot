@@ -11,7 +11,7 @@ import { threadFor } from './delivery.ts';
 import { formOf } from './forms.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
-import { type Stored, automationsWhere, findAutomation, patchStored } from './rows.ts';
+import { type Stored, automationsWhere, findAutomation, patchStored, talkOf } from './rows.ts';
 
 const DAY = 24 * 60 * 60_000;
 const LOOKED_AT = 10;
@@ -147,7 +147,7 @@ export function convert(t: Tx, p: Proposal, deviceId: string): { taken: Taken; t
   if (wanted === undefined) return null;
   const s = findAutomation(t, wanted);
   if (s === null) throw new XinuError('not_found', 'there is no such automation any more');
-  const threadId = s.threadId ?? s.originThread;
+  const threadId = talkOf(t, s);
   if (threadId === null) throw new XinuError('not_found', `${nameOf(s)} has no chat`);
   t.acceptOwnerMessage({
     ...{ deviceId, clientOpId: `convert-${p.id}`, threadId },

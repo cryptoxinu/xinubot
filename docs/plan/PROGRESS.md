@@ -205,7 +205,7 @@ Ends with the milestone "Extended".
 | L35b | Mac app: what a Mac does better | todo | | | | | | | | |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Built as every other slice (R-523). L84a waits for its share extension |
-| L25d | Phone app: a real alarm | todo | | | | | | | | R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
+| L25d | Phone app: a real alarm | in_audit | | | | | | | | The Swift part is not compiled yet, and one alarm in silent mode on a phone is still to be tried. R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
 | L25e | Phone app: four health numbers | open | | | | | | | | R-642; brief in `lanes/W18-plans-to-calls.md`, section 4. Gate: no cloud model and no backup holds one |
 | L25f | Phone app: the phone's place for one question | open | | | | | | | | R-589; brief in `lanes/W18-plans-to-calls.md`, section 2 |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |

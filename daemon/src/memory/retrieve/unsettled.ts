@@ -1,10 +1,7 @@
-import type { Labels } from '@xinu/proto';
-import { unionLabels } from '../../store/tx.ts';
 import { NONE_VALUE, factOf } from '../ledger.ts';
 import type { Pending } from '../pass/apply.ts';
 import { HIDDEN, isTombstoned } from '../tombstones.ts';
-import type { Fact, NewFact, Reader, RecallItem, RecallQuery } from '../types.ts';
-import { labelled } from './block.ts';
+import type { Fact, NewFact, Reader } from '../types.ts';
 
 /** Of a line `a` of the log: a question of a card that the owner has not answered, however the card ended. */
 export const UNANSWERED = `a.op = 'asked' AND NOT EXISTS (
@@ -62,61 +59,11 @@ const standing = (r: Reader, ids: readonly string[]): Fact[] =>
     .all([JSON.stringify(ids)])
     .map(factOf);
 
-const isRow = (f: Fact | NewFact): f is Fact => 'id' in f;
-const MOST_SIDES = 4;
-
-/**
- * Says of each row in a block that the owner was asked about whether it is settled, and what each side says. Nothing
- * becomes certain because nobody answered. Of a side that this bot may not know it says only that there is a doubt.
- */
-export function marked(
-  r: Reader,
-  q: Pick<RecallQuery, 'ctx' | 'onBehalfOf' | 'ownWords'>,
-  items: readonly RecallItem[],
-): RecallItem[] {
-  const shown = items.filter(
-    (i) => i.subject !== undefined && i.heldBy === undefined && i.validTo === undefined,
-  );
-  const questions = unanswered(
-    r,
-    shown.map((i) => i.ref),
-  );
-  if (questions.length === 0) return [...items];
-  const scopes = q.ctx.scopes().filter((s) => s.reads.includes('fact'));
-  /** What stands in this block anyway, as the owner asked this very bot for it (rule 34), or what it was told. */
-  const knows = (f: Fact | NewFact): boolean =>
-    (isRow(f) && shown.some((i) => i.ref === f.id)) ||
-    (scopes.some((s) => s.scope === f.scope && (q.onBehalfOf === undefined || !s.scope.startsWith('bot:'))) &&
-      [q.ctx.bot, q.onBehalfOf].every((b) => b === undefined || f.knownTo === null || f.knownTo.includes(b)));
-  return items.map((i) => {
-    if (!shown.includes(i)) return i;
-    const mine = questions.filter(
-      ({ news, rows }) =>
-        rows.some((f) => f.id === i.ref) || (news !== null && isRow(news) && news.id === i.ref),
-    );
-    const [last] = mine;
-    if (last === undefined) return i;
-    const all = mine.flatMap(({ news, rows }) => {
-      const own = rows.filter((f) => f.id === i.ref);
-      return [...(news === null ? [] : [news]), ...(own.length > 0 ? own : rows)];
-    });
-    const sides = [...new Map(all.map((f) => [isRow(f) ? f.id : f.value, f])).values()]
-      .filter((f) => knows(f) && (!f.sensitive || i.sensitivity === 'sensitive'))
-      .sort((a, b) => b.validFrom - a.validFrom)
-      .slice(0, MOST_SIDES);
-    const mayAsk = !last.isOpen && q.ownWords !== undefined && !wasAskedInTalk(r, last.cardId);
-    return {
-      ...i,
-      labels: sides
-        .map((f): Labels => labelled(f.labels, f.space, f.sensitive))
-        .reduce(unionLabels, i.labels),
-      unsettled: {
-        ...{ cardId: last.cardId, asks: last.isOpen ? 'card' : mayAsk ? 'talk' : 'no' },
-        sides: sides.map((f) => ({ value: f.value, since: f.validFrom })),
-      },
-    };
-  });
-}
-const wasAskedInTalk = (r: Reader, cardId: string): boolean =>
+/** The rows that a question is about, with the one that the owner said last. */
+export const rowsOf = ({ rows, news }: Question): Fact[] => [
+  ...rows,
+  ...(news !== null && 'id' in news ? [news] : []),
+];
+export const wasAskedInTalk = (r: Reader, cardId: string): boolean =>
   r.prepare('SELECT 1 AS n FROM memory_audit WHERE op = ? AND target = ?').get([ASKED_IN_TALK, cardId]) !==
   undefined;

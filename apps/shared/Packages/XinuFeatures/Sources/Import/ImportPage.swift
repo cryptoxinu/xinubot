@@ -148,15 +148,18 @@ private struct ImportListView: View {
       ForEach(groups) { group in
         GroupLabel("\(ImportWords.knew(by: group.bot))")
         ForEach(group.lines, id: \.proposalId) { line in
-          AnswerRow(
-            Text(MarkedText.attributed(line.text)).exactly(),
-            line: Text(MarkedText.attributed(line.source)).exactly(),
-            isPicked: model.ticked.contains(line.proposalId), id: "import.line.\(line.proposalId)"
-          ) {
-            model.toggle(line)
+          VStack(alignment: .leading, spacing: 0) {
+            // All of it, as the one tap keeps what is ticked here.
+            AnswerRow(
+              Text(MarkedText.attributed(line.text)).exactly(),
+              line: Text(MarkedText.attributed(ImportWords.below(line))).exactly(),
+              isPicked: model.ticked.contains(line.proposalId),
+              id: "import.line.\(line.proposalId)"
+            ) {
+              model.toggle(line)
+            }
+            WholeLine(line: line, model: model)
           }
-          // Of a long note enough to know it by.
-          .lineLimit(6)
           .padding(.horizontal, Space.page)
         }
       }
@@ -173,7 +176,7 @@ private struct ImportListView: View {
         verbatim: ImportWords.conversations(chats.count, from: chats.from, to: chats.to))
       let line = Text(verbatim: ImportWords.below(chats))
       GroupLabel("Earlier conversations")
-      if [.open, .failed].contains(chats.state) {
+      if chats.canBeKept {
         AnswerRow(title, line: line, isPicked: model.keepsChats, id: "import.conversations") {
           model.toggleChats()
         }
@@ -215,13 +218,14 @@ private struct ImportListView: View {
           lines: [
             line.contradicts.map { ImportWords.against($0.text) },
             line.sensitive == true ? "Sensitive" : nil, line.source,
-          ],
+          ], notes: line.notes,
           yes: line.contradicts == nil ? "Keep" : "Replace", isBusy: model.isBusy
         ) {
           await model.answer(line.proposalId, .accept, replaces: line.contradicts != nil)
         } no: {
           await model.answer(line.proposalId, .reject)
         }
+        WholeLine(line: line, model: model).padding(.horizontal, Space.page)
       }
     }
   }
@@ -266,6 +270,34 @@ private struct ImportListView: View {
           await model.answer(one.proposalId, .reject)
         }
       }
+    }
+  }
+}
+
+/// The rest of a line that is too long for the list.
+private struct WholeLine: View {
+  let line: ImportedLine
+  let model: ImportModel
+
+  var body: some View {
+    if let whole = model.wholes[line.proposalId] {
+      VStack(alignment: .leading, spacing: Space.s) {
+        if HomeWords.files(whole).isEmpty {
+          WholeChange(text: whole)
+        } else {
+          FilesDiff(diff: whole, path: "") { slug in
+            model.list?.bots.first { $0.slug == slug }?.name ?? Words.space(slug)
+          }
+        }
+      }
+      .padding(.bottom, Space.m)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("import.whole.\(line.proposalId)")
+    } else if line.isCut == true {
+      QuietAction(to: Text("Show all of it"), id: "import.open.\(line.proposalId)") {
+        Task { await model.open(line) }
+      }
+      .padding(.bottom, Space.m)
     }
   }
 }

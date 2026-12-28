@@ -1,10 +1,10 @@
-import type { Json, RunState } from '@xinu/proto';
+import type { Json, Labels, RunState } from '@xinu/proto';
 import { morningTold } from '../attention/morning.ts';
 import { ownerZone } from '../engine/zone.ts';
-import type { Tx } from '../store/index.ts';
+import type { EngineContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import { AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
+import { AUTOMATION_CHANGED_SINCE, AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
@@ -16,32 +16,42 @@ import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
   foldedIn,
+  labelsOfAll,
+  markKnown,
+  markUnknown,
   move,
   putOff,
   retryBooking,
+  retryOf,
   saveState,
   splitOff,
   stateAccount,
   triggerKeys,
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { findJob, isOnTime, recheck } from './registries.ts';
+import { awayOf, findJob, isOfBot, isOnTime, isTold, namesOf, recheck } from './registries.ts';
 import { REFUSED, type Refusal, isOurs } from './right.ts';
 import {
   type Occurrence,
   type OccurrenceState,
   type Stored,
   findAutomation,
+  occurrencesWhere,
   patchStored,
   readOccurrence,
 } from './rows.ts';
-import { type Ended, type Wanted, queueRun, takePending } from './runs.ts';
+import { type Ended, type Wanted, isWithoutTools, queueRun, takePending } from './runs.ts';
+import { tappedOf } from './tag.ts';
 import type { Versions } from './versions.ts';
 import { timeWords } from './words.ts';
 import type { Found } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
+/** For so long it is asked again whether a firing still holds. */
+const KNOWN_WITHIN_MS = 24 * 60 * 60_000;
+const MOST_NAMES = 3;
+const LONGEST_ANSWER = 20_000;
 const BUDGET_HITS = 2;
 const BROKEN_AGAIN_MS = 5 * 60_000;
 const REPAIR_EVERY_MS = 24 * 60 * 60_000;
@@ -65,6 +75,8 @@ export interface Asked {
   sections?: Sections;
   /** For one whose money was too little for its first request: what it needs. */
   offered?: Automation['budget'];
+  /** Of a run without tools: its words, which are all that it could do. */
+  said?: string;
 }
 
 /** What becomes of a firing, each in one transaction with everything that hangs on it (rules 16 to 18, 22, 24, 28, 30). */
@@ -79,18 +91,23 @@ export class Outcomes {
     this.#versions = o.versions;
   }
 
+  /** The deferred keys wait by themselves even when the work on the others failed. */
+  #split(t: Tx, asked: Fired, later: readonly string[] = []): Fired {
+    const [key] = later;
+    if (key === undefined) return asked;
+    const all = splitOff(t, asked.all, later);
+    this.notKnown(t, { ...asked, all: withKey(t, asked.s, key) });
+    return { ...asked, all };
+  }
+
   /** The code of a firing has answered. A run that is wanted is given by its id. */
-  found(t: Tx, asked: Fired, found: Found): string | null {
-    const { later = [] } = found;
-    const given = later.length === 0 ? asked : { ...asked, all: splitOff(t, asked.all, later) };
+  found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
+    const given = this.#split(t, asked, found.later);
     const [first, ...others] = given.all;
     if (first === undefined) return null;
+    markKnown(t, given.all);
     if (found.is === 'gone') {
       move(this.#p, t, first.id, 'gated_out', { reason: CHANGED });
-      return null;
-    }
-    if (found.is === 'unknown') {
-      this.#badly(t, given, 'not_known');
       return null;
     }
     const labels = unionLabels(first.labels ?? NONE, found.labels ?? NONE);
@@ -123,12 +140,16 @@ export class Outcomes {
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
-      const still = atDelivery(t, f);
+      // A static report cannot drop just the part about a lost input. A rebuilt card can.
+      // Booking retries have their own key, separate from the firings checked at delivery.
+      const inputs = cards.length > 0 && retryOf(o) === undefined ? found.worked : undefined;
+      const still = atDelivery(t, f, inputs);
       if (still.unknown === true) {
         this.#keptBack(t, f);
         return null;
       }
-      const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
+      const lost = inputs?.some((key) => !still.keys.includes(key) && !still.eventKeys?.includes(key));
+      const made = still.isGone || lost ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
         return null;
@@ -152,9 +173,41 @@ export class Outcomes {
       }
     }
     const ids = deliver(this.#p, t, f, cards);
+    if (found.over !== undefined) {
+      move(this.#p, t, o.id, 'skipped', { reason: found.over });
+      if (found.over === 'missed') this.#endOnce(t, f);
+      return null;
+    }
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
+  }
+
+  /**
+   * Nobody can say whether these still hold. They are asked about again, each for a day since the first time that nobody
+   * could say it. False: that is over for all of them, and the owner has been told.
+   */
+  notKnown(t: Tx, f: Fired): boolean {
+    const now = this.#p.clock.now();
+    const all = markUnknown(t, f.all, now);
+    const over = all.filter((o) => now - (o.unknownSince ?? now) >= KNOWN_WITHIN_MS);
+    if (over.length < all.length) {
+      if (over.length === 0) return true;
+      const keys = over.map((o) => o.key);
+      splitOff(t, all, keys);
+      this.#unconfirmed(t, { ...f, all: withKey(t, f.s, keys[0] ?? '') });
+      return true;
+    }
+    this.#unconfirmed(t, { ...f, all });
+    return false;
+  }
+  #unconfirmed(t: Tx, f: Fired): void {
+    this.tell(
+      ...([t, f.s, 'automation_failed'] as const),
+      `“${f.a.name}” did not start: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
+      labelsOfAll(f.all, NONE),
+    );
+    this.#badly(t, f, 'not_known', { isTold: true });
   }
 
   /**
@@ -190,11 +243,15 @@ export class Outcomes {
   /** Nothing starts it again. */
   #endOnce(t: Tx, { s, a }: Fired): void {
     if (a.trigger.kind !== 'once' || findJob(a.job?.runner ?? '')?.endsItself === true) return;
+    // A later step of it is still to come.
+    const hasMore = "bot = ? AND automation = ? AND state = 'due'";
+    if (occurrencesWhere(t, hasMore, [s.bot, s.slug]).length > 0) return;
     if (findAutomation(t, s)?.nextDueAt === null) this.#versions.disable(t, s, 'over');
   }
 
   /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
-  failed(t: Tx, f: Fired, reason: string): string | null {
+  failed(t: Tx, asked: Fired, reason: string, later?: readonly string[]): string | null {
+    const f = this.#split(t, asked, later);
     const [o] = f.all;
     if (o === undefined) return null;
     const { a, s } = f;
@@ -237,8 +294,16 @@ export class Outcomes {
     });
   }
 
-  /** `mayAgain`: whether once more is safe to offer. What may have been done already is not. */
-  #badly(t: Tx, { s, a, all }: Fired, reason: string, { mayAgain = true } = {}): void {
+  /**
+   * `mayAgain`: whether once more is safe to offer. What may have been done already is not. `isTold`: the owner has a card
+   * about this very firing.
+   */
+  #badly(
+    t: Tx,
+    { s, a, all }: Fired,
+    reason: string,
+    { mayAgain = true, isTold = false }: { mayAgain?: boolean; isTold?: boolean } = {},
+  ): void {
     const [o] = all;
     if (o === undefined) return;
     move(this.#p, t, o.id, 'failed', { reason });
@@ -253,7 +318,7 @@ export class Outcomes {
         `“${a.name}” ended, and nobody knows whether all of it was done.`,
       );
     }
-    this.#countFailure(t, s, a.name);
+    this.#countFailure(t, s, a.name, isTold);
   }
   /**
    * The work is done, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
@@ -264,14 +329,15 @@ export class Outcomes {
       t,
       f.s,
       'automation_failed',
-      `“${f.a.name}” is done, but nobody could check whether what started it still holds. So its result was not sent.`,
+      `“${f.a.name}” is done, but nobody could check whether what started it still holds. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
+      labelsOfAll(f.all, NONE),
     );
-    this.#badly(t, f, 'not_known', { mayAgain: false });
+    this.#badly(t, f, 'not_known', { mayAgain: false, isTold: true });
   }
-  #countFailure(t: Tx, s: Stored, name: string): void {
+  #countFailure(t: Tx, s: Stored, name: string, isTold = false): void {
     const failures = s.failures + 1;
     patchStored(t, s, { failures });
-    if (failures === TOLD_AT)
+    if (failures === TOLD_AT && !isTold)
       this.tell(
         t,
         s,
@@ -324,33 +390,43 @@ export class Outcomes {
   }
 
   /** The run of a firing is over. */
-  settled(t: Tx, e: Ended, { sections = NO_SECTIONS, offered }: Asked = {}): void {
+  settled(t: Tx, e: Ended, { sections = NO_SECTIONS, offered, said = '' }: Asked = {}): void {
     const o = readOccurrence(t, e.id);
     if (o.state !== 'running') return;
     const s = findAutomation(t, o);
     const a = s === null ? null : inForce(this.#p, t, s);
+    const isOver = e.state !== null && e.state !== 'cancelled';
+    // Without its source nobody can say whether it still holds, so what came of it waits for that.
+    if (isOver && s !== null && a !== null && isAwayNow(t, { s, a, all: foldedIn(t, o) })) return;
     const pending = takePending(t, o, o.id);
     if (e.state === null || s === null || a === null) {
       if (e.state !== null) deliveredBy(this.#p, t, o, e.runId);
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
     }
     const f = { s, a, all: foldedIn(t, o) };
-    const still = e.state === 'succeeded' ? atDelivery(t, f) : null;
-    if (still !== null && (still.isGone || still.unknown === true)) {
+    const isPlain = isOver && a.brief !== true && isWithoutTools(t, e.runId);
+    const isAnswered = e.state === 'succeeded' || (e.state === 'nothing_to_do' && said !== '');
+    const still = isAnswered || isPlain ? atDelivery(t, f) : null;
+    if (still !== null && (still.isGone || (isAnswered && still.unknown === true))) {
       // What it wrote speaks of something that has changed since, or of which nobody knows that.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
       if (still.isGone) return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
       // The run is paid for. Without this the check before it would ask for the same one again.
-      if (pending !== undefined) saveState(this.#p, t, s, pending);
+      if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
     }
-    const cards = deliveredBy(this.#p, t, o, e.runId);
+    const cards = isPlain
+      ? deliver(this.#p, t, f, [isAnswered && said !== '' ? asText(said) : unansweredCard(t, f, e.state)])
+      : deliveredBy(this.#p, t, o, e.runId);
     const wasHeldBack = e.state === 'cancelled' && e.reason === 'held';
     if (a.brief === true && OVER_RUN.includes(e.state) && !wasHeldBack) this.#morning(t, f, cards, sections);
     const results = a.brief === true ? 1 : cards.length;
     switch (e.state) {
       case 'succeeded':
       case 'nothing_to_do':
+        if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
+        // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
+        if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
         return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
@@ -362,9 +438,9 @@ export class Outcomes {
       case 'out_of_budget':
         return this.#outOfBudget(t, f, e.reason, offered);
       case 'failed':
-        return this.#badly(t, f, e.reason === '' ? e.state : e.reason);
+        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { isTold: isPlain });
       case 'outcome_unknown':
-        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { mayAgain: false });
+        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { mayAgain: false, isTold: isPlain });
       case 'queued':
       case 'running':
       case 'needs_owner':
@@ -412,14 +488,55 @@ export class Outcomes {
     this.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
   }
 
-  tell(t: Tx, s: Stored, code: string, text: string): void {
-    this.#holds.tell(t, s, code, text);
+  /** What was started by hand was another version than the one in force. The owner may still have this one. */
+  changedSince(t: Tx, s: Stored, keys: readonly string[]): void {
+    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    const who = keys.every(isOfBot) ? 'its bot asked for it' : 'you tapped Run now';
+    const text = `“${name}” has changed since ${who}, so it did not start. Run it as it is now?`;
+    const card = this.#holds.tell(t, s, AUTOMATION_CHANGED_SINCE, text, ['run_now', 'ack']);
+    remember(t, this.#p.clock, s, card, tappedOf(s));
+  }
+
+  tell(t: Tx, s: Stored, code: string, text: string, labels?: Labels): void {
+    this.#holds.tell(t, s, code, text, undefined, labels);
   }
 }
 
 /** What fired it does not hold any more. */
 const CHANGED = 'changed';
-const atDelivery = (t: Tx, { s, a, all }: Fired) => recheck(t, s, a, triggerKeys(t, a, all), 'delivery');
+/** A run has worked with all of them, so one without its source is enough. */
+const isAwayNow = (t: Tx, { s, a, all }: Fired): boolean =>
+  awayOf(t, s, a, triggerKeys(t, a, all)) !== 'none';
+/** All that is one firing with the one of this key, itself first. */
+function withKey(t: Tx, { bot, slug }: AutomationId, key: string): Occurrence[] {
+  const [own] = occurrencesWhere(t, 'bot = ? AND automation = ? AND trigger_key = ?', [bot, slug, key]);
+  return own === undefined
+    ? []
+    : foldedIn(t, own.foldedInto === undefined ? own : readOccurrence(t, own.foldedInto));
+}
+/** What fired it, after these words. Nothing, when its source has no names for that. */
+function namesIn(t: Tx, { s, a, all }: Fired, before: string): string {
+  const names = namesOf(t, s, a, triggerKeys(t, a, all));
+  if (names.length === 0) return '';
+  const more = names.length - MOST_NAMES;
+  return `${before}${names.slice(0, MOST_NAMES).join(' , ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+const asText = (text: string): EngineContent => ({
+  kind: 'text',
+  body: { markdown: text.length <= LONGEST_ANSWER ? text : `${text.slice(0, LONGEST_ANSWER)}…` },
+});
+const WHY_NOT: Partial<Record<RunState, string>> = {
+  out_of_budget: 'its money was used up before the model had answered',
+  succeeded: 'the model gave no answer',
+  nothing_to_do: 'the model gave no answer',
+};
+/** Something happened and no model has said a word about it. The owner hears at least what it was. */
+const unansweredCard = (t: Tx, f: Fired, state: RunState | null): EngineContent =>
+  asText(
+    `“${f.a.name}” has nothing to say about what started it: ${(state === null ? undefined : WHY_NOT[state]) ?? 'the model could not finish'}.${namesIn(t, f, '\n\nLook for yourself: ')}`,
+  );
+const atDelivery = (t: Tx, { s, a, all }: Fired, inputs?: readonly string[]) =>
+  recheck(t, s, a, inputs ?? triggerKeys(t, a, all), 'delivery');
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),

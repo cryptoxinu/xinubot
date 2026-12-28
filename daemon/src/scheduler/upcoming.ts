@@ -39,6 +39,8 @@ export function upcoming(
     from?: number;
     to?: number;
     of?: ReadonlySet<string>;
+    /** Those that this device is not to hold, as another phone sounds them as an alarm. */
+    but?: (f: UpcomingFiring) => boolean;
     sees: (threadId: string) => boolean;
     rows?: ReminderRows | null;
   },
@@ -50,7 +52,7 @@ export function upcoming(
   const again: UpcomingFiring[] = [];
   for (const s of automationsWhere(r, "enabled = 1 AND holds = '[]' AND substr(slug, 1, 2) = 'r-'", [])) {
     if (o.of?.has(`${s.bot}/${s.slug}`) === false) continue;
-    if (s.threadId !== null && !o.sees(s.threadId)) continue;
+    if (![s.threadId, s.originThread].every((x) => x === null || o.sees(x))) continue;
     // One that is put off beyond its last time still comes.
     const j = judge(p, r, s, { isExtra: true });
     if (!j.ok || j.a.job?.runner !== REMINDER) continue;
@@ -97,7 +99,8 @@ export function upcoming(
   // What comes for the first time has its place before what is only said again.
   const near = (x: UpcomingFiring, y: UpcomingFiring): number =>
     x.at - y.at || x.firingId.localeCompare(y.firingId);
-  return [...all.sort(near), ...again.sort(near)].slice(0, most).sort(near);
+  const own = o.but === undefined ? all : all.filter((f) => o.but?.(f) !== true);
+  return [...own.sort(near), ...again.sort(near)].slice(0, most).sort(near);
 }
 
 /** When a firing and those that said it again have come. */

@@ -89,7 +89,12 @@ export const automations: Part = {
       d.rows('SELECT DISTINCT automation FROM runs WHERE automation IS NOT NULL').map((r) => r['automation']),
       [SIGNED],
     );
-    assert.equal(d.rows('SELECT 1 FROM deliveries').length, 2, 'the result and the reminder, once each');
+    // The step of a system is not one of these: see `systems.ts`.
+    const came = d.rows(
+      `SELECT 1 FROM deliveries x LEFT JOIN occurrences o ON o.id = x.occurrence_id
+       WHERE ifnull(o.automation, '') NOT GLOB 'sys-*'`,
+    );
+    assert.equal(came.length, 2, 'the result and the reminder, once each');
   },
   async between(w) {
     await automationApp(w.d.phone).state(SIGNED, 'pause');

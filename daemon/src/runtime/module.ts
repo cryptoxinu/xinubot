@@ -13,6 +13,7 @@ import { type OwnTexts, builtInSources, shippedTexts } from '../prompt/built-in-
 import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
+import { aloneChain, withSignIns } from './alone-chain.ts';
 import { Checkpoints } from './checkpoint.ts';
 import { Contexts } from './context.ts';
 import { Judging } from './judging.ts';
@@ -26,7 +27,7 @@ import { Planner } from './planner.ts';
 import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
 import { contextPolicy } from './provider-check.ts';
-import { modelPicker, modelResolver } from './resolve-models.ts';
+import { aloneWork, modelPicker, modelResolver } from './resolve-models.ts';
 import { type PlanLane, planLanes, registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
 import { judgeStillOpen } from './still-open.ts';
@@ -44,7 +45,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
   return {
     name: 'agent-loop',
     core: true,
-    requires: ['engine', 'effects', 'actionStates', 'budget', 'modelClient', 'prices', 'policy'],
+    requires: ['engine', 'effects', 'actionStates', 'budget', 'policy'],
+    wants: ['modelClient', 'prices'],
     wire(h: Host) {
       const { clock } = h;
       const texts = o.texts ?? shippedTexts();
@@ -64,6 +66,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // The owner's signed leaves (R-637): the one engine both plans share, asked read-only here to decide whether a run
       // nobody attends may offer a plan model at all. The reservation and the mark happen later, in the plan runtime.
       const planLeaves = new PlanLeaves({ store, clock });
+      // A leave that hangs on a mandate ends when the mandate does, in the mandate's own stop transaction (R-637 points
+      // 3, 13). Registered here, from the one core place that holds the engine, so it fires once however many plan
+      // modules are loaded; idempotent, so a second plan module's own end would change nothing.
+      h.extend('mandates', (m) => m.onStop((t, id) => void planLeaves.endForMandate(t, id)));
       const pickModels = modelPicker({
         ...{ store, sources, control, choice },
         leaveCovers: (run, account) => planLeaves.probe(run, account),
@@ -119,17 +125,35 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         const plan = planOf(model);
         return plan?.ready() === true && plan.billingSafe(signInOf(model));
       };
+      /** Those of its chain that nothing stands against now. One whose sign-ins are all paused names none of them. */
+      const openOf = ({ chain, skipped }: Pick<Resolved, 'chain' | 'skipped'>): ModelRef[] =>
+        chain.filter((r) => !skipped.some((s) => speaksFor(r, s.ref)));
       const resolvedFor = (run: Run): Resolved | null => {
         // An attended root owner turn always resolves; a run nobody started that way resolves only where a signed leave
         // could cover it (R-637). `isOwnersTurn` is unchanged for its other callers.
         if (!isOwnersTurn(run) && !planLeaves.probe({ id: run.id, attended: run.attended })) return null;
         const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
-        const { bot, space, threadId, id: runId } = run;
-        return h.optional('modelChoice')?.resolve('talk', { bot, space, threadId, runId }, policy) ?? null;
+        const { bot, space, threadId, id: runId, attended } = run;
+        const work = store().readTx((r) =>
+          aloneWork(r, run, run.tier === 'background' ? 'background' : 'talk'),
+        );
+        const where = { bot, space, threadId, runId };
+        const found = h.optional('modelChoice')?.resolve(work?.role ?? 'talk', where, policy) ?? null;
+        if (found === null || work === null) return found;
+        // Nobody waits for it: those that it asks are the ones that its automation names, then those chosen for that
+        // kind of work, and no plan without a leave for that sign-in. The same chain as `modelPicker` gives the run.
+        const own = withSignIns(control(), work.own, space);
+        const chain = aloneChain(control(), own, found.chain, (account) =>
+          planLeaves.probe({ id: runId, attended }, account),
+        );
+        const skipped = (control()?.choices(chain, policy) ?? []).flatMap((c) => c.skipped ?? []);
+        const { outcome, why, chosen, role, from, mode } = found;
+        const as = { why, chosen, role, from, mode, chain, skipped };
+        const now = openOf(as)[0];
+        return now === undefined
+          ? { ...as, outcome: outcome === 'ok' ? 'exhausted' : outcome }
+          : { ...as, outcome: 'ok', now };
       };
-      /** Those of its chain that nothing stands against now. One whose sign-ins are all paused names none of them. */
-      const openOf = ({ chain, skipped }: Resolved): ModelRef[] =>
-        chain.filter((r) => !skipped.some((s) => speaksFor(r, s.ref)));
       // The lane follows the first model the owner's choice resolves to for this talk — the one that would answer
       // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an
       // unattended or child run, or a plan sign-in that a limit or lapse has passed over all return a non-plan or

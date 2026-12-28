@@ -8,18 +8,16 @@ import XinuStore
 @testable import XinuSync
 
 /// Words that the owner gives to a bot through Siri, a shortcut or the action button, while nobody looks at the app.
-@MainActor @Suite struct AskingTests {
+@MainActor @Suite(.closesFirst) struct AskingTests {
   let daemon = FakeDaemon()
-  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let folder = Opened.folder()
   private let words: [MessageBlock] = [
     .text(TextBlock(text: "When does the train go?", inputKind: .spoken))
   ]
 
-  private func clean() { try? FileManager.default.removeItem(at: folder) }
-
   /// A phone that has seen its talks once and is closed now, as one in a pocket.
   private func closed(
-    _ clock: any Clock<Duration> = ContinuousClock(), talks: Bool = true
+    _ clock: any Clock<Duration> = StoppedClock(), talks: Bool = true
   ) async throws -> Device {
     await daemon.turn {
       $0.bots = [
@@ -44,7 +42,7 @@ import XinuStore
     await daemon.turn {
       $0.script = { daemon, message, run in
         await daemon.run(run, .running, in: message.threadId)
-        var said = await botMessage(text, daemon)
+        var said = await botMessage(text, daemon, in: message.threadId)
         said.runId = run
         await daemon.add(message: said)
         await daemon.run(run, .succeeded, in: message.threadId)
@@ -53,7 +51,6 @@ import XinuStore
   }
 
   @Test func theAnswerComesBackAndNoFaceIsAsked() async throws {
-    defer { clean() }
     let phone = try await closed()
     await answers("At **nine**.")
     #expect(try await phone.client.ask(words) == .said("At **nine**.", in: thread))
@@ -67,14 +64,12 @@ import XinuStore
 
   @Test func aPhoneWithoutAMacSaysSo() async throws {
     let phone = Phone([], folder: folder)
-    defer { clean() }
     #expect(try await phone.client.ask(words) == .unpaired)
     #expect(await phone.client.bots().isEmpty)
   }
 
   /// Said on a train, then the app is ended. The words go once, when the Mac is there again.
   @Test func withoutAConnectionTheWordsWaitAndGoOnce() async throws {
-    defer { clean() }
     let phone = try await closed(QuickClock())
     await daemon.turn { $0.unreachable = .hostSilent }
     #expect(try await phone.client.ask(words, within: .milliseconds(300)) == .waits(thread))
@@ -88,9 +83,17 @@ import XinuStore
     await later.close()
   }
 
+  /// Asks, and lets the time for an answer pass once the Mac has the words.
+  private func askInVain(_ phone: Device, _ clock: StoppedClock) async throws -> Asked {
+    let asked = Task { try await phone.client.ask(words) }
+    try await eventually("the Mac has them") { clock.ended.contains(Workspace.askReach) }
+    clock.passes(Client.askLimit)
+    return try await asked.value
+  }
+
   @Test func aSlowBotGoesOnWithoutTheOneWhoAsked() async throws {
-    defer { clean() }
-    let phone = try await closed()
+    let clock = StoppedClock()
+    let phone = try await closed(clock)
     await daemon.turn {
       $0.script = { daemon, message, run in
         await daemon.run(run, .running, in: message.threadId)
@@ -99,13 +102,12 @@ import XinuStore
         await daemon.add(message: said)
       }
     }
-    #expect(try await phone.client.ask(words, within: .seconds(1)) == .going(thread))
+    #expect(try await askInVain(phone, clock) == .going(thread))
     #expect(await daemon.messages.first?.blocks == words)
   }
 
   @Test(arguments: [Needs.approval, .question, .signIn, .draftReview])
   func whatNeedsTheOwnerOpensTheAppAndSendsNoAnswer(_ needs: Needs) async throws {
-    defer { clean() }
     let phone = try await closed()
     await daemon.turn {
       $0.script = { daemon, message, run in
@@ -124,25 +126,25 @@ import XinuStore
 
   /// A helper ends such a wait, and not the owner.
   @Test func aWaitForAHelperIsNoWaitForTheOwner() async throws {
-    defer { clean() }
-    let phone = try await closed()
+    let clock = StoppedClock()
+    let phone = try await closed(clock)
     await daemon.turn {
       $0.script = { daemon, message, run in
         await daemon.run(run, .needsOwner, needs: .child, in: message.threadId)
       }
     }
-    #expect(try await phone.client.ask(words, within: .seconds(1)) == .going(thread))
+    #expect(try await askInVain(phone, clock) == .going(thread))
   }
 
   @Test func theFirstTalkBeginsOnlyWithTheMac() async throws {
-    defer { clean() }
     let phone = try await closed(talks: false)
     await answers("Hello.")
     await daemon.turn { $0.unreachable = .hostSilent }
-    #expect(try await phone.client.capture("Milk", within: .milliseconds(200)) == nil)
+    #expect(try await phone.client.capture("Milk", within: .zero) == nil)
     await daemon.turn { $0.unreachable = nil }
-    guard case .said("Hello.", _) = try await phone.client.ask(words, of: "sage") else {
-      Issue.record("no answer in the new talk")
+    let asked = try await phone.client.ask(words, of: "sage")
+    guard case .said("Hello.", _) = asked else {
+      Issue.record("no answer in the new talk, but \(asked)")
       return
     }
     #expect(await daemon.threads.map(\.space) == ["personal"])
@@ -152,7 +154,6 @@ import XinuStore
 
   /// Quick capture: the words stand in the field under what was there, and only a tap sends them.
   @Test func capturedWordsWaitInTheField() async throws {
-    defer { clean() }
     let phone = try await closed()
     #expect(try await phone.client.capture("Milk") == .thread(thread))
     #expect(try await phone.client.capture("Bread") == .thread(thread))
@@ -164,7 +165,6 @@ import XinuStore
 
   /// The owner opens the app while the bot is still at it. They do not wait for the end of the question.
   @Test func openingTheAppEndsTheWait() async throws {
-    defer { clean() }
     let phone = try await closed()
     await daemon.turn {
       $0.script = { daemon, message, run in

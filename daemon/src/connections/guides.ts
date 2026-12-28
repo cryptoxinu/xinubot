@@ -2,13 +2,15 @@ import type { Reader } from '../engine/rows.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import { untyped } from './bundle.ts';
 import type { Parts } from './parts.ts';
-import { descriptorOf, guideOf } from './registry.ts';
+import { beginning, descriptorOf, guideOf } from './registry.ts';
 import { type Access, draftOf } from './renewal.ts';
 import { changeRow, findRow, rowOf, stateOf } from './rows.ts';
-import type { Account, GuideAnswer, SetupGuide, SetupStep } from './types.ts';
+import type { Account, GuideAnswer, OwnStep, SetupGuide, SetupStep } from './types.ts';
 
 /** Both entries that the client file of Google holds. The app reads the file and shows neither. */
 const FROM_FILE = ['client_id', 'client_secret'] as const;
+/** Why the guide does not go on, and the step where it stands because of that. */
+type NotYet = Pick<OwnStep, 'missing' | 'found'> & { at: number };
 
 /** The guide that is open on this row, or null. */
 export function openGuide(a: Account): { guide: SetupGuide; at: number } | null {
@@ -58,7 +60,7 @@ export class Guides {
     if (open === null) return { status: 'ready' };
     const { guide } = open;
     let { at } = open;
-    let missing: string | null = null;
+    let said: Pick<OwnStep, 'missing' | 'found'> = {};
     // The owner has been at the page of the first step; what follows it is looked at.
     for (let isFirst = true; at < guide.steps.length; isFirst = false) {
       const step = guide.steps[at];
@@ -66,8 +68,7 @@ export class Guides {
       const met = await this.#look(row(), guide, step, { at, isFirst });
       if (met === 'waits') break;
       if (met !== 'done') {
-        missing = met.missing;
-        at = met.at;
+        ({ at, ...said } = met);
         break;
       }
       at += 1;
@@ -83,7 +84,7 @@ export class Guides {
     const own = await this.#ownPage(row(), guide.steps[at], at);
     return {
       ...{ status: 'step', step: { guide: guide.id, n: at + 1, of: guide.steps.length } },
-      ...(missing === null ? {} : { missing }),
+      ...said,
       ...(own === undefined ? {} : { url: own }),
     };
   }
@@ -93,13 +94,14 @@ export class Guides {
     guide: SetupGuide,
     step: SetupStep,
     { at, isFirst }: { at: number; isFirst: boolean },
-  ): Promise<'done' | 'waits' | { missing: string; at: number }> {
+  ): Promise<'done' | 'waits' | NotYet> {
     switch (step.kind) {
       case 'open':
       case 'copy':
       case 'admin':
         return isFirst ? 'done' : 'waits';
       case 'sign':
+        if (step.run === 'own') return (await this.#ownCheck(a, step, at)) === 'done' ? 'done' : 'waits';
         return this.#p.store().readTx((r: Reader) => signedItem(r, 'thing_setting', step.key)) === undefined
           ? 'waits'
           : 'done';
@@ -134,19 +136,25 @@ export class Guides {
 
   async #ownCheck(
     a: Account,
-    step: Extract<SetupStep, { kind: 'check' }>,
+    step: Extract<SetupStep, { kind: 'check' | 'sign' }>,
     at: number,
-  ): Promise<'done' | { missing: string; at: number }> {
+  ): Promise<'done' | NotYet> {
     const d = await descriptorOf(a);
     if (d === null) return { missing: 'This part of Xinu Bot is not there any more.', at };
+    const asks = beginning(d, a);
     const { entered = {} } = await this.#p.bundles.read(a.id);
     const c =
       stateOf(a).inForce > 0 ? await this.#access.credentials(a.id, true) : draftOf({ entries: entered });
     if (step.run === 'own') {
-      const { missing } = (await d.ownStep?.(a, c, at)) ?? {};
-      return missing === undefined ? 'done' : { missing, at };
+      const { missing, found, at: back = at } = (await d.ownStep?.(a, c, at)) ?? {};
+      if (missing === undefined && found === undefined) return 'done';
+      return {
+        ...{ at: back },
+        ...(missing === undefined ? {} : { missing }),
+        ...(found === undefined ? {} : { found }),
+      };
     }
-    return (await d.health(a, c)) === null ? 'done' : { missing: `${d.name} did not answer.`, at };
+    return (await asks.health(a, c)) === null ? 'done' : { missing: `${d.name} did not answer.`, at };
   }
 
   /** A page that the service makes for this one set-up. */

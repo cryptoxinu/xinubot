@@ -10,7 +10,7 @@ import { type Automation, type AutomationId, fileOf } from '../automation.ts';
 import { inForce } from '../holds.ts';
 import type { Parts } from '../parts.ts';
 import type { Reminders } from '../reminders.ts';
-import { type Stored, automationsWhere, findAutomation } from '../rows.ts';
+import { type Stored, automationsWhere, findAutomation, placeFor } from '../rows.ts';
 import { findSource } from '../triggers/port.ts';
 import type { Asked, Versions } from '../versions.ts';
 import { whenWords } from '../words.ts';
@@ -72,8 +72,11 @@ export class Ready {
     );
   }
 
+  #slug(r: Reader, bot: string, id: string, shows: Shows): string {
+    return placeFor(r, { bot, slug: this.#usualSlug(r, bot, id) }, shows).slug;
+  }
   /** Reserve both starter paths even on older homes where the morning file could not be indexed. */
-  #slug(r: Reader, bot: string, id: string): string {
+  #usualSlug(r: Reader, bot: string, id: string): string {
     if (!isStarter(id)) return id;
     const old = findAutomation(r, { bot, slug: id });
     if (old?.provenance === 'template') {
@@ -98,7 +101,7 @@ export class Ready {
     });
     const has = (i: Idea): Automation | undefined => {
       if (i.many === true) return undefined;
-      const slug = this.#slug(r, bot, i.id);
+      const slug = this.#slug(r, bot, i.id, shows);
       return running.find((a) => a.slug === slug);
     };
     return {
@@ -131,12 +134,12 @@ export class Ready {
     return `At most ${(cost.monthMicroMax / 1_000_000).toFixed(2)} USD a month.`;
   }
 
-  #filled(r: Reader, i: Idea, bot: string, b: Blanks): Filled {
+  #filled(r: Reader, i: Idea, bot: string, b: Blanks, shows: Shows = () => true): Filled {
     const space = this.#space(r, bot);
     const slug =
       i.many === true
         ? `${i.id}-${this.#o.p.newId('occ').slice('occ_'.length).toLowerCase()}`
-        : this.#slug(r, bot, i.id);
+        : this.#slug(r, bot, i.id, shows);
     return {
       ...{ at: this.#at(i.when, b.at), day: b.day ?? i.when.day ?? 0, about: this.#about(i, b.about) },
       ...{ slug, space, zone: ownerZone(r) },
@@ -168,12 +171,12 @@ export class Ready {
   }
 
   /** The one that was picked, as it would be. What is not offered to this bot now is not there. */
-  #made(r: Reader, id: string, q: ReadyRequest): Made {
+  #made(r: Reader, id: string, q: ReadyRequest, shows?: Shows): Made {
     this.#requireBot(r, q.bot);
     if (q.space !== this.#space(r, q.bot)) throw new XinuError('not_found', 'the space has changed');
     const idea = this.#offered(r, q.bot).find((i) => i.id === id);
     if (idea === undefined) throw new XinuError('not_found', 'this is not ready for that bot');
-    return idea.make(this.#filled(r, idea, q.bot, q));
+    return idea.make(this.#filled(r, idea, q.bot, q, shows));
   }
 
   /** What the owner sees of it before it is on. Nothing is kept, and what a model does is asked for by the owner alone. */
@@ -203,20 +206,25 @@ export class Ready {
       return {
         message: `Show me a table of receipts from my email over the last two days (${q.about?.trim() || 'all of them'}). Don’t save any rows.`,
       };
+    // The digest of a run comes from its check, which a talk has not.
+    if (id === 'slack-digest')
+      return {
+        message: 'What is new in Slack since yesterday? Start with what waits for an answer from me.',
+      };
     return { message: `Do this once now, so that I can see what “${name}” would be like. ${prompt ?? ''}` };
   }
 
-  /** One of this name that the owner made another way, or that this device may not hear of, is never written over. */
-  #requireOwn(r: Reader, id: AutomationId, space: string, shows: Shows): void {
+  /** One of this name that the owner made another way is never written over. */
+  #requireOwn(r: Reader, id: AutomationId, space: string): void {
     const there = findAutomation(r, id);
-    if (there !== null && (!shows(there) || there.space !== space || there.provenance !== 'template'))
+    if (there !== null && (there.space !== space || there.provenance !== 'template'))
       throw new XinuError('conflict', 'this bot has another automation of that name', { slug: id.slug });
   }
 
   /** Switches it on. What a model does waits for the signature of the owner, on the sheet that says all of it. */
   switchOn(t: Tx, id: string, q: ReadyRequest, from: Asked, shows: Shows): ReadyDone {
     const { versions, reminders } = this.#o;
-    const made = this.#made(t, id, q);
+    const made = this.#made(t, id, q, shows);
     if ('reminders' in made) {
       const space = this.#space(t, q.bot);
       return {
@@ -226,7 +234,7 @@ export class Ready {
       };
     }
     const { automation: a, addresses = [] } = made;
-    this.#requireOwn(t, { bot: q.bot, slug: a.slug }, q.space, shows);
+    this.#requireOwn(t, { bot: q.bot, slug: a.slug }, q.space);
     const given = addresses.map((url) => ({ url, from: 'owner' }));
     const done = versions.propose(t, a, { ...from, provenance: 'template', given });
     if (done.free) {

@@ -53,8 +53,9 @@ export async function untouched(
 /** Marks in both, through the product where it has a way, and both at work at the same time. */
 export async function fillBoth(pair: Pair): Promise<void> {
   const all = [pair.a, pair.b];
-  // Let the first start clear exports/ before putting a mark there.
+  // Let the first start clear exports/ and run/mac-files/ before putting a mark there.
   await Promise.all(all.map((i) => i.phone.call('GET', '/exports')));
+  await Promise.all(all.map((i) => i.allBegun()));
   for (const i of all) seedFiles(i);
   await Promise.all(all.map(seedRoutes));
 }

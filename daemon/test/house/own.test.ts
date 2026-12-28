@@ -619,6 +619,73 @@ test('daemon.house_own: a list that was asked for before the one that counts bri
   assert.equal(isMissed(), undefined);
 });
 
+/** The next answer to the list comes when the test says so, and is what the test says. The ones after it are good. */
+function holdsList(x: Awaited<ReturnType<typeof connected>>) {
+  const answer = Promise.withResolvers<{ status: number }>();
+  let lists = 0;
+  x.web.set('api.example.com/v1/things', async () => {
+    lists += 1;
+    const body = JSON.stringify({ things: x.things });
+    const { status } = lists === 1 ? await answer.promise : { status: 200 };
+    return { status, type: 'application/json', body: status === 200 ? body : '' };
+  });
+  return { isAsked: () => lists > 0, ends: (status: number) => answer.resolve({ status }) };
+}
+
+test('daemon.house_own: a check that was refused after a newer list came does not end the sign-in', async (t) => {
+  const x = await connected(t);
+  const held = holdsList(x);
+  const checked = x.a.check(x.id).catch((e: unknown) => ({ status: String(e) }));
+  await until('the check has asked', held.isAsked);
+  await x.d.phone.change('POST', '/house/read', { part: x.lamp().id });
+  held.ends(401);
+  assert.equal((await checked)['status'], 'connected');
+  assert.equal((await x.a.view(x.id))?.words, 'working');
+  assert.equal(x.lamp().reach, 'ok');
+});
+
+test('daemon.house_own: an act that was refused after a newer list came does not end the sign-in', async (t) => {
+  const x = await connected(t);
+  const answer = Promise.withResolvers<void>();
+  let isAsked = false;
+  x.web.set('api.example.com/v1/things/l1', async () => {
+    isAsked = true;
+    await answer.promise;
+    return { status: 401, body: '' };
+  });
+  const tapped = x.tap('on');
+  await until('the lamp was asked', () => isAsked);
+  await x.d.phone.change('POST', '/house/read', { part: x.lamp().id });
+  answer.resolve();
+  assert.equal(await tapped, 'refused');
+  assert.equal((await x.a.view(x.id))?.words, 'working');
+  // The next one is of now, and is believed.
+  assert.equal(await x.tap('on'), 'refused');
+  assert.notEqual((await x.a.view(x.id))?.words, 'working');
+});
+
+test('daemon.house_own: a list that was asked for before a check that failed does not say that all is well', async (t) => {
+  const x = await connected(t);
+  const { d, web } = x;
+  const { id } = x.lamp();
+  const late = Promise.withResolvers<void>();
+  let lists = 0;
+  web.set('api.example.com/v1/things', async () => {
+    lists += 1;
+    if (lists > 1) return { status: 503, body: '' };
+    await late.promise;
+    return { type: 'application/json', body: JSON.stringify({ things: x.things }) };
+  });
+  const read = d.phone.change('POST', '/house/read', { part: id }).catch(() => undefined);
+  await until('the first list is asked for', () => lists === 1);
+  await assert.rejects(x.a.check(x.id));
+  assert.equal(lists, 2);
+  assert.equal(x.lamp().reach, 'no_answer', 'the check has said so');
+  late.resolve();
+  await read;
+  assert.equal(x.lamp().reach, 'no_answer', 'the older answer says nothing of now');
+});
+
 test('daemon.house_own: a name that leads to this Mac or into the home is not followed, whenever it begins to', async (t) => {
   const x = await connected(t);
   const { net } = x.web;

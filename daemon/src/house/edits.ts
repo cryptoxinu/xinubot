@@ -56,6 +56,11 @@ export class Edits {
     if (p.runs !== undefined) set('runs', p.runs === '' ? null : p.runs);
     if (p.notCalled !== undefined)
       t.prepare('DELETE FROM house_names WHERE alias = ? AND part_id = ?').run([bareOf(p.notCalled), id]);
+    if (p.loudest !== undefined) {
+      if (!row.abilities.includes('media')) throw new XinuError('invalid_argument', 'this makes no sound');
+      row.limits = { ...row.limits, loudest: p.loudest };
+      set('limits', JSON.stringify(row.limits));
+    }
     if (p.leaveAlone !== undefined) set('leave_alone', p.leaveAlone ? 1 : 0);
     if (p.order !== undefined) set('ord', p.order);
     // The one place that both ways to say it pass, the app's and the bot's.

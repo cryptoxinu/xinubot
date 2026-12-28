@@ -174,6 +174,9 @@ test('embedder.sandbox: no network, and nothing to read or write but its own', (
   const p = profileFor({ program: '/x/llama-server', file: '/x/m.gguf', socket: '/d/run/embed.sock' });
   assert.match(p, /^\(version 1\)\n\(deny default\)/);
   assert.match(p, /\(deny network\*\)/);
+  // Rules that are taken in from elsewhere say what they like.
+  assert.doesNotMatch(p, /import/);
+  assert.doesNotMatch(p, /allow mach-lookup/);
   assert.deepEqual(p.match(/file-write\*[^\n]*/g), ['file-write* (literal "/d/run/embed.sock"))']);
   assert.match(profileFor({ program: '/a"b', file: '', socket: '' }), /"\/a\\"b"/);
 });

@@ -6,7 +6,7 @@ import type { Tool, ToolContext, ToolResult } from '../../tools/types.ts';
 import { webResult } from '../../web/results.ts';
 import { CANNOT, answered, askFirst } from '../first-ask.ts';
 import { asItLeaves, lookupFacts } from '../leaving.ts';
-import { LOOKS_UP, type LookupParts, answerWith, object, unitsFor } from '../parts.ts';
+import { LOOKS_UP, type LookupParts, answerWith, askerOf, object, unitsFor } from '../parts.ts';
 import { SERVICES } from '../services.ts';
 import { UNITS, type Units } from '../units.ts';
 import type { Point } from '../weather/forecast.ts';
@@ -52,7 +52,7 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
       ...(args.kind === undefined ? {} : { kind: args.kind }),
       ...(near !== undefined ? { near: { text: near } } : here === null ? {} : { near: { point: here } }),
     };
-    const looked = await p.finder.find(wish, { space: ctx.space, signal: ctx.signal });
+    const looked = await p.finder.find(wish, askerOf(p, ctx));
     if (looked.unknownArea === true)
       return webResult({
         found: false,

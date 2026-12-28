@@ -4,7 +4,7 @@ import type { MessageBlock } from '@xinu/proto';
 import type { Tx } from '../../src/store/index.ts';
 import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
-import { captureLab, item, row } from '../support/capture-lab.ts';
+import { captureLab, isOver, item, row } from '../support/capture-lab.ts';
 import { DEVICE, typed } from '../support/temp-store.ts';
 import { registerSpaceGate } from '../../src/engine/registry.ts';
 import { registeringAs } from '../../src/registry.ts';
@@ -243,6 +243,7 @@ test('capture.never_lost: a timeout, no provider, a broken answer and a stop lea
 test('capture.no_double: said three times, to two bots, in other casing and as a day: one row', async (t) => {
   const s = captureLab(t);
   const [one, two] = [s.chat({ bot: 'one' }), s.chat({ bot: 'two' })];
+  s.settles = (_, words) => isOver(words);
   const say = async (chat: string, value: string): Promise<void> => {
     const updates = value.includes('20 Nov') ? row(s.facts()[0]?.value ?? '') : null;
     s.writer = finds(item({ subject: 'boiler', predicate: 'service', value, updates }));
@@ -315,6 +316,7 @@ test('rows.closed: a thing that is no longer so, one that was so, and a promise 
   );
   await s.say(chat, 'I use the south office. I will send the deck.');
   const [office, deck] = s.facts();
+  s.settles = (_, words) => isOver(words);
   s.writer = finds(item({ predicate: 'office', value: 'the north office', stance: 'past' }));
   await s.say(chat, 'Until March I used the north office');
   assert.equal(s.facts('valid_to IS NULL')[0]?.value, 'the south office');
@@ -325,7 +327,7 @@ test('rows.closed: a thing that is no longer so, one that was so, and a promise 
     item({ kind: 'promise', value: '', stance: 'done', updates: deck?.id ?? '', span: 'the deck' }),
   );
   await s.say(chat, 'I gave up the office, and the deck is out.');
-  assert.equal(s.facts("valid_to IS NULL AND kind = 'fact'")[0]?.value, '(none)');
+  assert.equal(s.facts("valid_to IS NULL AND predicate = 'place/office'")[0]?.value, '(none)');
   assert.equal(s.facts(`id = '${deck?.id}'`)[0]?.open, false);
   assert.deepEqual(s.cards(), []);
 });
@@ -372,6 +374,7 @@ test('capture.no_double: two things that can both be so stand side by side, and 
   await say('My dentist is Dr Pell', 'dentist', 'Dr Pell');
   await say('My doctor is Dr Moss', 'doctor', 'Dr Moss');
   await say('I like tea', 'likes', 'tea');
+  s.settles = (_, words) => isOver(words);
   for (const [text, predicate, value, old] of [
     ['My dentist is Dr Orr', 'dentist', 'Dr Orr', 'Dr Pell'],
     ['I like coffee instead of tea', 'likes', 'coffee', 'tea'],
@@ -379,7 +382,14 @@ test('capture.no_double: two things that can both be so stand side by side, and 
     s.writer = finds(item({ predicate, value, updates: row(old) }));
     await s.say(chat, text);
   }
-  assert.deepEqual(inForce(s), [
+  // Of health the owner says it themselves.
+  const [card, ...more] = s.cards();
+  assert.deepEqual(more, []);
+  const [yes = ''] = (card?.body['options'] ?? []) as string[];
+  await s.tap(card?.id ?? '', yes);
+  // What stood beside another keeps its own key once it is the only one.
+  const keys = inForce(s).map((x) => x.replace(/dentist_~\w+/, 'dentist'));
+  assert.deepEqual(keys, [
     ...[`owner | child/${valueKey('Leo')} | Leo`, `owner | child/${valueKey('Max')} | Max`],
     ...['owner | doctor | Dr Moss', 'owner | doctor/dentist | Dr Orr'],
     `owner | preference/${valueKey('coffee')} | coffee`,
@@ -398,6 +408,7 @@ test('capture.possessive: "Biscuit\'s vet" names Biscuit, so the next value take
   ];
   await s.say(s.chat(), "Biscuit's vet is the Harbour Clinic.");
   assert.deepEqual(s.facts('unsure = 1'), [], 'it was no guess');
+  s.settles = (_, words) => isOver(words);
   await s.say(s.chat(), 'Biscuit’s vet is Dr Moss now.');
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => f.value),

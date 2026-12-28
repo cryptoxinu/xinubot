@@ -210,7 +210,7 @@ test('grants.private: one for a task of a talk that is private to another device
   const { label } = p.tx((tx) => tx.prepare('SELECT label FROM accounts WHERE id = ?').get([p.mail])) ?? {};
   assert.ok(typeof label === 'string' && here[standing].place === label && here[own].place === label);
   const { words = '', ...rest } = there[own] ?? { id: own };
-  assert.match(words, /^A permission for one task/);
+  assert.equal(words, 'A permission for work of a talk that is only on another device.');
   assert.deepEqual(Object.keys(rest).sort(), ['counts', 'id', 'notAfter', 'state', 'uses']);
   await p.route('POST /grants/{id}/revoke', { params: { id: own }, body: {} }, p.context(mac));
   assert.equal(p.grantRow(own).state, 'revoked');

@@ -3,6 +3,7 @@ import { validateTermDraft } from '@xinu/proto/validators';
 import { readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { omit } from '../../policy/case.ts';
+import { forRun } from '../../policy/mandates/audience.ts';
 import { termLine } from '../../policy/mandates/lines.ts';
 import type { Mandates } from '../../policy/mandates/index.ts';
 import { calendarSubjectRule } from '../../policy/registries.ts';
@@ -100,14 +101,15 @@ export function mandateTool(o: {
     return { ...made, status: 'waiting for the owner, who alone can sign it' };
   }
 
-  /** Of a bound run its own mandate alone, and of any other those of this bot in this space. */
+  /** Of a bound run its own mandate alone, and of any other those of this bot in this space that its talk may know of. */
   function status(ctx: ToolContext): JsonObject {
     return o.store().readTx((r) => {
       const bound = readRun(r, ctx.runId).mandate;
       const mine = bound === undefined ? { bot: ctx.bot, space: ctx.space } : undefined;
+      const own = forRun(r, ctx.runId);
       const found = o
         .mandates()
-        .view(r, mine)
+        .view(r, mine, (whose) => bound !== undefined || whose === null || whose === own)
         .filter((m) => (bound === undefined ? m.state === 'in_force' : m.mandateId === bound));
       return { bound: bound !== undefined, mandates: found.map(shown) };
     });

@@ -93,6 +93,8 @@ export interface Outcome {
   around?: Around[];
   /** How many automations that are switched on came out of the chat. */
   begun?: number;
+  /** The next times at which these begin by the clock, counted from the end of the run. */
+  due?: number[];
   /** Of a task with a calendar: its events as they are now, and everybody whom the service wrote to about one. */
   calendar?: {
     events: { id: string; title: string; start: string; end: string; zone: string }[];

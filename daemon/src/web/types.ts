@@ -1,3 +1,5 @@
+import type { Audience } from '../engine/automation-visibility.ts';
+
 export type Freshness = 'day' | 'week' | 'month' | 'year';
 export interface SearchOpts {
   maxResults: number;
@@ -58,6 +60,8 @@ export interface Question {
   words: string;
   opts: SearchOpts;
 }
+/** `audience`: whose kept answers it may have, and who may have its own. */
+export type Asked = Question & { audience: Audience };
 export type Found = SearchResult[] | XPost[];
 /** Why a way is not taken for this question. */
 export interface Skip {
@@ -86,7 +90,7 @@ export interface Answer {
 export interface Ladder {
   /** L17 registers rungs 5 to 7. */
   register(r: Rung): void;
-  ask(q: Question): Promise<Answer>;
+  ask(q: Asked): Promise<Answer>;
 }
 
 export type Outcome = 'ok' | 'payment' | 'rate_limit' | 'auth' | 'server' | 'timeout';

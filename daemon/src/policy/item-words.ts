@@ -4,6 +4,7 @@ import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.
 import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
+import { NOTES_KEYS } from './notes-items.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 import { slackItemIn } from './slack-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
@@ -45,8 +46,6 @@ const ACTS: Readonly<Record<string, string>> = {
   'mail.archive': 'archive your mail',
   'mail.label': 'label your mail',
   'mail.leave_list': 'ask mailing lists to take you off',
-  'notes.create': 'create notes',
-  'notes.append': 'add to your notes',
   'reminders.create': 'create reminders',
   'reminders.update': 'change your reminders',
   'schedule.create': 'create automations',
@@ -60,6 +59,7 @@ const ACTS: Readonly<Record<string, string>> = {
   'shell.run': 'run commands on your Mac',
   'sign_in.*': 'sign in to your accounts',
   'slack.react': 'react in Slack',
+  'system.propose': 'put code to work that then runs by itself',
   'web_fetch.*': 'open web addresses',
   'web_fetch.fetch': 'open web addresses',
   'web_search.*': 'search the web',
@@ -123,7 +123,7 @@ function access(key: string, value: Json): string {
   return typeof said === 'object' && said !== null ? `${who} has full access` : `${who} asks you first`;
 }
 
-function setting(key: string, value: Json): string {
+function setting(key: string, value: Json, called?: string): string {
   if (isAccessKey(key) || SEND_KEY.test(key)) return access(key, value);
   if (key === 'undo_seconds') return `What is sent waits ${said(value)} seconds, so that you can undo it`;
   if (isLocalOnlyKey(key)) {
@@ -151,6 +151,10 @@ function setting(key: string, value: Json): string {
     return value === null
       ? 'Xinu Bot may no longer read the chats of your Telegram bot'
       : SETUP_WORDS.replace(/\.$/, '');
+  if (key.startsWith(NOTES_KEYS))
+    return value === null
+      ? `Your bots may no longer read notes through ${called ?? 'this Notes connection'}`
+      : "Your bots may read your notes in Apple's Notes";
   const slack = slackItemIn(key);
   if (slack?.of === 'starts_work')
     return `New messages in one of your Slack accounts ${value === true ? 'may start work' : 'start no work any more'}`;

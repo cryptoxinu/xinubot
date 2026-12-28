@@ -2,9 +2,11 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { currencyOf } from '../documents/formats.ts';
 import type { WholeCell, WholeTable } from '../documents/query/whole.ts';
 import type { TableRef } from '../documents/types.ts';
+import { audienceOfThreads, mayHear } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { switchedOff } from '../routes.ts';
+import { audienceOf } from '../scheduler/rows.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { findCollection } from '../trackers/rows.ts';
@@ -157,7 +159,7 @@ function cellOf(f: FieldDef, v: Json | undefined, names: ReadonlyMap<string, str
 
 async function readReminders(
   { days }: JsonObject,
-  { host, bot, space, zone, today }: SourceContext,
+  { host, bot, space, zone, today, call }: SourceContext,
 ): Promise<Read | null> {
   const reminders = host.optional('reminders');
   if (reminders === null) return null;
@@ -173,7 +175,11 @@ async function readReminders(
           .toString()
       : null;
   const rows = host.store
-    .readTx((r) => reminders.list(r, bot, [space]))
+    .readTx((r) => {
+      // The view is read by whoever reads its talk.
+      const there = audienceOfThreads(r, [call.threadId]);
+      return reminders.list(r, bot, [space], (s) => mayHear(there, audienceOf(r, s)));
+    })
     .toSorted((a, b) => (a.nextAt ?? 0) - (b.nextAt ?? 0))
     .flatMap(({ slug, text: words, nextAt, every, held }): Held[] => {
       const at = nextAt === null ? null : wall(nextAt);

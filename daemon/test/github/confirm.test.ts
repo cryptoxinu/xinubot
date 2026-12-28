@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Json } from '@xinu/proto';
 import type { Credentials } from '../../src/connections/types.ts';
 import { GitHubClient } from '../../src/connectors/github/client.ts';
 import { type GitHubTurn, githubConfirm, githubRecheck } from '../../src/connectors/github/confirm.ts';
-import type { State } from '../../src/connectors/github/watcher-state.ts';
+import { type State, withdraw } from '../../src/connectors/github/watcher-state.ts';
 import { type GitHubWatch, githubLook } from '../../src/connectors/github/watcher.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Ask, Got } from '../../src/web/http.ts';
@@ -27,6 +28,8 @@ const pull = {
   id: 31,
   number: 4,
   state: 'open',
+  base: { repo: { id: 11 } },
+  head: { repo: { id: 11 } },
   requested_reviewers: [{ id: 7 }],
   author_association: 'MEMBER',
 };
@@ -35,6 +38,7 @@ const run = {
   run_attempt: 2,
   run_number: 15,
   workflow_id: 8,
+  repository: { id: 11 },
   head_repository: { id: 11 },
   actor: { id: 7 },
   head_branch: 'topic/&status=queued',
@@ -72,7 +76,7 @@ function start(...answers: unknown[]) {
     },
   };
   const clock = new FakeClock();
-  const client = new GitHubClient({ http, clock, repos: [repo] });
+  const client = new GitHubClient({ http, clock, repos: watch.repos });
   return {
     client,
     clock,
@@ -102,14 +106,14 @@ test('github.stale: an open direct review and the same failing attempt keep only
 });
 
 test('github.stale: withdrawn, team only, closed, replaced and outside requests no longer count', async () => {
+  const withdrawn = [{ repo: 11, id: 31, request: 1, at: new FakeClock().now() }];
   for (const change of [
     { requested_reviewers: [] },
     { requested_reviewers: [{ id: 9 }], requested_teams: [{ id: 7 }] },
     { state: 'closed' },
-    { id: 32 },
-    { number: 5 },
-    { author_association: 'CONTRIBUTOR' },
-  ]) {
+  ])
+    assert.deepEqual(await start({ ...pull, ...change }).confirm(review), { keys: [], withdrawn });
+  for (const change of [{ id: 32 }, { number: 5 }, { author_association: 'CONTRIBUTOR' }]) {
     assert.deepEqual(await start({ ...pull, ...change }).confirm(review), { keys: [] });
   }
 });
@@ -193,9 +197,7 @@ test('github.stale: a missing resource waits separately only if another firing c
     keys: [check],
     later: [review],
   });
-  await assert.rejects(start(404, { ...pull, state: 'closed' }).confirm(check, review), {
-    code: 'not_found',
-  });
+  await assert.rejects(start(404, { ...pull, id: 32 }).confirm(check, review), { code: 'not_found' });
 });
 
 test('github.stale: a refused or unreadable resource waits alone, whichever is read first', async () => {
@@ -219,9 +221,17 @@ test('github.stale: a refused or unreadable resource waits alone, whichever is r
 });
 
 test('github.stale: a refused resource beside one that is gone is unknown, never gone', async () => {
-  const closed = { ...pull, state: 'closed' };
-  await assert.rejects(start(451, closed).confirm(check, review), { code: 'provider_error', status: 451 });
-  await assert.rejects(start(closed, 451).confirm(review, check), { code: 'provider_error', status: 451 });
+  const other = { ...pull, id: 32 };
+  await assert.rejects(start(451, other).confirm(check, review), { code: 'provider_error', status: 451 });
+  await assert.rejects(start(other, 451).confirm(review, check), { code: 'provider_error', status: 451 });
+  // What was withdrawn has to be written down, so there is an answer then. The other one still waits.
+  for (const [first, second, ...keys] of [
+    [451, { ...pull, state: 'closed' }, check, review],
+    [{ ...pull, state: 'closed' }, 451, review, check],
+  ] as const) {
+    const found = await start(first, second).confirm(...keys);
+    assert.deepEqual([found.keys, found.later, found.withdrawn?.length], [[], [check], 1]);
+  }
 });
 
 test('github.stale: an account or transport error after a refused resource stops the batch', async () => {
@@ -311,8 +321,9 @@ test('github.stale: a mark that lost its firing: only GitHub can end the request
     await assert.rejects(ask([key], pull), { code: 'tool_failed' });
     for (const change of [{ requested_reviewers: [] }, { state: 'closed' }]) {
       const gone = { ...pull, ...change };
-      assert.deepEqual(await ask([key, check], gone, run, successes()), { keys: [check] });
-      assert.deepEqual(await ask([key], gone), { keys: [] });
+      assert.deepEqual((await ask([key, check], gone, run, successes())).keys, [check]);
+      const { later, ...found } = await ask([key], gone);
+      assert.deepEqual([found.keys, later, found.withdrawn?.length], [[], undefined, 1]);
     }
     assert.deepEqual(githubRecheck(armed, watch.account, [key, check]), { keys: [check], unknown: true });
   }
@@ -341,8 +352,55 @@ function slowly(takes: (run: number) => number) {
       });
     },
   };
-  return { clock, sent, client: new GitHubClient({ http, clock, repos: [repo] }) };
+  return { clock, sent, client: new GitHubClient({ http, clock, repos: watch.repos }) };
 }
+
+test('github.fair: the reads of a confirmation are limited, and a busy repository leaves the others their share', async () => {
+  const two = 'example/other';
+  const repos = { ...watch.repos, [two]: { id: 12, defaultBranch: 'main' } };
+  const sent: string[] = [];
+  const http = {
+    ask({ url }: Ask): Promise<Got> {
+      sent.push(url.pathname);
+      const id = Number(/\/runs\/(\d+)$/.exec(url.pathname)?.[1]);
+      const own = { id: url.pathname.includes(two) ? 12 : 11 };
+      const body = id ? { ...run, id, repository: own, head_repository: own } : successes();
+      return Promise.resolve({ status: 200, headers: {}, body: Buffer.from(JSON.stringify(body)) });
+    },
+  };
+  const clock = new FakeClock();
+  const client = new GitHubClient({ http, clock, repos });
+  const busy = checks(30);
+  const quiet = checks(2).map((key) => key.replace(':11:', ':12:'));
+  const turn: GitHubTurn = {};
+  const confirm = (keys: string[]) =>
+    githubConfirm(client, c, { ...watch, repos }, keys, position, clock, turn);
+  const first = await confirm([...busy, ...quiet]);
+  assert.equal(sent.length, 40);
+  assert.deepEqual(first, { keys: [...busy.slice(0, 18), ...quiet], later: busy.slice(18) });
+  assert.equal(turn.next, busy[18]);
+  assert.deepEqual(await confirm(busy.slice(18)), { keys: busy.slice(18) });
+});
+
+test('github.withdrawn: what GitHub said at the confirmation is in the position, so the next request counts', async () => {
+  const { client, clock } = start({ ...pull, requested_reviewers: [] });
+  await clock.advance(1000);
+  const { withdrawn = [] } = await githubConfirm(client, c, watch, [review], position, clock);
+  const known = withdraw(position, watch.account, withdrawn);
+  const again = { items: [{ id: 31, number: 4, insider: true }], etag: null, more: false };
+  const look = (from: Json) =>
+    githubLook(watch, from, { [repo]: { reviews: { ownerId: 7, page: again } } }, clock.now() + 1000);
+  assert.deepEqual(look(position).firings, [], 'without it the two requests look like one');
+  const [firing, ...others] = look(known).firings;
+  // The list was read long before, so the key carries the time of the withdrawal.
+  assert.ok(firing?.key.endsWith(`:review:31:4:2:${clock.now()}`), firing?.key);
+  assert.deepEqual(others, []);
+  // A look that saw the request after the question knows better, and another account has another position.
+  const later = look(known).state;
+  assert.deepEqual(withdraw(later, watch.account, withdrawn), later);
+  assert.deepEqual(withdraw(position, 'other', withdrawn), position);
+  assert.equal(withdraw(null, watch.account, withdrawn), null);
+});
 const checks = (count: number) =>
   Array.from({ length: count }, (_, i) => check.replace(':50:', `:${50 + i}:`));
 

@@ -1,0 +1,153 @@
+import Foundation
+import XinuCards
+import XinuProtocol
+import XinuSync
+
+/// The conversations of one account, and what the owner lets bots do in each, before anything is signed.
+struct ConversationChoices: Equatable {
+  enum Access: CaseIterable, Equatable {
+    case read, write, closed
+
+    /// As the daemon takes it. A conversation without a setting of its own is read.
+    var value: JSONValue {
+      switch self {
+      case .read: .null
+      case .write: .string("write")
+      case .closed: .string("none")
+      }
+    }
+    var words: String {
+      switch self {
+      case .read: "Read only"
+      case .write: "Read and post"
+      case .closed: "Closed"
+      }
+    }
+    /// Over those that are so now.
+    var heading: String {
+      switch self {
+      case .read: "Bots read these"
+      case .write: "Bots may post here"
+      case .closed: "Closed to bots"
+      }
+    }
+
+    fileprivate init?(_ access: ConnectionChoice.Access?) {
+      guard let access else { return nil }
+      switch access {
+      case .read: self = .read
+      case .write: self = .write
+      case .none: self = .closed
+      case .unknown: return nil
+      }
+    }
+  }
+
+  struct Place: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let kind: String
+    /// Somebody of another company reads it too.
+    let isShared: Bool
+    let key: String
+    /// As it is signed, and as the owner wants it.
+    let given: Access
+    var access: Access
+    var isEdited: Bool { access != given }
+
+    /// What kind of conversation it is, where its name does not say it.
+    var note: String? {
+      let what: String? =
+        switch kind {
+        case "private": "Private"
+        case "dm": "Direct message"
+        case "group_dm": "Group message"
+        default: nil
+        }
+      let parts = [what, isShared ? "People of another company read it" : nil].compactMap(\.self)
+      return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+  }
+
+  /// So many changes stand on one sheet to be read and signed.
+  static let mostAtOnce = 20
+
+  var places: [Place]
+  let incomplete: Bool
+
+  /// One of which this app cannot say what bots may do there is left out.
+  init(_ choices: [ConnectionChoice], incomplete: Bool = false) {
+    self.incomplete = incomplete
+    places = choices.compactMap { choice in
+      guard let key = choice.setting, let access = Access(choice.access) else { return nil }
+      return Place(
+        id: choice.id, title: choice.title, kind: choice.kind, isShared: choice.external == true,
+        key: key, given: access, access: access)
+    }
+    .sorted { one, other in
+      (one.isDirect ? 1 : 0, one.title.lowercased()) < (
+        other.isDirect ? 1 : 0, other.title.lowercased()
+      )
+    }
+  }
+
+  var edited: [Place] { places.filter(\.isEdited) }
+  var isTooMuch: Bool { edited.count > Self.mostAtOnce }
+  var canGoOn: Bool { !edited.isEmpty && !isTooMuch }
+
+  /// Under what counts now, so that no row moves away under the finger that has just changed it.
+  func places(now access: Access, named words: String) -> [Place] {
+    let wanted = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    let id = wanted.uppercased()
+    var matches = places.filter { place in
+      place.given == access && (place.id == id || place.titleMatches(wanted))
+    }
+    // Keep the exact room above the row limit without reordering the other matches or the edits.
+    if !id.isEmpty, let index = matches.firstIndex(where: { $0.id == id }), index > 0 {
+      let exact = matches.remove(at: index)
+      matches.insert(exact, at: 0)
+    }
+    return matches
+  }
+
+  func lookupID(for words: String) -> String? {
+    let id = words.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    guard incomplete, id.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil,
+      !places.contains(where: { $0.id == id })
+    else { return nil }
+    return id
+  }
+
+  mutating func choose(_ access: Access, in id: String) {
+    guard let index = places.firstIndex(where: { $0.id == id }) else { return }
+    places[index].access = access
+  }
+
+  var items: [PolicyNow.Item] {
+    edited.map { PolicyNow.Item(kind: "thing_setting", key: $0.key, value: $0.access.value) }
+  }
+}
+
+extension ConversationChoices.Place {
+  fileprivate var isDirect: Bool { kind == "dm" || kind == "group_dm" }
+
+  fileprivate func titleMatches(_ wanted: String) -> Bool {
+    wanted.isEmpty
+      || title.range(
+        of: wanted, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil
+  }
+}
+
+extension ConnectionWords {
+  static func conversations(_ s: String) -> String { "Conversations in \(s)" }
+  static let whatConversations =
+    "Your bots read these unless you close them. They post only where you let them."
+  static let conversationsCount = "What you change here counts once you have signed it."
+  static let noConversations = "You are in no conversation there yet."
+  static let noSuchConversation = "No conversation has this name."
+  static let tooManyConversations =
+    "That is more than \(ConversationChoices.mostAtOnce) at a time. Sign some of them first."
+  static func moreConversations(_ count: Int) -> String {
+    count == 1 ? "1 more. Search for its name." : "\(count) more. Search for a name."
+  }
+}

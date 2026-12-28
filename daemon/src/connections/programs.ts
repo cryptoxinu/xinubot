@@ -50,6 +50,19 @@ async function accessesOf(rows: readonly Account[]): Promise<Access[]> {
   return all;
 }
 const placeOf = (q: OAuthRequest): string | undefined => q.issuer ?? q.endpoints?.token;
+/** As whom a sign-in is known, and where. Null: no program signs in, as with a key. */
+export function programOf(q: OAuthRequest, client: string | undefined): string | null {
+  const place = placeOf(q);
+  return place === undefined || client === undefined ? null : JSON.stringify([place, client]);
+}
+/** The same of access that is in a bundle or in the memory of this process. */
+export async function programWith(
+  root: Account,
+  registration: Record<string, string> | undefined,
+): Promise<string | null> {
+  const { q } = await serviceOf(root);
+  return programOf(q, await programIn(q, () => Promise.resolve(registration)));
+}
 /** Whoever was registered in the place of the document is known there under that name alone. */
 async function programIn(
   q: OAuthRequest,

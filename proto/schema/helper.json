@@ -337,7 +337,7 @@
       }
     },
     "HostPowerState": {
-      "description": "Null for what could not be read. percent is null for a Mac without a battery too.",
+      "description": "Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.",
       "type": "object",
       "additionalProperties": false,
       "required": ["onMains", "hasBattery", "percent"],
@@ -345,7 +345,8 @@
         "onMains": { "type": "boolean", "x-nullable": true },
         "hasBattery": { "type": "boolean", "x-nullable": true },
         "percent": { "type": "integer", "minimum": 0, "maximum": 100, "x-nullable": true },
-        "minutesLeft": { "type": "integer", "minimum": 0 }
+        "minutesLeft": { "type": "integer", "minimum": 0 },
+        "n": { "type": "integer", "minimum": 0 }
       }
     },
     "KeepAwakeParams": {
@@ -560,13 +561,14 @@
       }
     },
     "UpdateOrderParams": {
-      "description": "The owner's word for one build, as it comes in. It counts for this digest, for a day and one install.",
+      "description": "The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. until: the end of the night that it was given for. From then on Xinu Host does not begin with it. None: the owner wants it now.",
       "type": "object",
       "additionalProperties": false,
       "required": ["authority", "release"],
       "properties": {
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
-        "release": { "$ref": "#/$defs/ReleaseEntry" }
+        "release": { "$ref": "#/$defs/ReleaseEntry" },
+        "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "UpdateBuildParams": {
@@ -826,13 +828,14 @@
       }
     },
     "StageKeepParams": {
-      "description": "Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer.",
+      "description": "Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. `ownerPub`: as `vault.seal` takes it. The same `op` gets the same answer.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stageId", "op", "item"],
       "properties": {
         "stageId": { "$ref": "#/$defs/StageId" },
         "op": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
         "item": { "$ref": "common.json#/$defs/ItemId" },
         "known": { "$ref": "#/$defs/VaultKnown" }
       }

@@ -10,41 +10,9 @@ import XinuVerify
 @testable import XinuSync
 
 /// A Mac and a phone of one owner on one daemon, each with its own store and its own engine (L35, slice a). What both
-/// do with unsent words and with read marks is in `OwnerStateTests`.
-@MainActor @Suite struct TwoClientTests {
-  private let daemon = FakeDaemon()
-
-  @MainActor private struct Side {
-    let device: Device
-    let workspace: Workspace
-    var store: Store { workspace.store }
-  }
-
-  private func side(_ id: DeviceId) async throws -> Side {
-    let device = try await Device(daemon, id: id)
-    return Side(device: device, workspace: try await device.open())
-  }
-
-  private func both(_ card: CardRecord) async throws -> (mac: Side, phone: Side) {
-    await daemon.add(thread: plainThread())
-    await daemon.add(card: card)
-    let (mac, phone) = (try await side("dev_1"), try await side("dev_2"))
-    for one in [mac, phone] {
-      try await eventually("the card is here") { try await one.store.card(card.id) != nil }
-    }
-    return (mac, phone)
-  }
-
-  private func card(
-    _ body: CardRecord.Body, by creator: CardFields.CreatedBy = .bot
-  ) -> CardRecord {
-    CardRecord(id: "crd_1", threadId: thread, state: .open, createdBy: creator, body: body)
-  }
-
-  private var question: CardRecord {
-    card(
-      .question(QuestionCard(prompt: "Which day?", options: ["Mon", "Tue"], allowFreeText: false)))
-  }
+/// do with unsent words and with read marks is in `OwnerStateTests`, and what may take a second in `OneSecondTests`.
+@MainActor @Suite(.closesFirst) struct TwoClientTests: TwoClients {
+  let daemon = FakeDaemon()
 
   private func approval() throws -> CardRecord {
     let content = ActionContent(
@@ -57,13 +25,6 @@ import XinuVerify
           digestInput: try canonicalJson(content), expiresAt: Date().millis + 600_000,
           epoch: 1, policyVersion: 1, rule: "", floor: false, earlier: [],
           choices: [.once, .never, .deny], covers: [])), by: .engine)
-  }
-
-  private func answer(_ side: Side, _ fields: JSONObject) async throws {
-    try await side.workspace.outbox.enqueue(
-      Mutation(
-        kind: .answer, route: "POST /cards/crd_1/answer", body: ["answer": .object(fields)],
-        threadId: thread, cardId: "crd_1"))
   }
 
   private func sign(_ card: CardRecord, _ side: Side) async throws {
@@ -150,93 +111,6 @@ import XinuVerify
     for one in [mac, phone] { await one.workspace.close() }
   }
 
-  // MARK: Notices (rule 28)
-
-  enum Ending: CaseIterable, Sendable { case seen, answered, dismissed }
-
-  /// What was seen, answered or put away on the phone stands on the Mac no longer than a second.
-  @Test(arguments: Ending.allCases) func aNoticeGoesOnTheOtherDevice(_ end: Ending) async throws {
-    let notice = card(.notice(NoticeCard(code: "sample", text: "Done", actions: [])))
-    let (mac, phone) = try await both(end == .dismissed ? notice : question)
-    let there = mac.device.notifier
-    there.show(Notice(id: "crd_1", title: "", body: ""))
-    there.show(Notice(id: "crd_2", title: "", body: ""))
-    try await eventually("one waits") { there.state.withLock { $0.badge } == 1 }
-    let clock = ContinuousClock()
-    let start = clock.now
-    switch end {
-    case .seen: #expect(await phone.workspace.seen(question))
-    case .answered: try await answer(phone, ["option": .string("Mon")])
-    case .dismissed: try await answer(phone, ["action": .string("dismiss")])
-    }
-    let left = end == .seen ? 1 : 0
-    try await eventually("it is gone, and the number is right") {
-      there.delivered() == ["crd_2"] && there.state.withLock { $0.badge } == left
-    }
-    #expect(clock.now - start < .seconds(1))
-    for one in [mac, phone] { await one.workspace.close() }
-  }
-
-  // MARK: In step
-
-  /// When the first look at a talk held an event.
-  @MainActor private final class Looks {
-    var all: [(seq: Int, at: Millis)] = []
-    func first(with seq: Int) -> Millis? { all.first { $0.seq >= seq }?.at }
-  }
-
-  /// `OneSecond`: 200 changes each way while bots write in three other talks. 95 in 100 are there within a second.
-  @Test func aChangeIsOnTheOtherDeviceWithinASecond() async throws {
-    let (mac, phone) = try await both(question)
-    let talks = (2...4).map { "thr_01JZ000000000000000000000\($0)" }
-    for id in talks { await daemon.add(thread: plainThread(id)) }
-    let writing = Task { [daemon] in
-      while !Task.isCancelled {
-        for id in talks {
-          let words = MessageDelta(messageId: "msg_\(id)", blockIndex: 0, text: "Some more words. ")
-          await daemon.say(LiveFrame(threadId: id, payload: .messageDelta(words)))
-        }
-        try? await Task.sleep(for: .milliseconds(20))
-      }
-    }
-    let looks = [Looks(), Looks()]
-    let looking = zip([mac, phone], looks).map { side, looks in
-      Task {
-        for await content in side.store.observeThread(thread, limit: 5) {
-          if let seq = content.lastSeq { looks.all.append((seq, Date().millis)) }
-        }
-      }
-    }
-    defer { for task in [writing] + looking { task.cancel() } }
-    for n in 0..<200 {
-      for (name, side) in [("mac", mac), ("phone", phone)] {
-        try await side.workspace.say("\(name) \(n)")
-        // As fast as they go out, and never more than fit.
-        while try await side.store.outbox().count > 20 {
-          try await Task.sleep(for: .milliseconds(2))
-        }
-      }
-    }
-    try await eventually("all is said") { await daemon.messages.count == 400 }
-    let last = try #require(await daemon.log.last { $0.threadId == thread }?.seq)
-    try await eventually("both have the last") { looks.allSatisfy { $0.first(with: last) != nil } }
-    var late: [Millis] = []
-    for event in await daemon.log {
-      guard case .messageCreated(let made) = event.payload else { continue }
-      let other = made.message.deviceId == mac.workspace.deviceId ? looks[1] : looks[0]
-      late.append(try #require(other.first(with: event.seq)) - event.at)
-    }
-    late.sort()
-    #expect(late.count == 400)
-    #expect(late[late.count * 95 / 100 - 1] <= 1000, "the slowest took \(late.suffix(5)) ms")
-    for one in [mac, phone] {
-      let texts = try await one.workspace.texts(of: .owner)
-      #expect(texts.filter { $0.hasPrefix("mac") } == (0..<200).map { "mac \($0)" })
-      #expect(texts.filter { $0.hasPrefix("phone") } == (0..<200).map { "phone \($0)" })
-      await one.workspace.close()
-    }
-  }
-
   // MARK: A week asleep (rule 14)
 
   /// What was said and signed a week ago does not go out any more, and stays to be seen. The text that was half written
@@ -283,8 +157,7 @@ import XinuVerify
 
   /// It is written down on both devices, so an app that starts again offers nothing that could send it twice.
   @Test func aTextStaysWithOneDeviceAfterARestart() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let target = TextTarget(
       account: "Messages", chat: "chat_1", participants: ["+12125550112"], membersDigest: "",
       attachments: [])

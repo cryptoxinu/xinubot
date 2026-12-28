@@ -22,6 +22,7 @@ import type { Disowned } from '../../gateway/ports.ts';
 import type { Row, Store, Tx } from '../../store/index.ts';
 import { findAccount, omit } from '../case.ts';
 import { type OfMandates, accountOf, readGrant, toolDigestOf } from '../grants.ts';
+import { type For, forDraft, isShownTo, talkFor } from './audience.ts';
 import { type Work, bind, choose, settleChoices } from './binding.ts';
 import { commit } from './commit.ts';
 import { perDayOf, usedToday } from './counts.ts';
@@ -45,10 +46,10 @@ import {
   termRows,
   whyNot,
 } from './rows.ts';
-import { visible } from '../odd-characters.ts';
 import { shrink } from './shrink.ts';
 import { type StagedFrom, draw, stage } from './stage.ts';
 import { type OnStop, stop } from './stop.ts';
+import { insideQuotes } from '../outside-name.ts';
 
 export type { Work } from './binding.ts';
 export type { Proposer } from './propose.ts';
@@ -63,7 +64,8 @@ const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privat
 export interface Mandates {
   /** Before a sheet about groups of contacts is drawn, so that it says who is in them now (R-630). It never throws. */
   readGroups(draft: Pick<MandateDraft, 'add'>): Promise<void>;
-  stage(t: Tx, draft: MandateDraft, from: { labels: Labels }): MandateOffer;
+  /** `runId`: the run that asks for it. What a private talk asks for is of that talk. */
+  stage(t: Tx, draft: MandateDraft, from: { labels: Labels; runId?: string }): MandateOffer;
   /** Takes an offer back that nobody has answered, once what it was made for is over. */
   withdraw(t: Tx, pendingId: string): void;
   propose(t: Tx, draft: MandateDraft, from: Proposer): { pendingId: string; cardId: string };
@@ -91,7 +93,8 @@ export interface Mandates {
   onStop(fn: OnStop): void;
   /** The same for one that is signed, for the first time or again. */
   onSigned(fn: OnSigned): void;
-  view(r: Reader, only?: { bot: string; space: string }): MandateView[];
+  /** `shows`: whether whoever asks may see one that is for this device alone, or for all where it is null. */
+  view(r: Reader, only?: { bot: string; space: string }, shows?: (whose: For) => boolean): MandateView[];
   waiting(r: Reader): Draft[];
   purge(t: Tx, who: Forgotten, tombstoneId: string): void;
   /** The same for one row that a purge found by its words. */
@@ -118,8 +121,13 @@ export interface TakenBack {
   /** How many sheets waited. */
   asked: number;
 }
+/** These names stand on a card that every device reads. */
 const nameOf = (m: Mandate): string =>
-  m.everyday ? `what “${m.bot}” may do from now on` : `the mandate “${visible(m.purpose)}”`;
+  m.privateTo !== undefined
+    ? 'a mandate of a talk that is only on one device'
+    : m.everyday
+      ? `what “${m.bot}” may do from now on`
+      : `the mandate “${insideQuotes(m.purpose)}”`;
 
 export class StoredMandates implements Mandates, OfMandates {
   readonly #p: MandateParts;
@@ -313,13 +321,14 @@ export class StoredMandates implements Mandates, OfMandates {
   }
   /** At its end the work stops, and goes on once the owner signs it again. They hear of it that day, by name. */
   #rest(t: Tx, id: string): void {
-    const { space, purpose, everyday } = readMandate(t, id);
+    const m = readMandate(t, id);
+    const { purpose, everyday } = m;
     const { work } = this.#end(t, id, { deviceId: null, reason: 'time', state: 'suspended', isKnown: true });
-    const threadId = noticeThread(t, [space]) ?? noticeThread(t);
+    const threadId = talkFor(t, m) ?? (m.privateTo === undefined ? noticeThread(t) : null);
     if (threadId === null) return;
     const what = everyday
       ? 'What you allowed from now on has reached its end, so the bot asks again'
-      : `“${visible(purpose)}” has reached its end, so ${standing(work)}`;
+      : `“${insideQuotes(purpose)}” has reached its end, so ${standing(work)}`;
     putNotice(t, { code: OVER, text: `${what}. Sign it again and it goes on.`, threadId });
   }
   refresh(t: Tx): void {
@@ -361,7 +370,7 @@ export class StoredMandates implements Mandates, OfMandates {
     const [open] = draftsWhere(t, "state = 'open' AND why = 'more' AND run_id IS NULL AND mandate_id = ?", [
       m.id,
     ]);
-    const threadId = noticeThread(t, [m.space]);
+    const threadId = talkFor(t, m);
     if (open !== undefined || threadId === null) return;
     const [id, cardId] = [this.#p.newId('prp'), this.#p.newId('crd')];
     const { offer } = draw(this.#p, t, {
@@ -377,7 +386,11 @@ export class StoredMandates implements Mandates, OfMandates {
     });
   }
 
-  view(r: Reader, only?: { bot: string; space: string }): MandateView[] {
+  view(
+    r: Reader,
+    only?: { bot: string; space: string },
+    shows: (whose: For) => boolean = () => true,
+  ): MandateView[] {
     const now = this.#p.clock.now();
     return r
       .prepare(
@@ -385,16 +398,26 @@ export class StoredMandates implements Mandates, OfMandates {
          ORDER BY state = 'in_force' DESC, created_at, id`,
       )
       .all([only?.bot ?? null, only?.space ?? null])
-      .map((row) => viewOf(r, mandateOf(row), now));
+      .map(mandateOf)
+      .filter((m) => shows(m.privateTo ?? null))
+      .map((m) => viewOf(r, m, now));
   }
   /** Sheets that wait by themselves. One on the card of an act is that card's. */
   waiting(r: Reader): Draft[] {
     return draftsWhere(r, "state = 'open' AND action_id IS NULL");
   }
 
-  /** The run whose wish this sheet is. */
-  runOf(r: Reader, pendingId: string): string | undefined {
-    return draftsWhere(r, 'id = ?', [pendingId])[0]?.runId;
+  /** Whether this device may be told of the sheet that waits, or of the mandate. One that is not there hides nothing. */
+  isShown(
+    r: Reader,
+    of: { pendingId?: string | undefined; mandateId?: string | undefined },
+    deviceId: string,
+  ): boolean {
+    const [draft] = of.pendingId === undefined ? [] : draftsWhere(r, 'id = ?', [of.pendingId]);
+    const m = of.mandateId === undefined ? null : findMandate(r, of.mandateId);
+    return (
+      isShownTo(m?.privateTo, deviceId) && (draft === undefined || isShownTo(forDraft(r, draft), deviceId))
+    );
   }
 
   purge(t: Tx, who: Forgotten, tombstoneId: string): void {
@@ -424,7 +447,7 @@ const SIGNER_GONE = 'signer_revoked';
 const NAMED = 5;
 function standing(work: readonly string[]): string {
   if (work.length === 0) return 'its work has stopped';
-  const names = work.slice(0, NAMED).map((x) => `“${visible(x)}”`);
+  const names = work.slice(0, NAMED).map((x) => `“${insideQuotes(x)}”`);
   return `this work has stopped: ${names.join(', ')}${work.length > NAMED ? ` and ${work.length - NAMED} more` : ''}`;
 }
 const openIds = (t: Tx, where: string, p: (string | number)[]): string[] =>
@@ -434,7 +457,7 @@ const openIds = (t: Tx, where: string, p: (string | number)[]): string[] =>
     .map((row) => String(row['id']));
 
 function viewOf(r: Reader, m: Mandate, now: number): MandateView {
-  const { id, why, ...rest } = omit(m, 'signed');
+  const { id, why, ...rest } = omit(m, 'signed', 'privateTo');
   const at = attendedTime(r, now);
   // One whose signature does not count any more is shown for what it allows, which is nothing.
   const broken = m.state === 'in_force' ? whyNot(r, m, at) : null;

@@ -3,15 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { XinuError } from '../errors.ts';
 import { isSilent } from '../policy/host-view.ts';
 import { inForce, readMandate } from '../policy/mandates/rows.ts';
-import { ceilingOf, findItem } from '../policy/signed-items.ts';
-import type { Tx } from '../store/index.ts';
+import { ceilingOf, findItem, signedSeq } from '../policy/signed-items.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
-import { keepIn, keepingLeg, keepingRuns, shareOf } from './legs.ts';
+import { claimants, claimingLeg, letGo, restSince, setClaim } from './legs.ts';
 import { legOf } from './limits.ts';
 import { beganAll, isBelow, isNews } from './links.ts';
-import { findRun, isActive, readRun } from './rows.ts';
+import { OF_ACTIVE, findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
 import {
@@ -70,9 +70,15 @@ export interface Limit {
 
 type InTime = Period & Partial<Pick<StoredPeriod, 'unsure'>>;
 const doubted = ({ unsure }: InTime): Pick<Limit, 'unsure'> => (unsure == null ? {} : { unsure });
-/** What this run may spend: what it was given, or what the owner has raised that to. */
-export const runLimit = (r: Reader, run: Run): number =>
-  Math.max(run.budgetMicro, ceilingOf(r, `run:${run.id}`) ?? 0);
+/**
+ * What this run may spend: the latest word of the owner on it, up or down, whether they signed it or said it. Without one,
+ * what it was given.
+ */
+export function runLimit(r: Reader, run: Run): number {
+  const key = `run:${run.id}`;
+  const signed = ceilingOf(r, key);
+  return signed !== null && signedSeq(r, key) >= (run.limitSeq ?? 0) ? signed : run.budgetMicro;
+}
 const above = (r: Reader, run: Run): Run | null =>
   run.id === run.rootId || run.parentId === undefined ? null : findRun(r, run.parentId);
 /** The runs whose reserved money this one works with: its own, and that of each one above it. */
@@ -91,6 +97,13 @@ export function leftToday(r: Reader, run: Run | null, now: number): number {
   const today = { ...ALL, period: periodsNow(r, now, run?.attended).day };
   return Math.max(0, day - spent(r, today) - kept(r, today, run === null ? [] : lineOf(r, run)));
 }
+
+const waitsForMoney = (r: Reader): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM runs WHERE ${OF_ACTIVE} state = 'needs_owner' AND wait_ref = 'budget' LIMIT 1`,
+    )
+    .get() !== undefined;
 
 /** In which leg the long work is that this run is, or that stands above it. */
 const legAbove = (r: Reader, run: Run): number | null =>
@@ -318,42 +331,51 @@ export class Budgets implements Budget {
     return this.#refusal(r, run, amount, this.#now(r, run));
   }
 
-  /** What the leg under way may still cost in the day and the month of now. */
+  /** Since when the day and the month run that hold for this run now. */
+  #since(r: Reader, run: Run, now: number): number {
+    return beganBoth(periodsNow(r, now, run.attended));
+  }
+  /** What the leg under way may still cost. */
   restOf(r: Reader, run: Run): number {
-    return shareOf(r, run, beganBoth(periodsNow(r, this.#e.clock.now(), run.attended))).rest;
+    return restSince(r, run, this.#since(r, run, this.#e.clock.now()));
   }
   /**
-   * Lets the leg under way keep its money for the day and the month of now, or says which limit has no room for that.
-   * `again`: it kept nothing for a while, so others may have taken it.
+   * Gives the leg under way its claim for the day and the month of now, or says which limit has no room for that. One that
+   * has it already keeps it, and a run without such a leg needs none.
    */
-  keep(
-    t: Tx,
-    run: Run,
-    { again = false, now = this.#e.clock.now() }: { again?: boolean; now?: number } = {},
-  ): Refused | null {
-    const leg = keepingLeg(t, run);
-    const periods = periodsNow(t, now, run.attended);
-    const from = beganBoth(periods);
-    const isThere = leg?.reserved?.from === from;
-    if (leg === null || (isThere && !again)) return null;
-    const { micro, rest } = shareOf(t, run, from);
+  claim(t: Tx, run: Run, now = this.#e.clock.now()): Refused | null {
+    const leg = claimingLeg(t, run);
+    const since = this.#since(t, run, now);
+    if (leg === null || leg.claimFrom === since) return null;
+    const rest = restSince(t, run, since);
     // The limit of the run itself is looked at with each of its requests.
-    const no = rest === 0 ? null : this.#refusal(t, run, rest, periods.at, { inTime: true });
-    if (no !== null || isThere) return no;
+    const no =
+      rest === 0 ? null : this.#refusal(t, run, rest, periodsNow(t, now, run.attended).at, { inTime: true });
+    if (no !== null) return no;
     openPeriods(t, now, run.attended);
-    keepIn(t, run, { micro, from });
+    setClaim(t, run.id, since);
     return null;
   }
-  /** At the start of a day or a month, before anything is let out in it: who was at work first keeps money first. */
-  keepAll(t: Tx, now = this.#e.clock.now()): void {
-    for (const id of keepingRuns(t)) this.keep(t, readRun(t, id), { now });
+  /**
+   * The one act in which claims are given out anew: all that are of an earlier day or month go first, so that none of them
+   * stands in the way of another, and then each leg under way gets one, in the order in which the legs were opened. Whoever
+   * lets something out calls it before. `all`: at a start, when nothing says that the limits are still what they were.
+   */
+  renew(t: Tx, { now = this.#e.clock.now(), all = false }: { now?: number; all?: boolean } = {}): void {
+    const runs = claimants(t).map((id) => readRun(t, id));
+    for (const run of runs) if (all || this.#isOld(t, run, now)) letGo(t, run.id);
+    for (const run of runs) this.claim(t, run, now);
   }
-  /** Whether a leg under way keeps nothing yet for the day and the month of now. */
+  #isOld(r: Reader, run: Run, now: number): boolean {
+    const from = claimingLeg(r, run)?.claimFrom;
+    return from !== undefined && from !== this.#since(r, run, now);
+  }
+  /** Whether a leg under way has no claim for the day and the month of now. */
   isStale(r: Reader): boolean {
-    return keepingRuns(r).some((id) => {
+    const now = this.#e.clock.now();
+    return claimants(r).some((id) => {
       const run = readRun(r, id);
-      const from = beganBoth(periodsNow(r, this.#e.clock.now(), run.attended));
-      return keepingLeg(r, run)?.reserved?.from !== from;
+      return claimingLeg(r, run)?.claimFrom !== this.#since(r, run, now);
     });
   }
 
@@ -433,11 +455,11 @@ export class Budgets implements Budget {
     const moment = this.#e.clock.now();
     const open = openPeriods(t, moment, run.attended);
     const { at: now } = open;
-    this.keepAll(t, moment);
-    // Its own next request waits until its leg can keep what it needs. One of a run below it needs only room for itself.
+    this.renew(t, { now: moment });
+    // Its own next request waits until its leg has its claim. One of a run below it needs only room for itself.
     const no =
       this.#refusal(t, run, q.amountMicro, now, { quiet }) ??
-      (mode === 'beside' || quiet || q.amountMicro === 0 ? null : this.keep(t, run, { now: moment }));
+      (mode === 'beside' || quiet || q.amountMicro === 0 ? null : this.claim(t, run, moment));
     if (no !== null) {
       // A second opinion explains its own refusal. The run it counts against may already have ended.
       if (mode === 'run') this.#reached(t, run, no);
@@ -529,7 +551,10 @@ export class Budgets implements Budget {
       t.prepare('UPDATE runs SET spent_micro = spent_micro + ? WHERE id = ?').run([usage.costMicro, run.id]);
     this.#ratios.delete(`${usage.provider} ${usage.model}`);
     this.#recorded(t, run, usage.costMicro);
-    this.#warn(t, run, quiet);
+    // Under the limits of the day and the month in which it counts, which may be over.
+    this.#warn(t, run, quiet, Number(row['created_at']));
+    // Work that waits for money may have room now, and its card says how much is left.
+    if (waitsForMoney(t)) openOf(t).afterCommit.push(() => this.#e.queue.pulse());
     this.#creditNotice(t, usage.provider);
   }
 
@@ -602,8 +627,8 @@ export class Budgets implements Budget {
     );
   }
 
-  #warn(t: Tx, run: Run, quiet: boolean): void {
-    for (const l of this.#limits(t, run, this.#now(t, run), quiet)) {
+  #warn(t: Tx, run: Run, quiet: boolean, at: number): void {
+    for (const l of this.#limits(t, run, at, quiet)) {
       // The owner is warned of what was spent, not of what a leg may come to spend.
       const now = spent(t, l.money);
       if (l.isPart === true || l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;

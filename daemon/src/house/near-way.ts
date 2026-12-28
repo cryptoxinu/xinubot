@@ -1,12 +1,12 @@
 import type { Json } from '@xinu/proto';
 import type { Where } from '@xinu/proto/house';
 import { ConnectionError } from '../connections/oauth.ts';
-import type { ServiceAsk, ServiceSaid } from '../connections/types.ts';
+import type { ServiceSaid } from '../connections/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import type { NearAsk, NearWay } from './accounts.ts';
+import type { NearAsk, NearQuestion, NearWay } from './accounts.ts';
 import {
   type Thing,
   answered,
@@ -35,7 +35,7 @@ type Spot = Extract<Where, { found: 'here' }> & { at: number; place: string };
 /** One request, from the moment when somebody asked for it. */
 interface One {
   thing: string;
-  q: ServiceAsk;
+  q: NearQuestion;
   what: NearAsk;
   /** The end of the time that whoever asked has, by `elapsed`. */
   until: number;
@@ -72,6 +72,8 @@ export class ByNear implements NearWay {
   readonly #last = new Map<string, Promise<unknown>>();
   /** When the owner was told what of a thing. */
   readonly #told = new Map<string, Map<string, number>>();
+  /** Where a speaker of a maker of ours was heard, for the requests that follow each other within the same breath. */
+  readonly #spots = new Map<string, { spot: Spot; turn: number }>();
   /** Ends what is asked of a thing now, also where it is only being looked for. */
   readonly #over = new Map<string, AbortController>();
 
@@ -80,7 +82,7 @@ export class ByNear implements NearWay {
   }
 
   home = (): Home => this.#o.home();
-  ask(thing: string, q: ServiceAsk, what: NearAsk, until: number, home: Home): Promise<ServiceSaid> {
+  ask(thing: string, q: NearQuestion, what: NearAsk, until: number, home: Home): Promise<ServiceSaid> {
     const over = this.#over.get(thing) ?? new AbortController();
     this.#over.set(thing, over);
     const signal = AbortSignal.any([over.signal, ...(q.signal === undefined ? [] : [q.signal])]);
@@ -95,6 +97,7 @@ export class ByNear implements NearWay {
   }
   /** Pause: nothing that waits goes out any more, and the process that has the key ends. */
   stop(thing: string): Promise<void> {
+    this.#spots.delete(thing);
     this.#over.get(thing)?.abort();
     this.#over.delete(thing);
     return this.#o.nears.leave(thing);
@@ -108,17 +111,18 @@ export class ByNear implements NearWay {
   leaveAll(): Promise<void> {
     for (const over of this.#over.values()) over.abort();
     this.#over.clear();
+    this.#spots.clear();
     return this.#o.nears.leaveAll();
   }
   /** What the owner said to the question whether a thing is still theirs at another address. Null: it was not asked here. */
   answered(t: Tx, card: string, isYes: boolean): string | null {
     const found = answered(t, card, isYes, this.#o.clock.now());
     if (found === null) return null;
-    return isYes ? words.goesOnThere(nameOf(found.thing)) : words.goesNowhere(nameOf(found.thing));
+    return isYes ? words.goesOnThere(bareName(found.thing)) : words.goesNowhere(bareName(found.thing));
   }
 
   async #inTurn(one: One, before: Promise<unknown>): Promise<ServiceSaid> {
-    let spot = await this.#find(one);
+    let spot = this.#justHeard(one) ?? (await this.#find(one));
     await before;
     let a = await this.#send(one, spot);
     // It may have another address since. Only a question is asked a second time: an act may have arrived, whatever its
@@ -127,8 +131,17 @@ export class ByNear implements NearWay {
       spot = await this.#find(one);
       a = await this.#send(one, spot);
     }
-    if ('failed' in a) throw this.#fault(one.thing, a.failed);
+    if ('failed' in a) {
+      this.#spots.delete(one.thing);
+      throw this.#fault(one, a.failed);
+    }
     return { status: a.status, body: jsonOf(a.body) };
+  }
+  /** Not looked for again while what was heard is still fresh. With a key each request looks for itself. */
+  #justHeard({ thing, q, home }: One): Spot | null {
+    const last = q.soap === undefined ? undefined : this.#spots.get(thing);
+    if (last?.turn !== home.turn || this.#o.clock.elapsed() - last.spot.at > FRESH_MS) return null;
+    return last.spot;
   }
   #needWanted({ q, home, until }: One): void {
     if (q.signal?.aborted === true || this.#o.clock.elapsed() >= until) throw givenUp();
@@ -147,19 +160,21 @@ export class ByNear implements NearWay {
     );
     this.#needWanted(one);
     if (w.found !== 'here')
-      throw w.found === 'none' ? silent() : this.#refused(thing, words.isTwice(nameOf(thing)));
+      throw w.found === 'none' ? silent() : this.#refused(thing, words.isTwice(nameOf(one)));
     // The profile of `xinu-near` lets out IPv4 alone: with IPv6 two spellings of this Mac's own address get through it.
-    if (w.address.includes(':')) throw this.#refused(thing, words.needsIPv4(nameOf(thing)));
+    if (w.address.includes(':')) throw this.#refused(thing, words.needsIPv4(nameOf(one)));
     const place = placeOf(w.address);
     // Whoever has its address and its name gets its key. So with a key a new address waits for a yes.
     if (hasKey(one)) this.#needYes(of, place);
-    return { ...w, place, at: this.#o.clock.elapsed() };
+    const spot = { ...w, place, at: this.#o.clock.elapsed() };
+    if (one.q.soap !== undefined) this.#spots.set(thing, { spot, turn: one.home.turn });
+    return spot;
   }
   #needYes(of: Thing, place: string): void {
     if (!this.#o.read((r) => needsYes(r, of, place))) return;
     const now = this.#o.clock.now();
     this.#o.tx((t) =>
-      askOnce(t, { ...of, place, now }, () => this.#o.askOwner(t, words.askMoved(nameOf(of.thing)))),
+      askOnce(t, { ...of, place, now }, () => this.#o.askOwner(t, words.askMoved(bareName(of.thing)))),
     );
     throw new XinuError('house_refused', words.WAITS_FOR_YES);
   }
@@ -174,15 +189,24 @@ export class ByNear implements NearWay {
   async #sendTo(one: One, { address, port, place, at, interface: on }: Spot): Promise<Answer | 'again'> {
     const { thing, q, home, until, what } = one;
     const { clock, nears, tx } = this.#o;
-    const said = q.json === undefined ? null : Buffer.from(JSON.stringify(q.json));
+    const text = q.soap?.body ?? (q.json === undefined ? undefined : JSON.stringify(q.json));
+    const said = text === undefined ? null : Buffer.from(text);
     const url = new URL(q.url);
     const headers = Object.entries(q.headers ?? {});
     const asked: Asked = {
       ...{ address, interface: on ?? 'simulated' },
       ...{ method: q.method ?? 'GET', path: `${url.pathname}${url.search}` },
-      headers: said === null ? headers : [...headers, ['content-type', 'application/json']],
+      headers:
+        q.soap !== undefined
+          ? [
+              ['content-type', 'text/xml; charset="utf-8"'],
+              ['soapaction', q.soap.action],
+            ]
+          : said === null
+            ? headers
+            : [...headers, ['content-type', 'application/json']],
       body: said?.toString('base64') ?? null,
-      ...(what === 'question' ? { ms: QUESTION_MS } : {}),
+      ...(what === 'question' ? { ms: QUESTION_MS } : q.soap?.ms === undefined ? {} : { ms: q.soap.ms }),
     };
     needTaken(asked);
     const of = { thing, mark: home.mark, place };
@@ -205,12 +229,16 @@ export class ByNear implements NearWay {
       tx((t) => {
         const now = clock.now();
         noteSent(t, { ...of, now });
-        sayMoved(t, { ...of, now }, () => this.#tell(t, thing, words.hasMoved(nameOf(thing))));
+        // A speaker gets another address whenever the router likes, and nothing that it is sent is a secret.
+        sayMoved(t, { ...of, now }, () =>
+          q.soap !== undefined ? true : this.#tell(t, thing, words.hasMoved(nameOf(one))),
+        );
       });
     return a;
   }
 
-  #fault(thing: string, why: Why): Error {
+  #fault(one: One, why: Why): Error {
+    const { thing } = one;
     switch (why) {
       case 'no_answer':
         return silent();
@@ -219,13 +247,13 @@ export class ByNear implements NearWay {
       case 'not_http':
         return new ConnectionError('bad_answer');
       case 'router':
-        return this.#refused(thing, words.isRouter(nameOf(thing)));
+        return this.#refused(thing, words.isRouter(nameOf(one)));
       case 'this_mac':
-        return this.#refused(thing, words.isThisMac(nameOf(thing)));
+        return this.#refused(thing, words.isThisMac(nameOf(one)));
       case 'ways_unknown':
-        return this.#refused(thing, words.routerUnknown(nameOf(thing)));
+        return this.#refused(thing, words.routerUnknown(nameOf(one)));
       case 'not_home':
-        return this.#refused(thing, words.isElsewhere(nameOf(thing)));
+        return this.#refused(thing, words.isElsewhere(nameOf(one)));
     }
   }
   #refused(thing: string, line: string): XinuError {
@@ -244,7 +272,8 @@ export class ByNear implements NearWay {
 }
 
 /** The key begins with the type of its announcement. */
-const nameOf = (thing: string): string => thing.slice(thing.indexOf(':') + 1);
+const bareName = (thing: string): string => thing.slice(thing.indexOf(':') + 1);
+const nameOf = ({ thing, q }: Pick<One, 'thing' | 'q'>): string => q.soap?.called ?? bareName(thing);
 const hasKey = ({ q: { headers = {} } }: Pick<One, 'q'>): boolean => Object.keys(headers).length > 0;
 /** What the program says of an address to which it has sent nothing. */
 const REFUSED: ReadonlySet<Why> = new Set<Why>(['ways_unknown', 'router', 'this_mac', 'not_home']);

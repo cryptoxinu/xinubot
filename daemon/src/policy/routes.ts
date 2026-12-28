@@ -28,7 +28,7 @@ import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
 import { accountOf, checkGrant, closedFolderOf, readGrant, renewedSince } from './grants.ts';
-import { calledIn, folderPlace } from './registries.ts';
+import { calledIn, changeRulesOf, folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { itemWords } from './item-words.ts';
 import { requireHost } from './keys.ts';
@@ -42,7 +42,8 @@ import {
   noteSigned,
   raises,
 } from './signed-items.ts';
-import type { FoundPlace } from './staging.ts';
+import { type FoundPlace, settingItems } from './staging.ts';
+import { grantsNotes } from './waiting.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
@@ -81,9 +82,22 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
-    prepare: ({ body }) => placeIn(o, body.items),
+    async prepare({ body }) {
+      const [first] = body.items;
+      if (first && typeof first === 'object' && !Array.isArray(first) && first['kind'] === 'thing_setting') {
+        const items = settingItems(body.items);
+        for (const item of items) {
+          const rules = changeRulesOf(item.kind, item.key);
+          if (grantsNotes(item) && !rules.some((rule) => rule.beforeStage !== undefined))
+            throw new XinuError('unsupported', 'Notes is not available');
+          for (const rule of rules) await rule.beforeStage?.(item);
+        }
+        if (items.some(grantsNotes)) return 'notesChecked';
+      }
+      return placeIn(o, body.items);
+    },
     handle: (t, { body }, c, found) =>
-      ok(o.changes.stage(t, body.items, c.deviceId, found as FoundPlace | undefined)),
+      ok(o.changes.stage(t, body.items, c.deviceId, found as FoundPlace | 'notesChecked' | undefined)),
     after: async ({ inForce }) => {
       if (inForce === true) await o.confirmed();
     },
@@ -145,8 +159,8 @@ export function mountPolicy(o: RouteParts): void {
         key,
       ]);
       t.prepare(
-        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-         VALUES (?, 'limit', ?, ?, 'in_force', ?, ?, ?)`,
+        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, seq, created_at)
+         VALUES (?, 'limit', ?, ?, 'in_force', ?, ?, (SELECT ifnull(max(seq), 0) FROM events), ?)`,
       ).run([
         `limit:${key}`,
         key,
@@ -279,7 +293,7 @@ function withPlace(r: Reader, body: Partial<GrantBody>): { body: Json; place?: s
       : account !== null && r.prepare('SELECT label FROM accounts WHERE id = ?').get([account]);
   return { body: body as unknown as Json, ...(row ? { place: String(row['label']) } : {}) };
 }
-const ELSEWHERE = 'A permission for one task, in a talk that is only on another device.';
+const ELSEWHERE = 'A permission for work of a talk that is only on another device.';
 /** What is in force and what waits, for the screen "Rules and grants". */
 function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibility): JsonObject {
   const items = itemsInForce(r).map((i) => {
@@ -298,8 +312,10 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
     .prepare("SELECT * FROM grants WHERE state <> 'revoked' ORDER BY created_at, id")
     .all()
     .map((g): Json => {
-      // One for a task of a talk that is private to another device can be seen and ended here, and says nothing of it.
-      const isShown = g['run_id'] === null || seen.shows('runId', String(g['run_id']));
+      // One for a task, or of a mandate, of a talk that is private to another device can be seen and ended here, and says nothing of it.
+      const isShown =
+        (g['run_id'] === null || seen.shows('runId', String(g['run_id']))) &&
+        (g['mandate_id'] === null || seen.mandate(String(g['mandate_id'])));
       const body: unknown = JSON.parse(String(g['body']));
       const folder = isShown ? closedFolderOf(r, body as Partial<GrantBody>) : null;
       return {

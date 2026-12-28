@@ -2,6 +2,7 @@ import type { HouseKind } from '@xinu/proto';
 import type { Candidate, HouseFault } from '@xinu/proto/house';
 import type { Ability, Value } from './model.ts';
 import type { End } from './results.ts';
+import { outsideName } from '../policy/outside-name.ts';
 
 // Every sentence that the house says (R-474, R-488). A name in one of them can come from a device: it is quoted text.
 
@@ -22,24 +23,25 @@ export const needsSignIn = (maker: string): string => `Sign in to ${maker} again
 export const AT_HOME =
   'The server speaks with this one thing directly, over your home network and unprotected. It works only while the server is at home.';
 export const isTwice = (name: string): string =>
-  `Two things at home call themselves "${name}". I speak to neither of them until there is only one.`;
+  `Two things at home call themselves "${outsideName(name)}". I speak to neither of them until there is only one.`;
 export const needsIPv4 = (name: string): string =>
-  `"${name}" can only be reached over IPv6 here, and I speak to a thing like this over IPv4 alone. Look whether it can get an IPv4 address.`;
+  `"${outsideName(name)}" can only be reached over IPv6 here, and I speak to a thing like this over IPv4 alone. Look whether it can get an IPv4 address.`;
 export const isRouter = (name: string): string =>
-  `"${name}" answers at the address of your router. I do not send it anything.`;
+  `"${outsideName(name)}" answers at the address of your router. I do not send it anything.`;
 export const isThisMac = (name: string): string =>
-  `"${name}" answers at an address of this Mac. I do not send it anything.`;
+  `"${outsideName(name)}" answers at an address of this Mac. I do not send it anything.`;
 export const isElsewhere = (name: string): string =>
-  `"${name}" answers from outside of your home network. I do not send it anything.`;
+  `"${outsideName(name)}" answers from outside of your home network. I do not send it anything.`;
 export const routerUnknown = (name: string): string =>
-  `I cannot tell which address is your router now, so I do not send "${name}" anything.`;
+  `I cannot tell which address is your router now, so I do not send "${outsideName(name)}" anything.`;
 export const hasMoved = (name: string): string =>
-  `"${name}" has another address in your home now. If you did not expect that, look whether it is still your own thing.`;
+  `"${outsideName(name)}" has another address in your home now. If you did not expect that, look whether it is still your own thing.`;
 /** On the card with "Do it" and "No". Nothing goes to another address before the first of them. */
 export const askMoved = (name: string): string =>
-  `"${name}" answers at another address in your home now, so I have not sent it your key. If it is still your own thing, shall I go on with it there?`;
-export const goesOnThere = (name: string): string => `I go on with "${name}" at its new address.`;
-export const goesNowhere = (name: string): string => `I send "${name}" nothing at that address.`;
+  `"${outsideName(name)}" answers at another address in your home now, so I have not sent it your key. If it is still your own thing, shall I go on with it there?`;
+export const goesOnThere = (name: string): string =>
+  `I go on with "${outsideName(name)}" at its new address.`;
+export const goesNowhere = (name: string): string => `I send "${outsideName(name)}" nothing at that address.`;
 /** For whoever asked, a bot too. What a thing calls itself stands only in what the owner reads. */
 export const NOT_SENT = 'Nothing was sent to this thing at home. The owner has a line that says why.';
 export const WAITS_FOR_YES =
@@ -49,12 +51,18 @@ export const goesThrough = (maker: string): string =>
 export const ofAccount = (maker: string): string =>
   `This comes from your ${maker} account. Take it out there, or remove ${maker} in Connections.`;
 export const tryFirst = (name: string): string =>
-  `Nobody has tried ${name} yet. Switch it once yourself, and then I can do it too.`;
-const inOneSentence = (name: string): string =>
-  `Say it in one sentence that begins with its name, such as "${name} switches a lamp".`;
+  `Nobody has tried ${outsideName(name)} yet. Switch it once yourself, and then I can do it too.`;
+const inOneSentence = (name: string): string => {
+  // A colon is a word in the name that the owner has to say back. Keep it inside the example only.
+  const example = name
+    .split(': ')
+    .map((part) => outsideName(part))
+    .join(': ');
+  return `Say it in one sentence that begins with its name, such as "${example} switches a lamp".`;
+};
 /** Only a bot has said what kind of thing it is (R-631). */
 export const sayWhat = (name: string): string =>
-  `You have not said yet what ${name} moves, so I leave it alone. ${inOneSentence(name)}`;
+  `You have not said yet what ${outsideName(name)} moves, so I leave it alone. ${inOneSentence(name)}`;
 export const sayWhatOf = (of: readonly { name: string }[]): string => {
   const [first] = of;
   if (first === undefined) return '';
@@ -62,11 +70,11 @@ export const sayWhatOf = (of: readonly { name: string }[]): string => {
 };
 /** Its account does not name it any more, and whoever sends to its old place may reach the one that came after it. */
 export const isMissed = (name: string): string =>
-  `${name} is no longer in the list of its account, and another thing may stand in its place. I leave it alone until it is named again.`;
+  `${outsideName(name)} is no longer in the list of its account, and another thing may stand in its place. I leave it alone until it is named again.`;
 export const isHarmless = (name: string): string =>
-  `${name} can be switched now. Do that once yourself, and then I can do it too.`;
+  `${outsideName(name)} can be switched now. Do that once yourself, and then I can do it too.`;
 export const isUnclear = (name: string, runs: string): string =>
-  `I do not know "${runs}" as something harmless, so I leave ${name} alone.`;
+  `I do not know "${outsideName(runs)}" as something harmless, so I leave ${outsideName(name)} alone.`;
 /** For a bot, which must pass on no name that a thing gave itself as if it were ours. */
 export const SAY_WHAT =
   'Only a bot has said what kind of thing this is, so it is not moved before the owner has said what it moves. Ask them to say so in one whole sentence that begins with the name of the thing, such as "Hall switch switches a lamp", and pass that on with op runs.';
@@ -124,6 +132,11 @@ export const PAIRING: Readonly<
     'This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to.',
   failed: 'That did not work. Nothing was added.',
 };
+/** How many speakers came with the one that was tapped. None: they are there already. */
+export const speakersIn = (n: number): string =>
+  n === 0 ? 'Your speakers are in Rooms already.' : n === 1 ? 'Added: 1 speaker.' : `Added: ${n} speakers.`;
+export const SPEAKERS_SILENT =
+  'None of the speakers answered. Look whether they are on, and whether the Sonos app lets other apps control them.';
 /** The state for it is `failed`: no app has a word of its own for this. */
 export const FULL =
   'I have no room left for the keys of one more device. Nothing was added. Remove a device first that you no longer use.';
@@ -214,21 +227,55 @@ export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): str
   return noAnswer(name);
 }
 
+/** Of a speaker that was asked to play, in the place of "did not take that". */
+export const NO_STATION =
+  'No station is saved there. Save one as a favourite in the Sonos app, and I can play it.';
+export const NOTHING_LINED_UP =
+  'Nothing is lined up there. Start something in the Sonos app, or ask me for the radio.';
+
 export const noAnswer = (what: string): string => `${what} did not answer.`;
 export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
 
 export const degrees = (tenths: number): string => `${tenths / 10}°`;
 /** A value in one or two words, for a line that says what was done. */
 export function saying(ability: Ability, value: Value): string {
+  if (ability === 'media') return sayingOf(value);
   if (typeof value === 'string') return ability === 'cover' && value === 'stop' ? 'stopped' : value;
   if (ability === 'target') return degrees(Number(value));
   if (ability === 'white') return `${Number(value)} K`;
   if (ability === 'cover') return value === 0 ? 'closed' : value === 100 ? 'open' : `${Number(value)}% open`;
   if (ability === 'colour') return 'in that colour';
-  if (typeof value === 'number') return `${value}%`;
-  const volume = (value as { volume?: number } | null)?.volume;
-  return volume === undefined ? 'set' : `volume ${volume}`;
+  return typeof value === 'number' ? `${value}%` : 'set';
 }
+/** "A bit" is 1, the plain word 2 and "much" 3. */
+const SIZES = ['', 'a bit ', '', 'much '];
+interface MediaValue {
+  volume?: number;
+  step?: number;
+  with?: Value;
+  play?: string;
+}
+function sayingOf(value: Value): string {
+  if (value === 'next') return 'the next title';
+  if (value === 'radio') return 'the radio';
+  if (value === 'alone') return 'by itself';
+  if (typeof value === 'string') return value;
+  const { volume, step, with: others, play } = (value ?? {}) as MediaValue;
+  if (step !== undefined) return `${SIZES[Math.abs(step)] ?? ''}${step > 0 ? 'louder' : 'quieter'}`;
+  if (volume !== undefined) return `volume ${volume}`;
+  if (others !== undefined) return Array.isArray(others) && others.length === 0 ? 'by itself' : 'plays along';
+  return play ?? 'set';
+}
+/** What of a speaker's card is told beside what was done. */
+export const NOTHING_PLAYS = 'Nothing is playing.';
+export const ALREADY_ALONG = 'That plays along already.';
+export const playsAlong = (names: string, n: number): string =>
+  `${names} ${n === 1 ? 'plays' : 'play'} together with it.`;
+/** Why it did not get louder than that, for whoever asked for more. */
+export const asLoudAs = (volume: number, isNight = false): string =>
+  isNight
+    ? `At night I go no higher than ${volume} by myself.`
+    : `I go no higher than ${volume} there. You can change that in Rooms.`;
 /** "Radio", "Radio and Lamp", "Radio, Lamp and Fan". */
 export const listed = (names: readonly string[]): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
@@ -264,8 +311,15 @@ export function wouldDo(what: string, ability: Ability, value: Value): string {
   if (value === 'cleaning') return `Start ${what}`;
   if (value === 'paused') return `Pause ${what}`;
   if (value === 'playing') return `Play ${what}`;
-  const volume = (value as { volume?: number } | null)?.volume;
-  if (volume !== undefined) return `Set the volume of ${what} to ${volume}%`;
+  if (value === 'next') return `Play the next title on ${what}`;
+  if (value === 'radio') return `Play the radio on ${what}`;
+  if (value === 'alone') return `Let ${what} play by itself`;
+  if (ability === 'media') {
+    const { volume, step, with: others } = (value ?? {}) as MediaValue;
+    if (volume !== undefined) return `Set the volume of ${what} to ${volume}%`;
+    if (step !== undefined) return `Make ${what} ${sayingOf(value)}`;
+    if (others !== undefined) return `Let ${what} play along`;
+  }
   return `Set ${what} to ${saying(ability, value)}`;
 }
 export const askFor = (wishes: readonly string[]): string =>
@@ -333,6 +387,8 @@ export function says(c: Candidate): string {
     return c.isBridge === true
       ? `A bridge in Apple Home${own}. I cannot see what is behind it.`
       : `Something in Apple Home${own}. Share it from there when it speaks Matter.`;
+  if (c.way === 'nothing')
+    return `${MAKERS[c.sign] ?? 'Something at home'}${own}. It needs no code, and brings the others along.`;
   return `${MAKERS[c.sign] ?? 'Something at home'}${own}. I can hear it and cannot add it yet.`;
 }
 

@@ -13,6 +13,7 @@ import type { Candidates, FileKey, Goal, Search } from './picks.ts';
 import { changedAt } from './rank.ts';
 import type { Draft } from '../voices/types.ts';
 import type { Asked, Looked, Ranked } from './types.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 /** What the model sees of a search, and what the card can show of it (rule 6). */
 export const MOST_CANDIDATES = 8;
@@ -85,7 +86,7 @@ export function draftOf({ channel, context }: Pick<Draft, 'channel' | 'context'>
 function draftInWords({ channel, subject, recipients, more }: FilesDraft): string {
   const people = recipients.map(({ handle, name }) => (name === undefined ? handle : `${name} <${handle}>`));
   const all = [...people, ...(more === 0 ? [] : [`${more} more`])].join(', ');
-  return `${subject === undefined || subject === '' ? channel : `“${subject}”`}${all === '' ? '' : ` to ${all}`}`;
+  return `${subject === undefined || subject === '' ? channel : `“${insideQuotes(subject)}”`}${all === '' ? '' : ` to ${all}`}`;
 }
 
 const FOR = { chat: 'chat', work: 'work', draft: 'draft' } as const;

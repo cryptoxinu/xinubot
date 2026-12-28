@@ -61,7 +61,8 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
   return {
     name: 'codex-plan',
     core: false,
-    requires: ['blobs', 'redactor', 'labels', 'allowedChain', 'judging', 'egressProxy', 'guardedDialer'],
+    requires: ['blobs', 'redactor', 'labels', 'judging'],
+    wants: ['allowedChain', 'egressProxy', 'guardedDialer'],
     wire(h: Host) {
       const { clock } = h;
       const store = (): Host['store'] => h.store;
@@ -228,8 +229,8 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       });
     },
     async work(h, t) {
-      // The one engine's crash recovery, at start now that the store may be read (R-637 point 9).
-      h.store.tx((x) => planLeaves?.recover(x));
+      // The plan-leave crash sweep is the engine's now, run once at the core start before any worker or lane (R-637
+      // points 2, 7, 8, 9) — never here, so a module restart cannot re-sweep a live reservation.
       if (o.start === undefined) {
         const ready = await installer?.check();
         if (!t.live()) return;

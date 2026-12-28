@@ -32,6 +32,8 @@ export interface AutomationParts {
   accounts?: (run: Run) => string[];
   /** Null when there is no such automation any more: its runs then have nothing. */
   work?: (r: Reader, run: AutomationRun) => AutomationWork | null;
+  /** Whether a run that the last process left at work ends as held, to begin anew later, instead of going on. */
+  takesBack?: (t: Tx, run: Run) => boolean;
 }
 /** Why the system may not go on yet, as a reason and a sentence; null: it may. */
 export type ResumeGuard = (r: Pick<Tx, 'prepare'>) => { reason: string; text: string } | null;
@@ -77,6 +79,10 @@ export function requireResumable(r: Pick<Tx, 'prepare'>): void {
     if (no !== null) throw new XinuError('conflict', no.text, { reason: no.reason });
   }
 }
+
+/** The same for what lets go by itself: nobody is there to read why not. */
+export const isResumable = (r: Pick<Tx, 'prepare'>): boolean =>
+  resumeGuards.keys().every((name) => (resumeGuards.get(name)?.(r) ?? null) === null);
 
 export function registerEffect(spec: EffectSpec): void {
   if (spec.by === 'engine' && spec.run === undefined)
@@ -183,14 +189,21 @@ export function setAutomationGate(fn: AutomationGate, parts: AutomationParts = {
 }
 export const automationGate = (): AutomationGate | undefined => gates.get('automation')?.fn;
 export const automationAccounts = (): AutomationParts['accounts'] => gates.get('automation')?.accounts;
+export const isTakenBack = (t: Tx, run: Run): boolean =>
+  run.automation !== undefined && gates.get('automation')?.takesBack?.(t, run) === true;
 const NO_WORK: AutomationWork = {
   ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
   labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
 };
-/** Null for a run that no automation began, and while nobody knows more of its automation than its name. */
+/**
+ * Null for a run that no automation began, and while nobody knows more of its automation than its name. Without the part
+ * that keeps the automations nothing is known of its work, so it has none.
+ */
 export function automationWork(r: Reader, run: AutomationRun): AutomationWork | null {
   if (run.automation === undefined) return null;
-  const { work } = gates.get('automation') ?? {};
+  const gate = gates.get('automation');
+  if (gate === undefined) return NO_WORK;
+  const { work } = gate;
   return work === undefined ? null : (work(r, run) ?? NO_WORK);
 }
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');

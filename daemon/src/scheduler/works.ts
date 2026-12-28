@@ -9,7 +9,7 @@ import { toldBy } from '../trackers/items.ts';
 import { moveBookingLease } from '../trackers/reading.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
-import { isBooking, retryOf, stateOf, triggerOccurrences } from './occurrences.ts';
+import { isBooking, retryOf, stateOf, stillTogether, triggerOccurrences } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -22,8 +22,15 @@ import {
   jobOf,
   recheck,
 } from './registries.ts';
-import type { Occurrence, Stored } from './rows.ts';
-import { type ReadPage, type Scripts, checkState, gateOutput, scriptOutput } from './scripts.ts';
+import { type Occurrence, type Stored, findAutomation } from './rows.ts';
+import {
+  OWN_STATE_BYTES,
+  type ReadPage,
+  type Scripts,
+  checkState,
+  gateOutput,
+  scriptOutput,
+} from './scripts.ts';
 
 /** A job of ours that has not ended after this has failed. */
 const JOB_MS = 5 * 60_000;
@@ -50,8 +57,19 @@ declare module '../host.ts' {
   }
 }
 
-/** What the code of a firing found. `later`: of these keys nobody can say yet whether they hold, and they wait. */
-export type Found = Answer & { later?: readonly string[] };
+interface WorkKeys {
+  /** These wait for confirmation. A key already known to be gone belongs to neither list. */
+  later?: readonly string[];
+  /** The keys the work depended on, once it began. */
+  worked?: readonly string[];
+}
+export type Found = Answer & WorkKeys;
+export type WorkResult =
+  | Found
+  /** A hold during confirmation stopped the work before any gate, script or job ran. */
+  | { is: 'held' }
+  /** A failure belongs only to the keys that went on to the work. */
+  | ({ is: 'failed'; error: unknown } & WorkKeys);
 /** Without code before it a prompt is always wanted. */
 type Answer =
   // Nothing of what fired it holds any more.
@@ -130,7 +148,7 @@ export async function doWork(
   a: Automation,
   all: readonly Occurrence[],
   signal: AbortSignal,
-): Promise<Found> {
+): Promise<WorkResult> {
   const [o] = all;
   if (o === undefined) throw failed('nothing fired it', 'none');
   const prior = retryOf(o);
@@ -139,9 +157,8 @@ export async function doWork(
   if (keys.length === 0) return { is: 'gone' };
   const asked = await confirmed(p, s, a, keys, signal);
   if (asked === null || asked.unknown === true) return { is: 'unknown' };
-  if (asked.isGone) return { is: 'gone' };
   if (prior !== undefined && asked.later?.length) return { is: 'unknown' };
-  const later = asked.later === undefined ? {} : { later: asked.later };
+  if (asked.isGone) return { is: 'gone', later: asked.later ?? [] };
   const kept: ConfirmedEvent[] = [];
   for (const source of sources) {
     const { key, eventBlob } = source;
@@ -152,12 +169,27 @@ export async function doWork(
       kept.push({ source, event, before: await readJson<JsonObject>(p.blobs(), eventBlob) });
     else kept.push({ source, event });
   }
-  const { still, state } = p.store().readTx((r) => ({
-    still: recheck(r, s, a, asked.keys, 'start'),
-    state: stateOf(r, s) as GateInput['state'],
-  }));
-  if (still.unknown === true) return { is: 'unknown' };
-  if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
+  const checked = p.store().readTx((r) => {
+    const current = findAutomation(r, s);
+    if (current?.enabled === true && current.holds.length > 0) return null;
+    return {
+      together: stillTogether(r, all),
+      still: recheck(r, s, a, asked.keys, 'start'),
+      state: stateOf(r, s) as GateInput['state'],
+    };
+  });
+  if (checked === null) return { is: 'held' };
+  const { still, state, together } = checked;
+  if (!together || still.unknown === true) return { is: 'unknown' };
+  const later = [...(asked.later ?? []), ...(still.later ?? [])];
+  if (later.length === keys.length || (prior !== undefined && later.length > 0)) return { is: 'unknown' };
+  if (still.isGone && !asked.events?.length) return { is: 'gone', later };
+  // Keyed inputs must survive both checks. Each replacement brings only the keys it stands for.
+  // A booking retry has its own key, separate from those it confirmed.
+  const worked = new Set([...still.keys, ...(asked.eventKeys ?? []), ...(still.eventKeys ?? [])]);
+  const now = prior === undefined ? all.filter(({ key }) => worked.has(key)) : all;
+  const [first] = now;
+  if (first === undefined) return { is: 'gone', later };
   signal.throwIfAborted();
   const live = kept.filter(({ source }) => still.keys.includes(source.key));
   const events = live.some((k) => k.before !== undefined)
@@ -171,13 +203,17 @@ export async function doWork(
     events,
     ...(prior === undefined ? {} : { retryOf: prior }),
   };
-  // The first of those that hold stands for all of them, as it will once the others wait by themselves.
-  const now = all.filter((x) => asked.later?.includes(x.key) !== true);
-  const forJob: JobInput = { ...input, missed: now.length - 1, key: (now[0] ?? o).key };
-  const found = await answerOf(p, s, a, { input, forJob }, signal);
+  const batch = { later, worked: now.map((x) => x.key) };
+  const forJob: JobInput = { ...input, missed: now.length - 1, key: first.key };
+  let found: Extract<Answer, { is: 'gate' | 'job' }>;
+  try {
+    found = await answerOf(p, s, a, { input, forJob }, signal);
+  } catch (error) {
+    return { is: 'failed', error, ...batch };
+  }
   const labels = [asked.labels, still.labels].filter((l) => l !== undefined);
-  if (labels.length === 0) return { ...found, ...later };
-  return { ...found, ...later, labels: labels.reduce(unionLabels, found.labels ?? NONE) };
+  if (labels.length === 0) return { ...found, ...batch };
+  return { ...found, ...batch, labels: labels.reduce(unionLabels, found.labels ?? NONE) };
 }
 /** Null: nobody knows. */
 async function confirmed(
@@ -188,11 +224,15 @@ async function confirmed(
   signal: AbortSignal,
 ): Promise<(StillTrue & { isGone: boolean }) | null> {
   const over = new AbortController();
+  const gone = new Set<string>();
   try {
-    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]));
+    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]), (key) => gone.add(key));
     return await timed(p, asked, signal, CONFIRM_MS);
   } catch (error) {
-    if (!signal.aborted) p.log().error('scheduler.not_known', error, { automation: nameOf(s) });
+    if (signal.aborted) return null;
+    p.log().error('scheduler.not_known', error, { automation: nameOf(s) });
+    // The deadline can win before a source returns. Nothing starts on a partial answer.
+    if (gone.size > 0) return { keys: [], isGone: true, later: keys.filter((key) => !gone.has(key)) };
     return null;
   } finally {
     // One that was cut off asks no longer.
@@ -215,13 +255,19 @@ async function answerOf(
     const found = isScript(gate)
       ? gateOutput(await runScript(p, s, gate, input, signal))
       : await timed(p, gateOf(gate.builtin)(input, gate.params), signal);
+    if (!isScript(gate) && !found.wake && found.card !== undefined) {
+      return {
+        ...{ is: 'job', result: 'report', card: found.card, labels: found.labels ?? FROM_OUTSIDE },
+        ...checkState(found.state, OWN_STATE_BYTES),
+      };
+    }
     const context = [found.context, found.isAll === true ? '' : told.context]
       .filter((c) => c !== undefined && c !== '')
       .join('\n\n');
     return {
       ...{ is: 'gate', wake: found.wake },
       ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),
-      ...checkState(found.state),
+      ...checkState(found.state, isScript(gate) ? undefined : OWN_STATE_BYTES),
       // A check of ours that does not say what its words are is taken for one that has read a stranger's.
       labels: isScript(gate) ? madeFrom(gate, input) : (found.labels ?? FROM_OUTSIDE),
       ...(a.brief === true ? { sections: await askSections(p) } : {}),

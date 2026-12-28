@@ -26,7 +26,8 @@ import XinuVerify
     try #require(
       .now(
         TryStatus(
-          state: state, limitMicro: 2_000_000, endsAt: 1_798_100_000_000, model: model,
+          state: state, id: state == .none ? nil : "copy1", limitMicro: 2_000_000,
+          endsAt: 1_798_100_000_000, model: model,
           spentMicro: spent, fault: fault), end: end))
   }
 
@@ -55,7 +56,7 @@ import XinuVerify
     #expect(try look(.on, model: true, spent: 120_000).lines.last?.contains("have used") == true)
 
     let stopped = try look(.stopped, fault: .fell)
-    #expect(stopped.step == .startAgain && stopped.canDelete && stopped.warns)
+    #expect(stopped.step == .startAgain("copy1") && stopped.canDelete && stopped.warns)
     #expect(stopped.lines.first?.contains("stopped by itself") == true)
 
     // Opening it once more would only end the same way.
@@ -87,6 +88,14 @@ import XinuVerify
     #expect(model.tryOut(.cameLater, of: "another")?.step == .open)
   }
 
+  @Test func aCopyWithoutAnIdCannotBeDeletedFromThePage() throws {
+    for state in [TryStatus.State.making, .on, .stopped] {
+      let status = TryStatus(state: state, limitMicro: 1_000_000)
+      let look = try #require(TryOutLook.now(status, end: nil))
+      #expect(!look.canDelete)
+    }
+  }
+
   @Test func onlyTheCopyThatThePageShowsIsDeleted() async throws {
     let (demo, model) = try await page()
     await demo.daemon.tries(on: FakeDaemon())
@@ -94,17 +103,34 @@ import XinuVerify
     // Another device has deleted it and made a new one.
     await demo.daemon.endTryOut()
     await demo.daemon.tries(on: FakeDaemon())
-    let id = await demo.daemon.tryStatus.id
-    await model.deleteTryOut()
+    let id = try #require(await demo.daemon.tryStatus.id)
+    // The question was asked about the first, and the page has read of the second before the owner says yes.
+    let asked = try #require(model.tryOut(nil)?.id)
+    await model.read()
+    #expect(model.tryOut(nil)?.id == id && asked != id)
+    await model.deleteTryOut(asked)
     #expect(await demo.daemon.tryStatus.id == id)
     #expect(await demo.daemon.tryStatus.state == .on)
-    await model.deleteTryOut()
+    #expect(model.problem == UpdateModel.anotherIsThere)
+    await model.deleteTryOut(id)
     #expect(await demo.daemon.tryStatus.state == .none)
+    #expect(model.problem == nil)
+  }
+
+  @Test func deletingAnAlreadyGoneCopyReportsNoReplacement() async throws {
+    let (demo, model) = try await page()
+    await demo.daemon.tries(on: FakeDaemon())
+    await model.read()
+    let asked = try #require(model.tryOut(nil)?.id)
+    await demo.daemon.endTryOut()
+    await model.deleteTryOut(asked)
+    #expect(model.problem == nil)
+    #expect(model.tryOut(nil)?.step == .make)
   }
 
   @Test func eachFaultHasItsOwnWordsAndSaysThatTheBotsAreFine() throws {
     let faults: [TryFault] = [
-      .noRoom, .purgeRunning, .notReached, .macosOld, .notOurs, .notUp, .fell, .failed,
+      .noRoom, .noMemory, .purgeRunning, .notReached, .macosOld, .notOurs, .notUp, .fell, .failed,
     ]
     let words = try faults.map { try look(.none, fault: $0) }
     #expect(words.allSatisfy { $0.warns && $0.step == .make })
@@ -157,7 +183,8 @@ import XinuVerify
 
     await model.open(demo.client)
     #expect(model.problem == nil && demo.client.tryOut?.isTryOut == true)
-    await model.deleteTryOut()
+    let id = try #require(model.tryOut(nil)?.id)
+    await model.deleteTryOut(id)
     try await eventually("it closed") { demo.client.tryOut == nil }
     #expect(demo.client.tryOutEnd == .gone)
     #expect(model.tryOut(demo.client.tryOutEnd)?.lines.first == "The try-out is over.")
@@ -167,11 +194,33 @@ import XinuVerify
   @Test func oneThatStartsAgainKeepsWhatWasChosen() async throws {
     let (demo, model) = try await page()
     await demo.daemon.turn { $0.copyToTry = FakeDaemon() }
-    await demo.daemon.endTryOut(TryStatus(state: .stopped, limitMicro: 1_000_000, model: false))
+    var copy = TryStatus(
+      state: .stopped, id: "copy7", limitMicro: 1_000_000, version: "1.1.0",
+      model: false, spentMicro: 120_000, fault: .fell)
+    await demo.daemon.endTryOut(copy)
     await model.read()
-    #expect(model.tryOut(nil)?.step == .startAgain)
-    await model.makeTryOut(answering: true)
-    #expect(await demo.daemon.tryStatus.model == false)
+    #expect(model.tryOut(nil)?.step == .startAgain("copy7"))
+    await model.startTryOut("copy7")
+    #expect(model.problem == nil)
+    #expect(model.tryOut(nil)?.id == "copy7")
+    copy.state = .on
+    copy.fault = nil
+    #expect(await demo.daemon.tryStatus == copy)
+  }
+
+  /// A new one begins at nothing spent, so nobody gets one who asked for the old.
+  @Test func oneThatIsGoneDoesNotStartAsANewOne() async throws {
+    let (demo, model) = try await page()
+    await demo.daemon.turn { $0.copyToTry = FakeDaemon() }
+    await demo.daemon.endTryOut(
+      TryStatus(state: .stopped, id: "copy7", limitMicro: 1_000_000, model: true))
+    await model.read()
+    // Another device has deleted it meanwhile.
+    await demo.daemon.endTryOut()
+    await model.startTryOut("copy7")
+    #expect(model.problem == UpdateModel.isGone)
+    #expect(await demo.daemon.tryStatus.state == .none)
+    #expect(model.tryOut(nil)?.step == .make)
   }
 
   @Test func anOlderMacHasNoCardForIt() async throws {
@@ -202,16 +251,26 @@ import XinuVerify
     #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/decision") })
   }
 
+  /// A try-out has no vault, so its composer offers no lock.
+  @Test func nothingSecretIsTypedInATryOut() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.tries(on: FakeDaemon())
+    try await demo.client.openTryOut()
+    let tryOut = try #require(demo.client.tryOut)
+    #expect(!ComposerState.of("thr_1", in: tryOut).takesSecrets)
+    #expect(ComposerState.of("thr_1", in: workspace).takesSecrets)
+  }
+
   @Test func whatBelongsToTheRealBotsHasNoPageInATryOut() {
     let real: [XinuFeatures.Place] = [
       .update, .mac, .connection, .device, .rooms, .setUp, .kept, .leftOver, .folder, .waiting,
-      .export,
+      .export, .vault, .vaultItem("itm_1"), .vaultAdd,
     ]
-    #expect(real.allSatisfy(\.isRealOnly))
+    #expect(real.allSatisfy { $0.isRealOnly })
     let there: [XinuFeatures.Place] = [
-      .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits,
+      .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits, .people("personal"),
     ]
-    #expect(!there.contains(where: \.isRealOnly))
+    #expect(there.allSatisfy { !$0.isRealOnly })
     let surface = { (id: String) in XinuFeatures.Place.surface(SurfaceRoute(surface: id)).isRealOnly
     }
     #expect([UpdateSurface.id, ConnectionsSurface.id, PutBackSurface.id].allSatisfy(surface))

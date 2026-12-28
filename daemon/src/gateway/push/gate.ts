@@ -19,6 +19,8 @@ const SAFETY = new Set([
   'approval_flood',
   'audit_broken',
   'audit_changed',
+  // A door that a rule was to lock, or a stove that it was to switch off, did not say that it is done.
+  'house_not_safe',
   'outcome_unchecked',
   'outcome_unknown',
 ]);

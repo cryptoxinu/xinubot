@@ -7,6 +7,7 @@ import {
   type OnlineEditAsk,
   type OnlineEditor,
   type PlannedInPlace,
+  accessOf,
   keepsEarlier,
 } from '../../documents/online/editor.ts';
 import { textsOf } from '../../documents/online/asks.ts';
@@ -21,11 +22,12 @@ export async function onlineFacts(
   ctx: ToolContext,
 ): Promise<ActionFacts> {
   const planned = await editor.plan(ask, ctx);
-  const { file, who, guard, isPlain } = planned;
+  const { file, guard, isPlain } = planned;
   const isCopy = 'copy' in planned;
   const isKept = keepsEarlier(planned);
   const target: JsonObject = {
-    ...{ online: true, ...file.online, space: ctx.space, name: file.name, change: guard, access: who },
+    ...{ online: true, ...file.online, space: ctx.space, name: file.name, change: guard },
+    ...accessOf(planned),
     ...{ keepsEarlier: isKept, plain: isPlain, ...(isCopy ? { newName: planned.copy.name } : {}) },
   };
   const sends = isCopy ? reachesOut(planned.copy.told) : planned.plan.sends.length > 0;
@@ -104,12 +106,18 @@ function wordsOfCopy({ file, copy, who, why }: PlannedCopy, ask: OnlineEditAsk):
 
 export const onlineOnce = (editor: OnlineEditor, ask: OnlineEditAsk, ctx: ToolContext): Promise<ToolResult> =>
   provably(ctx, async () => {
-    const { answer, path, tag, labels, isSeen, isPart } = await editor.run(ask, ctx);
+    const { answer, path, tag, labels, isSeen, isUnseen, isPart, compared } = await editor.run(ask, ctx);
     return {
       ...{ origin: 'untrusted', labels, content: facts(answer) },
       receipt: {
         ...{ level: isSeen ? 'read_back' : 'submitted', at: ctx.clock.now() },
-        ref: { path, sha256: tag, ...(isPart === true ? { part: true } : {}) },
+        ref: {
+          ...{ path, sha256: tag },
+          ...(isPart === true ? { part: true } : {}),
+          // The service has taken it, and only a look can say what came of it.
+          ...(isUnseen ? { unseen: true } : {}),
+          ...(compared === undefined ? {} : { compared }),
+        },
       },
     };
   });

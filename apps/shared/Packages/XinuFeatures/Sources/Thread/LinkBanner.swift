@@ -90,6 +90,10 @@ struct LinkBanner: View {
 
   private var short: String {
     if isRestarting { return "The Mac is restarting" }
+    if LinkWords.emptied(workspace.link, at: workspace.news.emptyAt) != nil {
+      return workspace.link == .paused
+        ? "The battery of your Mac is nearly empty" : "The battery of your Mac is probably empty"
+    }
     switch workspace.link {
     case .hostSilent, .unreachable, .daemonDown:
       guard let date = workspace.lastContact else { return "Not connected" }

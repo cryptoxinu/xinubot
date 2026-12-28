@@ -5,10 +5,17 @@ import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Store } from '../../store/index.ts';
 import { type Automation, type AutomationId, type Trigger, accountOf, isTimed } from '../automation.ts';
-import type { StillTrue, TriggerParts } from '../registries.ts';
+import { type StillTrue, type TriggerParts, isByHand } from '../registries.ts';
 import { whenWords } from '../words.ts';
-import { type SourceName, type TriggerSource, type Watch, findSource, sourceOf } from './port.ts';
-import { dropWatched, putWatched, watchedOfOne } from './rows.ts';
+import {
+  type Confirmed,
+  type SourceName,
+  type TriggerSource,
+  type Watch,
+  findSource,
+  sourceOf,
+} from './port.ts';
+import { dropWatched, findWatched, patchState, putWatched, watchedOfOne } from './rows.ts';
 
 const MINUTE = 60_000;
 /** A time that is over, or that a source gives again and again, makes no loop. */
@@ -64,6 +71,7 @@ export function sourceNameOf(r: Reader, { trigger: t }: Watch): SourceName | nul
     case 'tracker':
     case 'bot':
     case 'file':
+    case 'house':
       return t.kind;
     case 'webhook':
       return `webhook:${t.hook}`;
@@ -100,7 +108,7 @@ export function nextLook(source: TriggerSource, w: Watch, state: unknown, now: n
   return at === Infinity ? null : at;
 }
 
-const OURS: readonly SourceName[] = ['bot', 'time', 'tracker'];
+const OURS: readonly SourceName[] = ['bot', 'time', 'tracker', 'house'];
 /** What the owner's own things stand behind: a connection, a folder, or a program that they gave the key of a hook. */
 function privateOf(t: Trigger): string | null {
   if (t.kind === 'file') return `folder:${t.path.folderId}`;
@@ -125,6 +133,9 @@ interface FiredMember {
   name: SourceName | null;
   source: TriggerSource | null;
 }
+/** Nobody has to look for a trigger without a name. Any other needs its source. */
+const isAway = ({ name, source }: Pick<FiredMember, 'name' | 'source'>): boolean =>
+  name !== null && source === null;
 const laterOf = (all: readonly (readonly [FiredMember, StillTrue])[]): Pick<StillTrue, 'later'> => {
   const later = all.flatMap(([f, now]) => (now.later ?? []).map((k) => `${f.prefix}${k}`));
   return later.length === 0 ? {} : { later };
@@ -133,6 +144,13 @@ const laterOf = (all: readonly (readonly [FiredMember, StillTrue])[]): Pick<Stil
 const together = (all: readonly (readonly [FiredMember, StillTrue])[]): StillTrue => ({
   keys: all.flatMap(([f, now]) => now.keys.map((k) => `${f.prefix}${k}`)),
   events: all.flatMap(([, now]) => now.events ?? []),
+  // A replacement stands for this member alone. Keys passed on as they are still need the start check.
+  eventKeys: all.flatMap(([f, now]) => {
+    if (!now.events?.length) return [];
+    return f.own
+      .filter((k) => !now.keys.includes(k) && !now.later?.includes(k) && (now.eventKeys?.includes(k) ?? true))
+      .map((k) => `${f.prefix}${k}`);
+  }),
   labels: all
     .flatMap(([{ name, w }, { labels }]) =>
       name === null || labels === undefined ? [] : [labelsFrom(name, w, labels)],
@@ -153,7 +171,7 @@ function firstLook(source: TriggerSource, w: Watch, state: unknown, now: number)
 
 /** What the scheduler asks of every kind that is watched. A group is watched member by member. */
 export function watchedParts(o: {
-  store: () => Pick<Store, 'readTx'>;
+  store: () => Pick<Store, 'readTx' | 'tx'>;
   newArming: () => string;
   now: () => number;
 }): TriggerParts {
@@ -165,11 +183,36 @@ export function watchedParts(o: {
       const prefix = prefixOf(a.trigger, w.member);
       const own = keys.filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
       if (own.length === 0) return [];
-      const name = sourceNameOf(r, w);
-      return [{ w, prefix, own, name, source: name === null ? null : findSource(name) }];
+      return [{ w, prefix, own, ...sourceIn(r, w) }];
     });
+  const sourceIn = (r: Reader, w: Watch): Pick<FiredMember, 'name' | 'source'> => {
+    const name = sourceNameOf(r, w);
+    return { name, source: name === null ? null : findSource(name) };
+  };
+  /** In the transaction of its own: the watch may be another one by now, and then it begins with what is there. */
+  function learn(id: AutomationId, said: readonly (readonly [FiredMember, Confirmed])[]): void {
+    const news = said.flatMap(([f, { learned }]) => (learned === undefined ? [] : [{ f, learned }]));
+    if (news.length === 0) return;
+    o.store().tx((t) => {
+      for (const { f, learned } of news) {
+        const there = findWatched(t, { ...id, member: f.w.member });
+        if (there === null || there.state === null || there.source !== f.name) continue;
+        if (there.accountId !== accountOf(f.w.trigger)) continue;
+        patchState(t, there, learned(JSON.parse(there.state) as Json));
+      }
+    });
+  }
   return {
     firedBy: 'others',
+    away(r, id, a, keys) {
+      const fired = firedOf(r, id, a, keys);
+      const asked =
+        fired.length > 0 || !keys.some(isByHand) ? fired : each(id, a, a.trigger).map((w) => sourceIn(r, w));
+      const away = asked.filter(isAway).length;
+      return away === 0 ? 'none' : away === asked.length ? 'all' : 'some';
+    },
+    names: (r, id, a, keys) =>
+      firedOf(r, id, a, keys).flatMap(({ w, own, source }) => source?.names?.(r, w, own) ?? []),
     check: (t, id, { r, a }) =>
       each(id, a, t).forEach((w) => requireSource(r, w).source.mustBeAllowed?.(r, w)),
     arm(t, s, trigger, a) {
@@ -212,11 +255,12 @@ export function watchedParts(o: {
       return together(
         firedOf(r, id, a, keys).map((f): [FiredMember, StillTrue] => {
           const { w, own, source } = f;
+          if (isAway(f)) return [f, { keys: [], unknown: true }];
           return [f, source?.recheck?.(r, w, own, when) ?? { keys: own }];
         }),
       );
     },
-    async confirm(id, a, keys, signal) {
+    async confirm(id, a, keys, signal, onGone) {
       const fired = o.store().readTx((r) => {
         const all = firedOf(r, id, a, keys);
         // It asks with the sign-in of the account, so that is judged as before a look (rules 34 and 36).
@@ -229,20 +273,33 @@ export function watchedParts(o: {
       });
       const errors: unknown[] = [];
       const said = await Promise.all(
-        fired.map(async (f): Promise<[FiredMember, StillTrue]> => {
+        fired.map(async (f): Promise<[FiredMember, Confirmed]> => {
           const { w, own, source } = f;
+          if (isAway(f)) return [f, { keys: [], later: own }];
+          const gone = new Set<string>();
+          const lost = (key: string): void => {
+            if (signal.aborted || !own.includes(key)) return;
+            gone.add(key);
+            onGone?.(f.prefix + key);
+          };
           try {
-            return [f, (await source?.confirm?.(w, own, signal)) ?? { keys: own }];
+            const now = (await source?.confirm?.(w, own, signal, lost)) ?? { keys: own };
+            return [gone.size === 0 ? f : { ...f, own: own.filter((key) => !gone.has(key)) }, now];
           } catch (e) {
             // A member that does not answer keeps no other from its work.
             errors.push(e);
-            return [f, { keys: [], later: own }];
+            return [f, { keys: [], later: own.filter((key) => !gone.has(key)) }];
           }
         }),
       );
-      const isAny = said.some(([, now]) => now.keys.length + (now.events?.length ?? 0) > 0);
-      if (errors.length > 0 && !isAny) throw errors[0];
-      return together(said);
+      learn(id, said);
+      const still = together(said);
+      // Only a wholly unresolved firing waits as one. Even without a live key, settle known departures.
+      if (still.keys.length === 0 && !still.events?.length && still.later?.length === keys.length) {
+        if (errors.length > 0) throw errors[0];
+        return { ...still, unknown: true };
+      }
+      return still;
     },
   };
 }
@@ -292,6 +349,8 @@ const wordsOf =
         const what = from.type === 'web' ? from.url : placed(from.path);
         return `when ${what} ${SEEN[t.state]}, looked at every ${long(from.everyMinutes)}${matching(t.filter ?? [])}`;
       }
+      case 'house':
+        return (r && findSource('house')?.describe?.(r, t)) ?? 'when something happens at home';
       case 'webhook':
         return `when another program calls ${quoted(t.hook)}`;
       case 'group':

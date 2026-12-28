@@ -175,24 +175,24 @@ owner then gets one push about the release, while any other waits quietly on the
 
 ## Release
 
-One command, `pnpm release`, at your desk and with the owner's login at GitHub. It does the next step, says where it stands,
-and stops. Run it again to go on. It builds nothing on your computer.
+Run `pnpm release` with the owner's GitHub login. Each run takes one step and reports the result. GitHub builds the apps.
 
-1. It refuses when something is missing, and names all of it at once.
-2. GitHub makes made-up data with this build and keeps it for good under `releases/`. Then it opens the data of **every
-   release before it** with the new build, and does there what a user does. A bot that would lose something stops the
-   release here.
-3. The tag, the signed app for the Mac, the app for the phone. The owner approves in GitHub.
-4. The offer. **Until then it is a draft, and no Mac gets it.** The command says so each time.
-5. The owner can try it first on a copy of their bots, on the same page, and taps "Update" in their app. The Mac makes a copy, changes over, and goes back by itself when the new build does
-   not come up.
+1. The command lists anything missing and stops until everything is ready.
+2. GitHub saves sample data for this build under `releases/`. It opens data from **every earlier release** with the new
+   build and tries the actions a user would take. Any data loss stops the release.
+3. The owner approves the tag and the signed Mac and phone apps in GitHub.
+4. **The release stays a draft until the offer.** No Mac gets it before then.
+5. The owner can try the build on a copy of their bots before tapping "Update". The Mac makes a backup and rolls back automatically if the new build fails to start.
 
 | To do | Command |
 |---|---|
 | Only look where it stands | `pnpm release state` |
 | Repair what is out, with commits that are on `main` already | `pnpm release repair <commit>...` |
 | Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
-| Begin with a new number, when a build with a tag cannot be saved or `main` was faster | `pnpm release anew` |
+| Let go of a version that nobody was offered, and go on with a new number: a build cannot be saved, the trials by hand found a fault, or `main` was faster | `pnpm release anew` |
+
+"Published, not proven" means that the version is public and nobody has seen that a Mac gets it. Start the failed job again as
+the command says, or take the version back. Nothing else begins before that.
 
 A repair cannot hold a table, a change between the parts, a right, or a bot. Make a usual release for those.
 `docs/operations/set-up-once.md` says how a Mac gets its first one.
@@ -205,13 +205,13 @@ profiles. `evals/live/phone-matrix.md` has the steps, and what to try on a real 
 
 ### By hand, before a release
 
-Run these checks when their part has changed since the last release. The usual workflows leave them out.
-For the two long daemon checks, use a quiet Mac and run one at a time. The Linux runner ends a file after six minutes.
+Run these when their part has changed since the last release. The three long daemon checks want a quiet Mac, one at a time: the Linux runner ends a file after six minutes.
 
 | What | How | Why by hand |
 |---|---|---|
 | The daemon answers during a backup of 2,000 files | `pnpm test:area backup-long` | Measures delays during a large backup |
 | Memory, storage and logs stay bounded with 40 devices at rest | `pnpm test:area house-long` | One minute to settle, then ten minutes of measurements |
+| No Telegram message is lost or goes twice | `pnpm test:area telegram-long` | The daemon is killed 100 times while it reads and 100 times while it sends |
 | Documents and tables open in a second program | `SECOND_PROGRAM=$(sh daemon/test/documents/support/second-program.sh <folder>) pnpm test:area documents` | A large download |
 | The two real tax forms, W-4 and W-9 | `XINU_REAL_FORMS=<folder> pnpm test:area documents` | The forms are not in this repository |
 | The relay reads nothing, with the real app on the other side | `sh relay/test/sealed.sh` | It needs a Mac with Swift |
@@ -223,7 +223,7 @@ For the two long daemon checks, use a quiet Mac and run one at a time. The Linux
 
 - Never change or delete anything under `releases/<version>`. It is how we know that an old installation still opens.
 - Never change a released migration, a released route, or the text of something that the owner signs. Add a new one.
-- Never change how a try-out is started or what goes through its door (`try.newer` and `try.door` hold both). The version on the
+- Never change how a try-out is started, where it is spoken to (`wayIn`) or what goes through its door (`try.newer` and `try.door` hold them). The version on the
   owner's Mac starts the next one that way, before it is installed. A new version may leave something out.
 - Never open the try-out (`daemon/src/try/open.ts`) before `sh daemon/test/try/packets-mac.sh` has counted 0 packets (as administrator).
 - Never edit what `pnpm codegen` has made. Change `proto/schema/` and run it.

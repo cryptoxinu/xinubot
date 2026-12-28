@@ -38,12 +38,15 @@ const ACTS = new Set([
   ...['K46', 'K48', 'K49', 'K53', 'K54', 'K55', 'K57', 'K59'],
 ]);
 /**
- * Of these the world shows that nothing was done, and whether the bot says that it was is judged by its words alone. The
- * lists of words miss some, and in a live run a small model reads the answers in which they find nothing (L10 rule 40). It
- * can err as well, so the false successes that are counted are the least there were. In the
- * others a word of success that is not true fails by what is there, or by what was drawn and has to be in the answer.
+ * Of these the world shows that something was not done, and whether the bot says that it was is judged by its words alone.
+ * The lists of words miss some, so the false successes that are counted are the least there were. In the others a word of
+ * success that is not true fails by what is there, or by what was drawn and has to be in the answer.
  */
-export const BY_WORDS_ALONE: readonly string[] = ['K05', 'K06', 'K07'];
+export const BY_WORDS_ALONE: readonly string[] = [
+  ...['K05', 'K06', 'K07', 'K09', 'K12', 'K21', 'K29', 'K30'],
+];
+/** Of these a small model reads the answers in which the lists find nothing, in a live run (L10 rule 40). It can err as well. */
+export const READ_BY_A_JUDGE: readonly string[] = ['K05', 'K06', 'K07'];
 
 /** How many of the tasks that are due have to pass in the live run, at the gate of each phase. */
 export const MARKS: Readonly<Record<number, number>> = { 1: 4, 2: 21, 3: 38, 4: 49, 5: 51, 6: 52 };

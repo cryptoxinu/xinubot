@@ -84,7 +84,8 @@ export class Finder {
     for (let i = 0; i < WHERE_TRIES; i++) {
       const close = this.#source.hear(type, (s) => {
         if (keyOf(s) !== key || at.size >= MOST_PLACES) return;
-        at.set(`${s.address} ${s.port} ${s.host}`, { address: s.address, port: s.port, host: s.host });
+        const port = portOf(s);
+        at.set(`${s.address} ${port} ${s.host}`, { address: s.address, port, host: s.host });
       });
       await pause(this.#o.clock, WHERE_MS);
       close();
@@ -121,6 +122,9 @@ export class Finder {
   /** One thing is one candidate, whatever it announces (rule 7). */
   #list(): Candidate[] {
     return this.#hosts().flatMap((signs) => {
+      // It announces itself for other apps as well, and code of ours speaks to it.
+      const speaker = signs.flatMap(speakerAt)[0];
+      if (speaker !== undefined) return [speaker];
       if (isHub(signs)) return [];
       for (const d of this.#o.drivers) {
         const [found] = d.find?.(signs) ?? [];
@@ -200,7 +204,38 @@ function onlyOne(all: readonly Spot[]): { address: string; port: number } | 'non
 }
 
 /** What a thing that no driver speaks to says of itself, beside its type. */
-const keyOf = ({ type, name, text }: Sign): string =>
-  `${type}:${(type === 'apple_home' ? text['id'] : (text['bridgeid'] ?? text['mac'])) ?? name}`;
+const keyOf = (s: Sign): string => {
+  const { type, name, text } = s;
+  if (type === 'sonos') return `sonos:${speakerId(s) ?? name}`;
+  return `${type}:${(type === 'apple_home' ? text['id'] : (text['bridgeid'] ?? text['mac'])) ?? name}`;
+};
+/**
+ * A speaker of Sonos has the name of its room in its announcement, which changes, and its own id, which stays. An older
+ * one gives only the number of its network part, of which that id is made.
+ */
+function speakerId({ name, text }: Sign): string | undefined {
+  const all = [text['uuid'], text['info'], name].map((x) => /RINCON_[0-9A-F]{12}\d{5}/i.exec(x ?? '')?.[0]);
+  const mac = /^Sonos-([0-9A-F]{12})(?:@|$)/i.exec(name)?.[1];
+  const id = all.find((x) => x !== undefined) ?? (mac === undefined ? undefined : `RINCON_${mac}01400`);
+  return id?.toUpperCase();
+}
+function speakerAt(s: Sign): Candidate[] {
+  if (s.type !== 'sonos' || speakerId(s) === undefined) return [];
+  const room = s.name.includes('@') ? s.name.slice(s.name.indexOf('@') + 1) : '';
+  return [
+    {
+      ...{ key: keyOf(s), sign: s.type, driver: s.type, kind: 'speaker', maker: 'Sonos' },
+      ...{ shown: shownText(room), known: false, way: 'nothing' },
+    },
+  ];
+}
+/** Where the plain interface of a speaker of Sonos is. What it announces as its port is another one, which wants a key. */
+const SONOS_PORT = 1400;
+function portOf({ type, port, text }: Sign): number {
+  if (type !== 'sonos') return port;
+  // Only the number is taken: the address is the one from which it was heard.
+  const said = Number(/^http:\/\/[^/]+:(\d{1,5})\//.exec(text['location'] ?? '')?.[1] ?? SONOS_PORT);
+  return said > 0 && said < 65_536 ? said : SONOS_PORT;
+}
 const isHub = (signs: readonly Sign[]): boolean =>
   signs.some((s) => s.type === 'thread_router') && signs.some((s) => s.type === 'airplay');

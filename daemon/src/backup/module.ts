@@ -1,4 +1,5 @@
 import type { BackupStatus, BackupTestRequest, Json, Operation } from '@xinu/proto';
+import { mayBegin } from '../engine/background.ts';
 import { XinuError } from '../errors.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import type { DaemonModule, Host } from '../host.ts';
@@ -74,6 +75,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
         destination: () => (configured() ? destination : null),
         test: () => h.optional('lightTest'),
         ledger: () => h.optional('ledgerCopy')?.state() ?? 'ok',
+        mayTest: () => mayBegin(h, 'restore-test'),
         ran: async (done, why) => h.optional('restoreSteps')?.ran(done, why),
       });
       const lossList = new LossList();
@@ -109,7 +111,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
       parts?.lossList.close();
       // After a restore the first set comes at once, so that a second loss does not fall back to the old one (rule 26).
       if (h.optional('restoreSteps')?.owesSet() === true) parts?.backups.begin('owner');
-      else parts?.backups.beginHousekeeping();
+      else if (mayBegin(h, 'backup-housekeeping')) parts?.backups.beginHousekeeping();
       return Promise.resolve();
     },
     async stop() {

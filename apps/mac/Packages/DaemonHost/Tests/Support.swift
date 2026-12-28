@@ -28,7 +28,9 @@ final class Scratch: Sendable {
 final class OtherWriter {
   private let process = Process()
   private let input = Pipe()
+  private let exit: AsyncStream<Void>
   init(in data: URL) async throws {
+    exit = process.ending()
     let run = data.appending(path: "run")
     try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
     let sign = data.appending(path: "it-has-the-lock").path
@@ -45,10 +47,11 @@ final class OtherWriter {
       try await Task.sleep(for: .milliseconds(5))
     }
   }
-  func end() {
+  func end() async {
     process.terminate()
-    process.waitUntilExit()
+    for await _ in exit {}
   }
+  deinit { if process.isRunning { process.terminate() } }
 }
 
 final class Lines: Sendable {

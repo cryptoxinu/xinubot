@@ -6,6 +6,7 @@ import { peopleReached } from '../duplicates.ts';
 import { type GrantRow, checkGrant, readGrant } from '../grants.ts';
 import { seesNoMore } from '../readers.ts';
 import { repliedToRule } from '../registries.ts';
+import { forRun } from './audience.ts';
 import { perDayOf, submitsOf, usedToday, usesOf } from './counts.ts';
 import { reachedBy } from './groups.ts';
 import { checkMandate, digestOf, everydayOf, findMandate, type Mandate } from './rows.ts';
@@ -52,22 +53,29 @@ export function subjectFits(c: Case, grant: string, s: Subject): boolean {
   }
 }
 
-/** The mandate whose terms count for this run: the one it is bound to, else the everyday one of its bot here. */
-export function mandateFor(c: Case): Mandate | null {
-  const { mandate, bot, space } = c.run;
-  if (mandate === undefined) return everydayOf(c.t, bot, space);
+/**
+ * The mandates whose terms count for this run: the one it is bound to, else the everyday one of its bot here. A private
+ * talk has one of its own before that.
+ */
+function mandatesFor(c: Case): Mandate[] {
+  const { id, mandate, bot, space } = c.run;
+  if (mandate === undefined) {
+    const whose = forRun(c.t, id);
+    const own = whose === null ? null : everydayOf(c.t, bot, space, whose);
+    return [own, everydayOf(c.t, bot, space)].flatMap((m) => m ?? []);
+  }
   const m = findMandate(c.t, mandate);
-  return m?.space === space ? m : null;
+  return m?.space === space ? [m] : [];
 }
 
 /** The time by which a sheet and its numbers count for this act. */
 const timeOf = (c: Case): number => timeFor(c.t, c.now, c.run.attended);
 
-/** The terms of that mandate for this operation that count at this moment. */
+/** The terms of these mandates for this operation that count at this moment. */
 export const termsFor = (c: Case, tool: string, operation: string): GrantRow[] =>
   termsWhere(c, 'tool = ? AND operation = ?', [tool, operation]);
 
-/** Whether a term of that mandate, for whatever tool, names one of these sites. */
+/** Whether a term of these mandates, for whatever tool, names one of these sites. */
 export const hasSite = (c: Case, origins: readonly [string, string]): boolean =>
   termsWhere(
     c,
@@ -76,12 +84,16 @@ export const hasSite = (c: Case, origins: readonly [string, string]): boolean =>
   ).length > 0;
 
 function termsWhere(c: Case, where: string, values: readonly string[]): GrantRow[] {
-  let m: Mandate | null;
+  try {
+    return mandatesFor(c).flatMap((m) => termsOf(c, m, where, values));
+  } catch {
+    return []; // one that cannot be read is as if it were not there
+  }
+}
+function termsOf(c: Case, m: Mandate, where: string, values: readonly string[]): GrantRow[] {
   let named: ReadonlySet<string>;
   const at = timeOf(c);
   try {
-    m = mandateFor(c);
-    if (m === null) return [];
     named = new Set(checkMandate(c.t, m, at).grants);
   } catch {
     return []; // one that does not check is as if it were not there

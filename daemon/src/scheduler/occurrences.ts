@@ -9,15 +9,18 @@ import type { Automation, AutomationId } from './automation.ts';
 import { followsOwner, isTimed } from './automation.ts';
 import { type Firing as DueTime, decide } from './missed.ts';
 import type { Parts } from './parts.ts';
+import { isByHand } from './registries.ts';
 import {
   OVER,
   type Occurrence,
   type OccurrenceState,
   type Stored,
+  findAutomation,
   occurrencesWhere,
   patchStored,
   readOccurrence,
 } from './rows.ts';
+import { tappedOf } from './tag.ts';
 
 FAULT: defineFaultPoints(
   'scheduler',
@@ -131,13 +134,18 @@ export const openKeys = (r: Reader, id: AutomationId): string[] =>
     .all([id.bot, id.slug])
     .map((row) => String(row['trigger_key']));
 
+/** The later step of a firing, by the occurrence that it belongs to. It speaks of nothing that can have changed. */
+const LATER = 'n:then:';
+export const firstOf = (key: string): string | null =>
+  key.startsWith(LATER) ? key.slice(LATER.length) : null;
+
 /** The one that waits for its turn and has room for another firing. One of a later time stands for itself. */
 function waiting(r: Reader, id: AutomationId, until: number): string | null {
   const row = r
     .prepare(
       `SELECT id, (SELECT count(*) FROM occurrences f WHERE f.folded_into = o.id) AS n FROM occurrences o
        WHERE bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND due_at <= ?
-         AND trigger_key NOT GLOB '${BOOKING_RETRY}*'
+         AND trigger_key NOT GLOB '${BOOKING_RETRY}*' AND trigger_key NOT GLOB '${LATER}*'
        ORDER BY due_at DESC, id DESC LIMIT 1`,
     )
     .get([id.bot, id.slug, until]);
@@ -168,13 +176,15 @@ function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
   const now = p.clock.now();
   const own = p.newId('occ');
   const { event, labels } = e.firing ?? {};
+  // Whoever starts it by hand wants the version that is in force now, and no other one in its place.
+  const s = isByHand(e.key) ? findAutomation(t, id) : null;
   const blob =
     event === undefined ? null : jsonBlob(p.blobs(), event, { origin: 'untrusted', labels: labels ?? NONE });
   blob?.put(t);
   t.prepare(
     `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, folded_into, event_blob, reason, labels,
-       ended_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ended_at, created_at, tapped)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run([
     ...[
       own,
@@ -188,6 +198,7 @@ function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
       e.reason ?? null,
     ],
     ...[labels === undefined ? null : JSON.stringify(labels), OVER.includes(e.state) ? now : null, now],
+    s === null ? null : tappedOf(s),
   ]);
   return own;
 }
@@ -237,6 +248,24 @@ export function fire(
     ...(into === null ? {} : { into, reason: 'folded' }),
   });
   return into === null ? 'created' : 'folded';
+}
+
+/** In the transaction of the first step. What comes anew takes the place of a later step that still waits (R-480). */
+export function fireLater(
+  p: Parts,
+  t: Tx,
+  id: AutomationId,
+  { of, ...f }: Pick<Firing, 'dueAt' | 'labels'> & { of: string },
+): void {
+  const key = `${LATER}${of}`;
+  if (isThere(t, id, key)) return;
+  const old = occurrencesWhere(
+    t,
+    `bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND trigger_key GLOB '${LATER}*'`,
+    [id.bot, id.slug],
+  );
+  for (const o of old) move(p, t, o.id, 'skipped', { reason: 'replaced' });
+  fire(p, t, id, { ...f, key }, { alone: true });
 }
 
 /**
@@ -292,6 +321,18 @@ export const foldedIn = (r: Reader, o: Occurrence): Occurrence[] => [
   o,
   ...occurrencesWhere(r, 'folded_into = ?', [o.id]),
 ];
+/** No new firing can join a started check. A source can still retire some or all of its keys. */
+export function stillTogether(r: Reader, all: readonly Occurrence[]): boolean {
+  const [head] = all;
+  if (head === undefined) return false;
+  const row = r
+    .prepare(
+      `SELECT (SELECT count(*) FROM occurrences WHERE folded_into = o.id) AS others
+       FROM occurrences o WHERE o.id = ? AND o.state = 'due'`,
+    )
+    .get([head.id]);
+  return row?.['others'] === all.length - 1;
+}
 /**
  * Those of which nobody can say yet whether they hold wait by themselves from now on, as one, and the others go on without
  * them. The one that is at work keeps its row: where it is among those that wait, it takes the place of one that goes on.
@@ -303,10 +344,14 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
   if (first === undefined || stays === undefined || !all.some(waits)) return [...all];
   if (waits(first)) {
     const put = t.prepare(
-      'UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ? WHERE id = ?',
+      `UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ?, unknown_since = ?, tapped = ?
+       WHERE id = ?`,
     );
-    const lay = (id: string, { key, dueAt, eventBlob, labels }: Occurrence): void =>
-      void put.run([key, dueAt, eventBlob ?? null, labels === undefined ? null : JSON.stringify(labels), id]);
+    const lay = (id: string, o: Occurrence): void =>
+      void put.run([
+        ...[o.key, o.dueAt, o.eventBlob ?? null, o.labels === undefined ? null : JSON.stringify(o.labels)],
+        ...[o.unknownSince ?? null, o.tapped ?? null, id],
+      ]);
     // A confirmed move may have updated the event while the group was being checked.
     const [current, waiting] = [readOccurrence(t, stays.id), readOccurrence(t, first.id)];
     // A key is there once, so the one that is taken over is let go of first.
@@ -325,6 +370,20 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
   }
   return now.filter((o) => !waits(o));
 }
+/** Since when nobody can say whether these hold: for each the first time, whatever becomes of the others. */
+export function markUnknown(t: Tx, all: readonly Occurrence[], now: number): Occurrence[] {
+  const put = t.prepare('UPDATE occurrences SET unknown_since = ? WHERE id = ? AND unknown_since IS NULL');
+  for (const o of all) put.run([now, o.id]);
+  return all.map((o) => readOccurrence(t, o.id));
+}
+/** Somebody could say it. */
+export function markKnown(t: Tx, all: readonly Occurrence[]): void {
+  const put = t.prepare('UPDATE occurrences SET unknown_since = NULL WHERE id = ?');
+  for (const o of all) if (o.unknownSince !== undefined) put.run([o.id]);
+}
+/** Those that somebody started by hand when another version was in force. One from before this was written counts. */
+export const staleIn = (all: readonly Occurrence[], s: Stored): Occurrence[] =>
+  all.filter((o) => o.tapped !== undefined && o.tapped !== tappedOf(s));
 export const labelsOfAll = (all: readonly Occurrence[], base: Labels): Labels =>
   all.flatMap((o) => o.labels ?? []).reduce(unionLabels, base);
 

@@ -102,10 +102,10 @@ export class Queue {
     await this.#startQueued();
   }
 
-  /** At the start of a day or a month the legs under way keep their money for it, before those that wait for some. */
+  /** At the start of a day or a month the legs under way get their claims for it, before those that wait for money. */
   #newPeriod(): void {
     const e = this.#e;
-    if (e.store.readTx((r) => e.budget.isStale(r))) e.store.tx((t) => e.budget.keepAll(t));
+    if (e.store.readTx((r) => e.budget.isStale(r))) e.store.tx((t) => e.budget.renew(t));
     const next = e.store.readTx((r) => {
       const { day, month } = periodsNow(r, e.clock.now());
       return Math.min(day.to, month.to);

@@ -14,6 +14,7 @@ import {
 } from '../export/make.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import { digestOfLaid } from '../try/laid.ts';
+import { sizeToCopy } from '../try/room.ts';
 import { type Stripped, stripCopy } from '../try/strip.ts';
 import { reasonOf, trouble } from './destination.ts';
 import type { KeyBundle } from './recovery-key.ts';
@@ -48,8 +49,10 @@ export interface Work {
   unpack(p: { pack: string; to: string; commit: string }): Promise<void>;
   /** Takes out of the copy for a try-out what could reach somebody. */
   stripForTry(p: { database: string }): Stripped;
-  /** Of a whole app that was laid for a try-out. It throws for a link that leads out of it. */
-  digestLaid(p: { app: string }): string;
+  /** Of the program that was laid for a try-out. It throws for a link that leads out of it. */
+  digestLaid(p: { program: string }): string;
+  /** What a copy for a try-out takes at most, beside the files of the owner. */
+  sizeForTry(p: { root: string; database: string }): number;
 }
 
 export const work: Work = {
@@ -115,7 +118,8 @@ export const work: Work = {
   makeExport: (p) => makeExport(p),
   unpack: ({ pack, to, commit }) => importInto(to, readFileSync(pack), commit),
   stripForTry: ({ database }) => stripCopy(database),
-  digestLaid: ({ app }) => digestOfLaid(app),
+  digestLaid: ({ program }) => digestOfLaid(program),
+  sizeForTry: (p) => sizeToCopy(p),
 };
 
 async function digestOf(path: string): Promise<string> {

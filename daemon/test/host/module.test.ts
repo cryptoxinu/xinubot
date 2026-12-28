@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HealthAnswer, HostAnswer, JsonObject, SetupAnswer } from '@xinu/proto';
-import { PAUSED_BY, isPaused, meta } from '../../src/engine/rows.ts';
+import { holdsOf } from '../../src/engine/rows.ts';
 import { STAY_AWAKE } from '../../src/host/awake.ts';
 import { READINESS } from '../../src/host/readiness.ts';
 import { RESTART_STEPS } from '../../src/host/restart.ts';
@@ -36,6 +36,9 @@ const notices = (d: WholeDaemon, code: string): Told[] =>
     .rows("SELECT body FROM cards WHERE kind = 'notice' ORDER BY id")
     .map((c) => JSON.parse(String(c['body'])) as Told)
     .filter((body) => body.code === code);
+/** Who holds everything back, or null. */
+const heldBy = (d: WholeDaemon): string | null =>
+  d.host.store.readTx((r) => holdsOf(r).map((h) => h.holder)).join('+') || null;
 /** Asks the daemon until it is so. */
 async function comes(what: string, isSo: () => Promise<boolean>): Promise<void> {
   const began = performance.now();
@@ -134,7 +137,7 @@ test('readiness.rows: asked in a talk whether the Mac can be left alone, code an
 test('power.steps: low it says so once, nearly empty it pauses, and plugged in it goes on by itself', async (t) => {
   const d = await looked(t);
   await d.thread();
-  const paused = (): string | null => d.host.store.readTx((r) => (isPaused(r) ? meta(r, PAUSED_BY) : null));
+  const paused = (): string | null => heldBy(d);
   const power = d.host.port('hostPower');
   await feeds(d, { ...LAPTOP, onMains: false, percent: 40 });
   assert.equal(power.allowsBackground(), true);

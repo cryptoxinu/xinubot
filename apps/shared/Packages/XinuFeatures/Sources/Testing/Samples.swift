@@ -52,6 +52,12 @@
       .text(TextCard(markdown: markdown))
     }
 
+    /// A text that the owner may keep in Notes.
+    public static let forNotes = CardRecord.Body.text(
+      TextCard(
+        markdown: "**Packing list**\n\n- Tent and pegs\n- Stove, two gas cans\n- Rain jackets",
+        saveIn: .notes))
+
     /// What the house did, with what it left alone.
     public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
       let parts = [
@@ -297,6 +303,32 @@
       body.recipients = [RecipientName(handle: "+12125550112", name: "Ben Castell")]
       body.voiceReason = "as you write to friends"
       body.withSignature = false
+      return .draft(body)
+    }
+
+    /// A post in a shared conversation in which nobody has posted from here before.
+    public static func post(
+      _ text: String = "@channel The key is at the front desk.", place: String = "#team"
+    ) -> CardRecord.Body {
+      let target = SlackTarget(
+        account: "acc_01JZ0000000000000000000002", conversation: "C0TEAM", audienceDigest: "",
+        attachments: [])
+      let calls = "@channel calls everyone in \(place)."
+      let company = "2 people from other companies read \(place)."
+      let first = "This is the first post from Xinu Bot in \(place)."
+      guard
+        case .draft(var body) = draft(
+          text, target: .slack(target), flags: [], warnings: [calls, company, first])
+      else { return draft() }
+      body.recipients = [RecipientName(handle: "C0TEAM", name: place)]
+      body.voiceReason = "as you write to colleagues"
+      body.withSignature = false
+      body.facts = [
+        DraftFact(kind: .callsEveryone, text: calls, place: place, words: ["@channel"]),
+        DraftFact(kind: .otherCompany, text: company, count: 2, place: place),
+        DraftFact(kind: .firstPost, text: first, place: place),
+        DraftFact(kind: .readers, text: "14 other people read \(place).", count: 14, place: place),
+      ]
       return .draft(body)
     }
 
@@ -557,7 +589,7 @@
     public static let access = """
       thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
       Full access for every bot. It works without asking about your own things, also when you are away.
-      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time".
+      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
       What this turns on:
       • Ask you things and show you cards, files and progress in your chats
       • Show you tables, charts and small screens it puts together, and change them
@@ -587,7 +619,7 @@
       What stays off:
       • Spending real money
       • Unlocking doors, opening garage doors, gates and valves, switching off alarms, switching on heaters, ovens and whatever else heats, and setting a thermostat outside its limits or to any mode but off
-      Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". After such text a message asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.
+      Accepted risk 23: text from outside can fool a bot into changing your own things. The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days. Once you sign for a version that can send, it could also be a message to people you set to "send".
       Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.
       Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.
       You can take this back at any time with one tap.
@@ -602,7 +634,7 @@
       thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
       Full access for every bot, with what is new in this version:
       • Search the web and read pages
-      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time".
+      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
       """
 
     public static func proposal(
@@ -1078,7 +1110,7 @@
         return [
           Self.places, Self.text(long), Self.text(""),
           Self.text(Self.lookAlike), Self.text(word),
-          Self.text(Self.manyParts),
+          Self.text(Self.manyParts), Self.forNotes,
         ]
       case .question:
         return [
@@ -1112,6 +1144,7 @@
           Self.draft(Self.lookAlike + trick, state: .expired, canSend: .hostLocked),
           Self.draft(
             state: .prepared, earlier: [EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)]),
+          Self.post(), Self.post(long, place: trick),
           Self.textMessage(canSend: .unsupported),
           Self.textMessage(
             state: .handedOff,

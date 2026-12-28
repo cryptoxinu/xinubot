@@ -3,15 +3,18 @@ import { onQuestion } from '../../gateway/asked.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import type { NoticeAct } from '../../gateway/ports.ts';
 import type { Host } from '../../host.ts';
+import type { Tx } from '../../store/index.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { XinuError } from '../../errors.ts';
 import { fire } from '../../scheduler/occurrences.ts';
-import { readStored } from '../../scheduler/rows.ts';
+import { type Stored, findAutomation, readStored } from '../../scheduler/rows.ts';
+import { tappedOf } from '../../scheduler/tag.ts';
 import type { Asked } from '../../scheduler/versions.ts';
 import { whyNotNow } from '../../scheduler/view.ts';
 import { NONE } from '../labels.ts';
 import { type FormKept, REMINDER_FORM, SCHEDULE, type ScheduleParts, YES, scheduleTool } from './index.ts';
 import {
+  AUTOMATION_CHANGED_SINCE,
   AUTOMATION_MISSED,
   AUTOMATION_REPLACED,
   AUTOMATION_STARTED,
@@ -76,17 +79,31 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
     p.pulse();
   });
 
+  function runNow(t: Tx, s: Stored, cardId: string): 'final' {
+    const why = whyNotNow(p, t, s);
+    if (why !== null) throw new XinuError('conflict', `It cannot run now. ${why}`, { reason: 'not_now' });
+    fire(p, t, s, { key: `n:${cardId}`, labels: s.labels });
+    p.pulse();
+    return 'final';
+  }
   // The version that the owner allowed, at another time than they said: this tap is their word for that.
   onNoticeAction(AUTOMATION_MISSED, (t, card, action) => {
     if (action !== 'run_now') throw new XinuError('unsupported', 'this notice has no such button');
     const id = behind(t, card.id);
     if (id === null) throw new XinuError('conflict', 'it is not there any more');
     p.versions.enableAgain(t, id, id.kept);
-    const s = readStored(t, id);
-    const why = whyNotNow(p, t, s);
-    if (why !== null) throw new XinuError('conflict', `It cannot run now. ${why}`, { reason: 'not_now' });
-    fire(p, t, id, { key: `n:${card.id}`, labels: s.labels });
-    p.pulse();
-    return 'final';
+    return runNow(t, readStored(t, id), card.id);
+  });
+  // Nothing is switched on by it: whoever turned it off since has said so.
+  onNoticeAction(AUTOMATION_CHANGED_SINCE, (t, card, action) => {
+    if (action !== 'run_now') throw new XinuError('unsupported', 'this notice has no such button');
+    const id = behind(t, card.id);
+    const s = id === null ? null : findAutomation(t, id);
+    if (id === null || s === null) throw new XinuError('conflict', 'it is not there any more');
+    if (tappedOf(s) !== id.kept)
+      throw new XinuError('conflict', 'It has changed once more. Look at it and start it there.', {
+        reason: 'changed',
+      });
+    return runNow(t, s, card.id);
   });
 }

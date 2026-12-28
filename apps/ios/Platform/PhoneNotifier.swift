@@ -73,6 +73,11 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
   func replies() -> AsyncStream<NoticeReply> { notices.replies() }
   func finished(_ reply: NoticeReply) { notices.finished(reply) }
 
+  /// What the owner said with a button of an alarm goes the same way.
+  func answer(_ reply: NoticeReply) async {
+    await notices.carry(reply, atMost: Self.answerLimit)
+  }
+
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {

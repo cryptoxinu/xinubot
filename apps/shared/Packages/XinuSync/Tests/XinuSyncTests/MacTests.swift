@@ -8,7 +8,7 @@ import XinuStore
 @testable import XinuSync
 
 /// What this device keeps of the Mac beside the talks: its log, the other devices, and what may not leave it.
-@MainActor @Suite struct MacTests {
+@MainActor @Suite(.closesFirst) struct MacTests {
   let daemon = FakeDaemon()
 
   // MARK: AuditHead
@@ -181,8 +181,7 @@ import XinuStore
   /// There is a password in the draft, so the Mac did not keep it. The words of the owner stay, and those of another
   /// device are offered beside them.
   @Test func aDraftThatTheMacDidNotKeepIsNotLost() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     await daemon.add(thread: plainThread())
     await daemon.set { $0.keepsDraftsApart = true }
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
@@ -213,8 +212,7 @@ import XinuStore
 
   /// A file goes up with its message and not before. Until then this device alone has it, also when it starts anew.
   @Test func aFileOfYesterdaysDraftStillArrives() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
@@ -291,10 +289,41 @@ import XinuStore
     try await eventually("goes on") { workspace.link == .live }
   }
 
+  /// While the Mac is made ready for a restart, what the owner writes waits here, and goes out once when that is over.
+  @Test func aMessageWaitsForTheRestartOfTheMac() async throws {
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    let back = Date().millis + 10 * 60_000
+    await daemon.append(
+      .systemPaused(PausedOrResumed(by: "restart", nextExpectedAt: back)), in: nil)
+    try await eventually("it is known") { workspace.news.macBackAt == back }
+    try await workspace.say("Are you there?")
+    // The owner pauses it as well, and the restart is still on its way.
+    await daemon.append(
+      .systemPaused(PausedOrResumed(by: "dev_2", nextExpectedAt: back)), in: nil)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(workspace.news.macBackAt == back)
+    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    // Only the hold of the restart is over. Whatever else holds the Mac has no time.
+    await daemon.append(.systemPaused(PausedOrResumed(by: "dev_2")), in: nil)
+    try await eventually("it goes out") { try await workspace.store.outbox().isEmpty }
+    #expect(workspace.news.macBackAt == nil)
+    await workspace.close()
+  }
+
+  @Test func theEmptyBatteryIsKnownUntilTheMacIsFedAgain() async throws {
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.append(.hostLowPower(HostLowPower(percent: 9)), in: nil)
+    try await eventually("it is known") { workspace.news.emptyAt == 9 }
+    await daemon.append(
+      .healthChanged(HealthChanged(component: "host.battery", state: "ok")), in: nil)
+    try await eventually("it is over") { workspace.news.emptyAt == nil }
+    await workspace.close()
+  }
+
   /// A secret goes to the Mac and is in no store and no error here.
   @Test func aSecretIsKeptNowhereHere() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     let secret = "not-a-real-key-\(UUID().uuidString)"
@@ -318,13 +347,14 @@ import XinuStore
 
   // MARK: Notices
 
-  /// QuietHost: at the earlier of 26 hours after the last contact and half an hour after the Mac said it would be back.
+  /// QuietHost: at the earlier of 26 hours after the last contact and ten minutes after the Mac said it would be back.
   @Test func theQuietNoticeComesAtTheEarlierTime() {
     let contact = Date(timeIntervalSince1970: 1_000_000)
     let hour: TimeInterval = 3600
     #expect(OwnNotices.quiet(after: contact, nextExpected: nil) == contact + 26 * hour)
     #expect(
-      OwnNotices.quiet(after: contact, nextExpected: contact + 7 * hour) == contact + 7.5 * hour)
+      OwnNotices.quiet(after: contact, nextExpected: contact + 7 * hour)
+        == contact + 7 * hour + 10 * 60)
     #expect(
       OwnNotices.quiet(after: contact, nextExpected: contact + 40 * hour) == contact + 26 * hour)
     #expect(OwnNotices.quiet(after: contact, nextExpected: contact - hour) == contact + 26 * hour)

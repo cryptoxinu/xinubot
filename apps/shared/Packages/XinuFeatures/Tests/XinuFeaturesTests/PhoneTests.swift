@@ -248,6 +248,21 @@ import XinuVerify
     #expect(!HealthLine(HealthComponent(component: "ports", state: "open")).isFine)
   }
 
+  /// It is the one part that says something of itself while it works.
+  @Test func howFarTheReadingIsStandsThereAlsoWhenItWorks() {
+    let part = { (component: String, state: String) in
+      HealthLine(
+        HealthComponent(
+          component: component, title: "New messages in Slack", state: state,
+          detail: "Every conversation was read within the last minute."))
+    }
+    let reading = part("reading/acc_1", "ok")
+    #expect(reading.isFine && reading.title == "New messages in Slack")
+    #expect(reading.line == "Every conversation was read within the last minute.")
+    #expect(!part("reading/acc_1", "degraded").isFine)
+    #expect(part("mac", "ok").line == nil)
+  }
+
   @Test func aFaultHasANameAndSomebodyWhoCanHelp() {
     let part = { HealthLine(HealthComponent(component: $0, state: "degraded", detail: "Why.")) }
     let disk = part("disk")

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isTheirs } from '../support/newcomers.ts';
 import { finds } from '../support/spellings.ts';
 import { chipsOf, vaultLab } from '../support/vault-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -104,4 +105,25 @@ test('vault.edge: only what has two readings, in a message that gave it', async 
   await assert.rejects(d.phone.change('POST', path, { messageId, reads: 'longer' }), {
     code: 'conflict',
   });
+});
+
+test('vault.edge: the choice in a private talk is told with that talk, and to its device alone', async (t) => {
+  const x = await vaultLab(t);
+  const other = await x.add('mac');
+  await isTheirs(x, other);
+  const thread = x.g.thread({ privateTo: x.phone.id });
+  const { messageId } = await x.say(thread, 'the hulu password is Copper#Kettle9.');
+  const [item] = x.items();
+  const path = `/vault/items/${item?.id}/edge`;
+  await assert.rejects(other.change('POST', path, { messageId, reads: 'longer' }), { code: 'not_found' });
+  await x.phone.change('POST', path, { messageId, reads: 'longer' });
+
+  assert.deepEqual(x.items()[0]?.hint, { edge: 'sign', reads: 'longer' });
+  const [last] = x.g.rows(
+    "SELECT thread_id, vault_chip_thread FROM events WHERE type = 'vault.changed' ORDER BY seq DESC LIMIT 1",
+  );
+  assert.deepEqual([last?.['thread_id'], last?.['vault_chip_thread']], [thread, thread]);
+  await Promise.all([x.phone.sync(), other.sync()]);
+  assert.match(JSON.stringify(x.phone.applied()), /"reads":"longer"/);
+  assert.doesNotMatch(JSON.stringify(other.applied()), /Hulu|"reads"/);
 });

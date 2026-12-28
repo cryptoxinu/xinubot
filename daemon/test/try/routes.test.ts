@@ -26,6 +26,15 @@ const CLOSED: readonly string[] = [
     'GET /devices/{id}/work',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
+    // Nor does it run what a bot has built.
+    'GET /systems',
+    'GET /systems/{bot}/{slug}',
+    'POST /systems/{bot}/{slug}/state',
+    'POST /systems/{bot}/{slug}/steps/{step}/run',
+    // A copy sets no alarm on a real phone.
+    'GET /alarms',
+    'POST /alarms',
+    'POST /alarms/state',
   ],
   // What is secret, and the accounts.
   ...[
@@ -59,8 +68,9 @@ const CLOSED: readonly string[] = [
     'GET /vault/locks',
     'POST /vault/locks',
     'POST /secrets/vault',
-    // Where the phone is, and the cards of pages that the web tools have read.
+    // Where the phone is, what Notes on a Mac says, and the cards of pages that the web tools have read.
     'POST /place/answers',
+    'POST /notes/answers',
     'GET /messages/{id}/links',
     'POST /secrets/{name}',
     'POST /accounts/{id}/stage',
@@ -84,6 +94,8 @@ const CLOSED: readonly string[] = [
     'POST /imports/{id}/keep',
     'POST /imports/{id}/stop',
     'DELETE /extensions/{id}',
+    // Its list says what was taken over from elsewhere, with the folders of the owner, and the copy holds none of it.
+    'GET /extensions',
     'POST /prices',
     'POST /models/everyone/preview',
     'POST /models/everyone/apply',
@@ -125,6 +137,9 @@ const CLOSED: readonly string[] = [
     'WS /computer/{id}',
     'GET /house',
     'POST /house/act',
+    'POST /house/presence',
+    'PATCH /house/rules/{bot}/{slug}',
+    'POST /house/rules/{bot}/{slug}/try',
     'POST /house/read',
     'POST /house/find',
     'POST /house/pair',

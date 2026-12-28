@@ -23,6 +23,7 @@ interface Step {
   release?: Partial<ReleaseEntry>;
   digest?: string;
   seconds?: number;
+  night?: number;
   on?: boolean;
   reason?: string | null;
 }
@@ -83,7 +84,8 @@ test('fake-parity: the stand-in for updates takes the words that Xinu Host takes
         if (s.call === 'verify') return desk.verify(s.digest ?? sha256);
         if (s.call === 'install') return desk.install(s.digest ?? sha256);
         if (s.call === 'back') return desk.back(word(s.word ?? {}, 'rollback'));
-        return desk.order(word(s.word ?? {}, 'release'), { ...entry, ...s.release });
+        const night = s.night === undefined ? undefined : now + s.night * 1000;
+        return desk.order(word(s.word ?? {}, 'release'), { ...entry, ...s.release }, night);
       };
       const at = `${c.name}, step ${n}`;
       const { reason } = s;

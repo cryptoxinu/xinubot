@@ -1,6 +1,7 @@
 import type {
   ApprovalDecision,
   AutomationRef,
+  DraftFact,
   EarlierCopy,
   Effect,
   ErrorCode,
@@ -89,6 +90,22 @@ export interface TypedText {
   fromResults?: true;
 }
 
+/**
+ * What a model has read out of a message of the owner about one act: each text a quotation of that message. It allows
+ * nothing by itself. Code holds it against the message and the act each time that it judges (`ordered-share.ts`).
+ */
+export interface OrderRead {
+  /** The id of the message. */
+  message: string;
+  /** The one word that says what to do. */
+  act: string;
+  receivers: string[];
+  content: string[];
+  time: 'now' | 'not_now';
+  /** Set by the code alone, where the order names several things: which of them this act is. */
+  part?: string;
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
 export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
@@ -112,13 +129,22 @@ export interface StoredFacts extends EffectFacts {
   canShare?: boolean;
   /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
   audience?: Audience;
+  /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
+  order?: OrderRead;
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
+  /**
+   * Of a drafted message: the voice in which it is written, where its text says nothing that a sample of that voice says.
+   * How the owner writes is then nothing private to whoever gets it.
+   */
+  ownVoice?: string;
   /**
    * Of a drafted message: the digest of its text without the block below it, by which another copy of it is found where that
    * block was another one. It only ever names more copies.
    */
   bare?: string;
+  /** Of a drafted message: what code stated of it to whoever says yes. When it goes, the same must still be so. */
+  shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
@@ -159,6 +185,8 @@ export interface Decision {
   store?: StoreAccess;
   /** Whom it was judged for, kept in the same way. */
   audience?: Audience;
+  /** What was read of the owner's order, kept in the same way. */
+  order?: OrderRead;
 }
 
 export type ApprovalOutcome =
@@ -240,7 +268,9 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
+    ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
+    ...(p.shown === undefined ? {} : { shown: p.shown }),
   };
 }
 
@@ -254,7 +284,10 @@ export interface DispatchGate {
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;
 }
 
-/** Answers allow, ask or block for every action of every bot. No model takes part. */
+/**
+ * Answers allow, ask or block for every action of every bot. No model decides anything here. One may say which words of the
+ * owner order an act that would ask, and code checks each of them.
+ */
 export interface PolicyEngine extends DispatchGate {
   /** Never rejects: whatever goes wrong is a block. */
   evaluate(p: ProposedAction): Promise<Decision>;
