@@ -29,6 +29,20 @@ final class TalkUITests: DemoCase {
     see("composer.send")
   }
 
+  func testNobodyListensWhileAPageLiesOverTheField() {
+    start("talks", ["XINU_HEARS": "The boat at noon"])
+    open("post")
+    tap("composer.talk")
+    seeText("Listening")
+    tap("thread.menu")
+    tap("thread.talking")
+    tap("talking.done")
+    isGone("composer.talk.cancel")
+    see("composer.send")
+    XCTAssertEqual(see("composer.text").value as? String, "The boat at noon")
+    XCTAssertEqual(fact("messages"), 0)
+  }
+
   func testTheSettingsAreOneSentence() {
     start("talks", ["XINU_HEARS": "The boat at noon"])
     open("post")

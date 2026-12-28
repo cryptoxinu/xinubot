@@ -539,6 +539,7 @@ public final class Client {
         // A wipe may have begun meanwhile.
         if case .locked = self.phase {
           self.resting = workspace
+          if let stage = workspace.openSignIn { await workspace.dropSignIn(stage) }
           return await workspace.left()
         }
       }

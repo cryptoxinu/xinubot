@@ -17,6 +17,28 @@ import XinuSpeechTesting
     try await eventually("it does not listen") { bench.talk.state == .listening }
   }
 
+  /// The question of the system can stand there for long.
+  @Test(arguments: [true, false])
+  func aYesThatComesLateOpensNoMicrophone(isOtherTalk: Bool) async throws {
+    let bench = try await Bench(audio: FakeAudio(permission: .notAsked))
+    defer { bench.end() }
+    bench.audio.holdsAnswer()
+    bench.talk.toggle()
+    try await eventually("nobody says why") { bench.talk.question == .microphone }
+    let asking = Task { await bench.talk.allowMicrophone() }
+    try await eventually("the system does not ask") { bench.audio.isAsking }
+    let other = FakeField()
+    if isOtherTalk { bench.talk.turn(to: other) } else { bench.audio.leaves() }
+    try await eventually("it did not hear of it") { isOtherTalk || bench.talk.isSilenced }
+    bench.audio.returns()
+    bench.audio.answers()
+    await asking.value
+    #expect(bench.talk.state == .idle && bench.input.starts == 0)
+    #expect(bench.talk.note == (isOtherTalk ? nil : .allowed))
+    // It listens after another press.
+    try await bench.listens()
+  }
+
   @Test func aNoIsKept() async throws {
     let bench = try await Bench(audio: FakeAudio(permission: .notAsked, allows: false))
     defer { bench.end() }
