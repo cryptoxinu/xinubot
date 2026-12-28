@@ -24,7 +24,7 @@ async function rooms(t: TestContext) {
 
   // ByNear has queued the request. Let the phone change the mark before the process writes its line.
   const ask = Object.getOwnPropertyDescriptor(Nears.prototype, 'ask')?.value as Nears['ask'];
-  const gate: { before?: (action: string) => Promise<void>; again?: string } = {};
+  const gate: { before?: (action: string) => void | Promise<void>; again?: string } = {};
   t.mock.method(Nears.prototype, 'ask', async function (this: Nears, key: string, aim: Aim, q: Asked) {
     const soap = q.headers.find(([name]) => name === 'soapaction')?.[1];
     const action = /#(\w+)"$/.exec(soap ?? '')?.[1];
@@ -61,7 +61,7 @@ for (const [value, action] of [
     if (value === 'paused' || value === 'next') kitchen.play = 'PLAYING';
     if (action === 'SetVolume') kitchen.volume = 80;
     let queued = 0;
-    gate.before = async (name) => {
+    gate.before = (name) => {
       if (name !== action) return;
       queued++;
       speakers.joins(study, kitchen);
@@ -82,7 +82,7 @@ test('daemon.speaker_dispatch: an unchecked loud room joins during rediscovery f
   study.volume = 90;
   kitchen.volume = 80;
   gate.again = 'Play';
-  gate.before = async (name) => {
+  gate.before = (name) => {
     if (name === 'Play') speakers.joins(study, kitchen);
   };
   const answer = await tap('playing');
@@ -95,6 +95,39 @@ test('daemon.speaker_dispatch: an unchecked loud room joins during rediscovery f
   assert.equal(answer?.result, 'failed');
   assert.match(answer.words ?? '', /group changed/);
   assert.match(answer.words ?? '', /turned down Kitchen/);
+});
+
+test('daemon.speaker_dispatch: a follower swaps sides during a queued join', async (t) => {
+  const { speakers, kitchen, hall, study, gate, tap, id } = await rooms(t);
+  gate.before = (name) => {
+    if (name === 'SetAVTransportURI') speakers.joins(hall, study);
+  };
+  const answer = await tap({ with: id(study) });
+  assert.equal(hall.lead, study.ref);
+  assert.equal(kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')), false);
+  assert.equal(answer?.result, 'refused');
+  assert.match(answer.words ?? '', /group changed/);
+});
+
+test('daemon.speaker_dispatch: a failed group read stops the queued skip without retrying', async (t) => {
+  const { speakers, kitchen, gate, tap } = await rooms(t);
+  const answer = speakers.answer.bind(speakers);
+  let queued = 0;
+  let reads = 0;
+  gate.before = (name) => {
+    if (name === 'Next') queued++;
+  };
+  t.mock.method(speakers, 'answer', (ref: string, name: string, body: string) => {
+    if (queued && ref === kitchen.ref && name === 'GetZoneGroupState') {
+      reads++;
+      return { status: 500, body: '<Fault><errorCode>800</errorCode></Fault>' };
+    }
+    return answer(ref, name, body);
+  });
+  const outcome = await tap('next');
+  assert.equal(kitchen.asked.includes('Next'), false);
+  assert.equal(outcome?.result, 'refused');
+  assert.deepEqual([queued, reads], [1, 1]);
 });
 
 for (const [value, action] of [
