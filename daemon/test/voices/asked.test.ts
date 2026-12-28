@@ -135,6 +135,23 @@ test('owner.document: the confirmation PDF is a file', () => {
   assert.ok(!asks('Email Mira after I give her the flight confirmation PDF and my approval.'));
 });
 
+test('owner.signing: the owner can sign off before the message goes', () => {
+  for (const text of [
+    'Email Mira only after I sign off on the revised draft.',
+    'Email Mira once I’ve signed off on it.',
+    'Email Mira when I give it my final review.',
+  ]) {
+    assert.ok(wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+});
+
+test('owner.reader: the recipient can review an itinerary', () => {
+  const request = 'Email Mira after I give her the confirmation number, and ask her to review the itinerary.';
+  assert.ok(asks(request));
+  assert.ok(!asks(request + ' Only after I sign off.'));
+});
+
 test('owner.signoff: written sign-off is a decision, including before a handoff', () => {
   for (const text of ['Email Mira only with my written sign-off.', 'Email Mira only with my go-ahead.']) {
     assert.ok(wishOf(text, [], true).isHeld, text);
