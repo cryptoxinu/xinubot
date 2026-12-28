@@ -64,9 +64,9 @@ private struct Story: Decodable {
 @MainActor @Suite(.timeLimit(.minutes(5))) struct HouseTests {
   private let daemon = FakeDaemon()
 
-  private func open() async throws -> Workspace {
+  private func open(clock: any Clock<Duration> = QuickClock()) async throws -> Workspace {
     await daemon.turn { $0.house = FakeHouse(home()) }
-    return try await Device(daemon, id: "dev_01JZ0000000000000000000001").open()
+    return try await Device(daemon, id: "dev_01JZ0000000000000000000001", clock: clock).open()
   }
 
   @Test func aTapIsDoneOnceAndTheStreamSaysWhatIsSo() async throws {
@@ -89,7 +89,10 @@ private struct Story: Decodable {
   /// A tap goes with the time of the daemon and is asked for once. What the camera shows comes to who listens to this
   /// look, and with its end nothing follows.
   @Test func aLookAtACameraIsAskedForOnceAndEnds() async throws {
-    let workspace = try await open()
+    let clock = HoldingClock()
+    clock.holdsNext(Workspace.idleAfter)
+    defer { clock.letGo() }
+    let workspace = try await open(clock: clock)
     await daemon.houseChanged {
       $0.parts[0].look = HouseLookable(rev: 3, picture: true, sound: false)
     }
@@ -117,7 +120,10 @@ private struct Story: Decodable {
   }
 
   @Test func aNewLinkCannotResumeACameraFeed() async throws {
-    let workspace = try await open()
+    let clock = HoldingClock()
+    clock.holdsNext(Workspace.idleAfter)
+    defer { clock.letGo() }
+    let workspace = try await open(clock: clock)
     try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
     let screen = try #require(workspace.house.lookScreen)
     let id = "one-look"
