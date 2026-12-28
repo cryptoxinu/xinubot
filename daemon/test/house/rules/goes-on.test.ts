@@ -219,12 +219,13 @@ test('house.rules.goes_on: an unfinished wait starts over at renewed observation
 });
 
 test('house.rules.goes_on: reconnecting without a reading cannot finish an interrupted wait', async (t) => {
-  const { l } = await lab(t);
-  await l.on('Forgotten', FORGOTTEN);
+  const { l, left } = await lab(t);
+  const slug = await l.on('Forgotten', FORGOTTEN);
   await l.tells(HEATER, 'power', 'on', 'switch');
   await l.passes(4 * MINUTE, MINUTE);
   l.driver.isNow(HEATER, 'no_answer');
   await l.passes(5 * MINUTE, MINUTE);
+  assert.deepEqual(left(slug), [['skipped', 'changed']]);
   l.driver.isNow(HEATER, 'ok');
   await l.passes(2 * MINUTE, MINUTE);
   assert.deepEqual(l.acts(), [], 'only the connection came back');

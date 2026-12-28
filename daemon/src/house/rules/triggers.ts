@@ -191,6 +191,18 @@ export class Starts {
 
   // What the house tells.
 
+  /** A gap ends an unfinished wait immediately. Completed starts and danger warnings stand. */
+  silent(t: Tx, parts: readonly string[]): void {
+    if (parts.length === 0) return;
+    const lost = new Set(parts);
+    this.#safely(t, () => {
+      for (const { when, s } of this.#watched(t, watchedBy(t, 'house'))) {
+        if ('state' in when && when.for !== undefined && lost.has(when.state))
+          endWait(this.#p.host().p, t, s, 'changed');
+      }
+    });
+  }
+
   /** A part is another than it was, or was pressed. */
   heard(t: Tx, n: News): void {
     this.#safely(t, () => {

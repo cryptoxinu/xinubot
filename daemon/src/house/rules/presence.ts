@@ -47,14 +47,11 @@ export function knownAt(reports: Iterable<PresenceRow>, now: number): Phones {
   for (const { device, at, state } of reports) phones.set(device, at < now - KEEP_MS ? 'unknown' : state);
   return phones;
 }
-export const readPhones = (r: Reader, now: number): Phones =>
-  knownAt(
-    r
-      .prepare(`SELECT p.* FROM house_presence p WHERE ${THEIRS} ORDER BY p.at, p.id`)
-      .all([])
-      .map(rowOf),
-    now,
-  );
+export function readPhones(r: Reader, now: number): Phones {
+  const sql = `SELECT p.* FROM house_presence p WHERE ${THEIRS} ORDER BY p.at, p.id`;
+  const rows = r.prepare(sql).all([]);
+  return knownAt(rows.map(rowOf), now);
+}
 export const presenceSince = (r: Reader, from: number): PresenceRow[] =>
   r
     .prepare(`SELECT p.* FROM house_presence p WHERE p.at >= ? AND ${THEIRS} ORDER BY p.at, p.id`)
