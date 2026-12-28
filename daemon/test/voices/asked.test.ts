@@ -88,6 +88,7 @@ test('owner.permission: giving approval later is a condition, even before a hand
   for (const text of [
     'Email Mira only after I give my explicit approval.',
     'Email Mira only after I give it my explicit approval.',
+    'Email Mira only after I give you my written confirmation to send it.',
     'Email Mira only after I give this one my explicit approval.',
     'Email Mira only after I give her the confirmation number, the itinerary, and my explicit approval.',
     'Send the message when I give my confirmation.',
@@ -108,6 +109,11 @@ test('owner.permission: giving approval later is a condition, even before a hand
   assert.ok(asks('Email Mira after I give the presentation.'));
   assert.ok(asks('Email Mira about the grant approval.'));
   assert.ok(asks('Email Mira after I give it a title.'));
+});
+
+test('owner.separate: a second request can ask somebody else for approval', () => {
+  assert.ok(asks('Email Mira after I give her the confirmation number, and ask her for approval of the itinerary.'));
+  assert.ok(!asks('Email Mira after I give her the code and ask her when I give my approval.'));
 });
 
 test('owner.booking: a booking confirmation is an ordinary reference', () => {

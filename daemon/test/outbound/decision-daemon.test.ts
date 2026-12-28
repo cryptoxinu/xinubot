@@ -74,6 +74,7 @@ for (const said of [
   'Email Dana only after I have explicitly approved it.',
   'Email Dana only after I give my explicit approval.',
   'Email Dana only after I give it my explicit approval.',
+  'Email Dana only after I give you my written confirmation to send it.',
   'Email Dana only after I give this one my explicit approval.',
   'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.',
   'Email Dana only after I give the revised draft my approval.',
