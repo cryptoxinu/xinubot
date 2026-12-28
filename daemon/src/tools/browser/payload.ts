@@ -3,6 +3,7 @@ import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { ActResult } from '../../browser/types.ts';
 import type { Risk } from '../../policy/types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 /** What the owner allows of one act: which control, where, and everything that would be sent with it (rule 23). */
 export interface Shown {
@@ -30,10 +31,10 @@ export function shownAct({ act, now, url, files, downloads }: Shown): Uint8Array
   const name = one(line?.name ?? '');
   const seen = one(facts?.visibleText ?? '');
   const lines = [
-    `${downloads ? 'Download with' : VERBS[act.kind]} ${line?.role ?? 'the page'} “${name}” on ${now.origin}`,
+    `${downloads ? 'Download with' : VERBS[act.kind]} ${line?.role ?? 'the page'} “${insideQuotes(name)}” on ${now.origin}`,
     `Page: ${url}`,
   ];
-  if (seen !== '' && seen !== name) lines.push(`It reads: “${seen}”`);
+  if (seen !== '' && seen !== name) lines.push(`It reads: “${insideQuotes(seen)}”`);
   if (act.kind === 'key') lines.push(`Key: ${act.key}`);
   if (act.kind === 'type') lines.push(`Text: ${quoted(act.text)}`);
   if (act.kind === 'select') lines.push(`Choice: ${act.values.map((v) => quoted(one(v))).join(', ')}`);

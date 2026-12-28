@@ -20,6 +20,7 @@ import { type Poster, type Taken, beforeIt } from './post/types.ts';
 import { isOn } from './switches.ts';
 import type { MailBackend } from './types.ts';
 import { noteAddress } from './whose.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 // What becomes of a mail that the owner has approved (rules 26 to 30): written out of the action and of nothing else, handed
 // over once, and found again by its own mark alone.
@@ -150,7 +151,9 @@ export class MailSender implements Sender {
         const row = known.get([f.sha256]);
         // The name is for the owner alone: a stranger can have chosen it, and the owner has deleted the file.
         if (row === undefined)
-          throw new Quoted(new XinuError('not_found', `the file “${f.name}” is not here any more`));
+          throw new Quoted(
+            new XinuError('not_found', `the file “${insideQuotes(f.name)}” is not here any more`),
+          );
         return { ...f, size: Number(row['size']) };
       });
       return { ...target, attachments };

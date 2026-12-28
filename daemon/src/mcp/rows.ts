@@ -11,6 +11,10 @@ import type { Definition } from './config.ts';
 import type { SignInFacts } from './discovery.ts';
 import type { Known } from './entry.ts';
 import type { LeftOut, OfferedTool } from './tools.ts';
+import { outsideName } from '../policy/outside-name.ts';
+
+/** A server in a sentence of ours: whoever wrote the configuration that the owner pasted has also named it. */
+export const called = (s: { label: string }): string => outsideName(s.label);
 
 /** The tools as the server offered them last. */
 export interface ToolsNow {

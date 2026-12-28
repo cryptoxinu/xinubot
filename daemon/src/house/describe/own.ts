@@ -10,6 +10,7 @@ import { refusedHost } from '../../web/egress/addresses.ts';
 import { shownText } from '../model.ts';
 import { type Description, type Doing, MOST_BODY, checkDescription, sizeOf } from './check.ts';
 import { faultsOfNear, nearOf } from './near.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 // Descriptions that a bot has written from the documents of a maker (R-468). The owner signs a text that is made here from
 // the file, and what is kept is what that text says: a file that is another now is another connector, and asks again.
@@ -113,7 +114,7 @@ const linesOfKind = ({ things: { kind } }: Description): string[] =>
 function linesOfNear(d: Description, key: string, said: string): string[] {
   const open = 'over your home network unprotected, and another program there can pretend to be this thing';
   return [
-    `${SAID}${quoted(said)}", of the type ${key.split(':')[0] ?? ''}, with the name or number "${key.slice(key.indexOf(':') + 1)}".\n`,
+    `${SAID}${quoted(said)}", of the type ${key.split(':')[0] ?? ''}, with the name or number "${outsideName(key.slice(key.indexOf(':') + 1))}".\n`,
     `"${quoted(d.name)}" is what the bot calls it. Sign only when both are the same thing of yours.\n`,
     ...(d.key === undefined
       ? [`No key is asked for. All of this goes ${open}.\n`]
@@ -125,7 +126,7 @@ function linesOfNear(d: Description, key: string, said: string): string[] {
 }
 /** What a thing calls itself, as it stands between two quotes. */
 const SAID = 'In your home it announces itself as "';
-const quoted = (said: string): string => shownText(said).replaceAll('"', "'");
+const quoted = (said: string): string => outsideName(shownText(said));
 /** As it stands in the text, so that two of them can be compared. */
 export const asSaid = quoted;
 export const saidIn = (text: string): string => {

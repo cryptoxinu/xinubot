@@ -4,6 +4,7 @@ import type { EventRow, Tx } from '../store/index.ts';
 import { findSpec } from './registry.ts';
 import { actionsWhere, isBlanked } from './rows.ts';
 import type { Action, Labels, Unsure } from './types.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
@@ -189,7 +190,7 @@ export function noteFound(t: Tx, a: Action): void {
   const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([a.runId]);
   // The name of a file is text of whoever gave it.
   const isNamed = online === true && typeof name === 'string' && name !== '';
-  const about = isNamed ? `"${name.slice(0, 120)}"` : findSpec(a.tool, a.operation)?.about;
+  const about = isNamed ? `"${insideQuotes(name.slice(0, 120))}"` : findSpec(a.tool, a.operation)?.about;
   const what = about === undefined ? 'This' : `A change to ${about}`;
   putNotice(t, {
     code: how === 'whole' || how === 'gone' ? 'outcome_done' : 'outcome_not_done',

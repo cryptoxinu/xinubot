@@ -24,6 +24,7 @@ import { type RecordStore, requireRight, requireSight } from '../../trackers/sto
 import { putTrip, tripOf } from '../../trackers/trip-card.ts';
 import { writeBooked } from '../../trackers/trip-rows.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 export interface ExtractParts extends ItemParts {
   store: () => Store;
@@ -84,7 +85,7 @@ const notReadHere = (names: readonly string[]): string =>
   names.length === 1
     ? `its file “${plainName(names[0] ?? '')}” could not be read`
     : `its files ${names.map((n) => `“${plainName(n)}”`).join(', ')} could not be read`;
-const plainName = (s: string): string => s.replaceAll(LINK, '').trim().slice(0, 80);
+const plainName = (s: string): string => insideQuotes(s.replaceAll(LINK, '').trim().slice(0, 80));
 
 const booking = (p: ExtractParts, space: string): Filling<Booked[], { day: string }> => ({
   ...{ collection: TRIPS, extractor: bookingExtractor, unread: 'Not read for your trips' },
@@ -282,7 +283,7 @@ function withDrafts(done: ToolResult, drafts: JsonObject[]): ToolResult {
 type Card = Pick<DigestCard, 'title' | 'items'>;
 const LINK = /\bhttps?:\/\/\S+/giu;
 const from = ({ subject, kind }: SourceItem): string =>
-  `${kind === 'mail' ? 'The mail' : 'The meeting'} “${subject.replaceAll(LINK, '').replaceAll(/\s+/g, ' ').trim().slice(0, 120)}”`;
+  `${kind === 'mail' ? 'The mail' : 'The meeting'} “${insideQuotes(subject.replaceAll(LINK, '').replaceAll(/\s+/g, ' ').trim().slice(0, 120))}”`;
 const sourceOf = ({ kind, ref, sender, link }: SourceItem) => ({
   source: { kind, ref },
   ...(sender === '' ? {} : { sender }),
@@ -297,7 +298,7 @@ const asked = (item: SourceItem, name: string, line: string): Card => ({
   title: 'An investor asks you for something',
   items: [
     {
-      ...{ id: randomUUID(), title: `${name} asks: “${line.replaceAll(LINK, '').trim()}”` },
+      ...{ id: randomUUID(), title: `${name} asks: “${insideQuotes(line.replaceAll(LINK, '').trim())}”` },
       ...{ summary: from(item), ...sourceOf(item), asksOwner: true },
       actions: actionsOf(item),
     },

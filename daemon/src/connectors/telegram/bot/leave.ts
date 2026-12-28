@@ -7,6 +7,7 @@ import { isSigned } from '../account.ts';
 import { note, noteOf, tell } from '../notices.ts';
 import { leftGroup } from '../words.ts';
 import { type BotClient, BotRefused, ToldToWait } from './client.ts';
+import { insideQuotes } from '../../../policy/outside-name.ts';
 
 const LEFT = 'telegram.left';
 const DAY = 24 * 60 * 60_000;
@@ -53,7 +54,7 @@ export const leaving =
       const lately = known.filter(([, at]) => at > now - DAY);
       if (known.some(([id]) => id === chat.id) || lately.length >= MOST_TOLD_A_DAY) return;
       const title = p.mask(chat.title).text.replace(/\s+/g, ' ').trim().slice(0, MOST_TITLE);
-      tell(t, a, leftGroup(title === '' ? 'a group' : `“${title}”`), { isFromOutside: true });
+      tell(t, a, leftGroup(title === '' ? 'a group' : `“${insideQuotes(title)}”`), { isFromOutside: true });
       const all = [...known, [chat.id, now] as const].slice(-MOST_KNOWN);
       note(t, account, LEFT, Object.fromEntries(all), now);
     });
