@@ -766,7 +766,12 @@ import XinuSync
       $0.body = .draft(draft)
     }
     await model.areRight()
-    #expect(model.there.isEmpty && model.problem != nil)
+    #expect(model.there.isEmpty && model.problem != nil && model.seen == nil)
+    await model.areRight()
+    let paused = try #require(await demo.daemon.cards.first { $0.id == card.id })
+    #expect(paused.state == .open && actions(paused.body).map(\.id).contains(DraftXLook.id))
+    await model.refresh()
+    #expect(model.there.isEmpty && model.problem == nil)
     #expect(model.seen?.drafts.first?.text == "Now on Saturday.")
     #expect(model.seen?.drafts.first?.rev == original.rev + 1)
     let waiting = await demo.daemon.cards.first { $0.id == card.id }
@@ -805,6 +810,25 @@ import XinuSync
       #expect(words.contains("Refresh posts and drafts"))
       #expect(!words.contains("Confirm review") && !words.contains("drf_1"))
     #endif
+    host.link = .noInternet
+    await model.refresh()
+    #expect(host.tries == 2)
+    host.link = .live
+    await model.refresh()
+    await model.load()
+    await model.refresh()
+    #expect(host.tries == 3 && host.sentNow.count == 2)
+    #expect(host.sentNow.last?.body["right"] == nil)
+    #expect(model.problem == nil && model.there.isEmpty && model.seen?.drafts.count == 2)
+    model.mark("drf_2")
+    try looking(host, true)
+    await model.areRight()
+    #expect(host.tries == 4 && model.seen?.looked == true)
+    #expect(
+      host.sentNow.last?.body["right"]
+        == .object([
+          "epoch": .integer(2), "there": .array([.string("drf_2")]), "revs": .array([.integer(5)]),
+        ]))
   }
 
   @Test func aCancelledReadDoesNotRepeatWhenTheLinkReturns() async throws {
