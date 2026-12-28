@@ -148,3 +148,16 @@ test('x.hand_off: a restart keeps it claimed as a doubt, opens nothing by itself
   assert.equal(now.state, 'sent');
   assert.deepEqual([standing(x), x.x.requests.filter(isPosting).length], [[], 0]);
 });
+
+test('x.hand_off: the owner can close a hand-off after removing the account', async (t) => {
+  const x = await xDesk(t);
+  const { s } = await offered(x);
+  const given = await x.open(s);
+  await x.d.phone.change('DELETE', `/accounts/${x.account}`);
+  assert.equal(x.d.rows('SELECT id FROM accounts WHERE id = ?', x.account).length, 0);
+  await x.d.phone.answer(s.cardId, { action: 'not_sent', handoffId: given.id });
+  assert.deepEqual(holds(x), [['handoff', 'ended', 'not_there']]);
+  await x.connect(undefined, { use: 'read_write' });
+  await x.post(TEXT);
+  assert.deepEqual(standing(x), [TEXT]);
+});

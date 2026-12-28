@@ -150,3 +150,25 @@ test('x.delete_own: within the hour and after a yes a post from here is taken ba
   assert.equal(x.x.writes().filter((r) => r.method === 'DELETE').length, 1);
   assert.equal(postings(x.x), 2);
 });
+
+for (const when of ['before signing', 'after five minutes', 'after signing'] as const)
+  test(`x.reply: a question edited ${when} needs another look and a new yes`, async (t) => {
+    const x = await xDesk(t);
+    const question = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
+    const s = await x.draft('Yes, always.', { answers: question.id });
+    if (when === 'after signing') await x.tap(s);
+    if (when === 'after five minutes') x.d.later(6 * MINUTE);
+    const looked = looksAt(x, question.id);
+    const changed = x.x.edit(question.id, 'Is there lemonade?');
+    if (when !== 'after signing') await refused(x.prepare(s), 'conflict');
+    await x.out();
+    assert.equal(postings(x.x), 0);
+    assert.ok(looksAt(x, question.id) > looked);
+    const next = x.card(s);
+    assert.equal(next.state, 'open');
+    assert.ok(next.rev > s.rev);
+    assert.deepEqual([next.x?.answers?.postId, next.x?.answers?.text], [changed.id, changed.text]);
+    await x.tap(next);
+    await x.out();
+    assert.equal(x.x.standing(x.me)[0]?.answers, changed.id);
+  });

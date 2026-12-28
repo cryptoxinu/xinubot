@@ -186,3 +186,52 @@ test('x.hold: a start puts in doubt what was cut off, and nothing that has gone 
     ['since', 'claimed'],
   ]);
 });
+
+test('x.hold: two checks per typing step, two steps with identical words, one post', async (t) => {
+  const x = await xDesk(t);
+  const site = new Website(x);
+  const s = await x.draft('Again! Again!');
+  const runId = String(x.d.rows('SELECT id FROM runs LIMIT 1')[0]?.['id']);
+  const at = { runId, tab: 'one', url: COMPOSE, fields: [], isHarmless: false };
+  for (const stepId of ['first', 'second']) {
+    const typed = { stepId, text: 'Again! ', replace: false, field: 'Post text' };
+    for (let n = 0; n < 2; n += 1) site.gate().before({ ...at, actionId: undefined, typed });
+  }
+  site.gate().before({ ...at, actionId: 'press' });
+  assert.equal(site.after('press'), 'unknown');
+  await refused(x.prepare(s), 'duplicate_unresolved');
+  assert.equal(postings(x.x), 0);
+});
+
+test('x.hold: search and a change of page leave nothing for Follow to post', async (t) => {
+  const x = await xDesk(t);
+  await x.talk([]);
+  const gate = new Website(x).gate();
+  const runId = String(x.d.rows('SELECT id FROM runs LIMIT 1')[0]?.['id']);
+  const url = 'https://x.com/home';
+  const at = { runId, tab: 'one', url, fields: [], isHarmless: false };
+  const search = { stepId: 'search', field: 'Search', search: true, text: 'roses', replace: false };
+  gate.before({ ...at, actionId: undefined, typed: search });
+  gate.before({ ...at, actionId: 'follow' });
+  assert.deepEqual(holds(x), []);
+  const typed = { stepId: 'write', field: 'Post text', text: 'Sunday.', replace: false };
+  gate.before({ ...at, actionId: undefined, typed });
+  gate.before({ ...at, url: 'https://x.com/garden', actionId: 'another-follow' });
+  assert.deepEqual(holds(x), []);
+});
+
+test('x.hold: a prefilled intent or unreadable compose page still claims the press', async (t) => {
+  const x = await xDesk(t);
+  const site = new Website(x);
+  const s = await x.draft('Open Sunday.');
+  const runId = String(x.d.rows('SELECT id FROM runs LIMIT 1')[0]?.['id']);
+  const at = { runId, tab: 'one', fields: [], isHarmless: false };
+  const url = 'https://pro.x.com/intent/tweet?text=Open+Sunday.';
+  site.gate().before({ ...at, url, actionId: 'intent' });
+  assert.equal(site.after('intent'), 'unknown');
+  await refused(x.prepare(s), 'duplicate_unresolved');
+  site.settle('intent', 'failed');
+  site.gate().before({ ...at, url: COMPOSE, actionId: 'empty' });
+  assert.equal(site.after('empty'), 'unknown');
+  await refused(x.prepare(s), 'duplicate_unresolved');
+});

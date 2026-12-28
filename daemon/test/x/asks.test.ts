@@ -90,11 +90,21 @@ test('x.asks: the mode that works without asking sends no post, by the interface
 
   // The same press goes by this mode anywhere else.
   assert.equal((await press(x, 'https://garden.example.com', 'write')).answer, 'allow');
-  for (const origin of ['https://x.com', 'https://mobile.twitter.com'])
+  const origins = [
+    'https://x.com',
+    'https://mobile.twitter.com',
+    'https://pro.x.com',
+    'https://tweetdeck.twitter.com',
+    'https://x.com.',
+    'https://a.b.x.com.',
+  ];
+  for (const origin of origins)
     for (const is of ['write', 'unclassified'])
       assert.deepEqual(await press(x, origin, is), byMode, `${origin} ${is}`);
   // One name on X's pages can be on another button tomorrow, so no name there is let through for good.
-  assert.deepEqual(allowedAt('https://x.com', ['Post']), []);
+  for (const origin of origins) assert.deepEqual(allowedAt(origin, ['Post']), []);
+  for (const host of ['notx.com', 'x.com.example.org', 'nottwitter.com'])
+    assert.deepEqual(allowedAt(`https://${host}`, ['Post']), ['Post']);
   assert.deepEqual(allowedAt('https://garden.example.com', ['Post']), ['Post']);
   assert.equal(postings(x.x), 0);
 });
