@@ -131,7 +131,7 @@ export function xDescriptor(p: { api: () => XApi; ask: () => AskService }): Conn
     oauth: (_a, use) => xRequest(use),
     granted(_a, _c, scopes, use) {
       if (scopes === null) return Promise.resolve(use === 'read' ? 'yes' : 'unknown');
-      const needs = xRequest(use).scopes;
+      const needs = use === 'read_write' ? [...X_READS, ...X_WRITES] : X_READS;
       const has = (s: string): boolean => scopes.includes(s) || (s === 'media' && scopes.includes('media.write'));
       return Promise.resolve(needs.every(has) ? 'yes' : 'no');
     },

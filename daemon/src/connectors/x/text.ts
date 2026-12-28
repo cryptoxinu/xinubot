@@ -6,8 +6,10 @@ export const MOST_SIGNS = 280;
 export const MOST_PICTURES = 20;
 const LINK_SIGNS = 23;
 
+// X permits punctuation and non-ASCII words immediately before an explicit scheme.
+// A following Japanese word does not extend an ASCII suffix such as ".org".
 const LINK =
-  /(?<![\p{L}\p{N}_@$#./-])(?:https?:\/\/)?(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?::\d{1,5})?(?:[/?#]\S*)?/giu;
+  /(?:(?<![a-z0-9@＠$#＃\ufffe\ufeff\uffff])https?:\/\/|(?<![\p{L}\p{N}_@＠$#＃./-]))(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:xn--[a-z0-9-]+|[a-z]{2,}|\p{L}{2,})(?::\d{1,5})?(?:[/?#]\S*)?/giu;
 const NAME = /(?<![\p{L}\p{N}_@/.])@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_@])/gu;
 const CASHTAG = /(?<![\p{L}\p{N}_$])\$[A-Za-z]{1,6}(?:[._][A-Za-z]{1,2})?(?![\p{L}\p{N}_])/gu;
 /** Letters that X counts as one sign. Every other one counts as two. */
@@ -68,7 +70,8 @@ export function looksOf(given: string): Looks {
   };
 }
 /** A post with one costs more than ten times as much. */
-export const hasLink = (text: string): boolean => linksOf(text).length > 0;
+export const hasLink = (text: string): boolean =>
+  linksOf(text.normalize('NFC')).length > 0 || /https?:\/\/\S+/i.test(text);
 
 /** What X would refuse for certain, in words for the owner. Null: nothing. */
 export function wouldRefuse(p: Looks, pictures: number): string | null {
