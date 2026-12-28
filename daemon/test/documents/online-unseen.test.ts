@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { documentsModule } from '../../src/documents/module.ts';
-import { oneSheet } from '../fixtures/workbooks/book.ts';
-import { makeWord, para, run } from '../fixtures/workbooks/docs.ts';
+import { makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
+import { makeWord, para, table } from '../fixtures/workbooks/docs.ts';
 import type { Typed } from '../support/fake-sheets.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
@@ -208,17 +208,39 @@ for (const point of ['online_copy_taken', 'online_copy_ended'])
 const tagIn = (result: string): string =>
   /"tag":"([0-9a-f]{64})"/.exec(result.replaceAll('\\', ''))?.[1] ?? assert.fail(result);
 
-for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind', 'length'])
+const withArchive = (rows: typeof PRICES, state: 'hidden' | 'veryHidden'): Buffer =>
+  makeBook({
+    sheets: [
+      { name: 'Data', rows },
+      { name: 'Archive', rows: [['Old prices']], state },
+    ],
+  });
+
+for (const [kind, compared] of [
+  ['cells', 'cells'],
+  ['text', 'text'],
+  ['renamed', 'sheets'],
+  ['hidden', 'sheets'],
+  ['veryHidden', 'sheets'],
+  ['kind', 'kind'],
+  ['length', 'length'],
+  ['filled table row', 'length'],
+] as const)
   test(`online.repeat: the immediate answer names the limit when the copy differs in its ${kind}`, async (t) => {
     const web = await startFixtureWeb(t);
     const world = oneDriveWorld(web);
+    const emptyRow = kind === 'filled table row' ? table([['']]) : '';
     const letter = {
-      ...{ id: 'letter', name: 'Letter.docx', body: makeWord({ body: para(run('The rent is 900.')) }) },
+      id: 'letter',
+      name: 'Letter.docx',
+      body: makeWord({ body: para('The rent is 900.') + emptyRow }),
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     };
-    const isBook = kind !== 'text' && kind !== 'length';
-    const original = world.one.add(isBook ? BOOK : letter);
-    // The service changes only the sheet list. Even the new price is exactly as sent.
+    const isBook = compared !== 'text' && compared !== 'length';
+    const book = kind === 'veryHidden' ? { ...BOOK, body: withArchive(PRICES, 'hidden') } : BOOK;
+    const original = world.one.add(isBook ? book : letter);
+    const before = Buffer.from(original.body);
+    // For a change in the sheet list, even the new price is exactly as sent.
     const rows = [
       ['Item', 'Price'],
       ['Tea', 5],
@@ -227,8 +249,11 @@ for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind', 'length'])
     world.one.marks = (f) => {
       if (kind === 'renamed') f.body = oneSheet(rows, { name: 'Spring' });
       else if (kind === 'hidden') f.body = oneSheet(rows, { state: 'hidden' });
+      else if (kind === 'veryHidden') f.body = withArchive(rows, 'veryHidden');
       else if (kind === 'kind') f.body = letter.body;
       else if (kind === 'length') f.body = makeWord({ body: para('The rent is 950.') + para('More.') });
+      else if (kind === 'filled table row')
+        f.body = makeWord({ body: para('The rent is 950.') + table([['Paid']]) });
       else f.body = original.body;
     };
     const source = { fileId: original.id };
@@ -253,23 +278,28 @@ for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind', 'length'])
     });
     await connectOneDrive(d, world);
     assert.equal(await d.ask(await d.thread(), 'Make a changed copy.'), 'succeeded');
+    assert.equal(web.asked.filter((r) => r.host === 'files.1drv.com' && r.method === 'PUT').length, 1);
+    assert.equal(world.one.files.length, 2);
+    assert.ok(world.one.files.includes(original));
+    assert.deepEqual([original.body, original.rev], [before, 1]);
     const reply = resultsIn(d.script.seen.at(-1)).at(-1)?.replaceAll('\\', '') ?? '';
     assert.match(reply, /"state":"partial"/);
+    const saved = d.rows("SELECT online ->> '$.compared' AS scope FROM doc_edits");
+    assert.deepEqual(saved.map((row) => row['scope']), [compared]);
     if (kind === 'cells' || kind === 'text') {
       assert.match(
         reply,
         kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/,
       );
       assert.match(reply, /Nobody has compared the rest/);
-    } else if (kind === 'length') {
+    } else if (compared === 'length') {
+      assert.match(reply, /different numbers of readable parts/);
       assert.match(reply, /No text was compared/);
-      assert.doesNotMatch(reply, /text that a bot can read.*nothing else/);
+      assert.doesNotMatch(reply, /number of paragraphs|text that a bot can read.*nothing else/);
     } else {
       assert.match(reply, kind === 'kind' ? /file types differ/ : /sheet names, order or visibility differ/);
       assert.match(reply, /No cells were compared/);
       assert.doesNotMatch(reply, /cells alone were compared/);
-      const [row] = d.rows("SELECT online ->> '$.compared' AS scope FROM doc_edits");
-      assert.equal(row?.['scope'], kind === 'kind' ? 'kind' : 'sheets');
     }
     assert.doesNotMatch(reply, /each value and formula is there|That is the same/);
   });
