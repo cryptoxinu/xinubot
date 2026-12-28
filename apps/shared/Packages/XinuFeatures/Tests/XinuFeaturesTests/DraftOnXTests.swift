@@ -652,6 +652,12 @@ import XinuSync
       let other = XAnswered(postId: "13", author: mara.author, text: "And on Sunday?")
       let text = "At noon.\u{200B}"
       let texts = [text]
+      await demo.daemon.turn {
+        $0.newestOnX = [
+          XNewestPost(
+            postId: "15", text: text, url: "https://x.com/a/status/15", replyToPostId: "13")
+        ]
+      }
       let bodies = [
         Samples.onX(texts, replyTo: mara), Samples.onX(texts, replyTo: other),
         Samples.onX(texts, was: XAnswered(postId: "14", author: "sam_acorn", text: "At one.")),
@@ -666,16 +672,21 @@ import XinuSync
         account: "acc_01JZ0000000000000000000009", stage: Stage(host: workspace, catalog: catalog))
       await model.load()
       let words = Heard(XLookContent(model: model)).words
-      let rows = words.filter { $0.contains(MarkedText.legible(text)) }
+      let heading = try #require(words.firstIndex { $0.contains("Drafts to check") })
+      let recent = words[..<heading].filter { $0.contains(MarkedText.legible(text)) }
+      #expect(recent.count == 1 && recent.first?.contains("Reply to post 13") == true)
+      #expect(model.there.isEmpty)
+      let rows = words[heading...].filter { $0.contains(MarkedText.legible(text)) }
       let drafts = try #require(model.seen?.drafts)
       let destinations = [
         "Reply to @mara_lind on post 12", "Reply to @mara_lind on post 13",
         "Edit of post 14", "New post", "New post",
       ]
       #expect(rows.count == destinations.count)
+      #expect(!words.joined().contains(mara.text) && !words.joined().contains(other.text))
       for (index, row) in rows.enumerated() {
         #expect(row.contains("Draft \(index + 1)") && row.contains("Revision 3"))
-        #expect(!row.contains("drf_") && !row.contains(mara.text) && !row.contains(other.text))
+        #expect(!row.contains("drf_"))
       }
       for (row, draft) in zip(rows, drafts) {
         let time = Date(millis: draft.at).formatted(date: .abbreviated, time: .standard)
@@ -688,6 +699,24 @@ import XinuSync
       await model.areRight()
       let cards = await demo.daemon.cards
       #expect(cards.filter { $0.state == .resolved }.map(\.id) == ["crd_1"])
+    }
+
+    @Test func recentPostsWithoutAValidReplyTargetStillReadNormally() async throws {
+      let host = HarnessHost()
+      let answer = XLookedAnswer(
+        epoch: 2, looked: false,
+        posts: [
+          XNewestPost(postId: "9", text: "Older post", url: "https://x.com/a/status/9"),
+          XNewestPost(
+            postId: "8", text: "Another post", url: "https://x.com/a/status/8",
+            replyToPostId: "13 extra"),
+        ], drafts: [], url: "https://x.com/a")
+      host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
+      let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+      await model.load()
+      let words = Heard(XLookContent(model: model)).words.joined(separator: "\n")
+      #expect(words.contains("Older post") && words.contains("Another post"))
+      #expect(!words.contains("Reply to") && !words.contains("13 extra"))
     }
 
     @Test func theLookSeparatesRecentPostsFromDraftsBeforeConfirmation() async throws {
@@ -997,26 +1026,27 @@ import XinuSync
 
   @Test(arguments: Self.sizes) func theLookIsDrawn(size: DynamicTypeSize) async throws {
     let host = HarnessHost()
+    let reply = "Bring boots, the lower path is wet."
     let answer = XLookedAnswer(
       epoch: 2, looked: false,
       posts: [
         XNewestPost(
-          postId: "9", text: "The garden opens on Friday.", url: "https://x.com/a/status/9"),
+          postId: "9", text: reply, url: "https://x.com/a/status/9", replyToPostId: "13"),
         XNewestPost(postId: "8", text: "The roses are cut.", url: "https://x.com/a/status/8"),
       ],
       drafts: [
         XOpenDraft(
-          draftId: "drf_0", rev: 1, text: "The garden opens on Friday.", at: 1_770_000_000_000,
-          newPost: true),
+          draftId: "drf_0", rev: 1, text: reply, at: 1_770_000_000_000,
+          replyTo: XReplyTo(postId: "12", author: "mara_lind")),
         XOpenDraft(
-          draftId: "drf_1", rev: 1, text: "Bring boots, the lower path is wet.",
-          at: 1_770_000_060_000, replyTo: XReplyTo(postId: "12", author: "mara_lind")),
+          draftId: "drf_1", rev: 1, text: reply, at: 1_770_000_060_000,
+          replyTo: XReplyTo(postId: "13", author: "mara_lind")),
       ],
       url: "https://x.com/a")
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
     let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
     await model.load()
-    model.mark("drf_0")
+    model.mark("drf_1")
     expectAlike(XLookContent(model: model), "x-look", size)
   }
 

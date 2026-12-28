@@ -2493,12 +2493,14 @@ public struct XNewestPost: Codable, Sendable, Equatable {
   public var text: String
   public var at: Millis?
   public var url: String
+  public var replyToPostId: String?
 
-  public init(postId: String, text: String, at: Millis? = nil, url: String) {
+  public init(postId: String, text: String, at: Millis? = nil, url: String, replyToPostId: String? = nil) {
     self.postId = postId
     self.text = text
     self.at = at
     self.url = url
+    self.replyToPostId = replyToPostId
   }
 }
 
