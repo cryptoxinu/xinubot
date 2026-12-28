@@ -55,7 +55,10 @@ for (const [from, to] of [
     const next = await x.draft(to);
     const drafts = d.host.port('drafts');
     const acts = d.store.readTx((r) => actsOn(r, drafts.read(r, next.draftId)));
-    assert.deepEqual(acts.map((a) => a.draftId), [first.draftId]);
+    assert.deepEqual(
+      acts.map((a) => a.draftId),
+      [first.draftId],
+    );
     assert.deepEqual(x.there.posted, []);
   });
 

@@ -225,10 +225,10 @@ test('sia.held_copies: a draft that stays because an earlier one may have gone s
 });
 
 const signInAgain = (x: OutboundTest): void =>
-      account(
-        x,
-        `config = json_set(config, '$.connection', json_object('service', 'mail', 'inForce', 2, 'since', 0, 'deadlines', json_array()))`,
-      );
+  account(
+    x,
+    `config = json_set(config, '$.connection', json_object('service', 'mail', 'inForce', 2, 'since', 0, 'deadlines', json_array()))`,
+  );
 
 const BETWEEN: [what: string, change: (x: OutboundTest, d: Draft) => void][] = [
   ['binding', (x) => account(x, 'binding = binding + 1')],

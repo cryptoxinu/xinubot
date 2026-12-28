@@ -72,9 +72,7 @@ export function actsOn(r: Reader, d: Draft): Act[] {
   const last = [
     acts.find((a) => a.isSameTalk),
     acts.find((a) => a.isSameRequest),
-    ...recipients.map((p) =>
-      acts.find((a) => a.people.some((q) => isSame(p, q, !slack && !a.slack))),
-    ),
+    ...recipients.map((p) => acts.find((a) => a.people.some((q) => isSame(p, q, !slack && !a.slack)))),
   ];
   const binding = [own, ...last].filter((a) => a !== undefined).filter((a) => !a.isYes);
   return [...new Map(binding.map((a) => [a.draftId, a])).values()];

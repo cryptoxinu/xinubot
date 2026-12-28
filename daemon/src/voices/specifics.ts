@@ -46,8 +46,9 @@ const valueOf = (digits: string): number =>
     /[,'’\u00a0]\d{3}(?!\d)/.test(digits) ? digits.replace(/[,'’\u00a0]/g, '') : digits.replace(',', '.'),
   );
 const month = (name: string): number => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
-const dateKeys = (m: number, d: number, year?: string): string[] =>
-  [year === undefined ? `d:${m}-${d}` : `d:${m}-${d}-${year}`];
+const dateKeys = (m: number, d: number, year?: string): string[] => [
+  year === undefined ? `d:${m}-${d}` : `d:${m}-${d}-${year}`,
+];
 const timeKeys = (h: number, min: number): string[] => [
   `t:${h % 12}:${min}`,
   ...(min === 0 ? [`n:${h}`, `n:${h % 12 === 0 ? 12 : h % 12}`] : []),

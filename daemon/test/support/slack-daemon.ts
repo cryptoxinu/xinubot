@@ -48,7 +48,10 @@ export interface SlackDaemon {
   /** The owner signs a setting of this account. */
   sign(of: 'starts_work' | { in: string }, value: Json): Promise<void>;
   /** The bot drafts an answer to this message, or a new post without one. */
-  draft(conversation: string, thread?: { ts: string; threadTs?: string; conversation?: string }): Promise<Shown>;
+  draft(
+    conversation: string,
+    thread?: { ts: string; threadTs?: string; conversation?: string },
+  ): Promise<Shown>;
   cards(): Shown[];
   now(s: Shown): Shown;
   /** One tap on "Send", and the time for Undo is over. */
