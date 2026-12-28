@@ -286,7 +286,7 @@ export class Line {
     if (held.some((h) => h.busy > 0)) return false;
     const now = this.#p.clock.now();
     const isQuiet = held.every((h) => now - h.usedAt >= QUIET_MS);
-    const olderHere = this.#waiting.some((x) => fits(x, open) && x.since < w.since);
+    const olderHere = this.#waiting.some((x) => open !== null && fits(x, open) && x.since < w.since);
     if (now - w.since < TURN_MS && (olderHere || !isQuiet)) return false;
     this.#held.clear();
     this.#p.onTurn(held.map(({ id, runId, chrome, account }) => ({ id, runId, chrome, account })));
