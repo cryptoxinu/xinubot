@@ -19,7 +19,7 @@ import {
   matches,
 } from '../shared/message-source.ts';
 import { accessOf, configOf, startsWork } from './access.ts';
-import { SlackBusy } from './api.ts';
+import { SlackBusy, SlackRefused } from './api.ts';
 import { timesOf } from './coverage.ts';
 import { type SlackConnector, isSlack, reasonIn } from './index.ts';
 import { newsOf, olderReplies } from './reading.ts';
@@ -213,8 +213,9 @@ export class SlackSource implements TriggerSource<ByMessage> {
           names.set(id, of.name);
           if (known.refused?.includes(id)) refused.add(id);
           looked[id] = known.looked?.[id] ?? since;
-          const start = known.looked === undefined || of.kind === 'dm' ? known.began : tsAt(since);
           const opened = configOf(a).reopened?.[id];
+          const start =
+            known.looked === undefined || of.kind === 'dm' || opened !== undefined ? known.began : tsAt(since);
           const last = places[id] ?? start;
           places[id] = opened === undefined ? last : newestOf(last, tsAt(opened));
           if (opened !== undefined && atOf(older.get(id)?.since ?? places[id]) < opened) older.delete(id);
@@ -435,6 +436,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       a,
       async (c) => {
         const here: string[] = [];
+        const later: string[] = [];
         for (const key of keys) {
           const n = namedIn(key);
           if (n === null || n.account !== a.id) continue;
@@ -442,10 +444,14 @@ export class SlackSource implements TriggerSource<ByMessage> {
             const of = await slack.open(c, a, n.channel);
             if ((await slack.message(c, a, of, n.ts)) !== null) here.push(key);
           } catch (e) {
+            if (e instanceof SlackRefused && ['channel_is_limited_access', 'access_denied'].includes(e.error)) {
+              later.push(key);
+              continue;
+            }
             if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
           }
         }
-        return { keys: here };
+        return later.length === 0 ? { keys: here } : { keys: here, later };
       },
       { signal, signIn },
     );

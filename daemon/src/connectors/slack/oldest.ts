@@ -29,7 +29,10 @@ export function readingHealth(r: Reader, now: number): HealthComponent[] {
   for (const { source, accountId, state, failures } of watching(r)) {
     if (source !== 'message:slack' || accountId === null || state === null) continue;
     const status = JSON.parse(state) as { incomplete?: boolean; refused?: string[] };
-    if (status.incomplete) incomplete.add(accountId);
+    if (status.incomplete) {
+      incomplete.add(accountId);
+      if (!oldest.has(accountId)) oldest.set(accountId, now);
+    }
     if (failures >= 3 || status.refused?.length) {
       unavailable.add(accountId);
       if (!oldest.has(accountId)) oldest.set(accountId, now);
@@ -43,7 +46,7 @@ export function readingHealth(r: Reader, now: number): HealthComponent[] {
   });
   return rows.map(({ a, at }) => {
     const isLate = now - at > LATE_MS;
-    const read = unavailable.has(a.id)
+    const read = unavailable.has(a.id) || incomplete.has(a.id)
       ? 'Slack could not check some watched conversations. It will try again.'
       : `Watched conversations were checked within ${within(now - at)}.`;
     const limits =

@@ -37,6 +37,8 @@ import {
 export const UNREAD_GATE = 'slack.unread';
 /** Of one digest: direct messages first. The others are named as not looked at. */
 const MOST_CONVERSATIONS = 400;
+/** A small inbox can lead every time. A larger one takes turns with channels, even on a short look. */
+const FIRST_DMS = 40;
 const PAGES = 10;
 /** A digest may wait for its turn at Slack, as nobody sits in front of it. The gate as a whole has five minutes. */
 const MOST_WAIT_MS = 61_000;
@@ -151,9 +153,10 @@ export class SlackUnread {
       // starts with its first message. Channels can have history predating membership.
       for (const of of readable) {
         const id = of.id;
-        const baseline = before?.starts === undefined || of.kind === 'dm' ? first : tsAt(i.now);
-        const start = starts[id] ?? baseline;
         const opened = configOf(a).reopened?.[id];
+        const baseline =
+          before?.starts === undefined || of.kind === 'dm' || opened !== undefined ? first : tsAt(i.now);
+        const start = starts[id] ?? baseline;
         const since = opened === undefined ? start : newestOf(start, tsAt(opened));
         if (since !== start) {
           delete ranges[id];
@@ -220,7 +223,8 @@ export class SlackUnread {
     const { given, written, omitted } = built.cut;
     if (given.length + written.length + omitted === 0) {
       const quiet = { wake: false, state: state as unknown as JsonObject };
-      if (!incomplete && skipped === 0 && unreadable.length === 0) return quiet;
+      if (!incomplete && skipped === 0 && unreadable.length === 0 && state.olderThreads === undefined)
+        return quiet;
       const items = restOf(state, built.digest, built.cut, limitsOf(state, built.digest, names));
       const gaps = Object.values(ranges).flatMap((x) => x.gaps.map(timesOf));
       const body = {
@@ -254,7 +258,7 @@ export class SlackUnread {
       );
     return one;
   }
-  /** Direct messages on every look, then the conversations which have waited longest. */
+  /** Direct messages lead a tie. A full inbox must still leave room for waiting channels. */
   #readable(
     a: Account,
     all: readonly Conversation[],
@@ -264,15 +268,17 @@ export class SlackUnread {
     const order = { dm: 0, group_dm: 1, private: 2, public: 3 } as const;
     return this.#p.store().readTx((r) => {
       const now = slackRow(r, a.id);
-      return all
-        .filter((x) => accessOf(r, now, x.id) !== 'none' && (channels === null || channels.includes(x.id)))
-        .toSorted(
-          (x, y) =>
-            Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')) ||
-            (lookedAt[x.id] ?? 0) - (lookedAt[y.id] ?? 0) ||
-            order[x.kind] - order[y.kind] ||
-            (x.name < y.name ? -1 : 1),
-        );
+      const readable = all.filter(
+        (x) => accessOf(r, now, x.id) !== 'none' && (channels === null || channels.includes(x.id)),
+      );
+      const small = readable.filter((x) => x.kind.endsWith('dm')).length <= FIRST_DMS;
+      return readable.toSorted(
+        (x, y) =>
+          (small ? Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')) : 0) ||
+          (lookedAt[x.id] ?? 0) - (lookedAt[y.id] ?? 0) ||
+          order[x.kind] - order[y.kind] ||
+          (x.name < y.name ? -1 : 1),
+      );
     });
   }
 
@@ -320,6 +326,18 @@ export class SlackUnread {
     const { a, closed } = current();
     const there = this.#kept.get(state.id)?.made;
     if (there !== undefined) {
+      // A local read setting can outlive membership. A partial list alone proves no departure.
+      const joined = await slack.at(a, async (c) => {
+        const { all, isWhole } = await slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
+        const ids = new Set(all.map((of) => of.id));
+        if (!isWhole) {
+          const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
+          for (const of of await slack.byId(c, a, missing)) ids.add(of.id);
+        }
+        return ids;
+      });
+      for (const id of current().closed) closed.add(id);
+      for (const id of Object.keys(state.made)) if (!joined.has(id)) closed.add(id);
       if (closed.size === 0) return there;
       const visible = (thread: Ranked) => !closed.has(thread.channelId);
       const omittedBy = Object.fromEntries(
@@ -333,7 +351,7 @@ export class SlackUnread {
       };
       const names = new Map([...there.names].filter(([id]) => !closed.has(id)));
       const made = fromCut(
-        { ...state, unreadable: [...new Set([...state.unreadable, ...closed])] },
+        { ...state, unreadable: [...new Set([...there.digest.unreadable, ...closed])] },
         cut,
         names,
       );
