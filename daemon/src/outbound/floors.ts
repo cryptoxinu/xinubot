@@ -20,7 +20,9 @@ export const floorsOfSend =
     if (target.channel === 'text' && people.length > 1) asks.push(term('group'));
     if (target.channel === 'mail' && !isReply(a.target) && people.length > 1)
       asks.push(term('several_people'));
-    if (isReply(a.target) && !isItsThread(a, people)) asks.push(signature('other_people'));
+    // Everybody reads an answer on X, as they do the post that it answers.
+    if (target.channel !== 'x' && isReply(a.target) && !isItsThread(a, people))
+      asks.push(signature('other_people'));
     // Also where they wrote first: nobody is there to see whom it answers.
     if (a.run?.attended === false && people.some((p) => isNew(p.account, p.handle)))
       asks.push(term('first_contact'));

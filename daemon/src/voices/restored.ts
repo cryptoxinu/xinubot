@@ -1,6 +1,7 @@
 import type { DraftCard, JsonObject } from '@xinu/proto';
 import { meta } from '../engine/rows.ts';
 import { keysUnder, placesUnder } from '../engine/send-keys.ts';
+import { partsIn } from '../outbound/series.ts';
 import { placeOf } from '../policy/card-words.ts';
 import { sameJson, sendTargetOf } from '../policy/case.ts';
 import type { Row, Tx } from '../store/index.ts';
@@ -44,7 +45,7 @@ export function endDrafts(t: Tx): number {
         ? context
         : {
             ...without(context, 'notSent', 'canSend', 'copies'),
-            ...{ mayHaveGone: true, was: withThis(context.was ?? [], wasOf(key, d, context)) },
+            ...{ mayHaveGone: true, was: wasOf(key, d, context) },
           };
     set.run([JSON.stringify(next), rev, String(d['id'])]);
     if (d['card'] === null || isBlank) continue;
@@ -58,21 +59,27 @@ export function endDrafts(t: Tx): number {
   return ended;
 }
 
-/** The message that a draft is now, without a word of it but to whom. Null: nobody can say any more. */
-function wasOf(key: string, d: Row, { signature }: Partial<DraftContext>): Was | null {
+/** Keep the earlier copies in place: their positions are part of the ids that an approval names. */
+function wasOf(key: string, d: Row, { signature, was = [] }: Partial<DraftContext>): Was[] {
   const target = sendTargetOf(JSON.parse(String(d['target'])) as JsonObject);
-  if (target === null || typeof d['text'] !== 'string') return null;
+  if (target === null || typeof d['text'] !== 'string') return was;
   const bare = d['text'];
-  const text = d['with_signature'] === 1 && signature !== undefined ? `${bare}\n\n${signature}` : bare;
+  // Restore can run before senders are registered. Only ordinary X posts can form a series.
+  const posts =
+    target.channel === 'x' && target.edits === undefined && target.byHand === undefined ? partsIn(bare) : [];
+  const places = placesUnder(key, target);
   const to = placeOf(String(d['target']), null);
-  return {
-    ...{ places: placesUnder(key, target), text: keysUnder(key, target, text).textDigest },
-    bare: keysUnder(key, target, bare).textDigest,
-    ...{ at: Number(d['edited_at']), ...(to === undefined ? {} : { to }) },
-  };
+  const known = new Set(was.filter((w) => sameJson(w.places, places)).map((w) => w.text));
+  const copies = [...was];
+  for (const words of posts.length > 1 ? [bare, ...posts] : [bare]) {
+    const full = d['with_signature'] === 1 && signature !== undefined ? `${words}\n\n${signature}` : words;
+    const text = keysUnder(key, target, full).textDigest;
+    if (known.has(text)) continue;
+    known.add(text);
+    copies.push({
+      ...{ places, text, bare: keysUnder(key, target, words).textDigest },
+      ...{ at: Number(d['edited_at']), ...(to === undefined ? {} : { to }) },
+    });
+  }
+  return copies;
 }
-/** What it was at a restore before this one stays as it is, and its place in the list with it. */
-const withThis = (before: readonly Was[], now: Was | null): Was[] =>
-  now === null || before.some((w) => w.text === now.text && sameJson(w.places, now.places))
-    ? [...before]
-    : [...before, now];

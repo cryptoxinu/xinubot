@@ -19,6 +19,7 @@ const NOWHERE: Readonly<Record<SendTarget['channel'], SendTarget>> = {
   mail: { ...NOBODY, channel: 'mail', to: [], cc: [], bcc: [], subject: '' },
   slack: { ...NOBODY, channel: 'slack', conversation: '', audienceDigest: '' },
   text: { ...NOBODY, channel: 'text', chat: '', participants: [], membersDigest: '' },
+  x: { ...NOBODY, channel: 'x' },
 };
 /** Of a draft that is over, by what became of it. */
 const BECAME: Partial<Record<DraftState, string>> = {

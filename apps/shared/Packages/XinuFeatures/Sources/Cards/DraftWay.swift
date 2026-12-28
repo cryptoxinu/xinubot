@@ -10,14 +10,17 @@ struct DraftWay: View {
   let context: CardContext
 
   /// The buttons by which a message can leave.
-  enum Way: Equatable { case send, messages, copy, nowhere }
+  enum Way: Equatable { case send, messages, x, copy, nowhere }
 
   static func way(_ draft: DraftCard, _ status: CardStatus, _ actions: [CardAction]) -> Way? {
     guard AfterSend(draft, status) == nil, [.open, .prepared].contains(status.draft ?? draft.state)
     else { return nil }
     let ids = Set(actions.map(\.id))
     return ids.contains("send")
-      ? .send : ids.contains("handoff") ? .messages : ids.contains("copy_text") ? .copy : .nowhere
+      ? .send
+      : ids.contains("handoff")
+        ? (draft.byHand == .x ? .x : .messages)
+        : ids.contains(DraftXLook.id) ? nil : ids.contains("copy_text") ? .copy : .nowhere
   }
 
   static func words(_ way: Way, _ draft: DraftCard) -> LocalizedStringResource? {
@@ -27,6 +30,8 @@ struct DraftWay: View {
     case .send where draft.grantMaySend: nil
     case .send: "Not sent. It goes only when you tap Send and sign."
     case .messages: "Not sent. You send it yourself, in Messages."
+    case .x where draft.actOnX != nil: "Not done. You do it yourself, on X’s own page."
+    case .x: "Not posted. You post it yourself, on X’s own page."
     case .copy: "Not sent. Copy it and send it yourself."
     case .nowhere: "Not sent. This version cannot send it."
     }

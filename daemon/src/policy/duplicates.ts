@@ -77,6 +77,8 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
       (d) => d !== null && (d === s.textDigest || d === s.bare),
     );
     const same = sameIntent || isSameText;
+    // All posts of an account go to one place, and one that says something else is no copy.
+    if (!same && s.send?.channel === 'x') return [];
     const rule = ruleOf(sameTarget, same, row['done'] === 1);
     return rule === null
       ? []
@@ -122,7 +124,7 @@ const copyId = (row: Row): string =>
 /**
  * What a restore or a way back has brought back as a draft: the owner can have sent it since that copy was made, and in the
  * copy nothing had its yes. So the same message asks again before it goes, whatever became of the draft. Where an action
- * that is `named` already says the same, that is the copy: it had its yes then, or it is this very draft, sent since. Once
+ * or a report that is `named` already says the same, that is the copy of this draft. Once
  * that one is named no more, as a day after it has gone, this is again: what went today says nothing of what went then.
  */
 function fromOlderData(
@@ -133,7 +135,10 @@ function fromOlderData(
   const isNamed = r.prepare(
     `SELECT 1 FROM actions WHERE id IN (SELECT value FROM json_each(:named)) AND text_digest = :text
        AND target_key IN (SELECT value FROM json_each(:places))
-       AND ((intent_id = :intent AND ${MAY_HAVE_GONE}) OR id = :own)`,
+       AND ((intent_id = :intent AND ${MAY_HAVE_GONE}) OR id = :own)
+     UNION ALL
+     SELECT 1 FROM handoffs WHERE id IN (SELECT value FROM json_each(:named)) AND state = 'reported'
+       AND draft_id = :draft AND text_digest = :text AND target_key IN (SELECT value FROM json_each(:places))`,
   );
   return r
     .prepare(
@@ -147,7 +152,8 @@ function fromOlderData(
       if (!isThere && row['intent_id'] !== s.intentId) return [];
       const [text, intent, own] = [row['text'] ?? '', row['intent_id'] ?? '', row['action_id'] ?? ''];
       const of = { named: JSON.stringify(named), places: JSON.stringify(its) };
-      if (isNamed.get({ ...of, text, intent, own }) !== undefined) return [];
+      const draft = s.send?.channel === 'x' ? String(row['id']) : null;
+      if (isNamed.get({ ...of, text, intent, own, draft }) !== undefined) return [];
       const rule = isThere ? 'dup.unresolved' : 'dup.other_target';
       return [{ id: copyId(row), state: 'expired', at: Number(row['at']), rule }];
     });

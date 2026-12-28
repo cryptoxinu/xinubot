@@ -161,6 +161,7 @@ private func tag(_ secret: Data, over fields: JSONObject) throws -> String {
 
 public enum SignedBody: Sendable, Equatable {
   case approval(ApprovalBody)
+  case series(SeriesApprovalBody)
   case grant(GrantBody)
   case owner(OwnerBody)
 }
@@ -168,6 +169,7 @@ public enum SignedBody: Sendable, Equatable {
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
   case release, rollback, restart, device, mandate, takeover, export
+  case approvalSeries = "approval_series"
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
   case vaultSetup = "vault_setup"
@@ -186,6 +188,8 @@ public func parseSignedBody(_ body: String, expected: [SignedKind]) throws -> Si
   }
   return switch kind {
   case .approval: .approval(try parseCanonical(body, as: ApprovalBody.self, whole: true))
+  case .approvalSeries:
+    .series(try parseCanonical(body, as: SeriesApprovalBody.self, whole: true))
   case .grant: .grant(try parseCanonical(body, as: GrantBody.self, whole: true))
   default: .owner(try parseCanonical(body, as: OwnerBody.self, whole: true))
   }

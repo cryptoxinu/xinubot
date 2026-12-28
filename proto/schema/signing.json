@@ -200,6 +200,15 @@
         "submits": { "type": "integer", "minimum": 0, "maximum": 1 }
       }
     },
+    "XPicture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "madeWithAi"],
+      "properties": {
+        "description": { "type": "string", "maxLength": 1000 },
+        "madeWithAi": { "type": "boolean" }
+      }
+    },
     "SignedAttachment": {
       "type": "object",
       "additionalProperties": false,
@@ -211,7 +220,8 @@
           "type": "integer",
           "minimum": 0,
           "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded."
-        }
+        },
+        "xPicture": { "$ref": "#/$defs/XPicture" }
       }
     },
     "MailReplyTo": {
@@ -275,11 +285,46 @@
         "attachments": { "type": "array", "items": { "$ref": "#/$defs/SignedAttachment" }, "maxItems": 100 }
       }
     },
+    "XReplyTo": {
+      "description": "The post on X that is answered, and who wrote it, without the \"@\".",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["postId", "author"],
+      "properties": {
+        "postId": { "type": "string", "maxLength": 20 },
+        "author": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "XByHand": {
+      "description": "What only the owner does on X, with their own hand on X's own page: `follow` names a person without the \"@\", `like` a post.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "follow": { "type": "string", "maxLength": 64 },
+        "like": { "type": "string", "maxLength": 20 }
+      }
+    },
+    "XTarget": {
+      "description": "One post on the owner's own account at X. `edits` is the version of an own post that is corrected. `follows` is the action of the post before it in a series: the id of that post does not exist yet when the owner signs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "account", "attachments"],
+      "properties": {
+        "channel": { "const": "x" },
+        "account": { "type": "string", "maxLength": 128 },
+        "replyTo": { "$ref": "#/$defs/XReplyTo" },
+        "edits": { "type": "string", "maxLength": 20 },
+        "follows": { "type": "string", "maxLength": 128 },
+        "byHand": { "$ref": "#/$defs/XByHand" },
+        "attachments": { "type": "array", "items": { "$ref": "#/$defs/SignedAttachment" }, "maxItems": 100 }
+      }
+    },
     "SendTarget": {
       "oneOf": [
         { "$ref": "#/$defs/MailTarget" },
         { "$ref": "#/$defs/SlackTarget" },
-        { "$ref": "#/$defs/TextTarget" }
+        { "$ref": "#/$defs/TextTarget" },
+        { "$ref": "#/$defs/XTarget" }
       ]
     },
     "ActionContent": {
@@ -336,6 +381,50 @@
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 },
         "despite": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 }
+      }
+    },
+    "SeriesMember": {
+      "description": "One send of a series: its action, and the digest of that action's `ActionContent`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "digest"],
+      "properties": {
+        "actionId": { "type": "string", "maxLength": 128 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "SeriesApprovalBody": {
+      "description": "One yes to several sends, each once and in this order. A member that is changed, moved, added or taken out ends it for all that have not gone. Any other approval is of one action.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "seriesId",
+        "members",
+        "decision",
+        "expiresAt",
+        "epoch",
+        "policyVersion",
+        "deviceId",
+        "nonce"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "approval_series" },
+        "seriesId": { "type": "string", "maxLength": 128 },
+        "members": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SeriesMember" },
+          "maxItems": 25
+        },
+        "decision": { "const": "once" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "policyVersion": { "type": "integer", "minimum": 0 },
+        "despite": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 }
       }
     },
     "GrantBody": {
