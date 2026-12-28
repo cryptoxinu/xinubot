@@ -10253,7 +10253,9 @@ with a third party only "if they also provide a health or fitness service to the
    numbers, their trend, and that no model of the owner's own is there.
 5. **The label `health_days`** in `Labels.privateSources` goes with every value and with anything made from it, including
    an answer, a digest, a view, a child run or a session file. The label stays with that part. The conversation can continue.
-   For the owner's next message, a cloud model sees only "a health answer stood here" in its place. No fact is learned from it. Personal space alone. What a run
+   On the owner's next message, a cloud model sees only this line in its place.
+   "(A health answer stood here. Only a model on the host of the owner may read it.)"
+   No fact is learned from it. Personal space alone. What a run
    with the label makes is not written where nothing says which run made it, or where a cloud model reads it later: files
    of `home/`, facts, the wiki, trackers, reminders, automations. The bot gives the owner the text instead.
 6. **In no backup and no copy,** neither of the host nor of the phone: not the days, and not the messages, digests,
