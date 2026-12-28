@@ -164,6 +164,7 @@ targets:
     sources: [XinuVM]
     dependencies:
       - package: HelperCore
+        product: HostLine
       - package: OwnMac
         products: [OwnMac, MacCore]
     settings:
@@ -180,6 +181,7 @@ targets:
     sources: [XinuGuest]
     dependencies:
       - package: HelperCore
+        product: HostLine
       - package: OwnMac
         products: [GuestCore, MacCore]
     settings:

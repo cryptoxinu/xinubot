@@ -6,9 +6,9 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { TRY_MS, TryFolder } from '../../src/try/folder.ts';
 import type { TryOut } from '../../src/try/out.ts';
-import { TRIES, copyOf, refused, tryIsGone, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, copyOf, refused, tryOut, tryStatus } from '../support/try-out.ts';
 import { says } from '../support/used-daemon.ts';
-import { again, gone, holding, used } from '../support/try-used.ts';
+import { again, gone, holding, markCopy, used } from '../support/try-used.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR = 60 * 60_000;
@@ -17,7 +17,6 @@ test('try.gone: "Delete" leaves nothing, and the next one is a new copy', async 
   const d = await used(t);
   assert.deepEqual(await d.phone.change('DELETE', '/try'), { deleted: true });
   await gone(d);
-  await tryIsGone(d);
   await tryOut(d);
   assert.deepEqual(holding(d.root), []);
 });
@@ -45,6 +44,7 @@ test('try.gone: with an update, and with a restore', async (t) => {
   const next = await again(t, d, { appVersion: '9.9.9' });
   await gone(next);
   await tryOut(next);
+  await markCopy(next);
   await next.stop();
   // After a restore the data is of another epoch, also when the build is the same.
   const folder = new TryFolder(d.root);

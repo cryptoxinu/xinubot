@@ -175,24 +175,24 @@ owner then gets one push about the release, while any other waits quietly on the
 
 ## Release
 
-One command, `pnpm release`, at your desk and with the owner's login at GitHub. It does the next step, says where it stands,
-and stops. Run it again to go on. It builds nothing on your computer.
+Run `pnpm release` with the owner's GitHub login. Each run takes one step and reports the result. GitHub builds the apps.
 
-1. It refuses when something is missing, and names all of it at once.
-2. GitHub makes made-up data with this build and keeps it for good under `releases/`. Then it opens the data of **every
-   release before it** with the new build, and does there what a user does. A bot that would lose something stops the
-   release here.
-3. The tag, the signed app for the Mac, the app for the phone. The owner approves in GitHub.
-4. The offer. **Until then it is a draft, and no Mac gets it.** The command says so each time.
-5. The owner can try it first on a copy of their bots, on the same page, and taps "Update" in their app. The Mac makes a copy, changes over, and goes back by itself when the new build does
-   not come up.
+1. The command lists anything missing and stops until everything is ready.
+2. GitHub saves sample data for this build under `releases/`. It opens data from **every earlier release** with the new
+   build and tries the actions a user would take. Any data loss stops the release.
+3. The owner approves the tag and the signed Mac and phone apps in GitHub.
+4. **The release stays a draft until the offer.** No Mac gets it before then.
+5. The owner can try the build on a copy of their bots before tapping "Update". The Mac makes a backup and rolls back automatically if the new build fails to start.
 
 | To do | Command |
 |---|---|
 | Only look where it stands | `pnpm release state` |
 | Repair what is out, with commits that are on `main` already | `pnpm release repair <commit>...` |
 | Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
-| Begin with a new number, when a build with a tag cannot be saved or `main` was faster | `pnpm release anew` |
+| Let go of a version that nobody was offered, and go on with a new number: a build cannot be saved, the trials by hand found a fault, or `main` was faster | `pnpm release anew` |
+
+"Published, not proven" means that the version is public and nobody has seen that a Mac gets it. Start the failed job again as
+the command says, or take the version back. Nothing else begins before that.
 
 A repair cannot hold a table, a change between the parts, a right, or a bot. Make a usual release for those.
 `docs/operations/set-up-once.md` says how a Mac gets its first one.

@@ -1,5 +1,5 @@
 import Foundation
-import HelperCore
+import HostLine
 import MacCore
 
 /// One connection to the guest's helper at `LinkPort.desk`: an ask, its answer, and only then the next ask. It ends with the

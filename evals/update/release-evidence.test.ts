@@ -9,11 +9,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { because } from '../../daemon/src/update/release.ts';
 import { filled } from '../../tools/src/host-app.ts';
 import { ROOT } from '../../tools/src/lib.ts';
-import { type Body, PREFIX, TEAM, evidenceOf, run as runOf } from '../test/update/evidence-fixture.ts';
+import { parsed } from '../../tools/src/workflows.ts';
+import { type Body, LOGS, PREFIX, TEAM, evidenceOf, run as runOf } from '../test/update/evidence-fixture.ts';
+import { UNREAD, logsOf } from './evidence-flows.ts';
 import {
   type App,
   FOR_NOTES,
-  LOGS,
   PERMISSIONS,
   PROGRAMS,
   RIGHTS,
@@ -23,6 +24,7 @@ import {
   rightsOf,
   textsOf,
 } from './evidence-lists.ts';
+import { fieldsOf } from './evidence-record.ts';
 import type { Tree } from './evidence-tree.ts';
 import { type Given, REQUIREMENTS, type Result, checkEvidence, lineOf, mayGoOn } from './release-evidence.ts';
 
@@ -65,17 +67,17 @@ const PACKAGES = [
   { name: 'shipped-one', version: '1.0.0', shipped: true, licence: 'MIT' },
   { name: 'tool-one', version: '2.0.0', shipped: false, licence: 'ISC' },
 ];
-const PART = { name: 'a-model', version: '3' };
+const PART = { name: 'a-model', version: '3', source: 'https://example.com/a-model', digest: 'd1' };
 const FILES = (app: App): string[] => ['Contents/Info.plist', `Contents/MacOS/${app}`, 'Contents/PkgInfo'];
 const flowOf = (flow: string): string => readFileSync(join(ROOT, '.github/workflows', flow), 'utf8');
 
 /** The evidence of a release in which all is right, made anew for each test. */
-const evidence = (): Record<string, Body> =>
+const evidence = (workflow = flowOf('release-mac.yml')): Record<string, Body> =>
   evidenceOf({
     ...{ commit: COMMIT, ran: RAN, files: FILES, schemaVersion: 41, document: null },
     packages: [...PACKAGES, { ...PART, shipped: true, licence: 'MIT' }],
     services: { ids: ['one', 'two'], leftOut: [] },
-    workflow: flowOf('release-mac.yml'),
+    workflow,
   });
 const tree: Tree = {
   ...{ commit: () => COMMIT, isClean: () => true, schemaVersion: () => 41 },
@@ -299,6 +301,9 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put(['packages', 2, 'licence'], null),
     put(['packages', 2, 'licence'], 'GPL-3.0'),
     put(['packages', 2, 'shipped'], false),
+    put(['packages', 2, 'source'], 'https://example.com/another'),
+    put(['packages', 2, 'digest'], 'd2'),
+    cut('packages', 2, 'digest'),
   ],
   faults: [put(['audit', 'advisories'], HIGH), put(['relay'], [OF_RELAY])],
   leaks: [put(['apps', 'host', 'findings'], 1), add(['apps', 'host', 'files'], 'Contents/more')],
@@ -477,6 +482,15 @@ test('release_evidence: the checkout is held to the tag, and one that cannot be 
   assert.deepEqual(openOf(seen), {});
 });
 
+/** A job that somebody adds to a workflow of the release, and that nothing is wrong with. */
+const ONE_MORE = `  one_more:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo done
+
+`;
+
 test('release_evidence: a workflow that breaks rule 10 is refused', async (t) => {
   const [MAC, OFFER, PHONE] = ['release-mac.yml', 'release-offer.yml', 'testflight.yml'];
   const check = '      - run: >-\n          scripts/release-check.sh "$RUNNER_TEMP/out"';
@@ -489,7 +503,7 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
     [MAC, 'runs-on: ubuntu-24.04', 'runs-on: self-hosted'],
     [OFFER, 'environment: offer', 'environment: release'],
     [OFFER, '    environment: offer\n', ''],
-    [OFFER, 'needs: release_check\n', 'needs: release_facts\n'],
+    [OFFER, 'needs: release_check\n', 'needs: signed\n'],
     // Another program in the place of the check, and the right one that is asked or heard in another way.
     [MAC, check, other],
     [OFFER, check, other],
@@ -501,6 +515,9 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
     [OFFER, '\njobs:\n', '\nenv:\n  NODE_OPTIONS: --import=./other.ts\n\njobs:\n'],
     [OFFER, '\njobs:\n', '\ndefaults:\n  run:\n    shell: bash {0} || true\n\njobs:\n'],
     [OFFER, '  release_check:\n', '  release_check:\n    continue-on-error: true\n'],
+    // The check would read the log of a job that may still write into it, and nobody that of a new one.
+    [MAC, '    needs: publish\n', '    needs: host_app\n'],
+    [OFFER, '  release_check:\n', `${ONE_MORE}  release_check:\n`],
     // A second way out.
     [
       MAC,
@@ -515,8 +532,37 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
       assert.ok(text.includes(from), from);
       return text.replace(from, () => to);
     };
-    await blocks(t, 'workflows', 'FAIL', { tree: { workflow } });
+    // The logs are those of a run of the changed workflow, so that nothing but the change speaks against it.
+    const { logs } = evidence(workflow(MAC));
+    const bend = (lab: Lab): void => void Object.assign(lab.files['logs'] ?? {}, logs);
+    await blocks(t, 'workflows', 'FAIL', { tree: { workflow }, bend });
   }
+});
+
+test('release_evidence: every job of both workflows is in the evidence, or has a reason why it is not', async (t) => {
+  const jobsOf = (file: string): string[] => Object.keys(fieldsOf(fieldsOf(parsed(flowOf(file)))['jobs']));
+  const unread = {
+    'release-mac.yml': ['release_check'],
+    'release-offer.yml': ['signed', 'release_check', 'offer'],
+  };
+  // What the workflows have today, word by word. A new job is missing here until somebody has thought about its log.
+  assert.deepEqual(jobsOf('release-mac.yml'), [...LOGS, ...unread['release-mac.yml']]);
+  assert.deepEqual(jobsOf('release-offer.yml'), unread['release-offer.yml']);
+  assert.deepEqual(logsOf(fieldsOf(parsed(flowOf('release-mac.yml')))), LOGS);
+  for (const [file, names] of Object.entries(unread)) {
+    const reasons = Object.entries(UNREAD[file as keyof typeof UNREAD]);
+    assert.deepEqual(reasons.map(([name]) => name).sort(), [...names].sort());
+    for (const [name, reason] of reasons) assert.ok(reason.length > 20, name);
+  }
+
+  // The workflow itself says which logs there have to be: one more job that the check waits for, and its log is missing.
+  const more = (flow: string): string =>
+    flowOf(flow).replace('  release_check:\n', () => `${ONE_MORE}  release_check:\n`);
+  const workflow = (flow: string): string =>
+    flow === 'release-mac.yml'
+      ? more(flow).replace('    needs: publish\n', '    needs: [publish, one_more]\n')
+      : flowOf(flow);
+  await blocks(t, 'logs', 'NOT PROVEN', { tree: { workflow } }, /^nobody read the log of one_more$/);
 });
 
 test('release_evidence: before the trials only the two records of the owner may be missing', async (t) => {
