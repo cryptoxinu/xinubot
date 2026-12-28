@@ -99,6 +99,8 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       ).first
     }
     #expect(call([]) == .turnOn(2, .restore))
+    #expect(call([])?.words.title == "2 items previously had “Always”")
+    #expect(VaultCall.turnOn(1, .restore).words.title == "1 item previously had “Always”")
     #expect(call(["a", "b"]) == .turnOn(2, .newValue))
     #expect(call(["a"]) == .turnOn(2, .both))
     #expect(call(["a", "b"])?.words.line.contains("new values") == true)
@@ -187,7 +189,9 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       TurnOnView.line(card, \.capitalized).hasPrefix(
         "Every bot, later ones too, at http://printer.example.local"))
     card.lastSigned = nil
-    #expect(TurnOnView.line(card, \.capitalized).hasPrefix("Nobody knows"))
+    #expect(
+      TurnOnView.line(card, \.capitalized)
+        == "Your previous permissions couldn’t be recovered. Open this item to set up “Always” again.")
   }
 
   /// "Open" of the two notices leads to their page, and the notice is not answered by it.
