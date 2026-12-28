@@ -106,7 +106,13 @@ async function answer(t: TestContext, name: string, type: string, text: string) 
       if (said === undefined) return undefined;
       const items = ['120 euros', '150 euros'].flatMap((value) =>
         said.includes(value)
-          ? [item({ predicate: 'hotel_budget', value, ...(value === '150 euros' ? { updates: row('120 euros') } : {}) })]
+          ? [
+              item({
+                predicate: 'hotel_budget',
+                value,
+                ...(value === '150 euros' ? { updates: row('120 euros') } : {}),
+              }),
+            ]
           : [],
       );
       return { items: namedIn(request, items) };
@@ -148,7 +154,10 @@ test('tasks.budget: a single amount answers the missing budget alone', async (t)
 
 test('tasks.text: the missing description still takes the whole answer', async (t) => {
   const plan = await answer(t, 'trip purpose', 'text', 'A weekend with friends.');
-  assert.deepEqual(plan.inputs, [{ name: 'trip purpose', value: 'A weekend with friends', from: 'answer' }, hotel]);
+  assert.deepEqual(plan.inputs, [
+    { name: 'trip purpose', value: 'A weekend with friends', from: 'answer' },
+    hotel,
+  ]);
 });
 
 test('tasks.named: an amount labelled for the hotel answers only that question', async (t) => {

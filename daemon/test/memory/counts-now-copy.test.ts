@@ -45,9 +45,13 @@ async function lab(t: TestContext): Promise<Lab> {
     ...{ x, ledger, idOf },
     async inSheet(value) {
       const page = await x.route('GET /memory/search', {}, {}, { query: { space: 'work' } });
-      return ((page as { items: JsonObject[] }).items)
+      return (page as { items: JsonObject[] }).items
         .filter((i) => i['value'] === value && i['forgotten'] !== true)
-        .map((i) => String(i['ref']));
+        .map((i) => {
+          const ref = i['ref'];
+          assert.ok(typeof ref === 'string');
+          return ref;
+        });
     },
     async goes(how, value) {
       const refs = [idOf(value)];
