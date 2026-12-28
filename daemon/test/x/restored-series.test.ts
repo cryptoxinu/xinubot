@@ -75,15 +75,17 @@ test('x.restored_series: after a backup, publication and restore, a new request 
   await x.d.stop();
 
   const mac = newMac(t, { disk, key, set });
-  let writing = SECOND;
-  let asked = false;
+  const request = (text: string): string => `Write this for X. ${text}`;
   const d = await wholeDaemon(
     t,
     (seen) => {
-      if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: writing, missing: [] }));
-      if (asked) return says('Done.');
-      asked = true;
-      return drafts(account, writing);
+      const words = textOf(seen);
+      const brief = /^BRIEF .*$/m.exec(words)?.[0];
+      const text = [SECOND, OTHER].find((one) => brief?.includes(one) === true);
+      if (text !== undefined) return says(JSON.stringify({ text, missing: [] }));
+      const asked = [SECOND, OTHER].find((one) => words.includes(request(one)));
+      if (asked === undefined || seen.blocks.at(-1)?.type === 'tool_result') return says('Done.');
+      return drafts(account, asked);
     },
     {
       web: x.web,
@@ -117,10 +119,8 @@ test('x.restored_series: after a backup, publication and restore, a new request 
   assert.equal(d.rows('SELECT state FROM drafts WHERE id = ?', s.draftId)[0]?.['state'], 'sent');
 
   const prepare = async (text: string): Promise<PrepareAnswer> => {
-    writing = text;
-    asked = false;
     const thread = await d.thread();
-    await d.ask(thread, 'Write this for X.');
+    await d.ask(thread, request(text));
     const [row] = d.rows("SELECT body FROM cards WHERE kind = 'draft' AND thread_id = ?", thread);
     if (row === undefined) {
       const runs = d.rows('SELECT state, state_reason, needs FROM runs WHERE thread_id = ?', thread);
@@ -128,7 +128,12 @@ test('x.restored_series: after a backup, publication and restore, a new request 
         'SELECT kind, tool, status FROM steps WHERE run_id IN (SELECT id FROM runs WHERE thread_id = ?)',
         thread,
       );
-      assert.fail(JSON.stringify({ runs, steps, requests: d.script.seen.length }));
+      const requests = d.script.seen.map((seen) => ({
+        blocks: seen.blocks.map((b) => b.type),
+        asked: textOf(seen).includes(request(text)),
+        writing: /^BRIEF /m.test(textOf(seen)),
+      }));
+      assert.fail(JSON.stringify({ runs, steps, requests }));
     }
     const card = JSON.parse(String(row['body'])) as DraftCard;
     assert.equal(card.text, text);
