@@ -26,11 +26,33 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     callerId?: string,
   ): Extract<OwnerBody, { kind: K }> {
     const body = this.verify(t, s, kinds, callerId);
+    this.spend(t, s, body);
+    return body;
+  }
+
+  /** It counts no second time. In the transaction of what it was signed for. */
+  spend(t: Tx, s: OwnerSigned, body: OwnerBody): void {
     const now = this.#clock.now();
     const kept = Object.entries(readMeta<Record<string, number>>(t, 'owner_nonces', {})).filter(
       ([, until]) => until >= now,
     );
     writeMeta(t, 'owner_nonces', { ...Object.fromEntries(kept), [nonceOf(s, body)]: body.expiresAt }, now);
+  }
+
+  /**
+   * The same check of a body that was signed with the key which the code of the device opens (R-703). That key is good for
+   * `unlock` alone: whoever knows the code of a phone can approve nothing with it.
+   */
+  verifyCode(
+    t: Pick<Tx, 'prepare'>,
+    s: OwnerSigned,
+    device: { id: string; kind: DeviceKind; codePub: string },
+  ): Extract<OwnerBody, { kind: 'unlock' }> {
+    const body = readBody(s, ['unlock']);
+    if (!verifySignature(s.body, s.signature, device.codePub))
+      throw new XinuError('bad_signature', 'the signature does not fit the body');
+    requireTheirs(t, device);
+    this.#requireNow(t, s, body, device.id);
     return body;
   }
 
@@ -60,7 +82,12 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     if (row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
       throw new XinuError('policy_blocked', 'approving on the Mac that runs Xinu Host is switched off');
     }
-    if (body.deviceId !== row['id']) {
+    this.#requireNow(t, s, body, String(row['id']));
+    return body;
+  }
+
+  #requireNow(t: Pick<Tx, 'prepare'>, s: OwnerSigned, body: OwnerBody, deviceId: string): void {
+    if (body.deviceId !== deviceId) {
       throw new XinuError('approval_mismatch', 'the body was signed for another device');
     }
     if (body.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'signed before a restore');
@@ -68,7 +95,6 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     if (nonceOf(s, body) in readMeta<Record<string, number>>(t, 'owner_nonces', {})) {
       throw new XinuError('conflict', 'this signature was used before');
     }
-    return body;
   }
 }
 

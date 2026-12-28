@@ -145,6 +145,12 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  standing_orders: out('permissions', 'what a routine may do without a question; its file is in Notes'),
+  ...all(
+    ['unlock_sessions', 'unlock_devices', 'owner_pin', 'blocked_ways'],
+    out('permissions', 'how the owner opens their apps on the devices of this installation'),
+  ),
+  ...all(['held_requests', 'owner_attempts'], out('log', 'who tried, and what waited for the owner')),
   open_invitations: out(null, 'invitations seen before the owner answered'),
   contact_times: out('working_copies', 'dates drawn from mail and meetings'),
   extracted_items: out(null, 'which messages and meetings a tracker has read'),

@@ -47,6 +47,8 @@ export interface IdentityKey {
   publicKey(): string;
   /** ECDSA P-256 with SHA-256: `r` and `s`, 64 bytes. */
   sign(data: Uint8Array): Uint8Array;
+  /** 32 secret bytes for one use, that follow from the key. No backup holds the key, so none can work them out. */
+  derive(label: string): Uint8Array;
 }
 
 /**
@@ -304,6 +306,20 @@ export interface OwnerSignedCheck {
     kinds: readonly K[],
     callerId?: string,
   ): Extract<OwnerBody, { kind: K }>;
+  /** The same without spending the nonce, for an answer that asks for one thing more; `spend` follows once it counts. */
+  verify<K extends OwnerBody['kind']>(
+    t: Pick<Tx, 'prepare'>,
+    s: OwnerSigned,
+    kinds: readonly K[],
+    callerId?: string,
+  ): Extract<OwnerBody, { kind: K }>;
+  /** Of a body that was signed with the key which the code of the device opens. It is good for `unlock` alone. */
+  verifyCode(
+    t: Pick<Tx, 'prepare'>,
+    s: OwnerSigned,
+    device: { id: string; kind: DeviceKind; codePub: string },
+  ): Extract<OwnerBody, { kind: 'unlock' }>;
+  spend(t: Tx, s: OwnerSigned, body: OwnerBody): void;
 }
 
 /** L19a. Null: nothing is certain to come. */

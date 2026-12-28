@@ -52,7 +52,7 @@ const wordList = (a: Audiences): Word[] =>
     .flatMap((x) => x.words.map((w) => ({ word: plain(w), audience: x.slug })))
     .sort((x, y) => y.word.length - x.word.length);
 const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const OVER = /\b(?:not|no longer|former|ex)\b|'s\b|\bex-/;
+export const OVER = /\b(?:not|no longer|former|ex)\b|'s\b|\bex-/;
 const WRITE =
   '(?:text|message|write|e-?mail|mail|tell|ask|answer|ping|remind|thank|let|reply|send|reach|draft)';
 const MINE = "(?:my|our|the|a|an)\\s+((?:[\\p{L}'-]+\\s+){0,2}?)";

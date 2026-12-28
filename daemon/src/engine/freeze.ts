@@ -61,12 +61,13 @@ export async function freeze(e: Engine, given: NewAction): Promise<Frozen> {
  */
 export function insert(e: Engine, t: Tx, f: Frozen): Action {
   const a = f.action;
-  const { store, audience, order, ...decision } = a.decision;
+  const { store, audience, order, own, ...decision } = a.decision;
   const facts = {
     ...a.facts,
     ...(store === undefined ? {} : { store }),
     ...(audience === undefined ? {} : { audience }),
     ...(order === undefined ? {} : { order }),
+    ...(own === undefined ? {} : { own }),
   };
   const run = readRun(t, a.runId);
   const account = accountOf(a.target);

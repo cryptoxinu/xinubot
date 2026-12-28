@@ -40,13 +40,14 @@ function movesTooMany({ a, t, now }: Case, items: number): boolean {
 }
 
 /** Step 4 (R-021): what needs a signature on this exact action, whatever the mode and the grants. */
-export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
+export function floorOf(c: Case, access: AccessAnswer | null = null, isWhileClosed = false): Floor {
   const { a, t, run, now } = c;
   const reasons = new Set<string>();
   const add = (reason: string): void => void reasons.add(`floor.${reason}`);
 
   if (settingOf(t, { bot: run.bot, space: run.space, tool: a.tool, operation: a.operation }) === 'always_ask')
     add('always_ask');
+  if (isWhileClosed) add('while_closed');
   for (const risk of a.risks) if (!ELSEWHERE.has(risk)) add(risk);
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
   if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');
