@@ -159,7 +159,7 @@ export class BotBackend implements TelegramBackend {
   }
   /**
    * The last word of the other person is of the last day by the clock of the service, which decides it, and by the one of
-   * this Mac. While the service does not say what time it is, the day may be over (rule 23).
+   * this Mac. While the service does not say what time it is, nothing goes, and that is the reason given (rule 23).
    */
   async canSend(a: Account, chat: string): Promise<'ok' | 'no_right' | 'out_of_scope' | 'reply_window'> {
     const found = this.#p.store().readTx((r) => {
@@ -176,7 +176,12 @@ export class BotBackend implements TelegramBackend {
     // Nothing leaves an account that rests, and `mayLeave` says why.
     if (row.paused || row.state !== 'ok') return 'ok';
     const now = await this.#serviceTime(row);
-    return now === null || last <= now - DAY ? 'reply_window' : 'ok';
+    if (now === null)
+      throw new XinuError(
+        'timeout',
+        'Telegram did not say what time it is, so it is not known whether an answer here is still taken; try again in a minute',
+      );
+    return last <= now - DAY ? 'reply_window' : 'ok';
   }
   async #serviceTime(a: Account): Promise<number | null> {
     try {
