@@ -18,7 +18,7 @@ import { wholeDaemon } from '../../support/whole-daemon.ts';
 import { nearHere } from '../support/near-here.ts';
 import { act, now } from '../support/with-daemon.ts';
 
-async function rooms(t: TestContext, together = true) {
+async function rooms(t: TestContext, setup: 'together' | 'apart' | 'with Hall' = 'together') {
   const turns: Turn[] = [];
   // The same house stays up while the daemon stops and reopens its store.
   const root = tempRoot(t);
@@ -40,8 +40,9 @@ async function rooms(t: TestContext, together = true) {
   // Different tracks with the same title. A refresh cannot tell the rule whether Next happened.
   const tracks = Array.from({ length: 6 }, () => ({ title: 'Interlude' }));
   const lead = speakers.speaker('Kitchen', { play: 'PLAYING', tracks });
+  const hall = setup === 'with Hall' ? speakers.speaker('Hall') : undefined;
   const member = speakers.speaker('Bath');
-  if (together) speakers.joins(member, lead);
+  if (setup !== 'apart') speakers.joins(member, lead);
   const memberLost = new Set<string>();
   const lost = new Set<string>();
   const gate: { reply?: (ref: string, action: string) => Promise<void> | undefined } = {};
@@ -60,7 +61,7 @@ async function rooms(t: TestContext, together = true) {
   const candidate = `sonos:${lead.ref}`;
   await until('the kitchen is heard', () => now(d).candidates.some((c) => c.key === candidate));
   await d.phone.change('POST', '/house/pair', { candidate, proof: {} });
-  await until('both speakers are paired', () => now(d).parts.length === 2);
+  await until('all speakers are paired', () => now(d).parts.length === speakers.speakers.length);
   const id = (s: FakeSpeaker) =>
     now(d).parts.find((p) => p.name.startsWith(s.name))?.id ?? assert.fail(s.name);
   const tap = (s: FakeSpeaker, value: 'next' | { volume: number }) =>
@@ -107,13 +108,13 @@ async function rooms(t: TestContext, together = true) {
     );
     return log(again);
   };
-  return { d, speakers, lead, member, id, tap, make, run, log, skips, memberLost, lost, restart, gate };
+  return { d, speakers, lead, member, id, tap, make, run, log, skips, memberLost, lost, restart, gate, hall };
 }
 
 for (const playing of [true, false]) {
   const state = playing ? 'playing' : 'paused';
   test(`daemon.rule_next: concurrent leaders share one skip after a delayed ${state} reply`, async (t) => {
-    const { speakers, lead, member, make, run, log, gate } = await rooms(t, false);
+    const { speakers, lead, member, make, run, log, gate } = await rooms(t, 'apart');
     const slug = await make('Arrival music', 'i_arrive');
     member.play = playing ? 'PLAYING' : 'PAUSED_PLAYBACK';
     const kitchen = Promise.withResolvers<void>();
@@ -151,6 +152,35 @@ for (const playing of [true, false]) {
   });
 }
 
+test('daemon.rule_next: a new leader cannot confirm a lost reply from another group', async (t) => {
+  const { d, speakers, lead, member, hall, make, run, log, lost, id } = await rooms(t, 'with Hall');
+  assert.ok(hall);
+  const slug = await make('Arrival music', 'i_arrive', [member, hall]);
+  lost.add('Next');
+  lost.add('GetPositionInfo');
+  await run(slug);
+  await until('both groups answer', () => log().length === 2 && log().every((r) => r['result'] !== 'sent'));
+  assert.deepEqual(
+    log().map((r) => [r['part_id'], r['result']]),
+    [
+      [id(member), 'no_answer'],
+      [id(hall), 'confirmed'],
+    ],
+  );
+  lost.clear();
+  speakers.joins(hall, lead);
+  speakers.parts(lead);
+  assert.equal(member.lead, hall.ref);
+  await d.waited(10_001);
+  await until('Bath retries under Hall', () => log().length > 2 && log()[2]?.['result'] !== 'sent');
+  assert.equal(log()[2]?.['part_id'], id(member));
+  assert.equal(log()[2]?.['result'], 'no_answer', 'Bath still has no answer for its original queue');
+  assert.deepEqual(
+    [lead, member, hall].map((s) => s.asked.filter((a) => a === 'Next').length),
+    [1, 0, 1],
+  );
+});
+
 for (const uncertain of [false, true]) {
   const answer = uncertain ? 'unanswered' : 'confirmed';
   test(`daemon.rule_next: restart after Next is ${answer} keeps one skip for the occurrence`, async (t) => {
@@ -181,10 +211,11 @@ for (const uncertain of [false, true]) {
 for (const resume of ['retry', 'restart']) {
   for (const uncertain of [false, true]) {
     const answer = uncertain ? 'no_answer' : 'confirmed';
-    for (const newcomer of [false, true]) {
-      const change = newcomer ? 'new leader' : 'leader handoff';
+    for (const setup of ['together', 'with Hall'] as const) {
+      const change = setup === 'with Hall' ? 'new leader' : 'leader handoff';
       test(`daemon.rule_next: ${change} on ${resume} keeps one ${answer} skip`, async (t) => {
-        const { d, speakers, lead, member, id, make, run, log, memberLost, lost, restart } = await rooms(t);
+        const h = await rooms(t, setup);
+        const { d, speakers, lead, member, hall, id, make, run, log, memberLost, lost, restart } = h;
         const slug = await make('Arrival music', 'i_arrive', uncertain ? [member] : [lead, member]);
         const bath = id(member);
         if (uncertain) {
@@ -202,14 +233,12 @@ for (const resume of ['retry', 'restart']) {
           uncertain ? ['no_answer'] : ['confirmed', 'no_answer'],
         );
         const cause = String(log()[0]?.['cause']);
-        const heir = newcomer ? speakers.speaker('Hall') : member;
-        if (newcomer) {
-          // Hall joined after Next. It takes the queue and Bath comes back under its new leader.
-          speakers.joins(heir, lead);
-          speakers.parts(member);
-        }
+        // Hall joins only after Next. When Kitchen leaves, Bath follows whoever inherits the queue.
+        const heir = hall ?? member;
+        if (hall !== undefined) speakers.joins(hall, lead);
         speakers.parts(lead);
-        speakers.joins(newcomer ? member : lead, heir);
+        if (hall === undefined) speakers.joins(lead, member);
+        assert.equal(member.lead, heir.ref);
         assert.equal(heir.at, 1);
         lost.clear();
         memberLost.clear();
@@ -222,7 +251,7 @@ for (const resume of ['retry', 'restart']) {
         assert.equal(retry?.['cause'], cause);
         assert.deepEqual(
           speakers.speakers.map((s) => s.asked.filter((a) => a === 'Next').length),
-          newcomer ? [1, 0, 0] : [1, 0],
+          hall === undefined ? [1, 0] : [1, 0, 0],
           'only Kitchen advanced the queue',
         );
         assert.equal(heir.at, 1);
@@ -309,7 +338,7 @@ test('daemon.rule_next: a follower volume timeout after a reduction keeps the pa
 });
 
 test('daemon.rule_next: two different groups advance independently in one occurrence', async (t) => {
-  const { lead, member, make, run, log } = await rooms(t, false);
+  const { lead, member, make, run, log } = await rooms(t, 'apart');
   await run(await make('Arrival music', 'i_arrive'));
   await until('both groups answer', () => log().filter((r) => r['result'] === 'confirmed').length === 2);
   assert.deepEqual([lead.at, member.at], [1, 1]);
