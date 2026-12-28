@@ -160,9 +160,9 @@ async function answer(
       if (over !== null) return over;
       const said = /<owner_said>\n([^]*)\n<\/owner_said>/.exec(request)?.[1];
       if (said === undefined) return undefined;
-      const items = [older, newer].flatMap((value) =>
-        said.includes(value) ? [item({ predicate, value, updates: value === newer ? row(older) : null })] : [],
-      );
+      const items = [older, newer]
+        .filter((value) => said.includes(value))
+        .map((value) => item({ predicate, value, updates: value === newer ? row(older) : null }));
       return { items: namedIn(request, items) };
     },
     chat: decidesBy(
@@ -745,10 +745,11 @@ function checkDispute(
   const { task, labels } = plan.result();
   assert.deepEqual(task['inputs'], Object.fromEntries(inputs.map((i) => [i.name, i.value])));
   assert.deepEqual(task['leftOpen'], missing);
-  assert.deepEqual(
-    task['provenance'],
-    Object.fromEntries(inputs.map((i) => [i.name, i.isOpen ? { from: i.from, notSettled: true } : { from: i.from }])),
-  );
+  const sources = inputs.map(({ name, from, isOpen }) => [
+    name,
+    isOpen ? { from, notSettled: true } : { from },
+  ]);
+  assert.deepEqual(task['provenance'], Object.fromEntries(sources));
   assert.equal(labels['private'], true);
   assert.deepEqual(labels['privateSources'], ['memory:personal']);
 }
@@ -761,7 +762,7 @@ for (const words of [
   '2 passengers. 150 euros?',
   'Hotel budget: 150 euros? 2 passengers.',
 ]) {
-  test(`tasks.uncertain: keep the disputed hotel and take the count in ${JSON.stringify(words)}`, async (t) => {
+  test(`tasks.uncertain: keep the hotel in doubt in ${JSON.stringify(words)}`, async (t) => {
     const plan = await answer(t, 'passengers', 'number', words, '180 EUR');
     checkDispute(plan, [passengers, hotel], []);
     assert.deepEqual(plan.requests, []);
@@ -794,7 +795,7 @@ for (const remembered of [false, true]) {
   });
 
   for (const proposal of ['180 EUR', '150 EUR']) {
-    test(`tasks.uncertain: wrapped hotel correction, writer offers ${proposal} (memory ${remembered})`, async (t) => {
+    test(`tasks.uncertain: wrapped correction, writer ${proposal} (memory ${remembered})`, async (t) => {
       const words = 'Hotel budget:\nnow 180 EUR instead of 150 EUR.';
       const plan = await answer(t, 'flight budget', 'money', words, proposal, remembered);
       if (proposal === '180 EUR') checkReply(plan, { 'hotel budget': proposal }, ['flight budget']);
@@ -807,7 +808,11 @@ for (const remembered of [false, true]) {
   }
 }
 
-for (const words of ['2 passengers — 180 EUR', 'two passengers – EUR 180', '2 passengers — 180 EUR or 220 EUR']) {
+for (const words of [
+  '2 passengers — 180 EUR',
+  'two passengers – EUR 180',
+  '2 passengers — 180 EUR or 220 EUR',
+]) {
   test(`tasks.uncertain: a count noun before a dash in "${words}"`, async (t) => {
     const plan = await answer(t, 'passengers', 'number', words, '180 EUR', false);
     if (words.includes(' or ')) checkReply(plan, { passengers: '2' }, ['hotel budget']);

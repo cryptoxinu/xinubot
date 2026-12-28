@@ -1,5 +1,6 @@
 import { wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
+import { COUNT } from '../teach/checks.ts';
 
 type Field = Pick<TaskInput, 'name' | 'type'>;
 
@@ -14,16 +15,20 @@ export function labelOf(input: Field): RegExp {
 export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
-/**
- * Recognise the field before looking for numbers. Blank only its separator so positions in the answer
- * stay the same and the colon inside a time still joins its digits.
- */
+const COUNT_BEFORE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:\d+|${[...COUNT.keys()].join('|')})[\p{Zs}\t-]+$`,
+  'iu',
+);
+
+/** Mark clause breaks and blank field separators without moving amounts or disturbing clock times. */
 export function numericText(words: string, fields: readonly Field[]) {
   const counts = new Set<number>();
   let text = words;
   for (const field of fields) {
     if (field.type !== 'number' && field.type !== 'money') continue;
     text = text.replace(prefixOf(field), (prefix: string, label: string, gap: string, at: number) => {
+      // In "two passengers — 180 EUR" the noun finishes the count. It cannot introduce the price.
+      if (field.type === 'number' && COUNT_BEFORE.test(words.slice(0, at))) return label + ';' + gap;
       if (field.type === 'number') counts.add(at + prefix.length);
       return label + ' ' + gap;
     });

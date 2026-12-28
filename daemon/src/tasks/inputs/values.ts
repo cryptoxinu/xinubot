@@ -97,7 +97,9 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))?\s*,?\s*\b(or|nor|oder|instead\s+of|rather\s+than|statt)\s+$/iu;
+// Qualifiers after "or" belong to the link. Otherwise a label or currency can favour the first amount.
+const LINK =
+  /^(?:[ -](\p{L}+(?: \p{L}+)?))?\s*,?\s*\b(or|nor|oder|instead\s+of|rather\s+than|statt)\s+(?:(?:maybe|perhaps|possibly|about|around|roughly|even|vielleicht)\s+)*$/iu;
 const COMMA = /^\s*,\s*$/u;
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
