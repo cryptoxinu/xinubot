@@ -7775,9 +7775,11 @@ public struct HeldBackRow: Codable, Sendable, Equatable {
 
 public struct HeldBackAnswer: Codable, Sendable, Equatable {
   public var rows: [HeldBackRow]
+  public var notes: [String]?
 
-  public init(rows: [HeldBackRow]) {
+  public init(rows: [HeldBackRow], notes: [String]? = nil) {
     self.rows = rows
+    self.notes = notes
   }
 }
 

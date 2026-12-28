@@ -10,6 +10,8 @@ export interface Looked {
   at: number;
   /** What is still to be read. */
   pending: string[];
+  /** The last that were read. A service names one again when it is moved, and nothing is read twice. */
+  seen?: string[];
   /** The first look is on: how many it has gone through. */
   first?: { read: number; of: number };
 }

@@ -14,6 +14,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Brief, Composed } from '../scheduler/brief.ts';
 import type { Reminders } from '../scheduler/reminders.ts';
 import { classOf, threadOfItem } from './classes.ts';
+import { heldNotes } from './held.ts';
 import { setWord } from './less.ts';
 import type { AttentionTalk } from './talk.ts';
 import { todayOf } from './today.ts';
@@ -41,7 +42,11 @@ export function mountAttention({ clock, talk, ...o }: AttentionParts): void {
   });
 
   mount<RouteInput<null, HeldBackQuery>, HeldBackAnswer>('GET /attention/held', {
-    handle: (t, { query }, c) => ({ status: 200, response: { rows: talk.held(t, c.deviceId, query) } }),
+    handle(t, { query }, c) {
+      const notes = heldNotes(t, clock.now());
+      const rows = talk.held(t, c.deviceId, query);
+      return { status: 200, response: { rows, ...(notes.length === 0 ? {} : { notes }) } };
+    },
   });
 
   mount<RouteInput<AttentionLessRequest>, AttentionLessAnswer>('POST /attention/less', {

@@ -57,7 +57,7 @@ export const sentencesFor = (r: Read): string[] => {
   const own = ownPart(r.m.text);
   return isEnglish(own) ? linesOf(own).filter((s) => s.length <= 2 * MOST_QUOTE) : [];
 };
-const isPast = (r: Read, day: string): boolean => clockAt(plusDays(day, 1), 0, r.zone) <= r.now;
+export const isPast = (r: Read, day: string): boolean => clockAt(plusDays(day, 1), 0, r.zone) <= r.now;
 
 function made(
   r: Read,
@@ -68,6 +68,8 @@ function made(
   return {
     ...c,
     title: cut(c.title, 200),
+    // The owner sees whose reading it is: a list of words does not take one kind for another, and a model can.
+    ...(c.readBy === undefined ? {} : { why: `${c.why} Read by the model.` }),
     ...(c.quote === undefined ? {} : { quote: cut(c.quote, MOST_QUOTE) }),
     ...{ space: r.space, showsAt: c.showsAt ?? r.now, accountId: r.accountId, labels: r.labels },
     fields: { threadId, messageId, askedAt: r.w.date, ...c.fields },
@@ -83,7 +85,7 @@ function made(
 const FEW = 3;
 const FEW_READERS = 5;
 /** Whom an own mail went to, when these are so few that each of them is meant. */
-function meant(r: Read): { handle: string; name: string }[] {
+export function meant(r: Read): { handle: string; name: string }[] {
   const all = peopleOf(r.w, r.own);
   return all.length === 0 || all.length > FEW
     ? []

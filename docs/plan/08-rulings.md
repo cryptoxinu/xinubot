@@ -10493,3 +10493,19 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-666. What the bot notices waits for a yes (L91b).** Amends R-434 and R-436, and stands on R-431 to R-441.
+
+1. **Nothing is prepared ahead.** No draft is written, no time is held and no reminder is set before the owner has said yes
+   to that very thing. So no work is spent on what nobody wants, and nothing is in a calendar that nobody asked for.
+2. **A yes prepares and never finishes.** A draft waits for the owner's own Send. Two hours are held in the owner's own
+   calendar, with no guest, and leave it again after a week. Nothing sends, pays, cancels or deletes.
+3. **One place speaks.** A find says how much it is worth and what time it is bound to. Whether it makes a sound, waits for
+   the morning card or is only a row is decided where everything else is decided.
+4. **A talk of its own.** The cards stand in "What I noticed", one for each space, so that words of a mail come into no talk
+   of the owner. A lock screen shows of it what it shows of any private card.
+5. **"Not right" takes back** the reminder, the hold and the draft, as long as the owner has not gone on with them, and the
+   same thing does not come again. It can be undone for seven days.
+6. **A first look tells once,** in one card with numbers and the most important things, however much it finds.
+
+*Tests:* `finds.*`, `finders.*`, `lang.*`.

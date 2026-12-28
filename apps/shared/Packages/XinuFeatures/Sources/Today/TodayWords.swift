@@ -118,6 +118,8 @@ enum TodayWords {
     case .budget: "Came after the last notification of the day"
     case .bundled: "Went into the morning card"
     case .youSaidLess: "You wanted to hear less of it"
+    case .learnedLess: "You hardly ever use this kind"
+    case .firstDays: "In the first days you hear little"
     case .unknown: "Made no sound"
     }
   }

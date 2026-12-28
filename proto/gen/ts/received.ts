@@ -5481,6 +5481,7 @@ export interface HeldBackRow {
 
 export interface HeldBackAnswer {
   rows: HeldBackRow[];
+  notes?: string[];
 }
 
 /** Without time the part has the one of the table again. */

@@ -34,6 +34,7 @@ const FIRST_SENT_DAYS = 30;
 const MOST_FIRST = 400;
 const MOST_FIRST_SENT = 100;
 const MOST_SENT = 200;
+const MOST_SEEN = 500;
 /** Whoever waits is looked for outside of that conversation too, and again after so long. */
 const CHECK_MS = 6 * HOUR;
 const MOST_CHECKS = 20;
@@ -88,7 +89,8 @@ export class MailLook {
     all.sort((x, y) => x.date - y.date);
     for (const w of all) await this.#one(mail, a, w, looked.first !== undefined);
     const pending = looked.pending.slice(some.length);
-    const { first, ...rest } = { ...looked, pending };
+    const seen = [...(looked.seen ?? []), ...some].slice(-MOST_SEEN);
+    const { first, ...rest } = { ...looked, pending, seen };
     const isFirstOver = first !== undefined && pending.length === 0;
     if (first === undefined || isFirstOver) await this.#check(mail, a);
     this.#p.store().tx((t) => {
@@ -120,7 +122,9 @@ export class MailLook {
       const sent: Head[] = [];
       // A little is seen twice: a service gives what was just sent a moment late, and one subject is one find.
       for await (const h of b.sentHeads(c, before.sentTo - HOUR, MOST_SENT)) sent.push(h);
-      const pending = [...new Set([...before.pending, ...came.ids, ...sent.toReversed().map((h) => h.id)])];
+      const seen = new Set(before.seen);
+      const all = [...before.pending, ...came.ids, ...sent.toReversed().map((h) => h.id)];
+      const pending = [...new Set(all)].filter((id) => !seen.has(id));
       const sentTo = Math.max(before.sentTo, ...sent.map((h) => h.date));
       return { ...before, position: came.position, sentTo, at: now, pending };
     });

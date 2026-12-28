@@ -4221,7 +4221,13 @@
       "additionalProperties": false,
       "required": ["rows"],
       "properties": {
-        "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 }
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 },
+        "notes": {
+          "description": "What was not even looked at, in sentences of the daemon's own.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 5
+        }
       }
     },
     "DayPartRequest": {
