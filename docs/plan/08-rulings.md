@@ -10529,3 +10529,23 @@ until the desk has seen it work with a real account.
    "the other way round", so an old picture cannot turn a wish around.
 
 *Tests:* `daemon.house_outside`, `HouseOutsideTests`, `GlanceTests`, `IntentTests`, `AppGroupTests`.
+
+**R-674. Hue, Shelly, Home Assistant and SmartThings: what they may be asked, and who gets a key (L92d).** Adds to R-467, R-537
+and R-631.
+
+1. **They are accounts, and no drivers of `xinu-house`.** Each thing at home is an account of its own with one key and one
+   process. They stay off with `near` until the sitting of E25 has shown its three proofs. SmartThings, and a Home Assistant with
+   an address on the internet over TLS, need none of that.
+2. **A bridge is known by its certificate.** It signs for itself, so no authority can vouch for it. The certificate that it shows
+   while somebody presses its button is kept, and from then on the key goes out only over a connection that shows the same one.
+   Another one gets nothing, and the owner reads why. Because of that a new address of the bridge needs no yes.
+3. **What closes a way or watches a home stays there:** a lock, a door, a garage, a gate, an alarm, a contact, a camera, water and
+   smoke, by whatever name. A hub's word about one of these is not the word of the thing (R-537, points 8 and 9).
+4. **A relay says nothing of what hangs on it.** One in a wall can open a gate. So a relay of Shelly, a bare switch of Home
+   Assistant or SmartThings, and a motor of Shelly wait for the word of the owner, as the things of a bot's connector do (R-631).
+5. **As little as possible is read.** Home Assistant renders one list on its side, with the lamps, plugs, blinds and climate
+   sensors and nothing else. Who is home, where a phone is and what a lock did never leave it.
+6. **SmartThings ends such a token after a day.** The owner reads that before they paste one. A sign-in that lasts needs a paid
+   plan there and a public address, and there is neither.
+
+*Tests:* `house.makers.*`, `house.near.seal`, `daemon.house_makers`.

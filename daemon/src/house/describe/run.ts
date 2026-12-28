@@ -1,4 +1,4 @@
-import type { HouseAbility, Json, JsonObject } from '@xinu/proto';
+import type { HouseAbility, HouseKind, Json, JsonObject } from '@xinu/proto';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { AskService, Credentials, ServiceSaid } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
@@ -42,6 +42,10 @@ export interface Thing {
   /** The maker reaches it. Without that it has no states: what the maker kept is of some time before. */
   answers: boolean;
   states: { ability: Ability; value: Value }[];
+  /** Of a maker that has things of several kinds. Else they are of the one that its description names. */
+  kind?: HouseKind;
+  /** Its maker does not know what it moves, so the owner is asked before anybody but them moves it. */
+  unsaid?: true;
 }
 
 /** The value at a pointer (RFC 6901), or undefined. */
@@ -145,14 +149,14 @@ export interface Ways {
   signal: AbortSignal;
 }
 /** Null: a thing at home that asks for none. */
-function keyOf(d: Description, { c }: Pick<Ways, 'c'>): string | null {
+export function keyOf(d: Pick<Description, 'key'>, { c }: Pick<Ways, 'c'>): string | null {
   if (d.key === undefined) return null;
   const key = c.entry(KEY);
   if (key === undefined || !/^[\x21-\x7e]+$/.test(key)) throw new ConnectionError('expired');
   return key;
 }
 /** Stands for the place of a thing at home, which this file does not know. It leads nowhere. */
-const AT_HOME = 'http://home.invalid';
+export const AT_HOME = 'http://home.invalid';
 async function asked(
   d: Description,
   q: Request,
@@ -186,9 +190,9 @@ async function asked(
     throw e instanceof XinuError && e.code === 'unsupported' ? new ConnectionError('bad_answer') : e;
   });
 }
-const isWell = (status: number): boolean => status >= 200 && status < 300;
+export const isWell = (status: number): boolean => status >= 200 && status < 300;
 /** Of the account, and not of one thing. Null: the rest is a matter of what was asked. */
-function trouble(status: number): ConnectionError | null {
+export function trouble(status: number): ConnectionError | null {
   if (status === 401 || status === 403) return new ConnectionError('expired');
   if (status === 429) return new ConnectionError('turned_away');
   return status >= 500 ? new ConnectionError('server_unreachable') : null;

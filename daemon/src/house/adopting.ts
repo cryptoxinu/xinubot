@@ -75,7 +75,10 @@ interface FromMaker {
   isNear: boolean;
 }
 /** What was settled for a part holds for as long as its kind is the same. Then the word of the owner counts, if there is one. */
-function unsaidOf(row: Row | undefined, { kind, unsaid }: FromMaker): boolean | undefined {
+function unsaidOf(
+  row: Row | undefined,
+  { kind, unsaid }: { kind: HouseKind; unsaid: boolean | undefined },
+): boolean | undefined {
   if (unsaid === undefined || kind === 'sensor') return undefined;
   const was = typeof row?.['limits'] === 'string' ? limitsOf(row).unsaid : undefined;
   if (was !== undefined && row?.['kind'] === kind) return was;
@@ -92,7 +95,7 @@ export function adoptFrom(
   things: readonly Thing[],
   o: { now: number; newId: NewId },
 ): FromAccount {
-  const { account, driver, kind, limits } = from;
+  const { account, driver, limits } = from;
   const before = new Set(readParts(t).map((p) => p.id));
   for (const x of things) {
     const row = t
@@ -107,7 +110,8 @@ export function adoptFrom(
       PartId,
     ];
     const tellsOnly = limits.tellsOnly?.filter((a) => x.abilities.includes(a)) ?? [];
-    const unsaid = unsaidOf(row, from);
+    const kind = x.kind ?? from.kind;
+    const unsaid = unsaidOf(row, { kind, unsaid: x.unsaid ?? from.unsaid });
     const own: HouseLimits = {
       ...(tellsOnly.length === 0 ? {} : { ...limits, tellsOnly }),
       ...(unsaid === undefined ? {} : { unsaid }),

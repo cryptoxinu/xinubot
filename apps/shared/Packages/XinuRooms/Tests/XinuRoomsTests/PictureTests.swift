@@ -249,6 +249,17 @@ import XinuSync
     }
   }
 
+  /// The server waits for the button of a bridge, and only the owner can press it.
+  @Test(arguments: Self.sizes) func button(size: DynamicTypeSize) {
+    let rooms = model(SampleHouse.design())
+    let bridge = HouseCandidate(
+      key: "hue:ecb5fafffe0a1b2c", driver: "hue", sign: "hue", shown: "Hue Bridge", way: .nothing,
+      says: "A Hue bridge.", isNew: false, maker: "Philips Hue")
+    let adding = AddingModel(rooms: rooms)
+    adding.choose(bridge)
+    check(step(rooms, adding), "add-button", size, width: 393)
+  }
+
   @Test func addedOrNot() async throws {
     var house = SampleHouse.small()
     let host = StandInHouse(house.view)

@@ -30,6 +30,8 @@ final class AddingModel {
   /// Rooms keeps an adding whose page was closed, so the adding does not keep Rooms.
   @ObservationIgnored private weak var rooms: RoomsModel?
   private let clock: any Clock<Duration>
+  /// What is being added, where it was heard.
+  private(set) var thing: HouseCandidate?
   /// What was there before the adding.
   private var before: Set<PartId> = []
   @ObservationIgnored private var work: Task<Void, Never>?
@@ -125,6 +127,7 @@ final class AddingModel {
   func add(_ thing: HouseCandidate?, code: String?) {
     let shows: HomeApp? = if case .code(_, let app) = step { app } else { nil }
     before = Set(rooms?.view?.parts.map(\.id) ?? [])
+    self.thing = thing
     step = .adding
     work = Task {
       do {
@@ -145,6 +148,9 @@ final class AddingModel {
       step = .added
     }
   }
+
+  /// The server waits for a button on the thing itself, for half a minute.
+  var isForButton: Bool { thing?.sign == "hue" }
 
   /// How it ended. Once it has left, only the server knows: the same question goes until it says so, and adds nothing
   /// twice.

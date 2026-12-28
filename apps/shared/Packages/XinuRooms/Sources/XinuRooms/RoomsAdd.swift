@@ -92,10 +92,15 @@ struct AddingStep: View {
     case .code(let thing, let app): code(thing, app)
     case .adding:
       Hero(
-        .app, state: .working, title: Text("Adding it"),
-        line: Text("This can take a minute. It goes on when you close this page.")
+        .app, state: .working,
+        title: model.isForButton ? Text("Press the button on the bridge") : Text("Adding it"),
+        line: model.isForButton
+          ? Text("It is the round one on top. I wait for it for 30 seconds.")
+          : Text("This can take a minute. It goes on when you close this page.")
       )
-      .padding(.top, Space.xxl).accessibilityElement(children: .combine)
+      .padding(.horizontal, Space.page).padding(.top, Space.xxl).accessibilityElement(
+        children: .combine
+      )
       .accessibilityIdentifier("add.adding")
     case .notKnown:
       Hero(

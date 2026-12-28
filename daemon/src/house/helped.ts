@@ -21,6 +21,8 @@ const OLD_MS = 365 * 24 * 60 * 60_000;
 
 interface Step {
   maker: string;
+  /** The way that it is on. Without it: by the code of Matter. */
+  by?: 'near';
   /** From 0. */
   n: number;
 }
@@ -70,8 +72,9 @@ export class Helped {
     const hears = heard.length === 0 ? '' : words.hears(maker.name, heard.length);
     const route = this.#routeOf(maker, heard);
     if (route === null) return void say(t, m, hears, words.cannotReach(maker.name), maker.said ?? '');
-    if (route.by === 'account' || route.by === 'near') {
-      const some = maker.routes.find((r) => r.by === 'matter')?.some;
+    const some = maker.routes.find((r) => r.by === 'matter')?.some;
+    const isTapped = route.by === 'near' && route.service === undefined;
+    if (!isTapped && (route.by === 'account' || route.by === 'near')) {
       const made = this.#o.connections().offer(t, { runId: m.runId, messageId: m.id }, route.service ?? '');
       const how = made === null ? words.IN_CONNECTIONS(maker.name) : '';
       const byCode = some === undefined ? '' : words.alsoByCode(some);
@@ -79,10 +82,11 @@ export class Helped {
     }
     const isHome = this.#o.house.keeper.place === 'here';
     const place = isHome ? '' : words.WHERE_THE_SERVER_IS;
-    say(t, m, hears, route.says ?? route.some ?? '', maker.said ?? '', place);
+    const byCode = !isTapped || some === undefined ? '' : words.alsoByCode(some);
+    say(t, m, hears, route.says ?? route.some ?? '', byCode, maker.said ?? '', place);
     // One way at a time: what was begun for another thing is asked for again when it is wanted.
     for (const { id } of openSteps(t)) end(t, id, 'superseded');
-    this.#put(t, at, { maker: maker.name, n: 0 });
+    this.#put(t, at, { maker: maker.name, n: 0, ...(isTapped ? { by: 'near' as const } : {}) });
   }
 
   /** What there is to say of an account of this maker that stands already. */
@@ -115,7 +119,7 @@ export class Helped {
   // One step a message (rule 66).
 
   #put(t: Tx, at: Place, step: Step): void {
-    const steps = stepsOf(step.maker);
+    const steps = stepsOf(step);
     const text = steps[step.n];
     if (text === undefined) return;
     const said = steps.length === 1 ? text : words.stepOf(step.n + 1, steps.length, text);
@@ -132,8 +136,8 @@ export class Helped {
   ready(t: Tx): void {
     for (const { id, threadId } of openSteps(t)) {
       const step = stepAt(t, id);
-      const last = step === null ? 0 : stepsOf(step.maker).length - 1;
-      if (step === null || step.n >= last) continue;
+      const last = step === null ? 0 : stepsOf(step).length - 1;
+      if (step === null || step.by !== undefined || step.n >= last) continue;
       end(t, id, 'resolved');
       this.#put(t, { threadId }, { ...step, n: last });
     }
@@ -167,8 +171,9 @@ const isOf = (maker: KnownMaker, c: HouseCandidate): boolean => {
   const called = c.maker?.toLowerCase();
   return maker.signs?.includes(c.sign) === true || maker.names.some((n) => n === called);
 };
-function stepsOf(name: string): string[] {
-  const route = KNOWN_MAKERS.find((m) => m.name === name)?.routes.find((r) => r.by === 'matter');
+function stepsOf({ maker: name, by = 'matter' }: Step): string[] {
+  const route = KNOWN_MAKERS.find((m) => m.name === name)?.routes.find((r) => r.by === by);
+  if (by === 'near') return [words.TAP_IT];
   return route === undefined ? [] : [...(route.steps ?? [words.LOOK_FOR_THE_MARK]), words.ADD_IT];
 }
 
@@ -181,7 +186,7 @@ const openSteps = (r: Reader): { id: string; threadId: string; at: number }[] =>
     .all([HOUSE_STEP])
     .map((c) => ({ id: String(c['id']), threadId: String(c['thread_id']), at: Number(c['created_at']) }));
 const stepAt = (r: Reader, id: string): Step | null =>
-  readMeta<{ maker: string; n: number } | null>(r, `house_step:${id}`, null);
+  readMeta<{ maker: string; n: number; by?: 'near' } | null>(r, `house_step:${id}`, null);
 const drop = (t: Tx, id: string): void =>
   void t.prepare('DELETE FROM meta WHERE key = ?').run([`house_step:${id}`]);
 function end(t: Tx, id: string, state: 'resolved' | 'superseded' | 'expired'): void {

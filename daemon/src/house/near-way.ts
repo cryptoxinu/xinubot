@@ -1,12 +1,11 @@
 import type { Json } from '@xinu/proto';
 import type { Where } from '@xinu/proto/house';
 import { ConnectionError } from '../connections/oauth.ts';
-import type { ServiceSaid } from '../connections/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import type { NearAsk, NearQuestion, NearWay } from './accounts.ts';
+import type { NearAsk, NearQuestion, NearSaid, NearWay } from './accounts.ts';
 import {
   type Thing,
   answered,
@@ -82,7 +81,7 @@ export class ByNear implements NearWay {
   }
 
   home = (): Home => this.#o.home();
-  ask(thing: string, q: NearQuestion, what: NearAsk, until: number, home: Home): Promise<ServiceSaid> {
+  ask(thing: string, q: NearQuestion, what: NearAsk, until: number, home: Home): Promise<NearSaid> {
     const over = this.#over.get(thing) ?? new AbortController();
     this.#over.set(thing, over);
     const signal = AbortSignal.any([over.signal, ...(q.signal === undefined ? [] : [q.signal])]);
@@ -121,7 +120,7 @@ export class ByNear implements NearWay {
     return isYes ? words.goesOnThere(bareName(found.thing)) : words.goesNowhere(bareName(found.thing));
   }
 
-  async #inTurn(one: One, before: Promise<unknown>): Promise<ServiceSaid> {
+  async #inTurn(one: One, before: Promise<unknown>): Promise<NearSaid> {
     let spot = this.#justHeard(one) ?? (await this.#find(one));
     await before;
     let a = await this.#send(one, spot);
@@ -135,11 +134,12 @@ export class ByNear implements NearWay {
       this.#spots.delete(one.thing);
       throw this.#fault(one, a.failed);
     }
-    return { status: a.status, body: jsonOf(a.body) };
+    const { status, seal } = a;
+    return { status, body: jsonOf(a.body), ...(seal === undefined ? {} : { seal }) };
   }
-  /** Not looked for again while what was heard is still fresh. With a key each request looks for itself. */
+  /** Not looked for again while what was heard is still fresh. For a connector of a bot each request looks for itself. */
   #justHeard({ thing, q, home }: One): Spot | null {
-    const last = q.soap === undefined ? undefined : this.#spots.get(thing);
+    const last = hasOurs(q) ? this.#spots.get(thing) : undefined;
     if (last?.turn !== home.turn || this.#o.clock.elapsed() - last.spot.at > FRESH_MS) return null;
     return last.spot;
   }
@@ -167,7 +167,7 @@ export class ByNear implements NearWay {
     // Whoever has its address and its name gets its key. So with a key a new address waits for a yes.
     if (hasKey(one)) this.#needYes(of, place);
     const spot = { ...w, place, at: this.#o.clock.elapsed() };
-    if (one.q.soap !== undefined) this.#spots.set(thing, { spot, turn: one.home.turn });
+    if (hasOurs(one.q)) this.#spots.set(thing, { spot, turn: one.home.turn });
     return spot;
   }
   #needYes(of: Thing, place: string): void {
@@ -227,9 +227,10 @@ export class ByNear implements NearWay {
       tx((t) => {
         const now = clock.now();
         noteSent(t, { ...of, now });
-        // A speaker gets another address whenever the router likes, and nothing that it is sent is a secret.
+        // It gets another address whenever the router likes, and nothing that it is sent there is a secret, or its
+        // certificate has said that it is the same thing.
         sayMoved(t, { ...of, now }, () =>
-          q.soap !== undefined ? true : this.#tell(t, thing, words.hasMoved(nameOf(one))),
+          hasOurs(q) ? true : this.#tell(t, thing, words.hasMoved(nameOf(one))),
         );
       });
     return a;
@@ -250,6 +251,8 @@ export class ByNear implements NearWay {
         return this.#refused(thing, words.isThisMac(nameOf(one)));
       case 'ways_unknown':
         return this.#refused(thing, words.routerUnknown(nameOf(one)));
+      case 'stranger':
+        return this.#refused(thing, words.isStranger(nameOf(one)));
       case 'not_home':
         return this.#refused(thing, words.isElsewhere(nameOf(one)));
     }
@@ -287,6 +290,7 @@ function request(q: NearQuestion, what: NearAsk, address: string, on: Spot['inte
           ? headers
           : [...headers, ['content-type', 'application/json']],
     body: said?.toString('base64') ?? null,
+    ...(q.tls === undefined ? {} : { tls: q.tls }),
     ...(what === 'question' ? { ms: QUESTION_MS } : q.soap?.ms === undefined ? {} : { ms: q.soap.ms }),
   };
   needTaken(asked);
@@ -296,9 +300,17 @@ function request(q: NearQuestion, what: NearAsk, address: string, on: Spot['inte
 /** The key begins with the type of its announcement. */
 const bareName = (thing: string): string => thing.slice(thing.indexOf(':') + 1);
 const nameOf = ({ thing, q }: Pick<One, 'thing' | 'q'>): string => q.soap?.called ?? bareName(thing);
-const hasKey = ({ q: { headers = {} } }: Pick<One, 'q'>): boolean => Object.keys(headers).length > 0;
+/**
+ * Whether a key goes with it that only the address keeps from a stranger. A thing whose certificate is known has to show
+ * that one before it gets anything, wherever it stands.
+ */
+const hasKey = ({ q: { headers = {}, tls } }: Pick<One, 'q'>): boolean =>
+  Object.keys(headers).length > 0 && (tls?.pin ?? null) === null;
+const hasOurs = ({ soap, isOurs }: NearQuestion): boolean => soap !== undefined || isOurs === true;
 /** What the program says of an address to which it has sent nothing. */
-const REFUSED: ReadonlySet<Why> = new Set<Why>(['ways_unknown', 'router', 'this_mac', 'not_home']);
+const REFUSED: ReadonlySet<Why> = new Set<Why>([
+  ...(['ways_unknown', 'router', 'this_mac', 'not_home', 'stranger'] as const),
+]);
 const silent = (): XinuError => new XinuError('house_no_answer', 'the thing did not answer');
 /** The program would drop a line of another form, and whoever asked would wait for nothing. */
 function needTaken(q: Asked): void {

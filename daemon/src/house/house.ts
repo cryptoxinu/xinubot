@@ -22,14 +22,17 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { By } from '../connections/attempt.ts';
-import { allRows, isUnfinished } from '../connections/rows.ts';
+import { reasonOf } from '../connections/oauth.ts';
+import { allRows, changeRow, isUnfinished } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
 import type { Account } from '../connections/types.ts';
 import {
   Accounts,
   HOME_SPACE,
+  HOUSE_MAKER,
   type MakerAct,
   type MakerDone,
+  configOf,
   driverOf,
   makerAccounts,
   serviceOf,
@@ -48,7 +51,8 @@ import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
 import { Looks, type LooksOptions } from './looks.ts';
 import { type Ability, type Value, dangersIn, isAct, isOfNow, isOn, isWatched, loudestOf } from './model.ts';
-import { isSpoken, makerNamed } from './makers/index.ts';
+import type { Coded } from './makers/coded.ts';
+import { codedFor, isSpoken, makerNamed } from './makers/index.ts';
 import { HEARD_AS, SONOS, SONOS_PLAYS } from './makers/sonos/index.ts';
 import { ByNear } from './near-way.ts';
 import { type Home, Nears } from './nears.ts';
@@ -155,6 +159,8 @@ export class House {
   #cameAt: number | null = null;
   /** The speakers are being added, by a tap on this one. */
   #adding: { ref: string; end: Promise<PairEnd> } | null = null;
+  /** Things at home that are being added, by their key: a second tap gets the end of the first one. */
+  readonly #founds = new Map<string, Promise<PairEnd>>();
   /** A speaker was heard anew, and all of them are asked a moment later. */
   #soon: { cancel(): void } | null = null;
 
@@ -614,6 +620,7 @@ export class House {
     const candidates = this.#heard.list(
       r,
       rows.some((p) => speakerOf(p).length > 0),
+      thingsWithAccount(r),
     );
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
@@ -798,6 +805,9 @@ export class House {
     this.keeper.needHome();
     if (candidate?.startsWith(HEARD_AS) === true && by !== undefined)
       return this.#addSpeakers(by, candidate.slice(HEARD_AS.length));
+    const maker = candidate === undefined || !this.isNearOpen ? undefined : codedFor(candidate);
+    if (candidate !== undefined && maker !== undefined && by !== undefined)
+      return this.#addFound(by, candidate, maker);
     if (this.#removingAll) return { state: 'failed', words: words.PAIRING.failed };
     this.#pairing += 1;
     let asked: number | undefined;
@@ -888,6 +898,61 @@ export class House {
       if (after === 0) return none(t);
       this.#o.onAdded?.(t);
       return { state: 'added', words: words.speakersIn(Math.max(0, after - before)) };
+    });
+  }
+
+  /** One thing at home that code of ours speaks to. It is an account of its own, and a hub brings its things along. */
+  #addFound(by: By, key: string, maker: Coded): Promise<PairEnd> {
+    const under = this.#founds.get(key);
+    if (under !== undefined) return under;
+    const run = this.#addOne(by, key, maker).finally(() => this.#founds.delete(key));
+    this.#founds.set(key, run);
+    return run;
+  }
+  async #addOne(by: By, key: string, maker: Coded): Promise<PairEnd> {
+    const { clock, connections, store } = this.#o;
+    const { accounts } = this;
+    if (accounts === null || connections === undefined || this.#removingAll) return NOTHING_ADDED;
+    if (store().readTx((r) => isNotMine(r, key))) return NOTHING_ADDED;
+    const there = store().readTx((r) => accountOf(r, key));
+    let id = there?.id;
+    const fails = (end: PairEnd): PairEnd =>
+      store().tx((t) => {
+        // Nobody has worked with it yet, so nothing of it stays.
+        if (id !== undefined && there === null) connections().remove(t, id);
+        return end;
+      });
+    try {
+      const given = maker.pressed === undefined ? null : await accounts.pressed(maker, key);
+      if (maker.pressed !== undefined && given === null) return ended('no_button');
+      id = store().tx((t) => {
+        const service = serviceOf(maker.d);
+        const [made = ''] =
+          there !== null ? [there.id] : connections().create(t, { ...by, service, space: HOME_SPACE });
+        const config = { thing: key, ...(given === null ? {} : { pin: given.pin }) };
+        return changeRow(t, clock, made, { config }).id;
+      });
+      // Its account waits in Connections for what the owner makes there.
+      if (maker.d.key !== undefined && given === null) return ended('needs_token');
+      if (given !== null) await connections().keep(id, { key: given.key });
+      await connections().check(id, by);
+      await accounts.look(id);
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      this.#o.log().info('house.not_added', { error: e.code });
+      const isShut = maker.d.key === undefined && SHUT.has(reasonOf(e));
+      return fails(isShut ? ended('has_password') : { state: 'no_answer', words: words.SILENT_THING });
+    }
+    const account = id;
+    const own = store().readTx((r) => readParts(r).filter((p) => p.via?.account === account));
+    const [first] = own;
+    if (first === undefined) return fails(ended('empty'));
+    return store().tx((t) => {
+      this.#o.onAdded?.(t);
+      const room = readRooms(t).find((r) => r.id === first.room)?.name ?? null;
+      const line =
+        own.length === 1 ? words.added([first.name], room) : words.handedOver(maker.d.name, own.length);
+      return { state: 'added', words: line };
     });
   }
 
@@ -1100,12 +1165,24 @@ export class House {
 
   patchCandidate(t: Tx, key: string, { notMine }: Omit<HouseCandidatePatch, 'clientOpId'>): void {
     this.#heard.notMine(t, key, notMine);
-    if (notMine && key.startsWith(HEARD_AS)) void this.#near?.stop(key);
+    if (notMine && (key.startsWith(HEARD_AS) || codedFor(key) !== undefined)) void this.#near?.stop(key);
     changed(t, { candidates: [key] });
   }
 }
 
 const NOTHING_ADDED: PairEnd = { state: 'failed', words: words.PAIRING.failed };
+/** What a thing says that wants a password, where no key is known for it. */
+const SHUT: ReadonlySet<unknown> = new Set(['expired', 'key_rejected']);
+/** The accounts that are each for one thing at home, by code of ours. */
+const foundOnes = (r: Reader): Account[] =>
+  allRows(r).filter(
+    (a) => a.kind === HOUSE_MAKER && a.state !== 'removing' && configOf(a).thing !== undefined,
+  );
+const accountOf = (r: Reader, thing: string): Account | null =>
+  foundOnes(r).find((a) => configOf(a).thing === thing) ?? null;
+/** One that has to be signed in to anew is added once more where it is heard. */
+const thingsWithAccount = (r: Reader): Set<string> =>
+  new Set(foundOnes(r).flatMap((a) => (a.state === 'ok' ? (configOf(a).thing ?? []) : [])));
 /** The account through which the speakers of Sonos stand in the house. */
 const speakersAccount = (r: Reader): Account | null =>
   allRows(r).find(

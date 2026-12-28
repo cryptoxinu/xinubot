@@ -42,10 +42,14 @@ export const askMoved = (name: string): string =>
 export const goesOnThere = (name: string): string =>
   `I go on with "${outsideName(name)}" at its new address.`;
 export const goesNowhere = (name: string): string => `I send "${outsideName(name)}" nothing at that address.`;
+export const isStranger = (name: string): string =>
+  `What answers as "${outsideName(name)}" now is not what you added: it shows another certificate. I do not send it anything. If you have reset it or bought a new one, remove it in Connections and add it again.`;
 /** For whoever asked, a bot too. What a thing calls itself stands only in what the owner reads. */
 export const NOT_SENT = 'Nothing was sent to this thing at home. The owner has a line that says why.';
 export const WAITS_FOR_YES =
   'This thing at home has another address now. Nothing is sent there before the owner has said yes on a card.';
+/** In Connections, of a maker whose things are heard at home. */
+export const ADD_BY_TAP = 'Add it in Rooms, under "Add a device", when the server is at home and hears it.';
 export const goesThrough = (maker: string): string =>
   `These things are switched through ${maker}, also when you are at home, so ${maker} sees each change.`;
 export const ofAccount = (maker: string): string =>
@@ -102,6 +106,9 @@ Before you say how, find the maker's own page about it with \`web\` and read it.
 export const LOOK_FOR_THE_MARK =
   'Look for the Matter mark on the device or on its box. If it is there, put the device in pairing mode, as its leaflet says.';
 export const ADD_IT = 'In Rooms, choose "Add a device", and scan or type the code.';
+/** For a thing that code of ours speaks to and that needs no code. */
+export const TAP_IT =
+  'In Rooms, choose "Add a device". It stands in the list of what I hear: choose it there.';
 export const stepOf = (n: number, of: number, words: string): string => `Step ${n} of ${of}. ${words}`;
 
 /** A rule that goes by who is home starts nothing before a phone says it. */
@@ -135,6 +142,8 @@ export const PAIRING: Readonly<
     'This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to.',
   failed: 'That did not work. Nothing was added.',
 };
+/** Of a thing without a pairing mode, which has announced itself a moment ago. */
+export const SILENT_THING = 'It did not answer. Look whether it is on, and try it again.';
 /** How many speakers came with the one that was tapped. None: they are there already. */
 export const speakersIn = (n: number): string =>
   n === 0 ? 'Your speakers are in Rooms already.' : n === 1 ? 'Added: 1 speaker.' : `Added: ${n} speakers.`;
@@ -161,8 +170,19 @@ export const removedAfterAll = (name: string, answered: boolean): string =>
 export const HOUSE_REMOVED_AFTER_ALL = 'The house is removed now, with all its keys.';
 export const KEYS_LEFT =
   'The keys of the house are still on this server. They go as soon as the server is in your home network again.';
+/** `failed` as well, of a thing that code of ours speaks to. */
+const NO_BUTTON =
+  'I waited for 30 seconds and nobody pressed the button. Tap Add again, and then press the round button on the bridge.';
+const NEEDS_TOKEN =
+  'It wants a token first. In Home Assistant, open your profile, then Security, and create a long-lived access token as an administrator. Then open Connections here, choose Home Assistant, and paste it.';
+const HAS_PASSWORD =
+  'This Shelly asks for a password, and I cannot give it one yet. Take the password off in its app, or add it with its Matter code.';
+const NOTHING_IN_IT = 'It answers, and has nothing that I can switch.';
 /** What is more to say than `failed`, by a word that is kept with the request: whoever asks again reads the same. */
-export const WHY_FAILED = { full: FULL, still_listed: HALF_ADDED, broke_off: ADDING_BROKE_OFF } as const;
+export const WHY_FAILED = {
+  ...{ full: FULL, still_listed: HALF_ADDED, broke_off: ADDING_BROKE_OFF },
+  ...{ no_button: NO_BUTTON, needs_token: NEEDS_TOKEN, has_password: HAS_PASSWORD, empty: NOTHING_IN_IT },
+} as const;
 export type WhyFailed = keyof typeof WHY_FAILED;
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
   why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
@@ -417,6 +437,12 @@ const MAKERS: Readonly<Record<string, string>> = {
   ...{ nanoleaf: 'A Nanoleaf light', esphome: 'An ESPHome device', sonos: 'A Sonos speaker' },
   ...{ lutron: 'A Lutron bridge', miio: 'A Xiaomi device' },
 };
+/** How a thing is added that code of ours speaks to. */
+const HOW: Readonly<Record<string, string>> = {
+  hue: 'Tap Add, and then press the round button on the bridge.',
+  shelly: 'It needs no code.',
+  home_assistant: 'It needs a token that you make there.',
+};
 /** What a thing that was heard is, and how it can be added. Its own words stand in quotation marks at most. */
 export function says(c: Candidate): string {
   if (c.sign === 'matter_new') return 'speaks Matter, and is ready to be added with its code';
@@ -426,6 +452,8 @@ export function says(c: Candidate): string {
     return c.isBridge === true
       ? `A bridge in Apple Home${own}. I cannot see what is behind it.`
       : `Something in Apple Home${own}. Share it from there when it speaks Matter.`;
+  const how = c.way === 'nothing' ? HOW[c.sign] : undefined;
+  if (how !== undefined) return `${MAKERS[c.sign] ?? 'Something at home'}${own}. ${how}`;
   if (c.way === 'nothing')
     return `${MAKERS[c.sign] ?? 'Something at home'}${own}. It needs no code, and brings the others along.`;
   return `${MAKERS[c.sign] ?? 'Something at home'}${own}. I can hear it and cannot add it yet.`;

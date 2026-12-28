@@ -492,11 +492,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 ### L92d, the helped way
 
-63. **`hue`, `shelly` and `hass`.** Three more drivers of the interface of L92a. Each is built only when a
-    house of an installation announces its sign or its owner names such a device (R-461). Whichever is the first
-    with a lock, a door, an alarm or a contact that cannot tell by itself, or that it reaches through something else, settles R-537, points 8 and 9, first: until then
-    `xinu-house` refuses that driver. `hass` runs in `xinud` when the address is public and in the process when it is in
-    the home; its token is a secret entry of its connection.
+63. **`hue`, `shelly`, `hass` and `smartthings`.** Code of ours for makers that no description can hold (R-674). They run in
+    `xinud` and reach their maker as every account does: over the internet, or for a thing at home through `xinu-near`.
+    `xinu-house` has no TCP and knows nothing of them. Whichever is the first with a lock, a door, an alarm or a contact settles
+    R-537, points 8 and 9, first: until then each of them leaves such a thing out. `hass_away` is a Home Assistant at an address
+    of its own; the token of each is a secret entry of its connection.
 
 64. **The list first.** "Can you reach / I have a [maker] [thing]" is answered from `makers.json` by code: the
     route, his step, and the plain sentence of its row.
@@ -580,7 +580,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 - **Group C.** `daemon/src/house/guard.ts`, `outside.ts`; `daemon/src/house/local/authority.ts`; the choice, the
   limits and "Unlock" on `RoomsPartSheet`; the proposal card.
 - **Group D.** `daemon/src/house/makers.json`, `helped.ts`, `accounts.ts`, `describe/` (`check.ts`, `run.ts`);
-  `daemon/src/house/local/drivers/hue.ts`, `drivers/shelly.ts`, `drivers/hass.ts`, each when a house needs it.
+  `daemon/src/house/makers/` (`coded.ts`, `hue.ts`, `shelly.ts`, `hass.ts`, `smartthings.ts`; R-674).
 - **Group E.** `apps/ios/HouseIntents/` (R-673), the widget and control targets.
 - **Group F.** `apps/ios/HousePairing/`. **Group G.** the node's namespace. **Group H.** `daemon/src/house/built.ts`.
 

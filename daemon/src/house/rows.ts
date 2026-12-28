@@ -45,8 +45,8 @@ export interface Via {
   isNear?: true;
 }
 
-/** The connector of a bot stands behind `described.` in the driver, and what it is for in its `origin`. Sonos is ours. */
-const IS_NEAR = `(d.driver = 'described.sonos' OR EXISTS (SELECT 1 FROM meta m WHERE m.key = 'house_connector:' || substr(d.driver, 11)
+/** The connector of a bot stands behind `described.` in the driver, and what it is for in its `origin`. The others are ours. */
+const IS_NEAR = `(d.driver IN ('described.sonos', 'described.hue', 'described.shelly', 'described.hass') OR EXISTS (SELECT 1 FROM meta m WHERE m.key = 'house_connector:' || substr(d.driver, 11)
     AND m.value ->> '$.origin' GLOB 'near:*'))`;
 const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since, d.account_id, d.ref, d.maker,
     c.rev AS look_rev, c.picture, c.sound, a.state AS account_state, a.paused AS account_paused,

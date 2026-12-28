@@ -14,7 +14,7 @@ export interface Route {
   some?: string;
   /** What he does before the last step, which code writes. */
   steps?: readonly string[];
-  /** In Connections, for `account` and `near`. */
+  /** In Connections, for `account`, and for `near` where all things of a maker are one account. */
   service?: string;
 }
 export interface KnownMaker {

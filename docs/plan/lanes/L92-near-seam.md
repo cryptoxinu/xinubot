@@ -91,8 +91,12 @@ One JSON object a line, one request at a time.
   nothing from then on, also when the Mac has slept and no timer has run (CHANGES 1238). The address is the one that `xinu-house` hears the device announce now (its new question `where`,
   which L92d adds). `interface` is the one on which it was heard.
 - `{"id":1,"status":200,"type":"application/json","body":"…"}`, or `{"id":1,"failed":"<why>"}` with one of `ways_unknown`, `router`,
-  `this_mac`, `not_home`, `no_answer`, `redirect`, `too_large`, `not_http`. The status is one from 100 to 599 and the type has 200
+  `this_mac`, `not_home`, `stranger`, `no_answer`, `redirect`, `too_large`, `not_http`. The status is one from 100 to 599 and the type has 200
   characters at most. `xinud` ends a program that says anything else, or a line of more than 512 KB.
+- `"tls":{"name":"…","pin":null}` may stand in a request (R-674): then the same connection speaks TLS, and nothing of the request
+  goes out before the device has shown a certificate that calls itself `name`. `pin` is the SHA-256 of the certificate of the first
+  time, in small hex letters; with it only that one counts. Whatever does not fit is `{"failed":"stranger"}`. The answer has the
+  print of the certificate beside it, as `"seal"`. No authority is asked: a bridge signs for itself.
 
 `--simulated` is for the simulated house of a development build. A release is built without what it does.
 
@@ -122,7 +126,7 @@ has said yes three times (`spikes/E25/near-sitting.sh`):
 
 ## What remains
 
-- The key and the answer go over the home network unprotected, and another program there can pose as the device. The sheet
-  says so before the owner signs.
+- Without TLS the key and the answer go over the home network unprotected, and another program there can pose as the device. The
+  sheet says so before the owner signs. With TLS that is so only in the half minute in which the button is pressed.
 - What a program writes about itself goes to the log of the daemon, 256 KB of each at most, and one line says that there was more.
 - A router can have an address that is no way out, such as one for guests. Such a one is not in `waysOut`.

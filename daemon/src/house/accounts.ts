@@ -5,7 +5,6 @@ import { allRows, findRow, stateOf } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
 import type {
   Account,
-  AskService,
   ConnectionDescriptor,
   ConnectionReason,
   Credentials,
@@ -31,10 +30,11 @@ import {
   removeByOf,
   slugs,
 } from './describe/own.ts';
-import { nearOf } from './describe/near.ts';
-import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
+import { nearOf, originOf } from './describe/near.ts';
+import { AT_HOME as SOMEWHERE, type Done, KEY, type Thing, doneAt, keyOf, thingsOf } from './describe/run.ts';
 import { excludedSpeakers, isNotMine } from './heard.ts';
-import { MAKERS, SPOKEN, isSpoken, makerNamed } from './makers/index.ts';
+import type { AskMaker, Coded } from './makers/coded.ts';
+import { CODED, MAKERS, SPOKEN, codedNamed, isSpoken, makerNamed } from './makers/index.ts';
 import {
   type Allowed,
   HEARD_AS,
@@ -49,7 +49,15 @@ import type { Home } from './nears.ts';
 import { loudestOf } from './model.ts';
 import type { PartRow } from './rows.ts';
 import { byNight } from './volume.ts';
-import { ANOTHER_SPEAKER, AT_HOME, goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
+import {
+  ADD_BY_TAP,
+  ANOTHER_SPEAKER,
+  AT_HOME,
+  goesThrough,
+  hasGoneSilent,
+  needsSignIn,
+  onHold,
+} from './words.ts';
 
 /** Accounts of makers, each a row of Connections (rule 68). A service of this kind is `house_maker.<slug>`. */
 export const HOUSE_MAKER = 'house_maker';
@@ -61,6 +69,9 @@ const AGAIN_MS = 60_000;
 const LIST_MS = 10_000;
 /** A thing at home is looked for, has its program started, is asked, and all of that once more when it says nothing. */
 const NEAR_LIST_MS = 16_000;
+/** A bridge gives out a key for so long after its button was pressed, and so long is it asked for one. */
+const PRESS_MS = 30_000;
+const PRESS_AGAIN_MS = 2_000;
 
 export const serviceOf = (d: Description): string => `${HOUSE_MAKER}.${d.slug}`;
 const DESCRIBED = 'described.';
@@ -71,6 +82,13 @@ export function wayOf(r: Reader, { driver }: Pick<PartRow, 'driver'>): string {
   return own === null ? driver : sha256Hex(own.text);
 }
 
+/** The description of a maker of ours, as the one thing at home or the one address that an account is for. */
+type Reached = Description & { pin?: string };
+/** What of the thing stands in the row of its account: its key in the list of what is heard, and its certificate. */
+export const configOf = ({ config }: Pick<Account, 'config'>): { thing?: string; pin?: string } => ({
+  ...(typeof config['thing'] === 'string' ? { thing: config['thing'] } : {}),
+  ...(typeof config['pin'] === 'string' ? { pin: config['pin'] } : {}),
+});
 const slugOf = ({ connection }: Pick<Account, 'connection'>): string =>
   (connection?.service ?? '').slice(HOUSE_MAKER.length + 1);
 
@@ -102,6 +120,13 @@ export interface NearCheck {
 }
 /** What a maker of ours asks beside what a description can: nothing of it comes from a bot, and no key goes with it. */
 export interface NearQuestion extends ServiceAsk {
+  /** By code of ours, whose requests follow each other: where the thing was heard a moment ago is good enough. */
+  isOurs?: true;
+  /**
+   * Over TLS, to a thing that has made its certificate itself: it has to call itself `name` in it, and has to be the one of
+   * `pin` where there is one. Before that is seen nothing of the request goes out.
+   */
+  tls?: { name: string; pin: string | null };
   /** Checked in the daemon immediately before dispatch, including after an address lookup is retried. */
   beforeSend?: () => void;
   /** Reads of the same speaker in the write's turn. Throw unless each still permits the write. */
@@ -125,6 +150,8 @@ export type MakerAct = Requests['act']['params'] & {
 };
 /** `words`: why it could not be done, where that is known. */
 export type MakerDone = (Done | SonosDone) & { at: number; words?: string };
+/** `seal`: the print of the certificate that the thing has shown, over TLS. */
+export type NearSaid = ServiceSaid & { seal?: string };
 export interface NearWay {
   /** The network in which the server stands now. Throws away from home. */
   home: () => Home;
@@ -132,7 +159,7 @@ export interface NearWay {
    * As `Connections.ask`, for the thing with this key. The address and the port are found out by who does it. Nothing goes
    * out from `until` on, by `elapsed`, or in another network than `home`: that of the moment when somebody wanted this.
    */
-  ask: (thing: string, q: NearQuestion, what: NearAsk, until: number, home: Home) => Promise<ServiceSaid>;
+  ask: (thing: string, q: NearQuestion, what: NearAsk, until: number, home: Home) => Promise<NearSaid>;
   /** It is on hold: what waits for this thing does not go out, and no program has its key any more. */
   stop: (thing: string) => Promise<void>;
   /** Nothing that ran for this thing goes on. */
@@ -164,10 +191,19 @@ export class Accounts {
 
   /** In `wire`. A maker appears in Connections with the others, and has no screen of its own (R-098). */
   register(): void {
-    const ours = [...MAKERS, ...SPOKEN.filter((d) => this.#isOpen(d))].map((d) => this.#descriptor(d));
+    const coded = CODED.map((m) => m.d);
+    const ours = [...MAKERS, ...[...SPOKEN, ...coded].filter((d) => this.#isOpen(d))].map((d) =>
+      this.#descriptor(d),
+    );
+    // It is added where it is heard, and not by its name.
+    const listed = ours.map((x) =>
+      CODED.some((m) => m.sign !== undefined && serviceOf(m.d) === x.id)
+        ? { ...x, note: ADD_BY_TAP, isClosed: true as const }
+        : x,
+    );
     registerConnectionSource(HOUSE_MAKER, {
       list: () => [
-        ...ours,
+        ...listed,
         ...this.#o
           .store()
           .readTx(ownOnes)
@@ -213,7 +249,7 @@ export class Accounts {
     return {
       stop: async (a) => {
         this.#o.other();
-        const all = this.#o.store().readTx((r) => this.#thingsAt(r, slugOf(a)));
+        const all = this.#o.store().readTx((r) => this.#thingsAt(r, a));
         const { near } = this.#o;
         if (near !== undefined) await Promise.all(all.map((thing) => near.stop(thing)));
       },
@@ -221,8 +257,8 @@ export class Accounts {
         this.#looked.delete(a.id);
         this.#standing.delete(a.id);
         this.#o.store().tx((t) => {
-          if (isSpoken({ slug: slugOf(a) }))
-            for (const thing of this.#thingsAt(t, slugOf(a))) this.#leave(t, thing);
+          if (makerNamed(slugOf(a)) !== undefined)
+            for (const thing of this.#thingsAt(t, a)) this.#leave(t, thing);
           this.#o.gone(t, a.id);
           const { inForce, since } = stateOf(a);
           // Nobody has worked with it yet, so what the owner signed waits for the next try.
@@ -236,23 +272,25 @@ export class Accounts {
     };
   }
   #descriptor(d: Description): ConnectionDescriptor {
-    // Why a thing at home was not asked says nothing of its key, which stays for the next try.
-    const list = (c: Credentials, home: () => Home | null): Promise<Thing[]> =>
-      this.#list(d, c, { home }).catch((e: unknown) => {
-        const isSilent = nearOf(d) !== null && e instanceof XinuError && reasonOf(e) === null;
-        throw isSilent ? new ConnectionError('server_unreachable') : e;
-      });
+    const coded = codedNamed(d.slug);
     const begins = (a: Account): Questions => {
-      const [began, home] = [this.#begins(), this.#homeNow(d)];
+      const of = coded === undefined ? d : (this.#descriptionOf(a) ?? d);
+      const [began, home] = [this.#begins(), this.#homeNow(of)];
+      // Why a thing at home was not asked says nothing of its key, which stays for the next try.
+      const list = (c: Credentials): Promise<Thing[]> =>
+        this.#list(of, c, { home }).catch((e: unknown) => {
+          const isSilent = nearOf(of) !== null && e instanceof XinuError && reasonOf(e) === null;
+          throw isSilent ? new ConnectionError('server_unreachable') : e;
+        });
       return {
         async proof(_a, c) {
-          const things = await list(c, home);
+          const things = await list(c);
           const [first] = things;
           const more = things.length - 1;
           const item = first === undefined ? 'Nothing in it yet' : first.name;
           return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
         },
-        health: (_a, c) => this.#health(a, d, began, () => list(c, home)),
+        health: (_a, c) => this.#health(a, of, began, () => list(c)),
       };
     };
     return {
@@ -260,7 +298,10 @@ export class Accounts {
       ...{ route: 'built_in', can: d.can, removeBy: removeByOf(d) },
       ...(d.key === undefined
         ? { signIn: 'none' }
-        : { signIn: 'key', entries: [{ name: KEY, label: d.key.label, secret: true }] }),
+        : {
+            signIn: 'key',
+            entries: [...(coded?.entries ?? []), { name: KEY, label: d.key.label, secret: true }],
+          }),
       ...(d.key?.page === undefined ? {} : { keyPage: d.key.page }),
       // A maker's interface seldom says whose account it is. What it has says enough to who looks at it.
       identity: () => Promise.resolve(null),
@@ -270,6 +311,7 @@ export class Accounts {
       catchUp: (a) => this.look(a.id),
       ...this.#ends(),
       ...(nearOf(d) === null ? { note: goesThrough(d.name) } : { note: AT_HOME, isOftenOff: true }),
+      ...(coded?.note === undefined ? {} : { note: coded.note }),
     };
   }
 
@@ -293,10 +335,12 @@ export class Accounts {
     if (this.#o.near === undefined) forgetPlace(t, thing);
   }
   /** The keys of what an account speaks to at home. */
-  #thingsAt(r: Reader, slug: string): string[] {
+  #thingsAt(r: Reader, a: Pick<Account, 'connection' | 'config'>): string[] {
+    const slug = slugOf(a);
     if (isSpoken({ slug })) return this.#o.speakers(r).known.map((k) => `${HEARD_AS}${k.ref}`);
-    const thing = nearOf(keptAs(r, slug) ?? { origin: '' });
-    return thing === null ? [] : [thing];
+    const thing =
+      codedNamed(slug) === undefined ? nearOf(keptAs(r, slug) ?? { origin: '' }) : configOf(a).thing;
+    return thing === undefined || thing === null ? [] : [thing];
   }
   /** The connectors that were signed before `at` and that nobody has connected. */
   dropUnused(t: Tx, at: number): void {
@@ -331,7 +375,7 @@ export class Accounts {
   }
 
   async #list(
-    d: Description,
+    d: Reached,
     c: Credentials,
     { signal = c.signal, home }: { signal?: AbortSignal | undefined; home: () => Home | null },
   ): Promise<Thing[]> {
@@ -349,6 +393,11 @@ export class Accounts {
         this.#needSame(d, from);
       }
     }
+    const coded = codedNamed(d.slug);
+    if (coded !== undefined)
+      return within(this.#o.clock, ms, signal, (s) =>
+        coded.list(this.#asker(d, { c, signal: s }, until, home())),
+      );
     return within(this.#o.clock, ms, signal, (s) =>
       thingsOf(d, { ask: this.#wayTo(d, 'question', until, home()), c, signal: s }),
     );
@@ -389,12 +438,85 @@ export class Accounts {
       return near.ask(key, { ...q, ...soap, signal }, what, until, home);
     };
   }
-  #wayTo(d: Description, what: NearAsk, until: number, home: Home | null): AskService {
+  #wayTo(
+    d: Description,
+    what: NearAsk,
+    until: number,
+    home: Home | null,
+    more: Pick<NearQuestion, 'isOurs' | 'tls'> = {},
+  ): (q: ServiceAsk) => Promise<NearSaid> {
     const thing = nearOf(d);
     if (thing === null) return (q) => this.#o.connections().ask(q);
     const { near } = this.#o;
     if (near === undefined || home === null) throw new ConnectionError('not_supported');
-    return (q) => near.ask(thing, q, what, until, home);
+    return (q) => near.ask(thing, { ...q, ...more }, what, until, home);
+  }
+  /** What code of ours asks its maker with. It names a path alone: the place, the key and the certificate come from here. */
+  #asker(
+    d: Reached,
+    { c, signal }: { c: Credentials; signal: AbortSignal },
+    until: number,
+    home: Home | null,
+  ): AskMaker {
+    const key = keyOf(d, { c });
+    const headers =
+      d.key === undefined || key === null
+        ? {}
+        : { [d.key.header.toLowerCase()]: d.key.value.replace('{key}', () => key) };
+    const base =
+      nearOf(d) !== null ? SOMEWHERE : codedNamed(d.slug)?.byAddress === true ? placeIn(c) : d.origin;
+    // A key goes to the bridge that has given it, and to no other that has learnt its name.
+    if (key !== null && codedNamed(d.slug)?.isSealed === true && d.pin === undefined)
+      throw new ConnectionError('expired');
+    return this.#through(d, { base, headers, signal, until, home });
+  }
+  #through(
+    d: Reached,
+    o: {
+      base: string;
+      headers: Record<string, string>;
+      signal: AbortSignal;
+      until: number;
+      home: Home | null;
+    },
+    seen: (seal: string) => void = () => undefined,
+  ): AskMaker {
+    const name = (nearOf(d) ?? '').replace(/^[^:]*:/, '').toLowerCase();
+    return async ({ method, path, json }, what) => {
+      const url = new URL(path, o.base);
+      if (url.origin !== o.base) throw new ConnectionError('not_supported');
+      const tls = codedNamed(d.slug)?.isSealed === true ? { tls: { name, pin: d.pin ?? null } } : {};
+      const ask = this.#wayTo(d, what, o.until, o.home, { isOurs: true, ...tls });
+      const said = await ask({
+        ...{ url: url.href, method, headers: o.headers, signal: o.signal },
+        ...(json === undefined ? {} : { json }),
+      }).catch((e: unknown) => {
+        // One that is too large says nothing of the key, which would be forgotten without a reason.
+        throw e instanceof XinuError && e.code === 'unsupported' ? new ConnectionError('bad_answer') : e;
+      });
+      if (said.seal !== undefined) seen(said.seal);
+      return said;
+    };
+  }
+  /**
+   * Waits for somebody to press the button of a thing at home, and gives the key that it then hands out with the
+   * certificate that it has shown. Null: nobody has pressed it. Throws when it does not answer.
+   */
+  async pressed({ d, pressed }: Coded, thing: string): Promise<{ key: string; pin: string } | null> {
+    const { clock } = this.#o;
+    if (pressed === undefined) return null;
+    const until = clock.elapsed() + PRESS_MS;
+    const signal = new AbortController().signal;
+    let pin: string | undefined;
+    const home = this.#homeFor(d);
+    for (;;) {
+      const of: Reached = { ...d, origin: originOf(thing), ...(pin === undefined ? {} : { pin }) };
+      const way = { base: SOMEWHERE, headers: {}, signal, until: until + NEAR_LIST_MS, home };
+      const key = await pressed(this.#through(of, way, (seal) => (pin ??= seal)));
+      if (key !== null) return pin === undefined ? null : { key, pin };
+      if (clock.elapsed() + PRESS_AGAIN_MS >= until) return null;
+      await new Promise<void>((resolve) => void clock.setTimer(PRESS_AGAIN_MS, resolve));
+    }
   }
 
   /**
@@ -456,11 +578,15 @@ export class Accounts {
     if (counts) this.#standing.set(id, { n: began.n, met: null });
     return counts;
   }
-  #descriptionOf(a: Pick<Account, 'connection'>): Description | undefined {
+  #descriptionOf(a: Pick<Account, 'connection' | 'config'>): Reached | undefined {
     const slug = slugOf(a);
+    const coded = codedNamed(slug);
+    const { thing, pin } = configOf(a);
+    if (coded?.sign !== undefined && thing !== undefined)
+      return { ...coded.d, origin: originOf(thing), ...(pin === undefined ? {} : { pin }) };
     return makerNamed(slug) ?? this.#o.store().readTx((r) => ownNamed(r, slug));
   }
-  #needed(id: string): Description {
+  #needed(id: string): Reached {
     const a = this.#o.store().readTx((r) => findRow(r, id));
     const d = a?.kind === HOUSE_MAKER ? this.#descriptionOf(a) : undefined;
     if (d === undefined) throw new XinuError('not_found', 'no such account of a maker');
@@ -532,6 +658,16 @@ export class Accounts {
           ),
         );
       }
+      const coded = codedNamed(d.slug);
+      if (coded !== undefined)
+        return connections().use(account, HOME_SPACE, (c, signal) =>
+          within(clock, until - clock.elapsed(), signal, (s) =>
+            coded.act(this.#asker(d, { c, signal: s }, until, home), {
+              ...{ ref, ability, value, quiet },
+              most: m.most ?? loudestOf({}),
+            }),
+          ),
+        );
       return connections().use(account, HOME_SPACE, (c, signal) =>
         within(clock, until - clock.elapsed(), signal, (s) =>
           doneAt(
@@ -573,6 +709,14 @@ export class Accounts {
       throw new XinuError(isEnded || isKey ? 'house_refused' : 'house_no_answer', `the maker: ${reason}`);
     }
   }
+}
+
+/** The address that the owner has entered. Only what is on it over TLS gets the key. */
+function placeIn(c: Credentials): string {
+  const said = c.entry('address')?.trim() ?? '';
+  const url = URL.parse(said.includes('://') ? said : `https://${said}`);
+  if (url?.protocol !== 'https:') throw new ConnectionError('no_server');
+  return url.origin;
 }
 
 /** Why nothing can be asked of a thing now, in one sentence. Null: it goes on. */
