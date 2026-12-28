@@ -37,12 +37,14 @@ async function rooms(t: TestContext) {
   });
   const exclude = (s: FakeSpeaker) =>
     d.phone.change('PATCH', `/house/candidates/${encodeURIComponent(`sonos:${s.ref}`)}`, { notMine: true });
-  const tap = async (value: Json, room = kitchen) => {
-    const part = now(d).parts.find((p) => p.name.startsWith(room.name)) ?? assert.fail(room.name);
-    const answer = await act<HouseActAnswer>(d, { part: part.id, ability: 'media', value, tTap: Date.now() });
+  const id = (s: FakeSpeaker) =>
+    now(d).parts.find((p) => p.name.startsWith(s.name))?.id ?? assert.fail(s.name);
+  const tap = async (value: Json) => {
+    const part = id(kitchen);
+    const answer = await act<HouseActAnswer>(d, { part, ability: 'media', value, tTap: Date.now() });
     return answer.outcomes[0];
   };
-  return { kitchen, hall, study, gate, exclude, tap };
+  return { kitchen, hall, study, gate, exclude, tap, id };
 }
 
 for (const [value, action] of [
@@ -93,11 +95,11 @@ test('daemon.speaker_dispatch: a mark outside the group allows Next after a fres
 });
 
 test('daemon.speaker_dispatch: a queued join still checks the room being left', async (t) => {
-  const { kitchen, hall, study, gate, exclude, tap } = await rooms(t);
+  const { kitchen, hall, study, gate, exclude, tap, id } = await rooms(t);
   gate.before = async (action) => {
     if (action === 'SetAVTransportURI') await exclude(hall);
   };
-  const answer = await tap({ with: study.ref });
+  const answer = await tap({ with: id(study) });
   assert.deepEqual(kitchen.asked.filter((a) => a.startsWith('SetAVTransportURI')), []);
   assert.equal(answer?.result, 'refused');
   assert.match(answer.words ?? '', /Not mine/);
