@@ -1,6 +1,7 @@
 import type { BlobStore, Tx } from '../../../store/index.ts';
 import { handedIn } from '../handed.ts';
 import { earlierCard } from '../report-card.ts';
+import { LIMITS } from '../sorting.ts';
 import { MOST_FILE_NAMES, type ImportReport, type ReportItem, type Talks } from '../types.ts';
 import { talkOf } from './begins.ts';
 import { type Counted, countedIn } from './counted.ts';
@@ -46,9 +47,12 @@ function summaries(
   source: 'list' | 'unread' | 'keep',
 ) {
   const hidden = new Set<string>();
+  let leftOut = 0;
   for (const [path, seen] of counted ?? []) {
     // OldChats.unread does not report files without a counted conversation.
-    if (source !== 'unread' || seen.chats.length > 0) hidden.add(path);
+    if (source === 'unread' && seen.chats.length === 0) continue;
+    hidden.add(path);
+    leftOut += seen.beyond;
   }
   const needed = new Map<string, { total: number; first: ReportItem }>();
   for (const item of items) {
@@ -66,10 +70,12 @@ function summaries(
     needed.set(item.source, group);
   }
   const byFolder = Map.groupBy(hidden, (path) => path.slice(0, path.lastIndexOf('/') + 1));
-  const covered = new Map<string, { tail: Talks[]; shared?: string[]; first: ReportItem }>();
+  type Summary = { tail: Talks[]; shared?: string[]; first: ReportItem; missing?: number };
+  const covered = new Map<string, Summary>();
   for (const [folder, { total, first }] of needed) {
-    const paths = byFolder.get(folder);
-    if (paths === undefined || (first.talks !== undefined && source !== 'unread')) continue;
+    const paths = byFolder.get(folder) ?? [];
+    if (paths.length === 0 && (source !== 'unread' || counted === null)) continue;
+    if (first.talks !== undefined && source !== 'unread') continue;
     const marks = paths.map(talksOf);
     const complete = paths.length === total;
     // On a keep these are only candidates. Even an unchanged file can be a later arrival.
@@ -89,15 +95,16 @@ function summaries(
     if (marks.some((talks) => talks.length === 0)) tail.push([]);
     else if (!complete || marks.includes('many')) tail.push('many');
     const shared = marks.flatMap((talks) => (talks === 'many' ? [] : talks));
-    covered.set(folder, { first, tail, shared });
+    const missing = marks.includes('many') ? 0 : total - paths.length;
+    covered.set(folder, { first, tail, shared, missing });
   }
-  return covered;
+  return { covered, leftOut };
 }
 
 /** An old unread report combined all known hidden marks and used [] for an empty input
  * even when another file was only partly counted. A missing slot on one sibling alone
  * says nothing about the rest. Check the whole folder before dropping any slots. */
-function sharedCoverage(report: Earlier, covered: ReturnType<typeof summaries>): Map<string, boolean> {
+function sharedCoverage(report: Earlier, { covered, leftOut }: ReturnType<typeof summaries>) {
   const { items } = report;
   const folders = new Map<string, boolean>();
   const empty = new Set(items.filter((i) => i.of?.[MOST_FILE_NAMES]?.length === 0).map((i) => i.source));
@@ -108,14 +115,20 @@ function sharedCoverage(report: Earlier, covered: ReturnType<typeof summaries>):
     if (kind !== 'conversation' || (files ?? 0) <= MOST_FILE_NAMES) continue;
     if (!Array.isArray(talks) || talks.length === 0) continue;
     const summary = covered.get(source);
-    const marks = summary?.shared ?? summary?.tail.flat();
-    const complete = summary !== undefined && summary.tail.every((m) => m !== 'many' && m.length > 0);
-    const keys = talks.map(shortOf).sort();
-    const counted = marks?.map(shortOf).sort();
-    folders.set(
-      source,
-      complete && counted?.length === keys.length && counted.every((k, n) => k === keys[n]),
-    );
+    folders.set(source, false);
+    if (summary === undefined) continue;
+    // A purge can shorten the list, but never removes a partly counted file. For
+    // an old upgrade, require every omission to be accounted for elsewhere.
+    const missing = summary.missing ?? 0;
+    if (missing > 0) {
+      if (leftOut !== report.chats?.leftOut) continue;
+    } else if (summary.tail.some((m) => m === 'many' || m.length === 0)) continue;
+    const marks = summary.shared ?? summary.tail.flat();
+    const keys = Map.groupBy(talks, shortOf);
+    if (marks.every((m) => keys.get(shortOf(m))?.pop() !== undefined)) {
+      const extra = talks.length - marks.length;
+      folders.set(source, missing > 0 ? extra >= missing : extra === 0);
+    }
   }
   return folders;
 }
@@ -127,10 +140,10 @@ function coversEarlier(t: Tx, report: Earlier, of: Talks[]): boolean {
   if (of.some((marks) => marks === 'many' || marks.length === 0)) return false;
   const keys = new Set(of.flat().map(shortOf));
   const sum = report.chats;
-  if (sum === undefined || keys.size !== sum.count - sum.kept) return false;
+  if (sum === undefined || keys.size !== sum.count - sum.kept || keys.size > LIMITS.chatCount) return false;
   const stored = t
-    .prepare('SELECT DISTINCT chat FROM imported_chats WHERE space = ? AND import_id <> ?')
-    .all([report.space, report.importId]);
+    .prepare('SELECT DISTINCT chat FROM imported_chats WHERE space = ? AND import_id <> ? LIMIT ?')
+    .all([report.space, report.importId, keys.size + 1]);
   return stored.length === keys.size && stored.every((row) => keys.has(shortOf(String(row['chat']))));
 }
 
@@ -151,22 +164,29 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
     return seen.chats.map((c) => talkOf(t, c, report.space));
   };
   const origin = typeof blob === 'string' ? 'list' : report.error === undefined ? 'keep' : 'unread';
-  const covered = summaries(report.items, counted, talksOf, origin);
-  const sharedFolders = origin === 'unread' ? sharedCoverage(report, covered) : new Map<string, boolean>();
+  const groups = summaries(report.items, counted, talksOf, origin);
+  const sharedFolders = origin === 'unread' ? sharedCoverage(report, groups) : new Map<string, boolean>();
   const items = report.items.map((item): ReportItem => {
     if (item.kind !== 'conversation') return item;
     const complete = sharedFolders.get(item.source);
     if (complete !== undefined && (item.files ?? 0) > MOST_FILE_NAMES && item.of !== undefined) {
       const last = item.of[MOST_FILE_NAMES];
-      if (last === undefined && complete) return item;
-      if (last !== undefined && last.length !== 0) return item;
+      if (Array.isArray(last) && last.length > 0) return item;
+      if (last === 'many' && !complete) return item;
+      if (last === undefined && complete && item.talks === undefined) return item;
       const of = item.of.slice(0, MOST_FILE_NAMES);
+      // One real tail slot records the folder's proof. No later purge needs to
+      // prove it again from a shorter list or from the total for other folders.
+      if (complete && Array.isArray(item.talks)) {
+        const { talks, ...rest } = item;
+        return { ...rest, of: [...of, talks] };
+      }
       if (!complete) of.push('many');
       return { ...item, of };
     }
     if (item.talks !== undefined) return item;
     const { source, files } = item;
-    const summary = covered.get(source);
+    const summary = groups.covered.get(source);
     if (upgrade) {
       // Keep every visible mark, even if an earlier purge has since cleared its label.
       if (files === undefined || files <= MOST_FILE_NAMES || item.of === undefined) return item;
@@ -190,7 +210,10 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
       if (item.of?.[MOST_FILE_NAMES] === 'many' && item.of.length === MOST_FILE_NAMES + 1) return item;
       return { ...item, of: [...of, 'many'] };
     }
-    if (item === first && shared?.length) return { ...item, of: [...of, ...tail], talks: shared };
+    if (item === first && shared?.length) {
+      if (origin === 'unread' && tail.length === 0) return { ...item, of: [...of, shared] };
+      return { ...item, of: [...of, ...tail], talks: shared };
+    }
     if (upgrade && tail.length === 1 && tail[0] === 'many') return item;
     return { ...item, of: [...of, ...tail] };
   });
@@ -216,7 +239,8 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
                    AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, '$.talks') IS NULL
                    AND json_array_length(x.value, '$.of') > ?1)
                  OR (report ->> '$.error' IS NOT NULL AND report ->> '$.chats.leftOut' > 0
-                   AND json_array_length(x.value, '$.of') = ?1 AND json_type(x.value, '$.talks') = 'array')
+                   AND (json_array_length(x.value, '$.of') = ?1 OR x.value ->> ?2 = 'many')
+                   AND json_type(x.value, '$.talks') = 'array')
                  OR (json_array_length(x.value, '$.of') = ?1 + 1 AND (
                    (report ->> '$.error' IS NOT NULL AND x.value -> ?2 = '[]')
                    OR (json_type(x.value, '$.talks') IS NULL AND x.value ->> ?2 = 'many'

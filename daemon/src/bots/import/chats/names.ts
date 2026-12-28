@@ -1,5 +1,5 @@
 import type { Reader } from '../../../engine/rows.ts';
-import type { BlobStore, Tx } from '../../../store/index.ts';
+import type { BlobStore, Row, Tx } from '../../../store/index.ts';
 import { forgetInput, handedIn, putInput } from '../handed.ts';
 import { renewReport } from '../report-card.ts';
 import { LIMITS } from '../sorting.ts';
@@ -70,34 +70,60 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
 }
 
 type Possible = (path?: string) => boolean;
+type Budget = { keys: number; comparisons: number; bytes: number };
 /**
  * A keep could find a different, already stored conversation at a counted path.
  * Even a visible mark recovered from the list is only a candidate. An anonymous
  * opening without a timestamp carries the day of its file, so a surviving one
  * from a different day cannot hold this name open. Otherwise leave it in doubt.
  */
-function possibleFiles(t: Tx, space: string): Possible {
+function possibleFiles(t: Tx, space: string, budget: Budget): Possible {
   const byDay = new Map<string | undefined, boolean>();
-  const remaining = () =>
-    t
-      .prepare(
-        `SELECT c.speaker, c.text, i.said_begins ->> '$[0]' AS opening
-         FROM (SELECT DISTINCT chat FROM imported_chats WHERE space = ?) live
-         LEFT JOIN imported_chats c ON c.chat = live.chat AND c.position = 0
-         LEFT JOIN import_items i ON i.key = live.chat`,
-      )
-      .all([space]);
-  // Bound comparisons across all the names in this space, even with many different days.
-  let comparisons = 0;
-  let rows: ReturnType<typeof remaining> | undefined;
+  // Keep only keys and day decisions. SQLite checks both byte lengths before
+  // reading the text or extracting the first mark from the JSON.
+  const openingOf = t.prepare(
+    `SELECT c.speaker, c.text, i.said_begins ->> '$[0]' AS opening,
+       octet_length(c.text) + octet_length(i.said_begins) AS bytes
+     FROM imported_chats c JOIN import_items i ON i.key = c.chat
+     WHERE c.chat = ? AND c.space = ? AND c.position = 0
+       AND octet_length(c.text) + octet_length(i.said_begins) <= ?`,
+  );
+  let keys: Row[] | undefined;
+  let live: boolean | undefined;
+  let exhausted = false;
   return (path) => {
-    rows ??= remaining();
-    if (path === undefined) return rows.length > 0;
+    if (path === undefined) {
+      live ??= t.prepare('SELECT 1 FROM imported_chats WHERE space = ? LIMIT 1').get([space]) !== undefined;
+      return live;
+    }
     const day = path.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1);
     const known = byDay.get(day);
     if (known !== undefined) return known;
-    const possible = rows.some(({ speaker, text, opening }) => {
-      if (++comparisons > LIMITS.chatCount) return true;
+    if (exhausted) return true;
+    if (keys === undefined) {
+      const rows = t
+        .prepare('SELECT DISTINCT chat FROM imported_chats WHERE space = ? LIMIT ?')
+        .all([space, budget.keys + 1]);
+      live = rows.length > 0;
+      if (rows.length > budget.keys) {
+        budget.keys = 0;
+        exhausted = true;
+        return true;
+      }
+      keys = rows;
+      budget.keys -= keys.length;
+    }
+    if (keys.length === 0) return false;
+    if (keys.length > budget.comparisons || budget.bytes === 0) return true;
+    const possible = keys.some(({ chat: key }) => {
+      budget.comparisons--;
+      const row = openingOf.get([String(key), space, Math.min(budget.bytes, LIMITS.file)]);
+      if (row === undefined) {
+        exhausted = true;
+        return true;
+      }
+      const { speaker, text, opening, bytes } = row;
+      budget.bytes -= Number(bytes);
       if (typeof opening !== 'string' || typeof text !== 'string' || text === '') return true;
       if (speaker !== 'owner' && speaker !== 'assistant') return true;
       const chat = { said: [{ who: speaker, text, at: null } as const], dropped: 0 };
@@ -137,20 +163,24 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     .all();
   const names = new Set(gone.keys());
   const possible = new Map<string, Possible>();
+  const budget = { keys: LIMITS.chatCount, comparisons: LIMITS.chatCount, bytes: LIMITS.chatFile };
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const { id, report, source_blob, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean; chatsClosed?: boolean };
     const isGone = goneSince(gone, Number(since), was.chatsGone === true, was.earlierKeys);
-    // On a recovered group, talks covers the folder's hidden files, shared by all its summaries.
+    // Shared hidden marks stand once per folder, in talks or, once verified
+    // on an unread report, in a hidden slot of one sibling.
+    const unread = was.earlierKeys !== undefined && was.error !== undefined;
     const waiting = new Set<string>();
     for (const { source, of, talks } of was.items) {
       if (of !== undefined && talks !== undefined && !isGone(talks)) waiting.add(source);
+      if (unread && of?.slice(MOST_FILE_NAMES).some((m) => !isGone(m))) waiting.add(source);
     }
     // The tap's keys only cover files it kept. An unknown mark in another group can be
     // an earlier conversation or a late arrival, whether the file name is shown or hidden.
     const keep = was.earlierKeys !== undefined && source_blob === null && was.error === undefined;
     const earlierKeep = keep && !('chatsBy' in was);
-    if (earlierKeep && !possible.has(was.space)) possible.set(was.space, possibleFiles(t, was.space));
+    if (earlierKeep && !possible.has(was.space)) possible.set(was.space, possibleFiles(t, was.space, budget));
     const items = was.items.map((item) => {
       const covered = was.earlierKeys === undefined || item.outcome === 'proposed';
       const shared = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
