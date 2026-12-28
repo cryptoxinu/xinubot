@@ -205,3 +205,26 @@ test('copy.standing: even a single surviving value can be in doubt for a task', 
   await s.x.tell(s.x.chat(), 'I live in Porto.');
   assert.deepEqual(current(), [['Porto', false]]);
 });
+
+for (const first of ['Bonn', 'Leeds']) {
+  test(`copy.two_purges: removing ${first} first restores Porto here and on replay`, async (t) => {
+    const s = await lab(t);
+    await s.x.tell(s.x.chat(), 'I live in Leeds.');
+    const older = s.x.copy();
+    const other = first === 'Bonn' ? 'Leeds' : 'Bonn';
+    await s.goes('purge', first);
+    assert.deepEqual(s.x.rows('valid_to IS NULL').map((r) => r.value), [other]);
+    await s.goes('purge', other);
+    const check = async (): Promise<void> => {
+      assert.deepEqual(s.x.rows("value IN ('Leeds', 'Bonn')"), []);
+      const block = await s.asked();
+      assert.match(block, MAYBE);
+      assert.doesNotMatch(block, /Leeds|Bonn/);
+      assert.deepEqual(await s.inSheet('Porto'), [s.idOf('Porto')]);
+    };
+    await check();
+    await older();
+    await s.replay();
+    await check();
+  });
+}
