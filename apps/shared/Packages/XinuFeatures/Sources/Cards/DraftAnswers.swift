@@ -110,6 +110,7 @@ struct DraftTyping: Equatable {
     var to: String
     var copies: String
     var hidden: String
+    var xText: String?
   }
 
   private var submitted: Submission?
@@ -118,14 +119,19 @@ struct DraftTyping: Equatable {
 
   mutating func submitting(rev: Int) {
     // Save the same bytes as the daemon. Trimming alone need not produce a new card.
-    if isX { now.text = cutEnds(now.text) }
+    if isX {
+      now.text = cutEnds(now.text)
+      guard !now.text.isEmpty, !now.text.utf8.elementsEqual(card.text.utf8) || !now.without.isEmpty
+      else { return }
+    }
     // A spelling change alone produces no new revision on the daemon.
     for field in [\Fields.to, \Fields.copies, \Fields.hidden] {
       if Self.readers(now[keyPath: field]) == Self.list(card[keyPath: field]) {
         now[keyPath: field] = card[keyPath: field]
       }
     }
-    submitted = Submission(rev: rev, to: now.to, copies: now.copies, hidden: now.hidden)
+    submitted = Submission(
+      rev: rev, to: now.to, copies: now.copies, hidden: now.hidden, xText: isX ? now.text : nil)
   }
 
   static var behind: LocalizedStringKey {
@@ -189,8 +195,8 @@ struct DraftTyping: Equatable {
   /// The length, links and charge on an X card are for the saved words and attachments.
   func needsXReview(_ draft: DraftCard) -> Bool {
     guard case .x = draft.target else { return false }
-    return !now.text.utf8.elementsEqual(draft.text.utf8) || target(of: draft) != draft.target
-      || now.withSignature != draft.withSignature
+    return submitted?.xText != nil || !now.text.utf8.elementsEqual(draft.text.utf8)
+      || target(of: draft) != draft.target || now.withSignature != draft.withSignature
   }
 
   /// Only prepare takes edits in the same request. X, Messages and Copy need the saved revision.
@@ -222,7 +228,7 @@ struct DraftTyping: Equatable {
   var kept: JSONObject? {
     var before = card
     before.withSignature = now.withSignature
-    guard now != before,
+    guard now != before || submitted?.xText != nil,
       let data = try? JSONEncoder().encode(
         Kept(submitted: submitted, now: now, card: before, files: files))
     else { return nil }
@@ -293,6 +299,7 @@ struct DraftTyping: Equatable {
   }
 
   private mutating func meet(_ next: Fields) {
+    let pending = submitted?.xText
     if let sent = submitted, revision > sent.rev {
       submitted = nil
       // Reopening can skip revisions. Only follow recipients that still match the submitted list.
@@ -317,7 +324,14 @@ struct DraftTyping: Equatable {
         isLost = true
       }
     }
-    follow(\.text)
+    // While a save is in flight, typing the previous card's exact words is also an edit.
+    if let pending {
+      isLost = !next.text.utf8.elementsEqual(pending.utf8)
+        && !next.text.utf8.elementsEqual(card.text.utf8)
+        && !next.text.utf8.elementsEqual(now.text.utf8)
+    } else {
+      follow(\.text)
+    }
     follow(\.subject)
     follow(\.to)
     follow(\.copies)
