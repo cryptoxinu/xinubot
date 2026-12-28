@@ -427,11 +427,21 @@ test('slack.slices: older replies on both sides of a burst boundary survive pend
   );
 });
 
-test('slack.defer: only the temporarily refused key waits for confirmation', async (t) => {
+async function reopenedWatch(t: TestContext) {
   const { x, w, account } = await ready(t);
   x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
   x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
-  const before = x.account(account).config;
+  await x.clock.advance(1000);
+  const settings = () => {
+    const { conversations, reopened } = x.account(account).config;
+    return { conversations, reopened };
+  };
+  return { x, w, account, settings };
+}
+
+test('slack.defer: only the temporarily refused key waits for confirmation', async (t) => {
+  const { x, w, settings } = await reopenedWatch(t);
+  const before = settings();
   x.there.say('C0TEAM', DANA, 'First');
   x.there.say('D0DANA', DANA, 'Second');
   const keys = await w.look();
@@ -443,20 +453,18 @@ test('slack.defer: only the temporarily refused key waits for confirmation', asy
     const got = await confirm();
     assert.deepEqual(got.keys, keys.slice(1));
     assert.deepEqual(got.later, keys.slice(0, 1));
-    assert.deepEqual(x.account(account).config, before);
+    assert.deepEqual(settings(), before);
     assert.deepEqual((await confirm()).keys, keys);
   }
 });
 
 for (const stop of ['cancel', 'pause', 'sign-in', 'switch off']) {
   test(`slack.confirm_late: a departure after ${stop} leaves room settings alone`, async (t) => {
-    const { x, w, account } = await ready(t);
-    x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
-    x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
+    const { x, w, account, settings } = await reopenedWatch(t);
     x.there.say('C0TEAM', DANA, 'Question');
     const keys = await w.look();
     assert.equal(keys.length, 1);
-    const before = x.account(account).config;
+    const before = settings();
     const controller = new AbortController();
     const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
     room.members = [DANA];
@@ -469,9 +477,7 @@ for (const stop of ['cancel', 'pause', 'sign-in', 'switch off']) {
     };
     const check = w.source.confirm?.(w.watch, keys, controller.signal) ?? assert.fail();
     await assert.rejects(x.soon(check));
-    const after = x.account(account).config;
-    assert.deepEqual(after['conversations'], before['conversations']);
-    assert.deepEqual(after['reopened'], before['reopened']);
+    assert.deepEqual(settings(), before);
   });
 }
 
