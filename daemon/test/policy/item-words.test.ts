@@ -53,12 +53,7 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       ...(['thing_setting', 'mcp:tasks:add_task', { setting: 'always_ask' }] as const),
       'Your bots need your OK each time to use add_task of tasks',
     ],
-    [
-      'thing_setting',
-      'mcp:tasks:add_task',
-      { setting: 'block' },
-      'No bot may use add_task of tasks',
-    ],
+    ['thing_setting', 'mcp:tasks:add_task', { setting: 'block' }, 'No bot may use add_task of tasks'],
     ['thing_setting', 'connection.acc_1.paused', false, 'A connection goes on'],
     [
       ...(['thing_setting', 'slack:acc_01JZ0000000000000000000000:starts_work', true] as const),
