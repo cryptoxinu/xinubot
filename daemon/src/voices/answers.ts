@@ -7,7 +7,7 @@ import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { isAmong } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
-import type { StoredDrafts } from './drafts.ts';
+import { type StoredDrafts, contextAfterEdit } from './drafts.ts';
 import { type Editor, accountOf } from './editing.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { confirm, withoutHandle } from './people-rows.ts';
@@ -64,7 +64,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       throw new XinuError('unsupported', 'this account has no signature block');
     if (on === d.withSignature) return 'stays';
     const now = drafts.changes(t, d, 'edit');
-    const context = without(now.context, 'notSent', 'canSend');
+    const context = contextAfterEdit(now);
     drafts.save(t, { ...now, context, withSignature: on, rev: d.rev + 1, editedAt: o.clock.now() });
     return 'stays';
   }

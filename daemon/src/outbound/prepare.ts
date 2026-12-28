@@ -173,6 +173,11 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const id = params['id'] ?? '';
     if (body.text.trim() === '') throw new XinuError('invalid_argument', 'there is nothing in it to send');
     const first = o.store().readTx((r) => note(r, id, body.rev, c));
+    // Even an older client must not turn an X hand-off back into a paid send.
+    if (first.d.channel === 'x' && first.d.context.canSend === 'copy_only') {
+      const no = refusalOf('copy_only');
+      if (no !== null) throw no;
+    }
     try {
       await read('the thread', () => o.voices().look(id));
     } catch (e) {

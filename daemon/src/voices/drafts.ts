@@ -23,6 +23,12 @@ type ReviewWarning = (typeof REVIEW_WARNINGS)[number];
 export const isReviewWarning = (reason: string | undefined): reason is ReviewWarning =>
   REVIEW_WARNINGS.some((flag) => flag === reason);
 export type Change = 'edit' | 'discard' | 'expire' | ReviewWarning;
+/** X's refusal to let a program reply is about the destination. Editing words or files cannot change it. */
+export function contextAfterEdit(d: Draft): DraftContext {
+  return d.channel === 'x' && d.context.canSend === 'copy_only'
+    ? without(d.context, 'notSent')
+    : without(d.context, 'notSent', 'canSend');
+}
 /** A stored file with the name that it goes out under. */
 export type StoredFile = Required<Attachment>;
 export interface Drafts {
@@ -430,7 +436,7 @@ export class StoredDrafts implements Drafts {
     // A send that the owner had approved was without this file, so it is taken back.
     const now = this.changes(t, d, 'edit');
     const target = { ...(now.target as JsonObject), attachments: [...files, file] as unknown as Json[] };
-    const context = without(now.context, 'notSent', 'canSend');
+    const context = contextAfterEdit(now);
     const next = { ...now, context, target, rev: d.rev + 1, editedAt: this.#o.clock.now() };
     return { rev: this.save(t, next, { labels: unionLabels(this.labelsOf(t, d), labels) }).d.rev };
   }
