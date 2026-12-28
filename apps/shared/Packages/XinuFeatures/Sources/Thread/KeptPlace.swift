@@ -11,7 +11,9 @@ struct KeptPlace {
   private var oldest: MessageId?
   /// How far the scroll still has to move to make up for the rows above.
   private(set) var owed: CGFloat = 0
-  private var paid: CGFloat = 0
+  /// A running scroll can put back a position it left, or land at an earlier request.
+  private var pageStops: Set<CGFloat> = []
+  private var pageTarget: CGFloat = 0
   /// A row that was in view before the older ones came.
   private var anchor: Row?
   /// How far the scroll has moved for the page, initially estimated from the lengths.
@@ -52,14 +54,24 @@ struct KeptPlace {
     }
     let inserted = oldest != nil && first != oldest && !isAtEnd
     oldest = first
-    let waited = owed > 0
     if step != 0, abs(step - asked) < 1 { asked = 0 }
+    let retry = coastingTarget(from: old.y, to: new.y, isRunning: isRunning)
+    if let retry {
+      owed = retry - new.y
+      isRight = false
+    }
+    let waited = owed > 0
     // A step reported with the second page pays part of the first, even while coasting.
     // Count it against the combined target before deciding whether the first move landed.
     if inserted, onMac || waited {
       let correction = macCorrection ?? 0
       if !waited, correction == 0 { (anchor, guess) = (inView(), 0) }
-      let target = old.y + owed + correction + (new.length - old.length)
+      let previous = retry ?? (old.y + owed)
+      let target = previous + correction + (new.length - old.length)
+      if isRunning {
+        pageStops.insert(previous)
+        pageTarget = target
+      }
       let remaining = max(0, target - new.y)
       // Scrolling up belongs to the reader unless we asked for an upward correction.
       let taken = correction < 0 ? step : max(0, step)
@@ -67,12 +79,10 @@ struct KeptPlace {
       owed = remaining
       macCorrection = onMac ? 0 : nil
       isRight = false
-      paid = isRunning ? paid + min(max(0, step), max(0, target - old.y)) : 0
       return owed > 0 ? new.y + owed : nil
     }
     if waited, step > 0 {
       // Either platform may report an earlier destination on its way to the current one.
-      if isRunning { paid += min(step, owed) }
       if owed - step >= 1 {
         owed -= step
       } else {
@@ -80,12 +90,6 @@ struct KeptPlace {
         if onMac { guess += step - owed }
         owed = 0
       }
-    } else if isRunning, paid > 0, step < -paid / 2 {
-      // A scroll that puts a move back may undo only one of several steps.
-      let undone = min(-step, paid)
-      owed += undone
-      paid -= undone
-      isRight = false
     } else if onMac, let macCorrection, step * macCorrection > 0,
       abs(step) < abs(macCorrection) + 1
     {
@@ -102,8 +106,6 @@ struct KeptPlace {
       isRight = true
       macCorrection = nil
     }
-    // Nothing runs that could put it back. Whoever goes far up from here means it.
-    if !isRunning { paid = 0 }
     if inserted {
       let more = max(0, (new.length - new.y) - (old.length - old.y))
       if owed == 0 {
@@ -117,6 +119,27 @@ struct KeptPlace {
     // A scroll that is running may swallow the move, so it is asked for until it is seen.
     if owed > 0 { return new.y + owed }
     return asked == 0 ? nil : new.y + asked
+  }
+
+  /// Only a return to a position from this page move is evidence of an undo.
+  /// Once the reader coasts on, even crossing the same position later is ordinary motion.
+  private mutating func coastingTarget(from old: CGFloat, to new: CGFloat, isRunning: Bool)
+    -> CGFloat?
+  {
+    guard isRunning else {
+      pageStops.removeAll()
+      return nil
+    }
+    if new < old, new < pageTarget, pageStops.contains(where: { abs($0 - new) < 1 }) {
+      return pageTarget
+    }
+    if owed > 0, new > old {
+      pageStops.insert(old)
+      pageTarget = old + owed
+    } else if new != old {
+      pageStops.removeAll()
+    }
+    return nil
   }
 
   /// How much further the scroll has to move, now that the older rows are drawn and the row that is being read lies here.
@@ -155,6 +178,7 @@ struct KeptPlace {
       cancel(oldest: oldest)
       return nil
     }
+    pageStops.removeAll()
     defer { asked = 0 }
     return asked != 0 ? asked : nil
   }
