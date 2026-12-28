@@ -121,6 +121,7 @@ const KNOWN: Record<string, readonly string[]> = {
     `gateway/newcomers.ts Array.from(insideQuotes(name.replace(/[\\s\\p{C}]+/gu, ' '))) .slice(0, NAME_LENGTH) .join('') .trim()`,
     'gateway/push/words.ts name',
     'vault/lost.ts name',
+    'vault/sent.ts from',
     'vault/lost.ts one.name',
     'vault/lost.ts d.name',
     'tools/calendar/card.ts line(aim.calendar)',

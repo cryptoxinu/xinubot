@@ -117,7 +117,7 @@ export async function sendGiven(
     const { kind, binding, why } = accountRow(r, account);
     if (why !== null) throw why;
     const text = new TextDecoder().decode(payload);
-    const shown = statedOf(r, { channel: target.channel, target }, text).facts;
+    const shown = statedOf(r, { channel: target.channel, target: target as unknown as JsonObject }, text).facts;
     const a: Action = {
       ...{ ...act, account, binding, target: target as unknown as Action['target'] },
       ...{ idempotencyKey: act.id, facts: { ...act.facts, shown } },

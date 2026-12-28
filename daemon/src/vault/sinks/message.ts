@@ -1,4 +1,4 @@
-import type { PersonPlace, SendTarget } from '@xinu/proto';
+import type { JsonObject, PersonPlace, SendTarget } from '@xinu/proto';
 import type { SpaceContext } from '../../bots/space-context.ts';
 import { type Reader, readAction } from '../../engine/rows.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
@@ -97,7 +97,7 @@ export async function readyMessage(
   await mustBeAbleTo(store, account.id, target, bytes(text));
   const { mine, theirs } = store.readTx((r) => ({
     mine: nameIn(r, space, handle),
-    theirs: statedOf(r, { channel: target.channel, target }, text).to?.[0]?.name,
+    theirs: statedOf(r, { channel: target.channel, target: target as unknown as JsonObject }, text).to?.[0]?.name,
   }));
   const who = mine ?? (theirs === undefined ? null : outsideName(theirs));
   const subject = target.channel === 'mail' ? target.subject : undefined;

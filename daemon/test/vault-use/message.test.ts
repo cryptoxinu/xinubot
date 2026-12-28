@@ -122,7 +122,7 @@ test('sink.text: Xinu Host puts the value into the text itself, and nobody else 
   await connectTexts({ phone: app(x.d.phone) });
   const run = await say();
   assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
-  assert.deepEqual(texts.taken, []);
+  assert.equal(texts.taken.length, 0);
   await x.allow();
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
   assert.deepEqual(
