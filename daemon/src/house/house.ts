@@ -70,7 +70,6 @@ import {
   readRooms,
   shownPart,
 } from './rows.ts';
-import { WINDOW } from './rules/types.ts';
 import { sentence } from './sentence.ts';
 import { type Doing, KEYS, type Unfinished, begin, finish, readUnfinished } from './unfinished.ts';
 import { Use } from './use.ts';
@@ -420,7 +419,7 @@ export class House {
   #heardAgain(t: Tx, { part, value, since }: HeardAgain): void {
     const ms = this.#o.clock.now() - since;
     const found = dangersIn(value);
-    const its = found.length === 0 || ms <= WINDOW * 1000 ? null : readPart(t, part);
+    const its = found.length === 0 ? null : readPart(t, part);
     const threadId = its === null ? null : noticeThread(t, ['personal']);
     if (its === null || threadId === null) return;
     const text = words.stillInDanger(its.name, found, since === 0 ? null : ms);

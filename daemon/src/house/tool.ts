@@ -246,7 +246,7 @@ export function houseTool(p: HouseToolParts): Tool {
       const members = view.groups.find((g) => g.id === group)?.members.map((m) => String(m.part));
       const all = readParts(r);
       // Never when, and never to a run that nobody watches (R-485).
-      const isHome = ctx.attended ? isSomebodyHome(readPhones(r)) : null;
+      const isHome = ctx.attended ? isSomebodyHome(readPhones(r, ctx.clock.now())) : null;
       const rows = all.filter(
         (x) =>
           (room === undefined || x.room === room) &&

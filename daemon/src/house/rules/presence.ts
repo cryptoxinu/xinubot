@@ -41,12 +41,13 @@ const rowOf = (row: Record<string, unknown>): PresenceRow => ({
 });
 /** Only of phones that are the owner's now: one that was sent away keeps nobody at home. */
 const THEIRS = `EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.state = 'enrolled' AND d.is_owners = 1)`;
-export const readPhones = (r: Reader): Phones =>
+export const readPhones = (r: Reader, now: number): Phones =>
   new Map(
     r
       .prepare(`SELECT p.* FROM house_presence p WHERE ${THEIRS} ORDER BY p.at, p.id`)
       .all([])
-      .map((row) => [String(row['device_id']), row['state'] as Known]),
+      .map(rowOf)
+      .map(({ device, at, state }) => [device, at < now - KEEP_MS ? 'unknown' : state]),
   );
 export const presenceSince = (r: Reader, from: number): PresenceRow[] =>
   r

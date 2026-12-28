@@ -48,8 +48,8 @@ test('ST-313: forty days of coming and going leave thirty, and never a place', (
     store.readTx((r) => r.prepare('SELECT state, at FROM house_presence').all([])).map((x) => ({ ...x })),
     [{ state: 'unknown', at: now + 60 * DAY }],
   );
-  assert.equal(store.readTx(readPhones).get(PHONE), 'unknown');
-  assert.equal(isSomebodyHome(store.readTx(readPhones)), null);
+  assert.equal(store.readTx((r) => readPhones(r, now + 90 * DAY)).get(PHONE), 'unknown');
+  assert.equal(isSomebodyHome(store.readTx((r) => readPhones(r, now + 90 * DAY))), null);
 });
 
 test('house.presence: a phone that says the same again stays known, with one row a day and no start', (t) => {
@@ -64,7 +64,7 @@ test('house.presence: a phone that says the same again stays known, with one row
       assert.equal(says(at), null);
       store.tx((x) => keepPresenceSmall(x, at));
     }
-  assert.equal(store.readTx(readPhones).get(PHONE), 'home');
+  assert.equal(store.readTx((r) => readPhones(r, began + 50 * DAY)).get(PHONE), 'home');
   const rows = store.readTx((r) => r.prepare('SELECT * FROM house_presence').all([]));
   assert.equal(rows.length, 5, 'one a week, and nothing older than 30 days');
 });

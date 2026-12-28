@@ -15,8 +15,8 @@ interface Silence {
   from: number;
   /** When the thing could be heard again. Null: it cannot yet, or its first word is what says so. */
   until: number | null;
-  /** The thing was heard until the server ended, so the record of being up says since when. */
-  isOfStart: boolean;
+  /** Keep the time of restart separate from the last word supplied by the device. */
+  startedAt: number | null;
   said: Set<Ability>;
 }
 
@@ -37,7 +37,7 @@ export class Silences {
   /** The server has just started. `silentSince`: of a thing that could not be heard before that either. */
   starts(part: string, silentSince: number | null): void {
     const from = silentSince ?? this.#o.clock.now();
-    this.#open.set(part, { from, until: null, isOfStart: silentSince === null, said: new Set() });
+    this.#open.set(part, { from, until: null, startedAt: silentSince === null ? from : null, said: new Set() });
   }
   /** `from`: when it was last heard. That may be known better the second time. */
   begins(part: string, from: number): void {
@@ -45,8 +45,8 @@ export class Silences {
     // It has not said a word since the one before, so that one goes on.
     if (there?.said.size === 0 && !this.#isOver(there)) {
       there.until = null;
-      if (!there.isOfStart) there.from = Math.min(there.from, from);
-    } else this.#open.set(part, { from, until: null, isOfStart: false, said: new Set() });
+      there.from = Math.min(there.from, from);
+    } else this.#open.set(part, { from, until: null, startedAt: null, said: new Set() });
   }
   ends(part: string): void {
     const there = this.#open.get(part);
@@ -78,7 +78,7 @@ export class Silences {
     }
     if (there.said.has(ability)) return undefined;
     there.said.add(ability);
-    return there.isOfStart ? Math.min(there.from, this.#downSince(there.from)) : there.from;
+    return there.startedAt === null ? there.from : Math.min(there.from, this.#downSince(there.startedAt));
   }
   /**
    * While the Mac sleeps nobody listens, and nobody tells that either. `last`: when the thing said the same kind of word.

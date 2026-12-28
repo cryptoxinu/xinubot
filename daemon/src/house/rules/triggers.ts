@@ -240,9 +240,13 @@ export class Starts {
     const isNew =
       isStartedBy(when, n) ||
       (isDanger(when) && n.before !== undefined && standsNow(when, n.before) !== true);
-    if ((!isNew && n.since === undefined) || this.#hasBegun(t, w)) return;
-    const { over, ...now } = event;
-    this.#starts(t, w, { ...now, ...(over === undefined ? {} : { at: this.#p.clock.now() }) });
+    if (!isNew && n.since === undefined) return;
+    // A silence breaks the evidence for a continuous wait, even if the old deadline is still ahead.
+    if ('state' in when && n.since !== undefined) this.#endWait(t, s);
+    if (this.#hasBegun(t, w)) return;
+    const at = n.since === undefined ? event.at : this.#p.clock.now();
+    const key = n.since === undefined ? event.key : `t${at}:back`;
+    this.#starts(t, w, { at, key, cause: event.cause });
   }
   #starts(t: Tx, w: Waiting, event: Event): void {
     const lasts = 'state' in w.when ? w.when.for : undefined;
@@ -290,8 +294,11 @@ export class Starts {
   /** It did not stay so for as long as the rule says. A later step of an earlier start is none of this. */
   #endWait(t: Tx, s: Stored): void {
     const waits = `bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND trigger_key GLOB 'h:*'`;
-    for (const o of occurrencesWhere(t, waits, [s.bot, s.slug]))
+    for (const o of occurrencesWhere(t, waits, [s.bot, s.slug])) {
+      // A restart puts interrupted work back among the due rows. An act already in the log is no wait.
+      if (t.prepare('SELECT 1 FROM house_log WHERE cause = ?').get([`rule:${o.id}`]) !== undefined) continue;
       move(this.#p.host().p, t, o.id, 'skipped', { reason: 'changed' });
+    }
   }
 
   /** A phone of the owner said that it is home or away. `before`: what each phone had said until then. */

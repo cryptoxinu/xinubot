@@ -15,7 +15,7 @@ export function mountRules(o: { maker: RuleMaker; starts: Starts; clock: Clock }
     handle(t, { body: { state, at } }, c) {
       if (c.kind !== 'phone') throw new XinuError('invalid_argument', 'only a phone says who is home');
       const now = o.clock.now();
-      const before = readPhones(t);
+      const before = readPhones(t, now);
       const row = writePresence(t, { device: c.deviceId, state, at: Math.min(at, now) }, now);
       if (row !== null) o.starts.presence(t, row, before);
       return DONE;
