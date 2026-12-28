@@ -130,3 +130,17 @@ for (const [words, money, count, doubtful] of [
     });
   });
 }
+
+for (const [name, type, words, value, isDoubtful] of [
+  ['passengers', 'number', 'Passengers:2 or 3', null, true],
+  ['passengers', 'number', 'Passengers:2', '2', false],
+  ['passengers', 'number', 'Passengers:12:30', null, false],
+  ['hotel budget', 'money', 'Hotel budget:180 or 220 EUR', null, true],
+  ['hotel budget', 'money', 'Hotel budget:180', '180', false],
+  ['hotel budget', 'money', 'Hotel budget:12:30', null, false],
+] as const) {
+  test(`tasks.ownership: typed value in "${words}"`, () => {
+    const today = '2026-12-24' as Parameters<typeof readIn>[2];
+    assert.deepEqual(readIn(input(name, type), words, today), { value, isDoubtful });
+  });
+}
