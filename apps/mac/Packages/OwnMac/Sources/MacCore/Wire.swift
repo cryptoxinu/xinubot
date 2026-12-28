@@ -24,17 +24,22 @@ public enum ProbePage {
 
 /// What `xinu-vm` and the helper in the guest both do with the two ends of a connection. It blocks the thread it runs on.
 public enum Wire {
-  /// Until one side has ended. Then the other learns that nothing comes any more.
-  public static func pump(from: Int32, to: Int32, first: (Data) -> Void = { _ in }) {
+  /// Until one side has ended. Then the other learns that nothing comes any more. `start` gets the first `count` bytes once
+  /// they are there, however many reads they took.
+  public static func pump(
+    from: Int32, to: Int32, first count: Int = 0, start: (Data) -> Void = { _ in }
+  ) {
     var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-    var isFirst = true
+    var begun = Data()
     while true {
-      let count = read(from, &chunk, chunk.count)
-      if count < 0 && errno == EINTR { continue }
-      guard count > 0 else { break }
-      if isFirst { first(Data(chunk[..<count])) }
-      isFirst = false
-      guard send(Data(chunk[..<count]), to: to) else { break }
+      let got = read(from, &chunk, chunk.count)
+      if got < 0 && errno == EINTR { continue }
+      guard got > 0 else { break }
+      if begun.count < count {
+        begun.append(contentsOf: chunk[..<min(got, count - begun.count)])
+        if begun.count == count { start(begun) }
+      }
+      guard send(Data(chunk[..<got]), to: to) else { break }
     }
     shutdown(to, SHUT_WR)
     // What cannot be handed on is not asked for either.

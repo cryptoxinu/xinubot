@@ -54,6 +54,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'b', part: 'exports', does: 'DELETE FROM exports' },
+  { letter: 'b', part: 'made pictures', does: 'DELETE FROM made_pictures' },
   // By these two nobody brings back an old conversation that the owner has had removed.
   {
     letter: 'b',
