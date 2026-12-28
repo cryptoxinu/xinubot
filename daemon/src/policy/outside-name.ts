@@ -2,7 +2,7 @@ import { PICTURE, visible } from './odd-characters.ts';
 
 /** What Unicode calls a quote mark in any script, and what is drawn like one. Several in a row look like another one. */
 const MARKS =
-  /(?:[\p{Quotation_Mark}\x60\u00b4\u02b9-\u02bf\u02ca\u02cb\u02ce\u02cf\u02dd\u02ee\u02f4-\u02f6\u0374\u0384\u055a\u055d\u05f3\u05f4\u07f4\u07f5\u1fbd\u1fbf\u1fef\u1ffd\u1ffe\u2032-\u2037\u2057\u275b-\u2760\u276e\u276f\u3003\ua78c\u{1f676}-\u{1f678}]\p{M}*)+/gu;
+  /(?:[\p{Quotation_Mark}\x60\u00b4\u02b9-\u02bf\u02c8-\u02cf\u02dd\u02ee\u02f4-\u02f6\u0374\u0384\u055a\u055d\u05f3\u05f4\u07f4\u07f5\u1fbd\u1fbf\u1fef\u1ffd\u1ffe\u2032-\u2037\u2057\u275b-\u2760\u276e\u276f\u2e42\u3003\ua78c\u{1f676}-\u{1f678}]\p{M}*)+/gu;
 /** An accent that stands on no letter is drawn as a mark of its own. */
 const LOOSE = /(^|[\s'])\p{M}+/gu;
 /** What ends a sentence in a script that puts no space behind it. */
