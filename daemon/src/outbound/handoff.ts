@@ -18,6 +18,7 @@ import type { DraftAnswer } from '../voices/ports.ts';
 import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { accountRow } from './effect.ts';
+import { type Part, partsOf } from './series.ts';
 import { askAboutHandoff } from './settling.ts';
 import type { DraftStates } from './states.ts';
 
@@ -257,17 +258,24 @@ export class HandoffBook implements Handoffs {
       else if (state === 'dispatched') throw new XinuError('conflict', 'this is on its way just now');
     }
     const d = drafts().read(t, draftId);
-    const [id, now] = [this.#o.randomId(), clock.now()];
     const target = d.target as unknown as SendTarget;
     const text = drafts().textOf(t, d);
-    const keys = keysUnder(meta(t, 'digest_key') ?? '', target, text);
-    // As a hand-off that has ended, so that the same thing is known for a copy for as long as any other.
-    this.#put(t, { id, d, keys, deviceId, at: now });
-    ways
-      .get(accountRow(t, d.accountId).kind)
-      ?.stood?.(t, { id, d, target, text, textDigest: keys.textDigest });
-    const g = this.#one(t, id);
-    this.#close(t, g, 'reported');
+    const kind = accountRow(t, d.accountId).kind;
+    const key = meta(t, 'digest_key') ?? '';
+    const at = clock.now();
+    const report = (part: Part, post: boolean): Given => {
+      const id = this.#o.randomId();
+      const keys = keysUnder(key, part.target, part.text);
+      this.#put(t, { id, d, keys, deviceId, at });
+      if (post) ways.get(kind)?.stood?.(t, { id, d, ...part, textDigest: keys.textDigest });
+      const g = this.#one(t, id);
+      this.#close(t, g, 'reported');
+      return g;
+    };
+    // Each post counts on its own, even after purge. Only the whole draft goes on the card and in the audit.
+    const parts = partsOf(kind, target, text);
+    if (parts.length > 1) for (const part of parts) report(part, true);
+    const g = report({ target, text }, parts.length === 1);
     this.#went(t, { ...d, actionId: null }, g, { how: 'owner_reported', deviceId });
   }
   #put(
