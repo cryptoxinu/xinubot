@@ -21,7 +21,7 @@ the start date" changes that field and nothing else. The owner signs; the bot ne
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L51a, compose to PDF: templates, fields, checks, versions | 4 | L11, L24, L45b, L50a | 1 to 26, 35 | all but those below | first table | "Gate, L51a" |
-| L51b, Word templates, decks, forms, the returned signed file | 5 | L51a | 27 to 34 | `compose/{word,deck,form,returned}.ts`, the `sign_request` card | second table | "Gate, L51b" |
+| L51b, Word templates, decks, forms, the returned signed file | 5 | L51a | 27 to 34 | `compose/{filled,deck,returned}.ts`; the card `document` also shows what came back (`CHANGES.md`, entry 1808) | second table | "Gate, L51b" |
 
 L51a starts with one real artifact, a contract of two pages, taken through build, check, card, a field update,
 delivery and restore, before any other kind is added.
@@ -219,7 +219,7 @@ cost; open, compare with the version before, restore, "Give me the file".
 
 ```
 daemon/src/compose/{index,tool,tree,fields,sources,html,build,checks,fixed,places,versions,deliver}.ts
-daemon/src/compose/{word,deck,form,returned}.ts          (L51b)
+daemon/src/compose/{filled,deck,returned}.ts             (L51b)
 daemon/test/compose/     evals/fixtures/compose/
 apps/shared/Packages/XinuFeatures/Sources/Documents/{DocumentCard,SignRequestCard,TemplateConfirm}.swift
 ```
