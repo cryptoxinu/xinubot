@@ -169,6 +169,22 @@ export class Imports implements Importers {
     return id;
   }
   read(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: Json } {
+    const found = this.#stored(r, id);
+    if (found.kind !== 'folder') return found;
+    // Keep the purge marks in storage. The list and the report need only the words they describe.
+    const { card, ...report } = found.report;
+    void card;
+    const items = report['items'];
+    if (Array.isArray(items))
+      report['items'] = items.map((item) => {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+        const { talks, of, chats, ...line } = item;
+        void [talks, of, chats];
+        return line;
+      });
+    return { ...found, report };
+  }
+  #stored(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: JsonObject } {
     // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
     const row = r
       .prepare(
@@ -196,10 +212,8 @@ export class Imports implements Importers {
   }
   /** Writes more into the report of one that is over. */
   note(t: Tx, id: string, more: JsonObject): void {
-    const { report } = this.read(t, id);
-    t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
-      ...[JSON.stringify({ ...(report as JsonObject), ...more }), id],
-    ]);
+    const { report } = this.#stored(t, id);
+    t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify({ ...report, ...more }), id]);
     dropParts(t, id);
   }
 

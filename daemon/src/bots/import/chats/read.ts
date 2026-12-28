@@ -44,8 +44,6 @@ const MOST_NAME = 60;
 const NAMES_AT_ONCE = 200;
 /** So many files are named in one line that stands for more of them. */
 const MOST_NAMES = 200;
-/** Of a file with more conversations than this the report does not say which they are. */
-const MOST_TALKS = 100;
 
 export interface OldChatsParts {
   store: () => Store;
@@ -337,7 +335,7 @@ export class OldChats {
     return { ...item, talks: beyond > 0 ? 'many' : this.#talksOf(chats) };
   }
   #talksOf(all: readonly Pick<SeenChat, 'key' | 'begins'>[]): Talks {
-    if (all.length > MOST_TALKS) return 'many';
+    if (all.length > LIMITS.chatCount) return 'many';
     return this.#p.store().readTx((r) => all.map((c) => talkOf(r, c)));
   }
 
