@@ -278,3 +278,155 @@ test('slack.trigger_table: switched off, closed or deleted before the work, a me
     /start no work until you switch that on/,
   );
 });
+
+test('slack.list_limit: a trigger names an id outside the list and records the cut on wider watches', async (t) => {
+  const x = await slackStart(t);
+  for (let n = 0; n < 2001; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  const w = new SlackWatch(x, account, [{ field: 'channel', op: 'equals', value: 'C82000' }]);
+  await w.look();
+  const m = x.there.say('C82000', DANA, 'Over here');
+  assert.deepEqual(await w.look(), [`slack:${account}:C82000:${m.ts}`]);
+  const wide = new SlackWatch(x, account, ANY);
+  await wide.look();
+  assert.equal((wide.state as JsonObject)['incomplete'], true);
+});
+
+test('slack.joined: joining and reopening do not replay a backlog, a new direct message still fires', async (t) => {
+  const { x, account, w } = await ready(t);
+  x.there.room('C0LATE', 'new', [OWNER, DANA]);
+  x.there.say('C0LATE', DANA, 'Before joining');
+  x.there.room('D0KIM', '', [OWNER, KIM]);
+  const one = x.there.say('D0KIM', KIM, 'Hello');
+  assert.deepEqual(await w.look(), [`slack:${account}:D0KIM:${one.ts}`]);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.there.say('C0TEAM', DANA, 'While closed');
+  await x.clock.advance(1000);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(1000);
+  const next = x.there.say('C0TEAM', DANA, 'After reopening');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
+  assert.deepEqual(await w.look(), []);
+});
+
+test('slack.limited: one refusal leaves other work intact, reports the room and keeps its place', async (t) => {
+  const { x, account, w } = await ready(t);
+  x.thread();
+  const missed = x.there.say('C0TEAM', DANA, 'Wait for me');
+  const ok = x.there.say('D0DANA', DANA, 'Now');
+  x.there.before = (method) => {
+    if (method === 'conversations.history' && x.there.asked.at(-1)?.args['channel'] === 'C0TEAM')
+      x.there.refuse({ error: 'channel_is_limited_access' });
+  };
+  assert.deepEqual(await w.look(), [`slack:${account}:D0DANA:${ok.ts}`]);
+  assert.deepEqual(await w.look(), []);
+  assert.equal(noticesOf(x).length, 1);
+  assert.match(noticesOf(x)[0] ?? '', /team/);
+  x.there.mends();
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${missed.ts}`]);
+  assert.deepEqual(await w.look(), []);
+});
+
+test('slack.names: a busy directory never blocks reading and the next look fills the missing names', async (t) => {
+  const { x, account, w } = await ready(t);
+  for (let n = 0; n < 150; n += 1) {
+    const id = `U9${n}`;
+    x.there.add({ id, name: `Person ${n}` });
+    x.there.room(`D9${n}`, '', [OWNER, id]);
+  }
+  const list = async () => x.soon(x.slackPort.connector.channels(x.account(account), '', 200));
+  const first = await list();
+  assert.equal(first.length, 153);
+  assert.ok(first.some((of) => of.name === of.id));
+  const m = x.there.say('D0DANA', DANA, 'Hello');
+  assert.deepEqual(await w.look(), [`slack:${account}:D0DANA:${m.ts}`]);
+  assert.ok((await list()).every((of) => of.name !== of.id));
+  assert.equal(x.there.asked.filter((a) => a.method === 'users.info' && a.args['user'] === 'U90').length, 1);
+});
+
+test('slack.catch_up: a burst continues from the unread range, without replay or dropping later messages', async (t) => {
+  const { x, account, w } = await ready(t);
+  const keys = Array.from(
+    { length: 1500 },
+    (_, n) => `slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, `Message ${n}`).ts}`,
+  );
+  await w.look();
+  keys.push(`slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, 'Later').ts}`);
+  await w.look();
+  await w.look();
+  assert.deepEqual(w.got.map((f) => f.key).sort(), keys.sort());
+});
+
+test('slack.reopen: a look while closed does not discard the first new post after reopening', async (t) => {
+  const { x, account, w } = await ready(t);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.there.say('C0TEAM', DANA, 'While closed');
+  assert.deepEqual(await w.look(), []);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(1000);
+  const next = x.there.say('C0TEAM', DANA, 'After reopening');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
+});
+
+test('slack.named_limit: a temporary refusal of a named lookup preserves its unread place', async (t) => {
+  const { x, account, w } = await ready(t, [{ field: 'channel', op: 'equals', value: 'C0TEAM' }]);
+  x.thread();
+  const item = x.there.say('C0TEAM', DANA, 'Notice me');
+  x.there.refuse({ error: 'channel_is_limited_access' }, { when: /conversations\.info/ });
+  assert.deepEqual(await w.look(), []);
+  const notices = noticesOf(x);
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${item.ts}`]);
+  assert.match(notices[0] ?? '', /C0TEAM/);
+  assert.deepEqual(await w.look(), []);
+});
+
+test('slack.slices: older replies on both sides of a burst boundary survive pending looks', async (t) => {
+  const { x, account, w } = await ready(t);
+  const now = x.clock.now();
+  const root = x.there.say('C0TEAM', DANA, 'Question', { at: now - 3 * DAY });
+  for (let n = 0; n < 700; n += 1) x.there.say('C0TEAM', OWNER, 'Old', { at: now - 2 * DAY + n });
+  const reply = () => x.there.say('C0TEAM', KIM, 'Answer', { thread: root.ts }).ts;
+  const expected = [reply()];
+  for (let n = 0; n < 1500; n += 1) x.there.say('C0TEAM', OWNER, 'Update');
+  expected.push(reply());
+  await w.look();
+  expected.push(reply());
+  for (let n = 0; n < 5; n += 1) await w.look();
+  assert.deepEqual(
+    w.got.map((f) => f.key).sort(),
+    expected.map((ts) => `slack:${account}:C0TEAM:${ts}`),
+  );
+});
+
+test('slack.defer: only the temporarily refused key waits for confirmation', async (t) => {
+  const { x, w } = await ready(t);
+  x.there.say('C0TEAM', DANA, 'First');
+  x.there.say('D0DANA', DANA, 'Second');
+  const keys = await w.look();
+  assert.equal(keys.length, 2);
+  const confirm = () =>
+    x.soon(w.source.confirm?.(w.watch, keys, new AbortController().signal) ?? assert.fail());
+  for (const when of [/conversations\.info/, /conversations\.replies/]) {
+    x.there.refuse({ error: 'channel_is_limited_access' }, { when });
+    const got = await confirm();
+    assert.deepEqual(got.keys, keys.slice(1));
+    assert.deepEqual(got.later, keys.slice(0, 1));
+    assert.deepEqual((await confirm()).keys, keys);
+  }
+});
+
+test('slack.first_open: the first readable look begins at reopening', async (t) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  const w = new SlackWatch(x, account, ANY);
+  await w.look();
+  x.there.say('C0TEAM', DANA, 'Before');
+  await x.clock.advance(1000);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(1000);
+  const m = x.there.say('C0TEAM', DANA, 'After');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${m.ts}`]);
+});

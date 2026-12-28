@@ -18,11 +18,11 @@ import {
   filterOf,
   matches,
 } from '../shared/message-source.ts';
-import { accessOf, startsWork } from './access.ts';
-import { SlackBusy } from './api.ts';
+import { accessOf, configOf, startsWork } from './access.ts';
+import { SlackBusy, SlackRefused } from './api.ts';
 import { timesOf } from './coverage.ts';
 import { type SlackConnector, isSlack, reasonIn } from './index.ts';
-import { newsOf, olderReplies } from './reading.ts';
+import { type ReplyPlace, olderReplies, watchNews } from './reading.ts';
 import {
   type Conversation,
   type Range,
@@ -31,7 +31,7 @@ import {
   compareTs,
   isConversation,
   isTs,
-  oldestOf,
+  newestOf,
   tsAt,
 } from './types.ts';
 
@@ -65,15 +65,13 @@ interface State extends Armed {
   looked?: Record<string, number>;
   /** Which conversation is the first of the next look. */
   turn: number;
+  incomplete?: boolean;
+  refused?: string[];
+  /** Bursts are read from newest to oldest in bounded slices. Never move the live place backwards. */
+  pending?: Record<string, Range[]>;
   /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
-  older?: Record<string, Older>;
+  older?: Record<string, ReplyPlace>;
 }
-type Older = {
-  /** Up to here no reply in any of its older threads was missed. */
-  since: string;
-  /** The round that goes on: which starts are still to be looked at, and what `since` is after it. */
-  round?: { before: string; next: string };
-};
 interface Under {
   a: Account;
   binding: number;
@@ -174,60 +172,95 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const places = { ...known.places };
     const looked: Record<string, number> = {};
+    const pending = new Map(Object.entries(known.pending ?? {}));
     const older = new Map(Object.entries(known.older ?? {}));
     const found: { of: Conversation; m: Read }[] = [];
+    const refused = new Set<string>();
+    const names = new Map<string, string>();
     const missed: { name: string; range: Range }[] = [];
     let { turn } = known;
+    let incomplete = false;
     await slack.at(
       a,
       async (c) => {
-        const all = await this.#wanted(c, a, filter);
+        const wanted = await this.#wanted(c, a, filter);
+        // A refusal to describe the named conversation says nothing about whether the owner left.
+        if (wanted.refused !== undefined) {
+          refused.add(wanted.refused);
+          places[wanted.refused] ??= known.began;
+          Object.assign(looked, known.looked);
+          return;
+        }
+        const { all } = wanted;
+        incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
         const since = known.looked === undefined ? atOf(known.began) : clock.now();
-        for (const { id } of all) looked[id] ??= known.looked?.[id] ?? since;
+        if (!incomplete)
+          for (const id of Object.keys(places))
+            if (!wanted.joined.has(id)) {
+              delete places[id];
+              pending.delete(id);
+              older.delete(id);
+            }
+        for (const of of all) {
+          const { id } = of;
+          names.set(id, of.name);
+          if (known.refused?.includes(id)) refused.add(id);
+          looked[id] = known.looked?.[id] ?? since;
+          const opened = configOf(a).reopened?.[id];
+          const start =
+            known.looked === undefined || of.kind === 'dm' || opened !== undefined
+              ? known.began
+              : tsAt(since);
+          const last = places[id] ?? start;
+          places[id] = opened === undefined ? last : newestOf(last, tsAt(opened));
+          if (opened !== undefined && atOf(older.get(id)?.since ?? places[id]) < opened) older.delete(id);
+          if (opened !== undefined && atOf(pending.get(id)?.[0]?.afterTs ?? places[id]) < opened)
+            pending.delete(id);
+        }
         const start = all.length === 0 ? 0 : turn % all.length;
         const some = [...all.slice(start), ...all.slice(0, start)].slice(0, MOST_LOOKED);
         for (const of of some) {
-          const afterTs = places[of.id] ?? known.began;
+          const [gap, ...rest] = pending.get(of.id) ?? [];
+          const window = gap ?? { afterTs: places[of.id] ?? known.began, untilTs: null };
+          const { afterTs } = window;
           const at = clock.now();
           try {
-            const news = await newsOf(slack, c, a, of, {
-              ...{ window: { afterTs, untilTs: null }, now: clock.now(), pages: PAGES, back: BACK },
+            const news = await watchNews(slack, c, a, of, {
+              window,
+              replies: older.get(of.id),
+              now: at,
+              pages: PAGES,
+              back: BACK,
             });
+            refused.delete(of.id);
             for (const m of news.messages) if (!m.isOwn) found.push({ of, m });
-            if (compareTs(news.from, afterTs) > 0)
-              missed.push({ name: of.name, range: { afterTs, untilTs: news.from } });
-            // Written down also where nothing came: a conversation that is new to the owner begins with what is new in it.
-            const place = news.covered?.untilTs ?? news.from;
-            places[of.id] = place;
-            const behind = older.get(of.id);
-            if (news.threadsFrom !== null)
-              older.set(of.id, {
-                round: { before: news.threadsFrom, next: place },
-                ...(behind ?? { since: news.from }),
-              });
-            else if (behind !== undefined) {
-              // Every start is in reach again. What came before that, in those that were not, is read once more.
-              if (compareTs(place, behind.since) > 0) {
-                const window = { afterTs: behind.since, untilTs: place };
-                const rest = await newsOf(slack, c, a, of, {
-                  ...{ window, now: clock.now(), pages: PAGES, back: PAGES },
-                });
-                for (const m of rest.messages) if (!m.isOwn && m.threadTs !== null) found.push({ of, m });
-              }
-              older.delete(of.id);
+            if (compareTs(news.from, afterTs) > 0) {
+              const range = { afterTs, untilTs: news.from };
+              pending.set(of.id, [range, ...rest]);
+              if (gap === undefined) missed.push({ name: of.name, range });
+            } else if (rest.length > 0) pending.set(of.id, rest);
+            else pending.delete(of.id);
+            if (news.replies !== undefined) {
+              places[of.id] = news.place;
+              if (news.replies.since === news.place && !news.replies.round && !news.replies.ahead)
+                older.delete(of.id);
+              else older.set(of.id, news.replies);
             }
           } catch (e) {
             const isShut = e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code);
             // What was read so far counts, and the next look begins with this one.
             if (e instanceof SlackBusy && turn !== known.turn) break;
             if (!isShut) throw e;
+            refused.add(of.id);
+            turn += 1;
+            continue;
           }
           looked[of.id] = at;
           turn += 1;
         }
         if (all.length <= MOST_LOOKED && turn - known.turn === all.length) turn = 0;
-        await this.#goBack(c, a, all, older, found);
+        await this.#goBack(c, a, all, older, found, refused);
       },
       { signal, signIn },
     );
@@ -235,7 +268,14 @@ export class SlackSource implements TriggerSource<ByMessage> {
       mustBeSignIn(r, a, signIn);
       // It was switched off while Slack was asked, and maybe on again.
       if (startsWork(r, a.id)?.id !== activation.id) return null;
-      return found
+      const live = findRow(r, a.id);
+      if (live === null) return null;
+      const unique = new Map(found.map((f) => [keyOf(a.id, f.of.id, f.m.ts), f]));
+      return [...unique.values()]
+        .filter(
+          ({ of, m }) =>
+            accessOf(r, live, of.id) !== 'none' && m.at >= (configOf(live).reopened?.[of.id] ?? 0),
+        )
         .toSorted((x, y) => compareTs(x.m.ts, y.m.ts))
         .map(({ of, m }) => ({ of, m, item: this.#itemOf(r, a, of, m) }))
         .filter(({ of, item }) => matches(inFilter(filter, of), item.facts, false))
@@ -243,54 +283,86 @@ export class SlackSource implements TriggerSource<ByMessage> {
     });
     if (firings === null) return { firings: [], state: armedOf(known.armed) };
     if (missed.length > 0) this.#tellMissed(a, missed);
-    return { firings, state: { ...known, places, looked, turn, older: Object.fromEntries(older) } };
+    const newly = [...refused].filter((id) => !known.refused?.includes(id));
+    if (newly.length > 0)
+      this.#tell(
+        a,
+        `Slack could not read ${newly.map((id) => names.get(id) ?? id).join(', ')}. Other conversations are still checked.`,
+      );
+    return {
+      firings,
+      state: {
+        ...known,
+        places,
+        looked,
+        turn,
+        incomplete,
+        refused: [...refused],
+        pending: Object.fromEntries(pending),
+        older: Object.fromEntries(older),
+      },
+    };
   }
   /** Replies in threads that began further back than a look reads. Whichever conversation has waited longest comes first. */
   async #goBack(
     c: Credentials,
     a: Account,
     all: readonly Conversation[],
-    older: Map<string, Older>,
+    older: Map<string, ReplyPlace>,
     found: { of: Conversation; m: Read }[],
+    refused: Set<string>,
   ): Promise<void> {
     const there = new Map(all.map((of) => [of.id, of]));
-    for (const id of [...older.keys()]) if (!there.has(id)) older.delete(id);
     for (let n = 0; n < OLDER_PAGES; n += 1) {
       const [first] = [...older]
         .toSorted(([, x], [, y]) => compareTs(x.since, y.since))
         .flatMap(([id, x]) => {
           const of = there.get(id);
-          return of === undefined || x.round === undefined ? [] : [{ of, since: x.since, round: x.round }];
+          return of === undefined || refused.has(id) || x.round === undefined
+            ? []
+            : [{ of, known: { ...x, round: x.round } }];
         });
       if (first === undefined) return;
-      const { of, since, round } = first;
+      const { of, known } = first;
       try {
-        const got = await olderReplies(this.#p.slack, c, a, of, {
-          ...{ before: round.before, since, now: this.#p.clock.now() },
-        });
+        const got = await olderReplies(this.#p.slack, c, a, of, known, this.#p.clock.now());
         for (const m of got.replies) if (!m.isOwn) found.push({ of, m });
-        const next = got.upTo === null ? round.next : oldestOf(round.next, got.upTo);
-        older.set(of.id, got.next === null ? { since: next } : { since, round: { before: got.next, next } });
+        older.set(of.id, got.place);
       } catch (e) {
         // The place stays, and the next look goes on from there.
         if (e instanceof SlackBusy) return;
         if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
-        older.set(of.id, { since });
+        refused.add(of.id);
       }
     }
   }
   /** Direct messages first. With a conversation named in the filter that one alone is asked for. */
-  async #wanted(c: Credentials, a: Account, filter: MessageFilter): Promise<Conversation[]> {
+  async #wanted(
+    c: Credentials,
+    a: Account,
+    filter: MessageFilter,
+  ): Promise<{ all: Conversation[]; incomplete: boolean; joined: Set<string>; refused?: string }> {
     const { slack, store } = this.#p;
-    const { all } = await slack.joined(c, a);
-    const named = await slack.named(c, a, all);
     const channels = filter.filter((e) => e.field === 'channel');
-    return store().readTx((r) => {
+    const id = channels.find((e) => e.op === 'equals' && isConversation(e.value.trim()))?.value.trim();
+    const refused = new Set<string>();
+    const { all, isWhole } =
+      id === undefined
+        ? await slack.joined(c, a)
+        : { all: await slack.byId(c, a, [id], refused), isWhole: true };
+    const named = await slack.named(c, a, all);
+    const wanted = store().readTx((r) => {
       const now = findRow(r, a.id) ?? a;
       return named
         .filter((of) => accessOf(r, now, of.id) !== 'none' && channels.every((e) => isNamed(e, of)))
         .toSorted((x, y) => Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')));
     });
+    return {
+      all: wanted,
+      incomplete: !isWhole,
+      joined: new Set(all.map((of) => of.id)),
+      ...(id !== undefined && refused.has(id) ? { refused: id } : {}),
+    };
   }
   #itemOf(r: Reader, a: Account, of: Conversation, m: Read): NewItem {
     const facts: MessageFacts = {
@@ -316,7 +388,11 @@ export class SlackSource implements TriggerSource<ByMessage> {
     return {
       keys: keys.filter((k) => {
         const n = namedIn(k);
-        return n?.account === account && atOf(n.ts) >= activation.at && accessOf(r, a, n.channel) !== 'none';
+        return (
+          n?.account === account &&
+          atOf(n.ts) >= Math.max(activation.at, configOf(a).reopened?.[n.channel] ?? 0) &&
+          accessOf(r, a, n.channel) !== 'none'
+        );
       }),
     };
   }
@@ -330,6 +406,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       a,
       async (c) => {
         const here: string[] = [];
+        const later: string[] = [];
         for (const key of keys) {
           const n = namedIn(key);
           if (n === null || n.account !== a.id) continue;
@@ -337,10 +414,17 @@ export class SlackSource implements TriggerSource<ByMessage> {
             const of = await slack.open(c, a, n.channel);
             if ((await slack.message(c, a, of, n.ts)) !== null) here.push(key);
           } catch (e) {
+            if (
+              e instanceof SlackRefused &&
+              ['channel_is_limited_access', 'access_denied'].includes(e.error)
+            ) {
+              later.push(key);
+              continue;
+            }
             if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
           }
         }
-        return { keys: here };
+        return later.length === 0 ? { keys: here } : { keys: here, later };
       },
       { signal, signIn },
     );
@@ -353,13 +437,19 @@ export class SlackSource implements TriggerSource<ByMessage> {
       const { from, to } = timesOf(range);
       return `“${name}” from ${timeText(from)} to ${timeText(to)}`;
     });
+    this.#tell(
+      a,
+      `More was written in Slack than could be looked at in one check. Reading will continue for ${lines.join(', ')}. Work may start late.`,
+    );
+  }
+  #tell(a: Account, text: string): void {
     this.#p.store().tx((t) => {
       const threadId = noticeThread(t, [a.space]);
       if (threadId === null || findRow(t, a.id) === null) return;
       putNotice(t, {
         ...{ code: 'slack_gap', threadId },
-        text: `More was written in Slack than could be looked at, so these times started no work: ${lines.join('; ')}. The messages are in Slack as always.`,
-        labels: { spaces: [a.space], private: true, untrusted: false, privateSources: [a.id] },
+        text,
+        labels: { spaces: [a.space], private: true, untrusted: true, privateSources: [a.id] },
       });
     });
   }

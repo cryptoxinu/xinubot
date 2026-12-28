@@ -60,7 +60,7 @@ enum RoutineWords {
     case "running": "At work since \(Words.moment(Date(millis: last.at), now: now))"
     case "done": "Ran \(at)"
     case "nothing_to_do": "Ran \(at), with nothing to tell"
-    case "gated_out": "Looked \(at), and nothing was new"
+    case "gated_out": "Looked \(at), and found nothing to report in what it checked"
     case "failed": "Failed \(at)"
     case "skipped" where last.reason == "changed_since":
       "Not started \(at): it had changed since you tapped \(startNow)"

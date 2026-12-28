@@ -82,6 +82,8 @@ export class SlackRefused extends XinuError {
   }
 }
 function wordsFor(error: string): ['provider_error' | 'too_large' | 'policy_blocked', string] {
+  if (error === 'channel_is_limited_access' || error === 'access_denied')
+    return ['policy_blocked', 'Slack limits access to this conversation'];
   if (error === 'is_archived') return ['policy_blocked', 'this conversation is archived in Slack'];
   if (error.startsWith('restricted_action'))
     return ['policy_blocked', 'this workspace does not let the owner post there'];

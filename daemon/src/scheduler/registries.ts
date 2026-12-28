@@ -24,6 +24,8 @@ export interface GateInput {
   recorded?: { url: string; blob: string }[];
 }
 export interface GateOutput {
+  /** A built-in check may have a result to deliver without a model run. */
+  card?: EngineContent;
   wake: boolean;
   /** At most 8,000 characters. */
   context?: string;

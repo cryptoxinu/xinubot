@@ -108,7 +108,9 @@ export function consentAddress(
     ...Object.fromEntries(Object.entries(q.extra ?? {}).filter(([k]) => !own.includes(k))),
     ...{ response_type: 'code', client_id: c.id, redirect_uri: o.redirect, state: o.state },
     ...{ code_challenge: challengeOf(o.verifier), code_challenge_method: 'S256' },
-    ...((q.scopes ?? []).length === 0 ? {} : { [q.scopeParam ?? 'scope']: (q.scopes ?? []).join(' ') }),
+    ...((q.scopes ?? []).length === 0
+      ? {}
+      : { [q.scopeParam ?? 'scope']: (q.scopes ?? []).join(q.scopeParam === 'user_scope' ? ',' : ' ') }),
     ...(q.resource === undefined ? {} : { resource: q.resource }),
   };
   for (const [k, v] of Object.entries(asked)) url.searchParams.set(k, v);

@@ -6224,6 +6224,7 @@ export type AttentionWord = "less" | "never" | "more";
 
 export interface AccountsQuery {
   choices?: AccountId;
+  conversation?: string;
 }
 
 export interface ConnectionStep {
@@ -6352,6 +6353,7 @@ export interface ConnectionChoice {
 export interface AccountsAnswer {
   accounts: ConnectionView[];
   services: ServiceView[];
+  choicesIncomplete?: boolean;
   choices?: ConnectionChoice[];
 }
 

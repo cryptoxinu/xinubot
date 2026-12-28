@@ -53,3 +53,22 @@ test('slack.picker: the list shows what bots may do in each conversation, and on
   await sign({ '#planning': null, '#team': null });
   assert.deepEqual(accessNow(await list()), ['read', 'read', 'read', 'read']);
 });
+
+test('slack.picker_limit: a cut list says so and a member can still close a conversation by id', async (t) => {
+  const { d, there, account } = await slackDaemon(t);
+  for (let n = 0; n < 2001; n += 1) there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const path = `/accounts?choices=${account}`;
+  const list = await d.phone.call('GET', path);
+  assert.equal(list['choicesIncomplete'], true);
+  const found = (await d.phone.call('GET', `${path}&conversation=C82000`)) as unknown as AccountsAnswer;
+  const [choice] = found.choices ?? [];
+  assert.equal(choice?.id, 'C82000');
+  const items = [{ kind: 'thing_setting', key: choice.setting ?? '', value: 'none' }];
+  const { pendingId = '', diffDigest = '', policyVersion = 0 } = await askedOnceRead(d.phone, items);
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+  const updated = (await d.phone.call('GET', `${path}&conversation=C82000`)) as unknown as AccountsAnswer;
+  assert.equal(updated.choices?.[0]?.access, 'none');
+  const other = await d.phone.call('GET', `${path}&conversation=C0ELSE`);
+  assert.deepEqual(other['choices'], []);
+});

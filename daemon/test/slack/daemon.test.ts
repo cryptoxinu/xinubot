@@ -82,7 +82,7 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   // The clock of this test goes on by a minute at a time.
   assert.match(
     reading[0]?.detail ?? '',
-    /^Every conversation was read within the last (minute|2 minutes)\.$/,
+    /^Watched conversations were checked within the last (minute|2 minutes)\..*14 days/,
   );
   const [draft, ...others] = x.cards();
   assert.ok(draft !== undefined, x.given().slice(-3000));
@@ -320,4 +320,37 @@ test('slack.connect: without a sign-in nothing is asked of Slack, and the bot sa
     d.script.seen.map((s) => JSON.stringify(s)).join(''),
     /No Slack account is connected in this space/,
   );
+});
+
+test('daemon.reading_health: three unavailable checks appear in Health until Slack answers again', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, there, account } = x;
+  await x.sign('starts_work', true);
+  there.refuse({ status: 429, retryAfter: 90 }, { times: 3, when: /^users\.conversations$/ });
+  const app = automationApp(d.phone);
+  const made = await app.put(
+    automation({
+      ...{ slug: 'watch', name: 'When named', prompt: 'Read Slack.', tools: ['slack'] },
+      trigger: {
+        ...{ kind: 'message', account },
+        filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
+      },
+    }),
+  );
+  if (!made.free) await app.enable(made.ref);
+  const watch = () => d.rows("SELECT failures, next_at FROM watches WHERE source = 'message:slack'")[0];
+  const health = async () => {
+    const { components } = (await d.phone.call('GET', '/health')) as unknown as HealthAnswer;
+    return components.find((c) => c.component === `reading/${account}`)?.state;
+  };
+  const completed = () => Number(watch()?.['next_at']) > d.host.clock.now();
+  for (let n = 1; n <= 3; n += 1) {
+    if (n > 1) await d.waited(5 * MINUTE + 1000);
+    await until('the next check is scheduled', completed);
+    assert.equal(watch()?.['failures'], n);
+  }
+  assert.equal(await health(), 'degraded');
+  await d.waited(5 * MINUTE + 1000);
+  await until('Slack is back', () => watch()?.['failures'] === 0);
+  assert.equal(await health(), 'ok');
 });
