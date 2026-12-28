@@ -151,5 +151,7 @@ export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): P
     op === 'archive'
       ? now.place !== 'inbox'
       : names(add).every((l) => holds(now.labels, l)) && !names(remove).some((l) => holds(now.labels, l));
-  return isSo ? 'applied' : 'not_applied';
+  if (isSo) return 'applied';
+  // An empty success left this action unseen. The old labels or folder can still be visible for a while.
+  return a.stateReason === 'unseen' ? 'unknown' : 'not_applied';
 }

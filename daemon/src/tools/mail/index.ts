@@ -134,6 +134,7 @@ export function mailTool(p: MailToolParts): Tool {
       isChange(op) ? changeLookup(p, op, action) : Promise.resolve('unknown' as const),
     // Nowhere can it be read whether a list has heard that somebody leaves it.
     looksUp: ['label', 'archive'],
+    comesLate: true,
     run,
     async resume(op, args, ctx, { by, wait }) {
       // What changes something never waits for a sign-in, and is done in its own action alone.
