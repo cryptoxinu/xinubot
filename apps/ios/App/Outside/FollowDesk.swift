@@ -235,13 +235,16 @@ final class FollowDesk {
 
   /// Which activities are ours is read when the turn of this comes: a token can change while a dismissal still goes on.
   private func send(_ pairing: Pairing) async {
-    guard addresses.isCurrent(pairing), let current = open(), current.device == pairing.device
-    else { return }
     await addresses.settle(
       { [addresses, screen] in
         let ours = addresses.activities(for: pairing)
         return screen.shown().filter { ours.contains($0.id) }
-      }, with: current.mac, for: pairing)
+      }, with: self.mac(of: pairing), for: pairing)
+  }
+
+  private func mac(of pairing: Pairing) -> FollowedAddresses.Mac? {
+    guard let current = open(), current.device == pairing.device else { return nil }
+    return current.mac
   }
 
   /// "Stop following". A later tap can start another activity for the same run before the system has answered.
