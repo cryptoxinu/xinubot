@@ -60,7 +60,7 @@ func ownRefused() throws {
   for (n, change) in forged.enumerated() {
     var other = record
     change(&other)
-    try Registry(host.paths).write(other)
+    try Registry(host.paths).write(other, host)
     for act in [["remove", "--discard", "1"], ["place", "1", host.ownApp], ["start", "1"]] {
       one.answers = confirmed(other) + [Command.discardWords, "yes"]
       let asked = try #require(Asked.read(act))

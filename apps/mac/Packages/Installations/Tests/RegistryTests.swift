@@ -49,7 +49,7 @@ func failClosed() throws {
   var second = record
   second.generation = 2
   second.account = HostedRecord.accountName(2)
-  try Registry(host.paths).write(second)
+  try Registry(host.paths).write(second, host)
   #expect(standing(host, record) == .refused(.doubled))
   try FileManager.default.removeItem(atPath: host.paths.record(2))
   try RootFile.write(kept.dropLast(20), to: path, mode: 0o400)
@@ -70,7 +70,7 @@ func rebind() throws {
   moved.generation = 4
   moved.account = HostedRecord.accountName(4)
   try FileManager.default.removeItem(atPath: host.paths.record(1))
-  try Registry(host.paths).write(moved)
+  try Registry(host.paths).write(moved, host)
   let seen = Registry(host.paths).standing(
     account: moved.account, uuid: record.accountUUID, uid: record.uid, volume: record.volumeUUID,
     bound: Binding(generation: 1, volumeUUID: record.volumeUUID), marked: true)
