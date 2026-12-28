@@ -72,9 +72,11 @@ struct ConversationChoices: Equatable {
   static let mostAtOnce = 20
 
   var places: [Place]
+  let incomplete: Bool
 
   /// One of which this app cannot say what bots may do there is left out.
-  init(_ choices: [ConnectionChoice]) {
+  init(_ choices: [ConnectionChoice], incomplete: Bool = false) {
+    self.incomplete = incomplete
     places = choices.compactMap { choice in
       guard let key = choice.setting, let access = Access(choice.access) else { return nil }
       return Place(
@@ -112,7 +114,7 @@ extension ConversationChoices.Place {
 
   fileprivate func has(_ words: String) -> Bool {
     let wanted = words.trimmingCharacters(in: .whitespacesAndNewlines)
-    return wanted.isEmpty
+    return wanted.isEmpty || id == wanted.uppercased()
       || title.range(
         of: wanted, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil
   }
