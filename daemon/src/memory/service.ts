@@ -29,6 +29,8 @@ export interface MemoryService {
   /** The same in the transaction of the caller, so that what it goes with holds only together with it. */
   writeIn(t: Tx, f: NewFact): Kept;
   forget(refs: string[], reason: string): Promise<{ tombstoneId: string }>;
+  /** The same in the transaction of the caller. The words leave the files once it has ended. */
+  forgetIn(t: Tx, refs: string[], reason: string): void;
   unforget(tombstoneId: string): Promise<void>;
   audience(refs: string[], a: Audience, cause: AudienceCause): Promise<{ auditId: string }>;
   undoAudience(auditId: string): Promise<{ auditId: string }>;
@@ -63,6 +65,8 @@ export interface ServiceParts {
   ledger: Ledger;
   capture: () => Capture;
   forgetter: Forgetter;
+  /** Does what is left of forgetting, once the transaction of the caller has ended. */
+  forgetSoon: () => void;
   home: () => HomeRepo;
   kept: (threadId: string) => { text: string; labels: Labels };
   sinks: Listeners;
@@ -85,6 +89,10 @@ export class Memory implements MemoryService {
   }
   forget(refs: string[], reason: string): Promise<{ tombstoneId: string }> {
     return this.#p.forgetter.forget(refs, reason);
+  }
+  forgetIn(t: Tx, refs: string[], reason: string): void {
+    this.#p.forgetter.begin(t, refs, reason);
+    this.#p.forgetSoon();
   }
   unforget(tombstoneId: string): Promise<void> {
     return this.#p.forgetter.unforget(tombstoneId);

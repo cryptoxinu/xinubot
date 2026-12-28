@@ -4,7 +4,9 @@ import { textTokens } from '../../src/prompt/estimate.ts';
 import { MOST_TOKENS, blockOf, keepUsed, whyOf } from '../../src/ways/block.ts';
 import { areasIn, asksWhy, chosen, isNamed } from '../../src/ways/choose.ts';
 import { earlierOf } from '../../src/ways/earlier.ts';
+import { mark } from '../../src/ways/known.ts';
 import { weeksOf } from '../../src/ways/measure.ts';
+import { pageOf } from '../../src/ways/page.ts';
 import { DAY, PHONE, type WaysLab, waysLab } from './support/lab.ts';
 
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
@@ -68,6 +70,31 @@ test('ways.choose: where nothing is known it asks once, and only in what such a 
   const s = waysLab(t);
   assert.match(block(s, 'Schedule a call with the bank').text, /ask once with ask_owner/);
   assert.equal(block(s, 'Summarize this text').text, '');
+});
+
+test('ways.risk: a risk that the owner knows stands on the page, also of an area that is off, and in no run', (t) => {
+  const s = waysLab(t);
+  s.keep({
+    ...{ kind: 'preference', subject: 'owner', predicate: 'way/risk:account.scrape_prices' },
+    value: 'The service can close the account, and I know it: scrape prices',
+  });
+  const rows = (space = 'work') =>
+    s.look((r, { now }, nameOf) => {
+      const past = { hasMail: false, isRunning: false };
+      return pageOf(r, { space, now, zone: 'UTC', known: s.known(space), nameOf, past }).ways;
+    }, space);
+  const [row] = rows();
+  assert.deepEqual([row?.key, row?.area, row?.sure], ['risk:account.scrape_prices', 'asking', 'sure']);
+  assert.equal(
+    row?.text,
+    'You know the risk of “scrape prices”, and it is not brought up again: the service can close the account.',
+  );
+  assert.doesNotMatch(block(s, 'Schedule a call and scrape prices of the shop').text, /close the account/);
+  s.store.tx((tx) => {
+    mark(tx, { space: 'work', key: 'asking', state: 'off' }, 1);
+  });
+  assert.equal(rows().length, 1, 'it holds all the same, so it stays in sight');
+  assert.deepEqual(rows('personal'), []);
 });
 
 test('ways.why: the reason is what the run before was given, and never one from another chat', async (t) => {

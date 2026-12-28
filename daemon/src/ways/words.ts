@@ -93,6 +93,7 @@ function clause(w: Way, whom: string): string | null {
     case 'waits':
     case 'always':
     case 'unsure':
+    case 'risk':
       return null;
   }
 }
@@ -127,6 +128,13 @@ export function question(
     prompt: 'What you decided lately goes two ways. Which of these is right?',
     options: [mine(a), mine(b), DEPENDS],
   };
+}
+/** A risk that they know, out of the words in which it is kept: "It cannot be undone, and I know it: empty the bin". */
+export function riskSaid(kept: string): string {
+  const [risk = '', about] = kept.split(', and I know it: ');
+  if (about === undefined) return kept;
+  const what = `${risk.charAt(0).toLowerCase()}${risk.slice(1)}`;
+  return `You know the risk of “${about}”, and it is not brought up again: ${what}.`;
 }
 export const DEPENDS = 'It depends, keep asking me';
 /** "You take …" as the owner would say it. */

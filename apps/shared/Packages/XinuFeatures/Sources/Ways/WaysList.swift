@@ -39,6 +39,11 @@ extension WayArea {
   }
 }
 
+extension WayRow {
+  /// A risk that the owner knows. It is taken away and not put in other words.
+  var isRisk: Bool { key.hasPrefix("risk:") }
+}
+
 /// The areas with what is known in each, and how well it works. The first talk and the look at past mail stand above.
 struct WaysList: View {
   let known: WaysAnswer
@@ -116,7 +121,10 @@ struct WaysList: View {
         VStack(alignment: .leading, spacing: Space.hair) {
           Text(verbatim: area.title).font(Letters.message.semibold).foregroundStyle(Tint.ink)
           if !isOn {
-            line("Off. Nothing is learned or used here.")
+            line(
+              ways.isEmpty
+                ? "Off. Nothing is learned or used here."
+                : "Off. Only what stands here still counts.")
           } else if ways.isEmpty {
             line(area.teaches)
           }
@@ -190,8 +198,10 @@ struct WayLine: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         Abreast(alignment: .center, spacing: Space.s) {
-          Pill("Correct", symbol: "pencil", size: .small, id: "ways.correct") {
-            act(.correct(way))
+          if !way.isRisk {
+            Pill("Correct", symbol: "pencil", size: .small, id: "ways.correct") {
+              act(.correct(way))
+            }
           }
           Pill("Remove", .pale, size: .small, id: "ways.remove") { act(.remove(way)) }
           Spacer(minLength: 0)

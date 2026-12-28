@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, WaysAnswer } from '@xinu/proto';
+import { NONE } from '../../src/tools/labels.ts';
 import { calendarDaemon } from '../support/calendar-daemon.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -111,6 +112,27 @@ test('daemon.ways: what the owner declines and signs reaches the next run, with 
     d.rows('SELECT ref, kind FROM way_presses').map((p) => [p['ref'], p['kind']]),
     [[notice?.['id'], 'undo']],
   );
+  // A risk that they know can be taken away, and not be put in other words.
+  d.store.tx((tx) => {
+    d.host.port('memoryService').writeIn(tx, {
+      ...{
+        kind: 'preference',
+        scope: 'space:personal',
+        space: 'personal',
+        subject: 'owner',
+        origin: 'owner',
+      },
+      ...{ predicate: 'way/risk:seen.post_a_list', value: 'Others can see it, and I know it: post a list' },
+      ...{ validFrom: Date.now(), labels: NONE, sensitive: false, knownTo: null, knownBy: 'rule' },
+      ...{ unsure: false, source: 'op:x:1' },
+    });
+  });
+  const risks = async () => (await x.page()).ways.filter((w) => w.key.startsWith('risk:')).map((w) => w.key);
+  const [risk] = await risks();
+  assert.equal(risk, 'risk:seen.post_a_list');
+  await assert.rejects(x.act({ act: 'correct', key: risk, text: 'x' }), { code: 'invalid_argument' });
+  await x.act({ act: 'remove', key: risk });
+  assert.deepEqual(await risks(), []);
   // The other space knows nothing of all this, and a space that is not there is not there.
   await assert.rejects(d.phone.call('GET', '/ways?space=nowhere'), { code: 'not_found' });
   await assert.rejects(x.act({ act: 'correct', key: 'health', text: 'x' }), { code: 'invalid_argument' });

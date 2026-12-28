@@ -4,7 +4,7 @@ import type { Reader } from '../engine/rows.ts';
 import { type Known, marksOf } from './known.ts';
 import { weeksOf } from './measure.ts';
 import { AREAS, areaOf, keyText } from './types.ts';
-import { type NameOf, evidence, sentence } from './words.ts';
+import { type NameOf, evidence, riskSaid, sentence } from './words.ts';
 
 const MOST = 200;
 const NOW_ON = 'Tap “From now on” on the next card if your bots should stop asking about this.';
@@ -40,12 +40,23 @@ export function pageOf(
       },
     ];
   });
+  // One row for one key, also where two bots were told of it.
+  const risks = [...new Map(known.risks.map((s) => [keyText(s.key), s])).entries()].map(
+    ([key, s]): WayRow => ({
+      ...{ key, area: areaOf(s.key), text: riskSaid(s.text), sure: 'sure', lastAt: s.at },
+      ...{ evidence: `a bot told you on ${dayOf(s.at)}`, removed: false },
+    }),
+  );
   const [talking] = marksOf(r, space, 'talking').keys();
   const isTalked = marksOf(r, space, 'talked').size > 0;
   const { hasMail, isRunning } = o.past;
   const looked = marksOf(r, space, 'looked').size > 0;
   return {
-    ...{ space, off: AREAS.filter((a) => known.off.has(a)), ways: [...said, ...done].slice(0, MOST) },
+    ...{
+      space,
+      off: AREAS.filter((a) => known.off.has(a)),
+      ways: [...said, ...risks, ...done].slice(0, MOST),
+    },
     weeks: weeksOf(r, { space, now, zone }),
     talk: talking !== undefined ? 'open' : isTalked ? 'done' : 'new',
     past: isRunning ? 'running' : looked ? 'done' : hasMail ? 'new' : 'none',

@@ -76,6 +76,19 @@ import XinuSync
     #expect(await demo.daemon.ways.acts.last?.act == .correct)
   }
 
+  /// It holds whatever is switched off, so it stays in sight. Once it is taken away a bot says it again.
+  @Test func aKnownRiskStaysInSightUntilItIsTakenAway() async throws {
+    let (demo, model) = try await open()
+    let risk = try way("risk:no_undo.empty_the_bin", model)
+    let start = try way("start", model)
+    #expect(risk.isRisk && !start.isRisk)
+    try await model.learn(.asking, false)
+    #expect(model.known?.ways.filter { $0.area == .asking }.map(\.key) == [risk.key])
+    try await model.remove(risk)
+    #expect(model.known?.ways.contains { $0.isRisk } == false)
+    #expect(await demo.daemon.ways.acts.last?.key == risk.key)
+  }
+
   @Test func anAreaIsSwitchedOffAndOn() async throws {
     let (_, model) = try await open()
     #expect(model.known?.off == [.spending])

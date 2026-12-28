@@ -331,7 +331,7 @@ function build(h: Host, o: MemoryOptions) {
   );
   promptPart('kept', (threadId) => Promise.try(() => kept(threadId)));
 
-  const service = new Memory({ clock, store, ledger, capture, forgetter, home, kept, sinks });
+  const service = new Memory({ clock, store, ledger, capture, forgetter, forgetSoon, home, kept, sinks });
   h.provide('memoryService', service);
   h.provide('oldMemory', oldMemory({ ledger, retriever }));
   h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });

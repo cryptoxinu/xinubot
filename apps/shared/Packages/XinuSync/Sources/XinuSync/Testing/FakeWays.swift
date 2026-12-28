@@ -15,6 +15,9 @@
         ?? WaysAnswer(space: space, off: [], ways: [], weeks: [], talk: .new, past: .none)
     }
 
+    /// What a bot no longer says, whatever is switched off.
+    static func isRisk(_ way: WayRow) -> Bool { way.key.hasPrefix("risk:") }
+
     /// Nil: the daemon refuses it.
     mutating func act(_ request: WaysRequest) -> WaysAnswer? {
       acts.append(request)
@@ -30,7 +33,7 @@
         if at < 0 { now.ways.insert(said, at: 0) } else { now.ways[at] = said }
       case .remove:
         guard at >= 0 else { return nil }
-        if now.ways[at].sure == .said {
+        if now.ways[at].sure == .said || Self.isRisk(now.ways[at]) {
           now.ways.remove(at: at)
         } else {
           now.ways[at].removed = true
@@ -52,7 +55,7 @@
       guard !now.off.isEmpty else { return now }
       // What is off is not even read.
       var shown = now
-      shown.ways.removeAll { now.off.contains($0.area) }
+      shown.ways.removeAll { now.off.contains($0.area) && !Self.isRisk($0) }
       return shown
     }
   }
@@ -96,6 +99,10 @@
             "all 7 times, last on 2026-12-22", .sure,
             hint:
               "Tap “From now on” on the next card if your bots should stop asking about this."),
+          way(
+            "risk:no_undo.empty_the_bin", .asking,
+            "You know the risk of “empty the bin”, and it is not brought up again: it cannot be undone.",
+            "a bot told you on 2026-12-19", .sure),
         ],
         weeks: counts.enumerated().map { index, one in
           WayWeek(
@@ -109,7 +116,7 @@
     func decided(_ query: (String) -> String?) throws -> Data {
       guard let space = query("space") else { throw refusal(.invalidArgument) }
       var answer = ways.answer(space)
-      answer.ways.removeAll { answer.off.contains($0.area) }
+      answer.ways.removeAll { answer.off.contains($0.area) && !FakeWays.isRisk($0) }
       return try json(answer)
     }
 

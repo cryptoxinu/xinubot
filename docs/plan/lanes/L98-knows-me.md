@@ -89,6 +89,8 @@ they turn down. They see it on one page and can put it right.
    real reason.
 10. **The page.** Each way with its evidence, one tap to correct, to remove (it is not learned again until they bring it
     back), and a switch for each area. An area that is off is neither read, shown to a run nor asked about.
+    A risk that they know (R-699, point 6; kept by memory as `way/risk:…`) has its row there too, also when its area is
+    off, as it holds all the same. It is only removed, and then a bot says it once more. This module tells no run of it.
 11. **The first talk** begins only when the owner taps it: ten questions, one at a time, each with choices, "Skip" and
     "That's enough". Each answer is what they said (6).
 12. **Past mail** is read only when they tap it: heads of the last 60 days, at most 400 for each account. Kept is who, when

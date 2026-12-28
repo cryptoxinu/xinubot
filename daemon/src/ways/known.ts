@@ -1,4 +1,5 @@
 import type { Reader } from '../engine/rows.ts';
+import { shownKey } from '../memory/predicates.ts';
 import type { People } from '../memory/people.ts';
 import { handleFrom } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
@@ -74,7 +75,7 @@ export function saidOf(r: Reader, look: Pick<Look, 'space' | 'personOf'>, bot?: 
     )
     .all([`space:${look.space}`])
     .flatMap((f): Said[] => {
-      const key = keyIn(String(f['predicate']).slice(HEAD.length));
+      const key = keyIn(shownKey(String(f['predicate'])).slice(HEAD.length));
       if (key === null) return [];
       if (bot !== undefined && typeof f['known_to'] === 'string') {
         if (!(JSON.parse(f['known_to']) as string[]).includes(bot)) return [];
@@ -95,6 +96,8 @@ export interface Known {
   /** Without those that they said something of themselves. */
   ways: Way[];
   said: Said[];
+  /** The risks that they know. What says them goes by them whatever is switched off here, and no run is told of them. */
+  risks: Said[];
   off: Set<WayArea>;
   removed: Set<string>;
 }
@@ -104,9 +107,11 @@ export function knownIn(look: Look, areas: readonly WayArea[] = AREAS, bot?: str
   const off = new Set([...marksOf(r, space, 'off').keys()] as WayArea[]);
   const removed = new Set(marksOf(r, space, 'removed').keys());
   const open = areas.filter((a) => !off.has(a));
-  const said = saidOf(r, look, bot).filter((s) => open.includes(areaOf(s.key)));
+  const all = saidOf(r, look, bot);
+  const risks = all.filter((s) => s.key.name === 'risk');
+  const said = all.filter((s) => s.key.name !== 'risk' && open.includes(areaOf(s.key)));
   const own = new Set(said.map((s) => keyText(s.key)));
   const signs = signsOf(look, open);
   const ways = deriveWays(signs, now).filter((w) => !own.has(keyText(w.key)));
-  return { signs, ways, said, off, removed };
+  return { signs, ways, said, risks, off, removed };
 }

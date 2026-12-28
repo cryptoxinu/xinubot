@@ -155,6 +155,7 @@ export function waysModule(): DaemonModule {
         switch (body.act) {
           case 'correct': {
             const [key, text] = [keyOf(), body.text?.trim() ?? ''];
+            if (key.name === 'risk') return wrong('key', 'is a risk, which is only removed');
             if (text === '') return wrong('text', 'is empty');
             const source = sourceOf(c, body.clientOpId);
             if (!say(t, write, known(t, space).said, { space, key, text, source, now }))
@@ -163,6 +164,14 @@ export function waysModule(): DaemonModule {
           }
           case 'remove': {
             const key = keyOf();
+            if (key.name === 'risk') {
+              const ids = known(t, space)
+                .risks.filter((s) => keyText(s.key) === keyText(key))
+                .map((s) => s.factId);
+              // From then on a bot says it once more.
+              if (ids.length > 0) h.port('memoryService').forgetIn(t, ids, 'taken away on "How I do things"');
+              return;
+            }
             const own = known(t, space).said.find((s) => keyText(s.key) === keyText(key));
             if (own !== undefined)
               say(t, write, [own], { space, key, text: '(none)', source: sourceOf(c, body.clientOpId), now });

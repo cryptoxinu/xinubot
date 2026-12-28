@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deriveWays, splitsIn } from '../../src/ways/derive.ts';
 import { type Key, type Said, type Sign, keyIn, keyText } from '../../src/ways/types.ts';
-import { mine, minutesIn, question, sentence, sideSaid } from '../../src/ways/words.ts';
+import { mine, minutesIn, question, riskSaid, sentence, sideSaid } from '../../src/ways/words.ts';
 
 const DAY = 86_400_000;
 const NOW = 400 * DAY;
@@ -160,7 +160,11 @@ test('ways.words: a name is a name alone, whatever somebody wrote into it, and n
     null,
     null,
   ]);
-  for (const k of ['start', 'day:5', 'speed@ent_01ABC', 'do:calendar.create'])
+  assert.equal(
+    riskSaid('It cannot be undone, and I know it: empty the bin'),
+    'You know the risk of “empty the bin”, and it is not brought up again: it cannot be undone.',
+  );
+  for (const k of ['start', 'day:5', 'speed@ent_01ABC', 'do:calendar.create', 'risk:seen.post_straße'])
     assert.equal(keyText(keyIn(k) ?? { name: 'end' }), k);
   for (const k of ['', 'health', 'start@bob', 'constructor', 'day:5;drop']) assert.equal(keyIn(k), null, k);
 });

@@ -46,6 +46,8 @@ export const KEYS = {
   waits: { area: 'priorities', shape: 'pick' },
   always: { area: 'asking', shape: 'pick' },
   unsure: { area: 'asking', shape: 'pick' },
+  /** With a risk and a kind of order behind a colon: a bot has said it once, and the owner knows it (R-699, point 6). */
+  risk: { area: 'asking', shape: 'pick' },
 } as const satisfies Record<string, KeyKind>;
 export type Name = keyof typeof KEYS;
 
@@ -58,7 +60,7 @@ export interface Key {
 }
 export const keyText = ({ name, part, person }: Key): string =>
   `${name}${part === undefined ? '' : `:${part}`}${person === undefined ? '' : `@${person}`}`;
-const WRITTEN = /^([a-z]+)(?::([a-z0-9_.]{1,60}))?(?:@(ent_[0-9A-Z]{1,40}))?$/i;
+const WRITTEN = /^([a-z]+)(?::([\p{L}\p{N}_.]{1,60}))?(?:@(ent_[0-9A-Z]{1,40}))?$/iu;
 /** Null for words that are no key of ours. */
 export function keyIn(text: string): Key | null {
   const [, name = '', part, person] = WRITTEN.exec(text) ?? [];
