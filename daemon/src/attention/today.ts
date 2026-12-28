@@ -2,6 +2,7 @@ import type { CardRecord, DigestItem, HeldBackRow, Today, TodayPart, TodayRow } 
 import { SPACES, SPACE_NAMES } from '../bots/names.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
+import { lastOwnerAct } from '../gateway/owner-act.ts';
 import type { Visibility } from '../gateway/private.ts';
 import type { Composed } from '../scheduler/brief.ts';
 import type { Reminders } from '../scheduler/reminders.ts';
@@ -134,17 +135,21 @@ const threadOf = (r: Reader, cardId: string): string | null => {
 const spaceOf = ({ section }: DigestItem): string =>
   SPACES.find((space) => section?.startsWith(`${SPACE_NAMES[space] ?? space} · `) === true) ?? 'personal';
 
-/** One line for the work that was done today without being asked for (R-156, point 6). */
+/**
+ * One line for the work that was done without being asked for (R-156, point 6): today, or since the last sign of the owner
+ * when that was before today, so that who opens the app after a while sees what went on (R-707).
+ */
 function doneToday(r: Reader, day: { from: number; to: number }, seen: Visibility): TodayRow[] {
+  const from = Math.min(day.from, lastOwnerAct(r) ?? day.from);
   const n = r
     .prepare(
       `SELECT a.thread_id FROM occurrences o JOIN automations a ON a.bot = o.bot AND a.slug = o.automation
        WHERE o.state = 'done' AND o.ended_at >= ? AND o.ended_at < ? AND substr(a.slug, 1, 2) <> 'r-'`,
     )
-    .all([day.from, day.to])
+    .all([from, day.to])
     .filter((x) => typeof x['thread_id'] !== 'string' || seen.thread(x['thread_id'])).length;
   if (n === 0) return [];
-  const title = `${n === 1 ? 'One piece of work was' : `${n} pieces of work were`} done by itself today`;
+  const title = `${n === 1 ? 'One piece of work was' : `${n} pieces of work were`} done by itself ${from < day.from ? 'since you were last here' : 'today'}`;
   return [{ id: 'done', kind: 'done', title, actions: [], more: [] }];
 }
 /** The last line: how much made no sound, with the list behind it (R-441). */
