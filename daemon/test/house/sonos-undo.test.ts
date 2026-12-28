@@ -64,6 +64,7 @@ for (const report of reports) {
     const answer = sonos.answer.bind(sonos);
     const unknown = new FakeHousehold(2).speaker('Study').ref;
     let checked = false;
+    const lateSingleton = report === 'grouped twice then singleton with follower source';
     let groupReads = 0;
     sonos.answer = (ref, action, body) => {
       if (study) {
@@ -72,32 +73,27 @@ for (const report of reports) {
         return answer(ref, action, body);
       }
       kitchen.lies = action === separate && report !== 'standalone';
-      if (report === 'grouped twice then singleton with follower source' && kitchen.asked.includes(separate)) {
-        if (action === 'GetZoneGroupState' && ++groupReads > 2) {
-          kitchen.lead = kitchen.ref;
-          const solo = answer(ref, action, body);
-          kitchen.lead = hall.ref;
-          return solo;
-        }
-        return answer(ref, action, body);
-      }
-      if (ref === kitchen.ref && kitchen.asked.includes(separate) && report.startsWith('singleton')) {
-        if (action === 'GetZoneGroupState' && (!checked || report === 'singleton then follower source')) {
+      if (kitchen.asked.includes(separate) && (lateSingleton || report.startsWith('singleton'))) {
+        if (action === 'GetZoneGroupState') {
+          // The first two reads are the command readback and its final check. Then a refresh can ask any room.
+          if (lateSingleton && ++groupReads <= 2) return answer(ref, action, body);
+          if (!lateSingleton && (ref !== kitchen.ref || (checked && report === 'singleton then grouped')))
+            return answer(ref, action, body);
           checked = true;
           kitchen.lead = kitchen.ref;
           const solo = answer(ref, action, body);
           kitchen.lead = hall.ref;
           return solo;
         }
-        if (action === 'GetMediaInfo' && report === 'singleton then grouped') {
+        if (ref === kitchen.ref && action === 'GetMediaInfo' && report === 'singleton then grouped') {
           const source = answer(ref, action, body);
           return { ...source, body: source.body.replace(kitchen.uri, own) };
         }
+        return answer(ref, action, body);
       }
       const told = answer(ref, action, body);
       if (action !== 'GetZoneGroupState' || !kitchen.asked.includes(separate)) return told;
-      if (report === 'standalone' || report === 'overlapping volume' || report.startsWith('singleton'))
-        return told;
+      if (report === 'standalone' || report === 'overlapping volume') return told;
       if (report === 'missing coordinator')
         return { ...told, body: told.body.replace(`UUID=&quot;${hall.ref}&quot;`, '') };
       if (report === 'contradictory refresh' && !checked) {
@@ -139,8 +135,7 @@ for (const report of reports) {
     }
     await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
     assert.ok(kitchen.asked.includes(study ? `SetAVTransportURI x-rincon:${study.ref}` : separate));
-    if (report === 'grouped twice then singleton with follower source') assert.ok(groupReads > 2);
-    if (report.startsWith('singleton')) assert.ok(checked);
+    if (lateSingleton || report.startsWith('singleton')) assert.ok(checked);
     const writes = kitchen.asked.slice(beforeJoin).filter((a) => a.startsWith('SetVolume '));
     if (report === 'standalone') {
       assert.deepEqual(writes, ['SetVolume 25', 'SetVolume 40']);

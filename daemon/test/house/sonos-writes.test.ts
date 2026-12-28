@@ -160,7 +160,7 @@ test('house.sonos.writes: a late change to the destination blocks a join after t
   assert.match(done.words ?? '', /turned down Hall/);
 });
 
-for (const when of ['before', 'after', 'on the last read'])
+for (const when of ['before', 'after', 'on the last read of'])
   test(`house.sonos.writes: a matching URI without membership ${when} a join`, async () => {
     const { kitchen, hall, writes, on, act } = rooms();
     hall.volume = 20;
@@ -172,7 +172,7 @@ for (const when of ['before', 'after', 'on the last read'])
         hall.lies = true;
         hall.uri = uri;
       }
-      if (when === 'on the last read' && action === 'GetMute') hall.lead = hall.ref;
+      if (when === 'on the last read of' && action === 'GetMute') hall.lead = hall.ref;
     };
     const done = await act({ with: kitchen.ref }, hall.ref);
     assert.equal(hall.uri, uri);

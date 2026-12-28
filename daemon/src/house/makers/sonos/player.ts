@@ -205,7 +205,10 @@ export class Player {
     return Number(raw);
   }
   async isMuted(): Promise<boolean> {
-    return textOf(await this.#sound('GetMute'), 'CurrentMute') === '1';
+    const readings = allOf(await this.#sound('GetMute'), 'CurrentMute');
+    const mute = readings[0]?.text.trim();
+    if (readings.length !== 1 || (mute !== '0' && mute !== '1')) throw new ConnectionError('bad_answer');
+    return mute === '1';
   }
   /** Every speaker of its household that is seen in the app of the maker, by the groups in which they play. */
   async groups(): Promise<Group[]> {

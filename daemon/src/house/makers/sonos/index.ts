@@ -326,6 +326,8 @@ export class Sonos {
     result: 'sent' | 'confirmed',
   ): Promise<SonosDone> {
     const heard: SonosDone['also'] = [];
+    const other = isObject(value) ? value['with'] : undefined;
+    const isMoved = typeof other === 'string';
     try {
       const isOwn = isObject(value) && !('with' in value);
       const sound = await soundOf(p);
@@ -352,16 +354,22 @@ export class Sonos {
       // A follower can confirm its own volume and mute without asking an excluded leader what plays.
       const plays = this.#notMine().includes(lead.ref) ? null : await playsOf(lead).catch(silently);
       if (isOwn && plays === null) return { result, also: heard };
-      const group = isOwn ? undefined : groupFor(await p.groups(), p.ref);
+      const group = isOwn
+        ? undefined
+        : isMoved
+          ? await this.#joined(p, lead, other)
+          : groupFor(await p.groups(), p.ref);
       const together = group === undefined ? {} : { with: withOf(group, p.ref) };
-      const isMoved = isObject(value) && 'with' in value;
       return {
         result,
         also: plays === null ? [] : [{ ability: 'media', value: { ...plays, ...sound, ...together } }],
         ...(isMoved || (group?.members.length ?? 0) > 1 ? { others: true as const } : {}),
       };
     } catch (e) {
-      if (isItsOwn(e)) return { result: value === 'alone' ? 'no_answer' : result, also: heard };
+      if (isItsOwn(e)) {
+        if (isMoved && result === 'sent') return { result, also: heard, others: true };
+        return { result: value === 'alone' || isMoved ? 'no_answer' : result, also: heard };
+      }
       throw e;
     }
   }
@@ -516,14 +524,25 @@ export class Sonos {
   }
   async #join(p: Player, other: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
     const { lead } = await this.#playbackGroup(other, ask);
-    if (lead.ref === p.ref) return 'confirmed';
-    const isThere = async (): Promise<boolean> => (await p.source()).follows === lead.ref;
+    const isThere = async (): Promise<boolean> => {
+      if (lead.ref !== p.ref && (await p.source()).follows !== lead.ref) return false;
+      await this.#joined(p, lead, other.ref);
+      return true;
+    };
     if (await isThere()) return 'confirmed';
     const { refs } = await this.#group(other, lead, undefined, p);
     const check = () => this.#group(other, lead, refs, p);
     await this.#allWithin([p.ref], ask, w, check);
     const { affected } = await check();
     return this.#sure(() => p.follow(affected, lead.ref), isThere);
+  }
+  /** The source can name the new leader while the two rooms still play apart. */
+  async #joined(p: Player, lead: Player, other: string): Promise<Group> {
+    const groups = await p.groups();
+    const group = groupFor(groups, p.ref);
+    if (group?.lead !== lead.ref || groupFor(groups, lead.ref) !== group || groupFor(groups, other) !== group)
+      throw new ConnectionError('bad_answer');
+    return group;
   }
   async #playbackGroup(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
     const playing = await leadOf(p, ask);
@@ -761,7 +780,10 @@ async function leadOf(p: Player, ask: AskPlayer): Promise<{ lead: Player; source
 async function playsOf(lead: Player): Promise<JsonObject | null> {
   const play = await lead.transport();
   if (play === 'changing') return null;
-  const [source, track] = [await lead.source(), await lead.track()];
+  // A refresh can see a room listed alone before its source has stopped following the old leader.
+  const source = await lead.source();
+  if (source.follows !== undefined) return null;
+  const track = await lead.track();
   const radio = isRadio(source.uri);
   const [title, by] = TV.test(source.uri)
     ? ['TV', undefined]
