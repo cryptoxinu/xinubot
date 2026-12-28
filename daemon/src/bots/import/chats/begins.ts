@@ -106,13 +106,12 @@ function namesOfGone(keyed: Keyed, begins: readonly string[]): string[] {
 /** Which of these names say that this one was removed: a shorter state of it, the same one, or a longer one. */
 export function namesToAsk(r: Reader, begins: readonly string[]): string[] {
   const keyed = digests(r);
-  return begins.flatMap((b, n) =>
-    b.split(':', 2)
-      .flatMap((field) => field.split('.'))
-      .flatMap((mark) =>
-        n === begins.length - 1 ? [ended(keyed, mark), wentOn(keyed, mark)] : [ended(keyed, mark)],
-      ),
-  );
+  return begins.flatMap((b, n) => {
+    const marks = b.split(':', 2).flatMap((field) => field.split('.'));
+    return marks.flatMap((mark) =>
+      n === begins.length - 1 ? [ended(keyed, mark), wentOn(keyed, mark)] : [ended(keyed, mark)],
+    );
+  });
 }
 /** Only an earlier count without openings asks for this exact match. A later export with its own
  * id and time must not inherit a purge just because another conversation had the same words. */
@@ -175,9 +174,8 @@ function survivingNames(
 /** Older rows have a single mark per step, sometimes none. Read their evidence before the purge clears it. */
 export function namesByKey(r: Reader, chats: readonly string[], lengths?: Gone[]): Map<string, string[]> {
   const row = r.prepare(
-    `SELECT key, said_begins, said_digest, said_count,
-       (SELECT space FROM imported_chats WHERE chat = i.key LIMIT 1) AS space
-     FROM import_items i WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1`,
+    `SELECT key, said_begins, said_digest, said_count
+     FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1`,
   );
   const keyed = digests(r);
   return new Map(

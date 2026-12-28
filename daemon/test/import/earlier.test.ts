@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { countedIn } from '../../src/bots/import/chats/counted.ts';
 import { handedIn, putInput } from '../../src/bots/import/handed.ts';
+import { Keys } from '../../src/bots/import/keys.ts';
 import {
   type ImportLab,
   breaksAt,
@@ -62,7 +63,7 @@ test('chats.earlier: a waiting archive and its report follow a legacy prefix pur
 });
 
 /** The waiting input itself held four fields per conversation before 0176. */
-function earlierCount(x: ImportLab, id: string): void {
+function earlierCount(x: ImportLab, id: string, oldKey?: string): void {
   const blobs = x.d.host.port('blobs');
   const [row] = x.d.rows('SELECT source_blob FROM imports WHERE id = ?', id);
   const blob = String(row?.['source_blob']);
@@ -73,7 +74,7 @@ function earlierCount(x: ImportLab, id: string): void {
   const counted = Object.fromEntries(
     [...files].map(([path, { chats, beyond }]) => [
       path,
-      { chats: chats.map((c) => [c.key, c.count, c.digest, c.name]), beyond },
+      { chats: chats.map((c) => [oldKey ?? c.key, c.count, c.digest, c.name]), beyond },
     ]),
   );
   x.d.store.tx((tx) => {
@@ -150,11 +151,15 @@ test('chats.earlier: a four-field count distinguishes equal transcripts with dif
   const x = await importStart(t);
   const same = file('Noon.');
   const other = same.replace('"main"', '"harbour"');
-  const archive = await x.upload(oldZip({ 'sessions/Zorvelin.json': same }));
+  const renamed = 'sessions/Zorvelin.json';
+  const archive = await x.upload(oldZip({ [renamed]: same }));
   const separate = await x.upload(oldZip({ 'sessions/quay.json': other }));
   const a = await x.bring({ archive });
   const b = await x.bring({ archive: separate });
-  earlierCount(x, a.id);
+  // Before 1405 even a timed id was counted under the file's path.
+  const opening = JSON.stringify(['main', '2026-05-02T07:00:00Z', 'owner', 'When is the tide?']);
+  const oldKey = x.d.store.readTx((r) => new Keys('', () => 0).of(r, renamed, opening, 'chat:work'));
+  earlierCount(x, a.id, oldKey);
   earlierCount(x, b.id);
   earlierReports(x);
   await bringAgain(x, { root: oldFolder(t, { [path]: same }) });
