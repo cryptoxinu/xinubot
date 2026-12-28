@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { given } from '../../src/vault/given.ts';
 import { recognise } from '../../src/vault/recognise.ts';
+import { tokens } from '../../src/vault/text.ts';
 import { finds } from '../support/spellings.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import { everywhere, requests, says } from './catch-lab.ts';
@@ -38,7 +40,7 @@ test('vault.given: a made-up value that is handed over for a device or an accoun
   assert.deepEqual(missed, []);
 });
 
-test('vault.given: names, settings, models and addresses beside the same things stay', () => {
+test('vault.given: names, settings, models and addresses beside the same things are none of this rule', () => {
   const taken = [
     'use WPA3-Personal for the router',
     'use the RT-AX88U for the router',
@@ -59,7 +61,10 @@ test('vault.given: names, settings, models and addresses beside the same things 
     'the new laptop came with Windows11',
     'write otter-lagoon-58 into the file',
     'rename the branch to otter-lagoon-58 before lunch',
-  ].flatMap((text) => (secretsIn(text).length === 0 ? [] : [{ text, is: secretsIn(text) }]));
+  ].flatMap((text) => {
+    const is = given(text, tokens(text)).map((f) => text.slice(f.start, f.end));
+    return is.length === 0 ? [] : [{ text, is }];
+  });
   assert.deepEqual(taken, []);
 });
 
