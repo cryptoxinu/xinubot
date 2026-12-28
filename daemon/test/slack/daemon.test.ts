@@ -322,6 +322,60 @@ test('slack.connect: without a sign-in nothing is asked of Slack, and the bot sa
   );
 });
 
+test('daemon.slack_retry: a queued mention waits for membership and starts once', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, there, web, account } = x;
+  await x.sign('starts_work', true);
+  const app = automationApp(d.phone);
+  const made = await app.put(
+    automation({
+      ...{ slug: 'watch', name: 'When named', prompt: 'Read Slack.', tools: ['slack'] },
+      trigger: {
+        ...{ kind: 'message', account },
+        filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
+      },
+    }),
+  );
+  if (!made.free) await app.enable(made.ref);
+  const place = () => {
+    const [row] = d.rows("SELECT state ->> '$.places.C0TEAM' AS place FROM watches WHERE source = 'message:slack'");
+    return row?.['place'];
+  };
+  await until('the first look', () => typeof place() === 'string');
+  const post = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
+  const membership = (confirmed: boolean) => {
+    const channel = confirmed ? { id: 'C0TEAM', is_member: true } : { id: 'C0TEAM' };
+    web.set('slack.com/api/conversations.info', {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, channel }),
+    });
+  };
+  membership(false);
+  const occurrences = () =>
+    d.rows("SELECT id, state, unknown_since, run_id FROM occurrences WHERE automation = 'watch'");
+  await d.waited(MINUTE + 1000);
+  await until('the first confirmation', () =>
+    occurrences().some((o) => o['unknown_since'] !== null || o['state'] !== 'due'),
+  );
+  assert.equal(place(), post.ts);
+  const queued = occurrences()[0] ?? assert.fail();
+  assert.equal(queued['state'], 'due');
+  assert.equal(typeof queued['unknown_since'], 'number');
+  assert.equal(queued['run_id'], null);
+  membership(true);
+  await d.waited(MINUTE + 1000);
+  await until('the same firing finishes', () => occurrences()[0]?.['state'] === 'done');
+  assert.equal(typeof occurrences()[0]?.['run_id'], 'string');
+  const later = there.say('C0TEAM', OWNER, 'Done');
+  await d.waited(MINUTE + 1000);
+  await until('another look', () => place() === later.ts);
+  assert.deepEqual(
+    occurrences().map((o) => o['id']),
+    [queued['id']],
+  );
+  assert.ok(there.asked.some((a) => a.method === 'conversations.replies' && a.args['ts'] === post.ts));
+});
+
 test('daemon.reading_health: three unavailable checks appear in Health until Slack answers again', async (t) => {
   const x = await slackDaemon(t);
   const { d, there, account } = x;

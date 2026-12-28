@@ -305,7 +305,52 @@ test('digest.cancel_lookup: a cancelled run cannot retire a room from a late ans
   }
 });
 
-for (const part of ['list', 'lookup']) {
+for (const action of ['pause', 'disable'] as const) {
+  test(`digest.stop_gate: a late departure after ${action} cannot change the signed room`, async (t) => {
+    const byId = action === 'disable';
+    const x = await digestRun(t, byId ? ['C0TEAM'] : undefined);
+    const { d, there, web, gathers } = x;
+    const stillOpen = await reopenTeam(x);
+    assert.equal(await gathers(), 'gated_out');
+    const saved = () => d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/slack'");
+    const before = saved();
+    assert.equal(before.length, 1);
+    const room = there.rooms.get('C0TEAM') ?? assert.fail();
+    there.say(room.id, DANA, 'Still unread');
+    if (byId)
+      web.set('slack.com/api/users.conversations', {
+        type: 'application/json',
+        body: JSON.stringify({ ok: true, channels: [null] }),
+      });
+    const release = Promise.withResolvers<void>();
+    let waiting = false;
+    there.before = async (method) => {
+      if (method !== (byId ? 'conversations.info' : 'users.conversations')) return;
+      waiting = true;
+      await release.promise;
+    };
+    const result = gathers();
+    try {
+      await until('membership lookup in the gate', () => waiting);
+      await automationApp(d.phone).state('slack', action);
+      const due = d.rows(
+        "SELECT started_at FROM occurrences WHERE automation = 'slack' AND state = 'due'",
+      );
+      assert.equal(typeof due[0]?.['started_at'], 'number');
+      room.members = [DANA];
+      release.resolve();
+      assert.equal(await result, 'skipped');
+      stillOpen();
+      assert.deepEqual(saved(), before);
+      assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'digest'"), []);
+    } finally {
+      release.resolve();
+      there.mends();
+    }
+  });
+}
+
+for (const part of ['list', 'lookup', 'cursor']) {
   test(`digest.incomplete: an incomplete ${part} preserves the opening and the next run reads the message`, async (t) => {
     const x = await digestRun(t, part === 'lookup' ? ['C0TEAM'] : undefined);
     const { d, there, web, gathers, reads, next, account } = x;
@@ -321,12 +366,14 @@ for (const part of ['list', 'lookup']) {
     await d.waited(1000);
     const post = there.say('C0TEAM', DANA, '<@U0SAM> Still waiting');
     await d.waited(1000);
-    const list = (channels: unknown[]) =>
+    const list = (channels: unknown[], next_cursor: unknown = '') =>
       web.set('slack.com/api/users.conversations', {
         type: 'application/json',
-        body: JSON.stringify({ ok: true, channels }),
+        body: JSON.stringify({ ok: true, channels, response_metadata: { next_cursor } }),
       });
-    list(part === 'list' ? [{ name: 'team' }, { id: 'C0PLAN' }, { id: 'D0DANA', is_im: true }] : [null]);
+    const others = [{ id: 'C0PLAN' }, { id: 'D0DANA', is_im: true }];
+    if (part === 'cursor') list(others, 42);
+    else list(part === 'list' ? [{ name: 'team' }, ...others] : [null]);
     web.set('slack.com/api/conversations.info', {
       type: 'application/json',
       body: JSON.stringify({ ok: true, channel: { id: 'C0TEAM', is_channel: true } }),
@@ -337,7 +384,7 @@ for (const part of ['list', 'lookup']) {
     stillOpen();
     assert.equal(result, 'done');
     assert.equal(d.script.seen.length, asked);
-    list([{ id: 'C0TEAM' }, { id: 'C0PLAN' }, { id: 'D0DANA', is_im: true }]);
+    list([{ id: 'C0TEAM' }, ...others]);
     const ref = `${account}/C0TEAM/${post.ts}`;
     next.push(
       reads,

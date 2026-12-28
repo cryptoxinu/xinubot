@@ -443,6 +443,31 @@ test('slack.defer: only the temporarily refused key waits for confirmation', asy
   }
 });
 
+test('slack.confirm_membership: only an unresolved message waits after the watch advances', async (t) => {
+  const { x, w, account } = await ready(t);
+  const post = (id: string) => `slack:${account}:${id}:${x.there.say(id, DANA, 'Question').ts}`;
+  const pending = post('C0TEAM');
+  const left = post('C0PLAN');
+  const here = post('D0DANA');
+  const keys = await w.look();
+  assert.deepEqual(keys, [pending, left, here]);
+  assert.deepEqual(await w.look(), []);
+  let resolved = false;
+  x.web.set('slack.com/api/conversations.info', (_, r) => {
+    const id = new URL(r.path, 'https://slack.com').searchParams.get('channel');
+    const channel = id === 'C0TEAM' && !resolved ? { id } : { id, is_member: id !== 'C0PLAN' };
+    return { type: 'application/json', body: JSON.stringify({ ok: true, channel }) };
+  });
+  const confirm = (wanted: readonly string[]) =>
+    x.soon(w.source.confirm?.(w.watch, wanted, new AbortController().signal) ?? assert.fail());
+  const first = await confirm(keys);
+  assert.deepEqual(first.keys, [here]);
+  assert.deepEqual(first.later, [pending]);
+  resolved = true;
+  assert.deepEqual((await confirm(first.later)).keys, [pending]);
+  assert.deepEqual(await w.look(), []);
+});
+
 test('slack.first_open: the first readable look begins at reopening', async (t) => {
   const x = await slackStart(t);
   const account = await x.link();
