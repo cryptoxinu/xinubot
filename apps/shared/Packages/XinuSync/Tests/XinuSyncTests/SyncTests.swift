@@ -516,6 +516,27 @@ import XinuVerify
     await workspace.close()
   }
 
+  /// Whoever has given up on a word hears no answer to it. The connection that others use goes on.
+  @Test func aWordThatWasGivenUpClosesNoConnection() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn {
+      $0.holds = "/pause"
+      $0.lostRoutes = ["/pause": .max]
+    }
+    let before = await daemon.openings
+    let engine = workspace.engine
+    let word = Task { try await engine.now(Mutation(kind: .other, route: "POST /pause")) }
+    try await eventually("it is on its way") { await daemon.seen.contains { $0.path == "/pause" } }
+    word.cancel()
+    await daemon.letGo()
+    await #expect(throws: NoWord()) { try await word.value }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(workspace.link == .live)
+    #expect(await daemon.openings == before)
+    await workspace.close()
+  }
+
   /// The Mac did it, and its answer never came. Nobody may say then that nothing was done.
   @Test func whatLeftAndWasNotAnsweredIsNotCalledUndone() async throws {
     let daemon = FakeDaemon()
