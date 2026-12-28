@@ -127,14 +127,17 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 23);
+  assert.equal(own.length, 27);
   for (const { id, route, path } of own) {
-    const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
+    const byName = ['POST /devices/enrol', 'POST /lock/pin', 'POST /lock/let-back'];
+    const field = byName.includes(id) ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
     let op = 0;
     const call = async (signed: unknown, from = phone): Promise<unknown> => {
       const body: JsonObject = { ...sampleBody(id), clientOpId: `op-${kind}-${op++}` };
       delete body[field];
+      // The PIN of before and the recovery key stand for a signature.
+      for (const other of ['old', 'recoveryKey']) delete body[other];
       if (signed !== undefined) body[field] = signed as JsonObject;
       const answer = await from.raw(route.method, path, body);
       return answer.status < 400 ? 'done' : answer.body['code'];
@@ -175,6 +178,10 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
 });
 
 const SIGNED: Record<string, JsonObject> = {
+  lock: { isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+  pin: { purpose: 'off' },
+  let_back: { lockedDevice: 'dev_1' },
+  unlock_key: { pub: 'x' },
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
   limit: { limit: 'day', ceilingMicro: 1 },
   proposal: { proposalId: 'prp_1', diffDigest: 'ab', confirmReplace: false },

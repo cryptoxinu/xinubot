@@ -1,6 +1,7 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
+import { isMixed } from './closed-app.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -16,9 +17,11 @@ import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
+import { answerOf, isAnswered, mayGoByOrder, peopleOf } from './owner-order.ts';
+import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
-import type { Decision } from './types.ts';
+import type { Decision, OwnOrder } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
 export const MAX_SHOWN_BYTES = 64 * 1024;
@@ -45,10 +48,58 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
 /**
  * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
  * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
- * order of the owner would let it go.
+ * order of the owner would let it go. `isUnkept`: it came while the app was closed and could not be kept for the owner, so
+ * they are asked on a card.
  */
-export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
-  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
+export function judge(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true; isUnkept?: true },
+): Judged {
+  const judged = judgeAlone(c, o);
+  const asking = judged.log.filter((l) => l.answer === 'ask');
+  if (judged.decision.answer !== 'ask' || !mayGoByOrder(c)) return judged;
+  if (!asking.every((x) => isAnswered(c, x))) return judged;
+  const { own } = c.a;
+  if (o.asIfInSession === true) return asOrdered(c, judged, null);
+  if (own !== undefined && answerOf(c).answer === 'ordered') return asOrdered(c, judged, own);
+  const standing = standingOrderOf(c, asking);
+  return standing === null ? judged : asOrdered(c, judged, standing, 'order.routine');
+}
+
+/** The owner has ordered it in their open app, now or with the routine, so what would have asked them is answered (R-703). */
+function asOrdered(
+  c: Case,
+  judged: Judged,
+  own: OwnOrder | null,
+  ruleId: 'order.session' | 'order.routine' = 'order.session',
+): Judged {
+  const { store, audience } = judged.decision;
+  const rule = { step: 7, ruleId } as const;
+  return {
+    decision: {
+      ...{
+        answer: 'allow',
+        floor: false,
+        rules: [rule],
+        covers: [],
+        earlier: judged.decision.earlier,
+        choices: [],
+      },
+      ...(store === undefined ? {} : { store }),
+      ...(audience === undefined ? {} : { audience }),
+      ...(own === null ? {} : { own: { ...own, sentTo: peopleOf(c).sort() } }),
+    },
+    log: [...judged.log.filter((l) => l.answer !== 'ask'), { ...rule, answer: 'allow' }],
+    limited: null,
+    outward: judged.outward,
+  };
+}
+
+function judgeAlone(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; isUnkept?: true },
+): Judged {
+  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false, isUnkept: o.isUnkept === true });
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
@@ -64,7 +115,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
-  const floor = floorOf(c, access);
+  const floor = floorOf(c, access, o.isUnkept === true || isMixed(c));
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
   const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);

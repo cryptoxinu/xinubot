@@ -9,6 +9,7 @@ import type {
   Correspondents,
   Grants,
   OwnerAuthority,
+  OwnerOrder,
   Policy,
   TrustChange,
   TrustFeed,
@@ -48,6 +49,8 @@ import type { HostRules, PolicyHost } from './host-rules.ts';
 declare module '../host.ts' {
   interface PortMap {
     policy: Policy;
+    /** Whether the owner has ordered an act in their open app (R-708). */
+    ownerOrder: OwnerOrder;
     /** The same object as `audit`, with what only its owner and a purge need. */
     auditLog: AuditLog;
     contactsSent: ContactsSent;
@@ -75,3 +78,4 @@ declare module '../host.ts' {
     hostRules: Pick<HostRules, 'ask' | 'tell' | 'heard'>;
   }
 }
+export { setClosedHold } from './closed-app.ts';

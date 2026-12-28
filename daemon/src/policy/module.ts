@@ -34,6 +34,7 @@ import { promptPart } from '../prompt/parts.ts';
 import { registerFacts, setBotNames } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { type ReadOrder, orderReader } from './order-reader.ts';
+import { type ReadOwner, ownerReader } from './owner-reader.ts';
 import { ownerOutcome } from './owner-outcome.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
@@ -75,6 +76,8 @@ export function policyModule(o: {
   dir: DataDir;
   /** Who says which words of the owner order an act, in place of the model. */
   readOrder?: ReadOrder;
+  /** The same for an order in the owner's open app. */
+  readOwner?: ReadOwner;
 }): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
   const built = (): ReturnType<typeof build> => {
@@ -86,7 +89,7 @@ export function policyModule(o: {
     core: true,
     requires: ['labels', 'actionStates', 'signals', 'effects'],
     wire(h) {
-      parts = build(h, o.dir, o.readOrder);
+      parts = build(h, o);
     },
     async reconcile(h) {
       const p = built();
@@ -116,7 +119,7 @@ export function policyModule(o: {
   };
 }
 
-function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
+function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof policyModule>[0]) {
   const { clock, log } = h;
   const store = (): Host['store'] => h.store;
   const labels = () => h.port('labels');
@@ -135,9 +138,12 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   });
   const checks = { clock, audit, log, labels, ...where };
   const readOrder = given ?? orderReader(callParts(h, 'background'));
+  const readsOwner = readOwner ?? ownerReader(callParts(h, 'background'));
+  const hasModel = (): boolean => h.optional('modelClient') !== null;
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
-    readOrder: () => (given === undefined && h.optional('modelClient') === null ? null : readOrder),
+    readOrder: () => (given === undefined && !hasModel() ? null : readOrder),
+    readOwner: () => (readOwner === undefined && !hasModel() ? null : readsOwner),
   });
   const grants: StoredGrants = new StoredGrants({
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },
@@ -177,6 +183,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
 
   h.provide('gate', policy);
   h.provide('policy', policy);
+  h.provide('ownerOrder', policy);
   h.provide('audit', auditLog);
   h.provide('auditLog', auditLog);
   h.provide('decision', new Decisions({ clock, audit, states, newId, mandates }));

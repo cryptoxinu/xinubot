@@ -289,6 +289,7 @@ const SIGNED_KINDS = [
   ...['resolve', 'release', 'rollback', 'device', 'mandate', 'house_remove', 'house_no_heat', 'link_relay'],
   ...['site_fill', 'export', 'restart', 'call', 'answering', 'phone_line'],
   ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey'],
+  ...['unlock', 'lock', 'pin', 'let_back', 'unlock_key'],
 ] as const;
 
 const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];

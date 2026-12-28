@@ -51,6 +51,26 @@ export function mountTalk(p: Parts): void {
     },
   });
 
+  type Said = Pick<MessageRequest, 'clientOpId' | 'blocks' | 'session' | 'way'>;
+  /** The order as the app signed it, before the vault took anything out of it. */
+  const orderOf = ({ clientOpId: op, blocks, session, way }: Said, threadId: string, c: CallContext) => ({
+    ...{ deviceId: c.deviceId, op, threadId, words: blocks },
+    ...(session === undefined ? {} : { session }),
+    ...(way === undefined ? {} : { way }),
+  });
+  /** Whether the owner proved that these words are theirs, in the transaction that stores them (R-703). */
+  const proofOf = (t: Tx, said: Said, threadId: string, c: CallContext): { proof?: string } => {
+    const proof =
+      h()
+        .optional('ownerSessions')
+        ?.proofOf(t, orderOf(said, threadId, c)) ?? null;
+    return proof === null ? {} : { proof };
+  };
+
+  /** What came while the app was closed does not join work that the owner has ordered: it waits by itself (R-707). */
+  const waits = (t: Tx, threadId: string, proof: string | undefined) =>
+    h().optional('heldRequests')?.besideJob(t, threadId, proof) ?? null;
+
   /** The thread of a run that this device sees and that still takes something in. */
   function steered(r: Pick<Tx, 'prepare'>, runId: string, deviceId: string): string {
     const { threadId, active } = visibleRun(r, runId, deviceId);
@@ -60,6 +80,9 @@ export function mountTalk(p: Parts): void {
 
   function said(q: RouteInput<MessageRequest>, c: CallContext, how?: Again, last?: Taken): Promise<Taken> {
     const { clientOpId: op, blocks } = q.body;
+    h()
+      .optional('ownerSessions')
+      ?.check(orderOf(q.body, q.params['id'] ?? '', c));
     const m = { ...{ threadId: q.params['id'] ?? '', op }, blocks };
     // A word that stops a run waits for no other message.
     const isInLine = h().port('engine').stopsRun(m.threadId, blocks) === null;
@@ -79,17 +102,21 @@ export function mountTalk(p: Parts): void {
       const threadId = params['id'] ?? '';
       const stops = h().port('engine').stopsRun(threadId, taken.blocks);
       const { blocks } = taken;
+      // A word that stops asks for nothing, so it needs no proof either.
+      const { proof } = stops === null ? proofOf(t, body, threadId, c) : {};
       const beside =
         stops === null
-          ? h()
+          ? (waits(t, threadId, proof) ??
+            h()
               .optional('delegation')
-              ?.beside(t, { threadId, deviceId: c.deviceId, blocks, beside: isBeside })
+              ?.beside(t, { threadId, deviceId: c.deviceId, blocks, beside: isBeside }))
           : null;
       const m = {
         ...{ clientOpId, threadId },
         ...(beside == null ? {} : { beside: (messageId: string) => beside(t, messageId) }),
         ...(composerRev === undefined ? {} : { composerRev }),
         ...(stops === null ? {} : { stops }),
+        ...(proof === undefined ? {} : { proof }),
       };
       const response = { ...words.accept(t, c, m, taken), threadId, stops: stops !== null };
       return { status: 202, response, blind: isBlind(taken) };
@@ -104,6 +131,9 @@ export function mountTalk(p: Parts): void {
 
   const steers = (q: RouteInput<SteerRequest>, c: CallContext, how?: Again): Promise<Taken> => {
     const threadId = h().store.readTx((r) => steered(r, q.params['id'] ?? '', c.deviceId));
+    h()
+      .optional('ownerSessions')
+      ?.check(orderOf(q.body, threadId, c));
     const m = { threadId, op: q.body.clientOpId, blocks: q.body.blocks };
     return words.take(c, m, how);
   };
@@ -118,7 +148,15 @@ export function mountTalk(p: Parts): void {
       const taken = prepared as Taken;
       const runId = params['id'] ?? '';
       const threadId = steered(t, runId, c.deviceId);
-      const accepted = words.accept(t, c, { clientOpId: body.clientOpId, threadId }, taken);
+      const proof = proofOf(t, body, threadId, c);
+      const beside = waits(t, threadId, proof.proof);
+      const m = { clientOpId: body.clientOpId, threadId, ...proof };
+      const accepted = words.accept(
+        t,
+        c,
+        { ...m, ...(beside === null ? {} : { beside: (id) => beside(t, id) }) },
+        taken,
+      );
       // One that another run began leaves it to the next run, which the client is then told of.
       const response = { ...accepted, threadId, stops: false };
       return { status: 202, response, blind: isBlind(taken) };

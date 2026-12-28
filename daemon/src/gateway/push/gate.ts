@@ -21,6 +21,8 @@ const SAFETY = new Set([
   'audit_changed',
   // A door that a rule was to lock, or a stove that it was to switch off, did not say that it is done.
   'house_not_safe',
+  // Somebody tried to pass for the owner, or to get into one of their apps.
+  'who_tried',
   'outcome_unchecked',
   'outcome_unknown',
   // Somebody waits on the line for the owner, for some twenty seconds (R-697).
@@ -39,6 +41,8 @@ const WORTH_KNOWING = new Set([
   // Every bot stands still after a way back, and only the owner can help.
   'update_rest_waits',
   ...['sandbox_off', 'held_summary', 'away_report'],
+  // Asked while the app was closed: nothing is done before the owner says so.
+  'held_request',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
   // Somebody has called, and the bot has answered (R-698). Or it can answer and call nobody any more.

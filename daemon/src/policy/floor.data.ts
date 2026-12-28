@@ -32,6 +32,7 @@ export const FLOOR_CONDITIONS = {
   'floor.answers_invitation': 'This answers an invitation in your name.',
   'floor.leaves_list':
     'This asks a mailing list to take you off, and tells it that somebody reads this mailbox.',
+  'floor.while_closed': 'Part of what was asked came while your app was closed.',
   'floor.whole_series': 'This makes, changes or deletes a whole series.',
   'floor.many_events': 'This is about more than 20 events at once.',
   'floor.no_way_back': 'This cannot be undone from here.',

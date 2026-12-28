@@ -308,6 +308,23 @@ good(
 good('owner, purge', 'OwnerBody', owner('purge', { refs: [id('msg'), id('fct')] }));
 good('owner, resume', 'OwnerBody', owner('resume'));
 good('owner, restart of the Mac', 'OwnerBody', owner('restart', { expectedBackAt: 1_767_000_600_000 }));
+good(
+  'owner, the app is opened',
+  'OwnerBody',
+  owner('unlock', { sessionId: 'session-1', sessionPub: pointOf(other.publicKey) }),
+);
+good(
+  'owner, how the app locks',
+  'OwnerBody',
+  owner('lock', { isOn: true, idleMinutes: 15, alsoPin: false, passcode: true, pausesStanding: false }),
+);
+good('owner, a new PIN', 'OwnerBody', owner('pin', { purpose: 'set' }));
+good('owner, a locked device opens again', 'OwnerBody', owner('let_back', { lockedDevice: id('dev') }));
+good(
+  'owner, the code of the device opens',
+  'OwnerBody',
+  owner('unlock_key', { pub: pointOf(other.publicKey) }),
+);
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
   'owner, a relay of its own',
