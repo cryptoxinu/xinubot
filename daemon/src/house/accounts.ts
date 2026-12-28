@@ -111,7 +111,7 @@ export interface NearQuestion extends ServiceAsk {
 /** `most`: of a volume, what it may not go above. `isNight`: what plays along is held down by night as well. */
 export type MakerAct = Requests['act']['params'] & { most?: number; isNight?: true; request?: object };
 /** `words`: why it could not be done, where that is known. */
-export type MakerDone = Done & { at: number; words?: string };
+export type MakerDone = (Done | SonosDone) & { at: number; words?: string };
 export interface NearWay {
   /** The network in which the server stands now. Throws away from home. */
   home: () => Home;

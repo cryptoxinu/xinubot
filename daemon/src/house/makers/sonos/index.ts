@@ -8,7 +8,7 @@ import type { Done, Thing } from '../../describe/run.ts';
 import { type Value, shownText } from '../../model.ts';
 import { PLACES } from '../../nears.ts';
 import { stepped } from '../../volume.ts';
-import { NOTHING_LINED_UP, NO_STATION, notTurnedDown } from '../../words.ts';
+import { NOTHING_LINED_UP, NO_STATION, listed, notTurnedDown } from '../../words.ts';
 import {
   type AskPlayer,
   type Group,
@@ -75,8 +75,26 @@ export interface SonosWish {
   allowed: (ref: string) => Allowed;
 }
 /** `others`: more speakers than this one are something else now. `words`: why it could not be done. */
-export type SonosDone = Done & { others?: true; words?: string };
+export type SonosDone = Omit<Done, 'result'> & { result: Said | 'failed'; others?: true; words?: string };
 class CannotDo extends Error {}
+class PartialStart extends Error {}
+
+/** Leave room in the 300 characters of an outcome for both what changed and why nothing began. */
+function partialStart(lower: string[], unsure: string[], loud: string[], silent: string[]): string {
+  const groups = [lower, unsure, loud, silent].filter((names) => names.length > 0);
+  // The five sentences below use at most 130 characters besides the names.
+  const space = (300 - 130) / groups.length;
+  const rooms = (names: string[]): string => {
+    const all = listed(names);
+    return all.length <= space ? all : `${names.length} speaker${names.length === 1 ? '' : 's'}`;
+  };
+  const lines = ['Playback did not start.'];
+  if (lower.length > 0) lines.push(`I turned down ${rooms(lower)}.`);
+  if (unsure.length > 0) lines.push(`I may have turned down ${rooms(unsure)} but couldn't check.`);
+  if (loud.length > 0) lines.push(`${rooms(loud)} stayed too loud.`);
+  if (silent.length > 0) lines.push(`I couldn't check ${rooms(silent)}.`);
+  return lines.join(' ');
+}
 
 /** Nobody there, or nobody who speaks so, or its program has ended. */
 const isSilent = (e: unknown): boolean =>
@@ -207,6 +225,7 @@ export class Sonos {
         ? { result, also: [] }
         : { result, ...(await this.#after(p, ask, w)) };
     } catch (e) {
+      if (e instanceof PartialStart) return { result: 'failed', also: [], others: true, words: e.message };
       if (e instanceof CannotDo) return { result: 'refused', also: [], words: e.message };
       if (e instanceof PlayerSaidNo) return { result: 'refused', also: [] };
       if (isSilent(e)) return { result: 'no_answer', also: [] };
@@ -349,24 +368,57 @@ export class Sonos {
    */
   async #allWithin(refs: readonly string[], ask: AskPlayer, w: SonosWish): Promise<void> {
     const [tooLoud, unheard]: [string[], string[]] = [[], []];
+    const [lower, unsure]: [string[], string[]] = [[], []];
+    let ownError: unknown;
     await atOnce(ASK_AT_ONCE, refs, async (ref) => {
       const { name, most } = w.allowed(ref);
-      const work = this.#lowered(new Player(ref, ask), most);
+      const p = new Player(ref, ask);
+      let expired = false;
+      let sent = false;
+      let checked = false;
+      const lowerIfNeeded = async (): Promise<boolean> => {
+        const before = await p.volume();
+        // A read can come back after the deadline. It must not start a write then.
+        if (expired || before <= most) return true;
+        const set = async (): Promise<void> => {
+          sent = true;
+          try {
+            await p.setVolume(most);
+          } catch (e) {
+            if (!isSilent(e)) sent = false;
+            throw e;
+          }
+        };
+        const isLow = async (): Promise<boolean> => {
+          const now = await p.volume();
+          checked = true;
+          if (!expired && now < before) lower.push(name);
+          return now <= most;
+        };
+        return (await this.#sure(set, isLow)) === 'confirmed';
+      };
       try {
-        const late = (): Error => new ConnectionError('server_unreachable');
+        const late = (): Error => {
+          expired = true;
+          return new ConnectionError('server_unreachable');
+        };
         // The one that was asked has the time of the act, and its silence is that of the act.
+        const work = lowerIfNeeded();
         const isLow = await (ref === w.ref ? work : withDeadline(this.#clock, QUIET_MS, work, late));
         if (!isLow) tooLoud.push(name);
       } catch (e) {
-        if (ref === w.ref || !isItsOwn(e)) throw e;
-        unheard.push(name);
+        if (!isItsOwn(e)) throw e;
+        // Even a refusal from the room that was asked must wait for the other rooms' writes.
+        if (ref === w.ref) ownError = e;
+        if (checked) tooLoud.push(name);
+        else if (sent) unsure.push(name);
+        else unheard.push(name);
       }
     });
+    if (unsure.length > 0 || (lower.length > 0 && tooLoud.length + unheard.length > 0))
+      throw new PartialStart(partialStart(lower, unsure, tooLoud, unheard));
+    if (ownError instanceof Error) throw ownError;
     if (tooLoud.length + unheard.length > 0) throw new CannotDo(notTurnedDown(tooLoud, unheard));
-  }
-  async #lowered(p: Player, most: number): Promise<boolean> {
-    const isLow = async (): Promise<boolean> => (await p.volume()) <= most;
-    return (await isLow()) || (await this.#sure(() => p.setVolume(most), isLow)) === 'confirmed';
   }
   /** What it does once it has made up its mind. */
   async #soon(isSo: () => Promise<boolean>): Promise<boolean> {
