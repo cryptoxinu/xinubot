@@ -338,6 +338,27 @@ test('stream.states_in_a_gap: a state counts until the socket has taken it, and 
   assert.equal(other.socket.closed, null, 'nine megabytes, never more than one of them waiting');
 });
 
+test('stream.two_places: two questions for the place that wait for one socket both arrive', async (t) => {
+  const { g, phone } = await paired(t);
+  for (let i = 0; i < 160; i++) event(g, 'y'.repeat(100_000));
+  const { socket, streams } = over(t, g, phone.id, 0);
+  const asks = ['one', 'two'].map((askId) => ({
+    ...{ askId, runId: `run_${askId}`, purpose: 'weather', revision: 1, until: 9e12 },
+  }));
+  for (const payload of asks) streams.ask(phone.id, { type: 'place.asked', payload } as never);
+  const isAsk = ({ text }: { text: string }): boolean => text.includes('"place.asked"');
+  assert.equal(socket.sent.some(isAsk), false, 'the socket is still busy with something else');
+  const came: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    came.push(...socket.sent.filter(isAsk).map(({ text }) => text));
+    socket.take();
+  }
+  assert.deepEqual(
+    came.map((text) => (JSON.parse(text) as { payload: { askId: string } }).payload.askId),
+    ['one', 'two'],
+  );
+});
+
 test('stream.shutdown: the sockets are closed with 1001', async (t) => {
   const { g, phone } = await paired(t);
   await phone.connect();
