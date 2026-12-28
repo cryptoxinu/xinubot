@@ -13,7 +13,15 @@ import {
 import { eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
-import { SlackBusy, SlackRefused, SlackRoomGone, cursorIn, type ReadOptions, type SlackApi } from './api.ts';
+import {
+  type PageOptions,
+  type ReadOptions,
+  type SlackApi,
+  SlackBusy,
+  SlackRefused,
+  SlackRoomGone,
+  cursorIn,
+} from './api.ts';
 import { Membership } from './membership.ts';
 import { callsMany, idsIn, readable } from './text.ts';
 import {
@@ -250,7 +258,7 @@ export class SlackConnector {
     return rooms;
   }
 
-  /** Order each history or thread lookup against the picker and any other watch of this sign-in. */
+  /** Order each history or reply page against the picker and any other watch of this sign-in. */
   watchRead(a: Account, check: MembershipOptions): WatchRead {
     const rooms = this.#membership(a);
     return async (id, ask) => {
@@ -429,7 +437,7 @@ export class SlackConnector {
     of: Conversation,
     threadTs: string,
     after: string,
-    o: ReadOptions = {},
+    o: PageOptions = {},
   ): Promise<{ all: Read[]; upTo: string | null }> {
     const first = await this.#replies(c, a, of, threadTs, { ...o, most: MOST_REPLIES });
     if (first.isWhole) return { all: await this.read(c, a, of, first.items.filter(isSaid), o), upTo: null };
@@ -446,7 +454,7 @@ export class SlackConnector {
     a: Account,
     of: Conversation,
     threadTs: string,
-    { after, ...q }: { after?: string; most: number } & ReadOptions,
+    { after, ...q }: { after?: string; most: number } & PageOptions,
   ): Promise<{ items: RawMessage[]; isWhole: boolean }> {
     mustBeTs(threadTs);
     return this.#p.api.all(
