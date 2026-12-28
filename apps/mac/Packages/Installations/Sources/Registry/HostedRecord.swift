@@ -61,6 +61,9 @@ public struct HostedRecord: Codable, Sendable, Equatable {
   /// The names that `add` gives. A record with others was not written by it, so no act runs on it.
   public static func accountName(_ generation: Int) -> String { "xinuhosted\(generation)" }
   public static func volumeName(_ generation: Int) -> String { "XinuHosted\(generation)" }
+  static func isVolumeName(_ name: String) -> Bool {
+    Int(name.dropFirst("XinuHosted".count)).map { $0 > 0 && volumeName($0) == name } ?? false
+  }
 
   /// Whether every field is one that `add` can have written, for the file it stands in.
   public func isWhole(as generation: Int) -> Bool {

@@ -238,7 +238,10 @@ public struct WardenRound {
   let registry: Registry
   var warden: Warden
   var written: (level: HostLevel, at: Int)?
+  /// What the homes take is counted file by file, so it is asked seldom.
+  var homes: [Int: (mb: Int, at: Int)] = [:]
   static let writeMs = 60 * 1000
+  static let homeMs = 10 * 60 * 1000
 
   public init(_ system: any HostSystem, _ paths: HostPaths = .standard) {
     self.system = system
@@ -248,31 +251,36 @@ public struct WardenRound {
   }
 
   public mutating func step(wait: (Int) -> Void) throws {
-    let accounts = try system.accounts()
-    let volumes = try system.volumes()
+    let now = system.now()
     var seen: [WardenLook.Account] = []
     for case .hosted(let record) in try registry.entries() {
       // An account that is another one by now is not ours to stop.
       guard
-        let account = accounts.first(where: { $0.uid == record.uid }),
+        let account = try system.account(uid: record.uid),
         account.uuid.uppercased() == record.accountUUID.uppercased(),
         account.name == record.account, !account.isAdmin
       else { continue }
       seen.append(
         .init(
           record: record, signedIn: try system.isSignedIn(record.uid),
-          volumeMounted: volumes.contains {
-            $0.uuid.uppercased() == record.volumeUUID.uppercased() && $0.openAt == record.dataRoot
-          },
+          volumeMounted: system.isOpen(record.volumeUUID, at: record.dataRoot),
           processes: try system.processes(
             of: record.uid, releases: record.releaseDir, data: record.dataRoot),
-          homeMB: try system.homeMB(account)))
+          homeMB: homeMB(account, record.generation, now)))
     }
     let look = WardenLook(at: system.now(), room: try system.room(), accounts: seen)
     let deeds = warden.look(look)
     // Said first: whoever is asked to end learns why.
     try write(look, deeds)
     for deed in deeds { try act(deed, wait) }
+  }
+
+  /// One that cannot be counted now keeps what was counted last.
+  private mutating func homeMB(_ account: HostAccount, _ generation: Int, _ now: Int) -> Int {
+    if let known = homes[generation], now - known.at < Self.homeMs { return known.mb }
+    let mb = (try? system.homeMB(account)) ?? homes[generation]?.mb ?? 0
+    homes[generation] = (mb, now)
+    return mb
   }
 
   private mutating func write(_ look: WardenLook, _ deeds: [WardenDeed]) throws {

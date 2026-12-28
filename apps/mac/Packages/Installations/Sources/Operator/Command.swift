@@ -317,7 +317,7 @@ public final class Command {
       bound.record.off = nil
       try registry.write(bound.record)
       if try system.isSignedIn(bound.record.uid) {
-        try system.startSession(bound.account, job: signInJob(bound.account))
+        try system.startSession(bound.account, job: Self.signInJob(bound.account))
       }
     }
     if wasWarden {
@@ -330,7 +330,7 @@ public final class Command {
     )
   }
 
-  func signInJob(_ account: HostAccount) -> String {
+  static func signInJob(_ account: HostAccount) -> String {
     "\(account.home)/Library/LaunchAgents/local.xinubot.hosted.plist"
   }
 

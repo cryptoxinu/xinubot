@@ -73,11 +73,15 @@ public protocol HostSystem {
 
   func account(named name: String) throws -> HostAccount?
   func accounts() throws -> [HostAccount]
+  /// Asked every five seconds, so it starts no program. The same is true of `isOpen`, `isSignedIn`, `processes` and `room`.
+  func account(uid: UInt32) throws -> HostAccount?
   /// A standard account outside of the group `staff`, with a home of mode 0700. The operator types its password.
   func makeAccount(named name: String, fullName: String) throws -> HostAccount
   func deleteAccount(_ account: HostAccount) throws
 
   func volumes() throws -> [HostVolume]
+  /// Whether this volume, and no other, is open there.
+  func isOpen(_ volumeUUID: String, at place: String) -> Bool
   /// Encrypted, with the secret from this file on its standard input, never as an argument.
   func makeVolume(named name: String, limitGB: Int, keyFile: String) throws -> HostVolume
   func makeKey(at path: String) throws

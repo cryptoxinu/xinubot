@@ -82,7 +82,9 @@ extension Command {
         op: UUID().uuidString.lowercased(), from: last.to, to: before, step: .ready,
         ranBefore: last.ranBefore)
       try turn(bound, &journal, to: before, step: .back)
-      if journal.ranBefore { try system.startSession(bound.account, job: signInJob(bound.account)) }
+      if journal.ranBefore {
+        try system.startSession(bound.account, job: Self.signInJob(bound.account))
+      }
     }
     talk.say("back")
   }
@@ -107,7 +109,7 @@ extension Command {
     let generation = bound.record.generation
     guard journal.ranBefore else { return "in place. It was not running, so it was not started" }
     let since = system.now()
-    try system.startSession(bound.account, job: signInJob(bound.account))
+    try system.startSession(bound.account, job: Self.signInJob(bound.account))
     while system.now() - since < Self.healthyWithinMs {
       if let status = status(bound.record), let at = status.at, at >= since,
         status.state == .running, status.appVersion == journal.to

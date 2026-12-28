@@ -61,6 +61,10 @@ final class FakeHost: HostSystem {
   func now() -> Int { clock }
   func account(named name: String) throws -> HostAccount? { all.first { $0.name == name } }
   func accounts() throws -> [HostAccount] { all }
+  func account(uid: UInt32) throws -> HostAccount? { all.first { $0.uid == uid } }
+  func isOpen(_ volumeUUID: String, at place: String) -> Bool {
+    disks.contains { $0.uuid == volumeUUID && $0.openAt == place }
+  }
   func makeAccount(named name: String, fullName: String) throws -> HostAccount {
     try doing("makeAccount", name)
     let one = HostAccount(
