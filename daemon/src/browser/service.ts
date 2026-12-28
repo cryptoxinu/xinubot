@@ -935,8 +935,11 @@ export class Browser implements BrowserService {
       await this.running.stop(deadline);
     } finally {
       const left = Math.max(0, deadline - clock.now());
-      await withDeadline(clock, left * 0.9, Promise.all([begun, this.tabs.endAll()]), () =>
-        new XinuError('timeout', 'the browser did not finish closing its tabs'),
+      await withDeadline(
+        clock,
+        left * 0.9,
+        Promise.all([begun, this.tabs.endAll()]),
+        () => new XinuError('timeout', 'the browser did not finish closing its tabs'),
       );
     }
   }
