@@ -7,6 +7,7 @@ import type { Lost } from '../models/errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
 import { PER_REQUEST, type Pictures } from '../pictures/types.ts';
 import { automationForbidsTools } from '../policy/settings.ts';
+import { prefixTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -513,8 +514,8 @@ export class NativeRuntime implements AgentRuntime {
   }
   /** Limits in tokens of the provider, as tokens of the estimate. */
   #limits(turn: Turn, m: ModelInfo): ContextLimits {
-    const l = contextLimits(m, turn.kind);
     const ratio = this.#ratios.get(modelKey(m)) ?? 1;
+    const l = contextLimits(m, turn.kind, prefixTokens(this.#here().prefix) * ratio);
     const of = (n: number): number => Math.floor(n / ratio);
     return {
       ...{ output: l.output, betweenTurns: of(l.betweenTurns), withinRun: of(l.withinRun) },
@@ -526,7 +527,7 @@ export class NativeRuntime implements AgentRuntime {
   #measure(turn: Turn, info: ModelInfo, next: readonly Entry[] = turn.next) {
     const { prefix } = this.#here();
     const limits = this.#limits(turn, info);
-    const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
+    const fixed = prefixTokens(prefix);
     const volatile = tokensOf(withVolatile([], turn.volatile));
     const free = Math.max(0, limits.request - fixed - volatile);
     const all = [...this.#history, ...next];

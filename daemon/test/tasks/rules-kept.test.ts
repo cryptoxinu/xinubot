@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { requireRoom } from '../../src/bots/rules-text.ts';
+import { requireRoom, rulesText } from '../../src/bots/rules-text.ts';
 import { type TeachDay, calls, decidesBy, says, teachDay } from '../support/teach-day.ts';
 
 const RULES = 'bots/primary/corrections.md';
@@ -46,6 +46,35 @@ test('rules.room: each space has its own, and what was too much before may becom
   assert.throws(() => requireRoom(RULES, huge, ''), /is longer than/);
   // One that is there already keeps nothing else from being taken out.
   assert.doesNotThrow(() => requireRoom(RULES, huge, huge + file(1, 'work')));
+  // It counts characters as the owner sees them, and a face is one of them.
+  const faces = file(4, 'work', '\u{1F600}'.repeat(996));
+  assert.doesNotThrow(() => requireRoom(RULES, faces, ''));
+  assert.throws(() => requireRoom(RULES, file(5, 'work', '\u{1F600}'.repeat(996)), faces), full);
+});
+
+test('rules.whole: a list that was too long before there was a limit loses no rule without a word', () => {
+  const lines = Array.from(
+    { length: 6 },
+    (_, i) => `- 09:30 [work] Rule ${i}: ${'x'.repeat(990)} {src: msg_1; origin: owner}\n`,
+  );
+  const view = { read: () => lines.join('') } as never;
+  const text = rulesText(view, 'primary', 'work');
+  for (let i = 0; i < 6; i += 1) assert.match(text, new RegExp(`Rule ${i}: `));
+  assert.equal(rulesText(view, 'primary', 'personal'), '');
+});
+
+test('rules.every_way: the list is held to its length however the file is written, not only by a talk', async (t) => {
+  const d = await day(t);
+  const line = `- 09:30 [work] ${'x'.repeat(990)} {src: msg_1; origin: owner}\n`;
+  const put = (count: number): unknown =>
+    d.store.tx((tx) =>
+      d.host.port('homeRepo').commitIn(tx, {
+        ...{ verb: 'edit', origin: 'owner', actor: { kind: 'system', job: 'test' } },
+        files: [{ path: RULES, text: line.repeat(count) }],
+      }),
+    );
+  assert.doesNotThrow(() => put(4));
+  assert.throws(() => put(5), { code: 'invalid_argument' });
 });
 
 test('rules.span: a text for somebody else is not kept with the sentences around it (BO-33)', async (t) => {

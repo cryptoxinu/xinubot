@@ -628,6 +628,7 @@ character limits of `07-contracts.md`, section 10, which are sized at four chara
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
 any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 12,600 tokens.
+*Amended by R-690: the cap measures what ships, in tests and evals. No run fails by it.*
 
 **R-073. Cache and host measures.** Cache share is cached-read tokens over all input tokens on a fixed ten-turn warm
 trace, and must reach 70 percent from turn three where the provider reports it; where it does not, the result is
@@ -10509,3 +10510,19 @@ it was heard by nobody.
 4. **The line about a new reminder says its text,** beside the time and with Undo, whoever has made it.
 
 *Tests:* `turn.one_thing`, `reminders.wordings`, `reminders.whole`, `reminders.said`, `capture.patterns`, `house.commands`.
+
+**R-690. The owner's texts have one limit, and a run never fails by their length.** The editors count characters (R-072),
+and the assembler counted tokens a second time and refused what was over 8,100. In Russian a text within every limit takes
+twice the tokens, so a bot that had been given nothing wrong could not begin a conversation.
+
+1. **The limit is where the text is written,** in code points: `home-paths.ts` for each file, `rules-text.ts` for the rules
+   that the owner has told a bot. Each is checked at every write, whoever writes. What is over is refused there, with the
+   number, while the owner can still shorten it.
+2. **The assembler refuses no length.** It keeps its refusals of too many tools and pins, and of a tool without a name of
+   ours. The 8,100 tokens of R-072 stay the measure of what ships: tests and evals hold the starter bots to it, and a part
+   over its figure is logged.
+3. **Nothing is shortened,** least of all a rule that restrains the bot, so there is nothing to tell. The list of rules in a
+   prompt is the whole list; it no longer leaves out the oldest.
+4. **The rest of the window gives way.** What a compaction keeps is measured against the real size of the fixed part.
+
+*Tests:* `prefix.long`, `limits`, `rules.room`, `rules.whole`, `rules.every_way`, `daemon.long_texts`.
