@@ -58,9 +58,10 @@ test('x.restored: after a new beginning of the data nothing goes out on X by any
   assert.equal(x.d.rows('SELECT id FROM handoffs').length, 0);
 
   const seen = await looked(x);
+  assert.ok(seen.reviewId);
   assert.deepEqual([seen.looked, seen.posts?.map((p) => p.text)], [false, ['An older post.']], seen.why);
   await refused(looked(x, { epoch: seen.epoch - 1, there: [] }), 'stale_epoch');
-  assert.equal((await looked(x, { epoch: seen.epoch, there: [] })).looked, true);
+  assert.equal((await looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there: [] })).looked, true);
   await x.tap(x.card(plain), TEXT);
   await x.out();
   assert.deepEqual([standing(x), postings(x.x)], [['An older post.', TEXT], 1]);
@@ -77,11 +78,12 @@ test('x.restored: an edit on another device invalidates the whole selection', as
   const tablet = x.d.device('phone');
   await tablet.pair(x.d.host.port('pairing').begin().qr);
   const seen = await looked(x);
+  assert.ok(seen.reviewId);
   const there = [one.draftId, two.draftId];
   const revs = [one.rev, two.rev];
   await tablet.answer(two.cardId, { action: 'edit', rev: two.rev, text: 'Three gardens.' });
   assert.ok(x.card(two).rev > two.rev);
-  await refused(looked(x, { epoch: seen.epoch, there, revs }), 'conflict');
+  await refused(looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there, revs }), 'conflict');
   assert.deepEqual(
     [x.card(one).state, x.card(two).state, x.card(two).text],
     ['open', 'open', 'Three gardens.'],
@@ -93,25 +95,33 @@ test('x.restored: an edit on another device invalidates the whole selection', as
     revs,
   );
   const fresh = await looked(x);
+  assert.ok(fresh.reviewId);
   assert.equal(fresh.looked, false);
   const current = fresh.drafts.find((d) => d.draftId === two.draftId);
   assert.equal(current?.rev, x.card(two).rev);
-  await refused(looked(x, { epoch: seen.epoch, there, revs: [one.rev] }), 'conflict');
-  await refused(looked(x, { epoch: seen.epoch, there: [one.draftId, one.draftId], revs }), 'conflict');
-  await looked(x, { epoch: fresh.epoch, there: [one.draftId], revs: [one.rev] });
+  await refused(looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there, revs: [one.rev] }), 'conflict');
+  await refused(looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there: [one.draftId, one.draftId], revs }), 'conflict');
+  await looked(x, { epoch: fresh.epoch, reviewId: fresh.reviewId, there: [one.draftId], revs: [one.rev] });
   assert.deepEqual([x.card(one).state, x.card(two).state], ['sent', 'open']);
-  await refused(looked(x, { epoch: fresh.epoch, there: [one.draftId], revs: [one.rev] }), 'conflict');
+  await refused(looked(x, { epoch: fresh.epoch, reviewId: fresh.reviewId, there: [one.draftId], revs: [one.rev] }), 'conflict');
 });
 
-test('x.restored: an older app can confirm an empty selection only', async (t) => {
+test('x.restored: an older app without the review ID cannot confirm even an empty selection', async (t) => {
   const x = await xDesk(t);
   const s = await x.draft(TEXT);
   const epoch = x.d.store.bumpEpoch('restore', 2);
   await x.d.phone.snapshot().catch(() => undefined);
   await refused(looked(x, { epoch, there: [s.draftId] }), 'conflict');
   assert.equal(x.card(s).state, 'open');
-  assert.equal((await looked(x)).looked, false);
-  assert.equal((await looked(x, { epoch, there: [] })).looked, true);
+  const page = await looked(x);
+  assert.equal(page.looked, false);
+  const reads = x.x.requests.length;
+  await refused(looked(x, { epoch, there: [s.draftId], revs: [s.rev] }), 'conflict');
+  await refused(looked(x, { epoch, there: [] }), 'conflict');
+  assert.deepEqual(x.d.rows('SELECT who FROM x_looks'), []);
+  assert.ok(page.reviewId);
+  assert.equal((await looked(x, { epoch, reviewId: page.reviewId, there: [] })).looked, true);
+  assert.equal(x.x.requests.length, reads);
   assert.equal(x.d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], '1');
 });
 
@@ -129,7 +139,9 @@ test('x.restored: reviewing an unmarked reopened draft clears only its restore p
   const back = x.cards().find((d) => d.draftId === old.draftId && d.cardId !== old.cardId);
   assert.ok(back?.x?.mustLook);
   assert.ok(back.mayHaveGone);
-  await looked(x, { epoch, there: [] });
+  const { reviewId } = await looked(x);
+  assert.ok(reviewId);
+  await looked(x, { epoch, reviewId, there: [] });
   const now = x.card(back);
   assert.equal(now.x?.mustLook, undefined);
   assert.ok(!now.x?.says.some((line) => line.includes('Review your recent posts')));
@@ -156,7 +168,8 @@ test('x.restored: the notice reaches both accounts even when neither has a draft
     assert.deepEqual(waiting(), [account]);
     const page = await looked({ d: x.d, account });
     assert.deepEqual([page.looked, page.drafts], [false, []]);
-    await looked({ d: x.d, account }, { epoch, there: [] });
+    assert.ok(page.reviewId);
+    await looked({ d: x.d, account }, { epoch, reviewId: page.reviewId, there: [] });
   }
   assert.deepEqual(waiting(), []);
 });
@@ -199,6 +212,7 @@ test('x.restored: a backup made before a post whose answer was lost: on the new 
   assert.throws(() => new Website({ d }).press(TEXT), { code: 'policy_blocked' });
 
   const seen = await looked(now);
+  assert.ok(seen.reviewId);
   assert.equal(seen.looked, false);
   assert.deepEqual(
     seen.drafts.map((one) => one.draftId),
@@ -207,7 +221,7 @@ test('x.restored: a backup made before a post whose answer was lost: on the new 
   );
   const rev = seen.drafts[0]?.rev;
   assert.ok(rev !== undefined);
-  const said = await looked(now, { epoch: seen.epoch, there: [s.draftId], revs: [rev] });
+  const said = await looked(now, { epoch: seen.epoch, reviewId: seen.reviewId, there: [s.draftId], revs: [rev] });
   assert.equal(said.looked, true);
   assert.equal(card().state, 'sent');
   const held = d.rows('SELECT "from", state, ended FROM x_holds').map((h) => Object.values(h));

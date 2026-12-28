@@ -49,12 +49,14 @@ test('x.prepare: reviewing one account lets its reply go while another still wai
   const path = `/accounts/${x.account}/x-looked`;
   const before = counts(x);
   const review = (await phone.change('POST', path, {})) as unknown as XLookedAnswer;
+  const { reviewId } = review;
+  assert.ok(reviewId);
   assert.deepEqual(
     review.posts?.map((p) => p.postId),
     [own.id],
   );
   assert.equal(counts(x).reads, before.reads + 1);
-  await phone.change('POST', path, { right: { epoch: review.epoch, there: [] } });
+  await phone.change('POST', path, { right: { epoch: review.epoch, reviewId, there: [] } });
   const pending = await phone.change('POST', `/accounts/${other}/x-looked`, {});
   assert.equal(pending['looked'], false);
 

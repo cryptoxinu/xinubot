@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { AccountsAnswer, JsonObject, XLookedAnswer } from '@xinu/proto';
 import { putNotice } from '../../src/engine/health.ts';
-import { sam } from '../support/fake-auth/profiles.ts';
+import { alex, sam } from '../support/fake-auth/profiles.ts';
+import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { resumeUnread } from '../support/used-daemon.ts';
 import { X_CLIENT, type XDaemon, calls, signInX, xDaemon } from '../support/x-daemon.ts';
@@ -29,7 +30,9 @@ function review(device: ScriptedDevice, account: string, body: JsonObject = {}):
 function confirm(page: XLookedAnswer, drafts: { draftId: string; rev: number }[] = []): JsonObject {
   const there = drafts.map((one) => one.draftId);
   const revs = drafts.map((one) => one.rev);
-  return { clientOpId: randomUUID(), right: { epoch: page.epoch, there, revs } };
+  const { epoch, reviewId } = page;
+  assert.ok(reviewId);
+  return { clientOpId: randomUUID(), right: { epoch, reviewId, there, revs } };
 }
 
 for (const state of ['approved', 'unconfirmed'] as const)
@@ -77,7 +80,9 @@ test('x.review: a lost conflict stays a conflict after the other device confirms
   assert.deepEqual([x.x.requests.length, x.booked().length], before);
   assert.equal(x.card(draft).state, 'sent');
   assert.deepEqual(
-    x.d.rows("SELECT response FROM client_ops WHERE route = 'POST /accounts/{id}/x-looked'").map((r) => r['response']),
+    x.d
+      .rows("SELECT response FROM client_ops WHERE route = 'POST /accounts/{id}/x-looked'")
+      .map((r) => r['response']),
     [null, null, null, null],
   );
 });
@@ -103,15 +108,37 @@ for (const already of [false, true])
       site.settle(site.press(TEXT), 'failed');
     }
     await signInX(d, x, sam, id);
+    const notices = d.rows(
+      "SELECT id FROM cards WHERE state = 'open' AND body ->> 'code' = 'x_must_look' AND body ->> '$.opens.values.account' = ?",
+      id,
+    );
+    assert.equal(notices.length, 1);
     const page = await review(d.phone, id);
     assert.equal(page.looked, false);
     assert.notEqual(page.url, unsigned.url);
+    assert.notEqual(page.reviewId, unsigned.reviewId);
+    // Another open sheet on the same device cannot make the first page current again.
+    await review(tablet, id);
     await refused(review(tablet, id, old), 'conflict');
+    await refused(review(tablet, id, { ...old, clientOpId: randomUUID() }), 'conflict');
     assert.throws(() => site.press('Another post.'), { code: 'policy_blocked' });
     assert.equal((await review(d.phone, id, confirm(page))).looked, true);
+    await refused(review(tablet, id, old), 'conflict');
     assert.doesNotThrow(() => site.press('Another post.'));
     assert.equal(postings(x.x), 0);
   });
+
+test('x.review: empty reviews for two signed accounts cannot be exchanged', async (t) => {
+  const x = await xDesk(t);
+  const other = await x.connect(alex);
+  const tablet = await restore(x);
+  const page = await review(tablet, x.account);
+  await refused(review(tablet, other, confirm(page)), 'conflict');
+  const next = await review(tablet, other);
+  assert.equal(next.looked, false);
+  assert.equal((await review(tablet, other, confirm(next))).looked, true);
+  assert.equal((await review(tablet, x.account)).looked, false);
+});
 
 test('x.review: likes and follows keep their own hand-off controls', async (t) => {
   const x = await xDesk(t);
@@ -126,7 +153,10 @@ test('x.review: likes and follows keep their own hand-off controls', async (t) =
   const opened = await x.open(like);
   const tablet = await restore(x);
   const page = await review(tablet, x.account);
-  assert.deepEqual(page.drafts.map((d) => d.draftId), [post.draftId]);
+  assert.deepEqual(
+    page.drafts.map((d) => d.draftId),
+    [post.draftId],
+  );
   for (const other of [like, follow]) {
     await refused(review(tablet, x.account, confirm(page, [post, x.card(other)])), 'conflict');
     assert.equal(x.card(post).state, 'open');
@@ -146,7 +176,9 @@ test('x.review: the first recorded notice survives a clock reversal', async (t) 
   await restore(x);
   await x.d.thread();
   const notices = () =>
-    x.d.rows("SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = 'x_must_look' ORDER BY rowid");
+    x.d.rows(
+      "SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = 'x_must_look' ORDER BY rowid",
+    );
   const first = notices();
   assert.equal(first.length, 1);
   x.d.setClock(-60_000);
@@ -155,4 +187,29 @@ test('x.review: the first recorded notice survives a clock reversal', async (t) 
   assert.equal(notices().length, 2);
   await x.d.thread();
   assert.deepEqual(notices(), first);
+});
+
+test('x.review: with no connected account the browser still has its own review', async (t) => {
+  const x = await xDaemon(t);
+  await x.talk([], 'Hello.');
+  const tablet = await restore(x);
+  const site = new Website(x);
+  assert.throws(() => site.press(TEXT), { code: 'policy_blocked' });
+  const notice = () =>
+    x.d.rows("SELECT id FROM cards WHERE state = 'open' AND body ->> 'code' = 'x_must_look_browser'")[0];
+  await until('the browser review', () => notice() !== undefined);
+  await tablet.answer(String(notice()?.['id']), { action: 'other' });
+  assert.doesNotThrow(() => site.press(TEXT));
+  assert.equal(x.x.requests.length, 0);
+});
+
+test('x.review: a like alone does not pay for a post lookup', async (t) => {
+  const x = await xDesk(t);
+  await x.talk([calls('hand_off', { what: 'like', postId: '4242' })], 'Let me like 4242.');
+  assert.equal(x.cards().length, 1);
+  const tablet = await restore(x);
+  const before = [x.x.requests.length, x.booked().length];
+  const page = await review(tablet, x.account);
+  assert.deepEqual([x.x.requests.length, x.booked().length], before);
+  assert.deepEqual(page.drafts, []);
 });
