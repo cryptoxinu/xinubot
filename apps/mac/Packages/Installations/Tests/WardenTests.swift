@@ -106,11 +106,12 @@ func guest() {
   #expect(clock.warden.notice(clock.look).guestMayRun)
   clock.cpuMs = 3000
   _ = clock.run(seconds: 5)
-  #expect(!clock.warden.notice(clock.look).guestMayRun)
+  #expect(!clock.warden.notice(clock.look).guestMayRun && clock.warden.notice(clock.look).inUse)
   _ = clock.run(seconds: 605)
   #expect(clock.warden.notice(clock.look).guestMayRun)
+  // One that runs has taken its part, and is not told to go for that.
   clock.room.freeMB = 15_900
-  #expect(!clock.warden.notice(clock.look).guestMayRun)
+  #expect(!clock.warden.notice(clock.look).guestMayRun && !clock.warden.notice(clock.look).inUse)
   clock.record = nil
   #expect(clock.warden.notice(clock.look).guestMayRun)
 }
@@ -173,10 +174,6 @@ func heavy() throws {
   #expect(FileManager.default.contents(atPath: host.paths.heavyLock) == Data())
   held = nil
   guard case .held = lock.take() else { throw FakeHost.Broken() }
-  let turn = HeavyTurn(since: 0)
-  #expect(turn.next(now: HeavyTurn.waitMs - 1, level: .green) == .wait)
-  #expect(turn.next(now: HeavyTurn.waitMs, level: .green) == .goOn)
-  #expect(turn.next(now: HeavyTurn.waitMs, level: .amber) == .postpone)
 }
 
 @Test("hosted.unsupported: the helper's own no, without a look at any permission")

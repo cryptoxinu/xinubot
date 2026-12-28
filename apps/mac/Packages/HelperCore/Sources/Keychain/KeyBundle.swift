@@ -1,4 +1,5 @@
 import Foundation
+import XinuProtocol
 
 /// The Keychain item `backup.key`: what seals and opens the backups. It follows from the key on the owner's paper, which
 /// is never stored, and does not lead back to it.
@@ -23,6 +24,20 @@ public struct KeyBundle: Codable, Sendable, Equatable {
     self.fingerprint = fingerprint
     self.vaultPoint = vaultPoint
     self.exportPub = exportPub
+  }
+
+  /// As a device of the owner made it from their key and sent it: the JSON of a bundle, in a text.
+  init(sent value: JSONValue) throws {
+    guard let text = value.text, text.utf8.count <= 4096,
+      let bundle = try? JSONDecoder().decode(KeyBundle.self, from: Data(text.utf8)),
+      bundle.ageIdentity.hasPrefix("AGE-SECRET-KEY-1"), !bundle.fingerprint.isEmpty,
+      // 32 bytes as base64url.
+      bundle.macKey.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+    else {
+      // What was wrong with it could quote it.
+      throw HelperFailure(.invalidArgument, "this is no working key of a recovery key")
+    }
+    self = bundle
   }
 
   /// Whether both came from one recovery key.

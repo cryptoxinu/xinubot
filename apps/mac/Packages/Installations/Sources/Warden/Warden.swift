@@ -211,7 +211,8 @@ public struct Warden: Sendable {
     let needed = (peak.map(Figures.reserveMB) ?? 0) + Self.guestMB
     return HostNotice(
       at: look.at, level: file.level, shortDays: file.redDays,
-      guestMayRun: peak == nil || (!inUse && look.room.freeMB >= needed))
+      // How much is free says only whether one may begin: one that runs has taken its part already.
+      guestMayRun: peak == nil || (!inUse && look.room.freeMB >= needed), inUse: inUse)
   }
 
   static func day(_ at: Int) -> String {

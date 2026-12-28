@@ -8784,7 +8784,7 @@ export interface VmVolume {
   reserved?: number;
 }
 
-/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. */
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. hostInUse: another installation on this host is at work, or needs the room (R-246); absent, there is none. */
 export interface VmHost {
   role: "operator" | "hosted";
   guestSpace?: string;
@@ -8800,6 +8800,7 @@ export interface VmHost {
   imageOs?: string;
   guestOs?: string;
   guestFits?: boolean;
+  hostInUse?: boolean;
   shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other")[];
 }
 
@@ -8844,13 +8845,14 @@ export interface VmInside {
   diskFreeBytes: number;
 }
 
-/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. */
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. hostInUse: another installation on this host is at work, so the guest goes; absent, there is none. */
 export interface VmStatus {
   attempt?: number;
   stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed";
   volumeFree?: number;
   resting?: boolean;
   inside?: VmInside;
+  hostInUse?: boolean;
 }
 
 /** One capture of the guest's screen, by a number that the daemon gave it. small: the picture of a row in a list. maxEdge: of the packed picture. */

@@ -23,9 +23,10 @@ public struct InstallationStatus: Codable, Sendable, Equatable {
   public var at: Int
   public var state: String
   public var appVersion: String
-  public var installId: String
+  /// Nil until the daemon has said it.
+  public var installId: String?
   public var daemonKeyHash: String
-  public var linkId: String
+  public var linkId: String?
   public var startedAt: Int
   public var carriedAt: Int?
   public var actsWritten: Int
@@ -36,8 +37,8 @@ public struct InstallationStatus: Codable, Sendable, Equatable {
   public var fresh: Bool?
 
   public init(
-    at: Int, state: InstallationState, appVersion: String, installId: String,
-    daemonKeyHash: String, linkId: String, startedAt: Int, actsWritten: Int
+    at: Int, state: InstallationState, appVersion: String, installId: String?,
+    daemonKeyHash: String, linkId: String?, startedAt: Int, actsWritten: Int
   ) {
     self.at = at
     self.state = state.rawValue

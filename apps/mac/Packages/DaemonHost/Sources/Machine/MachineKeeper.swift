@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HelperCore
+import Installations
 import LinkCore
 import MacCore
 import Synchronization
@@ -40,6 +41,8 @@ public actor MachineKeeper: NamespaceHandling {
     var kit: @Sendable (_ vm: URL) async -> URL?
     /// Keeps the password of the guest's account, or takes it away.
     var keepLogin: @Sendable (_ space: String, _ password: String?) throws -> Void
+    /// What the host says of others at work here. Nil: there is nobody else (R-246).
+    var host: @Sendable () -> HostNotice?
     /// Another launcher, in tests only.
     var launcher: (@Sendable (MachineSandbox) -> any DaemonLaunching)?
 
@@ -47,7 +50,8 @@ public actor MachineKeeper: NamespaceHandling {
       program: String, data: URL, isOurs: @escaping @Sendable () -> Bool, run: RunFolder,
       table: any ProcessTable, clock: any HostClock,
       kit: @escaping @Sendable (_ vm: URL) async -> URL?,
-      keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void
+      keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void,
+      host: @escaping @Sendable () -> HostNotice? = { nil }
     ) {
       self.program = program
       self.data = data
@@ -57,6 +61,7 @@ public actor MachineKeeper: NamespaceHandling {
       self.clock = clock
       self.kit = kit
       self.keepLogin = keepLogin
+      self.host = host
       place = { DataRoot.machines(of: data) }
     }
 
@@ -543,7 +548,7 @@ public actor MachineKeeper: NamespaceHandling {
     // Its place and its memory are free only once the process has ended, so until then it is not off.
     return VmStatus(
       attempt: run.attempt, stage: run.stage, volumeFree: free, resting: run.isResting,
-      inside: run.inside)
+      inside: run.inside, hostInUse: parts.host().map(\.inUse))
   }
 
   private func facts() throws -> VmHost {
@@ -572,7 +577,7 @@ public actor MachineKeeper: NamespaceHandling {
       hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
       guestOs: guest?.files.runningOS,
       guestFits: guest?.files.runningOS.map { guest?.files.mayRun($0, on: os) == true },
-      shares: shares)
+      shares: shares, hostInUse: parts.host().map { !$0.guestMayRun })
   }
 }
 

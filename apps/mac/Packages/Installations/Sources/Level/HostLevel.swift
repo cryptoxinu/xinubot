@@ -42,7 +42,10 @@ public struct HostNotice: Codable, Sendable, Equatable {
   public var at: Int
   public var level: HostLevel
   public var shortDays: [String]
+  /// A guest may begin: nobody else is at work here, and there is room for it beside what is kept for them.
   public var guestMayRun: Bool
+  /// Somebody else is at work here, or was a moment ago: a guest that runs goes.
+  public var inUse: Bool
   static let freshMs = 2 * 60 * 1000
 
   /// Nil on a host that never carried anybody else's: then nothing here holds anything up.
@@ -50,8 +53,11 @@ public struct HostNotice: Codable, Sendable, Equatable {
     guard let bytes = FileManager.default.contents(atPath: paths.host), bytes.count <= 16 * 1024,
       var file = try? JSONDecoder().decode(HostNotice.self, from: bytes)
     else { return FileManager.default.fileExists(atPath: paths.host) ? .unknown : nil }
-    if now - file.at > freshMs || file.at > now + 60_000 { file.guestMayRun = false }
+    if now - file.at > freshMs || file.at > now + 60_000 {
+      (file.guestMayRun, file.inUse) = (false, true)
+    }
     return file
   }
-  static let unknown = HostNotice(at: 0, level: .red, shortDays: [], guestMayRun: false)
+  static let unknown = HostNotice(
+    at: 0, level: .red, shortDays: [], guestMayRun: false, inUse: true)
 }

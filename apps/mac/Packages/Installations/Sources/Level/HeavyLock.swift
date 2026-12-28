@@ -34,17 +34,3 @@ public final class HeavyLock: Sendable {
     return .taken
   }
 }
-
-/// How long one waits for it, and how long one keeps it.
-public struct HeavyTurn: Sendable, Equatable {
-  public static let sliceMs = 2 * 60 * 1000
-  public static let waitMs = 10 * 60 * 1000
-  public enum Next: Sendable, Equatable { case wait, goOn, postpone }
-  let since: Int
-  public init(since: Int) { self.since = since }
-  /// Asked when the lock is taken.
-  public func next(now: Int, level: HostLevel) -> Next {
-    if now - since < Self.waitMs { return .wait }
-    return level == .green ? .goOn : .postpone
-  }
-}

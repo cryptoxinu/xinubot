@@ -134,6 +134,8 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
   /// After a Stop, and until the owner allows the login item, this copy goes on by itself.
   private func handOver(_ config: HostConfig) async -> Bool {
     if RunFolder(data: DataRoot.folder).isStopped { return false }
+    // Its job was written by the operator's command, and there is no other.
+    if HostConfig.isHostedCopy { return await SystemLaunchd().begin(config.agentLabel) }
     let agent = SMAppService.agent(plistName: HostConfig.agentFile)
     if agent.status == .notRegistered || agent.status == .notFound { try? agent.register() }
     guard agent.status == .enabled else { return false }

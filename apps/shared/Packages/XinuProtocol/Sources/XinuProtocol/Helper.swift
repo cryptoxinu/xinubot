@@ -3370,7 +3370,7 @@ public struct VmVolume: Codable, Sendable, Equatable {
   }
 }
 
-/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.
+/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. hostInUse: another installation on this host is at work, or needs the room (R-246); absent, there is none.
 public struct VmHost: Codable, Sendable, Equatable {
   public var role: Role
   public var guestSpace: String?
@@ -3386,9 +3386,10 @@ public struct VmHost: Codable, Sendable, Equatable {
   public var imageOs: String?
   public var guestOs: String?
   public var guestFits: Bool?
+  public var hostInUse: Bool?
   public var shares: [Shares]
 
-  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, diskBytes: Int? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, guestFits: Bool? = nil, shares: [Shares]) {
+  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, diskBytes: Int? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, guestFits: Bool? = nil, hostInUse: Bool? = nil, shares: [Shares]) {
     self.role = role
     self.guestSpace = guestSpace
     self.attempt = attempt
@@ -3403,6 +3404,7 @@ public struct VmHost: Codable, Sendable, Equatable {
     self.imageOs = imageOs
     self.guestOs = guestOs
     self.guestFits = guestFits
+    self.hostInUse = hostInUse
     self.shares = shares
   }
 
@@ -3627,20 +3629,22 @@ public struct VmInside: Codable, Sendable, Equatable {
   }
 }
 
-/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still.
+/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. hostInUse: another installation on this host is at work, so the guest goes; absent, there is none.
 public struct VmStatus: Codable, Sendable, Equatable {
   public var attempt: Int?
   public var stage: Stage
   public var volumeFree: Int?
   public var resting: Bool?
   public var inside: VmInside?
+  public var hostInUse: Bool?
 
-  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil, resting: Bool? = nil, inside: VmInside? = nil) {
+  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil, resting: Bool? = nil, inside: VmInside? = nil, hostInUse: Bool? = nil) {
     self.attempt = attempt
     self.stage = stage
     self.volumeFree = volumeFree
     self.resting = resting
     self.inside = inside
+    self.hostInUse = hostInUse
   }
 
   public enum Stage: OpenEnum {

@@ -44,7 +44,9 @@ extension Command {
       }
     }
     talk.say("number \(generation) is made. What only you can do now:")
-    talk.say("  1. Sign in to \(accountName) at this Mac once. Do not sign in to iCloud there")
+    talk.say(
+      "  1. Sign in to \(accountName) at this Mac once, not to iCloud, and choose a folder for its backups in Xinu Host there"
+    )
     talk.say(
       "  2. Lock the screen and do not sign out. After each restart of this Mac, sign in there again"
     )

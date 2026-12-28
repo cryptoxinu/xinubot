@@ -2060,7 +2060,7 @@
       }
     },
     "VmHost": {
-      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.",
+      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. hostInUse: another installation on this host is at work, or needs the room (R-246); absent, there is none.",
       "type": "object",
       "additionalProperties": false,
       "required": ["role", "memoryMb", "place", "startDiskFree", "liveHeld", "copies", "hostOs", "shares"],
@@ -2079,6 +2079,7 @@
         "imageOs": { "type": "string", "maxLength": 32 },
         "guestOs": { "type": "string", "maxLength": 32 },
         "guestFits": { "type": "boolean" },
+        "hostInUse": { "type": "boolean" },
         "shares": {
           "type": "array",
           "items": {
@@ -2153,7 +2154,7 @@
       }
     },
     "VmStatus": {
-      "description": "attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still.",
+      "description": "attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. hostInUse: another installation on this host is at work, so the guest goes; absent, there is none.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stage"],
@@ -2165,7 +2166,8 @@
         },
         "volumeFree": { "type": "integer", "minimum": 0 },
         "resting": { "type": "boolean" },
-        "inside": { "$ref": "#/$defs/VmInside" }
+        "inside": { "$ref": "#/$defs/VmInside" },
+        "hostInUse": { "type": "boolean" }
       }
     },
     "VmLook": {
