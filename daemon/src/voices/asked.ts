@@ -98,24 +98,23 @@ const TAKES_OBJECT = new RegExp(
   `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it))\\b|\\b\\p{L}+(?i:ing) \\p{L}`,
   'u',
 );
-const LIMITED_STEP = /^(?:only|just|solely|strictly) (?!the |a |an |my |your |her |his |their )/iu;
+const ITEM = new RegExp(
+  `^(?:(?:also|only|just|solely|strictly) )*(?:(?:the|a|an|my|your|her|his|their|our|this|that) |${MINE})`,
+  'iu',
+);
 
-// A channel can name a thing received (“email address and my consent”).
-// Look for approval in the action's own clause (“reply here asking for my
-// consent”). A verb with an object of its own can start a second list.
-function nextAction(question: string, afterTime = false): number {
+// Only extend a receipt across a join for another object. An unrecognised
+// step can have a list of its own, governed by the original “only after”.
+function receiptEnd(question: string): number {
   const joins = [...question.matchAll(JOIN)];
   for (const [i, join] of joins.entries()) {
     const part = question.slice(join.index + join[0].length, joins[i + 1]?.index);
-    // A sender can be the subject inside a second action ("verify that you've ...").
-    // A subject inside the past event ("before you called") still dates the receipt.
     const [step = ''] = part.split(/\bbefore\b/iu, 1);
     if (/^[–—]/u.test(join[0]) || /\b(?:i|you)\b/iu.test(step)) return join.index;
-    if (afterTime && /^(?:whether|if)\b/iu.test(part)) return join.index;
-    if (LIMITED_STEP.test(part) && expectsApproval(part)) return join.index;
-    if (!ACTION.test(part)) continue;
-    if (afterTime || !POSSIBLE_NOUN.test(part)) return join.index;
-    if (TAKES_OBJECT.test(part) || APPROVAL.test(part)) return join.index;
+    if (ITEM.test(step)) continue;
+    // “Email address” can be an object, “email her the dates” starts a new step.
+    if (POSSIBLE_NOUN.test(step) && !TAKES_OBJECT.test(step) && !APPROVAL.test(step)) continue;
+    return join.index;
   }
   return question.length;
 }
@@ -124,22 +123,28 @@ const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earl
 const PAST_EVENT =
   `(?:(?:i|we|you|she|he|they) (?:\\p{L}+ed|met|spoke|left|wrote|sent) ${PAST_TIME}` +
   `|${PAST_TIME}(?:'s \\p{L}+)?|(?:the|our) (?:call|meeting)|breakfast|lunch|dinner)`;
-const EARLIER = new RegExp(`^before ${PAST_EVENT}$`, 'iu');
+const EARLIER = new RegExp(`^${PAST_EVENT}$`, 'iu');
+
+function pastEvent(timing: string): boolean {
+  const [clause = ''] = timing.split(NEW_REQUEST, 1);
+  for (const join of clause.matchAll(JOIN)) {
+    const next = clause.slice(join.index + join[0].length);
+    if (/^(?:whether|if)\b/iu.test(next) || ACTION.test(next))
+      return EARLIER.test(clause.slice(0, join.index).trim());
+  }
+  return EARLIER.test(clause.trim());
+}
 
 function approvalDeadline(objects: string, inquiry: boolean): boolean {
   const approval = APPROVAL.exec(objects);
   if (!approval) return false;
   if (REQUIRED.test(objects)) return true;
 
-  // “Before” dates the entire list. Only a complete past event in a recipient
-  // inquiry is unambiguous. Keep the draft for any other deadline.
+  // The scope of a deadline is wider than the receipt list. A later question
+  // can contain its own verb and still share the deadline for sending.
   const rest = objects.slice(approval.index + approval[0].length);
-  const deadline = rest.search(/\bbefore\b/iu);
-  if (deadline < 0) return false;
-  if (!inquiry) return true;
-  const timing = rest.slice(deadline);
-  const action = nextAction(timing, true);
-  return !EARLIER.test(timing.slice(0, action).trimEnd()) || /\bbefore\b/iu.test(timing.slice(action));
+  const times = rest.split(/\bbefore\b/iu).slice(1);
+  return times.some((time) => !inquiry || !pastEvent(time));
 }
 
 // A repeated “to” or a bare verb can share the reader. A new “give” or “send” can be the owner's
@@ -166,13 +171,11 @@ function givesApproval(sentence: string): boolean {
     outer.push(words.slice(start, inquiry.index));
     const from = inquiry.index + inquiry[0].length;
     const rest = words.slice(from);
+    if (approvalDeadline(rest, true)) return true;
     const next = rest.search(NEW_REQUEST);
     const question = next < 0 ? rest : rest.slice(0, next);
-    // A deadline can govern both questions in "ask if ... and if ...". Read it
-    // across the pair, then keep the second "if" as a possible condition too.
-    if (approvalDeadline(question, true)) return true;
     const [receipt = ''] = question.split(/\bif\b/iu, 1);
-    start = from + nextAction(receipt);
+    start = from + receiptEnd(receipt);
   }
   // Keep the condition and its subject across an intervening question or a dash.
   outer.push(words.slice(start));
@@ -216,9 +219,9 @@ const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) =
 const QUOTED = /(?:"[^"“”«»]*"|“[^"“”«»]*”|«[^"“”«»]*»|'[^']*'(?!\p{L}))/u;
 const DICTATED = new RegExp(`: *${QUOTED.source}`, 'gu');
 const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
-// A marked subject ends at its closing quote. In an unmarked one, a conjunction
-// or preposition can introduce a separate instruction before the next colon.
-const PLAIN_TITLE = /(?!.*\b(?:and|or|but|then|however|with|under|if|unless)\b)[\p{L}\p{N} .’'-]+/u;
+// Only a closed quote or a single token gives the subject an unambiguous
+// end before a second colon. Extra words can introduce instructions.
+const PLAIN_TITLE = /[\p{L}\p{N}][\p{L}\p{N}.’'-]*/u;
 const SUBJECT_FIELD = new RegExp(
   ` (?:with )?(?:the )?subject: *(?:${QUOTED.source}|${PLAIN_TITLE.source})$`,
   'iu',
