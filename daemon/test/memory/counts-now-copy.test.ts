@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { standingOf } from '../../src/memory/now.ts';
 import { type Settles, isOver, item, row } from '../support/capture-lab.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
@@ -126,4 +127,19 @@ test('copy.sheet: the row restored by a forget is unsure on the sheet', async (t
   const page = await s.x.route('GET /memory/search', {}, {}, { query: { space: 'work' } });
   const current = (page as { items: JsonObject[] }).items.find((i) => i['ref'] === s.idOf('Porto'));
   assert.equal(current?.['unsure'], true);
+});
+
+test('copy.standing: even a single surviving value can be in doubt for a task', async (t) => {
+  const s = await lab(t);
+  const current = () =>
+    s.x.store.readTx((r) =>
+      standingOf(r, { subject: 'owner', key: 'lives_in', today: null }).map(({ f, isOpen }) => [
+        f.value,
+        isOpen,
+      ]),
+    );
+  await s.goes('purge', 'Bonn');
+  assert.deepEqual(current(), [['Porto', true]]);
+  await s.x.tell(s.x.chat(), 'I live in Porto.');
+  assert.deepEqual(current(), [['Porto', false]]);
 });
