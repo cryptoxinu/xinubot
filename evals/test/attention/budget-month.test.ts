@@ -37,6 +37,8 @@ const isOfTheClock = (line: string): boolean => {
   const { event, module, error } = JSON.parse(line) as { event: string; module?: string; error?: string };
   // These say in their own words that Xinu Host did not answer. The scheduler asks it how busy the Mac is, and goes on.
   if (event.endsWith('.host_probe') || event === 'dates.source') return true;
+  // The hold that keeps the Mac awake: what was given before lasts, and the next look at the host asks for it again.
+  if (event === 'helper.awake' && error === 'outcome_unknown') return true;
   return error === 'timeout' && !PARTS.some((part) => module === part || event.startsWith(`${part}.`));
 };
 /** Each thing is a run of the scheduler, a card and perhaps a push, and the other tests share the machine. */
