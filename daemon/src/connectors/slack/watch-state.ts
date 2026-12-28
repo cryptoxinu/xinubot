@@ -62,10 +62,12 @@ export function retireMentions(
     const state = JSON.parse(w.state) as State | Armed | null;
     if (state === null || state.isOff) continue;
     const current = 'places' in state ? state : null;
-    // A first look may still be in flight when another watch has already queued the message.
     const ids = new Set(Object.keys(current?.places ?? {}).filter((id) => !isThere(id)));
-    for (const id of retired.keys())
-      if (current?.looked === undefined || current.incomplete || state.left?.[id] !== undefined) ids.add(id);
+    // A first look can already be in flight. Even an established watch reads a new DM from arming.
+    for (const id of retired.keys()) {
+      const initial = current?.looked === undefined || current.incomplete || id.startsWith('D');
+      if (initial || state.left?.[id] !== undefined) ids.add(id);
+    }
     if (ids.size === 0) continue;
     state.left ??= {};
     for (const id of ids) {
