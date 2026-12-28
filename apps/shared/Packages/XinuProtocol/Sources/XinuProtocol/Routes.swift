@@ -7949,6 +7949,7 @@ public struct TodayPart: Codable, Sendable, Equatable {
     case needsYou
     case now
     case due
+    case coming
     case people
     case prepared
     case space
@@ -7956,13 +7957,14 @@ public struct TodayPart: Codable, Sendable, Equatable {
     case heldBack
     case unknown(String)
 
-    public static let known: [Self] = [.needsYou, .now, .due, .people, .prepared, .space, .done, .heldBack]
+    public static let known: [Self] = [.needsYou, .now, .due, .coming, .people, .prepared, .space, .done, .heldBack]
 
     public init(rawValue: String) {
       switch rawValue {
       case "needs_you": self = .needsYou
       case "now": self = .now
       case "due": self = .due
+      case "coming": self = .coming
       case "people": self = .people
       case "prepared": self = .prepared
       case "space": self = .space
@@ -7977,6 +7979,7 @@ public struct TodayPart: Codable, Sendable, Equatable {
       case .needsYou: "needs_you"
       case .now: "now"
       case .due: "due"
+      case .coming: "coming"
       case .people: "people"
       case .prepared: "prepared"
       case .space: "space"
@@ -7995,18 +7998,20 @@ public struct TodayRow: Codable, Sendable, Equatable {
   public var title: String
   public var why: String?
   public var at: Millis?
+  public var wholeDay: Bool?
   public var `private`: Bool?
   public var actions: [TodayAction]
   public var says: [String]?
   public var more: [TodayMore]
   public var on: TodayPlace?
 
-  public init(id: String, kind: String, title: String, why: String? = nil, at: Millis? = nil, `private`: Bool? = nil, actions: [TodayAction], says: [String]? = nil, more: [TodayMore], on: TodayPlace? = nil) {
+  public init(id: String, kind: String, title: String, why: String? = nil, at: Millis? = nil, wholeDay: Bool? = nil, `private`: Bool? = nil, actions: [TodayAction], says: [String]? = nil, more: [TodayMore], on: TodayPlace? = nil) {
     self.id = id
     self.kind = kind
     self.title = title
     self.why = why
     self.at = at
+    self.wholeDay = wholeDay
     self.`private` = `private`
     self.actions = actions
     self.says = says
@@ -8025,11 +8030,10 @@ public enum TodayAction: OpenEnum {
   case draft
   case remind
   case hold
-  case `repeat`
   case undo
   case unknown(String)
 
-  public static let known: [Self] = [.open, .done, ._1h, .tomorrow, .dismiss, .draft, .remind, .hold, .`repeat`, .undo]
+  public static let known: [Self] = [.open, .done, ._1h, .tomorrow, .dismiss, .draft, .remind, .hold, .undo]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -8041,7 +8045,6 @@ public enum TodayAction: OpenEnum {
     case "draft": self = .draft
     case "remind": self = .remind
     case "hold": self = .hold
-    case "repeat": self = .`repeat`
     case "undo": self = .undo
     default: self = .unknown(rawValue)
     }
@@ -8057,7 +8060,6 @@ public enum TodayAction: OpenEnum {
     case .draft: "draft"
     case .remind: "remind"
     case .hold: "hold"
-    case .`repeat`: "repeat"
     case .undo: "undo"
     case .unknown(let value): value
     }
@@ -8101,8 +8103,9 @@ public struct TodayPlace: Codable, Sendable, Equatable {
   public var slug: Slug?
   public var firingId: String?
   public var findId: NoticedId?
+  public var url: String?
 
-  public init(screen: Screen? = nil, threadId: ThreadId? = nil, cardId: CardId? = nil, itemId: String? = nil, bot: Slug? = nil, slug: Slug? = nil, firingId: String? = nil, findId: NoticedId? = nil) {
+  public init(screen: Screen? = nil, threadId: ThreadId? = nil, cardId: CardId? = nil, itemId: String? = nil, bot: Slug? = nil, slug: Slug? = nil, firingId: String? = nil, findId: NoticedId? = nil, url: String? = nil) {
     self.screen = screen
     self.threadId = threadId
     self.cardId = cardId
@@ -8111,6 +8114,7 @@ public struct TodayPlace: Codable, Sendable, Equatable {
     self.slug = slug
     self.firingId = firingId
     self.findId = findId
+    self.url = url
   }
 
   public enum Screen: OpenEnum {
@@ -8381,6 +8385,24 @@ public struct FindStateRequest: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+public struct NoticingRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var on: Bool
+
+  public init(clientOpId: ClientOpId, on: Bool) {
+    self.clientOpId = clientOpId
+    self.on = on
+  }
+}
+
+public struct NoticingAnswer: Codable, Sendable, Equatable {
+  public var on: Bool
+
+  public init(on: Bool) {
+    self.on = on
   }
 }
 
@@ -12342,6 +12364,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/activity", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/finds", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/finds/{id}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/finds/noticing", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/accounts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/accounts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/accounts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

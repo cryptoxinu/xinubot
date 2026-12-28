@@ -1260,6 +1260,8 @@
       case ("reminders", "dayparts"): return try json(hour(read(DayPartRequest.self, body), device))
       case ("reminders", "state"):
         return try json(remind(words, read(ReminderStateRequest.self, body), device))
+      case ("finds", "noticing"):
+        return try json(noticing(read(NoticingRequest.self, body), device))
       case ("finds", _) where words.count == 3:
         return try json(notice(words[1], read(FindStateRequest.self, body), device))
       case ("cards", "notify"):

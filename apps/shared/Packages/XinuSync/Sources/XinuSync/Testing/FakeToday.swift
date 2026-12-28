@@ -24,6 +24,12 @@
       return DayPartAnswer(part: request.part.rawValue, time: time)
     }
 
+    /// Whether the bots look by themselves.
+    func noticing(_ request: NoticingRequest, _ device: DeviceId) -> NoticingAnswer {
+      store("noticing", .object(["on": .bool(request.on)]), device)
+      return NoticingAnswer(on: request.on)
+    }
+
     /// What the owner says to a reminder, on whichever device. "Undo" brings back what the last word took away.
     func remind(
       _ words: [String], _ request: ReminderStateRequest, _ device: DeviceId

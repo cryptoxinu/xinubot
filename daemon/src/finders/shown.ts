@@ -17,7 +17,7 @@ const isAble = (f: Find, able: Able, { act }: NoticedChoice): boolean =>
         ? able.hold
         : able.remind));
 export const KIND_OF: Readonly<Record<NoticedAct, 'draft' | 'reminder' | 'hold' | null>> = {
-  ...{ draft: 'draft', remind: 'reminder', repeat: 'reminder', hold: 'hold', done: null },
+  ...{ draft: 'draft', remind: 'reminder', hold: 'hold', done: null },
 };
 /** Two on the card and the rest behind it. When the first cannot be done, what stood behind moves up. */
 export function choicesOf(f: Find, able: Able): { choices: NoticedChoice[]; extra: NoticedChoice[] } {
@@ -44,7 +44,7 @@ const common = (f: Find, able: Able): Omit<FindCard, 'findId'> => {
       'later',
       'not_right',
       'less',
-      ...(f.from.some((x) => x.kind === 'mail') ? ['open_source' as const] : []),
+      ...(f.from.some((x) => x.url !== undefined) ? ['open_source' as const] : []),
     ],
   };
 };

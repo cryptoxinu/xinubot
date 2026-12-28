@@ -36,6 +36,7 @@ public let registrations: [Registration] = [
   .surface(MandatesSurface.self),
   .surface(ReminderSurface.self),
   .surface(DayHoursSurface.self),
+  .surface(NoticingSurface.self),
   .notices(ApprovalNotices.self),
   .notices(ReminderNotices.self),
   .wake(HeldReminders.self),

@@ -22,14 +22,14 @@ export const OFFERS: Readonly<Record<NoticedKind, Offers>> = {
   },
   waits_for_you: {
     choices: [
-      { act: 'draft', label: 'Open draft' },
+      { act: 'draft', label: 'Draft an answer' },
       { act: 'done', label: 'Answered elsewhere' },
     ],
     extra: [REMIND],
   },
   no_answer: {
     choices: [
-      { act: 'draft', label: 'Open nudge' },
+      { act: 'draft', label: 'Draft a nudge' },
       { act: 'done', label: 'Let it be' },
     ],
     extra: [],
@@ -47,13 +47,6 @@ export const OFFERS: Readonly<Record<NoticedKind, Offers>> = {
   expiry: { choices: [REMIND, { act: 'done', label: 'Renewed' }], extra: [] },
   conflict: { choices: [{ act: 'done', label: 'Keep both' }], extra: [REMIND] },
   meeting: { choices: [{ act: 'done', label: 'I am ready' }], extra: [] },
-  repeat: {
-    choices: [
-      { act: 'repeat', label: 'Make it repeat' },
-      { act: 'done', label: 'No' },
-    ],
-    extra: [],
-  },
 };
 
 const at = (day: string): Temporal.PlainDate => Temporal.PlainDate.from(day);

@@ -37,6 +37,7 @@ export function todayOf(r: Reader, o: TodayInput): Today {
     { name: 'needs_you', rows: needsYou(open) },
     { name: 'now', rows: more('now').toSorted(byTime) },
     { name: 'due', rows: [...cameOf(r, open), ...[...ofToday, ...more('due')].toSorted(byTime)] },
+    { name: 'coming', rows: more('coming').toSorted(byTime) },
     { name: 'people', rows: more('people') },
     { name: 'prepared', rows: more('prepared') },
     ...SPACES.map((space): TodayPart => ({ name: 'space', space, rows: gatheredFor(r, space, o.brief) })),

@@ -4,14 +4,23 @@ import XinuProtocol
 
 /// The words of the day. The rows bring their own.
 enum TodayWords {
-  /// "15:30", "Tomorrow, 9:00", "Friday, 9:00", and the date when it is further away or was earlier.
-  static func time(_ at: Millis, now: Date) -> String {
+  /// "15:30", "Tomorrow, 9:00", "Friday, 9:00", and the date when it is further away or was earlier. Of a whole day the day
+  /// alone, as no source has named an hour.
+  static func time(_ at: Millis, isWholeDay: Bool = false, now: Date) -> String {
     let date = Date(millis: at)
     let calendar = Calendar.current
     let days =
       calendar.dateComponents(
         [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)
       ).day ?? 0
+    if isWholeDay {
+      return switch days {
+      case 0: "Today"
+      case 1: "Tomorrow"
+      case 2..<7: date.formatted(.dateTime.weekday(.wide))
+      default: date.formatted(.dateTime.day().month(.abbreviated))
+      }
+    }
     let hour = date.formatted(date: .omitted, time: .shortened)
     switch days {
     case ..<0: return Words.when(date, now: now)
@@ -20,6 +29,10 @@ enum TodayWords {
     case 2..<7: return "\(date.formatted(.dateTime.weekday(.wide))), \(hour)"
     default: return Words.moment(date, now: now)
     }
+  }
+
+  static func time(of row: TodayRow, now: Date) -> String? {
+    row.at.map { time($0, isWholeDay: row.wholeDay == true, now: now) }
   }
 
   /// The one line that stands beside the bots.
@@ -37,7 +50,7 @@ enum TodayWords {
   }
 
   private static func said(_ row: TodayRow, now: Date) -> String {
-    [row.title, row.at.map { time($0, now: now) }].compactMap(\.self).joined(separator: " · ")
+    [row.title, time(of: row, now: now)].compactMap(\.self).joined(separator: " · ")
   }
 
   /// Nil: a part that says enough with its one line, or that this version does not know.
@@ -45,6 +58,7 @@ enum TodayWords {
     switch part.name {
     case .now: "Now and next"
     case .due: "Due today"
+    case .coming: "Coming"
     case .people: "People"
     case .prepared: "Ready for you"
     case .space: part.space.map(Words.space)
@@ -70,7 +84,6 @@ enum TodayWords {
     case .draft: "Draft it"
     case .remind: "Remind me"
     case .hold: "Hold time for it"
-    case .repeat: "Make it repeat"
     case .undo: "Undo"
     // A tap on the row does it.
     case .open, .unknown: nil
@@ -82,8 +95,8 @@ enum TodayWords {
     case ._1h: "“\(row.title)” comes again in an hour."
     case .tomorrow: "“\(row.title)” comes again tomorrow."
     case .dismiss: "“\(row.title)” is dismissed."
-    case .draft: "A draft is ready. Nothing is sent before you send it."
-    case .remind, .repeat: "You will be reminded: “\(row.title)”."
+    case .draft: "A draft is being written in a talk of its own. Nothing is sent before you send it."
+    case .remind: "You will be reminded: “\(row.title)”."
     case .hold: "Two free hours are held in your calendar."
     case .undo: "“\(row.title)” is taken back."
     default: "“\(row.title)” is done."

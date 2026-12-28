@@ -5302,7 +5302,8 @@ his asked for is never sent unshown,** in any mode and under any grant, R-164 in
 term of a mandate (R-153) that names the kind of find and the people. "Later" asks nothing: code picks the next
 good moment before the clock, and he can say another in any words (R-447).
 
-**R-436. When a model is worth its cost.** Finding costs no model request. A model is used for a find in three
+**R-436. When a model is worth its cost.** (For mail, points 7 and 8 of R-666 take the place of its first sentence and of
+its last paragraph.) Finding costs no model request. A model is used for a find in three
 places only, each on the class named, with no tool, the source as quoted data and a closed answer:
 
 1. **A name.** One `background` request for a `promise` gives the thing promised in at most 12 words, each of which
@@ -10507,9 +10508,26 @@ until the desk has seen it work with a real account.
 5. **"Not right" takes back** the reminder, the hold and the draft, as long as the owner has not gone on with them, and the
    same thing does not come again. It can be undone for seven days.
 6. **A first look tells once,** in one card with numbers and the most important things, however much it finds.
-7. **English is what is read.** The finders have English lists only, and no model reads a mail for them, so R-516 is not
-   built. A text in another language or script gives no find and closes none. What is no language counts as before: the data
-   that a sender adds for programs, calendars, and who wrote to whom and when.
+7. **Code finds, a model judges, code writes.** Code reads each new mail once and names what it could be about. One request
+   of the class `background` for each look and space says which of these are there. It has no tool, gets the mails as quoted
+   data, and can only choose from fixed answers and point at a sentence; an answer that was not offered counts for nothing.
+   The sum, the day, the name and the quotation come from the source, by code. It is paid from the balance for work that
+   nobody waits for, so the owner's own work never pays for it.
+8. **Without a model or a balance only what is sure shows:** an invoice of a proven sender who has written before, with its
+   number, its amount and its day; and a direct question from somebody the owner writes to. The rest is asked again at later
+   looks, six times at most. A sign-in on a plan of the owner's is not used for it, unless they have allowed that for work
+   that nobody attends.
+9. **Whose it is stands beside the name.** A card shows the address or the domain with the name that a sender chose. A mail
+   that fails the check of its sender gives nothing. Whoever the owner never wrote to is a row and no sound, until the owner
+   has acted on one of theirs; so is a time in the calendar that a stranger proposes and nobody has answered.
+10. **What the owner has done is not asked for again.** A later mail of theirs to that person that brings what was promised
+    closes the promise, with Undo. One that only may have done it makes it quiet, and the card says so.
+11. **One matter is told once.** The bill of another month is another one, and the number of an account names no bill. The
+    same mail in two mailboxes is one find. What comes at the same moment is one message, and what the morning card names has
+    none beside it.
+12. **One switch,** "Notice things for me", ends all of it. It is on until the owner turns it off.
+13. **English is what is read,** so R-516 is not built. A text in another language or script gives no find and closes none.
+    What is no language counts as before: the data that a sender adds for programs, calendars, and who wrote to whom and when.
 
 *Tests:* `finds.*`, `finders.*`.
 

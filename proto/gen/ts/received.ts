@@ -120,10 +120,10 @@ export type FindId = string;
 export type NoticedId = string;
 
 /** What the bot notices by itself (R-432). */
-export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "repeat" | "unknown";
+export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "unknown";
 
-/** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; repeat makes a reminder that repeats; done ends it. None of them sends, pays or deletes. */
-export type NoticedAct = "draft" | "remind" | "hold" | "repeat" | "done" | "unknown";
+/** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes. */
+export type NoticedAct = "draft" | "remind" | "hold" | "done" | "unknown";
 
 export interface NoticedChoice {
   act: NoticedAct;
@@ -136,6 +136,7 @@ export interface NoticedSource {
   accountId?: AccountId;
   threadId?: string;
   messageId?: string;
+  url?: string;
 }
 
 export interface NoticedPrepared {
@@ -5607,7 +5608,7 @@ export interface Today {
 
 /** In the order in which they are shown. One without a row is not there. */
 export interface TodayPart {
-  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back" | "unknown";
+  name: "needs_you" | "now" | "due" | "coming" | "people" | "prepared" | "space" | "done" | "held_back" | "unknown";
   space?: Slug;
   rows: TodayRow[];
 }
@@ -5619,6 +5620,7 @@ export interface TodayRow {
   title: string;
   why?: string;
   at?: Millis;
+  wholeDay?: boolean;
   private?: boolean;
   actions: TodayAction[];
   says?: string[];
@@ -5627,7 +5629,7 @@ export interface TodayRow {
 }
 
 /** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act. */
-export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "draft" | "remind" | "hold" | "repeat" | "undo" | "unknown";
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "draft" | "remind" | "hold" | "undo" | "unknown";
 
 export type TodayMore = "not_right" | "less" | "open_source" | "unknown";
 
@@ -5641,6 +5643,7 @@ export interface TodayPlace {
   slug?: Slug;
   firingId?: string;
   findId?: NoticedId;
+  url?: string;
 }
 
 export interface AttentionLessRequest {
@@ -5687,6 +5690,15 @@ export interface FindStateRequest {
   clientOpId: ClientOpId;
   state: "yes" | "later" | "not_right" | "dismissed" | "undo" | "unknown";
   act?: NoticedAct;
+}
+
+export interface NoticingRequest {
+  clientOpId: ClientOpId;
+  on: boolean;
+}
+
+export interface NoticingAnswer {
+  on: boolean;
 }
 
 export interface FindStateAnswer {
@@ -9266,6 +9278,8 @@ export interface ReceivedTypes {
   "Noticed": Noticed;
   "FindsAnswer": FindsAnswer;
   "FindStateRequest": FindStateRequest;
+  "NoticingRequest": NoticingRequest;
+  "NoticingAnswer": NoticingAnswer;
   "FindStateAnswer": FindStateAnswer;
   "AccountsQuery": AccountsQuery;
   "ConnectionStep": ConnectionStep;

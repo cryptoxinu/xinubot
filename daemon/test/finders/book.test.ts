@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { CardRecord, DigestCard } from '@xinu/proto';
+import { levelOf } from '../../src/gateway/push/gate.ts';
+import { itemOfCard } from '../../src/gateway/push/words.ts';
 import { DAY, HOUR, MINUTE, NINE } from '../support/scheduler-lab.ts';
-import { BILL, findLab } from './support/lab.ts';
+import { BILL, type FindLab, findLab } from './support/lab.ts';
 
+/** Whether a card asks to be heard, before the hours and the numbers of the owner have their say. */
+const isHeard = (x: FindLab, card: CardRecord): boolean =>
+  x.lab.b.read((r) => levelOf(itemOfCard(r, card))) !== null;
+const digests = (x: FindLab): (CardRecord & { body: DigestCard })[] =>
+  x.lab.b.cards('digest') as unknown as (CardRecord & { body: DigestCard })[];
 const byOwner = (deviceId: string) => ({ who: 'owner' as const, deviceId });
 
 test('finds.stages: a bill is a card when it is found, is heard three days before, and once more on its day', async (t) => {
@@ -17,7 +25,7 @@ test('finds.stages: a bill is a card when it is found, is heard three days befor
     { act: 'remind', label: 'Remind me' },
     { act: 'done', label: 'Paid' },
   ]);
-  assert.deepEqual(await x.today(), [`due: ${BILL.title} [remind, done]`]);
+  assert.deepEqual(await x.today(), [`coming: ${BILL.title} [remind, done]`]);
   assert.deepEqual(x.lab.pushes.sent, [], 'ten days before it makes no sound');
 
   const states = () => x.cards().map((c) => c.state);
@@ -69,9 +77,9 @@ test('finds.closed: what code saw to be done stays for the day, with the way bac
   x.sweep();
   b.tx((t2) => x.finds.close(t2, x.all()[0] ?? f, 'They wrote on Monday 18 January that it is paid.'));
   assert.equal(x.cards()[0]?.state, 'resolved');
-  assert.deepEqual(await x.today(), [`due: Closed: ${BILL.title} [undo]`]);
+  assert.deepEqual(await x.today(), [`coming: Closed: ${BILL.title} [undo]`]);
   b.tx((t2) => x.finds.act(t2, f.id, { state: 'undo' }, byOwner(b.phone.deviceId)));
-  assert.deepEqual(await x.today(), [`due: ${BILL.title} [remind, done]`]);
+  assert.deepEqual(await x.today(), [`coming: ${BILL.title} [remind, done]`]);
   x.sweep();
   assert.equal(x.cards().length, 1, 'it is not told as new');
   b.tx((t2) => x.finds.close(t2, x.all()[0] ?? f, 'Paid.'));
@@ -97,7 +105,7 @@ test('finds.learned: two of a sender called wrong, and what comes from there nex
   x.offer({ key: 'bill 3', title: 'The third' });
   x.sweep();
   assert.equal(x.cards().length, 2);
-  assert.deepEqual(await x.today(), ['due: The third [remind, done]']);
+  assert.deepEqual(await x.today(), ['coming: The third [remind, done]']);
   x.offer({ key: 'other', alike: 'else.example', title: 'From somebody else' });
   x.sweep();
   assert.equal(x.cards().length, 3);
@@ -129,4 +137,134 @@ test('finds.unsure: who waits is told only after it was looked for an answer els
   x.lab.b.tx((t2) => x.finds.mark(t2, f, { checkedAt: NINE }));
   x.sweep();
   assert.equal(x.cards().length, 1);
+});
+
+test('finds.monthly: a bill of the next month is found while the last one is paid or stands', async (t) => {
+  const x = await findLab(t);
+  const { b } = x.lab;
+  const month = (key: string, day: string, clock: number) =>
+    x.offer({
+      ...{ key, clock, endsAt: clock + 14 * DAY, title: `Due on ${day}` },
+      fields: { ...BILL.fields, day, reference: '40012345' },
+    });
+  const first = month('power.example:2027-01-28', '2027-01-28', NINE + 10 * DAY);
+  x.sweep();
+  b.tx((t2) => x.finds.close(t2, x.all()[0] ?? first, 'It is paid.'));
+  month('power.example:2027-02-28', '2027-02-28', NINE + 41 * DAY);
+  assert.deepEqual(
+    x.all().map((f) => [f.fields.day, f.state]),
+    [
+      ['2027-01-28', 'closed'],
+      ['2027-02-28', 'found'],
+    ],
+  );
+  // A reminder names another day for the same bill, and says that it is one.
+  x.offer({
+    ...{ key: 'power.example:2027-03-05', isAgain: true, title: 'Due on 2027-03-05' },
+    ...{ clock: NINE + 46 * DAY, endsAt: NINE + 60 * DAY },
+    fields: {
+      ...{ ...BILL.fields, day: '2027-03-05', reference: '40012345', askedAt: NINE + 1 },
+      amount: { minor: 4900, currency: 'EUR', text: '€49.00' },
+    },
+  });
+  assert.deepEqual(
+    x.all().map((f) => f.title),
+    ['Due on 2027-01-28', 'Due on 2027-03-05'],
+  );
+});
+
+test('finds.stranger: what a stranger writes is a row and no card, until the owner has acted on one of theirs', async (t) => {
+  const x = await findLab(t);
+  const { b } = x.lab;
+  const strange = (key: string) =>
+    x.offer({ key, title: key, clock: NINE, fields: { ...BILL.fields, isStranger: true } });
+  const f = strange('first');
+  x.sweep();
+  assert.equal(x.cards().length, 0);
+  assert.deepEqual(await x.today(), ['due: first [remind, done]']);
+  b.tx((t2) => x.finds.act(t2, f.id, { state: 'yes', act: 'remind' }, byOwner(b.phone.deviceId)));
+  strange('second');
+  x.sweep();
+  const [card] = x.cards();
+  assert.equal(card?.body.title, 'second');
+  assert.ok(card !== undefined && isHeard(x, card));
+});
+
+test('finds.together: what is due at the same moment is one message, and none beside the morning card', async (t) => {
+  const x = await findLab(t);
+  const { b } = x.lab;
+  const three = (day: string) => {
+    for (const n of [1, 2, 3]) x.offer({ key: `${day} ${n}`, title: `${day} ${n}`, clock: NINE });
+  };
+  three('a');
+  x.sweep();
+  x.sweep();
+  assert.equal(x.cards().length, 0);
+  const [card, ...more] = digests(x);
+  assert.equal(more.length, 0);
+  assert.equal(card?.body.title, '3 bills', 'and it names nobody');
+  assert.deepEqual(
+    card.body.items.map((i) => i.title),
+    ['a 1', 'a 2', 'a 3'],
+  );
+  assert.ok(isHeard(x, card));
+  // The morning card comes within the hour, and will name them.
+  const brief = b.port('brief');
+  const { isNear } = brief;
+  brief.isNear = () => true;
+  three('b');
+  x.sweep();
+  assert.equal(digests(x).length + x.cards().length, 1);
+  brief.isNear = isNear;
+  x.sweep();
+  assert.equal(digests(x).length, 2);
+});
+
+test('finds.quiet_together: a card of several that are worth little makes no sound', async (t) => {
+  const x = await findLab(t);
+  for (const n of [1, 2]) x.offer({ key: `far ${n}`, title: `far ${n}` });
+  x.sweep();
+  const [card] = digests(x);
+  assert.ok(card !== undefined && !isHeard(x, card));
+});
+
+test('finds.perhaps: a promise that may be kept already says so and is not heard', async (t) => {
+  const x = await findLab(t);
+  const f = x.offer({
+    ...{ kind: 'promise', key: 'p', title: 'You told Dana: I will send the plan', clock: NINE },
+    fields: { who: 'Dana', handle: 'dana@firm.example', checkedAt: NINE },
+  });
+  x.lab.b.tx((t2) => x.finds.doubt(t2, f));
+  x.sweep();
+  const [card] = x.cards();
+  assert.match(card?.body.why ?? '', /it may be done/);
+  assert.ok(card !== undefined && !isHeard(x, card));
+});
+
+test('finds.not_right_for_good: after a year it still does not come again, and nothing that was written is kept', async (t) => {
+  const x = await findLab(t);
+  const { b } = x.lab;
+  const f = x.offer({ quote: 'Please pay.' });
+  x.sweep();
+  b.tx((t2) => x.finds.act(t2, f.id, { state: 'not_right' }, byOwner(b.phone.deviceId)));
+  await x.lab.pass(100 * DAY, 25 * DAY);
+  x.sweep();
+  const [kept] = x.all();
+  assert.deepEqual([kept?.title, kept?.why, kept?.quote, kept?.from], ['', '', null, []]);
+  assert.equal(kept?.fields.who, undefined);
+  x.offer({ endsAt: b.clock.now() + 30 * DAY });
+  assert.equal(x.all().length, 1);
+});
+
+test('finds.switch: off, what nobody said yes to leaves', async (t) => {
+  const x = await findLab(t);
+  const { b } = x.lab;
+  const yes = x.offer({ key: 'yes', title: 'Asked for' });
+  x.offer({ key: 'open', title: 'Open' });
+  b.tx((t2) => x.finds.act(t2, yes.id, { state: 'yes', act: 'remind' }, byOwner(b.phone.deviceId)));
+  b.tx((t2) => x.finds.stop(t2));
+  assert.deepEqual(
+    x.all().map((f) => f.state),
+    ['yes', 'ended'],
+  );
 });

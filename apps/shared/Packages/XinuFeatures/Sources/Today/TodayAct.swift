@@ -72,8 +72,8 @@ struct TodayAct: Equatable {
 
   private static func prepares(_ act: NoticedAct) -> String {
     switch act {
-    case .draft: "Drafted"
-    case .remind, .repeat: "Reminder set"
+    case .draft: "Being drafted"
+    case .remind: "Reminder set"
     case .hold: "Time held"
     case .done, .unknown: "Done"
     }
@@ -104,7 +104,7 @@ struct TodayAct: Equatable {
         body: ["answer": .object(["item": .string(item), "action": .string("dismiss")])],
         threadId: on.threadId, cardId: card)
     // These are said to what the bot noticed, which has its own way to the Mac.
-    case .draft, .remind, .hold, .repeat, .undo: return nil
+    case .draft, .remind, .hold, .undo: return nil
     case .open, .unknown: return nil
     }
   }
@@ -118,7 +118,6 @@ struct TodayAct: Equatable {
     case .draft: said(.yes, .draft)
     case .remind: said(.yes, .remind)
     case .hold: said(.yes, .hold)
-    case .repeat: said(.yes, .repeat)
     case .undo: said(.undo, nil)
     case .open, ._1h, .tomorrow, .dismiss, .unknown: nil
     }

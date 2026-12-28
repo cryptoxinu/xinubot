@@ -1936,7 +1936,7 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["promise", "waits_for_you", "no_answer", "bill", "renewal", "delivery", "birthday", "expiry", "conflict", "meeting", "repeat"], "mark": "metadata" },
+        "kind": { "type": "text", "values": ["promise", "waits_for_you", "no_answer", "bill", "renewal", "delivery", "birthday", "expiry", "conflict", "meeting"], "mark": "metadata" },
         "subject": { "type": "text", "mark": "metadata" },
         "class": { "type": "text", "mark": "metadata" },
         "state": { "type": "text", "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"], "mark": "metadata" },

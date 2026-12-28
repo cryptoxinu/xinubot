@@ -81,13 +81,20 @@ public enum FindModule: CardModule {
     case .waitsForYou: "arrowshape.turn.up.left"
     case .noAnswer: "hourglass"
     case .bill: "creditcard"
-    case .renewal, .repeat: "arrow.triangle.2.circlepath"
+    case .renewal: "arrow.triangle.2.circlepath"
     case .delivery: "shippingbox"
     case .birthday: "gift"
     case .expiry: "calendar.badge.exclamationmark"
     case .conflict: "calendar"
     case .meeting: "person.2"
     case .unknown: "eye"
+    }
+  }
+
+  /// Where the mail stands with its service. Nothing but a page of the web is opened from here.
+  static func link(_ url: String?) -> URL? {
+    url.flatMap(URL.init(string:)).flatMap {
+      $0.scheme?.lowercased() == "https" && $0.host() != nil ? $0 : nil
     }
   }
 
@@ -118,8 +125,10 @@ private struct FindView: View {
   let stage: Stage
 
   private static let linesInTalk = 3
+  @Environment(\.openURL) private var openURL
 
   private var card: FindCard { model.body }
+  private var link: URL? { card.from.lazy.compactMap { FindModule.link($0.url) }.first }
   private var lines: [String] {
     let all = (card.lines ?? []).filter { !$0.isEmpty }
     return isWhole ? all : Array(all.prefix(Self.linesInTalk))
@@ -139,6 +148,9 @@ private struct FindView: View {
           .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
       }
       ForEach(Array(card.prepared.enumerated()), id: \.offset) { _, made in prepared(made) }
+      if let link, card.more.contains(.openSource) {
+        WordButton("Open the mail", .ink, id: "find.source") { openURL(link) }
+      }
       if isWhole {
         ForEach(Array(card.from.enumerated()), id: \.offset) { _, from in
           NoteLine(

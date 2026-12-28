@@ -4301,7 +4301,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "enum": ["needs_you", "now", "due", "people", "prepared", "space", "done", "held_back"]
+          "enum": ["needs_you", "now", "due", "coming", "people", "prepared", "space", "done", "held_back"]
         },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "rows": { "type": "array", "items": { "$ref": "#/$defs/TodayRow" }, "maxItems": 200 }
@@ -4318,6 +4318,10 @@
         "title": { "type": "string", "maxLength": 80 },
         "why": { "type": "string", "maxLength": 200 },
         "at": { "$ref": "common.json#/$defs/Millis" },
+        "wholeDay": {
+          "description": "at is a day and no time: its source names none, and none is shown.",
+          "type": "boolean"
+        },
         "private": { "type": "boolean" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/TodayAction" }, "maxItems": 2 },
         "says": {
@@ -4333,7 +4337,7 @@
     "TodayAction": {
       "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act.",
       "type": "string",
-      "enum": ["open", "done", "1h", "tomorrow", "dismiss", "draft", "remind", "hold", "repeat", "undo"]
+      "enum": ["open", "done", "1h", "tomorrow", "dismiss", "draft", "remind", "hold", "undo"]
     },
     "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
     "TodayPlace": {
@@ -4348,7 +4352,12 @@
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "slug": { "$ref": "common.json#/$defs/Slug" },
         "firingId": { "type": "string", "maxLength": 300 },
-        "findId": { "$ref": "common.json#/$defs/NoticedId" }
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "url": {
+          "description": "Of open_source: where its service shows the mail in a browser. Https alone.",
+          "type": "string",
+          "maxLength": 2000
+        }
       }
     },
     "AttentionLessRequest": {
@@ -4453,6 +4462,24 @@
         },
         "act": { "$ref": "common.json#/$defs/NoticedAct" }
       }
+    },
+    "NoticingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "on"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "on": {
+          "description": "Whether the bot looks through mail and calendars for what the owner may miss. It is on until they turn it off. The state noticing holds it.",
+          "type": "boolean"
+        }
+      }
+    },
+    "NoticingAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on"],
+      "properties": { "on": { "type": "boolean" } }
     },
     "FindStateAnswer": {
       "type": "object",
@@ -7157,6 +7184,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/FindStateRequest" },
       "response": { "$ref": "#/$defs/FindStateAnswer" }
+    },
+    "POST /finds/noticing": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/NoticingRequest" },
+      "response": { "$ref": "#/$defs/NoticingAnswer" }
     },
     "GET /accounts": {
       "auth": "device",

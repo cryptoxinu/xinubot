@@ -118,10 +118,10 @@ export type FindId = string;
 export type NoticedId = string;
 
 /** What the bot notices by itself (R-432). */
-export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "repeat";
+export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting";
 
-/** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; repeat makes a reminder that repeats; done ends it. None of them sends, pays or deletes. */
-export type NoticedAct = "draft" | "remind" | "hold" | "repeat" | "done";
+/** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes. */
+export type NoticedAct = "draft" | "remind" | "hold" | "done";
 
 export interface NoticedChoice {
   act: NoticedAct;
@@ -134,6 +134,7 @@ export interface NoticedSource {
   accountId?: AccountId;
   threadId?: string;
   messageId?: string;
+  url?: string;
 }
 
 export interface NoticedPrepared {
@@ -6452,7 +6453,7 @@ export interface Today {
 
 /** In the order in which they are shown. One without a row is not there. */
 export interface TodayPart {
-  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back";
+  name: "needs_you" | "now" | "due" | "coming" | "people" | "prepared" | "space" | "done" | "held_back";
   space?: Slug;
   rows: TodayRow[];
 }
@@ -6464,6 +6465,7 @@ export interface TodayRow {
   title: string;
   why?: string;
   at?: Millis;
+  wholeDay?: boolean;
   private?: boolean;
   actions: TodayAction[];
   says?: string[];
@@ -6472,7 +6474,7 @@ export interface TodayRow {
 }
 
 /** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act. */
-export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "draft" | "remind" | "hold" | "repeat" | "undo";
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "draft" | "remind" | "hold" | "undo";
 
 export type TodayMore = "not_right" | "less" | "open_source";
 
@@ -6486,6 +6488,7 @@ export interface TodayPlace {
   slug?: Slug;
   firingId?: string;
   findId?: NoticedId;
+  url?: string;
 }
 
 export interface AttentionLessRequest {
@@ -6532,6 +6535,15 @@ export interface FindStateRequest {
   clientOpId: ClientOpId;
   state: "yes" | "later" | "not_right" | "dismissed" | "undo";
   act?: NoticedAct;
+}
+
+export interface NoticingRequest {
+  clientOpId: ClientOpId;
+  on: boolean;
+}
+
+export interface NoticingAnswer {
+  on: boolean;
 }
 
 export interface FindStateAnswer {
@@ -9453,6 +9465,7 @@ export const ROUTES = {
   "GET /activity": {"method":"GET","path":"/activity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /finds": {"method":"GET","path":"/finds","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /finds/{id}/state": {"method":"POST","path":"/finds/{id}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /finds/noticing": {"method":"POST","path":"/finds/noticing","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

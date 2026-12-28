@@ -21,7 +21,7 @@ import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { AlarmDesk } from './alarms.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
-import { morningCard, tellHeld, workBehind } from './attention.ts';
+import { isMorningNear, morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
 import {
   type StartReply,
@@ -226,6 +226,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       );
       registerBriefGate(p);
       h.provide('brief', {
+        isNear: (r) => isMorningNear(p, r),
         async compose() {
           const sections = await askSections(p);
           return read((r) => {

@@ -341,6 +341,26 @@ private final class Reads: Sendable {
     #expect(TodayWords.time((now - day).millis, now: now) != hour(now - day))
   }
 
+  /// Nothing names an hour that no source has named, and what comes in ten days does not stand under "Due today".
+  @Test func aWholeDayHasNoHour() {
+    let day = 86_400.0
+    let time = { (at: Date) in TodayWords.time(at.millis, isWholeDay: true, now: self.now) }
+    #expect(time(now - 7200) == "Today" && time(now + day) == "Tomorrow")
+    #expect(time(now + 2 * day) == (now + 2 * day).formatted(.dateTime.weekday(.wide)))
+    #expect(time(now + 10 * day) == (now + 10 * day).formatted(.dateTime.day().month(.abbreviated)))
+    #expect(TodayWords.heading(TodayPart(name: .coming, rows: [])) == "Coming")
+    var bill = row("Pay", at: now)
+    bill.wholeDay = true
+    #expect(TodayWords.line(self.day([(.due, [bill])]), now: now) == "Pay · Today")
+  }
+
+  @Test func onlyAPageOfTheWebIsOpened() {
+    #expect(FindModule.link("https://mail.example/a")?.host() == "mail.example")
+    for other in ["http://mail.example/a", "file:///etc/hosts", "xinu://open", "https:", "", nil] {
+      #expect(FindModule.link(other) == nil)
+    }
+  }
+
   @Test func theAgeSaysWhetherRemindersStillCome() {
     let kept = day([])
     let (with, without) = (
@@ -409,7 +429,7 @@ private final class Reads: Sendable {
     }
     let found = TodayRow(
       id: "f", kind: "promise", title: "f",
-      actions: [.draft, .remind, .hold, .repeat, .done, .undo],
+      actions: [.draft, .remind, .hold, .done, .undo],
       more: [.notRight], on: TodayPlace(findId: "fnd_1"))
     for action in found.actions {
       let act = TodayAct(try #require(TodayAct.mutation(action, on: found)))

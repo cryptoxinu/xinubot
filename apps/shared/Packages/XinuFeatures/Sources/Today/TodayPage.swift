@@ -10,6 +10,7 @@ struct TodayPage: View {
   let roster: RosterModel
   let stage: Stage
   let go: (Place) -> Void
+  @Environment(\.openURL) private var openURL
 
   private var model: TodayModel { roster.today }
   private var workspace: Workspace { roster.workspace }
@@ -73,7 +74,7 @@ struct TodayPage: View {
   private func row(_ row: TodayRow) -> some View {
     DayRow(
       id: "today.\(row.id)", title: row.title, line: row.why,
-      time: row.at.map { TodayWords.time($0, now: now) }, acts: acts(row), more: more(row),
+      time: TodayWords.time(of: row, now: now), acts: acts(row), more: more(row),
       mark: model.mark(row), open: way(row)
     ) {
       Tile(TodayWords.symbol(row.kind))
@@ -103,6 +104,9 @@ struct TodayPage: View {
         DayAct(id: "\(row.id).less", words: "Less like this") {
           Task { await model.hear(.less, of: item, stage) }
         })
+    }
+    if row.more.contains(.openSource), let url = FindModule.link(row.on?.url) {
+      acts.append(DayAct(id: "\(row.id).open_source", words: "Open the mail") { openURL(url) })
     }
     return acts
   }

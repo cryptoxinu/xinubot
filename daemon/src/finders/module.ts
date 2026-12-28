@@ -3,16 +3,20 @@ import type { DaemonModule } from '../host.ts';
 import { registerFacts } from '../policy/index.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { type Tx, openOf } from '../store/index.ts';
+import { callParts } from '../tasks/teach/call-parts.ts';
 import { Finds } from './book.ts';
+import { judgeBy } from './judge.ts';
 import { asSection, morningLines, putEveningCard, putWeekCard, weekLines } from './look-back.ts';
 import { CalendarLook } from './look-calendar.ts';
 import { MailLook } from './look-mail.ts';
+import { isNoticing } from './noticing.ts';
 import { mountFinds } from './routes.ts';
 import { registerFindParts } from './today-rows.ts';
 import { findsTool } from './tool.ts';
 
 /**
- * What the bot notices by itself (L91b): in the mail and in the calendars, by code, with one card or one row for each thing.
+ * What the bot notices by itself (L91b): in the mail and in the calendars, with one card or one row for each thing. Code finds
+ * it, a model says of a mail whether it is there, and code writes what the owner reads.
  * Whether any of it makes a sound is decided in `attention/`. Nothing here sends, pays or deletes.
  */
 export function findersModule(): DaemonModule {
@@ -20,14 +24,14 @@ export function findersModule(): DaemonModule {
     name: 'finders',
     core: false,
     requires: ['toolRegistry'],
-    wants: ['mail', 'calendar', 'reminders', 'replyDrafts', 'drafts'],
+    wants: ['mail', 'calendar', 'reminders', 'replyDrafts', 'drafts', 'brief'],
     wire(h) {
       const finds = new Finds(h);
       const parts = {
         ...{ clock: h.clock, store: () => h.store, log: () => h.log, finds },
         mail: () => h.optional('mail')?.connector ?? null,
       };
-      const mail = new MailLook(parts);
+      const mail = new MailLook({ ...parts, judge: judgeBy(h, callParts(h, 'background'), finds) });
       const calendar = new CalendarLook({
         ...parts,
         calendar: () => h.optional('calendar')?.connector ?? null,
@@ -36,12 +40,14 @@ export function findersModule(): DaemonModule {
       /** What was asked of the calendar is done right behind the transaction that asked. */
       const settle = (t: Tx): void => void openOf(t).afterCommit.push(() => void calendar.holds());
 
+      const isOn = (): boolean => h.store.readTx(isNoticing);
+
       registerSystemJob('finders.mail', 'every@15m', async () => {
-        await mail.run();
+        if (isOn()) await mail.run();
         sweep();
       });
       registerSystemJob('finders.calendar', 'every@30m', async () => {
-        await calendar.run();
+        if (isOn()) await calendar.run();
         sweep();
       });
       registerSystemJob('finders.tell', 'every@5m', () => Promise.try(sweep));

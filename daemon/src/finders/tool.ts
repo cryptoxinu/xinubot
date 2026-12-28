@@ -1,5 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { isBegunByOwner } from '../policy/steps.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { facts } from '../tools/files/parts.ts';
@@ -27,7 +29,7 @@ const inSpace = (t: Parameters<typeof readFind>[0], ctx: ToolContext, of: string
 export const findsTool = (o: { store: () => Store; finds: Finds; settle: (t: Tx) => void }): Tool => ({
   name: 'finds',
   description:
-    'What was noticed by itself in the mail and the calendars of the owner: promises, bills, people who wait, questions without an answer, renewals, parcels, birthdays, meetings. `list` them, ask `why` one is there, or `act` on one when the owner asks you to: remind, hold, repeat, done, later, not_right or undo. None of it sends, pays or cancels anything. To answer somebody use draft_message.',
+    'What was noticed by itself in the mail and the calendars of the owner: promises, bills, people who wait, questions without an answer, renewals, parcels, birthdays, meetings. `list` them, ask `why` one is there, or `act` on one when the owner asks you to: remind, hold, done, later, not_right or undo. None of it sends, pays or cancels anything. To answer somebody use draft_message.',
   load: 'deferred',
   operations: {
     list: { effect: 'read', labels: 'per_result', schema: object({ all: { type: 'boolean' } }) },
@@ -37,7 +39,7 @@ export const findsTool = (o: { store: () => Store; finds: Finds; settle: (t: Tx)
       schema: object(
         {
           id,
-          act: { type: 'string', enum: ['remind', 'hold', 'repeat', 'done', 'later', 'not_right', 'undo'] },
+          act: { type: 'string', enum: ['remind', 'hold', 'done', 'later', 'not_right', 'undo'] },
         },
         ['id', 'act'],
       ),
@@ -47,11 +49,14 @@ export const findsTool = (o: { store: () => Store; finds: Finds; settle: (t: Tx)
     if (op === 'act') {
       const { id: of, act } = args as {
         id: string;
-        act: 'remind' | 'hold' | 'repeat' | 'done' | 'later' | 'not_right' | 'undo';
+        act: 'remind' | 'hold' | 'done' | 'later' | 'not_right' | 'undo';
       };
-      if (!ctx.attended) throw new XinuError('unsupported', 'only when the owner has just asked for it');
       return Promise.resolve(
         ctx.commit((t) => {
+          // Each of these can be taken back, so what the owner has just said is enough. Work that something else began, as
+          // a mail or a time, has no such word behind it.
+          if (!ctx.attended || !isBegunByOwner(t, readRun(t, readRun(t, ctx.runId).rootId)))
+            throw new XinuError('unsupported', 'only when the owner has just asked for it');
           const f = inSpace(t, ctx, of);
           const isState = act === 'later' || act === 'not_right' || act === 'undo';
           const { find } = o.finds.act(t, f.id, isState ? { state: act } : { state: 'yes', act }, {
@@ -67,7 +72,7 @@ export const findsTool = (o: { store: () => Store; finds: Finds; settle: (t: Tx)
       const { all = false } = args as { all?: boolean };
       return findsWhere(
         r,
-        `space = ? ${all ? '' : `AND ${IS_OPEN}`} ORDER BY created_at DESC, id DESC LIMIT ${MOST}`,
+        `space = ? AND title <> '' ${all ? '' : `AND ${IS_OPEN}`} ORDER BY created_at DESC, id DESC LIMIT ${MOST}`,
         [ctx.space],
       );
     });

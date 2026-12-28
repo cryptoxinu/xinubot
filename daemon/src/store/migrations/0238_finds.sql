@@ -5,8 +5,7 @@ CREATE TABLE finds (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'fnd_*' AND length(id) = 30),
   space TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN (
-    'promise', 'waits_for_you', 'no_answer', 'bill', 'renewal', 'delivery', 'birthday', 'expiry', 'conflict', 'meeting',
-    'repeat')),
+    'promise', 'waits_for_you', 'no_answer', 'bill', 'renewal', 'delivery', 'birthday', 'expiry', 'conflict', 'meeting')),
   -- Digests: the thing itself, and those alike.
   subject TEXT NOT NULL,
   class TEXT NOT NULL,

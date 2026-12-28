@@ -1,4 +1,11 @@
-import type { FindStateAnswer, FindStateRequest, FindsAnswer, FindsQuery } from '@xinu/proto';
+import type {
+  FindStateAnswer,
+  FindStateRequest,
+  FindsAnswer,
+  FindsQuery,
+  NoticingAnswer,
+  NoticingRequest,
+} from '@xinu/proto';
 import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { Clock } from '../ports.ts';
@@ -7,6 +14,7 @@ import type { Tx } from '../store/index.ts';
 import type { Finds } from './book.ts';
 import { IS_OPEN, findsWhere, readFind } from './rows.ts';
 import { noticedOf } from './shown.ts';
+import { setNoticing } from './noticing.ts';
 import type { Find } from './types.ts';
 
 const MOST = 200;
@@ -31,7 +39,8 @@ export function mountFinds({
       const where = [
         ...(state === 'open' ? [IS_OPEN] : []),
         ...(space === undefined ? [] : ['space = ?']),
-        '1',
+        // Of one that was not right long ago nothing is kept but that it was.
+        "title <> ''",
       ].join(' AND ');
       const all = findsWhere(
         t,
@@ -56,6 +65,14 @@ export function mountFinds({
           ...(threadId === undefined ? {} : { threadId }),
         },
       };
+    },
+  });
+  mount<RouteInput<NoticingRequest>, NoticingAnswer>('POST /finds/noticing', {
+    handle(t, { body: { on } }, c) {
+      setNoticing(t, on, c.deviceId);
+      if (!on) finds.stop(t);
+      ownerActed(t, c.deviceId, clock.now());
+      return { status: 200, response: { on } };
     },
   });
 }

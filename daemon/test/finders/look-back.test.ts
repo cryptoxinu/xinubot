@@ -27,13 +27,21 @@ test('look_back.evening: a card at half past six when something is still open, a
   assert.deepEqual(digests(x), []);
 
   x.offer({ key: 'now', title: 'Pay today', clock: MIDNIGHT + 8 * HOUR });
-  x.offer({ key: 'next', title: 'Send the plan', kind: 'promise', clock: MIDNIGHT + DAY + 8 * HOUR });
+  x.offer({
+    key: 'next',
+    title: 'Send the plan',
+    kind: 'promise',
+    clock: MIDNIGHT + DAY + 8 * HOUR,
+    fields: { who: 'Dana', checkedAt: NINE },
+  });
   x.offer({ key: 'gift', title: 'A parcel', kind: 'delivery', clock: MIDNIGHT + 8 * HOUR });
   const done = x.offer({ key: 'done', title: 'Pay the water' });
   x.sweep();
   b.tx((t2) => x.finds.close(t2, x.all().find((f) => f.id === done.id) ?? done, 'It is paid.'));
   evening();
-  assert.deepEqual(digests(x), [
+  const [together, ...cards] = digests(x);
+  assert.equal(together?.title, '3 bills, 1 thing you said you would do, 1 parcel');
+  assert.deepEqual(cards, [
     {
       title: 'Before the day ends',
       items: ['Still open: Pay today', 'Tomorrow, early: Send the plan', 'Today: Settled today: 1 bill'],

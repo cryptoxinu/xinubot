@@ -270,10 +270,9 @@ public enum NoticedKind: OpenEnum {
   case expiry
   case conflict
   case meeting
-  case `repeat`
   case unknown(String)
 
-  public static let known: [Self] = [.promise, .waitsForYou, .noAnswer, .bill, .renewal, .delivery, .birthday, .expiry, .conflict, .meeting, .`repeat`]
+  public static let known: [Self] = [.promise, .waitsForYou, .noAnswer, .bill, .renewal, .delivery, .birthday, .expiry, .conflict, .meeting]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -287,7 +286,6 @@ public enum NoticedKind: OpenEnum {
     case "expiry": self = .expiry
     case "conflict": self = .conflict
     case "meeting": self = .meeting
-    case "repeat": self = .`repeat`
     default: self = .unknown(rawValue)
     }
   }
@@ -304,29 +302,26 @@ public enum NoticedKind: OpenEnum {
     case .expiry: "expiry"
     case .conflict: "conflict"
     case .meeting: "meeting"
-    case .`repeat`: "repeat"
     case .unknown(let value): value
     }
   }
 }
 
-/// What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; repeat makes a reminder that repeats; done ends it. None of them sends, pays or deletes.
+/// What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes.
 public enum NoticedAct: OpenEnum {
   case draft
   case remind
   case hold
-  case `repeat`
   case done
   case unknown(String)
 
-  public static let known: [Self] = [.draft, .remind, .hold, .`repeat`, .done]
+  public static let known: [Self] = [.draft, .remind, .hold, .done]
 
   public init(rawValue: String) {
     switch rawValue {
     case "draft": self = .draft
     case "remind": self = .remind
     case "hold": self = .hold
-    case "repeat": self = .`repeat`
     case "done": self = .done
     default: self = .unknown(rawValue)
     }
@@ -337,7 +332,6 @@ public enum NoticedAct: OpenEnum {
     case .draft: "draft"
     case .remind: "remind"
     case .hold: "hold"
-    case .`repeat`: "repeat"
     case .done: "done"
     case .unknown(let value): value
     }
@@ -360,13 +354,15 @@ public struct NoticedSource: Codable, Sendable, Equatable {
   public var accountId: AccountId?
   public var threadId: String?
   public var messageId: String?
+  public var url: String?
 
-  public init(kind: Kind, label: String, accountId: AccountId? = nil, threadId: String? = nil, messageId: String? = nil) {
+  public init(kind: Kind, label: String, accountId: AccountId? = nil, threadId: String? = nil, messageId: String? = nil, url: String? = nil) {
     self.kind = kind
     self.label = label
     self.accountId = accountId
     self.threadId = threadId
     self.messageId = messageId
+    self.url = url
   }
 
   public enum Kind: OpenEnum {

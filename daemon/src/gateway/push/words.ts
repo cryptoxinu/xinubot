@@ -2,6 +2,7 @@ import type { BotRecord, CardRecord, MessageBlock, NoticedKind } from '@xinu/pro
 import { sha256Hex } from '@xinu/proto/signing';
 import { ownerStopped } from '../../engine/links.ts';
 import { findOfCard } from '../../finders/rows.ts';
+import { areWorthHearing } from '../../finders/together.ts';
 import { NOTIFY } from '../../finders/worth.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
@@ -70,7 +71,6 @@ const NOTICED: Readonly<Record<NoticedKind, string>> = {
   expiry: 'Something runs out soon',
   conflict: 'Two things are at the same time',
   meeting: 'A meeting begins soon',
-  repeat: 'Something you do again and again',
 };
 
 function ofCard(
@@ -209,6 +209,12 @@ function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefine
   return find(slug);
 }
 
+/** Of what was noticed: one that is worth it, by itself or on a card of several. */
+const isWorthHearing = (r: Reader, card: CardRecord): boolean =>
+  card.kind === 'find'
+    ? (findOfCard(r, card.id)?.worth ?? 0) >= NOTIFY
+    : card.kind === 'digest' && areWorthHearing(r, card.body.items, card.createdAt);
+
 /** The facts of a card on which it is decided whether it speaks: ids and kinds, and no word of it. */
 export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
   const row = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([card.threadId]);
@@ -236,7 +242,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : {}),
     ...(isStopped ? { isStopped } : {}),
-    ...(card.kind === 'find' && (findOfCard(r, card.id)?.worth ?? 0) >= NOTIFY ? { isWorthIt: true } : {}),
+    ...(isWorthHearing(r, card) ? { isWorthIt: true } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.
     asked: card.kind === 'approval' || run?.['source'] === 'owner',
   };

@@ -7,7 +7,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Finds, isReady } from './book.ts';
-import { countOf, itemOf } from './first-look.ts';
+import { countsOf, itemOf } from './first-look.ts';
 import { isBeingLookedThrough } from './looked.ts';
 import { IS_OPEN, findsWhere } from './rows.ts';
 import type { Find } from './types.ts';
@@ -39,11 +39,6 @@ const byWorth = (r: Reader, all: readonly Find[], now: number): Find[] => {
   const worth = new Map(all.map((f) => [f.id, worthOf(f, weigh(r, f, now).stage)]));
   const most = all.toSorted((a, b) => (worth.get(b.id) ?? 0) - (worth.get(a.id) ?? 0)).slice(0, MOST);
   return all.filter((f) => most.includes(f));
-};
-const counted = (all: readonly Find[]): string => {
-  const counts = new Map<NoticedKind, number>();
-  for (const f of all) counts.set(f.kind, (counts.get(f.kind) ?? 0) + 1);
-  return [...counts].map(([kind, n]) => countOf(kind, n)).join(', ');
 };
 const line = (id: string, title: string, summary: string, section?: string): DigestItem => ({
   ...{ id, title, summary, source: { kind: FIND, ref: id }, asksOwner: false, actions: [] },
@@ -91,10 +86,10 @@ export function weekLines(r: Reader, space: string, now: number): Lines {
   const left = ahead.length - some.length;
   return {
     items: [
-      ...(done.length === 0 ? [] : [line('week:done', `Settled this week: ${counted(done)}`, titles(done))]),
+      ...(done.length === 0 ? [] : [line('week:done', `Settled this week: ${countsOf(done)}`, titles(done))]),
       ...some.map((f) => itemOf(f)),
       ...(left === 0 ? [] : [line('week:more', `${left} more until next Sunday`, 'They stand in Today.')]),
-      ...(waits.length === 0 ? [] : [line('week:waits', `Still open: ${counted(waits)}`, titles(waits))]),
+      ...(waits.length === 0 ? [] : [line('week:waits', `Still open: ${countsOf(waits)}`, titles(waits))]),
     ],
     about: [...done, ...some, ...waits],
   };
@@ -154,7 +149,7 @@ export function putEveningCard(t: Tx, finds: Finds, now: number): void {
         ...next.map((f) => itemOf(f, 'Tomorrow, early')),
         ...(done.length === 0
           ? []
-          : [line('day:done', `Settled today: ${counted(done)}`, titles(done), 'Today')]),
+          : [line('day:done', `Settled today: ${countsOf(done)}`, titles(done), 'Today')]),
       ],
     });
   }

@@ -1276,7 +1276,7 @@
           Self.find(
             prepared: [
               NoticedPrepared(
-                kind: .draft, text: "A draft, in a talk of its own",
+                kind: .draft, text: "A draft is being written, in a talk of its own",
                 threadId: "thr_01JZ0000000000000000000001"),
               NoticedPrepared(kind: .hold, text: "Two free hours before then"),
             ], choices: [NoticedChoice(act: .done, label: "Done")]),

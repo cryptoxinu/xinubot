@@ -48,7 +48,7 @@ export function levelOf(
   if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
   // What a bot noticed by itself: only what is worth it asks to be heard, and nothing of it ever rings like an alarm.
-  if (i.kind === 'find') return i.isWorthIt === true ? 'active' : null;
+  if (i.kind === 'find' || i.kind === 'digest') return i.isWorthIt === true ? 'active' : null;
   if (i.kind !== 'notice') return null;
   if (SAFETY.has(i.class ?? '')) return 'time_sensitive';
   if (i.class === 'outcome_not_done' && i.isStopped === true) return null;
