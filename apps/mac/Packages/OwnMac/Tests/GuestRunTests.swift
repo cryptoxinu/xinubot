@@ -525,6 +525,13 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     #expect(lab.made == [["live", "-"]] && !lab.machine.heard.contains { $0.kit != nil })
   }
 
+  @Test func aGuestThatTheFrameworkDoesNotRunHereSaysSo() {
+    lab.fault = ConfigurationFault.model
+    lab.start()
+    #expect(lab.reports.first == .refused(attempt: 5, shares: [], words: GuestRun.foreign))
+    #expect(lab.stage == .failed && lab.hasLeft && lab.machine.done.isEmpty)
+  }
+
   @Test func aGuestThatWouldShareSomethingIsNotStarted() {
     lab.fault = ConfigurationFault.shares([.clipboard])
     lab.start()

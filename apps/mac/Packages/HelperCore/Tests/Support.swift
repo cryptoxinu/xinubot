@@ -67,6 +67,7 @@ final class FakeMac: MacFacts {
   func loadPerCore() -> Double { 0.25 }
   func freeDiskBytes() -> Int { 100_000_000_000 }
   func freeOutsideBytes() -> Int? { nil }
+  func diskBytes() -> Int? { nil }
   let dataVolume = Mutex<DataVolume.State?>(nil)
   func volume() -> DataVolume.State? { dataVolume.withLock { $0 } }
   let free = Mutex<HostMemory?>(

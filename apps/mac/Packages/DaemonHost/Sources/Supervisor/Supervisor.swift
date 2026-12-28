@@ -258,11 +258,12 @@ public actor Supervisor {
       starts.removeAll { end.timeIntervalSince($0) >= Self.window }
       if starts.count >= Self.mostStarts {
         let why = Self.reason(ended)
+        let isFull = Self.isFull(ended)
         condition = .down(why)
         // It is said once, not each time that it was tried again.
         if rescues == 0 { await parts.notify("daemon_down", why) }
         rescues += 1
-        guard await sayWhatIsWrong() else { return }
+        guard await sayWhatIsWrong(isFull: isFull) else { return }
         starts = []
         continue
       }
@@ -286,10 +287,12 @@ public actor Supervisor {
   }
 
   /// It answers the devices of the owner, and does nothing else. False when nothing may be started after it.
-  private func sayWhatIsWrong() async -> Bool {
+  private func sayWhatIsWrong(isFull: Bool) async -> Bool {
     if isEnding { return false }
     let clock = parts.clock
-    let lasts = min(Self.rescueLasts * Double(1 << min(rescues - 1, 10)), Self.longestRescue)
+    // A full disk is over as soon as somebody makes room, and nothing else has to be put right.
+    let times = isFull ? 0 : min(rescues - 1, 10)
+    let lasts = min(Self.rescueLasts * Double(1 << times), Self.longestRescue)
     rescue = Rescue()
     let time = Task {
       guard (try? await clock.sleep(seconds: lasts)) != nil else { return }
@@ -330,9 +333,7 @@ public actor Supervisor {
 
   private func runOnce(rescues: Bool = false) async -> Run {
     // Without its record Stop would not find a process, so then it does not run.
-    let unrecorded =
-      "Xinu Host could not write down what it runs, which Stop needs. Is the disk full?"
-    guard parts.isRecorded() else { return .refused(unrecorded) }
+    guard parts.isRecorded() else { return .refused(Self.unrecorded) }
     guard let daemon = try? parts.launcher.launch(rescues: rescues) else {
       return .refused("Xinu Bot could not be started.")
     }
@@ -352,7 +353,7 @@ public actor Supervisor {
       // It can end before it was looked at. Then how it ended counts, if nothing of it is left.
       let isOver = parts.table.look(daemon.pid) == .gone
       return isOver && parts.table.members(of: daemon.pid)?.isEmpty == true
-        ? .ended(exit) : .refused(unrecorded)
+        ? .ended(exit) : .refused(Self.unrecorded)
     }
     // A child of it may live on, and Stop finds it only through this record.
     parts.run.settle(record, parts.table)
@@ -388,12 +389,26 @@ public actor Supervisor {
     return nil
   }
 
+  private static let unrecorded =
+    "Xinu Host could not write down what it runs, which Stop needs. Is the disk full?"
+  static let fullDisk =
+    "The disk of this Mac is full, so Xinu Bot cannot start. Make some room: "
+    + "it tries again by itself every ten minutes."
+
+  private static func isFull(_ run: Run) -> Bool {
+    switch run {
+    case .refused(let why): why == unrecorded
+    case .ended(let how): how.failure?.error == "disk_low"
+    }
+  }
+
   private static func reason(_ run: Run) -> String {
     let exit: DaemonExit
     switch run {
     case .refused(let why): return why
     case .ended(let how): exit = how
     }
+    if isFull(run) { return fullDisk }
     if let failure = exit.failure {
       return "Xinu Bot stopped at the step \(failure.step). \(failure.message)"
     }

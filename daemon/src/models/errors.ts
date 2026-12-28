@@ -1,4 +1,5 @@
 import type { ErrorCode } from '@xinu/proto';
+import type { PictureRefusal } from './types.ts';
 
 export interface HttpFailure {
   /** Null for an error inside a stream that had begun with 200. */
@@ -24,6 +25,8 @@ export interface Failure {
   nothingThere?: true;
   /** The model is on a socket that others could answer at. */
   misplaced?: true;
+  /** It will not make this picture. */
+  refusal?: PictureRefusal;
   /** Our words, with the status and the provider's short code. Never its message, which can quote the request. */
   detail: string;
 }

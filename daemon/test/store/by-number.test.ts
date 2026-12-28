@@ -61,6 +61,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/budget.ts': {
     'created_at >=': 'once in a day or a month',
   },
+  'daemon/src/engine/disk.ts': {
+    'created_at BETWEEN': 'whether the owner was told within the last week, and none from the future counts',
+  },
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
   },

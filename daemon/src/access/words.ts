@@ -7,6 +7,7 @@ const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send, or that lie in those folders or in the cloud storage you connected, and work out figures from them';
 const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
+const MAKES = 'Make and change pictures with an image model when you ask for one, with your own key';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
@@ -108,6 +109,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
+  'pictures.make': MAKES,
+  'pictures.change': MAKES,
   'docs.edit_online': ONLINE,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,

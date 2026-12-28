@@ -746,7 +746,22 @@
       "properties": { "label": { "type": "string", "maxLength": 80 } }
     },
     "NoticeRaise": {
-      "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",
+      "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "ceilingMicro"],
+      "properties": {
+        "limit": { "type": "string", "enum": ["run", "day", "month"] },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "ceilingMicro": { "type": "integer", "minimum": 0 },
+        "also": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NoticeRaisePart" },
+          "maxItems": 2
+        }
+      }
+    },
+    "NoticeRaisePart": {
       "type": "object",
       "additionalProperties": false,
       "required": ["limit", "ceilingMicro"],

@@ -73,16 +73,25 @@ public struct GuestFolder: Sendable {
     if runningOS != version { try Data(version.utf8).write(to: observation, options: .atomic) }
   }
 
-  public static func supports(_ version: String, on host: OperatingSystemVersion) -> Bool {
+  /// Whether this macOS inside may run here. Of an image Apple's framework says so itself, also of one that is newer than this
+  /// Mac, and the guest was made only then (L60 rule 4). It cannot be asked about a macOS that updated itself inside. Only there
+  /// the versions are compared: it is not newer than the one that the guest was made with, nor than this Mac's.
+  public func mayRun(_ version: String, on host: OperatingSystemVersion) -> Bool {
+    guard let inside = Self.numbers(version) else { return false }
+    let known: [[Int]?] = [
+      [host.majorVersion, host.minorVersion, host.patchVersion], os.flatMap(Self.numbers),
+    ]
+    return known.contains { $0.map { !$0.lexicographicallyPrecedes(inside) } ?? false }
+  }
+
+  private static func numbers(_ version: String) -> [Int]? {
     let parts = version.split(separator: ".", omittingEmptySubsequences: false)
     guard (1...3).contains(parts.count),
       parts.allSatisfy({
         (1...6).contains($0.count) && $0.utf8.allSatisfy { (48...57).contains($0) }
       })
-    else { return false }
-    let numbers = parts.compactMap { Int($0) } + Array(repeating: 0, count: 3 - parts.count)
-    return ![host.majorVersion, host.minorVersion, host.patchVersion].lexicographicallyPrecedes(
-      numbers)
+    else { return nil }
+    return parts.compactMap { Int($0) } + Array(repeating: 0, count: 3 - parts.count)
   }
 
   /// What the live files hold on the disk, with the blocks that a copy shares.
@@ -93,6 +102,25 @@ public struct GuestFolder: Sendable {
       return sum + Int(info.st_blocks) * 512
     }
   }
+
+  /// How long the disk is that it works on: what it may grow to. A new one can be longer than those that were made before.
+  /// Nil when there is none.
+  public var diskBytes: Int? {
+    var info = stat()
+    guard lstat(path(live.appending(path: Self.disk)), &info) == 0 else { return nil }
+    return Int(info.st_size)
+  }
+
+  /// The length of a new disk, 50 GiB at least. Nobody can change it later, so on a volume of its own it gets all of that but
+  /// what the copies may hold and what always stays free, in whole GiB. It is a sparse file and takes only what is written.
+  public static func newDiskBytes(onVolumeOf bytes: Int?) -> Int {
+    guard let bytes else { return leastDisk }
+    let whole = 1 << 30
+    return max(leastDisk, (bytes - besideDisk) / whole * whole)
+  }
+  static let leastDisk = 53_687_091_200
+  /// 8 GB for the copies and 2 that stay free, as the daemon reckons.
+  static let besideDisk = 10_000_000_000
 
   /// Where a guest is made. Until it is whole, nobody takes it for one.
   public var fresh: URL {

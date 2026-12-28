@@ -41,10 +41,12 @@ extension MachineBench {
     let making = b.making()
     await b.begun()
     let orders = try await b.orders()
-    guard case .make(4, let folder, let size, "/kit.cdr", let login)? = orders.first else {
+    guard case .make(4, let folder, let size, let diskBytes, "/kit.cdr", let login)? = orders.first
+    else {
       Issue.record("another order: \(orders)")
       return
     }
+    #expect(diskBytes == 53_687_091_200, "without a volume of its own it is the least")
     #expect(folder == Disk.path(b.guest.root) && size == GuestSize(memoryMb: 4096, cpus: 2))
     #expect(b.around.logins.withLock { $0 } == ["personal": login.password])
     #expect(b.roles == ["machine"])

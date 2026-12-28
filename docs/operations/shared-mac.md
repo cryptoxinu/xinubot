@@ -9,7 +9,7 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 | | |
 |---|---|
 | Memory | About half a gigabyte all the time. Large parts come on top for minutes: a browser 1.2 GB, a computer of the bot's own 4.5 GB |
-| Disk | 40 GB for all that Xinu Bot knows and makes, 20 of them kept free for it. The setup needs 140 GB free, because 100 GB stay for the other work after Xinu Bot has used all of its room; with less it stops. A computer of the bot's own takes 64 GB more. It is optional |
+| Disk | 40 GB for all that Xinu Bot knows and makes, 20 of them kept free for it. The setup needs 140 GB free, because 100 GB stay for the other work after Xinu Bot has used all of its room; with less it stops. A computer of the bot's own takes 64 GB more, or a third of what is free where that is more, up to 250 GB. All of it is kept free for it from the start. It is optional |
 | Processor | Next to nothing at rest |
 | Network | No open port and no router setting |
 
@@ -19,7 +19,9 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
   and are given up when memory gets short: the bot's own computer first, then the browser. You read "not enough memory at
   the moment" then, and the work goes on later.
 - **Disk.** The data has a volume of its own. macOS keeps 20 GB for it even when everything else is full, and lets it grow to
-  40 GB at most. The bot's own computer gets a second one, of 64 GB, if 204 GB are free at the setup. With less the setup says
+  40 GB at most. The bot's own computer gets a second one if 204 GB are free at the setup: 64 GB, or a third of what is free where
+  that is more, up to 250 GB. The setup says the number, and nobody can change it later. macOS keeps all of it, because a
+  write that finds no room would harm that computer's disk; so that much less is shown as free from then on. With less than 204 the setup says
   in one line that this computer comes later. Everything else works without it. When there is room, run the same command again;
   it says how much is needed. It asks for your password again, because only an administrator can make a volume. macOS sets no limit for the rest of its account. Only the settings of the app and what macOS itself writes for
   an account lie there; what Xinu Bot makes, loads and stores goes to the volume.

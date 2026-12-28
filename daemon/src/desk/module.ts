@@ -97,7 +97,7 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
         }),
         admission: roomFrom(() => h.port('bigPieces')),
         kept: keptIn(store, h.clock),
-        isPaused: () => store().readTx(isPaused),
+        isPaused: () => h.optional('pauseSwitch')?.isHeld === true || store().readTx(isPaused),
         isEnabled,
         keeper: () => ready,
         onFacts(facts, changed) {

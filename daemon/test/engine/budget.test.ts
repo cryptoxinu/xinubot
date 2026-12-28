@@ -334,10 +334,15 @@ test('budget.cases', async (t) => {
     );
     assert.deepEqual(
       x.cards('notice').map((c) => c.body['code']),
-      ['budget_reached'],
+      ['budget_warning', 'budget_reached'],
+    );
+    assert.equal(
+      x.cards('notice')[0]?.body['text'],
+      'The daily spending limit is nearly used up: $0.00 of $0.00.',
+      'of the present day no date is said',
     );
     // Only a signature raises a limit, so the button leads to where one is given.
-    const { actions, opens } = x.cards('notice')[0]?.body ?? {};
+    const { actions, opens } = x.cards('notice')[1]?.body ?? {};
     assert.deepEqual(
       { actions, opens },
       { actions: ['open', 'ack'], opens: { place: 'editor_at', values: { limit: 'day' } } },

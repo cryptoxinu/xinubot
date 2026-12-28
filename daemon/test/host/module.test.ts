@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HealthAnswer, HostAnswer, JsonObject, SetupAnswer } from '@xinu/proto';
 import { holdsOf } from '../../src/engine/rows.ts';
+import { Http } from '../../src/web/http.ts';
 import { STAY_AWAKE } from '../../src/host/awake.ts';
 import { READINESS } from '../../src/host/readiness.ts';
 import { RESTART_STEPS } from '../../src/host/restart.ts';
 import { atWork, engineStart, queueRun, rest } from '../support/engine-start.ts';
+import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { says } from '../vault/catch-lab.ts';
@@ -168,7 +170,7 @@ test('power.steps: low it says so once, nearly empty it pauses, and plugged in i
 test('power.steps: on a low battery what nobody waits for does not begin, and what is under way ends', async (t) => {
   let allows = true;
   const x = await engineStart(t, {
-    wire: (h) => h.provide('hostPower', { allowsBackground: () => allows }),
+    wire: (h) => h.provide('hostPower', { allowsBackground: () => allows, goOn: () => undefined }),
   });
   const w = await atWork(x);
   allows = false;
@@ -182,6 +184,27 @@ test('power.steps: on a low battery what nobody waits for does not begin, and wh
   x.e.queue.pulse();
   await x.clock.advance(MINUTE);
   assert.equal(x.run(waits).state, 'succeeded');
+});
+
+test('host.clock.daemon: an answer from the internet that was asked for anyway settles the clock, and until then the row says what it waits for', async (t) => {
+  const web = await startFixtureWeb(t);
+  web.set('/a', { body: page('A', 'words') });
+  const d = await wholeDaemon(t, () => says('Yes.'), { web });
+  const row = async () => (await hostOf(d)).rows.find((r) => r.id === 'clock');
+  await comes('the rows', async () => (await row()) !== undefined);
+  const before = await row();
+  assert.equal(before?.state, 'unknown');
+  assert.match(before.detail, /compared with the time that comes with the next answer from the internet/);
+  // As the look for a new version and each connection asks: over the one guarded way out.
+  assert.equal(await d.host.need('web'), 'ready');
+  const http = new Http({ dialer: () => d.host.port('guardedDialer'), clock: d.host.clock, ca: web.ca });
+  const got = await http.ask({
+    ...{ url: new URL(web.url('example.com', '/a')), signal: t.signal, asker: { credentialId: '' } },
+    ...{ totalMs: 30_000, maxBytes: 10_000 },
+  });
+  assert.equal(got.status, 200);
+  await d.waited(HOUR);
+  await comes('the clock is right', async () => (await row())?.state === 'right');
 });
 
 test('awake.held: asked for at the start and with each look at the host, and Health says when it is not given', async (t) => {

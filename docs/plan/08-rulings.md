@@ -2334,7 +2334,8 @@ system's viewer; nothing with a script is drawn.
 and no second request is made for it. From then on the history holds the note, so tool steps and later turns send
 no pixels, any model can go on, and the prefix does not change. A model gets a copy of at most 1,568 pixels, never
 the original, and only at a provider the space allows for those labels; a space set to "this Mac only" sends no
-picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100.
+picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100. The change of a picture by
+a model (L48 rules 30 to 37) is a request of its own, with that same copy and by the same rules of the space.
 
 ## 19. Ninth round: files and documents, the owner's logins, everything on, and the view of a bot's computer
 
@@ -3061,7 +3062,8 @@ the way "always ready", with a second size.
    only a person may click inside the guest. It serves the one space the owner names.
 3. **One size:** under 24 GB of memory in the host no guest is offered; from there on 4 GB and 2 cores. 3 GB is under the
    minimum that Apple states for the image, and 8 GB finds no room beside other work (E11). One guest for an installation. The
-   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills.
+   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills; longer where its volume has more room
+   (CHANGES 1387).
 4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a
    lease on it, or when the owner opens it. It asks for
    4.5 GB, which is what E11 measured with `xinu-vm` and some room; with the 8 GB beside it (R-560, point 2) it starts from
@@ -3139,7 +3141,8 @@ reach of another's.
 6. **macOS inside the guest is not updated in this version;** its own download is off. Health says when it is 60 days behind,
    counted from the day on which it was first seen to be older than the host's, as nobody tells when Apple brought out a version.
    The way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
-   room for two. A guest newer than its host does not start. Before the owner signs in to anything inside a guest, an update
+   room for two. A guest whose macOS updated itself past the host's and past the one it was made with does not start
+   (CHANGES 1385). Before the owner signs in to anything inside a guest, an update
    inside it has to be proven.
 
 **R-226. Order of building.**
@@ -8735,8 +8738,8 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    changes it never. So the data gets its whole share at once: 40 GB, which hold the quotas of section 11 (28) and 12 for the
    database, working files, staging and the snapshot before an update. 20 of them are kept free for it, so that a disk that
    others fill does not stop the daemon. The setup needs 140 GB free for that and stops with less,
-   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, and only where 100 GB stay free after both
-   are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
+   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, all of them kept free for it (CHANGES 1387),
+   and only where 100 GB stay free after both are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
    it. That needs an administrator again, because nobody else can make a volume.
 4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when
    `XinuHome/<account>` exists. Only root can write above it: root never works by a path that the account could turn elsewhere.
@@ -10399,10 +10402,10 @@ dear voice stays under the signed amount; the look-ups before the sheet stand on
 **R-664. The daemon comes up without a part that is broken or off (CHANGES 1361).** Adds to R-101, which says it of
 step 8 alone.
 
-1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `task-rules`, `policy`,
-   `access`, `silence`, `engine`, `ledger`, `purge`, `vault`, `update`, `features` and `gateway`. The start ends where one of
-   them fails. `bots` is one of them, as every answer needs to know which bot gives it, and `task-rules` holds what the
-   owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
+1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `policy`, `access`,
+   `silence`, `attention-rules`, `engine`, `ledger`, `purge`, `vault`, `update` and `gateway`. The start ends where one of
+   them fails. `bots` is one of them, as every answer needs to know which bot gives it. A rescue start (R-542) has `store`,
+   `helper`, its own `update` and `gateway` alone. (`task-rules` and `features` were core until R-665.)
 2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
    ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
    tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
@@ -10413,6 +10416,32 @@ step 8 alone.
    stays shut: a routine and a task that was handed on wait, a proposal stays open, a task is not begun as an ordinary
    skill, and nothing is purged before each part that may keep some of it has been there. What would hold or free a routine
    meanwhile is written down and counts before the first routine begins again.
+
+**R-665. What limits a bot holds in every start, whichever part is missing (CHANGES 1418).** Adds to R-664, point 4.
+
+1. **What is taken back is owed.** "This was not me" reaches each part that has something of that device. For one that is
+   missing it is written down (`take_back_owed`) and done at the next start that has the part, before it works. The card
+   names what is not looked at yet, and is completed then. `TAKES_BACK` in `daemon/src/parts.ts` is the list of these parts,
+   and a test finds one that is not in it. Whatever stands in the rows, an automation that a key of such a device signed
+   does not start.
+2. **Quiet hours, the most that a day may ring, and "less" and "never" are core** (`attention-rules`). Until they stand
+   only what the owner waits for or has to know at once goes out. Work whose routine nobody can look up makes no sound.
+3. **`features` may be missing: then all that is on trial is off.** What a rescue switches off is switched off by `update`.
+4. **`task-rules` may be missing: then the strictest holds.** Nothing is done for a work that was taught, nor in its chat for
+   a day after it, and what the owner sends by their own hand asks. An action of such a work that ends meanwhile is written
+   down (`work_owed`) and told to its steps before anything goes on, so that no step is done twice.
+5. **What a way back has still to put to rest counts at once,** whether or not the part is there that does it.
+6. **Signed anew or stopped without the scheduler:** at each of its starts it compares every routine with its mandate, and
+   frees or holds it.
+7. **A restart is let go by its own return alone:** another start of the daemon on the same run of the Mac ends no hold. No
+   change of the build begins while a restart holds, as neither does the other way round.
+8. **The hold of an empty battery ends** above 15 percent, or after 30 minutes on mains in which the level did not fall,
+   also when it cannot be read; and on mains by the owner's "Resume" at once. While it holds and the Mac is not plugged in,
+   the Mac may fall asleep. A UPS of a Mac without a battery has the same steps and its own words.
+9. **The clock** is compared with the time in every answer over TLS that the daemon gets anyway. "Wrong" needs two companies
+   that agree. "Right" needs one that agrees with this Mac while none contradicts: a wrong clock that a foreign answer
+   confirms by chance is not to be feared, and with one company alone the row would never say anything. Until then the row
+   says what it waits for.
 
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.

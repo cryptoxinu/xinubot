@@ -100,6 +100,28 @@ private final class Bench: Sendable {
     #expect(b.run.records().all.isEmpty)
   }
 
+  /// Whoever makes room waits ten minutes at most, however long the disk was full.
+  @Test func onAFullDiskItSaysSoAndIsTriedAgainEveryTenMinutes() async throws {
+    let b = try Bench()
+    let (launcher, clock) = (b.launcher, b.clock)
+    let failure = DaemonExit.Failure(
+      step: "restore", message: "the disk is full", error: "disk_low")
+    await b.supervisor.start()
+    var count = 0
+    for _ in 1...4 {
+      await fallsFiveTimes(b, before: count, DaemonExit(code: 1, failure: failure))
+      count += 6
+      await until { [count] in launcher.count == count }
+      await b.reaches(.down(Supervisor.fullDisk))
+      await until { clock.waits(600) }
+      clock.advance(600)
+      await until { [count] in launcher.count == count + 1 }
+      #expect(launcher.rescues.withLock { $0.last } == false)
+    }
+    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
+    await b.supervisor.stop()
+  }
+
   @Test func alsoTheOneThatSaysWhatIsWrongIsStartedAgainWhenItFalls() async throws {
     let b = try Bench()
     let (launcher, clock) = (b.launcher, b.clock)

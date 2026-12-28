@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { HostAnswer, JsonObject, OwnerSigned } from '@xinu/proto';
+import { systemClock } from '../../src/clock.ts';
 import { holdsOf } from '../../src/engine/rows.ts';
 import { HostMemory } from './host-memory.ts';
 import { until } from './model-lab.ts';
@@ -87,11 +88,14 @@ export async function returns(
   return d;
 }
 
-/** Time goes on in small steps until something is so. */
+/** Time goes on in small steps until something is so. After a long one the Mac has a moment for its answer. */
 export async function passes(d: WholeDaemon, what: string, isSo: () => boolean, step = 1000): Promise<void> {
   const end = performance.now() + 15_000;
   while (!isSo()) {
     if (performance.now() > end) assert.fail(`it never came: ${what} ${tail(d)}`);
     await d.waited(step);
+    await new Promise<void>((resolve) =>
+      step < MINUTE ? setImmediate(resolve) : systemClock.setTimer(20, resolve),
+    );
   }
 }
