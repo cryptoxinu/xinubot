@@ -27,6 +27,7 @@ import type {
   SetupRow,
   SignedAuthority,
   SignedPairing,
+  VaultWrap,
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { LateWords } from './late-words.ts';
@@ -186,6 +187,8 @@ export interface DecisionPort {
       grant?: SignedAuthority;
       /** Of `always`: the everyday mandate with the new term (R-162). */
       selection?: MandateSelection;
+      /** The key of the item that the action uses, for the offer on its card (R-672). */
+      vaultWrap?: VaultWrap;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;

@@ -42760,7 +42760,7 @@ validate964.errors = vErrors;
 return errors === 0;
 }
 
-const schema371 = {"type":"object","additionalProperties":false,"required":["item","version","kind","title","hint","fields","place"],"properties":{"item":{"$ref":"#/$defs/ItemId"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"kind":{"$ref":"#/$defs/VaultKind"},"title":{"type":"string","maxLength":200},"hint":{"$ref":"#/$defs/VaultHint"},"fields":{"type":"array","items":{"type":"string","maxLength":64}},"place":{"$ref":"#/$defs/VaultPlace"},"isNewPlace":{"type":"boolean"},"looksLike":{"type":"string","maxLength":2048},"offer":{"$ref":"#/$defs/VaultWord"}}};
+const schema371 = {"type":"object","additionalProperties":false,"required":["item","version","kind","title","hint","fields","place"],"properties":{"item":{"$ref":"#/$defs/ItemId"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"kind":{"$ref":"#/$defs/VaultKind"},"title":{"type":"string","maxLength":200},"hint":{"$ref":"#/$defs/VaultHint"},"fields":{"type":"array","items":{"type":"string","maxLength":64}},"place":{"$ref":"#/$defs/VaultPlace"},"offer":{"$ref":"#/$defs/VaultWord"}}};
 
 function validate980(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -42775,7 +42775,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(func2.call(schema371.properties, key0))){
+if(!((((((((key0 === "item") || (key0 === "version")) || (key0 === "kind")) || (key0 === "title")) || (key0 === "hint")) || (key0 === "fields")) || (key0 === "place")) || (key0 === "offer"))){
 validate980.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -42917,51 +42917,16 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.isNewPlace !== undefined){
+if(data.offer !== undefined){
 const _errs14 = errors;
-if(typeof data.isNewPlace !== "boolean"){
-validate980.errors = [{instancePath:instancePath+"/isNewPlace",schemaPath:"#/properties/isNewPlace/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
-return false;
+if(!(validate225(data.offer, {instancePath:instancePath+"/offer",parentData:data,parentDataProperty:"offer",rootData}))){
+vErrors = vErrors === null ? validate225.errors : vErrors.concat(validate225.errors);
+errors = vErrors.length;
 }
 var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
-}
-if(valid0){
-if(data.looksLike !== undefined){
-let data9 = data.looksLike;
-const _errs16 = errors;
-if(errors === _errs16){
-if(typeof data9 === "string"){
-if(data9.length > 2048){
-validate980.errors = [{instancePath:instancePath+"/looksLike",schemaPath:"#/properties/looksLike/maxLength",keyword:"maxLength",params:{limit: 2048},message:"must NOT have more than 2048 characters"}];
-return false;
-}
-}
-else {
-validate980.errors = [{instancePath:instancePath+"/looksLike",schemaPath:"#/properties/looksLike/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-}
-var valid0 = _errs16 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.offer !== undefined){
-const _errs18 = errors;
-if(!(validate225(data.offer, {instancePath:instancePath+"/offer",parentData:data,parentDataProperty:"offer",rootData}))){
-vErrors = vErrors === null ? validate225.errors : vErrors.concat(validate225.errors);
-errors = vErrors.length;
-}
-var valid0 = _errs18 === errors;
-}
-else {
-var valid0 = true;
-}
-}
 }
 }
 }
@@ -64074,7 +64039,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(func2.call(schema371.properties, key0))){
+if(!((((((((key0 === "item") || (key0 === "version")) || (key0 === "kind")) || (key0 === "title")) || (key0 === "hint")) || (key0 === "fields")) || (key0 === "place")) || (key0 === "offer"))){
 validate1560.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -64216,51 +64181,16 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.isNewPlace !== undefined){
+if(data.offer !== undefined){
 const _errs14 = errors;
-if(typeof data.isNewPlace !== "boolean"){
-validate1560.errors = [{instancePath:instancePath+"/isNewPlace",schemaPath:"#/properties/isNewPlace/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
-return false;
+if(!(validate225(data.offer, {instancePath:instancePath+"/offer",parentData:data,parentDataProperty:"offer",rootData}))){
+vErrors = vErrors === null ? validate225.errors : vErrors.concat(validate225.errors);
+errors = vErrors.length;
 }
 var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
-}
-if(valid0){
-if(data.looksLike !== undefined){
-let data9 = data.looksLike;
-const _errs16 = errors;
-if(errors === _errs16){
-if(typeof data9 === "string"){
-if(data9.length > 2048){
-validate1560.errors = [{instancePath:instancePath+"/looksLike",schemaPath:"#/properties/looksLike/maxLength",keyword:"maxLength",params:{limit: 2048},message:"must NOT have more than 2048 characters"}];
-return false;
-}
-}
-else {
-validate1560.errors = [{instancePath:instancePath+"/looksLike",schemaPath:"#/properties/looksLike/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-}
-var valid0 = _errs16 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.offer !== undefined){
-const _errs18 = errors;
-if(!(validate225(data.offer, {instancePath:instancePath+"/offer",parentData:data,parentDataProperty:"offer",rootData}))){
-vErrors = vErrors === null ? validate225.errors : vErrors.concat(validate225.errors);
-errors = vErrors.length;
-}
-var valid0 = _errs18 === errors;
-}
-else {
-var valid0 = true;
-}
-}
 }
 }
 }

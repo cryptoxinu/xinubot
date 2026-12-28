@@ -13,6 +13,9 @@ void test('import.only_caller: one file takes a login out of the helper, and one
   assert.ok(files.length > 100);
   assert.deepEqual(naming('cred.release_for_fill'), ['credentials/sign-ins.ts']);
   assert.deepEqual(naming("'cred.").toSorted(), ['credentials/sign-ins.ts']);
-  assert.deepEqual(naming("port('signInBrowser')"), ['credentials/module.ts']);
-  assert.deepEqual(naming('new Fill('), ['credentials/module.ts']);
+  const both = ['credentials/module.ts', 'vault/use/module.ts'];
+  assert.deepEqual(naming("port('signInBrowser')").toSorted(), both);
+  assert.deepEqual(naming('new Fill(').toSorted(), both);
+  assert.deepEqual(naming("'vault.release'"), ['vault/use/sign-in.ts']);
+  assert.deepEqual(naming("'vault.code'"), ['vault/use/sign-in.ts']);
 });

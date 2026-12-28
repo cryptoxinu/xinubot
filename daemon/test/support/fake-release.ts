@@ -1,0 +1,172 @@
+import { createHash } from 'node:crypto';
+import type {
+  ApprovalBody,
+  HelperParams,
+  HelperResults,
+  VaultChoice,
+  VaultEnvelope,
+  VaultField,
+  VaultSignedScope,
+  VaultUseTarget,
+  VaultWrap,
+} from '@xinu/proto';
+import type { SigningKey } from '@xinu/proto/keys';
+import { actionDigest, canonicalJson, verifySignature } from '@xinu/proto/signing';
+import { VaultRefusal } from './fake-refusal.ts';
+import { PairOfKeys } from './vault-keys.ts';
+
+/** What the vault of the test says of an item, and how it opens one. */
+export interface Behind {
+  chosen(item: string): { choice: VaultChoice; isGone?: true; scope?: VaultSignedScope } | undefined;
+  /** With the key of this Mac. */
+  byHost(e: VaultEnvelope, wrap: VaultWrap): VaultField[];
+  byKey(e: VaultEnvelope, key: string): VaultField[];
+  signs: SigningKey;
+}
+
+const FIVE_MINUTES = 300_000;
+/** The code that belongs to a seed. The real one follows RFC 6238, which its own tests check. */
+export const codeOf = (seed: string): string =>
+  String(createHash('sha256').update(seed).digest().readUInt32BE(0) % 1_000_000).padStart(6, '0');
+
+/** What leaves the vault, as `Release.swift` and `Scrub.swift` have it. */
+export class FakeReleases {
+  readonly #behind: Behind;
+  readonly #offers = new Map<string, { item: string; version: number; key: PairOfKeys; until: number }>();
+  readonly #given = new Map<string, { title: string; value: string }[]>();
+  readonly #seeds = new Map<string, { seed: string; run: string }>();
+  readonly #used = new Set<string>();
+  /** The approval key of the owner's phone. */
+  approvePub: string | null = null;
+  now: () => number = () => Date.now();
+  /** Each request for a value, and what came of it: without any value. */
+  readonly asked: { item: string; place: string; origin: string; under: 'once' | 'always'; how: string }[] =
+    [];
+  /** Each value that went out, for a test to look for. */
+  readonly out: string[] = [];
+  readonly ended: string[] = [];
+
+  constructor(behind: Behind) {
+    this.#behind = behind;
+  }
+
+  /** Xinu Host was started again. */
+  restart(): void {
+    for (const held of [this.#offers, this.#given, this.#seeds]) held.clear();
+  }
+
+  offer({ item, version, digest }: HelperParams['vault.offer']): HelperResults['vault.offer'] {
+    this.#mayLeave(item);
+    let held = this.#offers.get(digest);
+    if (held?.item !== item || held.version !== version || held.until <= this.now()) {
+      held = { item, version, key: new PairOfKeys(), until: this.now() + FIVE_MINUTES };
+      this.#offers.set(digest, held);
+    }
+    const { key, until } = held;
+    const body = canonicalJson({ v: 1, kind: 'vault_offer', item, version, digest, pub: key.pub, until });
+    return { offer: { body, signature: this.#behind.signs.sign(body) } };
+  }
+
+  release(p: HelperParams['vault.release']): HelperResults['vault.release'] {
+    const use = p.content.target as unknown as VaultUseTarget;
+    const place = use.place.kind === 'site' ? use.place.origin : '';
+    const note = { item: use.item, place, origin: p.origin };
+    const under = p.authority === undefined ? ('always' as const) : ('once' as const);
+    try {
+      const fields = this.#release(p, use, place);
+      this.asked.push({ ...note, under, how: 'given' });
+      this.out.push(...fields.filter((f) => f.name !== 'user').map((f) => f.value));
+      return { fields };
+    } catch (e) {
+      this.asked.push({ ...note, under, how: e instanceof VaultRefusal ? e.code : 'broken' });
+      throw e;
+    }
+  }
+  #release(
+    p: HelperParams['vault.release'],
+    use: VaultUseTarget,
+    place: string,
+  ): { name: string; value: string }[] {
+    const e = p.envelope;
+    if (use.item !== e.item || use.version !== e.version)
+      throw new VaultRefusal('the permission is for another item', 'approval_mismatch');
+    if (place === '' || e.kind === 'card' || e.held === true)
+      throw new VaultRefusal('this does not go there', 'policy_blocked');
+    if (use.fields.includes('seed')) throw new VaultRefusal('never given out', 'invalid_argument');
+    this.#mayLeave(e.item);
+    const all = p.authority === undefined ? this.#always(p, place) : this.#approved(p, use);
+    const given = all.filter((f) => use.fields.includes(f.name));
+    this.#gave(
+      p.run,
+      given.filter((f) => f.secret).map((f) => ({ title: e.title ?? e.kind, value: f.value })),
+    );
+    const seed = all.find((f) => f.name === 'seed');
+    if (seed !== undefined) this.#seeds.set(actionDigest(p.content), { seed: seed.value, run: p.run });
+    return given.map(({ name, value }) => ({ name, value }));
+  }
+  #approved(p: HelperParams['vault.release'], use: VaultUseTarget): VaultField[] {
+    const { authority, wrap, envelope, content } = p;
+    if (authority?.kind !== 'approval' || wrap === undefined)
+      throw new VaultRefusal('the owner is asked for this use', 'needs_approval');
+    if (!verifySignature(authority.body, authority.signature, this.approvePub ?? ''))
+      throw new VaultRefusal('not the owner', 'bad_signature');
+    const digest = actionDigest(content);
+    if ((JSON.parse(authority.body) as ApprovalBody).digest !== digest)
+      throw new VaultRefusal('another act was signed', 'approval_mismatch');
+    if (this.#used.has(authority.body)) throw new VaultRefusal('it was used before', 'conflict');
+    this.#used.add(authority.body);
+    const offer = this.#offers.get(digest);
+    this.#offers.delete(digest);
+    if (offer?.item !== use.item || offer.until <= this.now())
+      throw new VaultRefusal('this use has to be asked for anew', 'approval_expired');
+    return this.#behind.byKey(envelope, offer.key.open(`${wrap.encapsulated}.${wrap.sealed}`));
+  }
+  #always({ envelope, hostWrap, origin, content, root }: HelperParams['vault.release'], place: string) {
+    const { choice, scope } = this.#behind.chosen(envelope.item) ?? { choice: 'ask' as const };
+    const isPlace = scope?.places.some((x) => x.kind === 'site' && x.origin === place) === true;
+    const isBot = scope?.everyBot === true || [content.bot, root].every((b) => scope?.bots.includes(b));
+    if (choice !== 'always' || origin !== 'owner' || hostWrap === undefined || !isPlace || !isBot)
+      throw new VaultRefusal('the owner is asked for this use', 'needs_approval');
+    return this.#behind.byHost(envelope, hostWrap);
+  }
+
+  code({ digest, run }: HelperParams['vault.code']): HelperResults['vault.code'] {
+    const held = this.#seeds.get(digest);
+    if (held?.run !== run) throw new VaultRefusal('there is no code for this sign-in', 'not_found');
+    const code = codeOf(held.seed);
+    this.#gave(run, [{ title: 'code', value: code }]);
+    this.out.push(code);
+    return { code };
+  }
+
+  scrub({ run, texts }: HelperParams['vault.scrub']): HelperResults['vault.scrub'] {
+    const given = this.#given.get(run);
+    if (given === undefined) throw new VaultRefusal('nobody here knows this run', 'not_found');
+    let found = 0;
+    const clean = texts.map((text) =>
+      given.reduce((s, { title, value }) => {
+        const ways = [value, encodeURIComponent(value), Buffer.from(value).toString('base64')];
+        return ways.reduce((left, way) => {
+          const parts = left.split(way);
+          found += parts.length - 1;
+          return parts.join(`[vault: ${title}]`);
+        }, s);
+      }, text),
+    );
+    return { texts: clean, found };
+  }
+  end(run: string): { ok: true } {
+    this.#given.delete(run);
+    this.ended.push(run);
+    return { ok: true };
+  }
+
+  #gave(run: string, values: { title: string; value: string }[]): void {
+    this.#given.set(run, [...(this.#given.get(run) ?? []), ...values]);
+  }
+  #mayLeave(item: string): void {
+    const { choice, isGone } = this.#behind.chosen(item) ?? { choice: 'ask' as const };
+    if (isGone === true) throw new VaultRefusal('it was removed', 'not_found');
+    if (choice === 'never') throw new VaultRefusal('the owner lets no bot use this', 'policy_blocked');
+  }
+}

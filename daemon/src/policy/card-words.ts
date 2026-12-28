@@ -223,19 +223,22 @@ export function wordsFor(
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
   const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
+  const signsInTo = keptLoginFor(a);
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
       isErrand
         ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
-        : a.operation === 'call' && mcpServer(a.tool) !== null
-          ? `${toolIn(r, a.tool)}.`
-          : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
+        : signsInTo !== null
+          ? `Let ${nameOf(o.botName)} sign in to ${nameOf(signsInTo)} with the login that you keep? The bot never sees it.`
+          : a.operation === 'call' && mcpServer(a.tool) !== null
+            ? `${toolIn(r, a.tool)}.`
+            : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
       ...givenBy(r, a),
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
-      ...(o.text === null || isErrand ? [] : [sizeOf(o.text)]),
+      ...(o.text === null || isErrand || signsInTo !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [
@@ -246,6 +249,13 @@ export function wordsFor(
     ...taintIn(r, a.labels, o.sources),
     ...disclosureOf(r, a),
   };
+}
+
+/** The host where a login of the owner's goes (L82a). Null: this is no such act. */
+function keptLoginFor({ tool, target }: Action): string | null {
+  const { item, place } = target as { item?: unknown; place?: { origin?: unknown } };
+  if (tool !== 'sign_in' || typeof item !== 'string' || typeof place?.origin !== 'string') return null;
+  return URL.parse(place.origin)?.host ?? place.origin;
 }
 
 /** What brought text from outside, before what was only read in the owner's own folders. */

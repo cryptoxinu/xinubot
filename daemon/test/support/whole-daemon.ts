@@ -201,6 +201,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
+    vaultUse?: true;
     /** GitHub may start work, whatever the switch of the build says. */
     github?: true;
     importer?: true;
@@ -307,6 +309,7 @@ export async function wholeDaemon(
   });
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
+  mac.vault.releases.now = () => clock.now();
   mac.memory.bootTime = o.bootTime ?? mac.memory.bootTime;
   macs.set(root, mac.memory);
   let link!: HelperLink;
@@ -383,6 +386,7 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.ages === undefined ? {} : { ages: o.ages }),

@@ -2907,7 +2907,7 @@ export interface DraftCard {
   earlier: EarlierCopy[];
 }
 
-/** What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `isNewPlace`: the item has never been used there, and the owner has not named the place. `looksLike`: the place of the item that this one could be taken for. */
+/** What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. */
 export interface VaultUseShown {
   item: ItemId;
   version: number;
@@ -2916,8 +2916,6 @@ export interface VaultUseShown {
   hint: VaultHint;
   fields: string[];
   place: VaultPlace;
-  isNewPlace?: boolean;
-  looksLike?: string;
   offer?: VaultWord;
 }
 

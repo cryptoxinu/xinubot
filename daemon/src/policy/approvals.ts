@@ -22,6 +22,7 @@ import type { StoredMandates } from './mandates/index.ts';
 import { mint } from './minting.ts';
 import { readPayload } from './payload.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
+import type { VaultUsePort } from '../vault/use/port.ts';
 
 /** What `actions.offer` keeps: enough to work the offer out again, and no content. */
 interface KeptOffer {
@@ -49,6 +50,8 @@ export interface ApprovalParts {
   /** The folder of the stored files. */
   blobs: string;
   mandates: () => Pick<StoredMandates, 'fromNowOn'>;
+  /** What a card says of a use of the vault, and what has to be there before one is drawn. */
+  vaultUse: () => VaultUsePort | null;
 }
 
 export const sendIdOf = (a: Action): SendId | null =>
@@ -67,12 +70,11 @@ export class Approvals {
     this.#o = o;
   }
 
-  request(actionId: string | undefined): Promise<ApprovalOutcome> {
-    return Promise.try(() => {
-      if (actionId === undefined)
-        throw new XinuError('invalid_argument', 'only an action that was proposed can be asked for');
-      return this.#o.store().tx((t) => this.requestIn(t, actionId));
-    });
+  async request(actionId: string | undefined): Promise<ApprovalOutcome> {
+    if (actionId === undefined)
+      throw new XinuError('invalid_argument', 'only an action that was proposed can be asked for');
+    await this.#o.vaultUse()?.beforeCard(actionId);
+    return this.#o.store().tx((t) => this.requestIn(t, actionId));
   }
 
   requestIn(t: Tx, actionId: string): ApprovalOutcome {
@@ -117,7 +119,12 @@ export class Approvals {
     // The owner may send by hand what the policy would have allowed.
     let choices = decision.answer === 'allow' ? (['once', 'deny'] as const).slice() : [...decision.choices];
     const size = t.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([a.payloadBlob])?.['size'];
-    if (onlyDeny || typeof size !== 'number' || size > MAX_SHOWN_BYTES) choices = ['deny'];
+    const vaultUse = this.#o.vaultUse();
+    const isUse = vaultUse?.isUse(a) === true;
+    // What the owner keeps leaves the vault for one act, and without the offer of Xinu Host not at all.
+    if (isUse) choices = choices.filter((c) => c === 'once' || c === 'deny');
+    const hasNoOffer = isUse && vaultUse?.shown(t, a) === null;
+    if (onlyDeny || hasNoOffer || typeof size !== 'number' || size > MAX_SHOWN_BYTES) choices = ['deny'];
     // A copy that turned up since is a condition of the floor.
     if (earlier.length > 0) choices = choices.filter((c) => c === 'once' || c === 'deny');
     // A grant for a task that is over would never end.
@@ -246,6 +253,7 @@ export class Approvals {
       this.#copies(t, a).map((c) => c.rule),
     );
     const { sources } = labelsAround(t, this.#o.labels(), a.runId);
+    const vault = this.#o.vaultUse()?.shown(t, a) ?? null;
     return {
       ...{ actionId: a.id, target: a.target, machine: a.machine, payload: text ?? '' },
       ...(a.account === undefined ? {} : { account: a.account }),
@@ -253,6 +261,7 @@ export class Approvals {
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
       ...wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot }),
       ...offer,
+      ...(vault === null ? {} : { vault }),
     };
   }
 }

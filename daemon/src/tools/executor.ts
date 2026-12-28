@@ -66,6 +66,7 @@ import type {
   WaitEnd,
 } from './types.ts';
 import { askedOf, isAskedAgain } from './wish/rows.ts';
+import type { VaultUsePort } from '../vault/use/port.ts';
 
 const HOUR_MS = 60 * 60_000;
 const CREDENTIAL_MS = 5 * 60_000;
@@ -95,6 +96,8 @@ export interface ExecutorParts {
   holds?: () => ComputerHolds | null;
   /** Puts links in the place of the marks of sources that this run found. */
   cite?: (runId: string, text: string) => string;
+  /** Takes what a run was given out of the vault out of all that it reads (R-319). */
+  vaultUse?: () => Pick<VaultUsePort, 'holds' | 'scrub'> | null;
 }
 /** How one turn uses the executor. */
 export interface ExecutorView {
@@ -540,8 +543,19 @@ export class Executor implements ToolExecutor {
   /** The one place that calls a tool. How it ended is a result, whatever it was. */
   async #attempt(
     at: At,
-    { tool, op, effect }: Ready,
+    ready: Ready,
     o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> } = {},
+  ): Promise<Outcome> {
+    const out = await this.#tried(at, ready, o);
+    const vault = this.#p.vaultUse?.() ?? null;
+    return vault === null || !vault.holds(at.ctx.run.rootId)
+      ? out
+      : { ...out, content: await vault.scrub(at.ctx.run.rootId, out.content) };
+  }
+  async #tried(
+    at: At,
+    { tool, op, effect }: Ready,
+    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> },
   ): Promise<Outcome> {
     try {
       const out: Outcome = await at.limits.run(
@@ -563,9 +577,15 @@ export class Executor implements ToolExecutor {
       const met = this.#metOwner(at, e, o.effect !== undefined);
       if (met !== null) return met;
       const quiet = e instanceof EffectNotApplied || e instanceof Stopped;
-      if (!quiet) this.#p.log().error('tools.run', e, { step: at.stepId });
+      if (!quiet) this.#p.log().error('tools.run', this.#sayable(at, e), { step: at.stepId });
       return brokenOff(e, effect === 'read');
     }
+  }
+
+  /** For the log: the words of an error can hold what a page showed, and so a login that was used in this work. */
+  #sayable(at: At, e: unknown): unknown {
+    if (this.#p.vaultUse?.()?.holds(at.ctx.run.rootId) !== true) return e;
+    return new Error(e instanceof XinuError ? e.code : 'it failed after a login of the vault was used');
   }
 
   /**

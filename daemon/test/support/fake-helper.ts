@@ -309,6 +309,16 @@ export class FakeHelper {
         return this.vault.rekey((p as unknown as HelperParams['vault.rekey']).owner) as unknown as Json;
       if (method === 'vault.choose')
         return this.vault.choose(p as unknown as HelperParams['vault.choose']) as unknown as Json;
+      const { releases } = this.vault;
+      if (method === 'vault.offer')
+        return releases.offer(p as unknown as HelperParams['vault.offer']) as unknown as Json;
+      if (method === 'vault.release')
+        return releases.release(p as unknown as HelperParams['vault.release']) as unknown as Json;
+      if (method === 'vault.code')
+        return releases.code(p as unknown as HelperParams['vault.code']) as unknown as Json;
+      if (method === 'vault.scrub')
+        return releases.scrub(p as unknown as HelperParams['vault.scrub']) as unknown as Json;
+      if (method === 'vault.run_end') return releases.end(str((p as JsonObject)['run']));
       if (method === 'vault.forget') return this.vault.forget(str((p as JsonObject)['item']));
     } catch (e) {
       if (e instanceof VaultRefusal) throw new Refusal(e.code, e.message);

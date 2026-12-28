@@ -598,7 +598,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   }
 }
 
-/// What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `isNewPlace`: the item has never been used there, and the owner has not named the place. `looksLike`: the place of the item that this one could be taken for.
+/// What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use.
 public struct VaultUseShown: Codable, Sendable, Equatable {
   public var item: ItemId
   public var version: Int
@@ -607,11 +607,9 @@ public struct VaultUseShown: Codable, Sendable, Equatable {
   public var hint: VaultHint
   public var fields: [String]
   public var place: VaultPlace
-  public var isNewPlace: Bool?
-  public var looksLike: String?
   public var offer: VaultWord?
 
-  public init(item: ItemId, version: Int, kind: VaultKind, title: String, hint: VaultHint, fields: [String], place: VaultPlace, isNewPlace: Bool? = nil, looksLike: String? = nil, offer: VaultWord? = nil) {
+  public init(item: ItemId, version: Int, kind: VaultKind, title: String, hint: VaultHint, fields: [String], place: VaultPlace, offer: VaultWord? = nil) {
     self.item = item
     self.version = version
     self.kind = kind
@@ -619,8 +617,6 @@ public struct VaultUseShown: Codable, Sendable, Equatable {
     self.hint = hint
     self.fields = fields
     self.place = place
-    self.isNewPlace = isNewPlace
-    self.looksLike = looksLike
     self.offer = offer
   }
 }
