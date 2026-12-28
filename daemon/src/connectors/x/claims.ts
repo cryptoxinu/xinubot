@@ -70,6 +70,29 @@ function alike(h: Hold, isOnItsWay: boolean): never {
   );
 }
 
+/** Shared versions anchor the order. Between anchors either history may omit edits.
+ * Break ties between those separate runs by X id, without rounding a 20-digit id. */
+function mergeVersions(ids: string[], known: string[]): string[] {
+  const joined = [...ids];
+  const anchors = new Set(known);
+  let at = 0;
+  for (const version of known) {
+    const shared = joined.indexOf(version);
+    if (shared >= 0) {
+      at = shared + 1;
+      continue;
+    }
+    while (at < joined.length) {
+      const other = joined[at];
+      if (other === undefined || anchors.has(other)) break;
+      if (other.padStart(20, '0') > version.padStart(20, '0')) break;
+      at++;
+    }
+    joined.splice(at++, 0, version);
+  }
+  return joined;
+}
+
 export class Claims {
   readonly #clock: Clock;
   #recovered = false;
@@ -95,21 +118,15 @@ export class Claims {
     }
   }
 
-  /** A read may begin before a recovered correction, end early or omit a version in between.
-   * Fit each known history around its first shared id, keeping the gaps and tails of both. */
+  /** A read or a retained draft can overlap several parts of the index. */
   #joined(r: Reader, ids: string[], recovering?: Map<string, string[]>): string[] {
-    const joined = [...new Set(ids)];
+    let joined = [...new Set(ids)];
     const seen = new Set<string>();
     for (const id of ids) {
       if (seen.has(id)) continue;
       const known = recovering?.get(id) ?? this.#stored(r, id);
-      let at = joined.indexOf(id);
-      for (const version of known) {
-        seen.add(version);
-        const shared = joined.indexOf(version);
-        if (shared < 0) joined.splice(at++, 0, version);
-        else at = shared + 1;
-      }
+      for (const version of known) seen.add(version);
+      joined = mergeVersions(joined, known);
     }
     return joined;
   }
@@ -139,8 +156,14 @@ export class Claims {
     const earlier = recovering?.get(before) ?? this.#stored(r, before);
     if (earlier.includes(after)) return earlier;
     const later = recovering?.get(after) ?? this.#stored(r, after);
-    const at = later.indexOf(after);
-    return [...later.slice(0, at), ...earlier, ...later.slice(at)];
+    const left = earlier.indexOf(before);
+    const right = later.indexOf(after);
+    return [
+      ...mergeVersions(earlier.slice(0, left), later.slice(0, right)),
+      before,
+      after,
+      ...mergeVersions(earlier.slice(left + 1), later.slice(right + 1)),
+    ];
   }
 
   /** Moving one correction can separate it from an already indexed successor. Keep each chain
@@ -194,12 +217,6 @@ export class Claims {
            )`,
       )
       .all([]);
-    for (const row of drafts) {
-      const versions = JSON.parse(String(row['ids'])) as unknown[];
-      if (!versions.every((v): v is string => typeof v === 'string' && /^[0-9]{1,20}$/.test(v))) continue;
-      const ids = this.#joined(r, versions, histories);
-      for (const id of ids) histories.set(id, ids);
-    }
     // Older sends kept the two ids only on the completed hold. Some indexes put the receipt at the end.
     const rows = r
       .prepare(
@@ -214,6 +231,13 @@ export class Claims {
       .all([]);
     for (const row of rows) {
       const ids = this.#joinCorrection(r, String(row['edits']), String(row['post_id']), histories);
+      for (const id of ids) histories.set(id, ids);
+    }
+    // Place consecutive pairs first so a partial draft cannot move an indexed prefix inside a pair.
+    for (const row of drafts) {
+      const versions = JSON.parse(String(row['ids'])) as unknown[];
+      if (!versions.every((v): v is string => typeof v === 'string' && /^[0-9]{1,20}$/.test(v))) continue;
+      const ids = this.#joined(r, versions, histories);
       for (const id of ids) histories.set(id, ids);
     }
     // Only revisit receipts for the histories that changed, including pairs adjacent in the old index.
