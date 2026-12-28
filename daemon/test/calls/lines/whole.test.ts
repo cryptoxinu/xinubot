@@ -233,6 +233,32 @@ test('lines.lost_answer: the service took the order and its answer was lost, so 
   assert.equal(telnyx.calls.length, n, 'nobody was rung twice');
 });
 
+test('lines.voicemail: a machine answers, so the name and the number are left after its tone, and it is told as that', async (t) => {
+  const x = await real(t);
+  const { telnyx, voices } = x;
+  const c = await x.calls();
+  voices.hears.push('Please leave a message after the tone.');
+  await telnyx.picksUp(c);
+  telnyx.speaks(c);
+  const heard = "SELECT n FROM call_lines_now WHERE who = 'them' AND state = 'said'";
+  await until('the machine is heard', () => x.d.rows(heard).length === 1);
+  await telnyx.tells('call.machine.greeting.ended', { call_control_id: c.id, result: 'beep_detected' });
+  await until(`it is over, after ${x.d.lines.slice(-5).join('')}`, () => x.body()['step'] === 'over');
+  assert.equal(x.body()['outcome'], 'voicemail');
+  assert.match(String(x.body()['said']), /A machine took a message/);
+  assert.match(voices.read.at(-1) ?? '', /my number is \(312\) 555-0167\..*goodbye\.$/);
+  assert.equal(voices.asked.filter((q) => !q.startsWith('A telephone call is over')).length, 0);
+  assert.ok(c.actions.includes('hangup'));
+});
+
+test('lines.number_gone: a number that the service has taken back calls nobody', async (t) => {
+  const x = await real(t);
+  const n = x.telnyx.calls.length;
+  x.telnyx.numbers = [];
+  await assert.rejects(x.calls());
+  assert.equal(x.telnyx.calls.length, n);
+});
+
 test('lines.forged: whatever has no signature of the service is refused, and starts nothing', async (t) => {
   const { telnyx, d } = await real(t);
   const n = telnyx.calls.length;

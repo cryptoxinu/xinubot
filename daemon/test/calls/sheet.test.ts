@@ -19,6 +19,7 @@ import {
   mostOf,
   office,
   page,
+  signLine,
   signs,
 } from './support/office.ts';
 
@@ -254,6 +255,17 @@ test('call.only_signed: no sheet has the number of a card, and what the owner al
   const { body } = await x.reached();
   assert.deepEqual(body.sheet?.mayAgree, mayAgree);
   dialled(x, 0);
+});
+
+test('call.month: what the owner has signed for all calls of one month is never passed', async (t) => {
+  const x = await office(t, { isSigned: false });
+  // Enough for one such call at its dearest, and not for another one after it.
+  await signLine(x.d, mostOf() + 20_000);
+  const { sheet, id } = await x.sheet();
+  await x.sign(sheet);
+  assert.equal((await x.shows('over', id)).body.outcome, 'done');
+  assert.match(await x.orders(), /signed for all calls of one month/);
+  dialled(x, 1);
 });
 
 test('call.outside_starts_none: a business that only a page or the bot has named is not called', async (t) => {
