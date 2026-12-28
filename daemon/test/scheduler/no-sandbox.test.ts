@@ -53,6 +53,19 @@ test('no_sandbox.over: one that comes each hour waits as one, for a day and no l
   assert.deepEqual([lab.stored().failures, lab.notices('automation_failed').length], [1, 1]);
 });
 
+test('no_sandbox.often: one that comes every five minutes is no more too late than one of the morning, and reports once', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.scripts.answer = off;
+  await lab.make(automation({ trigger: every('*/5 * * * *') }));
+  await lab.pass(6 * HOUR, MINUTE);
+  assert.deepEqual([lab.stored().failures, lab.notices('automation_failed')], [0, []]);
+  assert.equal(lab.states().filter((x) => x === 'due').length, 1, 'the newest stands for the others');
+
+  lab.scripts.answer = () => ({ result: 'report', text: 'The shop is open.' });
+  await lab.pass(4 * MINUTE, MINUTE);
+  assert.equal(lab.told('text').length, 1);
+});
+
 test('no_sandbox.model: one with money for it is done by a model after an hour, and is never held for that', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = off;

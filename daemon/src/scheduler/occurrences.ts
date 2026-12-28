@@ -376,6 +376,27 @@ export function markUnknown(t: Tx, all: readonly Occurrence[], now: number): Occ
   for (const o of all) put.run([now, o.id]);
   return all.map((o) => readOccurrence(t, o.id));
 }
+/**
+ * One that waits for its sandbox can be full, or at work just when its next time comes. Then that one stands beside it, and
+ * waits for both, since the older one began to. False when there is none.
+ */
+export function handOn(t: Tx, id: AutomationId, all: readonly Occurrence[]): boolean {
+  const since = all.flatMap((o) => o.unknownSince ?? []);
+  if (since.length === 0) return false;
+  const newer = occurrencesWhere(
+    t,
+    `bot = ? AND automation = ? AND state = 'due' AND due_at > ?
+       AND trigger_key NOT GLOB '${BOOKING_RETRY}*' AND trigger_key NOT GLOB '${LATER}*'`,
+    [id.bot, id.slug, Math.max(...all.map((o) => o.dueAt))],
+    'due_at DESC, id DESC LIMIT 1',
+  )[0];
+  if (newer === undefined) return false;
+  t.prepare('UPDATE occurrences SET unknown_since = ? WHERE id = ?').run([
+    Math.min(...since, newer.unknownSince ?? Infinity),
+    newer.id,
+  ]);
+  return true;
+}
 /** Somebody could say it. */
 export function markKnown(t: Tx, all: readonly Occurrence[]): void {
   const put = t.prepare('UPDATE occurrences SET unknown_since = NULL WHERE id = ?');

@@ -21,6 +21,7 @@ import {
   advance,
   begin,
   foldedIn,
+  handOn,
   markKnown,
   move,
   setNext,
@@ -459,13 +460,18 @@ export class Scheduler {
         why: 'What starts it is switched off here. It waits until that is back.',
       };
     }
+    const isManual = all.some((x) => isByHand(x.key));
+    // Nobody is asked whether a time still holds, so what has waited for that here had no sandbox.
+    if (!isManual && a.trigger.kind === 'cron' && handOn(t, s, all)) {
+      this.#unknown.delete(o.id);
+      return skip('missed');
+    }
     const unknown = this.#unknown.get(o.id);
     if (unknown !== undefined) {
       if (all.length !== unknown.keys.length || all.some((x, i) => x.key !== unknown.keys[i]))
         this.#unknown.delete(o.id);
       else if (now < unknown.until) return { go: false, again: unknown.until, why: unknown.why };
     }
-    const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
       if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS) return skip('missed');
@@ -477,7 +483,6 @@ export class Scheduler {
       }
     }
     if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) {
-      // Nobody is asked whether a time still holds, so what has waited here had no sandbox.
       if (a.trigger.kind === 'cron' && all.some((x) => x.unknownSince !== undefined)) {
         this.#outcomes.withoutSandbox(t, { s, a, all });
         return { go: false };
