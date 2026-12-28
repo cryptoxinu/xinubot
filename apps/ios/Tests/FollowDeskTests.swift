@@ -140,6 +140,83 @@ import XinuStore
     await workspace.close()
   }
 
+  @Test func twoSnapshotsBehindAHeldRegistrationRetryOnlyOnTheLatestConnection() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    let demo = try await Demo(.empty)
+    let daemon = demo.daemon
+    await daemon.turn { $0.holds = "/hello" }
+    await demo.client.start()
+    await demo.client.unlock()
+    guard case .open(let workspace) = demo.client.phase else {
+      await daemon.letGo()
+      Issue.record("The paired phone did not open")
+      return
+    }
+    let phone = Phone()
+    phone.device = workspace.deviceId
+    let desk = FollowDesk(client: demo.client, defaults: kept, screen: phone.screen)
+    await desk.look().value
+    phone.follow(desk, id: "old", token: "aa")
+
+    // Observe each real callback after it has joined the queue, and keep its handle to drain it.
+    var callbacks: [Task<Void, Never>] = []
+    do {
+      let connected = try #require(workspace.onActivityConnection)
+      workspace.onActivityConnection = {
+        let callback = Task.immediate { await connected() }
+        callbacks.append(callback)
+        await callback.value
+      }
+      await daemon.turn {
+        $0.letGo()
+        $0.holds = "/push/register"
+        $0.refusals["/push/register"] = ErrorBody(code: .conflict, message: "", retryable: false)
+      }
+      let limit = ContinuousClock.now + .seconds(5)
+      while await daemon.waiting == 0, ContinuousClock.now < limit { await Task.yield() }
+      try #require(await daemon.waiting == 1)
+      try #require(callbacks.count == 1)
+      for expected in 2...3 {
+        try await workspace.store.askForSnapshot()
+        await daemon.cut(TransportError.closed(4409))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while callbacks.count < expected, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(callbacks.count == expected)
+        try #require(await daemon.waiting == 1)
+      }
+    } catch {
+      await daemon.letGo()
+      await workspace.close()
+      throw error
+    }
+    await daemon.letGo()
+    for callback in callbacks { await callback.value }
+    let sent = await daemon.seen.filter { $0.path == "/push/register" }
+    await workspace.close()
+    let first = try #require(sent.first)
+    #expect(sent.map(\.greeting) == [first.greeting, first.greeting + 2])
+    #expect(desk.followed == ["run_1"])
+  }
+
+  @Test func aQueuedRetryCannotOutliveItsWorkspaceOnTheSameDevice() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let desk = phone.desk(try defaults())
+    phone.refuses = true
+    phone.follow(desk, id: "old", token: "aa")
+    await desk.look().value
+    let connected = try #require(phone.workspace.onActivityConnection)
+    // Enqueue on the old workspace, then replace it before the main actor runs the work.
+    let queued = Task.immediate { await connected() }
+    phone.workspace = Link(phone.device)
+    await queued.value
+    #expect(phone.attempts == 1)
+    phone.refuses = false
+    await desk.look().value
+    #expect(phone.messages == ["first follow run_1 aa"])
+  }
+
   @Test func aPendingAddressGetsOneTryEachTimeTheSameDeviceGoesLive() async throws {
     defer { clean() }
     let phone = Phone()
