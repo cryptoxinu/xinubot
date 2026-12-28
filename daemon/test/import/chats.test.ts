@@ -597,3 +597,40 @@ test('chats.limits: the first day is still found when only the second day is in 
   await sheet(x, { chat: hit.ref });
   assert.deepEqual(x.d.rows("SELECT id FROM chunks WHERE path LIKE 'och:%' ORDER BY path"), rebuilt);
 });
+
+test('chats.hostile: a file of brackets alone holds nobody up, whatever it is called', async () => {
+  const text = '['.repeat(LIMITS.chatFile - 1);
+  let [longest, last, isOver] = [0, performance.now(), false];
+  const beat = (): void => {
+    const now = performance.now();
+    [longest, last] = [Math.max(longest, now - last), now];
+    if (!isOver) setImmediate(beat);
+  };
+  setImmediate(beat);
+  for (const path of ['conversations.json', 'sessions/a.jsonl']) {
+    assert.equal(await chatsIn(path, text, new Set()), null, path);
+    // As the end of a list that is one, it is not read either.
+    assert.equal(await chatsIn(path, `{"messages":[${text.slice(20)}`, new Set()), null, path);
+  }
+  isOver = true;
+  assert.ok(longest < 2_000, `the others waited for ${Math.round(longest)} ms`);
+});
+
+test('chats.limit: a large file beyond the room for all of them is counted by its size, and not opened', async (t) => {
+  const x = await importStart(t);
+  const file = (day: number, count: number, words: string): Record<string, string> => ({
+    [`sessions/2026-06-0${day}.json`]: JSON.stringify(
+      Array.from({ length: count }, (_, n) => ({
+        id: `c-${day}-${n}`,
+        messages: [{ role: 'user', content: `${words} ${n}` }],
+      })),
+    ),
+  });
+  const files = { ...file(3, 1, 'New'), ...file(2, 3, 'Large '.repeat(40)), ...file(1, 2, 'Old') };
+  const { chats, chatFileCounted } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chats, chatFileCounted }));
+  Object.assign(LIMITS, { chats: (files['sessions/2026-06-03.json'] ?? '').length + 1, chatFileCounted: 400 });
+  const { report } = await x.bring({ root: oldFolder(t, files) });
+  // One for the large file, and the two of the small one.
+  assert.equal(report.chats?.leftOut, 3, JSON.stringify(report.chats));
+});

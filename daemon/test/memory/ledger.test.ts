@@ -69,6 +69,29 @@ test('facts.same: said three times, in other casing and with another way to writ
   assert.equal(s.facts().length, 1);
 });
 
+test('facts.same: what came from elsewhere is the owner’s own as soon as they say it, and only then', (t) => {
+  const s = ledgerLab(t);
+  const about = { predicate: 'hobby', value: 'rowing' };
+  // Brought by an import, and one to which the owner has only said yes.
+  for (const [subject, origin] of [
+    ['Nora Blum', 'imported'],
+    ['Idris Kane', 'owner'],
+  ] as const) {
+    const brought = s.keep({ ...about, subject, origin, source: 'prp_1', direct: true });
+    assert.equal(brought.status, 'applied');
+    const unsure = s.keep({ ...about, subject, origin: 'agent', source: 'msg_1', direct: true });
+    assert.deepEqual([unsure.status, unsure.id], ['duplicate', brought.id]);
+    const said = s.keep({ ...about, subject, source: 'msg_2' });
+    assert.deepEqual([said.status, said.replaced], ['applied', brought.id]);
+    const open = s.facts(`subject = '${subject}' AND valid_to IS NULL`);
+    assert.deepEqual(
+      open.map((f) => [f.id, f.origin, f.source]),
+      [[said.id, 'owner', 'msg_2']],
+    );
+    assert.equal(s.keep({ ...about, subject, source: 'msg_3' }).status, 'duplicate', 'their own word already');
+  }
+});
+
 test('facts.history: what is stated as over leaves the row in force alone', (t) => {
   const s = ledgerLab(t);
   s.keep({ subject: 'owner', predicate: 'uses/office', value: 'the south office' });

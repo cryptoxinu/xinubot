@@ -16,7 +16,7 @@ import { preview } from './texts.ts';
 import { BotUnit, type Step } from './undo.ts';
 
 /*
- * An import is taken back (L15, rule 38). For the files of `home/` one rule holds: what the import wrote goes, and what
+ * An import is taken back (L15, rule 39). For the files of `home/` one rule holds: what the import wrote goes, and what
  * anybody else has written there, before it or after it, stays. So nothing here goes by the name of a file. The changes of
  * a place are gone through in their order, and of each version it is known what it says without those of the import.
  */

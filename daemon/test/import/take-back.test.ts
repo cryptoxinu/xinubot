@@ -1,19 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ImportedLine } from '@xinu/proto';
-import { type ImportLab, hasArchive, importStart, purge, ticked } from '../support/import-lab.ts';
+import { hasArchive, importStart, purge, ticked } from '../support/import-lab.ts';
 import { FILES, oldFolder, oldZip } from '../support/old-assistant.ts';
-
-const lineOf = (known: readonly ImportedLine[], words: string): ImportedLine =>
-  known.find((k) => k.text.includes(words)) ?? assert.fail(`no line says "${words}"`);
-const values = (x: ImportLab): string[] =>
-  x.d.rows('SELECT value FROM facts WHERE valid_to IS NULL ORDER BY value').map((r) => String(r['value']));
-const offered = async (x: ImportLab, space = 'work'): Promise<string[]> => {
-  const page = (await x.d.phone.call('GET', `/memory/search?space=${space}`)) as {
-    imports?: { id: string; at: number }[];
-  };
-  return (page.imports ?? []).map((i) => i.id);
-};
+import { lineOf, offered, values } from '../support/take-back-lab.ts';
 
 test('import.take_back: all that came of an import goes with it, and what the owner had stays', async (t) => {
   const x = await importStart(t);
