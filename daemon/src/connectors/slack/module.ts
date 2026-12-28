@@ -93,11 +93,13 @@ export function slackModule(o: {
       });
       const waited = (): void => h.optional('sourceChanged')?.('message:slack');
 
+      const unread = new SlackUnread({ clock, store, slack, log: () => h.log });
       registerGuide(slackGuide([...READ_SCOPES, ...WRITE_SCOPES]));
-      registerConnection(slackDescriptor({ clock, slack, mask, waited, ask: () => connections().ask }));
+      registerConnection(
+        slackDescriptor({ clock, slack, mask, waited, forget: unread.forget, ask: () => connections().ask }),
+      );
       registerSlackSettings({ clock, waited });
 
-      const unread = new SlackUnread({ clock, store, slack, log: () => h.log });
       registerGate(UNREAD_GATE, unread.gate, { isTold: unread.isTold });
       registerDigestCheck('slack', unread.checked);
       registerDigestThread('slack', threadOfRef);

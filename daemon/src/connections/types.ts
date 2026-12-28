@@ -217,6 +217,7 @@ export interface ConnectionDescriptor {
    * owner has allowed for it alone ends.
    */
   otherPerson?(t: Tx, a: Account): void;
+  removing?(t: Tx, a: Account): void;
   /**
    * With neither `missing` nor `found` the step is done. `found`: it is not, and nothing is wrong: this is what is known so
    * far. `at`: the step that has to be done again first.
@@ -228,7 +229,10 @@ export interface ConnectionDescriptor {
   forget?(a: Account): Promise<void>;
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
-  choices?(a: Account): Promise<ConnectionChoice[]>;
+  choices?(
+    a: Account,
+    conversation?: string,
+  ): Promise<ConnectionChoice[] | { choices: ConnectionChoice[]; incomplete: boolean }>;
   /** Its choices are conversations, and the owner signs for each what bots may do there. */
   hasConversations?: true;
   removeBy?: string;
