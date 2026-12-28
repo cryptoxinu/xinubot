@@ -5,7 +5,6 @@ import { renewReport } from '../report-card.ts';
 import { MOST_FILE_NAMES, type ImportReport, type ReportItem, type Talks } from '../types.ts';
 import { isOneOf, talkOf } from './begins.ts';
 import { type Counted, asCounted, countedIn } from './counted.ts';
-import { shortOf } from './gone.ts';
 
 /*
  * What a conversation was called stands in the report of the import that has kept it, and in what the first look has
@@ -47,11 +46,15 @@ function goneSince(gone: ReadonlyMap<string, number>, since: number, isAllGone =
 }
 
 /** Without what these conversations were called. */
-function withoutNames(item: ReportItem, gone: ReadonlyMap<string, number>): ReportItem {
+function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
   const { chats = [], ...rest } = item;
-  const names = chats.filter(([chat]) => gone.has(chat)).map(([, name]) => JSON.stringify(name));
+  const { talks } = item;
+  const removed = (chat: string): boolean =>
+    isOneOf(gone, chat) ||
+    (Array.isArray(talks) && talks.some((talk) => talk.startsWith(chat + '.') && isOneOf(gone, talk)));
+  const names = chats.filter(([chat]) => removed(chat)).map(([, name]) => JSON.stringify(name));
   if (names.length === 0) return item;
-  const left = chats.filter(([chat]) => !gone.has(chat));
+  const left = chats.filter(([chat]) => !removed(chat));
   return {
     ...rest,
     notes: item.notes.map((note) => names.reduce((x, name) => x.replaceAll(name, REMOVED), note)),
@@ -79,11 +82,12 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
            OR json_type(x.value, '$.talks') IS NOT NULL OR json_type(x.value, '$.of') = 'array')`,
     )
     .all();
+  const names = new Set(gone.keys());
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const { id, report, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean };
     const isGone = goneSince(gone, Number(since), was.chatsGone === true);
-    const items = was.items.map((i) => withoutFiles(withoutNames(i, gone), isGone));
+    const items = was.items.map((i) => withoutFiles(withoutNames(i, names), isGone));
     if (items.every((i, n) => i === was.items[n])) continue;
     const now = { ...was, items };
     put.run([JSON.stringify(now), String(id)]);
@@ -99,14 +103,16 @@ function unnamed(
   isGone: IsGone,
 ): Counted | null {
   if (gone.size === 0) return null;
+  const names = new Set(gone.keys());
   let isChanged = false;
   const all = [...counted].flatMap(([path, { chats, beyond }]) => {
-    if (beyond === 0 && isGone(chats.map((c) => talkOf(r, c)))) {
+    const talks = chats.map((c) => talkOf(r, c));
+    if (beyond === 0 && isGone(talks)) {
       isChanged = true;
       return [];
     }
-    const left = chats.map((c) => {
-      if (c.name === '' || !gone.has(shortOf(c.key))) return c;
+    const left = chats.map((c, n) => {
+      if (c.name === '' || !isOneOf(names, talks[n] ?? '')) return c;
       isChanged = true;
       return { ...c, name: '' };
     });

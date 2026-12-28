@@ -1,6 +1,6 @@
 import type { Reader } from '../../../engine/rows.ts';
 import { digests } from '../../../memory/tombstones.ts';
-import { isShort, shortOf } from './gone.ts';
+import { type Gone, isShort, shortOf } from './gone.ts';
 import { Reach } from './reach.ts';
 import type { OldChat, OldMessage } from './recognise.ts';
 
@@ -18,6 +18,18 @@ type Keyed = (text: string) => string;
 const original = (keyed: Keyed, space: string, digest: string): string =>
   shortOf(keyed(`original ${space} ${digest}`));
 
+/**
+ * A legacy digest may end between checkpoints. Remember just those extra lengths under a separate keyed
+ * name in the ledger, so replay knows where to compare without saving a mark for every message of every chat.
+ */
+const lengthsOf = (keyed: Keyed, space: string): string => shortOf(keyed(`original lengths ${space}`));
+export function legacyLengths(r: Reader, space: string): number[] {
+  return r
+    .prepare('SELECT DISTINCT from_position FROM imported_chats_gone WHERE chat = ? ORDER BY from_position')
+    .all([lengthsOf(digests(r), space)])
+    .map((row) => Number(row['from_position']));
+}
+
 /** The rows kept before 0176 have the speakers and words but neither the id nor the original timestamp strings. */
 function fromWords(keyed: Keyed, space: string, said: readonly OldMessage[]): string[] {
   const words = new Reach(said.slice(0, STEPS.at(-1)).map(({ who, text }) => ({ who, text, at: null })));
@@ -30,16 +42,30 @@ function fromWords(keyed: Keyed, space: string, said: readonly OldMessage[]): st
  * One entry per step. Before the colon are the marks a purge writes, including the dated form for older lists.
  * After it is a lookup only: never discard an id or a time we actually know when recording a purge.
  */
-export function beginsOf(r: Reader, space: string, { id, said }: OldChat, day?: string): string[] {
+export function beginsOf(
+  r: Reader,
+  space: string,
+  { id, said }: OldChat,
+  lengths: readonly number[],
+  day?: string,
+): string[] {
   const keyed = digests(r);
   const read = new Reach(said);
   const words = fromWords(keyed, space, said);
   const days = day !== undefined && said[0]?.on === undefined ? [null, day] : [null];
   const places = days.map((d) => JSON.stringify([space, id ?? null, d]));
+  let at = 0;
   return STEPS.slice(0, stepsIn(said.length)).map((n, index) => {
     const digest = read.to(n).plain;
     const marks = places.map((place) => shortOf(keyed(`begins ${place} ${n} ${digest}`)));
-    const aliases = [words[index], original(keyed, space, keyed(digest))];
+    const word = words[index] as string;
+    const aliases = [word, original(keyed, space, keyed(digest))];
+    if (n === said.length) aliases.push(shorter(keyed, word));
+    const next = Math.min(STEPS[index + 1] ?? said.length, said.length);
+    while (at < lengths.length && (lengths[at] ?? next) < next) {
+      const count = lengths[at++];
+      if (count !== undefined && count > n) aliases.push(original(keyed, space, keyed(read.to(count).plain)));
+    }
     // A final length between two steps has a digest of its own too.
     if (index === words.length - 1 && n < said.length)
       aliases.push(original(keyed, space, keyed(read.to(said.length).plain)));
@@ -47,6 +73,8 @@ export function beginsOf(r: Reader, space: string, { id, said }: OldChat, day?: 
   });
 }
 
+/** A surviving prefix shorter than the original is evidence only for a copy ending right there. */
+const shorter = (keyed: Keyed, word: string): string => shortOf(keyed(`shorter ${word}`));
 /** It ended at this step, or before the next one. */
 const ended = (keyed: Keyed, begins: string): string => shortOf(keyed(`ended ${begins}`));
 /** It went on past the next one. */
@@ -83,7 +111,14 @@ export const isOneOf = (names: ReadonlySet<string>, talk: string): boolean =>
   talk.split('.').some((name) => names.has(name));
 
 /** Only a contiguous opening is evidence. Already erased words cannot be reconstructed from a key or a date. */
-function survivingNames(r: Reader, keyed: Keyed, key: string, digest: unknown): string[] {
+function survivingNames(
+  r: Reader,
+  keyed: Keyed,
+  key: string,
+  digest: unknown,
+  count: unknown,
+  lengths?: Gone[],
+): string[] {
   const rows = r
     .prepare(
       'SELECT space, position, speaker, text FROM imported_chats WHERE chat = ? AND position < ? ORDER BY position',
@@ -96,15 +131,23 @@ function survivingNames(r: Reader, keyed: Keyed, key: string, digest: unknown): 
   }
   const space = rows[0]?.['space'];
   if (typeof space !== 'string') return [];
-  const names = namesOfGone(keyed, fromWords(keyed, space, said));
-  if (typeof digest === 'string') names.push(ended(keyed, original(keyed, space, digest)));
+  const words = fromWords(keyed, space, said);
+  const names =
+    typeof digest === 'string' && typeof count === 'number'
+      ? words.map((word, i) => ended(keyed, STEPS[i] === count ? word : shorter(keyed, word)))
+      : namesOfGone(keyed, words);
+  if (typeof digest === 'string') {
+    names.push(ended(keyed, original(keyed, space, digest)));
+    if (typeof count === 'number' && !STEPS.includes(count))
+      lengths?.push({ chat: lengthsOf(keyed, space), from: count, to: count });
+  }
   return names;
 }
 
 /** Older rows have a single mark per step, sometimes none. Read their evidence before the purge clears it. */
-export function namesByKey(r: Reader, chats: readonly string[]): Map<string, string[]> {
+export function namesByKey(r: Reader, chats: readonly string[], lengths?: Gone[]): Map<string, string[]> {
   const row = r.prepare(
-    "SELECT key, said_begins, said_digest FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1",
+    "SELECT key, said_begins, said_digest, said_count FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1",
   );
   const keyed = digests(r);
   return new Map(
@@ -114,7 +157,9 @@ export function namesByKey(r: Reader, chats: readonly string[]): Map<string, str
       const marks = typeof saved === 'string' ? (JSON.parse(saved) as string[]) : [];
       const names = namesOfGone(keyed, marks);
       if (item !== undefined && !marks[0]?.includes(':'))
-        names.push(...survivingNames(r, keyed, String(item['key']), item['said_digest']));
+        names.push(
+          ...survivingNames(r, keyed, String(item['key']), item['said_digest'], item['said_count'], lengths),
+        );
       return [chat, names];
     }),
   );

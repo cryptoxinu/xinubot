@@ -64,7 +64,7 @@ export const chatsOf = (counted: Counted): SeenChat[] => [...counted.values()].f
 
 /** So many conversations of one file are named beside each other. */
 const MOST_NAMES = 20;
-type WithName = Pick<SeenChat, 'key' | 'name'>;
+type WithName = Pick<SeenChat, 'key' | 'name' | 'begins'>;
 /** Those of them that `named` names. */
 export const shownOf = <C extends WithName>(all: readonly C[]): C[] =>
   all.filter((c) => c.name !== '').slice(0, MOST_NAMES);

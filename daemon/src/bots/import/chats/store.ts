@@ -66,19 +66,13 @@ export class ChatStore {
   open(begins: Beginnings): void {
     this.#begins = begins;
   }
-  /**
-   * What was removed of one, also where it stood in another place then. One that is here is a copy of its own, which a
-   * purge of the other one did not name, so that goes on.
-   */
+  /** Only future writes consult these spans. Existing rows of another copy stay where they are. */
   #goneOf(r: Reader, chat: string, given?: readonly string[]): Span[] {
     const own = goneOf(r, chat);
     if (!isAnyGone(r)) return own;
     const begins = given ?? this.#begins.get(chat) ?? [];
     if (begins.length === 0) return own;
-    const isHere = this.here(r, chat) > 0;
-    const elsewhere = spansOf(r, namesToAsk(r, begins)).filter(
-      ({ from, to }) => !(isHere && from === 0 && to === null),
-    );
+    const elsewhere = spansOf(r, namesToAsk(r, begins));
     return [...own, ...elsewhere].sort((a, b) => a.from - b.from);
   }
   /** By which these messages are known again, with a key of this installation. */

@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import type { Reader } from '../../../engine/rows.ts';
+import { namesToAsk } from './begins.ts';
+import { isAnyGone, shortOf } from './gone.ts';
 import { asRead } from './reach.ts';
 import type { OldMessage } from './recognise.ts';
 
@@ -45,5 +48,41 @@ export class Claims {
     if (there !== undefined && !doAgree(there, trail)) return false;
     if (there === undefined || trail.length > there.length) this.#trails.set(key, trail);
     return true;
+  }
+}
+
+interface Branch {
+  opening: string;
+  begins: readonly string[];
+  byId: string | null;
+  byPath: string;
+}
+
+/** Put a removed branch back in its original slot when a sibling now comes first in the file. */
+export function matchBranches(r: Reader, branches: Branch[]): void {
+  if (branches.length < 2 || !isAnyGone(r)) return;
+  const removed = r.prepare(
+    `SELECT DISTINCT tombstone_id FROM imported_chats_gone
+     WHERE chat IN (SELECT value FROM json_each(?)) AND from_position = 0 AND to_position IS NULL`,
+  );
+  const purges = (names: string[]): string[] =>
+    removed.all([JSON.stringify(names)]).map((row) => String(row['tombstone_id']));
+  for (const group of Map.groupBy(branches, (b) => b.opening).values()) {
+    if (group.length < 2) continue;
+    const slots = group.flatMap((b) => {
+      const keys = b.byId === null ? [b.byPath] : [b.byId, b.byPath];
+      return purges(keys.map(shortOf)).map((id) => ({ id, branch: b }));
+    });
+    if (slots.length === 0) continue;
+    const matches = new Map(group.map((b) => [b, purges(namesToAsk(r, b.begins))]));
+    const available = new Set(group);
+    for (const { id, branch } of slots) {
+      if (!available.delete(branch) || matches.get(branch)?.includes(id)) continue;
+      const other = [...available].find((b) => matches.get(b)?.includes(id));
+      if (other === undefined) continue;
+      [branch.byId, other.byId] = [other.byId, branch.byId];
+      [branch.byPath, other.byPath] = [other.byPath, branch.byPath];
+      available.delete(other);
+    }
   }
 }

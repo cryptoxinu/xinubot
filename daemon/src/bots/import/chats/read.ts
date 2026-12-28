@@ -16,8 +16,8 @@ import {
   type Talks,
   whyEnded,
 } from '../types.ts';
-import { beginsOf, talkOf } from './begins.ts';
-import { Claims } from './claims.ts';
+import { beginsOf, legacyLengths, talkOf } from './begins.ts';
+import { Claims, matchBranches } from './claims.ts';
 import {
   type Counted,
   NOTHING_SEEN,
@@ -29,7 +29,6 @@ import {
   several,
   shownOf,
 } from './counted.ts';
-import { shortOf } from './gone.ts';
 import type { KeptMessage } from './index.ts';
 import { Reach } from './reach.ts';
 import { type OldChat, type OldMessage, chatsIn } from './recognise.ts';
@@ -271,7 +270,10 @@ export class OldChats {
       ...now.notes,
       ...(clashed.length === 0 ? [] : [`${notAsHere(clashed.length)}${named(clashed)}`]),
     ];
-    const names = [...now.named, ...shownOf(clashed)].map(({ key, name }): NamedChat => [shortOf(key), name]);
+    // Missing conversations need their own aliases: they no longer stand in the file that was just read.
+    const names = store().readTx((r) =>
+      [...now.named, ...shownOf(clashed)].map((c): NamedChat => [talkOf(r, c), c.name]),
+    );
     const withNames = (item: ReportItem): ReportItem =>
       names.length === 0 ? item : { ...item, chats: names };
     const notes = [...about.notes, ...said];
@@ -482,6 +484,7 @@ export class OldChats {
           return key;
         }
       };
+      const lengths = legacyLengths(r, space);
       const keyed = all.map((c) => {
         const [first] = c.said as [OldMessage];
         const on = first.on ?? day;
@@ -494,9 +497,10 @@ export class OldChats {
           const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
           if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) byId = old;
         }
-        return { byPath, byId, begins: beginsOf(r, space, c, day) };
+        return { byPath, byId, opening: begins, begins: beginsOf(r, space, c, lengths, day) };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
+      matchBranches(r, keyed);
       const openings = new Map(keyed.map((k) => [k.byPath, k.begins]));
       for (const { byId, begins } of keyed) if (byId !== null) openings.set(byId, begins);
       chats.open(openings);

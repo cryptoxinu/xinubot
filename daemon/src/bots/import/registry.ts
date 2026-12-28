@@ -8,6 +8,8 @@ import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { fillArchives, settleArchives } from './archives.ts';
+import { recoverReports } from './chats/earlier-reports.ts';
+import { forgetNames } from './chats/names.ts';
 import { type Handed, forgetInput, putInput } from './handed.ts';
 import { dropParts, savedOf, withParts } from './parts.ts';
 
@@ -230,6 +232,7 @@ export class Imports implements Importers {
     const { store, blobs, log } = this.#o;
     try {
       store().tx((t) => {
+        if (recoverReports(t, blobs())) forgetNames(t, blobs());
         fillArchives(t, blobs());
         settleArchives(t, blobs());
       });

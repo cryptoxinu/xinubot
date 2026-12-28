@@ -19,7 +19,7 @@ export interface KnownBy {
   assistant: string;
   /** Of its notes, each with where it stood. */
   texts: string[];
-  /** Of its conversations, by their id and the time at which they began. */
+  /** Of its conversations, by id and opening. Untimed ones can only confirm the same folder. */
   chats: string[];
   /** When the last of its files was written, and when something was said for the last time. */
   at?: number;
@@ -47,12 +47,15 @@ export function textMark(r: Reader, space: string, path: string, text: string): 
   const said = text.trim();
   return said.length < LONG_ENOUGH ? null : marker(r, space)('note', path, said);
 }
-/** Those that have an id and a time. Many are called "main" and begin with "Good morning". */
+/** An untimed session can contradict a reused folder. A common greeting alone cannot identify an assistant. */
+const UNTIMED = 'untimed:';
 export function chatMarks(r: Reader, space: string, chats: readonly OldChat[]): string[] {
   const mark = marker(r, space);
-  return chats.flatMap(({ id, said: [first] }) =>
-    id === undefined || first?.on === undefined ? [] : [mark('chat', id, first.on, first.who, first.text)],
-  );
+  return chats.flatMap(({ id, said: [first, next] }) => {
+    if (id === undefined || first === undefined) return [];
+    if (first.on !== undefined) return [mark('chat', id, first.on, first.who, first.text)];
+    return [UNTIMED + mark('session', id, first.who, first.text, next?.who ?? null, next?.text ?? null)];
+  });
 }
 /** `all`: the newest first. */
 export const someOf = (all: readonly string[]): string[] =>
@@ -67,7 +70,13 @@ const shared = (a: readonly string[], b: readonly string[]): number => {
  * the same they are two. Without any, look for the same longer notes in the same places. File names alone are not enough.
  */
 export function areSame(a: KnownBy, b: KnownBy): boolean {
-  if (a.chats.length > 0 && b.chats.length > 0) return shared(a.chats, b.chats) > 0;
+  if (a.chats.length > 0 && b.chats.length > 0) {
+    const timed = (c: string): boolean => !c.startsWith(UNTIMED);
+    const first = a.chats.filter(timed);
+    const second = b.chats.filter(timed);
+    if (first.length > 0 && second.length > 0) return shared(first, second) > 0;
+    if (shared(a.chats, b.chats) === 0) return false;
+  }
   return a.root === b.root || shared(a.texts, b.texts) >= SAME_TEXTS;
 }
 /**

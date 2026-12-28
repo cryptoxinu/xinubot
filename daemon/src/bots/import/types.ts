@@ -36,7 +36,7 @@ export type SourceKind =
   | 'conversation'
   | 'pasted'
   | 'other';
-/** A conversation that a note names: the short form of its key, and its name. A purge of it finds the name by that. */
+/** A conversation that a note names: its short key with any aliases, and the name to remove on purge. */
 export type NamedChat = [chat: string, name: string];
 /** How many files a grouped report names before the summary line. */
 export const MOST_FILE_NAMES = 200;

@@ -1,4 +1,5 @@
 import type { FileCard, Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { noticeThread, putNotice } from '../../engine/health.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { IMPORT_OFFER } from './offer-tool.ts';
@@ -99,6 +100,21 @@ const LABELS = (space: string): Labels => ({
   ...{ spaces: [space], private: true, untrusted: true, privateSources: [] },
 });
 const NAME = 'Your earlier assistant.md';
+/** The old writer used the same Markdown but recorded no card id. Only claim an exact file in this space. */
+export function earlierCard(t: Tx, r: ImportReport): string | undefined {
+  const blob = sha256Hex(t.clean(reportText(r), null));
+  const card = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN threads h ON h.id = c.thread_id
+       WHERE c.kind = 'file' AND c.created_by = 'engine' AND json_extract(c.body, '$.blob') = ?
+         AND c.body ->> '$.name' = ? AND h.space = ?
+         AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.report ->> '$.card' = c.id)
+       ORDER BY c.rowid LIMIT 1`,
+    )
+    .get([blob, NAME, r.space])?.['id'];
+  return typeof card === 'string' ? card : undefined;
+}
+
 /** Keeps the report as a file, and gives what the card says of it. */
 function fileOf(t: Tx, blobs: Pick<BlobStore, 'putIn'>, r: ImportReport): FileCard {
   const text = new TextEncoder().encode(t.clean(reportText(r), null));

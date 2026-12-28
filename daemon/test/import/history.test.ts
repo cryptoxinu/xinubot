@@ -71,7 +71,8 @@ test('chats.history: reports and file cards made before 0176 lose a removed file
   const kept = await x.keepChats(list.id);
   const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
   assert.ok(row);
-  const otherList = await x.bring({ root: oldFolder(t, { 'sessions/Marinel.jsonl': talkOf(3, 'the yard') }) });
+  const otherRoot = oldFolder(t, { 'sessions/Marinel.jsonl': talkOf(3, 'the yard') });
+  const otherList = await x.bring({ root: otherRoot });
   // The old writer rendered the same Markdown but saved neither file membership nor the file card id.
   x.d.store.tx((tx) => {
     tx.prepare('UPDATE import_items SET said_begins = NULL').run([]);
