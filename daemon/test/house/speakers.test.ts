@@ -244,7 +244,7 @@ test('house.sonos: an owned follower can report sound alone and a volume tap kee
   for (const value of invalid) assert.equal(isTold('media', value), false, JSON.stringify(value));
 });
 
-test('daemon.house_speakers: an owned follower shows its volume without guessing what plays', async (t) => {
+test('daemon.house_speakers: an owned follower unmutes without guessing what plays', async (t) => {
   const h = await speakersAtHome(t, ['Kitchen', 'Hall']);
   const [kitchen, hall] = h.all as [FakeSpeaker, FakeSpeaker];
   h.sonos.joins(kitchen, hall);
@@ -266,6 +266,28 @@ test('daemon.house_speakers: an owned follower shows its volume without guessing
   Object.assign(kitchen, { volume: 0, muted: true });
   await h.looks(kitchen);
   await checkView({ volume: 0, muted: true });
+  assert.equal((await h.taps(kitchen, { volume: 12 }))?.result, 'confirmed');
+  assert.deepEqual([kitchen.volume, kitchen.muted], [12, false]);
+  await checkView({ volume: 12 });
+  assert.deepEqual(hall.asked, []);
+});
+
+test('daemon.house_speakers: an excluded coordinator absent from members blocks separation', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Hall']);
+  const [kitchen, hall] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.joins(kitchen, hall);
+  await h.exclude(hall);
+  assert.equal((await h.adds(kitchen)).state, 'added');
+  const answer = h.sonos.answer.bind(h.sonos);
+  h.sonos.answer = (ref, action, body) => {
+    const told = answer(ref, action, body);
+    if (action !== 'GetZoneGroupState') return told;
+    return { ...told, body: told.body.replace(`UUID=&quot;${hall.ref}&quot;`, '') };
+  };
+  const outcome = await h.taps(kitchen, 'alone');
+  assert.equal(kitchen.asked.includes('BecomeCoordinatorOfStandaloneGroup'), false);
+  assert.equal(outcome?.result, 'refused');
+  assert.equal(kitchen.lead, hall.ref);
   assert.deepEqual(hall.asked, []);
 });
 

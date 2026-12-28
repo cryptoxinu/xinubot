@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HouseActAnswer, HouseCard } from '@xinu/proto';
-import { FakeHousehold } from '../../../fakes/house/index.ts';
+import { FakeHousehold, inXml } from '../../../fakes/house/index.ts';
 import { quietUntil } from '../../src/attention/quiet.ts';
 import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
@@ -11,6 +11,9 @@ const reports = [
   'missing room',
   'unknown companion',
   'missing coordinator',
+  'standalone first',
+  'standalone last',
+  'contradictory refresh',
   'overlapping volume',
   'standalone',
 ];
@@ -53,6 +56,7 @@ for (const report of reports) {
     const separate = 'BecomeCoordinatorOfStandaloneGroup';
     const answer = sonos.answer.bind(sonos);
     const unknown = new FakeHousehold(2).speaker('Study').ref;
+    let checked = false;
     sonos.answer = (ref, action, body) => {
       kitchen.lies = action === separate && report !== 'standalone';
       const told = answer(ref, action, body);
@@ -60,6 +64,18 @@ for (const report of reports) {
       if (report === 'standalone' || report === 'overlapping volume') return told;
       if (report === 'missing coordinator')
         return { ...told, body: told.body.replace(`UUID=&quot;${hall.ref}&quot;`, '') };
+      if (report === 'contradictory refresh' && !checked) {
+        checked = true;
+        return told;
+      }
+      if (['standalone first', 'standalone last', 'contradictory refresh'].includes(report)) {
+        const solo = inXml(
+          `<ZoneGroup Coordinator="${kitchen.ref}"><ZoneGroupMember UUID="${kitchen.ref}" ZoneName="Kitchen"/></ZoneGroup>`,
+        );
+        const first = report === 'standalone first';
+        const edge = inXml(first ? '<ZoneGroups>' : '</ZoneGroups>');
+        return { ...told, body: told.body.replace(edge, first ? edge + solo : solo + edge) };
+      }
       const omitted = report === 'missing room' ? kitchen.ref : hall.ref;
       return { ...told, body: told.body.replaceAll(omitted, unknown) };
     };
