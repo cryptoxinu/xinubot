@@ -28,6 +28,7 @@ public final class HealthDays {
   @ObservationIgnored private let reader: (any DayNumbers)?
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var sending: Task<Void, Never>?
+  @ObservationIgnored private var checkAgain = false
   @ObservationIgnored private var pages = 0
   /// How many events were heard. An answer that was on its way meanwhile may be older than the last one.
   @ObservationIgnored private var events = 0
@@ -95,11 +96,8 @@ public final class HealthDays {
   private func take(_ new: HealthState, checkDays: Bool) {
     let changed = new.revision != state?.revision
     state = new
-    guard isOn else {
-      sending?.cancel()
-      return
-    }
-    if changed || checkDays { send() }
+    if changed || !isOn { sending?.cancel() }
+    if isOn && (changed || checkDays) { send() }
   }
 
   /// The word "off" is still in the outbox, also after the app was ended.
@@ -175,10 +173,24 @@ public final class HealthDays {
   func waitForSending() async { await sending?.value }
 
   private func send() {
-    guard let reader, let state else { return }
+    guard isOn, let reader, let state else { return }
+    // A page can open after the host has the days but before its reply arrives.
+    // Keep that reply and check for corrections once it has been counted.
+    if let sending, !sending.isCancelled {
+      checkAgain = true
+      return
+    }
     let numbers = numbers
-    sending?.cancel()
-    sending = Task { [weak self] in await self?.send(numbers, of: state, from: reader) }
+    sending = Task { [weak self] in
+      guard let self, !Task.isCancelled else { return }
+      repeat {
+        checkAgain = false
+        await send(numbers, of: state, from: reader)
+        // A new revision may already have a task of its own.
+        guard !Task.isCancelled else { return }
+      } while checkAgain
+      sending = nil
+    }
   }
 
   private func send(
@@ -214,10 +226,12 @@ public final class HealthDays {
             "revision": .integer(Int64(state.revision)), "zone": .string(zone.identifier),
             "readAt": .integer(Int64(readAt.millis)), "days": .array(readings.map(\.json)),
           ]))
-      taken = new
+      if !Task.isCancelled { taken = new }
     } catch DaemonError.refused(let body) where body.code == .conflict {
-      // The switch was turned while this was on its way.
-      if !Task.isCancelled { Task { [weak self] in await self?.read() } }
+      // Check the switch before reading any days again under an old revision.
+      guard !Task.isCancelled else { return }
+      checkAgain = false
+      Task { [weak self] in await self?.read() }
     } catch {}  // They are read again and sent at the next connection.
   }
 }
