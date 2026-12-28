@@ -285,8 +285,7 @@ private struct ActPage: View {
       }
       .padding(.top, Space.m)
       .accessibilityElement(children: .combine)
-      .accessibilityLabel(title)
-      .accessibilityValue(Text(verbatim: MarkedText.legible(part.text)))
+      .accessibilityLabel(Text("\(title). \(MarkedText.legible(part.text))"))
       .accessibilityIdentifier("signing.post.\(at)")
     }
   }
