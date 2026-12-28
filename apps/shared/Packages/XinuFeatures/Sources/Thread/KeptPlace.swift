@@ -67,24 +67,24 @@ struct KeptPlace {
       owed = remaining
       macCorrection = onMac ? 0 : nil
       isRight = false
-      paid = 0
+      paid = isRunning ? paid + min(max(0, step), max(0, target - old.y)) : 0
       return owed > 0 ? new.y + owed : nil
     }
-    if onMac, waited, step > 0 {
-      // The Mac can report several steps, of any size, on its way to the same point.
+    if waited, step > 0 {
+      // Either platform may report an earlier destination on its way to the current one.
+      if isRunning { paid += min(step, owed) }
       if owed - step >= 1 {
         owed -= step
       } else {
-        // Include any overshoot when the row reports its final position.
-        guess += step - owed
+        // Include Mac overshoot, but leave the motion of a coasting scroll alone.
+        if onMac { guess += step - owed }
         owed = 0
       }
-    } else if waited, step > owed / 2 {
-      // A coasting scroll can take the move and carry on in the same frame.
-      (paid, owed) = (owed, 0)
     } else if isRunning, paid > 0, step < -paid / 2 {
-      // The scroll that was running put the old place back.
-      (owed, paid) = (paid, 0)
+      // A scroll that puts a move back may undo only one of several steps.
+      let undone = min(-step, paid)
+      owed += undone
+      paid -= undone
       isRight = false
     } else if onMac, let macCorrection, step * macCorrection > 0,
       abs(step) < abs(macCorrection) + 1
