@@ -177,6 +177,12 @@ and `meta.carried_at` are `metadata`.
 | b | `daemon/src/installation/{notice,acts,relay,retire,payer}.ts`, `apps/shared/Packages/*/Sources/Installation/` (join, the notice, recovery, the copy, leaving, the Health lines), `apps/mac/Packages/Installations/Sources/Acts/`, `apps/mac/Tools/xinu-install/` (`remove`, the receipt, `place` with `ready`), `proto/` (the routes, the two bodies, their vectors) |
 | c | `apps/mac/Packages/Installations/Sources/Release/` (the snapshot, the way back), `apps/mac/Tools/xinu-install/` (the journal after a power cut) |
 
+**As built (CHANGES 1919 to 1926).** The daemon part is `daemon/src/installation/`, with the way back in
+`daemon/src/update/{operator-back,left}.ts`. The programs of root are in `apps/mac/Packages/Installations`, and what only Xinu Host
+asks is in `apps/mac/Packages/DaemonHost`. Rule 3's volume is opened as R-678 says. Differences: the state `locked` is not written
+before the first unlock; rule 26's typing of the whole key after 7 and 90 days, rule 28's window and the check of rule 30 for a
+second use of a push key wait; heavy work goes on past the end of a slice, and only the lock is given away.
+
 ## Tests to write first
 
 | Slice | Test | Level | Proves |

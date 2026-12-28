@@ -2661,7 +2661,7 @@ equal to the recorded one; otherwise that record is `identity_mismatch` and no a
 | `drop/<generation>/level.json` | `xinu-warden` | `{ level: 'green' \| 'amber' \| 'red', at }` |
 | `status/<generation>/status.json` | That installation's helper; the folder belongs to its account and is outside its volume | `{ v, at, state, appVersion, installId, daemonKeyHash, linkId, startedAt, carriedAt?, actsWritten, ready?: { version, digest }, retire?: { choice: 'copy' \| 'discard', set? }, restoredFrom? }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `waiting`, `retiring`, `needs_operator`, `fault:<health component>`. Read as untrusted input: only values from these lists, well-formed times, versions and hashes, at most 64 characters each. A file older than 10 minutes is shown as old, never as the present state |
 | `warden.json` | `xinu-warden` | For each generation: signed in or not, volume mounted or not, helper alive or not, memory now and at its peak, stops with their times; for the host: the level and the measurements of the last 30 days as hourly lows of free memory and free disk. No name of a process and no path |
-| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[], guestMayRun: boolean }`: the host's level and the days of the last week with `red`. `guestMayRun` is written by the warden: false while a hosted run or stream is open and for 10 minutes after. Older than 2 minutes counts as false. It names nobody. Nothing that names an installation. The operator's own helper reads it for its Health notice, for `guestMayRun` (L60, rules 10 and 11) and for nothing else |
+| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[], guestMayRun: boolean, inUse: boolean }`: the host's level and the days of the last week with `red`. `inUse` is true while a program of a hosted account takes more than a twentieth of a core, and for 10 minutes after. `guestMayRun` is false while `inUse`, and unless the reserve and the whole of the guest are free (R-677). A file older than 2 minutes counts as in use, and as no leave. It names nobody. Nothing that names an installation. The operator's own helper reads it for its Health notice, for `guestMayRun` (L60, rules 10 and 11) and for nothing else |
 | `heavy.lock` | `xinu-install add`; every account may read it, nobody can write it | Empty, owned by root, mode 0444. A helper opens it for reading and takes the system's lock while its installation runs a heavy job (R-246). It holds no byte and says taken or free |
 | `releases/<generation>/` | `xinu-install` | `<version>/Xinu Host.app`, the link `current`, and `journal.json`: `{ op, from, to, step: 'ready' \| 'stopped' \| 'placed' \| 'healthy' \| 'back', ranBefore: boolean }` |
 | `receipts/<generation>.txt` | `xinu-install remove` | What was removed and when, what was not confirmed, what stays with others. No content of the installation |
@@ -2693,7 +2693,7 @@ generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by 
 
 | Route | What it does |
 |---|---|
-| `GET /installation` | `{ hosted, fresh, restorable, notice: 'none' \| 'pending' \| 'signed', noticeVersion, minNoticeVersion, operatorName?, level?, push: 'on' \| 'off', carriedAt?, operatorActs: { kind, askedAt, appliedAt? }[] }`. `fresh` is true while no owner device was ever enrolled and no thread exists. `restorable` is true while the notice is signed, the asking device is the one of the first pairing, and there is no thread, message, account or secret except `backup.key`. The route is for paired devices |
+| `GET /installation` | `{ hosted, fresh, notice: 'none' \| 'pending' \| 'signed', noticeVersion, minNoticeVersion, operatorName?, level?, push: 'on' \| 'off', recoveryKey?, carriedAt?, retiring?, ready?: { version, state: 'saving' \| 'ready' \| 'failed', reason? }, operatorActs: { kind, askedAt, appliedAt? }[] }`. `fresh` is true while no owner device was ever enrolled and no thread exists. `recoveryKey` says that the helper holds the working key of the person |
 | `POST /pair/complete` | Its signed answer carries `{ hosted, fresh, operatorName?, noticeVersion }` in a hosted installation |
 | `POST /installation/notice` **K** | An `OwnerBody` of kind `hosted_notice` with `{ version, textDigest, daemonKeyHash, host }`. Accepted when the version is at least `minNoticeVersion` and the key and host are this daemon's; a repeat returns the stored answer |
 | `POST /installation/ready` **K** | An `OwnerBody` of kind `release` for a build the helper found and checked (SEC-144). The helper checks the signature itself, pauses, runs the backup of kind `pre_update` and, once the release lane has it, the snapshot, then writes `ready` in its status file. A failure in any step writes none. In the operator's own installation the release lane's own flow is used and this route answers `unsupported` |
@@ -2703,7 +2703,7 @@ generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by 
 | `POST /recovery/proof` | A pairing route, signed with the claimed key as `GET /pair/status` is. For a new device of an installation that has an owner and no device to approve: the daemon's challenge, answered with an HMAC under the backup's `macKey`, which the new device derived from the typed recovery key. On success the pairing may complete, and every earlier device, approval key and push address ends |
 | `GET /backup/relay`, `GET /backup/relay/{name}` | The sealed files of a set at the operator's destination, with name, size and SHA-256, and one file, by range, streamed through the daemon and not kept on the volume |
 | `POST /backup/relay/carried` | `{ set, files: number, checked: true }` from a device that stored and checked a whole set; sets `carriedAt` |
-| `PUT /restore/staging/{name}` | Into a `restorable` installation only. It ends with the first use. At placing, the untouched folder is set aside as in L34 rule 22. Takes the files of a carried copy, for the restore of R-253 |
+| `PUT /restore/staging/{name}` | Not built (CHANGES 1921). A carried copy is opened by the tool of R-252, or put back on a computer of the own |
 
 **Before the notice.** While a hosted installation has no valid signed notice, the gateway answers only: `POST /hello`,
 `POST /pair/complete`, `GET /pair/status`, `POST /pair/successor`, `POST /recovery/proof`, `GET /installation`, `POST
@@ -2722,6 +2722,13 @@ answer of a daemon. The event `installation.changed` follows a signed notice, a 
 and each operator act. Audit kinds: `notice.signed`, `retire.signed`, `operator.stopped`, `operator.started`,
 `operator.limits`, `operator.placed`, `operator.removing`. The removal itself is in the receipt, which the installation
 cannot write. `meta` gains `hosted_notice`, `retire`, `operator_acts_n` and `carried_at`, all `metadata`.
+
+**Who pays.** A provider entry of a hosted installation has `paidBy: { [sign-in]: { by: 'self' | 'operator', account, at } }` in
+its signed value. `POST /models/allow` takes `payer`, and a sign-in answers `payer`, or `payerAsk: true` while nobody has said it
+since the last sign-in. Until then it is not used. `meta` holds `signed_in_at:<sign-in>`, which goes with the sign-in.
+
+**After a recovery** every earlier device has ended, and with it what it signed: who may use a sign-in, who pays, and the
+limits. The person signs them again on the new device, and until then no model is asked.
 
 **The connection.** Each installation has its own `xinu-link` with its own link key and its own socket (R-360, 13.18). The
 QR payload and the invitation carry `link`. A client pins that key and accepts no other in the handshake of any

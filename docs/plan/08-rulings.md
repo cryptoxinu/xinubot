@@ -10443,6 +10443,36 @@ step 8 alone.
    confirms by chance is not to be feared, and with one company alone the row would never say anything. Until then the row
    says what it waits for.
 
+**R-677. The bot's own Mac makes room for the hosted one, and the host sees only from outside whether that one is in use.** Adds
+to R-246 and to L60, rules 10 and 11.
+
+1. **What counts as in use** is processor time: a program of the hosted account that takes more than a twentieth of a core, and
+   the 10 minutes after it. The warden asks no daemon and reads nothing that an installation wrote, so it does not know of a
+   run or a stream. Doubt counts as in use.
+2. **To begin,** the guest of the operator needs more: nobody uses the hosted one, and beside the reserve of the host the whole
+   memory of the guest is free.
+3. **To stay,** only the first of the two counts. Memory that the guest has itself taken must not end it.
+4. **When the hosted one comes into use,** the guest is asked to end in order, as for any other lack of room. One that is just
+   being made goes on to its end, since a half one would be made again from the beginning.
+5. An installation of the operator without a hosted one beside it knows nothing of all this.
+
+*Tests:* `level.steps`, `warden.leaves_others`, and `lifecycle` in `daemon/test/desk/lifecycle.test.ts`.
+
+**R-678. The data of a hosted installation lies on a volume as in R-561, and only a person who types its name removes it.** Adds to
+R-242, R-249 and R-260.
+
+1. **One way to open it.** The job of root of R-561 opens it at the start of the Mac, before anybody signs in, and its line in the
+   list of root says that it is hosted. There is no second program for it.
+2. **A limit and no reserve.** The limit is what the operator agreed to. macOS cannot change it later, so `limits` refuses another
+   one and says that a new installation is the way. The account gets no Secure Token: it could open the start disk with it.
+3. **`stop` ends the programs of Xinu Bot in that account** and leaves its login session, which nobody could open again from afar.
+4. **`place` takes the disk image whose digest the person signed,** and no other of the same version.
+5. **What removes asks.** `remove` names the account, the volume and the number, and wants all three typed. It works only on a
+   record of the registry. The operator's own installation has none, so it cannot be named, and a volume that the record does not
+   name is refused.
+
+*Tests:* `remove.asks`, `stop.one_account`, `limits.admission`, `place.needs_ready`, `registry.own_untouched`.
+
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.
 
