@@ -9,7 +9,7 @@ import { toldBy } from '../trackers/items.ts';
 import { moveBookingLease } from '../trackers/reading.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
-import { isBooking, retryOf, stateOf, stillTogether, triggerOccurrences } from './occurrences.ts';
+import { isBooking, retryOf, stateOf, triggerOccurrences } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -62,8 +62,6 @@ interface WorkKeys {
   later?: readonly string[];
   /** The keys the work depended on, once it began. */
   worked?: readonly string[];
-  /** One of those has gone while work was on that is not done twice. What it says may speak of that one. */
-  hasLost?: true;
 }
 export type Found = Answer & WorkKeys;
 export type WorkResult =
@@ -175,14 +173,13 @@ export async function doWork(
     const current = findAutomation(r, s);
     if (current?.enabled === true && current.holds.length > 0) return null;
     return {
-      together: stillTogether(r, all),
       still: recheck(r, s, a, asked.keys, 'start'),
       state: stateOf(r, s) as GateInput['state'],
     };
   });
   if (checked === null) return { is: 'held' };
-  const { still, state, together } = checked;
-  if (!together || still.unknown === true) return { is: 'unknown' };
+  const { still, state } = checked;
+  if (still.unknown === true) return { is: 'unknown' };
   const later = [...(asked.later ?? []), ...(still.later ?? [])];
   if (later.length === keys.length || (prior !== undefined && later.length > 0)) return { is: 'unknown' };
   if (still.isGone && !asked.events?.length) return { is: 'gone', later };
@@ -226,15 +223,12 @@ async function confirmed(
   signal: AbortSignal,
 ): Promise<(StillTrue & { isGone: boolean }) | null> {
   const over = new AbortController();
-  const gone = new Set<string>();
   try {
-    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]), (key) => gone.add(key));
+    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]));
     return await timed(p, asked, signal, CONFIRM_MS);
   } catch (error) {
     if (signal.aborted) return null;
     p.log().error('scheduler.not_known', error, { automation: nameOf(s) });
-    // The deadline can win before a source returns. Nothing starts on a partial answer.
-    if (gone.size > 0) return { keys: [], isGone: true, later: keys.filter((key) => !gone.has(key)) };
     return null;
   } finally {
     // One that was cut off asks no longer.

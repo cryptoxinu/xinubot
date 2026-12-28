@@ -130,7 +130,7 @@ export class Outcomes {
       const context = found.context === undefined ? {} : { context: found.context };
       return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...state });
     }
-    if (found.wake !== undefined && found.hasLost !== true)
+    if (found.wake !== undefined)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...state });
     const job = findJob(f.a.job?.runner ?? '');
     const may = job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire';
@@ -140,10 +140,6 @@ export class Outcomes {
       return null;
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
-    if (found.hasLost === true && (cards.length > 0 || found.wake !== undefined)) {
-      this.#doneUntold(t, f, found.state);
-      return null;
-    }
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
       // A static report cannot drop just the part about a lost input. A rebuilt card can.
       // Booking retries have their own key, separate from the firings checked at delivery.

@@ -4,7 +4,6 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { Watch } from '../../src/scheduler/triggers/port.ts';
-import { retireQueued } from '../../src/scheduler/triggers/rows.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { trackersModule } from '../../src/trackers/module.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
@@ -15,7 +14,6 @@ import { rest } from '../support/engine-start.ts';
 import { MINUTE, tells } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import {
-  ACCOUNTS,
   Feed,
   type TriggersLab,
   bySlack,
@@ -249,10 +247,9 @@ test('tracker.report: one import still counts while one of its rows matches', as
 });
 
 for (const end of ['returns', 'throws']) {
-  test(`tracker.fold: the script ${end} after a room excluded at start retires`, async (t) => {
+  test(`tracker.fold: the script ${end}, and a room excluded at start keeps nothing of it`, async (t) => {
     const slack = new Feed();
     const lab = await dealsLab(t, slack);
-    const { b } = lab;
     await lab.make(watches('either', { kind: 'group', any: [bySlack, on('created')] }));
     await lab.write('Ash');
     // The next two sources share the follow-up. The room closes after confirmation.
@@ -269,7 +266,6 @@ for (const end of ['returns', 'throws']) {
     const trackerKey = lab.all('either').find((o) => o.state === 'coalesced' && o.key.startsWith('m1:'))?.key;
     assert.ok(trackerKey);
     lab.scripts.answer = () => {
-      b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'closed', b.clock.now()));
       slack.confirm = (_, keys) => Promise.resolve({ keys });
       lab.scripts.answer = () => ({ result: 'nothing' });
       if (end === 'throws') throw new Error('script failed');
@@ -285,8 +281,9 @@ for (const end of ['returns', 'throws']) {
     assert.partialDeepStrictEqual(lab.scripts.seen[1]?.input, { key: trackerKey, missed: 0 });
     assert.equal(lab.scripts.seen[2]?.input.state, end === 'throws' ? null : 'finished tracker');
     const state = (key: string) => lab.all('either').find((o) => o.key === key)?.state;
-    assert.equal(state('m0:closed'), 'gated_out');
-    assert.equal(state(trackerKey), end === 'throws' ? 'failed' : 'nothing_to_do');
+    // One piece of work settles both, under the key that came first.
+    assert.equal(state('m0:closed'), end === 'throws' ? 'failed' : 'nothing_to_do');
+    assert.equal(state(trackerKey), 'coalesced');
     assert.equal(state('m0:waiting'), 'nothing_to_do');
   });
 }

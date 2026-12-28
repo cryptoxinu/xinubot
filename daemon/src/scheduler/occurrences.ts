@@ -321,18 +321,6 @@ export const foldedIn = (r: Reader, o: Occurrence): Occurrence[] => [
   o,
   ...occurrencesWhere(r, 'folded_into = ?', [o.id]),
 ];
-/** No new firing can join a started check. A source can still retire some or all of its keys. */
-export function stillTogether(r: Reader, all: readonly Occurrence[]): boolean {
-  const [head] = all;
-  if (head === undefined) return false;
-  const row = r
-    .prepare(
-      `SELECT (SELECT count(*) FROM occurrences WHERE folded_into = o.id) AS others
-       FROM occurrences o WHERE o.id = ? AND o.state = 'due'`,
-    )
-    .get([head.id]);
-  return row?.['others'] === all.length - 1;
-}
 /**
  * Those of which nobody can say yet whether they hold wait by themselves from now on, as one, and the others go on without
  * them. The one that is at work keeps its row: where it is among those that wait, it takes the place of one that goes on.

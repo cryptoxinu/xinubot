@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { registerJob } from '../../src/scheduler/registries.ts';
 import type { JobOutput } from '../../src/scheduler/registries.ts';
-import { retireQueued } from '../../src/scheduler/triggers/rows.ts';
 import { MINUTE } from '../support/scheduler-lab.ts';
-import { ACCOUNTS, Feed, bySlack, triggersLab, watches } from '../support/triggers-lab.ts';
+import { Feed, bySlack, triggersLab, watches } from '../support/triggers-lab.ts';
 
 // What fired some work goes away while the work is on.
 
@@ -44,11 +43,7 @@ async function waiting(t: TestContext, job?: { effect: 'free' | 'asks'; answer: 
       ? [o?.state, o?.reason]
       : [`with ${lab.all('waiting').find((x) => x.id === o.foldedInto)?.key ?? ''}`, o.reason];
   };
-  const retire = (gone: string): void =>
-    lab.b.tx((x) => {
-      retireQueued(x, 'message:slack', ACCOUNTS.slack, (k) => k === gone, lab.b.clock.now());
-    });
-  return { lab, feed, seen, come, state, retire };
+  return { lab, feed, seen, come, state };
 }
 
 for (const gone of KEYS) {
@@ -85,41 +80,35 @@ test('lost.report: nothing is told and nothing runs again when all of them have 
   assert.deepEqual([lab.told('text'), lab.notices('automation_failed')], [[], []]);
 });
 
-for (const how of ['is retired', 'does not hold any more']) {
-  for (const effect of ['asks', 'free'] as const) {
-    test(`lost.effects: a job that is ${effect === 'free' ? 'free runs again' : 'not free runs once'} when one ${how}`, async (t) => {
-      let lose = (): void => {};
-      const answer = (): JobOutput => {
-        lose();
-        lose = () => {};
-        return { result: 'report', text: 'All of them are filed.', state: 'filed' };
-      };
-      const { lab, feed, seen, come, state, retire } = await waiting(t, { effect, answer });
-      lose = () => {
-        if (how === 'is retired') retire('one');
-        else feed.holds = (keys) => ({ keys: keys.filter((k) => k !== 'one') });
-      };
-      await come();
-      await lab.pass(5 * MINUTE, MINUTE);
-      assert.deepEqual(state('one'), ['gated_out', 'changed']);
-      const rest = ['two', 'three'];
-      if (effect === 'free') {
-        assert.deepEqual(eventsOf(seen), [KEYS, rest]);
-        assert.deepEqual(lab.told('text'), ['All of them are filed.']);
-        return;
-      }
-      assert.deepEqual(eventsOf(seen), [KEYS]);
-      assert.deepEqual(state('two'), ['done', undefined]);
-      assert.deepEqual(lab.told('text'), [], 'its words may speak of the one that has gone');
-      assert.deepEqual(lab.notices('automation_failed'), [
-        '“On waiting” is done, but part of what started it is gone since. So its result was not sent. Look for yourself: the message two , the message three',
-      ]);
-      // What it has saved stands, so that its next work does not do the same again.
-      feed.add('four');
-      await lab.tell('message:slack');
-      assert.deepEqual([eventsOf(seen)[1], seen[1]?.state], [['four'], 'filed']);
-    });
-  }
+for (const effect of ['asks', 'free'] as const) {
+  test(`lost.effects: a job that is ${effect === 'free' ? 'free runs again' : 'not free runs once'} when one of its messages has gone`, async (t) => {
+    let lose = (): void => {};
+    const answer = (): JobOutput => {
+      lose();
+      return { result: 'report', text: 'All of them are filed.', state: 'filed' };
+    };
+    const { lab, feed, seen, come, state } = await waiting(t, { effect, answer });
+    lose = () => void (feed.holds = (keys) => ({ keys: keys.filter((k) => k !== 'one') }));
+    await come();
+    await lab.pass(5 * MINUTE, MINUTE);
+    assert.deepEqual(state('one'), ['gated_out', 'changed']);
+    const rest = ['two', 'three'];
+    if (effect === 'free') {
+      assert.deepEqual(eventsOf(seen), [KEYS, rest]);
+      assert.deepEqual(lab.told('text'), ['All of them are filed.']);
+      return;
+    }
+    assert.deepEqual(eventsOf(seen), [KEYS]);
+    assert.deepEqual(state('two'), ['done', undefined]);
+    assert.deepEqual(lab.told('text'), [], 'its words may speak of the one that has gone');
+    assert.deepEqual(lab.notices('automation_failed'), [
+      '“On waiting” is done, but part of what started it is gone since. So its result was not sent. Look for yourself: the message two , the message three',
+    ]);
+    // What it has saved stands, so that its next work does not do the same again.
+    feed.add('four');
+    await lab.tell('message:slack');
+    assert.deepEqual([eventsOf(seen)[1], seen[1]?.state], [['four'], 'filed']);
+  });
 }
 
 test('lost.effects: a job that failed is not begun again because one of its messages went', async (t) => {
@@ -128,9 +117,9 @@ test('lost.effects: a job that failed is not begun again because one of its mess
     lose();
     throw new Error('it broke in the middle');
   };
-  const { lab, seen, come, state, retire } = await waiting(t, { effect: 'asks', answer });
-  lose = () => void retire('one');
+  const { lab, feed, seen, come, state } = await waiting(t, { effect: 'asks', answer });
+  lose = () => void (feed.holds = (keys) => ({ keys: keys.filter((k) => k !== 'one') }));
   await come();
   await lab.pass(5 * MINUTE, MINUTE);
-  assert.deepEqual([seen.length, state('one'), state('two')[0]], [1, ['gated_out', 'changed'], 'failed']);
+  assert.deepEqual([seen.length, state('one')[0]], [1, 'failed']);
 });

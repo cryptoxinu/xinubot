@@ -27,7 +27,6 @@ import {
   setNext,
   splitOff,
   staleIn,
-  stillTogether,
   takeBack,
   triggerKeys,
 } from './occurrences.ts';
@@ -35,7 +34,7 @@ import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { awayOf, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
 import { isExtra } from './reminder-form.ts';
-import { type Refusal, isBotThere, judge, mayRepeat } from './right.ts';
+import { type Refusal, isBotThere, judge } from './right.ts';
 import {
   type Occurrence,
   type Stored,
@@ -600,23 +599,18 @@ export class Scheduler {
     this.#unknown.set(occurrence, { until, times: times + 1, keys: f.all.map((o) => o.key) });
   }
 
-  async #do(asked: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
-    let result: WorkResult;
+  async #do(f: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
+    let found: WorkResult;
     try {
-      result = await doWork(this.#p, asked.s, asked.a, asked.all, signal);
+      found = await doWork(this.#p, f.s, f.a, f.all, signal);
     } catch (error) {
-      result = { is: 'failed', error };
+      found = { is: 'failed', error };
     }
-    if (result.is === 'failed' && !signal.aborted)
-      this.#p.log().error('scheduler.failed', result.error, { automation: nameOf(asked.s) });
+    if (found.is === 'failed' && !signal.aborted)
+      this.#p.log().error('scheduler.failed', found.error, { automation: nameOf(f.s) });
     const store = this.#p.store();
-    const batch = store.readTx((r) => remaining(r, asked, result));
-    if (batch === null) {
-      this.#unknown.delete(occurrence);
-      return void store.tx((t) => giveBack(t, occurrence));
-    }
-    if (signal.aborted) return void store.tx((t) => giveBack(t, occurrence));
-    const { f, found } = batch;
+    if (found.is === 'held') this.#unknown.delete(occurrence);
+    if (found.is === 'held' || signal.aborted) return void store.tx((t) => giveBack(t, occurrence));
     if (found.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
@@ -662,31 +656,6 @@ export class Scheduler {
     this.#wakeAt = at;
     this.#wakes.set('next', at, () => this.pulse());
   }
-}
-
-/** A changed batch needs confirmation again unless only keys left out of the work retired, or the work has effects:
- * that is never done twice. Retirement can swap the head's key, so settle against the rows as they stand now. */
-function remaining(
-  r: Reader,
-  f: Fired,
-  found: WorkResult,
-): { f: Fired; found: Exclude<WorkResult, { is: 'held' }> } | null {
-  if (found.is === 'held') return null;
-  if (stillTogether(r, f.all)) return { f, found };
-  const [first] = f.all;
-  if (first === undefined || !found.worked?.length) return null;
-  const head = readOccurrence(r, first.id);
-  if (head.state !== 'due') return null;
-  const all = foldedIn(r, head);
-  const keys = new Set(all.map((o) => o.key));
-  const hasLost = found.worked.some((key) => !keys.has(key));
-  // A check before a run has done nothing yet, whatever the run will do.
-  if (hasLost && (found.is === 'gate' || mayRepeat(f.a))) return null;
-  if (!keys.isSubsetOf(new Set(f.all.map((o) => o.key)))) return null;
-  const later = found.later?.filter((key) => keys.has(key)) ?? [];
-  // Of the work itself nothing is left when all that it was for has gone. What it left out waits for its own turn.
-  if (hasLost && later.length === all.length) return null;
-  return { f: { ...f, all }, found: { ...found, later, ...(hasLost ? { hasLost } : {}) } };
 }
 
 /** Code may wait a little for a quieter Mac (rule 59). */

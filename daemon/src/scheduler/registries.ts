@@ -162,13 +162,7 @@ export interface TriggerParts {
     when: 'start' | 'delivery',
   ): StillTrue;
   /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
-  confirm?(
-    id: AutomationId,
-    a: Automation,
-    keys: readonly string[],
-    signal: AbortSignal,
-    onGone?: (key: string) => void,
-  ): Promise<StillTrue>;
+  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
   /** Whether whoever watches for these firings is here at all. Without it they are. */
   away?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): Away;
   /** What these firings are of, for the owner: a line each, made of what they have signed. */
@@ -259,12 +253,11 @@ export async function confirm(
   a: Automation,
   keys: readonly string[],
   signal: AbortSignal,
-  onGone?: (key: string) => void,
 ): Promise<StillTrue & { isGone: boolean }> {
   const parts = triggers.get(a.trigger.kind);
   const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
   if (parts?.confirm === undefined || fired.length === 0) return { keys, isGone: false };
-  const now = await parts.confirm(id, a, fired, signal, onGone);
+  const now = await parts.confirm(id, a, fired, signal);
   const still = { ...now, keys: [...own, ...now.keys] };
   return { ...still, isGone: isNothing(still) };
 }
