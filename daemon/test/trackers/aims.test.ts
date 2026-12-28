@@ -328,6 +328,54 @@ test('daemon.aims: the first aim starts Trips without inventing a journey', asyn
   assert.deepEqual(await shownNow(d), [['Trips', 0, 4, 'this year. On course']]);
 });
 
+test('daemon.aims: a timed aim withdraws an open silence question immediately', async (t) => {
+  const d = await aimDay(t, '2027-01-04');
+  d.tracker('runs', RUNS);
+  await d.thread();
+  await d.writes('runs', { ref: 'a', date: '2027-01-04', distance: 5 });
+  await d.comes('2027-01-19');
+  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'");
+  assert.ok(card);
+  await d.tells(
+    'I want 3 runs a week',
+    aim({
+      ...{ collection: 'runs', goal: 3, counts: 'entries', every: 'week' },
+      words: { number: '3 runs', time: 'a week' },
+    }),
+  );
+  assert.equal(d.aims().length, 1);
+  const [after] = d.rows('SELECT state FROM cards WHERE id = ?', String(card['id']));
+  assert.equal(after?.['state'], 'superseded');
+  await d.comes('2027-02-03');
+  assert.deepEqual(
+    d.rows("SELECT asked_card, put_away_at FROM collections WHERE slug = 'runs'"),
+    [{ asked_card: null, put_away_at: null }],
+  );
+});
+
+test('daemon.aims: moving next month to this Friday counts from today with a new baseline', async (t) => {
+  const d = await aimDay(t, '2027-01-04');
+  d.tracker('books', BOOKS);
+  await d.writes('books', { title: 'One', read_on: '2027-01-04' });
+  await d.tells(
+    'Read 20 books next month',
+    aim({ ...READ, until: 'next_month', words: { number: '20 books', time: 'next month' } }),
+  );
+  const what = () => d.store.readTx((r) => findAim(r, 1)?.what);
+  const first = what();
+  assert.ok(first);
+  assert.equal(first.since, '2027-02-01');
+  assert.equal(first.start, 0);
+  await d.tells('By this Friday', aim({ aim: 1, until: 'weekday:5', words: { time: 'this Friday' } }));
+  const edited = what();
+  assert.deepEqual(
+    [edited?.since, edited?.from, edited?.until, edited?.start],
+    ['2027-01-04', '2027-01-04', '2027-01-08', 1],
+  );
+  await d.taps(d.notice('aim_set').id, 'undo');
+  assert.deepEqual(what(), first);
+});
+
 for (const change of ['deadline', 'recurrence'] as const) {
   test(`daemon.aims: changing just the ${change} keeps the rest of the schedule`, async (t) => {
     const d = await aimDay(t, '2027-01-04');
