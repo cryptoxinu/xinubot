@@ -541,6 +541,12 @@ for (const model of [false, true]) {
 for (const [name, type, words] of [
   ['flight budget', 'money', 'Hotel budget: EUR 180, or USD 220.'],
   ['flight budget', 'money', 'Hotel budget: 180,\nor 220 EUR.'],
+  ['flight budget', 'money', 'Hotel budget: neither EUR 180 nor EUR 220.'],
+  ['flight budget', 'money', 'Hotel budget: neither 180, 200, nor 220 EUR.'],
+  ['flight budget', 'money', 'Hotel budget: EUR 180, EUR 200, or EUR 220.'],
+  ['flight budget', 'money', 'Hotel budget: 180, 200 or 220 EUR.'],
+  ['passengers', 'number', '2, 3, or 4 passengers'],
+  ['passengers', 'number', '2, 3, 4 or 5 passengers'],
   ['passengers', 'number', '2 or 3 passengers'],
   ['passengers', 'number', '2, or 3 passengers'],
   ['passengers', 'number', 'Hotel budget: not EUR 180.'],
@@ -565,6 +571,8 @@ for (const [words, proposal, field, accepted] of [
   ['2 passengers instead of 3 passengers', '2', 'passengers', true],
   ['2 passengers instead of 3 passengers', '3', 'passengers', false],
   ['2 instead of 3 passengers', '2', 'passengers', true],
+  ['Passengers: 2 instead of 3', '2', 'passengers', true],
+  ['Passengers: 2 instead of 3', '3', 'passengers', false],
   ['12 passengers instead of 2 passengers', '2', 'passengers', false],
 ] as const) {
   test(`tasks.groups: writer offers "${proposal}" for "${words}"`, async (t) => {
@@ -600,3 +608,38 @@ test('tasks.groups: a separate amount survives ambiguous passenger counts', asyn
   assert.deepEqual(plan.result().task['leftOpen'], ['passengers']);
   assert.deepEqual(plan.requests, []);
 });
+
+for (const remembered of [false, true]) {
+  test(`tasks.groups: a replacement stays with the hotel (memory ${remembered})`, async (t) => {
+    const words = 'Hotel budget: not EUR 180, EUR 200 please.';
+    const plan = await answer(t, 'flight budget', 'money', words, 'EUR 180', remembered);
+    assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '200 EUR', from: 'answer' }]);
+    assert.deepEqual(plan.missing, ['flight budget']);
+    const { task } = plan.result();
+    assert.deepEqual(task['inputs'], { 'hotel budget': '200 EUR' });
+    assert.deepEqual(task['leftOpen'], plan.missing);
+    assert.deepEqual(task['provenance'], { 'hotel budget': { from: 'answer' } });
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const proposal of ['180 EUR', '150 EUR', '180']) {
+  test(`tasks.groups: writer offers "${proposal}" for a disputed hotel correction`, async (t) => {
+    const words = '2 passengers. Hotel budget: 180 EUR instead of 150 EUR.';
+    const plan = await answer(t, 'passengers', 'number', words, proposal);
+    const accepted = proposal === '180 EUR';
+    const room = accepted ? { name: 'hotel budget', value: proposal, from: 'answer' } : hotel;
+    assert.deepEqual(plan.inputs, [{ name: 'passengers', value: '2', from: 'answer' }, room]);
+    assert.deepEqual(plan.missing, []);
+    const { task, labels } = plan.result();
+    assert.deepEqual(task['inputs'], { passengers: '2', 'hotel budget': room.value });
+    assert.deepEqual(task['leftOpen'], []);
+    assert.deepEqual(task['provenance'], {
+      passengers: { from: 'answer' },
+      'hotel budget': accepted ? { from: 'answer' } : { from: 'memory', notSettled: true },
+    });
+    assert.equal(labels['private'], !accepted);
+    assert.equal(plan.requests.length, 1);
+    assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+  });
+}

@@ -104,6 +104,13 @@ test('one-question: of two fixed choices none is taken, and what is refused is n
 
 for (const [words, money, count, doubtful] of [
   ['2 or 3 passengers', null, null, true],
+  ['2, 3, or 4 passengers', null, null, true],
+  ['2, 3 or 4 passengers, 180 EUR', '180 EUR', null, true],
+  ['two, three, four or five passengers', null, null, true],
+  ['neither 2 nor 3 passengers', null, null, true],
+  ['Hotel budget: neither EUR 180 nor EUR 220.', null, null, false],
+  ['Hotel budget: EUR 180, 200, or 220.', null, null, false],
+  ['Hotel budget: not EUR 180, EUR 200 please.', '200 EUR', null, false],
   ['two or three passengers', null, null, true],
   ['2 or 2 passengers', null, '2', false],
   ['2 passengers instead of 3 passengers', null, null, true],
