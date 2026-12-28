@@ -73,6 +73,30 @@ test('slack.picker_limit: a cut list says so and a member can still close a conv
   assert.deepEqual(other['choices'], []);
 });
 
+for (const [reason, page] of [
+  ['missing cursor', { channels: [{ id: 'C0PLAN' }], has_more: true }],
+  ['contradictory membership', { channels: [{ id: 'C0PLAN', is_member: false }] }],
+  ['invalid membership', { channels: [{ id: 'C0PLAN', is_member: 'true' }] }],
+] as const) {
+  test(`slack.partial_inventory: a ${reason} leaves missing rooms unresolved`, async (t) => {
+    const x = await slackDaemon(t);
+    const { account, d, web } = x;
+    await x.sign({ in: 'C0TEAM' }, 'write');
+    web.set('slack.com/api/users.conversations', {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, ...page }),
+    });
+    const path = `/accounts?choices=${account}`;
+    const list = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+    const back = (await d.phone.call('GET', `${path}&conversation=C0TEAM`)) as unknown as AccountsAnswer;
+    assert.deepEqual([list.choicesIncomplete, back.choices?.[0]?.access], [true, 'write']);
+    assert.deepEqual(
+      list.choices?.map((room) => room.id),
+      reason === 'missing cursor' ? ['C0PLAN'] : [],
+    );
+  });
+}
+
 test('slack.picker_membership: only a confirmed departure ends the signed permission', async (t) => {
   const x = await slackDaemon(t);
   const { account, d, web } = x;
