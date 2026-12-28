@@ -46,8 +46,7 @@ const answer = (s: WaysLab, act: 'split' | 'talk', said: string): void => {
       ),
     ) as JsonObject;
     const now = s.clock.now();
-    const { createdAt } = cardRecord(t.prepare('SELECT * FROM cards WHERE id = ?').get([card.id]) ?? {});
-    const a = { answer: said, kept, cardId: card.id, threadId: card.threadId, askedAt: createdAt };
+    const a = { answer: said, kept, cardId: card.id, threadId: card.threadId };
     if (act === 'talk') onTalk(t, write(s), known(s), a, C, now);
     else onSplit(t, write(s), (x, space) => known(s)(x, space).said, a, C, now);
     const { body } = cardRecord(t.prepare('SELECT * FROM cards WHERE id = ?').get([card.id]) ?? {});
@@ -188,10 +187,9 @@ test('ways.question: a late answer changes nothing once the area is off, the way
   twoWays(s);
   assert.notEqual(ask(s), null);
   const [card] = open(s);
-  const askedAt = s.clock.now();
   const late = (answered: string, threadId = ''): void =>
     s.store.tx((tx) => {
-      const a = { answer: answered, cardId: card?.id ?? '', threadId, askedAt };
+      const a = { answer: answered, cardId: card?.id ?? '', threadId };
       if (threadId === '')
         onSplit(
           tx,

@@ -108,13 +108,16 @@ const wordIn = (kept: JsonObject, name: string): string => {
 function isSplitOver(
   r: Reader,
   said: readonly Said[],
-  q: { space: string; key: Key; askedAt: number },
+  q: { space: string; key: Key; cardId: string },
 ): boolean {
   const key = keyText(q.key);
+  const askedAt = Number(
+    r.prepare('SELECT created_at FROM cards WHERE id = ?').get([q.cardId])?.['created_at'],
+  );
   return (
     marksOf(r, q.space, 'off').has(areaOf(q.key)) ||
     marksOf(r, q.space, 'removed').has(key) ||
-    said.some((s) => keyText(s.key) === key && s.at > q.askedAt)
+    said.some((s) => keyText(s.key) === key && s.at > askedAt)
   );
 }
 
@@ -122,7 +125,7 @@ export function onSplit(
   t: Tx,
   write: WriteFact,
   said: (t: Tx, space: string) => Said[],
-  a: { answer: string; kept: JsonObject; cardId: string; askedAt: number },
+  a: { answer: string; kept: JsonObject; cardId: string },
   c: CallContext,
   now: number,
 ): void {
@@ -130,7 +133,7 @@ export function onSplit(
   const key = keyIn(wordIn(a.kept, 'key'));
   if (key === null || a.answer === DEPENDS || a.answer === HOLDS) return;
   const before = said(t, space);
-  if (isSplitOver(t, before, { space, key, askedAt: a.askedAt })) return;
+  if (isSplitOver(t, before, { space, key, cardId: a.cardId })) return;
   const text = a.answer === OVER ? NONE_VALUE : a.answer;
   say(t, write, before, { space, key, text, source: sourceOf(c, a.cardId), now });
 }
