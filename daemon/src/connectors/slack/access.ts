@@ -51,6 +51,7 @@ export function endLeft(
   started: Account,
   isThere: (id: string) => boolean,
   beforeEnd?: (r: Reader) => void,
+  departed: readonly string[] = [],
 ): void {
   // Signing a room while Slack answers changes the account revision but keeps this sign-in.
   const a = findRow(t, started.id);
@@ -70,7 +71,7 @@ export function endLeft(
   const watches = watchedBy(t, 'message:slack').filter((w) => w.accountId === a.id);
   if (watches.length === 0 && writes.length === 0 && kept.length === opened.length) return;
   beforeEnd?.(t);
-  if (watches.length > 0) retireMentions(t, a.id, watches, isThere, clock.now());
+  if (watches.length > 0) retireMentions(t, a.id, watches, isThere, clock.now(), departed);
   if (kept.length !== opened.length)
     changeRow(t, clock, a.id, { config: { reopened: Object.fromEntries(kept) } });
   for (const { id } of writes) {
