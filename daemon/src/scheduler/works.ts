@@ -9,7 +9,7 @@ import { toldBy } from '../trackers/items.ts';
 import { moveBookingLease } from '../trackers/reading.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
-import { isBooking, retryOf, stateOf, triggerOccurrences } from './occurrences.ts';
+import { isBooking, retryOf, stateOf, stillTogether, triggerOccurrences } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -159,11 +159,12 @@ export async function doWork(
       kept.push({ source, event, before: await readJson<JsonObject>(p.blobs(), eventBlob) });
     else kept.push({ source, event });
   }
-  const { still, state } = p.store().readTx((r) => ({
+  const { still, state, together } = p.store().readTx((r) => ({
+    together: stillTogether(r, all),
     still: recheck(r, s, a, asked.keys, 'start'),
     state: stateOf(r, s) as GateInput['state'],
   }));
-  if (still.unknown === true) return { is: 'unknown' };
+  if (!together || still.unknown === true) return { is: 'unknown' };
   if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
   signal.throwIfAborted();
   const live = kept.filter(({ source }) => still.keys.includes(source.key));
