@@ -51,6 +51,24 @@ import XinuProtocol
     #expect(try await !store.thread(otherThread, limit: 3).more)
   }
 
+  /// Whoever reads further up loses nothing to what is said meanwhile, wherever the page began.
+  @Test(arguments: [(1, ["new"]), (2, ["two", "new"])])
+  func newWordsTakeNoneAwayAtTheStart(limit: Int, first: [String]) async throws {
+    try await store.apply(two())
+    var kept = store.observeThread(otherThread, limit: limit, keepsFirst: true).makeAsyncIterator()
+    var plain = store.observeThread(otherThread, limit: limit).makeAsyncIterator()
+    #expect(await kept.next()?.all.map(MessageText.of) == first)
+    #expect(await plain.next()?.all.map(MessageText.of) == first)
+    for (index, words) in ["a", "b", "c"].enumerated() {
+      try await store.apply([said(7 + index, words, in: otherThread)])
+      let all = ["one", "two", "new", "a", "b", "c"].prefix(4 + index)
+      let page = await kept.next()
+      #expect(page?.all.map(MessageText.of) == Array(all.suffix(first.count + index + 1)))
+      #expect(page?.more == true)
+      #expect(await plain.next()?.all.map(MessageText.of) == Array(all.suffix(limit)))
+    }
+  }
+
   @Test func anOrderCanOnlyLinkToItsOwnThread() async throws {
     let by = OrderedBy(messageId: ulid("msg", 3), text: "Ordered")
     let act = ActionStateChanged(actionId: ulid("act", 7), state: .confirmed, ordered: by)

@@ -171,13 +171,6 @@ struct ShareSheet: View {
 
   @ViewBuilder private var doubts: some View {
     if desk.asks.contains(.photo) { line(Text(PhotoWarning.words), id: "shared.photo") }
-    if desk.asks.contains(.place) {
-      line(
-        Text(
-          "Xinu Bot could not take out where this file was made or with which camera. It goes along as it is."
-        ),
-        id: "shared.place")
-    }
     if let note = desk.note { line(Text(note), id: "shared.note") }
   }
 

@@ -98,17 +98,21 @@ struct ShareBox: Sendable {
     Data("\(id.uuidString.lowercased())|\(part)|\(piece)|\(isLast ? "last" : "more")".utf8)
   }
 
-  /// `next` gives the bytes in pieces of `piece`, each but the last one full.
+  /// `next` gives the bytes in pieces of `piece`, each but the last one full. The memory of each piece goes before the next
+  /// one comes: what the system hands out while it reads and seals would else stay until the whole file is through.
   func seal(part: Int, from next: () throws -> Data, to write: (Data) throws -> Void) throws {
-    var (number, now) = (0, try next())
-    while true {
-      let after = now.count == Self.piece ? try next() : Data()
-      let box = try AES.GCM.seal(
-        now, using: key, nonce: nonce(part, number),
-        authenticating: place(part, number, after.isEmpty))
-      try write(box.ciphertext + box.tag)
-      if after.isEmpty { return }
-      (number, now) = (number + 1, after)
+    var number = 0
+    var now: Data? = try autoreleasepool { try next() }
+    while let piece = now {
+      now = try autoreleasepool { () throws -> Data? in
+        let after = piece.count == Self.piece ? try next() : Data()
+        let box = try AES.GCM.seal(
+          piece, using: key, nonce: nonce(part, number),
+          authenticating: place(part, number, after.isEmpty))
+        try write(box.ciphertext + box.tag)
+        return after.isEmpty ? nil : after
+      }
+      number += 1
     }
   }
 
@@ -118,10 +122,13 @@ struct ShareBox: Sendable {
     repeat {
       let (now, isLast) = (rest.prefix(step), rest.count <= step)
       guard now.count >= Self.tag else { throw ShareError.unreadable }
-      opened += try AES.GCM.open(
-        AES.GCM.SealedBox(
-          nonce: nonce(part, number), ciphertext: now.dropLast(Self.tag), tag: now.suffix(Self.tag)
-        ), using: key, authenticating: place(part, number, isLast))
+      try autoreleasepool {
+        opened += try AES.GCM.open(
+          AES.GCM.SealedBox(
+            nonce: nonce(part, number), ciphertext: now.dropLast(Self.tag),
+            tag: now.suffix(Self.tag)
+          ), using: key, authenticating: place(part, number, isLast))
+      }
       rest = rest.dropFirst(step)
       number += 1
     } while !rest.isEmpty

@@ -19,6 +19,8 @@ public final class ThreadModel {
   let workspace: Workspace
   private(set) var content = ThreadContent()
   private(set) var items: [TimelineItem] = []
+  /// Grows each time older messages came in above the first one, and with nothing else.
+  private(set) var page = 0
   /// What the store has of this talk, so that nothing has to look through all messages while a bot writes.
   private(set) var stored: Set<MessageId> = []
   /// The last word of the Mac in this talk about its model. What was typed can change the model as well as a tap can.
@@ -111,7 +113,7 @@ public final class ThreadModel {
 
   private func follow(_ limit: Int) async {
     let contents = workspace.store.observeThread(
-      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache)
+      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache, keepsFirst: true)
     for await content in contents {
       take(content)
       shownLimit = limit
@@ -119,7 +121,8 @@ public final class ThreadModel {
   }
 
   private func take(_ new: ThreadContent) {
-    let grewAbove = isLoaded && new.all.first?.id != content.all.first?.id
+    let first = content.all.first?.id
+    let isOtherStart = isLoaded && new.all.first?.id != first
     content = new
     stored = Set(new.all.map(\.id))
     let news = Self.modelNews(in: new.cards)
@@ -128,6 +131,7 @@ public final class ThreadModel {
     let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
     // The store may tell the same twice, and the second time nothing grew.
     if items != self.items {
+      if isOtherStart, let first, stored.contains(first) { page += 1 }
       // The talk may have crossed the threshold since the picker was read.
       let offer = items.reversed().lazy.compactMap { item -> MessageId? in
         guard case .answered(let id, let by) = item.row, by.offer == .strongToday else {
@@ -137,7 +141,7 @@ public final class ThreadModel {
       }.first
       if latestOffer != offer { latestOffer = offer }
       // What is new at the end comes in with a short movement. The first rows and older ones are simply there.
-      if isLoaded, !grewAbove {
+      if isLoaded, !isOtherStart {
         withAnimation(Motion.calm(Motion.move)) { self.items = items }
       } else {
         self.items = items
@@ -164,11 +168,14 @@ public final class ThreadModel {
       // A failed try says nothing about what there is. The next pull asks again.
       guard await fetchOlder() else { return }
     }
-    limit += Self.page
+    limit = reached + Self.page
   }
 
+  /// How many messages may be shown now: those that were asked for, and what was said since.
+  private var reached: Int { max(limit, content.all.count) }
+
   /// Shows at least so many of the last messages, all of which this device has.
-  func reach(back count: Int) { if count > limit { limit = count + Self.page } }
+  func reach(back count: Int) { if count > reached { limit = count + Self.page } }
 
   /// Goes to the message that ordered an act.
   func seek(_ order: OwnersOrder) {
@@ -405,8 +412,10 @@ public final class ThreadModel {
   /// The end of the thread was in front of the owner for a second.
   func readToTheEnd() async {
     // Whoever is back at the end needs no longer all that was read further up.
-    if limit > Self.page * 4 {
+    if reached > Self.page * 4 {
       limit = Self.page
+      // What was said since the talk was opened can alone be so much. Then the limit is what it was.
+      limitChanged?.finish()
     }
     guard let seq = content.lastSeq else {
       // It came with a snapshot, which gives no numbers. When there is one, the screen asks this again.

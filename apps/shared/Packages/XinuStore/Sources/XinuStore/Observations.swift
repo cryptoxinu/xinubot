@@ -243,12 +243,19 @@ extension Store {
   }
 
   /// The newest messages of a thread. A cache that goes from one page to the next keeps a long thread from being
-  /// decoded again with every change.
+  /// decoded again with every change. Where the first message stays, new ones make the page longer and take none away
+  /// at its start.
   public func observeThread(
     _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [],
-    cache: ThreadCache = ThreadCache()
+    cache: ThreadCache = ThreadCache(), keepsFirst: Bool = false
   ) -> AsyncStream<ThreadContent> {
-    stream { try content(id, limit: limit, card: card, notes: notes, $0, cache) }
+    let start = keepsFirst ? PageStart() : nil
+    return stream {
+      let limit = max(limit, try start?.reach(in: id, $0) ?? 0)
+      let page = try content(id, limit: limit, card: card, notes: notes, $0, cache)
+      start?.keep(page.all.first)
+      return page
+    }
   }
 
   /// Nil when the card is gone.
@@ -287,6 +294,19 @@ extension Store {
           SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND state IN ('queued', 'running', 'needs_owner'))
             AND NOT EXISTS (SELECT 1 FROM actions WHERE id = ? AND state NOT IN ('proposed', 'approved'))
           """, arguments: [run, action]) ?? false
+    }
+  }
+
+  /// Those of these runs that are over. One that this device does not know is not among them.
+  public func overRuns(among ids: Set<RunId>) async throws -> Set<RunId> {
+    try await db.read { db in
+      try Set(
+        RunId.fetchAll(
+          db,
+          sql: """
+            SELECT id FROM runs WHERE id IN (SELECT value FROM json_each(?))
+              AND state NOT IN ('queued', 'running', 'needs_owner')
+            """, arguments: [encoded(ids.sorted())]))
     }
   }
 
@@ -499,6 +519,35 @@ public final class ThreadCache: Sendable {
     decodes.withLock { $0 += 1 }
     kept.withLock { $0[id] = Kept(json: json, record: record) }
     return record
+  }
+}
+
+/// The message with which a page of a talk begins, from one look at the store to the next.
+private final class PageStart: Sendable {
+  private let first = Mutex<MessageRecord?>(nil)
+
+  func keep(_ message: MessageRecord?) { first.withLock { $0 = message } }
+
+  /// How many messages there are from it on, also when it was said in a thread that this one goes on from.
+  func reach(in id: ThreadId, _ db: Database) throws -> Int {
+    guard let first = first.withLock({ $0 }) else { return 0 }
+    var seen: Set<ThreadId> = []
+    var (thread, end, count) = (id, String?.none, 0)
+    while seen.insert(thread).inserted {
+      let isLast = thread == first.threadId
+      count +=
+        try Int.fetchOne(
+          db,
+          sql: """
+            SELECT count(*) FROM messages
+            WHERE thread_id = ?1 AND position >= ?2 AND (?3 IS NULL OR position <= ?3)
+            """, arguments: [thread, isLast ? position(first.id) : "", end]) ?? 0
+      let records: [ThreadRecord] = try rows(
+        db, "SELECT opened(json) FROM threads WHERE id = ?", [thread])
+      guard !isLast, let from = records.first?.forkedFrom else { break }
+      (thread, end) = (from.threadId, position(from.messageId))
+    }
+    return count
   }
 }
 

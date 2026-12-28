@@ -23,8 +23,8 @@ extension ScrollHandle: TalkScroller {}
     var at: CGFloat = 0
     /// The line of a day or an hour can go when older messages come, and says nothing then.
     var stays = true
-    /// The first message of all that this was laid out with. Another one means that a page came in above.
-    var oldest: MessageId?
+    /// With which page of older messages this was laid out.
+    var page = 0
 
     func isInView(_ room: CGFloat) -> Bool { stays && bottom > 0 && top < room }
   }
@@ -109,12 +109,12 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 
 extension View {
   /// Says where this row lies in the talk.
-  func told(as row: String, stays: Bool, oldest: MessageId?, to rows: RowsInView) -> some View {
+  func told(as row: String, stays: Bool, page: Int, to rows: RowsInView) -> some View {
     onGeometryChange(for: RowsInView.Span.self) { geometry in
       let frame = geometry.frame(in: .scrollView)
       return RowsInView.Span(
         top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY, stays: stays,
-        oldest: oldest)
+        page: page)
     } action: {
       rows.moved(row, to: $0)
     }

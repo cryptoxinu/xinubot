@@ -169,6 +169,54 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     }
   }
 
+  /// What is said while the owner reads further up comes in at the end and takes nothing away above. Only an older page
+  /// counts as one, and at the end of the talk all of it is let go again.
+  @Test func newWordsLeaveTheStartOfThePageAlone() async throws {
+    let (demo, workspace) = try await open()
+    let thread = try #require(try await first("poppy", workspace))
+    func say(_ count: Int, from start: Date) async -> MessageId? {
+      var last: MessageId?
+      for index in 0..<count {
+        let date = start + Double(index)
+        let id = await demo.daemon.id("msg", at: date)
+        await demo.daemon.add(
+          message: MessageRecord(
+            id: id, threadId: thread, role: .bot, source: .bot,
+            blocks: [.text(TextBlock(text: "Number \(index)"))], origin: .agent,
+            createdAt: date.millis))
+        last = id
+      }
+      return last
+    }
+    let before = try #require(await say(200, from: Date(timeIntervalSinceNow: -2000)))
+    try await eventually("all of them are on this device") {
+      try await workspace.store.thread(thread, limit: 1000).messages.contains { $0.id == before }
+    }
+    let model = ThreadModel(thread, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded && model.content.messages.count == 60 }
+    let start = try #require(model.content.all.first?.id)
+
+    let last = try #require(await say(70, from: Date(timeIntervalSinceNow: -1000)))
+    try await eventually("the new ones are there") { model.stored.contains(last) }
+    #expect(model.content.all.first?.id == start && model.content.all.count == 130)
+    #expect(model.page == 0)
+
+    await model.loadOlder()
+    try await eventually("an older page") { model.content.all.count == 190 }
+    #expect(model.stored.contains(start) && model.page == 1)
+
+    let end = try #require(await say(70, from: Date(timeIntervalSinceNow: -500)))
+    try await eventually("more new ones") { model.stored.contains(end) }
+    #expect(model.content.all.count == 260 && model.page == 1)
+    await model.readToTheEnd()
+    try await eventually("back at the end the page is short again") {
+      model.content.all.count == 60
+    }
+    #expect(model.stored.contains(end) && model.page == 1)
+  }
+
   /// After a snapshot, and with nothing but other events since its last message.
   @Test func aTalkWithoutANumberCanStillBeRead() async throws {
     let (demo, workspace) = try await open()

@@ -42,6 +42,7 @@ import XinuStore
     let started = AsyncStream<Void>.makeStream()
     let finish = AsyncStream<Void>.makeStream()
     var hold = false
+    var over: Set<RunId> = []
 
     var screen: FollowDesk.Screen {
       .init(
@@ -75,7 +76,8 @@ import XinuStore
               guard self.live, !self.refuses else { throw CancellationError() }
               self.messages.append("\(device) follow \($0) \($1)")
             },
-            unfollow: { self.messages.append("\(device) unfollow \($0)") })
+            unfollow: { self.messages.append("\(device) unfollow \($0)") }),
+          over: { self.over.intersection($0) }
         )
       }
     }
@@ -285,6 +287,40 @@ import XinuStore
     phone.refuses = false
     await desk.look().value
     #expect(phone.messages == ["first follow run_1 aa"])
+  }
+
+  /// The last push got lost, so nothing but the phone itself can say that the run is over.
+  @Test func whatIsOverLeavesTheLockScreenWithoutAPush() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let kept = try defaults()
+    let first = phone.desk(kept)
+    for number in 1...3 {
+      phone.follow(first, id: "\(number)", token: "a\(number)", run: "run_\(number)")
+    }
+    await first.look().value
+    #expect(first.followed.count == 3 && phone.removals.isEmpty)
+
+    phone.over = ["run_1"]
+    await first.look().value
+    #expect(phone.removals == [["1"]])
+    #expect(first.followed == ["run_2", "run_3"])
+    #expect(phone.messages.last == "first unfollow a1")
+
+    // It ended while the phone had no connection, and the first page after that says so.
+    phone.over = ["run_1", "run_2"]
+    let connected = try #require(phone.workspace.onLive)
+    await connected()
+    #expect(phone.removals == [["1"], ["2"]])
+    #expect(first.followed == ["run_3"])
+    #expect(phone.messages.last == "first unfollow a2")
+
+    // Or while the app was closed.
+    phone.over = ["run_1", "run_2", "run_3"]
+    let reopened = phone.desk(kept)
+    await reopened.look().value
+    #expect(phone.shown.isEmpty && reopened.followed.isEmpty)
+    #expect(phone.messages.last == "first unfollow a3")
   }
 
   @Test func aPendingAddressGetsOneTryEachTimeTheSameDeviceGoesLive() async throws {
