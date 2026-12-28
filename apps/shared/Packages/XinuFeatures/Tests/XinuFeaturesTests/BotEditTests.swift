@@ -392,13 +392,14 @@ import XinuSync
   }
 
   @Test func aPictureThatCouldNotBeWrittenDoesNotStand() async throws {
-    let (_, workspace, stage, _) = try await opened("mara")
+    let (demo, workspace, stage, _) = try await opened("mara")
     let change = BotPictureChange("nobody", workspace: workspace, stage: stage)
     let standing = BotFace(slug: "nobody", name: "Nobody")
     let written = change.set(String(repeating: "c", count: 64))
     #expect(change.face(standing).picture != nil)
     await written.value
     #expect(change.face(standing) == standing && stage.problem != nil)
+    #expect(await file(demo, "nobody").isEmpty)
   }
 
   nonisolated private static let sizes: [DynamicTypeSize] =

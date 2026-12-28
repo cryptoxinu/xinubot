@@ -572,7 +572,7 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
     name: 'small numbers that are there, and what a computer leaves of a zero',
     view: viewOf([
       ...every('n'),
-      stat('sum', {}, 'dust'),
+      { ...stat('sum', {}, 'dust'), id: 'dust' },
       { type: 'stat', id: 'less', value: { rule: 'left', a: 1e-10, b: 4e-10 } },
       { type: 'stat', id: 'nothing', value: { rule: 'left', a: 0.3, b: 0.3 } },
       rows(

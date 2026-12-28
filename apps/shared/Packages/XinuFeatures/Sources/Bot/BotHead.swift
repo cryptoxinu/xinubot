@@ -87,8 +87,9 @@ final class BotPictureChange {
     for _ in 0..<Self.tries {
       let file = HomeFileModel(HomePath.settings(bot), workspace: workspace, stage: stage)
       await file.read()
-      guard file.file != nil else {
-        stage.problem = file.problem
+      // A file that is not there reads as empty: another device removed the bot, and a picture does not bring it back.
+      guard let settings = file.file, !settings.text.isEmpty else {
+        stage.problem = file.problem ?? "This bot is no longer there."
         return false
       }
       file.set(["look", "picture"], to: picture.map(JSONValue.string))
