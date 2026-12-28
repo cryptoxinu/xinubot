@@ -732,11 +732,14 @@ import XinuSync
     }
     #if os(macOS)
       let words = Heard(page).words.joined(separator: "\n")
+      #expect(words.contains("Everybody can read a post on X, so you see each one before it goes"))
+      var rest = words[...]
       for part in [
-        "Post 1 of 2", "Post 2 of 2", "Bring boots, the lower path is wet.",
-        "Everybody can read a post on X, so you see each one before it goes",
+        "Post 1 of 2", "The garden opens on Friday.",
+        "Post 2 of 2", "Bring boots, the lower path is wet.",
       ] {
-        #expect(words.contains(part))
+        let match = try #require(rest.range(of: part))
+        rest = rest[match.upperBound...]
       }
     #endif
     expectAlike(page, "x-sheet", size)
