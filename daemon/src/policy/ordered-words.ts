@@ -1,7 +1,7 @@
 import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
 import { sentencesOf } from '../bots/delegation/sent-on.ts';
-import { handleOf } from './case.ts';
+import { type Mailbox, handleOf } from './case.ts';
 import { type Quoted, type Span, isList, isWholeThing } from './ordered-content.ts';
 import {
   BOTH,
@@ -32,6 +32,7 @@ export interface Field {
 export interface Outgoing {
   /** Each by the one name that is compared. */
   receivers: string[];
+  mailboxes?: Mailbox[];
   values: string[];
   fields: Field[];
   /** What the arguments of the tool are called, also those that are not used. */
@@ -95,7 +96,7 @@ function ordersIn(
     ...[...new Set(content.map((q) => plain(q).trim()))].map((quote) => ({ quote, isContent: true })),
   ];
   const things: Quoted[] = [];
-  const places: Span[] = [];
+  const places: Place[] = [];
   // The longest first, so that a word of one is not taken for another.
   for (const { quote, isContent } of quotes.toSorted((a, b) => b.quote.length - a.quote.length)) {
     const at = placeOf(text, quote, taken);
@@ -107,13 +108,13 @@ function ordersIn(
       const isPoint = span.from < whole.from && led === null;
       const isMarked = whole.from !== at.from;
       things.push({ ...span, value: folded(quote), raw: quote, isMarked, isPoint, isLed: led === true });
-    } else places.push(withPlace(text, whole));
+    } else places.push({ ...withPlace(text, whole), quote });
     taken.push(isContent ? (things.at(-1) ?? whole) : (places.at(-1) ?? whole));
   }
   things.sort((a, b) => a.from - b.from);
   const verb = actIn(text, act, l, things, taken);
   if (verb === null) return null;
-  const linked = linkedTo(text, places, verb, l);
+  const linked = linkedTo(text, places, verb, l, out.mailboxes);
   if (linked === null) return null;
 
   // "Send" can be English or German. Neither reading may turn the other's "tomorrow" into content.
@@ -196,22 +197,38 @@ function withLink(text: string, at: Span, l: Language): Span | null {
   for (;;) {
     const word = /(?<![\p{L}\p{N}\p{M}'])([\p{L}\p{M}']+)\s+$/u.exec(text.slice(0, from));
     const w = word?.[1]?.toLowerCase() ?? '';
-    const isOneMore = l.to.has(w) || w === 'cc' || w === 'bcc';
+    const isOneMore = l.to.has(w);
     if (word === null || !(isOneMore || (!isLinked && l.its.has(w) && l.empty.has(w)))) break;
     isLinked ||= isOneMore;
     from = word.index;
   }
   return isLinked ? { from, to: at.to } : null;
 }
+interface Place extends Span {
+  quote: string;
+}
 /**
  * Whoever gets it, each with what makes them that: "to", an act that sends right before them, or the one before. Null where
  * one of them only stands there.
  */
-function linkedTo(text: string, places: readonly Span[], verb: Act, l: Language): Span[] | null {
+function linkedTo(
+  text: string,
+  places: readonly Place[],
+  verb: Act,
+  l: Language,
+  mailboxes: readonly Mailbox[] | undefined,
+): Span[] | null {
   const and = new RegExp(`^\\s*(?:,|,?\\s*(?:${[...l.joins].join('|')}))\\s*$`, 'iu');
   const found: Span[] = [];
+  const remaining = [...(mailboxes ?? [])];
+  let role: Mailbox['role'] = 'to';
   for (const at of places.toSorted((a, b) => a.from - b.from)) {
-    const linked = withLink(text, at, l);
+    const label =
+      mailboxes === undefined
+        ? null
+        : /(?<![\p{L}\p{N}])(to|cc|bcc)(?:\s*:\s*|\s+)$/iu.exec(text.slice(0, at.from));
+    const named = label?.[1]?.toLowerCase();
+    const linked = label === null ? withLink(text, at, l) : { from: label.index, to: at.to };
     const last = found.at(-1);
     // "Email ann@example.com: …". And "Tickets: add Red".
     const isSentTo = verb.isSending && /^\s+$/.test(text.slice(verb.to, at.from));
@@ -219,13 +236,20 @@ function linkedTo(text: string, places: readonly Span[], verb: Act, l: Language)
       /^\s*$/.test(text.slice(0, at.from)) &&
       /^\s*:/.test(text.slice(at.to)) &&
       !isAddress(text.slice(at.from, at.to));
-    if (linked !== null) found.push(linked);
-    else if (isSentTo || isCalled) found.push(at);
-    else if (last !== undefined && and.test(text.slice(last.to, at.from)))
+    if (linked !== null || isSentTo || isCalled) {
+      role = named === 'cc' || named === 'bcc' ? named : 'to';
+      found.push(linked ?? at);
+    } else if (last !== undefined && and.test(text.slice(last.to, at.from))) {
+      // "Bcc Ann and Sam" keeps both hidden until the next label.
       found.push({ ...at, from: last.to });
-    else return null;
+    } else return null;
+    if (mailboxes !== undefined && isAddress(at.quote)) {
+      const index = remaining.findIndex((x) => x.role === role && isSamePlace(at.quote, x.handle));
+      if (index < 0) return null;
+      remaining.splice(index, 1);
+    } else if (role !== 'to') return null;
   }
-  return found;
+  return remaining.length === 0 ? found : null;
 }
 /** With the dash or the number before a line, or with "called" before a name. `led`: a colon or "called" is before it. */
 function withLead(text: string, at: Span, l: Language): Span & { led: boolean | null } {

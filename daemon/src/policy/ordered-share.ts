@@ -4,7 +4,7 @@ import { holdsBack } from '../bots/delegation/order-words.ts';
 import type { Reader } from '../engine/rows.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
-import { type Case, handleOf, sameJson } from './case.ts';
+import { type Case, handleOf, mailboxesOf, sameJson } from './case.ts';
 import { type Field, type Outgoing, folded, isAddress, orders } from './ordered-words.ts';
 import { nameOfBot, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
@@ -169,7 +169,12 @@ function outgoingOf(c: Case): Outgoing | null {
       { names: [], values: [text], isMain: true },
       { names: ['subject', 'betreff', 'objet', 'asunto'], values: [subject], isMain: false },
     ].filter(({ values }) => values.some((v) => v !== '')),
-    { known: [], isSent: true, says: [] },
+    {
+      known: [],
+      isSent: true,
+      says: [],
+      ...(c.send.channel === 'mail' ? { mailboxes: mailboxesOf(c.send) } : {}),
+    },
   );
 }
 
@@ -238,6 +243,7 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
   if (!isObject(properties)) return null;
   const receivers = [label, ...people];
   const fields: Field[] = [];
+  const mailboxes: NonNullable<Outgoing['mailboxes']> = [];
   for (const [name, v] of Object.entries(args)) {
     const its = Object.hasOwn(properties, name) ? properties[name] : undefined;
     // One that the server does not name, or that is empty, says something that nobody can quote.
@@ -258,10 +264,19 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
     )
       // Who is written to and who is written about stand in two fields, and code cannot tell one from the other.
       return null;
-    else receivers.push(...values);
+    else {
+      const role = called.at(-1);
+      if (role === 'cc' || role === 'bcc' || role === 'to')
+        for (const handle of values) mailboxes.push({ role, handle });
+      receivers.push(...values);
+    }
   }
   const known = Object.keys(properties).map((name) => wordsOf(name).join(' '));
-  return outgoing(receivers, fields, { ...does, known });
+  return outgoing(receivers, fields, {
+    ...does,
+    known,
+    ...(mailboxes.length === 0 ? {} : { mailboxes }),
+  });
 }
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** It is what the server takes without it, or all that it takes. */
@@ -303,7 +318,7 @@ const isShared = (c: Case, label: string): boolean =>
 const outgoing = (
   receivers: readonly string[],
   fields: readonly Field[],
-  does: Pick<Outgoing, 'known' | 'isSent' | 'says' | 'createsPost'>,
+  does: Pick<Outgoing, 'known' | 'isSent' | 'says' | 'createsPost' | 'mailboxes'>,
 ): Outgoing | null => {
   const values = [...new Set(fields.flatMap((f) => f.values))];
   if (values.length === 0) return null;

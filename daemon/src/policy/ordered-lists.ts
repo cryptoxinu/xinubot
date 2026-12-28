@@ -76,8 +76,8 @@ export const EN: Language = {
   to: words('to into in onto on at with'),
   its: words('a an the my our your his her their its this that these those of another'),
   empty: words(`
-    please kindly hey hi hello ok okay thanks thank you now also and that a an the my our as down cc
-    bcc just yes yeah yep sure then again asap new quick quickly short another
+    please kindly hey hi hello ok okay thanks thank you now also and that a an the my our as down
+    just yes yeah yep sure then again asap new quick quickly short another
   `),
   says: phrases(`
     right now, right away, straight away, as soon as possible, for me, for us, a note of, note of,
