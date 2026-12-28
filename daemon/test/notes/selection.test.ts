@@ -88,7 +88,10 @@ test('notes.repair_folders: a missing folder does not become every folder or tak
   assert.equal((await look(x, id)).step?.n, 2);
   assert.equal((await x.phone.view(id))?.pendingId, undefined);
   const found = await choices(x, id);
-  assert.deepEqual(found.filter((c) => c.access === 'read').map((c) => c.id), [CLOUD.id]);
+  assert.deepEqual(
+    found.filter((c) => c.access === 'read').map((c) => c.id),
+    [CLOUD.id],
+  );
   assert.deepEqual(current(x, id), scope(x));
   x.mac.folders.push(HOUSE);
   assert.deepEqual(
@@ -104,9 +107,14 @@ test('notes.repair_mac: matching ids on another Mac confer no permission', async
   const x = await notesDesk(t);
   const id = await connected(x);
   const other = await x.another();
-  x.d.store.tx((tx) => tx.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([x.mac.device.id]));
+  x.d.store.tx((tx) =>
+    tx.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([x.mac.device.id]),
+  );
   await assert.rejects(look(x, id));
-  await until(() => x.d.rows('SELECT state FROM accounts WHERE id = ?', id)[0]?.['state'] === 'needs_sign_in', 'needs repair');
+  await until(
+    () => x.d.rows('SELECT state FROM accounts WHERE id = ?', id)[0]?.['state'] === 'needs_sign_in',
+    'needs repair',
+  );
   assert.equal((await look(x, id)).step?.n, 2);
   assert.equal((await x.phone.view(id))?.pendingId, undefined);
   const found = await choices(x, id);
@@ -131,6 +139,9 @@ test('notes.repair_cut: an incomplete list never proposes all folders', async (t
   assert.equal((await x.phone.view(id))?.pendingId, undefined);
   const found = await choices(x, id);
   assert.equal(found[0]?.kind, 'mac_partial');
-  assert.deepEqual(found.filter((c) => c.access === 'read').map((c) => c.id), [CLOUD.id]);
+  assert.deepEqual(
+    found.filter((c) => c.access === 'read').map((c) => c.id),
+    [CLOUD.id],
+  );
   assert.deepEqual(current(x, id), scope(x));
 });
