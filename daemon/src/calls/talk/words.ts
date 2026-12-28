@@ -18,6 +18,8 @@ export const URGENT_PASSES =
 export const NO_MORE_CALLS = "I'm sorry. You won't be called again. Goodbye.";
 export const NO_THANKS = 'No, thank you. Goodbye.';
 export const STILL_THERE = 'Hello? Are you still there?';
+/** The Mac of the bot stops in the middle of a call. */
+export const HAS_TO_GO = 'Sorry, I have to go now. Goodbye.';
 export const GOODBYE = 'Thank you, goodbye.';
 /** Only where thinking takes long. */
 export const FILLER = 'Let me see.';

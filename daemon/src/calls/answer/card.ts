@@ -16,7 +16,7 @@ export const UNKNOWN_CALLER = 'Unknown caller';
 export const nameOf = (c: InCall): string => c.caller.name ?? c.caller.maybe ?? UNKNOWN_CALLER;
 
 function bodyOf(r: Reader, c: InCall): CallCard {
-  const outcome = OUTCOME[c.state];
+  const outcome = c.isCut ? 'cut' : OUTCOME[c.state];
   const promises = promisesOf(r, c.id).map((p): CallPromise => ({
     ...{ id: p.id, what: promiseWords(p).slice(0, 300) },
     // While the calendar is asked nobody can say that it stands there.

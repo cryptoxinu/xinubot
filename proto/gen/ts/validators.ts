@@ -56865,7 +56865,7 @@ validate1415.errors = vErrors;
 return errors === 0;
 }
 
-const schema484 = {"type":"string","enum":["done","busy","no_answer","failed","not_called","closed","unknown"]};
+const schema484 = {"type":"string","enum":["done","cut","voicemail","busy","no_answer","failed","not_called","closed","unknown"]};
 
 function validate1417(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -56874,7 +56874,7 @@ if(typeof data !== "string"){
 validate1417.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((data === "done") || (data === "busy")) || (data === "no_answer")) || (data === "failed")) || (data === "not_called")) || (data === "closed")) || (data === "unknown"))){
+if(!(((((((((data === "done") || (data === "cut")) || (data === "voicemail")) || (data === "busy")) || (data === "no_answer")) || (data === "failed")) || (data === "not_called")) || (data === "closed")) || (data === "unknown"))){
 validate1417.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema484.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -79905,7 +79905,7 @@ if(typeof data !== "string"){
 validate1902.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((data === "done") || (data === "busy")) || (data === "no_answer")) || (data === "failed")) || (data === "not_called")) || (data === "closed")) || (data === "unknown"))){
+if(!(((((((((data === "done") || (data === "cut")) || (data === "voicemail")) || (data === "busy")) || (data === "no_answer")) || (data === "failed")) || (data === "not_called")) || (data === "closed")) || (data === "unknown"))){
 validate1902.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema484.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

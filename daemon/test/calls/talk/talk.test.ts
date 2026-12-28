@@ -74,7 +74,7 @@ test('talk.journey: it speaks as the owner would, agrees to what was signed, and
   // Asked in the chat the bot knows it too.
   assert.match(
     await x.hears(String(x.row(x.callId)['thread_id'])),
-    /"agreed":\["A table for two at seven\."\]/,
+    /\\?"agreed\\?":\[\\?"A table for two at seven\.\\?"\]/,
   );
 });
 
@@ -275,6 +275,7 @@ test('talk.machine: a machine that takes messages hears the name and the number 
     /The name is Robin Lark, my number is \(312\) 555-0167\..* Thank you, goodbye\.$/,
   );
   assert.match(body.said ?? '', /A machine took a message/);
+  assert.equal(body.outcome, 'voicemail');
   assert.equal(x.line.thoughts.length, 0);
 });
 

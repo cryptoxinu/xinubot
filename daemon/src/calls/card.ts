@@ -13,7 +13,9 @@ import { type Call, OVER, type Request } from './types.ts';
 
 /** So long the card of a call that is over takes "Again" and "Never call them again". */
 export const AFTER_MS = 24 * 60 * 60_000;
-const TRY_AGAIN: ReadonlySet<CallOutcome> = new Set(['busy', 'no_answer', 'failed', 'not_called', 'unknown']);
+const TRY_AGAIN: ReadonlySet<CallOutcome> = new Set([
+  ...(['cut', 'voicemail', 'busy', 'no_answer', 'failed', 'not_called', 'unknown'] as const),
+]);
 
 const WORDS: Readonly<Record<CallStep, string>> = {
   number: 'Where can they call you back?',
@@ -24,7 +26,8 @@ const WORDS: Readonly<Record<CallStep, string>> = {
   over: 'The call is over',
 };
 const OUTCOMES: Readonly<Record<CallOutcome, string>> = {
-  ...{ done: 'They answered', busy: 'The line was busy', no_answer: 'Nobody answered' },
+  ...{ done: 'They answered', cut: 'The call was cut off', voicemail: 'A machine answered' },
+  ...{ busy: 'The line was busy', no_answer: 'Nobody answered' },
   ...{ failed: 'The call did not go through', not_called: 'Nothing was dialled', closed: 'Closed' },
   unknown: 'Nobody can say whether this call took place',
 };

@@ -33,6 +33,8 @@ CREATE TABLE call_ins (
   most_micro INTEGER NOT NULL,
   seconds INTEGER,
   cost_micro INTEGER,
+  -- It ended in its middle: a lost line, the limit, a pause or a stop.
+  is_cut INTEGER NOT NULL DEFAULT 0 CHECK (is_cut IN (0, 1)),
   note TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
   created_at INTEGER NOT NULL,

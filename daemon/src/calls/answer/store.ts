@@ -22,6 +22,8 @@ export interface InCall {
   seconds: number | null;
   costMicro: number | null;
   note: string | null;
+  /** It ended in its middle: a lost line, the limit, a pause or a stop. */
+  isCut: boolean;
   labels: Labels;
   createdAt: number;
 }
@@ -38,6 +40,7 @@ const inOf = (r: Row): InCall => ({
   ...(r['reservation_id'] === null ? {} : { reservationId: String(r['reservation_id']) }),
   ...{ mostMicro: Number(r['most_micro']), seconds: nullable<number>(r['seconds']) },
   ...{ costMicro: nullable<number>(r['cost_micro']), note: nullable<string>(r['note']) },
+  isCut: r['is_cut'] === 1,
   ...{ labels: JSON.parse(String(r['labels'])) as Labels, createdAt: Number(r['created_at']) },
 });
 
@@ -53,7 +56,7 @@ export const isTaken = (r: Reader, serviceId: string): boolean =>
 
 export function insertIn(
   t: Tx,
-  c: Omit<InCall, 'cardId' | 'state' | 'seconds' | 'costMicro' | 'note' | 'createdAt'>,
+  c: Omit<InCall, 'cardId' | 'state' | 'seconds' | 'costMicro' | 'note' | 'isCut' | 'createdAt'>,
   now: number,
 ): void {
   t.prepare(
@@ -73,10 +76,11 @@ export interface InPatch {
   seconds?: number;
   costMicro?: number;
   note?: string;
+  isCut?: 0 | 1;
 }
 const COLUMN: Readonly<Record<keyof InPatch, string>> = {
   ...{ state: 'state', cardId: 'card_id', caller: 'caller', seconds: 'seconds', costMicro: 'cost_micro' },
-  note: 'note',
+  ...{ note: 'note', isCut: 'is_cut' },
 };
 /** Null where it is in none of these states any more. */
 export function moveIn(

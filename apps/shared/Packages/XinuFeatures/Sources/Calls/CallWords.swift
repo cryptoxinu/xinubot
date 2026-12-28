@@ -33,6 +33,8 @@ enum CallWords {
   static func over(_ outcome: CallOutcome?) -> String {
     switch outcome {
     case .done: "They answered"
+    case .cut: "The call was cut off"
+    case .voicemail: "A machine answered"
     case .busy: "The line was busy"
     case .noAnswer: "Nobody answered"
     case .failed: "The call did not go through"
@@ -48,7 +50,7 @@ enum CallWords {
     guard call.step == .over else { return "phone" }
     return switch call.outcome {
     case .done: "checkmark"
-    case .closed, .busy, .noAnswer: "phone"
+    case .closed, .busy, .noAnswer, .voicemail: "phone"
     default: "exclamationmark.triangle"
     }
   }

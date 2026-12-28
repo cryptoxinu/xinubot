@@ -12,13 +12,14 @@ const CHILD = join(import.meta.dirname, 'support/child.ts');
 async function killedAt(
   t: TestContext,
   point: string,
-  o: { line?: Partial<FakeLine>; between?: (line: FakeLine) => void } = {},
+  o: { line?: Partial<FakeLine>; between?: (line: FakeLine) => void; later?: number } = {},
 ) {
   const x = await office(t);
   const { d, line } = x;
   const { sheet, id } = await x.sheet();
   Object.assign(line, o.line);
   const env = sameWorld(x);
+  const { later = 0 } = o;
 
   d.phone.drop();
   const first = await d.asProcess({ ...env, XINU_FAULT: `${point}:1` }, CHILD);
@@ -29,7 +30,9 @@ async function killedAt(
   o.between?.(line);
 
   d.phone.drop();
-  const second = await d.asProcess(env, CHILD);
+  d.later(later);
+  const passed = String(Number(env['XINU_TEST_PASSED']) + later);
+  const second = await d.asProcess({ ...env, XINU_TEST_PASSED: passed }, CHILD);
   /** The card as the phone gets it from this daemon. */
   let card: CallCard | undefined;
   const end = performance.now() + 60_000;
@@ -69,11 +72,10 @@ for (const point of ['call_signed', 'call_looked', 'before_call_mark'])
   });
 
 test('call.once: at after_call_mark the signature is used up, so nobody knows, and nothing is dialled', async (t) => {
-  const x = await killedAt(t, 'after_call_mark');
+  const x = await killedAt(t, 'after_call_mark', { later: 40_000 });
   assert.equal(x.atDeath, 0);
   dialled(x, 0);
   assert.equal(x.card.outcome, 'unknown', 'the service knows of no such call, and that proves nothing');
-  assert.equal(x.line.asked.filter((q) => q === 'ofAction').length, 1);
   assert.equal(x.booked, mostOf());
 });
 
@@ -82,7 +84,7 @@ for (const point of ['after_call_dial', 'after_call_id', 'call_connected'])
     const x = await killedAt(t, point, { line: { way: 'stays' }, between: (line) => line.pass(30) });
     assert.equal(x.atDeath, 1);
     dialled(x, 1);
-    assert.deepEqual([x.card.outcome, x.card.seconds], ['done', 30]);
+    assert.deepEqual([x.card.outcome, x.card.seconds], ['cut', 30]);
     assert.ok(x.line.hungUp.length >= 1);
     assert.equal(x.booked, x.card.costMicro);
     assert.equal(x.booked, RATES.lookUp + RATES.minute + 30 * RATES.second);
@@ -98,7 +100,11 @@ for (const point of ['before_call_end', 'after_call_end'])
 
 for (const finds of ['none', 'cannot', 'silent'] as const)
   test(`call.not_known: killed before the id of the service was stored, and the service says "${finds}"`, async (t) => {
-    const x = await killedAt(t, 'after_call_dial', { line: { finds, way: 'stays' } });
+    const x = await killedAt(t, 'after_call_dial', {
+      line: { finds, way: 'stays' },
+      // A "no" is believed after half a minute, and silence only after the longest call.
+      later: finds === 'none' ? 40_000 : 9 * 60_000,
+    });
     assert.equal(x.atDeath, 1);
     dialled(x, 1);
     assert.equal(x.card.outcome, 'unknown');

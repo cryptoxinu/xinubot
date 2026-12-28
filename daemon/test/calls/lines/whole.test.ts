@@ -8,7 +8,14 @@ import { mayConnect } from '../../support/mail-daemon.ts';
 import { until } from '../../support/model-lab.ts';
 import { freePort } from '../../support/program.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
-import { type FakeCall, type FakeTelnyx, OUTSIDE, fakeTelnyx, isPlayed } from '../support/fake-telnyx.ts';
+import {
+  APP,
+  type FakeCall,
+  type FakeTelnyx,
+  OUTSIDE,
+  fakeTelnyx,
+  isPlayed,
+} from '../support/fake-telnyx.ts';
 import { type FakeVoices, fakeVoices } from '../support/fake-voices.ts';
 import { BOTS_NUMBER, HOST, NUMBER, ORDER, OWNER, PATH, page, signs, wish } from '../support/office.ts';
 import { SoundApp } from '../support/sound-app.ts';
@@ -48,7 +55,7 @@ async function real(t: TestContext, voice: CallVoice = 'gemini'): Promise<Real> 
     return id;
   };
   const accountId = await connects('telnyx', {
-    ...{ token: KEY, app: '1234567890', publicKey: telnyx.publicKey, outside: OUTSIDE },
+    ...{ token: KEY, app: APP, publicKey: telnyx.publicKey, outside: OUTSIDE },
   });
   await connects(`call_voice_${voice}`, { token: KEY });
   if (voice !== 'gemini') await d.phone.change('POST', '/calls/choice', { voice });
@@ -207,6 +214,23 @@ test('lines.take_phone: the owner is on the line once they press a key, and no m
   await until('the bot goes on', () => owner() === null);
   await telnyx.hangsUp(c);
   await until('it is over', () => x.body()['step'] === 'over');
+});
+
+test('lines.lost_answer: the service took the order and its answer was lost, so the call is found and goes on', async (t) => {
+  const x = await real(t);
+  const { telnyx, voices } = x;
+  telnyx.losesAnswer = true;
+  const c = await x.calls();
+  telnyx.losesAnswer = false;
+  voices.hears.push('Fennel Kitchen, hello.');
+  await telnyx.picksUp(c);
+  telnyx.speaks(c);
+  await isPlayed(() => c);
+  const n = telnyx.calls.length;
+  await telnyx.hangsUp(c);
+  await until('it is over', () => x.body()['step'] === 'over');
+  assert.equal(x.body()['outcome'], 'done');
+  assert.equal(telnyx.calls.length, n, 'nobody was rung twice');
 });
 
 test('lines.forged: whatever has no signature of the service is refused, and starts nothing', async (t) => {

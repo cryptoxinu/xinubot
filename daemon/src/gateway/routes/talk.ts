@@ -30,7 +30,10 @@ type Accepted = {
   stops: boolean;
   isMoved?: true;
 };
-const present = (_: unknown, { messageId, runId, seq, threadId, isMoved }: Accepted): MessageAccepted => ({
+const present = (
+  _: unknown,
+  { messageId, runId, seq, threadId, isMoved }: Accepted,
+): MessageAccepted & Record<string, string | number> => ({
   ...{ messageId, runId, seq },
   ...(isMoved === true ? { threadId } : {}),
 });

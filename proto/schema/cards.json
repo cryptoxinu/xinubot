@@ -1668,9 +1668,9 @@
       "enum": ["number", "code", "sheet", "checking", "calling", "over"]
     },
     "CallOutcome": {
-      "description": "not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.",
+      "description": "cut: somebody was there, and it ended in the middle. voicemail: only a machine answered. not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.",
       "type": "string",
-      "enum": ["done", "busy", "no_answer", "failed", "not_called", "closed", "unknown"]
+      "enum": ["done", "cut", "voicemail", "busy", "no_answer", "failed", "not_called", "closed", "unknown"]
     },
     "CallLookUps": {
       "description": "What the look-ups of the number before the sheet have cost. The price on the sheet does not hold it.",

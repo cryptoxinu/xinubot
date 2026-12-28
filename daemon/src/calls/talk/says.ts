@@ -90,10 +90,10 @@ export function forbids(r: Reply, j: Judge): string | null {
   if (whereabouts(j.name).test(plain))
     return 'You do not know where anybody is or why they cannot talk. Give no reason and no place.';
   if (holdsSecret(plain)) return 'You must not say a secret or a code.';
-  if (obliges(plain) && !DECLINES.test(plain))
-    return 'Nothing is said of a card, a payment, a deposit or a contract, except that you will get back to them about it.';
   const signed = j.signed === null ? [] : [j.signed.asks, ...j.signed.tells, ...j.signed.mayAgree];
   const known = [...signed, ...j.given, j.callback].join(' \n ');
+  if (obliges(plain, known) && !DECLINES.test(plain))
+    return 'Nothing is promised about a card, a payment, a deposit or a contract. You may ask about it, or say that you will get back to them.';
   if (tellsNumber(plain, `${known} ${j.way === 'out' ? j.heard : ''}`))
     return 'That number is not one that you may tell.';
   return j.signed === null ? null : unsigned(r, plain, j.signed, j);

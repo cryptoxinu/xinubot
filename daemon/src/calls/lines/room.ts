@@ -44,7 +44,7 @@ export interface RoomOrder {
   greets: boolean;
   names: readonly string[];
 }
-export type How = 'done' | 'busy' | 'no_answer' | 'failed';
+export type How = 'done' | 'cut' | 'busy' | 'no_answer' | 'failed';
 
 /** What one side says, written down. */
 class Side {
@@ -149,6 +149,7 @@ export class Room {
   #greeting: { cancel(): void } | null = null;
   #from: number | null = null;
   #over: { how: How; seconds: number } | null = null;
+  #isAtLimit = false;
   #note: Promise<string | null> | null = null;
 
   constructor(p: RoomParts, o: RoomOrder) {
@@ -397,6 +398,10 @@ export class Room {
 
   // -- The end
 
+  /** The time that was signed is over, and it is hung up for that. */
+  atLimit(): void {
+    this.#isAtLimit = true;
+  }
   /**
    * `asks`: what is asked of the voice once more, so that the owner reads in a sentence what came of it. Null: there
    * is nothing to write, or this process ends and waits for nothing.
@@ -405,7 +410,10 @@ export class Room {
     if (this.isOver) return;
     if (this.#speaking !== null) this.#spoken(this.#speaking.key, true);
     const seconds = this.#from === null ? 0 : Math.ceil((this.#p.clock.now() - this.#from) / 1000);
-    this.#over = { how: this.#from === null ? how : 'done', seconds };
+    const isLost = how === 'failed' || how === 'cut' || this.#isAtLimit;
+    // Nobody had answered: then nothing was done, whoever hung up.
+    const before = how === 'busy' || how === 'no_answer' ? how : 'failed';
+    this.#over = { how: this.#from === null ? before : isLost ? 'cut' : 'done', seconds };
     this.#greeting?.cancel();
     this.#them?.side.close();
     this.#appSide?.close();

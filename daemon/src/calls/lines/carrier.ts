@@ -23,6 +23,7 @@ export type CarrierNews = { call: string } & (
   | { is: 'answered' }
   /** The tone after which a machine takes a message. */
   | { is: 'tone' }
+  /** `failed` is also the word for a line that was lost in the middle of a talk. */
   | { is: 'over'; how: 'done' | 'busy' | 'no_answer' | 'failed' }
 );
 
@@ -84,6 +85,8 @@ export interface Carrier {
   hangUp(l: Lent, id: string): Promise<void>;
   press(l: Lent, id: string, o: { command: string; keys: string }): Promise<void>;
   isAlive(l: Lent, id: string): Promise<boolean>;
+  /** The call that runs now for this order of ours, when its answer was lost. Null: none does. */
+  find(l: Lent, command: string): Promise<string | null>;
   /** Null: it is not from the service, or nothing that matters here. `heads`: with small letters. */
   news(o: { key: string; heads: Heads; body: string; now: number }): CarrierNews | null;
   /** Whether it is the service that opens this connection for sound. */

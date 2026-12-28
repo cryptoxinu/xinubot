@@ -112,7 +112,7 @@
     public var calls: [CardRecord.Body] {
       let (long, trick) = (Self.longText, Self.trickText)
       let ends: [CallOutcome] = [
-        .busy, .noAnswer, .failed, .notCalled, .closed, .unknown("unknown"),
+        .cut, .voicemail, .busy, .noAnswer, .failed, .notCalled, .closed, .unknown("unknown"),
       ]
       let failed = ends.map { end in
         call(.over) {

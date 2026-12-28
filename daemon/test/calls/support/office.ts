@@ -226,7 +226,8 @@ export async function office(
 export function sameWorld({ d, web, line }: Office): NodeJS.ProcessEnv {
   const folder = join(dirname(d.root), 'authority');
   mkdirSync(folder, { recursive: true });
-  return { ...sameInternet(web, folder), XINU_TEST_LINE: line.url };
+  const passed = String(d.host.clock.now() - Date.now());
+  return { ...sameInternet(web, folder), XINU_TEST_LINE: line.url, XINU_TEST_PASSED: passed };
 }
 /** No number was dialled more often than this in all. */
 export const dialled = (x: Pick<Office, 'line'>, times: number): void =>

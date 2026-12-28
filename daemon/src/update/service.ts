@@ -44,7 +44,7 @@ import { handWords, leftWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
 import { layToTry } from './lay.ts';
-import { type Night, isQuiet, nightAfter } from './night.ts';
+import { CALLS_UNDER_WAY, type Night, isQuiet, nightAfter } from './night.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
@@ -82,6 +82,8 @@ export const TRIAL_MS = 10 * MINUTE;
 const MOST_STARTS = 5;
 const SELDOM_MS = 5_000;
 const DISPATCH_MS = 30_000;
+/** Longer than the longest call. */
+const LAST_CALL_MS = 15 * MINUTE;
 const POLL_MS = 500;
 /** Xinu Host ends this process within a few seconds of its yes. After so long it will not. */
 const HANDOVER_MS = 2 * MINUTE;
@@ -625,6 +627,8 @@ export class Updates {
     const { clock } = this.#h;
     // The pause cancels a run. One that is almost done may say its last word first.
     await this.#none("SELECT count(*) AS n FROM runs WHERE state = 'running'", LAST_WORD_MS);
+    // A pause would cut off somebody who is on the telephone.
+    await this.#none(CALLS_UNDER_WAY, LAST_CALL_MS);
     FAULT: await faultAt('before_update_paused');
     await this.#h.port('engine').pause('update', clock.now() + AWAY_MS);
     await this.#none("SELECT count(*) AS n FROM actions WHERE state = 'dispatched'", DISPATCH_MS);

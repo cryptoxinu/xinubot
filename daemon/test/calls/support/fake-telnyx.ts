@@ -8,6 +8,8 @@ import { BOTS_NUMBER } from './office.ts';
 /** Where the owner's own way from outside leads in. Nothing really goes there: this file knocks at the door itself. */
 export const OUTSIDE = 'https://phone.example.com/';
 const API = 'api.telnyx.com';
+/** The connection that the owner has made there. */
+export const APP = '1234567890';
 const PIECE = 160;
 const QUIET = Buffer.alloc(PIECE, 0xff);
 /** A loud tone, as the mu-law has it. */
@@ -33,6 +35,8 @@ export interface FakeTelnyx {
   kind: string;
   /** Every request is refused, as after the account was closed. */
   isClosed: boolean;
+  /** It takes an order, and its answer to that is lost. */
+  losesAnswer: boolean;
   /** Marks come back only when the test says so. */
   isSlow: boolean;
   newest(): FakeCall;
@@ -84,6 +88,7 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
   const x: FakeTelnyx = {
     publicKey: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64'),
     ...{ calls: [], numbers: [BOTS_NUMBER], kind: 'fixed line', isClosed: false, isSlow: false },
+    losesAnswer: false,
     newest: () => x.calls.at(-1) ?? raise('nobody was called'),
     async tells(type, payload, o = {}) {
       const body = JSON.stringify({ data: { record_type: 'event', event_type: type, payload } });
@@ -155,8 +160,16 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
     const said = body === '' ? {} : (JSON.parse(body) as Record<string, unknown>);
     if (at === '/calls' && method === 'POST') {
       const known = x.calls.find((c) => c.order['command_id'] === said['command_id']);
-      return json({ call_control_id: (known ?? made(String(said['to']), said)).id, is_alive: true });
+      const c = known ?? made(String(said['to']), said);
+      if (x.losesAnswer) return json(null, 502);
+      return json({ call_control_id: c.id, is_alive: true });
     }
+    if (at === `/connections/${APP}/active_calls`)
+      return json(
+        x.calls
+          .filter((c) => !c.isOver)
+          .map((c) => ({ call_control_id: c.id, client_state: c.order['client_state'] })),
+      );
     const [, id = '', action] = /^\/calls\/([^/]+)(?:\/actions\/(\w+))?$/.exec(at) ?? [];
     const c = x.calls.find((one) => one.id === decodeURIComponent(id));
     if (c === undefined || (c.isOver && action !== undefined)) return json(null, 422);

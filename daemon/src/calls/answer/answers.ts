@@ -9,7 +9,8 @@ import { type Tx, openOf } from '../../store/index.ts';
 import { provedCallback } from '../callback.ts';
 import { AFTER_MS } from '../card.ts';
 import { chosenOf } from '../choice.ts';
-import { type Over, type Running, catchUp, follow } from '../follow.ts';
+import { cameOf, noteOf } from '../came.ts';
+import { type Over, type Running, breakOff, catchUp, follow, leave, ownerEnds, running } from '../follow.ts';
 import { LineClosed, type Phone, type Ringing } from '../line.ts';
 import { type Connected, asked, closed, connected } from '../look.ts';
 import { whyOf } from '../make.ts';
@@ -20,7 +21,6 @@ import { type CallParts, NotCallable } from '../parts.ts';
 import { plainNumber } from '../numbers.ts';
 import { type AnsweredCalls, inTalk } from '../service.ts';
 import { settleCall, stepIdOf } from '../settle.ts';
-import { inTime } from '../sheet.ts';
 import { answeringOn, lineOn, offer, signSheet } from '../sheets.ts';
 import { spentOn } from '../spent.ts';
 import { briefIn } from '../talk/brief.ts';
@@ -78,6 +78,7 @@ export class Answers implements AnsweredCalls {
   readonly #o: AnswerParts;
   readonly #live = new Map<string, Running>();
   readonly #stop = new AbortController();
+  #isLeaving = false;
   #listening: Promise<void> = Promise.resolve();
   /** Wakes the one who waits for a sheet. */
   #wake: AbortController = new AbortController();
@@ -135,13 +136,15 @@ export class Answers implements AnsweredCalls {
     this.#listening = this.#listen();
   }
   async stop(): Promise<void> {
+    this.#isLeaving = true;
+    await leave(this.#p.clock, this.#live.values());
     this.#stop.abort();
     this.#wake.abort();
     for (const l of this.#live.values()) l.talk?.stop();
     await Promise.allSettled([this.#listening, ...[...this.#live.values()].map((l) => l.done)]);
   }
   hangUpAll(): void {
-    for (const live of this.#live.values()) live.hangUp = true;
+    for (const live of this.#live.values()) breakOff(live, 'paused');
   }
   talk(id: string): Talk | null {
     return this.#live.get(id)?.talk ?? null;
@@ -178,11 +181,11 @@ export class Answers implements AnsweredCalls {
     const isHere = this.#p.store().readTx((r) => isTaken(r, ring.id));
     // Each is known by the name of the service and, once it is written down, by ours too.
     const atOnce = new Set(this.#live.values()).size;
-    if (isHere || this.#live.has(ring.id) || atOnce >= MOST_AT_ONCE) return;
+    if (isHere || this.#isLeaving || this.#live.has(ring.id) || atOnce >= MOST_AT_ONCE) return;
     this.#go(ring.id, (live) => this.#answer(ring, live));
   }
   #go(key: string, work: (live: Running) => Promise<void>): void {
-    const live: Running = { hangUp: false, done: Promise.resolve(), talk: null };
+    const live = running();
     this.#live.set(key, live);
     live.done = work(live)
       .catch((e: unknown) => {
@@ -352,7 +355,7 @@ export class Answers implements AnsweredCalls {
     const { phone } = this.#p;
     if (phone === null) return this.#over(c, 'unknown', { costMicro: c.mostMicro });
     // The one who talked is gone with the last process.
-    live.hangUp = true;
+    breakOff(live, 'stopped');
     const after = this.#p.store().readTx((r) => findTalk(r, c.id)?.cursor ?? 0);
     await catchUp(this.#p, { phone, id: c.serviceId, callId: c.id, after }, this.#stop.signal);
     const conn = await connected(this.#p, this.#stop.signal).catch(() => null);
@@ -396,15 +399,16 @@ export class Answers implements AnsweredCalls {
     if (news === null) {
       settleCall(p, c, { micro: c.mostMicro, units: {}, estimated: true });
       this.#over(c, 'unknown', { costMicro: c.mostMicro });
-    } else await this.#ended(c, { phone, rates, end }, news);
+    } else await this.#ended(c, { phone, rates, end, live }, news);
   }
 
   async #ended(
     c: InCall,
-    { phone, rates, end }: { phone: Phone; rates: Rates | null; end: TalkEnd | null },
+    o: { phone: Phone; rates: Rates | null; end: TalkEnd | null; live: Running },
     news: Over,
   ): Promise<void> {
     const p = this.#p;
+    const { phone, rates, end, live } = o;
     const seconds = Math.max(0, Math.ceil(news.seconds));
     const took = {
       ...{ callId: c.id, mostMicro: c.mostMicro, lookUpMicro: 0, seconds },
@@ -412,12 +416,13 @@ export class Answers implements AnsweredCalls {
       ownerSeconds: end?.ownerSeconds ?? 0,
     };
     const { costs, ...spent } = await spentOn({ phone, rates }, took, (work) => this.#ask(work));
-    const heard = await this.#ask(() => phone.voice.note(c.id)).catch(() => null);
+    const came = cameOf({ ...news, seconds }, live, end, 'in');
+    const heard = came.isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
     if (this.#stop.signal.aborted) return;
     settleCall(p, c, spent);
-    this.#over(c, news.how === 'done' ? 'done' : 'failed', {
+    this.#over(c, came.isTalk ? 'done' : 'failed', {
       ...{ costMicro: spent.micro, seconds, ...(costs === undefined ? {} : { costs }) },
-      ...(heard === null ? {} : { note: heard }),
+      ...{ note: noteOf(came, heard), isCut: came.outcome === 'cut' },
       isSpam: end?.isSpam === true,
     });
   }
@@ -431,6 +436,7 @@ export class Answers implements AnsweredCalls {
       note?: string;
       costs?: Parameters<typeof endTalk>[2]['costs'];
       isSpam?: boolean;
+      isCut?: boolean;
     },
   ): void {
     const p = this.#p;
@@ -438,10 +444,9 @@ export class Answers implements AnsweredCalls {
       const now = p.clock.now();
       const before = findIn(t, c.id);
       if (before === null) return;
-      const note = t.clean((o.note ?? '').replace(/\s+/gu, ' ').trim(), c.threadId).slice(0, 700);
-      const took = o.seconds === undefined ? '' : `The call took ${inTime(o.seconds)}. `;
+      const note = t.clean((o.note ?? '').replace(/\s+/gu, ' ').trim(), c.threadId).slice(0, 1000);
       const patch = {
-        ...{ state, costMicro: o.costMicro, note: `${took}${note}`.trim() },
+        ...{ state, costMicro: o.costMicro, note, isCut: o.isCut === true ? (1 as const) : (0 as const) },
         ...(o.seconds === undefined ? {} : { seconds: o.seconds }),
         ...(o.isSpam === true ? { caller: { ...before.caller, kind: 'spam' as const } } : {}),
       };
@@ -474,7 +479,7 @@ export class Answers implements AnsweredCalls {
         if (isOver) return late('there is no call');
         openOf(t).afterCommit.push(() => {
           const live = this.#live.get(id);
-          if (live !== undefined) live.hangUp = true;
+          if (live !== undefined) ownerEnds(live);
         });
         return;
       case 'undo': {

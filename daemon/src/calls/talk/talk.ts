@@ -55,8 +55,9 @@ export interface TalkOrder {
 export interface TalkEnd {
   wantsNoCalls: boolean;
   isSpam: boolean;
-  /** Nobody spoke but a machine that takes messages. */
+  /** Nobody spoke but a machine that takes messages, and whether the message is on it. */
   isMachine: boolean;
+  hasMessage: boolean;
   /** So long the telephone of the owner was on the line too, which costs as much as the first. */
   ownerSeconds: number;
 }
@@ -106,7 +107,9 @@ export class Talk {
   #app: LineSound | null = null;
   /** Tells that app that it is not the one who speaks any more. */
   #lost: (() => void) | null = null;
-  readonly #end: TalkEnd = { wantsNoCalls: false, isSpam: false, isMachine: false, ownerSeconds: 0 };
+  readonly #end: TalkEnd = {
+    ...{ wantsNoCalls: false, isSpam: false, isMachine: false, hasMessage: false, ownerSeconds: 0 },
+  };
 
   constructor(p: CallParts, o: { order: TalkOrder; phone: Phone; live: Live }) {
     this.#p = p;
@@ -141,6 +144,23 @@ export class Talk {
   /** Somebody has answered. The time that was signed counts from here. */
   begun(): void {
     this.#timer('last', Math.max(5000, this.#o.mostSeconds * 1000 - LAST_MS), () => this.#isLast());
+  }
+  /** The owner speaks on it in the place of the bot. */
+  get isOwnerOn(): boolean {
+    return this.#mode === 'owner';
+  }
+  /** This process ends: a last word, and the call ends with it. False: nobody would hear one. */
+  leaves(): boolean {
+    if (!this.#isBegun || this.#mode === 'owner' || this.#stop.signal.aborted) return false;
+    this.#do(() => {
+      if (this.#isEnding) return;
+      if (this.#speaking !== null) this.#hush();
+      this.#thinking?.abort();
+      this.#thinking = null;
+      this.#clear('needs', 'silence', 'filler', 'tone');
+      this.#say(words.HAS_TO_GO, { ends: true });
+    });
+    return true;
   }
   /** The line is over, or this process ends. */
   stop(): void {
@@ -370,6 +390,7 @@ export class Talk {
     this.#speaking = null;
     this.#clear('spoken');
     if (key === FIRST && isCut) this.#owesNotes = true;
+    if (ends && !isCut && this.#voicemail === 'left') this.#end.hasMessage = true;
     if (ends) return this.#o.hangUp();
     this.#quiet();
   }

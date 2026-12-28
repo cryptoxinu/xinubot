@@ -92,6 +92,11 @@ test('says.nothing_made_up: no reason, no place and no number that nobody gave',
   mayNot('Call me at 415 555 0100.', /number/);
   mayNot('The code is 4821.', /code|number/);
   mayNot('You can put it on the credit card.', /card|sheet/);
+  may('Do you take credit cards?');
+  may('Is there a deposit?');
+  const { signed } = JUDGE;
+  if (signed !== null)
+    may("We'll pay the deposit of $20.", { signed: { ...signed, mayAgree: ['A deposit of $20.'] } });
 });
 
 test('says.signed_only: a time, a deposit or a condition that is not on the sheet is agreed to by nobody', () => {

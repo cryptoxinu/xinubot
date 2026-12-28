@@ -2894,8 +2894,8 @@ export type ErrandAnswer = ErrandStart | ErrandEdit | ErrandClass | ErrandKeepAn
 /** number: the owner says where they are reached. code: the code that went there is asked for. sheet: it can be signed. checking, calling: signed, and nothing can be added. over: outcome says how. */
 export type CallStep = "number" | "code" | "sheet" | "checking" | "calling" | "over" | "unknown";
 
-/** not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again. */
-export type CallOutcome = "done" | "busy" | "no_answer" | "failed" | "not_called" | "closed" | "unknown";
+/** cut: somebody was there, and it ended in the middle. voicemail: only a machine answered. not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again. */
+export type CallOutcome = "done" | "cut" | "voicemail" | "busy" | "no_answer" | "failed" | "not_called" | "closed" | "unknown";
 
 /** What the look-ups of the number before the sheet have cost. The price on the sheet does not hold it. */
 export interface CallLookUps {

@@ -58,7 +58,8 @@ export type CallNews =
   | { is: 'under_way'; connected: boolean }
   | {
       is: 'over';
-      how: 'done' | 'busy' | 'no_answer' | 'failed';
+      /** `cut`: somebody had answered, and the line was lost. */
+      how: 'done' | 'cut' | 'busy' | 'no_answer' | 'failed';
       seconds: number;
       /** What the service charges for it, when it says so. */
       costMicro?: number;
@@ -145,11 +146,12 @@ export interface PhoneLine {
   /** What is known now of a call, by the service's own id. */
   ended(id: string): Promise<CallNews>;
   /**
-   * What the service has under our own id: the call by its id, `none`, or `cannot` when it cannot be asked by it. Asked
-   * after a start and after a lost answer, and never a reason to dial again.
+   * What the service has under our own id: the call by its id, `none` when no such call runs, or `cannot` when it cannot be
+   * asked by it. Asked after a start and after a lost answer, and never a reason to dial again.
    */
   ofAction(actionId: string): Promise<{ id: string } | 'none' | 'cannot'>;
-  hangUp(id: string): Promise<void>;
+  /** `isStop`: this process ends, so nobody waits for a note of the call. */
+  hangUp(id: string, o?: { isStop: boolean }): Promise<void>;
   /** All that happened after this one. Answers at once when there is something, and else waits a while. */
   news(id: string, after: number, signal: AbortSignal): Promise<LineNews[]>;
   /** Speaks these words. The same key a second time says nothing. */

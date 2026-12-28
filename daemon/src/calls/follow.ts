@@ -1,6 +1,6 @@
 import { pause } from '../clock.ts';
-import type { LineNews } from './line.ts';
-import { type CallNews, type Phone } from './line.ts';
+import type { Clock } from '../ports.ts';
+import type { CallNews, LineNews, Phone } from './line.ts';
 import { asked } from './look.ts';
 import type { Rates } from './money.ts';
 import type { CallParts } from './parts.ts';
@@ -14,11 +14,59 @@ const AHEAD_SECONDS = 5;
 /** So often in a row the voice may fail to say what it has used. */
 const MOST_UNCOUNTED = 3;
 
+/** So long after it was hung up it may still be there, before it is hung up once more. */
+const HUNG_UP_MS = 5000;
+/** So long the other side has to hear a goodbye when this process ends, and so long the call has to be over after it. */
+const GOODBYE_MS = 3000;
+export const LEAVES_MS = 4500;
+
+/** For what a call was ended in its middle. */
+export type Why = 'owner' | 'paused' | 'stopped' | 'dear' | 'late';
 /** A call that is under way in this process. */
 export interface Running {
   hangUp: boolean;
+  /** Null: it is hung up because everything is said. */
+  why: Why | null;
+  /** It was hung up for that. */
+  isCut: boolean;
   done: Promise<void>;
   talk: Talk | null;
+}
+export const running = (): Running => ({
+  ...{ hangUp: false, why: null, isCut: false, done: Promise.resolve(), talk: null },
+});
+/** Ends it in its middle. One that is being hung up already has its own end. */
+export function breakOff(live: Running, why: Why): void {
+  if (!live.hangUp) live.why = why;
+  live.hangUp = true;
+}
+/** The owner ends it. Once they speak on it themselves that is the end of a talk, and nothing is cut off. */
+export function ownerEnds(live: Running): void {
+  if (live.talk?.isOwnerOn === true) live.hangUp = true;
+  else breakOff(live, 'owner');
+}
+/**
+ * This process ends in good order. Whoever is on the line hears a word, and then it is hung up. What is not over in time is
+ * ended by the next start.
+ */
+export async function leave(clock: Clock, all: Iterable<Running>): Promise<void> {
+  const lives = [...new Set(all)];
+  if (lives.length === 0) return;
+  for (const live of lives) {
+    if (live.hangUp) continue;
+    if (live.talk?.leaves() === true) live.why = 'stopped';
+    else breakOff(live, 'stopped');
+  }
+  const late = new AbortController();
+  const timers = [
+    clock.setTimer(GOODBYE_MS, () => lives.forEach((live) => breakOff(live, 'stopped'))),
+    clock.setTimer(LEAVES_MS, () => late.abort()),
+  ];
+  const isLate = new Promise<void>((resolve) => {
+    late.signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+  await Promise.race([Promise.allSettled(lives.map((live) => live.done)), isLate]);
+  for (const timer of timers) timer.cancel();
 }
 export type Over = Extract<CallNews, { is: 'over' }>;
 
@@ -57,7 +105,7 @@ export async function follow(
   const ask = <T>(work: () => Promise<T>): Promise<T> => asked(clock, work, { signal, ms: ASK_MS });
   const isWithin = counter(p, f, live, ask);
   let isConnected = f.isConnected;
-  let isEnded = false;
+  let hungUpAt: number | null = null;
   for (;;) {
     if (signal.aborted) return 'stopped';
     const news = await ask(() => line.ended(f.id)).catch(() => null);
@@ -69,13 +117,19 @@ export async function follow(
       await f.connected();
     }
     if (clock.now() > f.until) break;
-    const isDear = isConnected && !live.hangUp && !(await isWithin());
-    if ((live.hangUp || !f.isThere() || isDear) && !isEnded)
+    if (isConnected && !live.hangUp && !(await isWithin())) breakOff(live, 'dear');
+    const isAgain = hungUpAt === null || clock.now() - hungUpAt >= HUNG_UP_MS;
+    if ((live.hangUp || !f.isThere()) && isAgain) {
+      const isFirst = hungUpAt === null;
+      const isStop = live.why === 'stopped';
       // It is asked again at the next round when this went wrong.
-      isEnded = await ask(() => line.hangUp(f.id)).then(
+      const isDone = await ask(() => line.hangUp(f.id, { isStop })).then(
         () => true,
         () => false,
       );
+      if (isDone) [hungUpAt, live.isCut] = [clock.now(), live.why !== null];
+      if (isDone && isFirst) continue;
+    }
     await pause(clock, POLL_MS, signal);
   }
   if (signal.aborted) return 'stopped';

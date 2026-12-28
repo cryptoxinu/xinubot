@@ -1,4 +1,4 @@
-import type { ApprovalCard, DigestItem } from '@xinu/proto';
+import type { ApprovalCard, DigestItem, JsonObject } from '@xinu/proto';
 import type { CardContent } from '../../src/store/index.ts';
 import type { FakeGateway } from './fake-gateway.ts';
 import { sample } from './routes.ts';

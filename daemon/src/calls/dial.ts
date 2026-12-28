@@ -1,4 +1,5 @@
 import type { CallCard, CallCosts, CallOutcome, CallSheet } from '@xinu/proto';
+import { pause } from '../clock.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { sameJson } from '../policy/case.ts';
@@ -6,18 +7,20 @@ import type { Tx } from '../store/index.ts';
 import { provedCallback } from './callback.ts';
 import { drawCard } from './card.ts';
 import { chosenOf } from './choice.ts';
-import { type Followed, type Over, type Running, catchUp, follow } from './follow.ts';
-import { LineClosed, NotTaken, type Phone } from './line.ts';
+import { cameOf, noteOf } from './came.ts';
 import {
-  type Connected,
-  FRESH_MS,
-  asked,
-  closed,
-  connected,
-  factsOf,
-  lookAtPage,
-  lookUpLine,
-} from './look.ts';
+  type Followed,
+  type Over,
+  type Running,
+  breakOff,
+  catchUp,
+  follow,
+  leave,
+  ownerEnds,
+  running,
+} from './follow.ts';
+import { LineClosed, NotTaken, type Phone } from './line.ts';
+import { type Connected, FRESH_MS, asked, closed, connected, lookAtPage, lookUpLine } from './look.ts';
 import { make, requireAllowed, whyOf } from './make.ts';
 import type { Rates } from './money.ts';
 import { type CallParts, NotCallable } from './parts.ts';
@@ -29,8 +32,8 @@ import { briefOut } from './talk/brief.ts';
 import { beginTalk, endTalk, findTalk, setTalk } from './talk/lines.ts';
 import { Live } from './talk/live.ts';
 import { Talk, type TalkEnd } from './talk/talk.ts';
-import { type Call, type CallState, type Looked, UNDER_WAY, wishOf } from './types.ts';
-import { inTime, openingOf } from './sheet.ts';
+import { type Call, type CallState, UNDER_WAY, wishOf } from './types.ts';
+import { openingOf } from './sheet.ts';
 import { endWanted } from './wanted.ts';
 
 FAULT: defineFaultPoints('calls', [
@@ -43,6 +46,10 @@ const ASK_MS = 10_000;
 /** So long it may ring, and so long the service may take to say that it is over. */
 const RING_MS = 90_000;
 const SLACK_MS = 60_000;
+/** So often a service that has said nothing of a call is asked for it again. */
+const SEARCH_MS = 2000;
+/** An order may still be on its way. After this long the word of the service that no such call runs is believed. */
+const NONE_MS = 30_000;
 /** A fact on the sheet is another now, and code can put up the new sheet by itself. */
 class Stale extends NotCallable {}
 
@@ -57,6 +64,7 @@ export class Dialler {
   readonly #p: CallParts;
   readonly #live = new Map<string, Running>();
   readonly #stop = new AbortController();
+  #isLeaving = false;
   readonly #lines: Live;
   /** The owner is wanted on the line of this call. */
   readonly #wanted: Wanted;
@@ -69,8 +77,8 @@ export class Dialler {
 
   /** After the commit of a signature, or at a start for a call that had been dialled. */
   go(id: string): void {
-    if (this.#live.has(id) || this.#stop.signal.aborted) return;
-    const live: Running = { hangUp: false, done: Promise.resolve(), talk: null };
+    if (this.#live.has(id) || this.#isLeaving) return;
+    const live = running();
     this.#live.set(id, live);
     live.done = this.#run(id, live)
       .catch((e: unknown) => {
@@ -82,10 +90,10 @@ export class Dialler {
   /** The owner wants it to end, or everything is paused. What was not dialled yet is not dialled. */
   hangUp(id: string): void {
     const live = this.#live.get(id);
-    if (live !== undefined) live.hangUp = true;
+    if (live !== undefined) ownerEnds(live);
   }
   hangUpAll(): void {
-    for (const live of this.#live.values()) live.hangUp = true;
+    for (const live of this.#live.values()) breakOff(live, 'paused');
   }
 
   /** The talk of a call that runs here. */
@@ -93,8 +101,10 @@ export class Dialler {
     return this.#live.get(id)?.talk ?? null;
   }
 
-  /** What is under way stays as it is written. The service ends a call by itself, and the next start asks after it. */
+  /** Whoever is on the line hears a goodbye, and it is hung up. What is not over by then the next start ends. */
   async stop(): Promise<void> {
+    this.#isLeaving = true;
+    await leave(this.#p.clock, this.#live.values());
     this.#stop.abort();
     for (const l of this.#live.values()) l.talk?.stop();
     await Promise.allSettled([...this.#live.values()].map((l) => l.done));
@@ -145,7 +155,7 @@ export class Dialler {
     if (live.hangUp) {
       settleCall(p, marked, spent.now);
       this.#over(marked, DIALLED, 'failed', {
-        ...{ outcome: 'not_called', note: 'You ended it before anything was dialled.' },
+        ...{ outcome: 'not_called', note: whyOf(new NotCallable(beforeDial(live))) },
         costMicro: spent.now.micro,
       });
       return;
@@ -164,10 +174,14 @@ export class Dialler {
       });
       return;
     }
-    const { id } = taken;
+    let { id } = taken;
     if (id === null) {
-      this.#unknown(marked);
-      return;
+      id = await this.#search(marked, conn.phone, live);
+      if (this.#stop.signal.aborted) return;
+      if (id === null) {
+        this.#unknown(marked);
+        return;
+      }
     }
     const kept = this.#keepId(marked, id);
     FAULT: await faultAt('after_call_id');
@@ -219,7 +233,6 @@ export class Dialler {
     const { phone, rates } = await connected(p, signal);
     spent.now = { micro: rates.lookUp, units: { number_lookup: 1 } };
     const line = await lookUpLine(p, phone, sheet.number, signal);
-    requireFacts(c, sheet, [page, line]);
     FAULT: await faultAt('call_looked');
     store.tx((t) => {
       const looked = [...c.looked, page, line];
@@ -246,7 +259,7 @@ export class Dialler {
   /** What the database alone can say. It is read before the look-ups, and in the transaction of the mark. */
   #requireSame(r: Reader, c: Call, sheet: CallSheet, live: Running): void {
     const now = this.#p.clock.now();
-    if (live.hangUp) throw new NotCallable('you ended it before anything was dialled');
+    if (live.hangUp) throw new NotCallable(beforeDial(live));
     if (!isThere(r, c.id)) throw new NotCallable('it was removed');
     if (c.epoch !== epochOf(r)) throw new NotCallable('a backup was put back after it was signed');
     requireAllowed(
@@ -299,13 +312,41 @@ export class Dialler {
     } catch (e) {
       if (e instanceof LineClosed) closed(this.#p, e);
       if (e instanceof NotTaken || e instanceof LineClosed) return 'not_taken';
-      return { id: await this.#find(phone, s.actionId) };
+      const found = await this.#find(phone, s.actionId);
+      return { id: typeof found === 'string' ? null : found.id };
     }
   }
-  /** By our own id, after a lost answer or a start. `none`, `cannot` and no answer are the same: nobody knows. */
-  async #find(phone: Phone, actionId: string): Promise<string | null> {
-    const found = await this.#ask(() => phone.line.ofAction(actionId)).catch(() => 'none' as const);
-    return typeof found === 'string' ? null : found.id;
+  /** By our own id, after a lost answer or a start. */
+  #find(phone: Phone, actionId: string): Promise<{ id: string } | 'none' | 'silent'> {
+    return this.#ask(() => phone.line.ofAction(actionId)).then(
+      (found) => (found === 'cannot' ? 'silent' : found),
+      () => 'silent' as const,
+    );
+  }
+  /**
+   * Silence is no "no": there may be a call that rings or talks to nobody and costs the owner money. So the service is asked
+   * for it until the longest call that was signed would be over, and whatever comes up is hung up. Null: there was none, or
+   * nobody has said.
+   */
+  async #search(c: Call, phone: Phone, live: Running): Promise<string | null> {
+    const p = this.#p;
+    const from = c.diallingAt ?? p.clock.now();
+    p.store().tx((t) => {
+      const now = p.clock.now();
+      const told = move(t, c.id, { from: DIALLED, to: c.state, now }, { note: SEARCHES });
+      if (told !== null) drawCard(p, t, told);
+    });
+    for (;;) {
+      const found = await this.#find(phone, c.id);
+      if (this.#stop.signal.aborted) return null;
+      const passed = p.clock.now() - from;
+      if (typeof found !== 'string') {
+        breakOff(live, 'late');
+        return found.id;
+      }
+      if (passed >= (found === 'none' ? NONE_MS : longestOf(c))) return null;
+      await pause(p.clock, SEARCH_MS, this.#stop.signal);
+    }
   }
   #keepId(c: Call, serviceId: string): Call {
     const p = this.#p;
@@ -320,13 +361,13 @@ export class Dialler {
       this.#unknown(c);
       return;
     }
-    const id = c.serviceId ?? (await this.#find(phone, c.id));
+    breakOff(live, 'stopped');
+    const id = c.serviceId ?? (await this.#search(c, phone, live));
     if (this.#stop.signal.aborted) return;
     if (id === null) {
       this.#unknown(c);
       return;
     }
-    live.hangUp = true;
     const after = this.#p.store().readTx((r) => findTalk(r, c.id)?.cursor ?? 0);
     await catchUp(this.#p, { phone, id, callId: c.id, after }, this.#stop.signal);
     const conn = await connected(this.#p, this.#stop.signal).catch(() => null);
@@ -353,7 +394,7 @@ export class Dialler {
       {
         ...{ phone, rates, id, callId: c.id, mostSeconds, mostMicro: sheet?.mostMicro ?? 0 },
         ...{ paidMicro: rates?.lookUp ?? 0, isConnected: c.state === 'connected' },
-        until: (c.diallingAt ?? p.clock.now()) + RING_MS + mostSeconds * 1000 + SLACK_MS,
+        until: (c.diallingAt ?? p.clock.now()) + longestOf(c),
         isThere: () => p.store().readTx((r) => isThere(r, c.id)),
         async connected() {
           c = connect(c);
@@ -367,8 +408,9 @@ export class Dialler {
     ).finally(() => talk?.stop());
     const end = (await talking) ?? null;
     if (news === 'stopped') return;
-    if (news === null) this.#unknown(c);
-    else await this.#ended(c, { phone, rates, end }, news);
+    if (news !== null) await this.#ended(c, { phone, rates, end, live }, news);
+    else if (c.state === 'connected') this.#lostSight(c);
+    else this.#unknown(c);
   }
 
   #connected(c: Call): Call {
@@ -385,35 +427,40 @@ export class Dialler {
 
   async #ended(
     c: Call,
-    { phone, rates, end }: { phone: Phone; rates: Rates | null; end: TalkEnd | null },
+    o: { phone: Phone; rates: Rates | null; end: TalkEnd | null; live: Running },
     news: Over,
   ): Promise<void> {
     const p = this.#p;
+    const { phone, rates, end, live } = o;
     const seconds = Math.max(0, Math.ceil(news.seconds));
-    const isTalk = news.how === 'done';
+    const came = cameOf({ ...news, seconds }, live, end);
     const took = {
       ...{ callId: c.id, mostMicro: c.sheet?.mostMicro ?? 0, lookUpMicro: rates?.lookUp ?? 0, seconds },
       ...(news.costMicro === undefined ? {} : { costMicro: news.costMicro }),
       ownerSeconds: end?.ownerSeconds ?? 0,
     };
     const { costs, ...spent } = await spentOn({ phone, rates }, took, (work) => this.#ask(work));
-    const heard = isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
+    const heard = came.isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
     FAULT: await faultAt('before_call_end');
     if (this.#stop.signal.aborted) return;
     settleCall(p, c, spent);
-    this.#over(c, DIALLED, isTalk ? 'done' : 'failed', {
-      ...{
-        outcome: news.how,
-        seconds,
-        costMicro: spent.micro,
-        note: noteOf(news.how, seconds, end?.isMachine === true ? MACHINE : heard),
-      },
+    this.#over(c, DIALLED, came.isTalk ? 'done' : 'failed', {
+      ...{ outcome: came.outcome, seconds, costMicro: spent.micro, note: noteOf(came, heard) },
       ...(costs === undefined ? {} : { costs }),
       ...(news.wantsNoCalls === true || end?.wantsNoCalls === true ? { wantsNoCalls: true as const } : {}),
     });
     FAULT: await faultAt('after_call_end');
   }
 
+  /** Somebody had answered, that much is certain. How long it went on nobody can say, so it counts in full. */
+  #lostSight(c: Call): void {
+    const most = c.sheet?.mostMicro ?? 0;
+    settleCall(this.#p, c, { micro: most, units: { number_lookup: 1 }, estimated: true });
+    this.#over(c, DIALLED, 'done', {
+      ...{ outcome: 'cut', costMicro: most },
+      note: 'They answered, and the call was cut off. The phone service cannot say how long it took.',
+    });
+  }
   #unknown(c: Call): void {
     const most = c.sheet?.mostMicro ?? 0;
     settleCall(this.#p, c, { micro: most, units: { number_lookup: 1 }, estimated: true });
@@ -457,8 +504,15 @@ export class Dialler {
   }
 }
 
-/** What is told where nobody but a machine has spoken. */
-const MACHINE = 'A machine took a message, and your name and number are on it.';
+/** What the card says while nobody knows whether there is a call. */
+const SEARCHES =
+  'The phone service has not said whether it took the call. It is asked again, and the call is hung up as soon as it shows.';
+/** From the order on: so long the longest call that was signed can take. */
+const longestOf = (c: Call): number => RING_MS + (c.sheet?.mostSeconds ?? 0) * 1000 + SLACK_MS;
+const beforeDial = ({ why }: Running): string =>
+  why === 'stopped'
+    ? 'the bot had to stop on its Mac before anything was dialled'
+    : 'you ended it before anything was dialled';
 
 /** False once a purge has taken its words. */
 const isThere = (r: Reader, id: string): boolean => (findCall(r, id)?.request ?? null) !== null;
@@ -469,27 +523,4 @@ function requireService(sheet: CallSheet, { service, rates }: Connected): void {
     throw new Stale('the phone service was connected anew since you signed');
   if (rates.most(sheet.mostSeconds) > sheet.mostMicro)
     throw new Stale('the call would cost more now than you signed for');
-}
-
-/** The facts are compared, and neither when they were read nor what else stood around them. */
-function requireFacts(c: Call, sheet: CallSheet, now: readonly Looked[]): void {
-  if (!sameJson(sheet.facts, factsOf(c.request?.page ?? '')))
-    throw new NotCallable('the page of the business is another now');
-  for (const x of now) {
-    const before = c.looked.findLast((y) => y.kind === x.kind);
-    if (before?.digest !== x.digest || before.source !== x.source)
-      throw new NotCallable('what was looked up before is another now');
-  }
-}
-
-function noteOf(
-  how: 'done' | 'busy' | 'no_answer' | 'failed',
-  seconds: number,
-  heard: string | null,
-): string {
-  if (how === 'busy') return 'The line was busy.';
-  if (how === 'no_answer') return 'Nobody answered.';
-  if (how === 'failed') return 'The call did not go through.';
-  const words = (heard ?? '').replace(/\s+/gu, ' ').trim().slice(0, 700);
-  return `They answered. The call took ${inTime(seconds)}.${words === '' ? '' : ` ${words}`}`;
 }

@@ -22,7 +22,7 @@ import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { Phone } from './calls/line.ts';
-import { callStopsModule, callsModule } from './calls/module.ts';
+import { CALLS_STOP_MS, callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
@@ -225,6 +225,8 @@ export const modules = (o: {
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
             whenPaused: true as const,
+            // Whoever is on the telephone hears a goodbye.
+            stopMs: CALLS_STOP_MS,
           },
         ]
       : []),

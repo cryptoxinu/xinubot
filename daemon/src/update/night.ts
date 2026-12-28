@@ -26,13 +26,19 @@ export function nightAfter(r: Reader, at: number): Pick<Night, 'from' | 'until'>
   return { from: from > until ? at : from, until: Math.min(until, at + LAST_MS) };
 }
 
-/** No bot works, no owner sits at the computer of one, nothing is on its way out, and nobody has written for a while. */
+/** Somebody is on the telephone with the bot, or about to be. */
+export const CALLS_UNDER_WAY = `SELECT
+  (SELECT count(*) FROM calls WHERE state IN ('signed', 'checked', 'dialling', 'connected'))
+  + (SELECT count(*) FROM call_ins WHERE state IN ('taken', 'connected')) AS n`;
+
+/** No bot works, nobody is on the telephone, no owner sits at the computer of one, nothing is on its way out, and nobody has written for a while. */
 export function isQuiet(r: Reader, now: number): boolean {
   const busy = r
     .prepare(
       `SELECT 1 AS n WHERE EXISTS (SELECT 1 FROM runs WHERE state = 'running'
            OR state = 'needs_owner' AND needs = 'owner_takeover')
-         OR EXISTS (SELECT 1 FROM actions WHERE state = 'dispatched')`,
+         OR EXISTS (SELECT 1 FROM actions WHERE state = 'dispatched')
+         OR (${CALLS_UNDER_WAY}) > 0`,
     )
     .get([]);
   if (busy !== undefined) return false;

@@ -1,15 +1,8 @@
 import { PLACEHOLDERS, STAND_IN } from '../redact/patterns.ts';
 import type { Wish } from './types.ts';
 
-/* What no call is made for, by the words of the bot. The signature of the owner stands behind it: these only keep a sheet
-   from being put up that nobody should sign. */
-
-const NOT_CALLED =
-  /\b(?:hospitals?|hospices?|nursing homes?|care homes?|assisted living|memory care|emergency|urgent care|poison control|crisis|suicide|police|sheriff|fire (?:department|station)|ambulance|911)\b/iu;
-const SELLS =
-  /\b(?:sell(?:s|ing)?|advertis\w*|promot(?:e|es|ing|ion|ions|ional)|marketing|special offer|sales pitch|sponsor\w*|donat\w*|fundrais\w*|survey|vote for|campaign|our (?:products?|services?|company))\b/iu;
-const OBLIGES =
-  /\b(?:(?:credit|debit|gift) cards?|card (?:number|details)|cvv|cvc|expir(?:y|ation) date|deposits?|prepay\w*|pre-?pay\w*|pay|pays|paying|payments?|bank account|routing number|iban|wire transfer|contracts?|subscri\w*|social security|ssn|passwords?|pass ?codes?|pin (?:code|number))\b/iu;
+/* What may be asked for and told on a telephone is the owner's to decide: they order the call or sign its sheet (R-547,
+   R-699). No list of words judges that here. What stays is what nobody ever means to say aloud: a secret and a card. */
 
 const digitsOf = (text: string): string[] =>
   (text.match(/\d(?:[ -]?\d){12,18}/gu) ?? []).map((x) => x.replace(/\D/g, ''));
@@ -31,10 +24,6 @@ export function wordsForbid(
   w: Pick<Wish, 'business' | 'asks' | 'tells' | 'mayAgree' | 'opens'>,
 ): string | null {
   const all = [w.asks, ...w.tells, ...w.mayAgree, ...(w.opens === undefined ? [] : [w.opens])];
-  if (NOT_CALLED.test(w.business)) return 'hospitals, care homes and emergency services are not called';
-  if (all.some((x) => SELLS.test(x))) return 'no call is made to sell, to advertise or to ask for money';
-  if (all.some((x) => OBLIGES.test(x)))
-    return 'a call names no card, deposit, payment or contract: the owner does that themselves';
   if ([w.business, ...all].some(hasGap)) return 'a secret is not told on the telephone';
   if (all.some(hasSecretDigits)) return 'a number that looks like that of a card or an identity is not told';
   return null;
@@ -42,5 +31,17 @@ export function wordsForbid(
 
 /** Of words that are spoken: a stand-in for a secret, a card, or the number of an identity. */
 export const holdsSecret = (text: string): boolean => hasGap(text) || hasSecretDigits(text);
-/** Of words that are spoken: they are about paying or signing. */
-export const obliges = (text: string): boolean => OBLIGES.test(text);
+
+const PAYING =
+  /\b(?:cards?|cvv|cvc|deposits?|prepay\w*|pre-?pay\w*|pay|pays|paying|payments?|bank account|routing number|iban|wire transfer|contracts?|subscri\w*|social security|ssn|passwords?|pass ?codes?|pin (?:code|number))\b/giu;
+/**
+ * Of words that are spoken without the owner: they bind them to a payment or a contract that the sheet does not name. A
+ * question binds to nothing.
+ */
+export function obliges(text: string, signed: string): boolean {
+  const known = signed.toLowerCase();
+  return text
+    .split(/(?<=[.!?])\s+/u)
+    .filter((x) => !x.trim().endsWith('?'))
+    .some((x) => (x.match(PAYING) ?? []).some((w) => !known.includes(w.toLowerCase())));
+}

@@ -9,7 +9,9 @@ import { Answers } from './answer/answers.ts';
 import { Keeper } from './answer/keeper.ts';
 import { type AdapterOptions, adapters } from './adapters.ts';
 import { chosenOf } from './choice.ts';
+import { LEAVES_MS } from './follow.ts';
 import type { Phone } from './line.ts';
+import { STOP_MS } from './lines/exchange.ts';
 import { CALLS } from './open.ts';
 import { CallsPage } from './page.ts';
 import type { CallParts } from './parts.ts';
@@ -28,6 +30,8 @@ const calendarsOf = (r: Reader): { accountId: string; label: string }[] =>
     .prepare("SELECT id, label FROM accounts WHERE kind = 'calendar' AND state = 'ok' ORDER BY id LIMIT 50")
     .all([])
     .map((a) => ({ accountId: String(a['id']), label: String(a['label']).slice(0, 300) }));
+/** With somebody on the line a stop takes no longer than this. */
+export const CALLS_STOP_MS = LEAVES_MS + STOP_MS;
 const WANTS: NonNullable<DaemonModule['wants']> = ['connections', 'guardedDialer'];
 /** Who has this number in the address book. */
 const personAt = (h: Host, r: Reader, space: string, number: string): string | null =>

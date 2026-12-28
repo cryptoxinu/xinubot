@@ -177,19 +177,32 @@ test('call.callback_changed: another number to call back needs its own code and 
   dialled(x, 1);
 });
 
+/** The service is asked once more for a call that it may have taken. */
+async function isAskedFor(x: Office): Promise<void> {
+  const n = (): number => x.line.asked.filter((q) => q === 'ofAction').length;
+  const before = n();
+  await until('it is asked for again', () => n() >= before + 2);
+}
+
 for (const finds of ['none', 'cannot', 'silent'] as const)
   test(`call.not_known: the answer to the order is lost and the service says "${finds}", so nobody knows, and nothing is dialled again`, async (t) => {
     const x = await office(t);
     Object.assign(x.line, { dialAnswers: 'lost', finds });
     const { sheet, id } = await x.sheet();
     await x.sign(sheet);
+    await isAskedFor(x);
+    // An order may be on its way for a moment, and silence is no answer before the longest call would be over.
+    await x.d.waited(finds === 'none' ? 10_000 : 6 * 60_000);
+    await isAskedFor(x);
+    assert.equal(x.card().body.step, 'calling');
+    assert.match(x.card().body.problem ?? '', /It is asked again/);
+    await x.d.waited(finds === 'none' ? 30_000 : 2 * 60_000);
     const over = await x.shows('over', id);
     assert.equal(over.body.outcome, 'unknown');
     // The service has taken the order, and no id of its own was ever stored here.
     dialled(x, 1);
     assert.equal(x.row(sheet.actionId)['service_id'], null);
     assert.equal(over.body.costMicro, mostOf(), 'what nobody knows counts in full');
-    assert.equal(x.line.asked.filter((q) => q === 'ofAction').length, 1);
 
     // Neither time nor another signature for this sheet dials again.
     await x.d.waited(HOUR / 4);
@@ -203,6 +216,24 @@ for (const finds of ['none', 'cannot', 'silent'] as const)
     await x.shows('over');
     dialled(x, 2);
   });
+
+test('call.shows_late: a call that nobody could tell of shows up minutes later, and it is hung up and never unknown', async (t) => {
+  const x = await office(t);
+  Object.assign(x.line, { dialAnswers: 'lost', finds: 'silent', way: 'stays' });
+  const { sheet, id } = await x.sheet();
+  await x.sign(sheet);
+  await isAskedFor(x);
+  await x.d.waited(3 * 60_000);
+  await isAskedFor(x);
+  assert.deepEqual(x.line.hungUp, []);
+  x.line.pass(30);
+  x.line.finds = 'call';
+  const { body } = await x.shows('over', id);
+  assert.deepEqual([body.outcome, body.seconds], ['cut', 30]);
+  assert.match(body.said ?? '', /said too late/);
+  assert.equal(x.line.hungUp.length, 1);
+  dialled(x, 1);
+});
 
 test('call.lost_answer: a service that knows our own id is asked by it, and the one call goes on', async (t) => {
   const x = await office(t);
@@ -249,7 +280,9 @@ test('call.hang_up: the owner ends a call, and a pause ends every call', async (
     await x.sign(sheet);
     await until('they talk', () => x.row(sheet.actionId)['state'] === 'connected');
     await end(await x.shows('calling', id));
-    await x.shows('over', id);
+    const { body } = await x.shows('over', id);
+    assert.equal(body.outcome, 'cut');
+    assert.match(body.said ?? '', n === 0 ? /You ended it/ : /everything is paused/);
     assert.equal(x.line.hungUp.length, n + 1);
     dialled(x, n + 1);
   }

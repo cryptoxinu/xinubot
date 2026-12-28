@@ -108,7 +108,7 @@ export function telnyx(http: Pick<Http, 'ask'>): Carrier {
     async dial(l, o) {
       const { status, data } = await ask(l, 'POST', '/calls', {
         ...{ connection_id: l.c.entry('app'), to: o.to, from: o.from, command_id: o.command },
-        ...{ time_limit_secs: o.mostSeconds, timeout_secs: o.ringSeconds },
+        ...{ time_limit_secs: o.mostSeconds, timeout_secs: o.ringSeconds, client_state: stateOf(o.command) },
         ...streams(o.meets),
         ...(o.hearsTone ? { answering_machine_detection: 'detect_beep' } : {}),
       });
@@ -131,6 +131,15 @@ export function telnyx(http: Pick<Http, 'ask'>): Carrier {
     async press(l, id, o) {
       must(await action(l, id, 'send_dtmf', { command_id: o.command, digits: o.keys }));
     },
+    async find(l, command) {
+      const app = l.c.entry('app') ?? '';
+      const at = `/connections/${encodeURIComponent(app)}/active_calls?page[limit]=250`;
+      const { status, all } = await ask(l, 'GET', at);
+      must(status);
+      if (!Array.isArray(all)) throw new Error('Telnyx does not answer as it should');
+      const found = all.map(obj).find((c) => c['client_state'] === stateOf(command));
+      return found === undefined ? null : text(found['call_control_id']);
+    },
     async isAlive(l, id) {
       const { status, data } = await ask(l, 'GET', `/calls/${encodeURIComponent(id)}`);
       if (status === 404 || status === 422) return false;
@@ -144,6 +153,9 @@ export function telnyx(http: Pick<Http, 'ask'>): Carrier {
     sound,
   };
 }
+
+/** Our own name of an order, in the form in which the service keeps it with the call. */
+const stateOf = (command: string): string => Buffer.from(command).toString('base64');
 
 /** Both ways in the sound of the network, and nothing of it is written down there (`record` stays away). */
 const streams = ({ sound: url, events }: Meets): Obj => ({
@@ -174,7 +186,8 @@ function isSigned({
 }
 
 const ENDED: Readonly<Record<string, 'done' | 'busy' | 'no_answer'>> = {
-  ...{ normal_clearing: 'done', time_limit: 'done', normal_release: 'done', originator_cancel: 'done' },
+  // Its own limit cuts a talk off, and is no end of one.
+  ...{ normal_clearing: 'done', normal_release: 'done', originator_cancel: 'done' },
   ...{ user_busy: 'busy', call_rejected: 'busy', timeout: 'no_answer', no_answer: 'no_answer' },
 };
 function newsIn(body: string): CarrierNews | null {

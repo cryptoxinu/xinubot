@@ -3308,9 +3308,11 @@ public enum CallStep: OpenEnum {
   }
 }
 
-/// not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.
+/// cut: somebody was there, and it ended in the middle. voicemail: only a machine answered. not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.
 public enum CallOutcome: OpenEnum {
   case done
+  case cut
+  case voicemail
   case busy
   case noAnswer
   case failed
@@ -3318,11 +3320,13 @@ public enum CallOutcome: OpenEnum {
   case closed
   case unknown(String)
 
-  public static let known: [Self] = [.done, .busy, .noAnswer, .failed, .notCalled, .closed]
+  public static let known: [Self] = [.done, .cut, .voicemail, .busy, .noAnswer, .failed, .notCalled, .closed]
 
   public init(rawValue: String) {
     switch rawValue {
     case "done": self = .done
+    case "cut": self = .cut
+    case "voicemail": self = .voicemail
     case "busy": self = .busy
     case "no_answer": self = .noAnswer
     case "failed": self = .failed
@@ -3335,6 +3339,8 @@ public enum CallOutcome: OpenEnum {
   public var rawValue: String {
     switch self {
     case .done: "done"
+    case .cut: "cut"
+    case .voicemail: "voicemail"
     case .busy: "busy"
     case .noAnswer: "no_answer"
     case .failed: "failed"
