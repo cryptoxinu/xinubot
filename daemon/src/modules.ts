@@ -181,7 +181,7 @@ export const modules = (o: {
     // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
     ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
     // Letters, reports and contracts in versions, each value with its source (L51a), on the makers above.
-    ...(o.waits === undefined ? [{ module: composeModule() }] : []),
+    ...(o.waits === undefined ? [{ module: composeModule({ folder: o.dir.root }) }] : []),
     // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
     ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).

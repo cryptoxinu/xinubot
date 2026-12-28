@@ -31,6 +31,8 @@ blocks:
   - { id: law, t: para, fixed: true, text: ['The law of the place of the client applies.'] }
   - { id: sign, t: sign_here, who: For the client }
 `;
+/** The head of a JPEG of 400 by 300, which is all that a PDF looks at. */
+export const JPEG = Buffer.from('ffd8ffc0001108012c019003012200021101031101ffd9', 'hex');
 export const TRACKER = 'clients';
 export const RECORD = 'rec_01JZZZZZZZZZZZZZZZZZZZZZZ1';
 const SCHEMA = {
@@ -49,6 +51,8 @@ export const ROW: JsonObject = {
 };
 
 export interface DocLab extends CoreTools {
+  /** The files that were drawn as a picture. */
+  drawn: string[];
   /** The files of `home/`. */
   home: Map<string, string>;
   /** What was put before the owner. */
@@ -67,8 +71,9 @@ export interface DocLab extends CoreTools {
 export async function docLab(t: TestContext): Promise<DocLab> {
   const home = new Map<string, string>();
   const proposed: ProposalDraft[] = [];
+  const drawn: string[] = [];
   const view = { commit: '', read: (path: string) => home.get(path) ?? null };
-  const x = await coreTools(t, {
+  const x: CoreTools = await coreTools(t, {
     canary: () => Promise.resolve([]),
     more: (folder) => [
       documentsModule({ folder, sandbox: new PlainRunner() }),
@@ -81,11 +86,22 @@ export async function docLab(t: TestContext): Promise<DocLab> {
           h.provide('proposals', { queue } as unknown as Proposals);
         },
       }),
-      composeModule(),
+      composeModule({
+        folder,
+        async draw(blob) {
+          drawn.push(blob);
+          // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
+          const stream = (async function* () {
+            yield JPEG;
+          })();
+          const about = { origin: 'owner', labels: NO_LABELS, mediaType: 'image/jpeg' } as const;
+          return x.p.port('blobs').put(stream, { ...about, maxBytes: JPEG.length });
+        },
+      }),
     ],
   });
   const lab: Omit<DocLab, keyof CoreTools> = {
-    ...{ home, proposed },
+    ...{ home, proposed, drawn },
     doc: (w, op, args) => x.call(w, 'document', { op, ...args }),
     row(space, data = ROW, rev = 1) {
       x.p.tx((tx) => {

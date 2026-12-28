@@ -86,6 +86,7 @@ export function templateOf(text: string): Template {
   const tree = treeOf(plain);
   const all = tree.map((block, i) => {
     if (block.t === 'fixed') return wrong(`the block ${block.id} leads to another template`);
+    if (block.t === 'picture') return wrong(`the block ${block.id} is a picture, and a template holds none`);
     const unknown = fieldsIn(block).find((f) => !(f in fields));
     if (unknown !== undefined) return wrong(`the field ${unknown} has no type`);
     return { block, isFixed: blocks[i]?.['fixed'] === true };

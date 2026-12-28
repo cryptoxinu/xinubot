@@ -38,7 +38,7 @@ const row = (cells: readonly string[]): string => `| ${cells.join(' | ')} |`;
 /** The empty box for a signature: a name above it, and room that nothing is written into (rule 23). */
 const BOX = '<br><br><br>';
 
-function markdownOf(b: FreeBlock, values: Values): string {
+function markdownOf(b: Exclude<FreeBlock, { t: 'picture' }>, values: Values): string {
   switch (b.t) {
     case 'heading':
       return `${'#'.repeat(b.level)} ${lineIn(b.text, values)}`;
@@ -64,8 +64,14 @@ function markdownOf(b: FreeBlock, values: Values): string {
   }
 }
 /** The text that the maker of PDF files gets. */
-export const markdown = (all: readonly Printed[], values: Values): string =>
-  all.map(({ block }) => markdownOf(block, values)).join('\n\n');
+export function markdown(all: readonly Printed[], values: Values): string {
+  let n = 0;
+  return all
+    .map(({ block }) =>
+      block.t === 'picture' ? String.raw`\picture ${++n} ${block.width ?? 0}` : markdownOf(block, values),
+    )
+    .join('\n\n');
+}
 
 /** What has to stand in the finished file for one block, without blanks, as the checks look for it. */
 export interface Part {
@@ -106,6 +112,7 @@ function textsOf(b: FreeBlock, values: Values): string[] {
     case 'sign_here':
       return [b.who];
     case 'page_break':
+    case 'picture':
       return [];
   }
 }

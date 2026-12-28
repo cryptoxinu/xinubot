@@ -37,6 +37,7 @@ function slidesOf({ printed, values }: Wanted): { slides: NewSlide[]; at: number
         slide.table = [block.head, ...block.rows].map((row) => row.map((cell) => lineIn(cell, values)));
         break;
       case 'page_break':
+      case 'picture':
       case 'sign_here':
         wrong(block.id, 'is nothing for a deck. It takes headings, lists, tables, and texts as notes');
     }

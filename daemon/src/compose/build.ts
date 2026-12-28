@@ -33,7 +33,7 @@ export interface Checked {
 export async function build(
   documents: DocumentWork,
   wanted: Wanted,
-  o: { isUntrusted: boolean; signal: AbortSignal },
+  o: { isUntrusted: boolean; signal: AbortSignal; pictures: readonly Uint8Array[] },
 ): Promise<Checked> {
   const text = markdown(wanted.printed, wanted.values);
   const { bytes } = await documents.editor.build({ kind: 'pdf', markdown: text }, o);

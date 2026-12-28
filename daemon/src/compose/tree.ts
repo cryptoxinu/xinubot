@@ -14,6 +14,8 @@ export type Block =
   | { id: string; t: 'list'; ordered: boolean; items: Inline[][] }
   | { id: string; t: 'table'; head: Inline[][]; rows: Inline[][][] }
   | { id: string; t: 'page_break' }
+  /** A JPEG that was drawn here of a file of the owner or of this conversation, by its digest. */
+  | { id: string; t: 'picture'; picture: string; width?: number }
   /** A block of the template that nobody changes, put in by code. */
   | { id: string; t: 'fixed'; ref: string }
   /** An empty place. Nothing writes into it (rule 23). */
@@ -45,7 +47,10 @@ export const TREE: JSONSchema = {
     ...{ type: 'object', required: ['id', 't'], additionalProperties: false },
     properties: {
       id: { type: 'string', pattern: NAME },
-      t: { type: 'string', enum: ['heading', 'para', 'list', 'table', 'page_break', 'fixed', 'sign_here'] },
+      t: {
+        type: 'string',
+        enum: ['heading', 'para', 'list', 'table', 'page_break', 'picture', 'fixed', 'sign_here'],
+      },
       level: { type: 'integer', minimum: 1, maximum: 3 },
       text: inlines,
       ordered: { type: 'boolean' },
@@ -55,18 +60,22 @@ export const TREE: JSONSchema = {
         ...{ type: 'array', maxItems: 300 },
         items: { type: 'array', minItems: 1, maxItems: 8, items: inlines },
       },
+      file: { type: 'string', minLength: 1, maxLength: 4096 },
+      picture: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+      width: { type: 'integer', minimum: 10, maximum: 100 },
       ref: { type: 'string', pattern: NAME },
       who: { type: 'string', minLength: 1, maxLength: 80 },
     },
   },
   description:
-    'heading: level, text. para: text. list: ordered, items. table: head, rows. fixed: ref, a fixed block of the template. sign_here: who, stays empty. In a deck a heading begins a slide, a list is its bullets, a table its table, and a para is what is said to it. text, an item and a cell are lists of "words", {field} for a value and {style: "b"|"i", text}',
+    'heading: level, text. para: text. list: ordered, items. table: head, rows. picture: file, a photo or drawing of the owner or of this conversation, and width in percent of the line; one that stands there already keeps its `picture`. fixed: ref, a fixed block of the template. sign_here: who, stays empty. In a deck a heading begins a slide, a list is its bullets, a table its table, and a para is what is said to it. text, an item and a cell are lists of "words", {field} for a value and {style: "b"|"i", text}',
 };
 
 const OF: Readonly<Record<Block['t'], readonly string[]>> = {
   ...{ heading: ['level', 'text'], para: ['text'], list: ['ordered', 'items'], table: ['head', 'rows'] },
-  ...{ page_break: [], fixed: ['ref'], sign_here: ['who'] },
+  ...{ page_break: [], picture: ['picture'], fixed: ['ref'], sign_here: ['who'] },
 };
+const MAY: Partial<Record<Block['t'], readonly string[]>> = { picture: ['width'] };
 const wrong = (id: string, why: string): never => {
   throw new XinuError('invalid_argument', `the block ${id} ${why}`, { field: 'tree' });
 };
@@ -83,7 +92,7 @@ export function treeOf(given: readonly unknown[]): Block[] {
     const names = Object.keys(rest);
     const missing = wanted.find((k) => !names.includes(k));
     if (missing !== undefined) wrong(id, `needs ${missing}`);
-    const spare = names.find((k) => !wanted.includes(k));
+    const spare = names.find((k) => !wanted.includes(k) && MAY[t]?.includes(k) !== true);
     if (spare !== undefined) wrong(id, `takes no ${spare}`);
     const made = block as unknown as Block;
     for (const piece of piecesIn(made)) {
@@ -94,11 +103,11 @@ export function treeOf(given: readonly unknown[]): Block[] {
     }
     if (made.t === 'table' && made.rows.some((r) => r.length !== made.head.length))
       wrong(id, 'has a row with another number of cells than its head');
-    if (made.t !== 'page_break' && made.t !== 'fixed' && made.t !== 'sign_here' && isEmpty(made))
-      wrong(id, 'has no text');
+    if (!WORDLESS.includes(t) && isEmpty(made)) wrong(id, 'has no text');
     return made;
   });
 }
+const WORDLESS: readonly Block['t'][] = ['page_break', 'picture', 'fixed', 'sign_here'];
 const isEmpty = (b: Block): boolean =>
   piecesIn(b).every((p) => (typeof p === 'string' ? p.trim() === '' : 'text' in p && p.text.trim() === ''));
 
@@ -115,6 +124,7 @@ export function runsIn(b: Block): Inline[][] {
     case 'sign_here':
       return [[b.who]];
     case 'page_break':
+    case 'picture':
     case 'fixed':
       return [];
   }
@@ -124,3 +134,6 @@ export const piecesIn = (b: Block): Inline[] => runsIn(b).flat();
 export const fieldsIn = (b: Block): string[] => [
   ...new Set(piecesIn(b).flatMap((p) => (typeof p === 'object' && 'field' in p ? [p.field] : []))),
 ];
+/** The pictures of a document, in the order in which they stand in it. */
+export const picturesIn = (blocks: readonly Block[]): string[] =>
+  blocks.flatMap((b) => (b.t === 'picture' ? [b.picture] : []));

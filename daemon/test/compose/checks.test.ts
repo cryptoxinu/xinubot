@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import { CHECKS, type Built, type Wanted, findingsOf } from '../../src/compose/checks.ts';
 import type { Values } from '../../src/compose/print.ts';
 import type { FreeBlock } from '../../src/compose/tree.ts';
@@ -62,12 +62,30 @@ describe('placeholder_left', () => {
   for (const text of ['{{name}}', '[date]', 'TODO', 'Lorem ipsum dolor', 'Name: ______'])
     it(`"${text}" is no text`, () =>
       assert.deepEqual(found([withOwn(text)], { more: [para(text)] }), ['placeholder_left']));
+  for (const text of ['as it stood [1] and [2, 3]', 'he said "recieved [sic]"', 'the lease [\u2026] ends'])
+    it(`"${text}" is a text as it should be`, () =>
+      assert.deepEqual(found([withOwn(text)], { more: [para(text)] }), []));
   it('a word of another language is none', () =>
     assert.deepEqual(found([withOwn('Es todo.')], { more: [para('Es todo.')] }), []));
   it('a field without a value stands as its name, and keeps the document open', () => {
     const page = PAGE.replace('3 March 2027', '[day]');
     assert.deepEqual(found([page], { values: { sum: '480.00 EUR' } }), ['placeholder_left']);
   });
+});
+
+test('a letter is as long as it has to be, and only a one-pager has one page', () => {
+  const pages = PAGE.split(/\n(?=What|Work|The law)/);
+  const numbered = pages.map((text, i) => `${text}\n${i + 1} / ${pages.length}`);
+  assert.equal(pages.length, 4);
+  assert.deepEqual(found(numbered), []);
+  assert.deepEqual(found(numbered, { kind: 'one_pager' }), ['page_limit']);
+});
+
+test('a page with a picture and no word is not empty, and a second one is', () => {
+  const picture: FreeBlock = { id: 'photo', t: 'picture', picture: 'a'.repeat(64) };
+  const more = [picture];
+  assert.deepEqual(found([`${PAGE}\n1 / 2`, '2 / 2'], { more }), []);
+  assert.deepEqual(found([`${PAGE}\n1 / 3`, '2 / 3', '3 / 3'], { more }), ['empty_page', 'empty_page']);
 });
 
 describe('field.place', () => {

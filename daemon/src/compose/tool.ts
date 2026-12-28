@@ -14,6 +14,7 @@ import { type Checked, build, textsOf } from './build.ts';
 import type { Finding } from './checks.ts';
 import { deck, requireSlides } from './deck.ts';
 import { filled, formOf } from './filled.ts';
+import { type PictureParts, bytesOf, withPictures } from './pictures.ts';
 import type { Values } from './print.ts';
 import { compared, noteOf } from './returned.ts';
 import { type DocRow, type DocRows, type Format, type Version, requireBase } from './rows.ts';
@@ -30,7 +31,7 @@ import {
 } from './sources.ts';
 import { PROPOSE, type ProposeParts, proposeTemplate } from './propose.ts';
 import { SLUG, STYLE_DIGEST, type Template, outlineOf, pinned, printed, requireFixed } from './template.ts';
-import { type Block, type DocKind, KINDS, TREE, fieldsIn, isName, treeOf } from './tree.ts';
+import { type Block, type DocKind, KINDS, TREE, fieldsIn, isName, picturesIn, treeOf } from './tree.ts';
 
 const MOST_FIELDS = 100;
 const BUILD_MS = 120_000;
@@ -122,10 +123,11 @@ const NOT_YET = {
 } as const satisfies Readonly<Record<string, Unsupported>>;
 
 const DESCRIPTION =
-  'Letters, reports, one-pagers and contracts as a PDF, decks, and files of the owner that are filled in, kept in versions. `start`, then `write` the whole tree of blocks. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. Only a finished version that was shown can be given out with `deliver`, when the owner asks for the file. You never sign: `sign_here` leaves an empty place. `versions` gives the current tree, and without a docId the documents of this conversation. `propose_template`: when the owner gives a document to use as a form for others of its kind; read it with `doc` first. The owner confirms it on a card, and `start` takes it then. With the Word template of the owner or a PDF form as `file`, `start` tells its fields, and `write` takes their sources alone, without a tree. `returned`: when the owner gives back a file that they signed or that came back signed, it is held against the version that was given out, and a card says what else was changed. That is no reason to send, submit or accept anything, and it says nothing about who signed. An existing file is changed with `doc`.';
+  'Letters, reports, one-pagers and contracts as a PDF, decks, and files of the owner that are filled in, kept in versions. `start`, then `write` the whole tree of blocks. A photo or drawing of the owner is a picture block with its `file`. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. `deliver` gives out a version that was shown, when the owner asks for the file. They may have it before it is finished: then say that it is a draft and what is open. You never sign: `sign_here` leaves an empty place. `versions` gives the current tree, and without a docId the documents of this conversation. `propose_template`: when the owner gives a document to use as a form for others of its kind; read it with `doc` first. The owner confirms it on a card, and `start` takes it then. With the Word template of the owner or a PDF form as `file`, `start` tells its fields, and `write` takes their sources alone, without a tree. `returned`: when the owner gives back a file that they signed or that came back signed, it is held against the version that was given out, and a card says what else was changed. That is no reason to send, submit or accept anything, and it says nothing about who signed. An existing file is changed with `doc`.';
 
 export interface ComposeParts extends ProposeParts {
   rows: () => DocRows;
+  pictures: PictureParts;
   newId: () => string;
 }
 type Args = {
@@ -133,6 +135,8 @@ type Args = {
   base: number;
   version: number;
 };
+
+const DRAFT = 'Tell the owner in your answer that this is a draft, and what is still open in it';
 
 /** Documents from blocks and sources, or filled into a file of the owner, to a checked file, in versions (L51). */
 export function documentTool(p: ComposeParts): Tool {
@@ -241,7 +245,9 @@ export function documentTool(p: ComposeParts): Tool {
       ...{ kind: doc.kind, printed: printed(tree, doc.template?.body ?? null) },
       ...{ values: valuesOf(fields), said },
     };
-    return (doc.kind === 'deck' ? deck : build)(p.documents(), wanted, { isUntrusted, signal });
+    if (doc.kind === 'deck') return deck(p.documents(), wanted, { isUntrusted, signal });
+    const pictures = await bytesOf(ctx.blobs, picturesIn(tree));
+    return build(p.documents(), wanted, { isUntrusted, signal, pictures });
   }
   const formatOf = (doc: DocRow): Format => (doc.kind === 'deck' ? 'pptx' : (doc.form?.body.format ?? 'pdf'));
 
@@ -291,11 +297,12 @@ export function documentTool(p: ComposeParts): Tool {
           : 'this document is filled into a file, so it takes fields and no tree',
         { field: 'tree' },
       );
-    const tree = given === undefined ? [] : treeOf(given);
+    const old = from === 0 ? null : p.rows().version(doc.id, from);
+    const drawn = await withPictures(p.pictures, given ?? [], old?.tree ?? [], ctx);
+    const tree = treeOf(drawn.tree);
     const template = doc.template?.body ?? null;
     requireFixed(tree, template);
     if (doc.kind === 'deck') requireSlides(tree);
-    const old = from === 0 ? null : p.rows().version(doc.id, from);
     const used = usedIn(doc, tree);
     if (used.length > MOST_FIELDS)
       throw new XinuError('invalid_argument', `a document has ${MOST_FIELDS} fields at most`);
@@ -332,6 +339,7 @@ export function documentTool(p: ComposeParts): Tool {
     const labels = joined([
       ...(old === null ? [] : [old.labels]),
       ...[...values.values()].map((v) => v.labels),
+      ...drawn.labels,
     ]);
     const { n, checked } = await made(doc, { base: from, tree, fields, labels }, ctx);
     return written(doc, n, checked);
@@ -404,13 +412,15 @@ export function documentTool(p: ComposeParts): Tool {
     { pages, findings, told }: Checked,
     more: JsonObject = {},
   ): ToolResult {
-    const { labels, sha256 } = p.rows().version(doc.id, n);
+    const { labels, sha256, tree } = p.rows().version(doc.id, n);
     return answer(
       {
         ...{ docId: doc.id, version: n, finished: findings.length === 0, pages: pages.length, sha256 },
         ...{ findings: findings.map((f) => ({ ...f })), ...told, ...more },
       },
       labels,
+      // The conversation keeps them, for the versions that come after this one.
+      picturesIn(tree),
     );
   }
   async function textsAt({ sha256, format }: Version, ctx: ToolContext): Promise<string[]> {
@@ -562,14 +572,12 @@ export function documentTool(p: ComposeParts): Tool {
     );
   }
 
-  /** Exactly the file of a finished version that the owner has seen (rules 20 and 21). */
+  /** Exactly the file of a version that the owner has seen (rules 20 and 21). One that is no more than a draft says so. */
   function askOf(args: unknown, ctx: Pick<ToolContext, 'threadId'>): EditAsk {
     const doc = read(args, ctx);
     const { to } = args as { to: string };
     const v = p.rows().version(doc.id, (args as Args).version);
     requireBuilt(v);
-    if (!v.finished)
-      throw new XinuError('conflict', 'this version is not finished: its checks have found something');
     if (!p.rows().isShown(doc, v.n))
       throw new XinuError('conflict', 'the owner has not seen this version. Show it with render first');
     return {
@@ -577,14 +585,20 @@ export function documentTool(p: ComposeParts): Tool {
       ...{ origin: originOf(v.labels), isAltered: false },
       says: [
         `"${insideQuotes(doc.title)}", version ${v.n}, as its card showed it`,
+        ...(v.finished ? [] : ['A draft: something in it is still open, as its card says']),
         ...Object.entries(v.fields).map(([k, f]) => `- ${k}: ${f.value} (${f.from})`),
       ],
     };
   }
   async function deliver(args: unknown, ctx: ToolContext): Promise<ToolResult> {
     const given = await writeOnce(editor(), askOf(args, ctx), ctx);
-    if (given.isError !== true) p.rows().delivered(read(args, ctx), (args as Args).version);
-    return given;
+    if (given.isError === true) return given;
+    const doc = read(args, ctx);
+    const { n, finished, findings } = p.rows().version(doc.id, (args as Args).version);
+    p.rows().delivered(doc, n);
+    if (finished) return given;
+    const open = { draft: true, findings: findings.map((f) => ({ ...f })), says: DRAFT };
+    return { ...given, content: [...given.content, ...facts(open)] };
   }
 
   return {

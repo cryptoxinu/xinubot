@@ -39,10 +39,9 @@ export interface Wanted {
   said: string;
 }
 
-/** Of a letter and a one-pager (rule 8). */
-const MOST_PAGES: Partial<Record<DocKind, number>> = { one_pager: 1, letter: 2 };
-/** In capitals alone: "todo" is a word in Spanish. */
-const PLACEHOLDER = /\{\{[^}]*\}\}|\[[^\]]{1,60}\]|\b(?:TBD|TODO|XXX+)\b|[Ll]orem ipsum|_{4,}/;
+/** `[1]` is a note, and `[sic]` and `[…]` belong to a quotation. */
+const PLACEHOLDER =
+  /\{\{[^}]*\}\}|\[(?!sic\]|[\d\s,;\u2013-]+\]|[.\u2026\s]+\])[^\]]{1,60}\]|\b(?:TBD|TODO|XXX+)\b|[Ll]orem ipsum|_{4,}/;
 const shortly = (text: string): string => (text.length > 60 ? `${text.slice(0, 60)}…` : text);
 
 /** Everything that keeps a file from being finished (rules 7 to 9, 12). Empty: it is. */
@@ -52,7 +51,11 @@ export function findingsOf(built: Built, w: Wanted): Finding[] {
   return [
     ...placeholders(w),
     ...standing(own, parts),
-    ...own.flatMap((text, i): Finding[] =>
+    // A page may hold a picture and no word.
+    ...(own.filter((text) => text === '').length <= w.printed.filter((p) => p.block.t === 'picture').length
+      ? []
+      : own
+    ).flatMap((text, i): Finding[] =>
       text === '' ? [{ check: 'empty_page', page: i + 1, detail: `page ${i + 1} is empty` }] : [],
     ),
     ...fonts(built.bytes),
@@ -133,7 +136,8 @@ function standing(pages: readonly string[], parts: readonly Part[]): Finding[] {
             : 'this text is not whole in the file';
       return [...alone, { check, page: pageAt(at), block: part.id, detail: what }];
     }
-    if (part.t === 'heading' && ends.includes(end) && i < parts.length - 1)
+    const goesOn = i < parts.length - 1 && parts[i + 1]?.t !== 'picture';
+    if (part.t === 'heading' && ends.includes(end) && goesOn)
       alone.push({
         ...{ check: 'heading_alone', page: pageAt(end - 1), block: part.id },
         detail: 'the heading stands at the foot of its page, and its text on the next',
@@ -176,10 +180,9 @@ function fonts(bytes: Buffer): Finding[] {
     : [{ check: 'font_replaced', detail: 'a font of the text does not lie in the file' }];
 }
 function length(kind: DocKind, count: number): Finding[] {
-  const most = MOST_PAGES[kind];
-  if (most === undefined || count <= most) return [];
-  const pages = most === 1 ? 'one page' : `${most} pages`;
-  return [{ check: 'page_limit', detail: `it has ${count} pages, and ${pages} at most are wanted` }];
+  return kind !== 'one_pager' || count <= 1
+    ? []
+    : [{ check: 'page_limit', detail: `it has ${count} pages, and a one-pager has one` }];
 }
 
 /** A figure that a model wrote itself needs a source: a field, or the owner's own words (rule 8). */
