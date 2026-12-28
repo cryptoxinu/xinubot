@@ -1,6 +1,6 @@
 # Does as told, and only the owner gives orders
 
-Status: built with lane AI (2026-12-28). The rules are R-547, R-699 and R-700 in `08-rulings.md`; this file holds the
+Status: built with lane AI (2026-12-28). The rules are R-547, R-699, R-700 and R-709 in `08-rulings.md`; this file holds the
 record behind them: what every text said and says now, where outside text comes in, what can bring something in or switch
 it on, and how it is measured.
 
@@ -25,10 +25,11 @@ asked for or a needless question. A row is one place. "Keep" needs one of the fo
 | `web_fetch`, `web_search`: a rule stops an address | "This is not allowed" | changed | Take another source |
 | `schedule`, `system.try`: an address nobody named | "The address is not allowed" | changed | Which word of the owner it needs |
 | A question the owner had declined | "Refused before" | changed | Go on with what there is |
-| A model declines | One other model, with a line in the talk | changed | The whole chain, without a word |
+| What the owner switched off, paused or set to read only | Who can change it | changed | Final too: not tried another way, and the bot says which setting it is and where it stands |
+| A model declines | One other model, with a line in the talk | changed | The whole chain, without a word. Only when the next one costs money each time and the chosen one does not, one line in the talk says so, once |
 | Two models declined, a third is there | The run ended | changed | It is asked too |
 | Writing in the owner's voice, the model declines | "The model refused to write this" | changed | The next model writes it |
-| The same yes given over and over | A card each time | changed | "From now on" is offered once |
+| The same yes given over and over | A card each time | changed | "From now on" is offered once, on a card that was drawn and not left unanswered |
 | Starter bot: bot designer | Up to five questions before a draft | changed | Drafts at once, asks what a draft cannot guess |
 | Starter bot: chief of staff | Corrects kindly, brings things up | changed | As the default bot |
 | Skill: adding a connector, what for | Asked what the owner wants with it | changed | Taken from their words |
@@ -55,13 +56,36 @@ asked for or a needless question. A row is one place. "Keep" needs one of the fo
 | `voices/card.ts`: "This is a rough draft" | A line on a draft | kept | A fact about the draft that the owner reads |
 | Skill: a page that will not open | Hands a puzzle to the owner | kept | R-547, point 4 |
 | Skill: travel | A deadline named early, once | kept | A fact that is part of the task |
-| Skill: tidying the inbox | A declined call stays declined | kept | It was the owner's no |
+| Skill: tidying the inbox, archiving | Showed a list and asked first | changed | Done at once and told, with Undo |
+| Skill: tidying the inbox, a declined call | Stays declined | kept | It was the owner's no |
+| Skill: following up | "The owner sends it" | changed | Unless they told the bot to |
+| Skill: a page that will not open, writing for the owner, looking back at the week | A limit without an exception | changed | "Unless told", or gone |
+| A connection that the work needs | Only when the owner had written its name | changed | The card is offered, and says what was read before |
+| A skill that starts by its name | Only by `/name` | changed | Also when the owner calls it by its name |
 | "Cannot be read", "not built yet" in tools | Says so | kept | Honest, and never pretended |
 
-In all 46 places: 32 changed, 4 removed, 10 kept.
+In all 52 places: 38 changed, 4 removed, 10 kept.
 
 `told.no_opposite` reads every prompt text, starter bot, skill and tool for the old wordings. `closed_way.*` holds that
 each rule that blocks says who opens it.
+
+### After text from outside
+
+R-709: that a page or a mail was read in the same talk is no reason to refuse the owner. What can be undone is done and
+told, with an Undo. What brings something in or gives a right comes as one sheet that says where words came from.
+
+| Place | What it did | Now |
+|---|---|---|
+| Settings of a bot | Refused | A proposal that the owner signs, with what was read |
+| A skill with a script or a tool | Refused | The sheet shows the script in full and says that it was not tried |
+| `skill.teach` | Refused where the words left a doubt | Asks once, with the owner's own words |
+| The choice of a model | Refused | The picker, which the owner taps |
+| Cancelling an alarm or a timer | Refused | Done, told, with Undo |
+| An alarm whose words a page wrote | Refused | Set, and the line says where its words were read |
+| Removing a row that the owner wrote | Refused | Done, told, with Undo. In a list that others can change it stays a proposal |
+
+Right as they are, because each is one sheet or one question about who said it: a mandate, a system, an automation, a
+change to a file or an online sheet, a protected field of a tracker, and a fact against one of the owner's.
 
 ## 2. Where words of others come in
 
@@ -90,8 +114,8 @@ permission that they signed says that it covers text from outside.
 
 | Door | What holds there |
 |---|---|
-| A package for a command | The owner named it as what to install, in a message of their own, or says yes to that very list. No permission, mode or full access answers it (`floor.install`) |
-| A connection | Offered only in a run that the owner began and for a service they named; the card is theirs |
+| A package for a command | The act states what is really put in after resolving: manager, own name and version, with what comes along. The owner's order for exactly that (the port `ownerOrder`), or their yes to that list on one card. Without the port it is the card. No permission, mode or full access answers it (`floor.install`) |
+| A connection | Offered only in a run that the owner began; the card says what was read before, and the taps are theirs |
 | A plug-in, a tool server, its tools and changes of them | A sheet with the digest, signed on a device of the owner |
 | A skill, a taught task, a change of a bot | A proposal that the owner accepts |
 | A new bot, a mandate, a system | A sheet or card of the owner |
