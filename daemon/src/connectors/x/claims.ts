@@ -133,14 +133,37 @@ export class Claims {
     return rows.length === 0 ? [id] : rows.map((row) => String(row['post_id']));
   }
 
-  /** A receipt identifies the immediate successor, even when a later read skipped it. */
-  #corrected(r: Reader, before: string, after: string, recovering?: Map<string, string[]>): string[] {
-    const ids = this.#joined(r, [before, after], recovering).filter((id) => id !== after);
-    ids.splice(ids.indexOf(before) + 1, 0, after);
-    return ids;
+  /** Moving one correction can separate it from an already indexed successor. Keep each chain
+   * at its first post, in the order of the receipts, leaving unrelated edits in place. */
+  #ordered(r: Reader, ids: string[], live?: { before: string; after: string }): string[] {
+    const rows = r
+      .prepare(
+        `SELECT edits, post_id FROM x_holds
+         WHERE "from" = 'action' AND ended = 'posted' AND edits IS NOT NULL
+           AND post_id IN (SELECT value FROM json_each(?))`,
+      )
+      .all([JSON.stringify(ids)]);
+    const next = new Map<string, string>();
+    for (const row of rows) next.set(String(row['edits']), String(row['post_id']));
+    // The send ends its hold in this transaction, just after recording the correction.
+    if (live !== undefined) next.set(live.before, live.after);
+    const successors = new Set(next.values());
+    const remaining = new Set(ids);
+    const ordered: string[] = [];
+    for (const first of ids) {
+      if (successors.has(first)) continue;
+      let id: string | undefined = first;
+      while (id !== undefined && remaining.delete(id)) {
+        ordered.push(id);
+        id = next.get(id);
+      }
+    }
+    // Even inconsistent receipts must never hide an id with a hold.
+    return remaining.size === 0 ? ordered : ids;
   }
   corrected(t: Tx, before: string, after: string): void {
-    this.remember(t, [this.#corrected(t, before, after)]);
+    const ids = this.#joined(t, [before, after]);
+    this.remember(t, [this.#ordered(t, ids, { before, after })]);
   }
 
   /** Old indexes could split a question even when the correction itself was already indexed. */
@@ -179,8 +202,13 @@ export class Claims {
       )
       .all([]);
     for (const row of rows) {
-      const ids = this.#corrected(r, String(row['edits']), String(row['post_id']), histories);
+      const ids = this.#joined(r, [String(row['edits']), String(row['post_id'])], histories);
       for (const id of ids) histories.set(id, ids);
+    }
+    // Only revisit receipts for the histories that changed, including pairs adjacent in the old index.
+    for (const ids of new Set(histories.values())) {
+      const ordered = this.#ordered(r, ids);
+      for (const id of ids) histories.set(id, ordered);
     }
     return histories;
   }
