@@ -69,7 +69,12 @@ test('chats.earlier: the second changed-key purge removes file 201 beyond the na
     await purge(x, 'och:' + String(row['chat']));
   };
   await remove('Noon.');
-  assert.deepEqual(input().files.get(hidden)?.chats.map((c) => c.name), ['', 'Pieron']);
+  assert.deepEqual(
+    input()
+      .files.get(hidden)
+      ?.chats.map((c) => c.name),
+    ['', 'Pieron'],
+  );
   await remove('Dusk.');
   const left = input().files;
   assert.equal(left.has(hidden), false);
