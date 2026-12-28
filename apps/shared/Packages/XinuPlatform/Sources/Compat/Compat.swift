@@ -285,7 +285,7 @@ extension View {
   }
 
   /// One field of a login for a site. The system may fill it from the passwords of the owner, and learns nothing of what
-  /// is typed. No picture of the screen has it.
+  /// is typed. No recording of the screen has it: a password and a code are dots, and for a name there is `LoginNameField`.
   @ViewBuilder public func loginEntry(_ kind: LoginEntry) -> some View {
     #if os(iOS)
       switch kind {
