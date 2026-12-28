@@ -13,7 +13,7 @@ import {
 import { eachOf, isObject, listIn, objectIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
-import type { ReadOptions, SlackApi } from './api.ts';
+import { SlackBusy, SlackRefused, type ReadOptions, type SlackApi } from './api.ts';
 import { callsMany, idsIn, readable } from './text.ts';
 import {
   type Conversation,
@@ -53,7 +53,7 @@ const AT_ONCE = 5;
 const NAME_LASTS_MS = 10 * 60_000;
 /** Whether somebody is a guest is known for so long, or a draft, its yes and its post would ask of each three times. */
 const KIND_LASTS_MS = 60_000;
-const MOST_NAMES = 5000;
+const MOST_NAMES = 10_000;
 const OPEN = { types: 'public_channel,private_channel,mpim,im', exclude_archived: 'true' } as const;
 /** Slack writes these for what somebody said. Everything else with a `subtype` is a notice, such as that somebody joined. */
 const SAID: ReadonlySet<string> = new Set([
@@ -406,7 +406,7 @@ export class SlackConnector {
     o: { fresh?: boolean } & ReadOptions = {},
   ): Promise<Map<string, Person>> {
     const now = this.#p.clock.now();
-    const key = (id: string): string => `${a.id}/${id}`;
+    const key = (id: string): string => `${a.id}/${a.binding}/${id}`;
     const lasts = o.fresh === true ? KIND_LASTS_MS : NAME_LASTS_MS;
     const known = new Map<string, Person>();
     const asked: string[] = [];
@@ -416,24 +416,45 @@ export class SlackConnector {
       else asked.push(id);
     }
     const own = configOf(a).workspaceId ?? '';
-    for (const person of await eachOf(asked, AT_ONCE, async (id) => {
+    // Membership is always read live. Only the short-lived profiles of those members are reused.
+    if (o.fresh && asked.length > 50) {
+      const { items } = await this.api.all(c, a.id, 'users.list', 'members', { limit: 999 }, { most: MOST_NAMES });
+      const wanted = new Set(asked);
+      for (const item of items) {
+        const person = personIn(item, own);
+        if (!wanted.has(person.id)) continue;
+        this.keep(a, person);
+        known.set(person.id, person);
+      }
+    }
+    let busy = false;
+    await eachOf(asked.filter((id) => !known.has(id)), AT_ONCE, async (id) => {
+      if (busy) return;
       try {
-        const said = await this.#p.api.read(c, a.id, 'users.info', { user: id }, o);
-        return personIn(objectIn(said, 'user') ?? {}, own);
+        const said = await this.#p.api.read(c, a.id, 'users.info', { user: id }, o.fresh ? o : { mostWaitMs: 0 });
+        const person = personIn(objectIn(said, 'user') ?? {}, own);
+        if (person.id === id) {
+          known.set(id, person);
+          this.keep(a, person);
+        }
       } catch (e) {
-        if (e instanceof XinuError && e.code === 'not_found') return null;
+        if (c.signal?.aborted) throw e;
+        if (e instanceof XinuError && e.code === 'not_found') return;
+        if (!o.fresh && (e instanceof SlackBusy || e instanceof SlackRefused || reasonOf(e) !== null)) {
+          busy = true;
+          return;
+        }
         throw e;
       }
-    }))
-      if (person !== null && person.id !== '') {
-        known.set(person.id, person);
-        this.keep(a, person);
-      }
+    });
     return known;
   }
   keep(a: Account, person: Person): void {
-    if (this.#people.size >= MOST_NAMES) this.#people.clear();
-    this.#people.set(`${a.id}/${person.id}`, { person, at: this.#p.clock.now() });
+    if (this.#people.size >= MOST_NAMES) {
+      const first = this.#people.keys().next().value;
+      if (first !== undefined) this.#people.delete(first);
+    }
+    this.#people.set(`${a.id}/${a.binding}/${person.id}`, { person, at: this.#p.clock.now() });
   }
   /** Direct messages have no name of their own: they are called like the other person. */
   async named(c: Credentials, a: Account, all: readonly Conversation[]): Promise<Conversation[]> {
