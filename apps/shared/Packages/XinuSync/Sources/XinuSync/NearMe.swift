@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuPlatform
 import XinuProtocol
+import XinuStore
 
 /// Where this phone is, for one question of the owner at a time (R-589). It is off until the owner signs that it may be
 /// said. The phone rounds before anything leaves it, and says nothing while it is locked or another app is in front.
