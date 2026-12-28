@@ -3,9 +3,11 @@ import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
+import { registerBriefSection } from '../scheduler/brief.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { callParts } from '../tasks/teach/call-parts.ts';
 import { Finds } from './book.ts';
+import { asSection, morningLines, putEveningCard, putWeekCard, weekLines } from './look-back.ts';
 import { CalendarLook } from './look-calendar.ts';
 import { MailLook } from './look-mail.ts';
 import { Readings, notRead } from './readings.ts';
@@ -53,6 +55,19 @@ export function findersModule(): DaemonModule {
         sweep();
       });
       registerSystemJob('finders.tell', 'every@5m', () => Promise.try(sweep));
+      // Both stand on the morning card, and the evening and a Sunday without one have a card by themselves.
+      registerBriefSection('Noticed', (space, now, since) =>
+        Promise.try(() => asSection(h.store.readTx((r) => morningLines(r, space, now, since)))),
+      );
+      registerBriefSection('The week ahead', (space, now) =>
+        Promise.try(() => asSection(h.store.readTx((r) => weekLines(r, space, now)))),
+      );
+      registerSystemJob('finders.evening', 'daily@18:30', () =>
+        Promise.try(() => h.store.tx((t) => putEveningCard(t, finds, h.clock.now()))),
+      );
+      registerSystemJob('finders.week', 'weekly@sun@10:30', () =>
+        Promise.try(() => h.store.tx((t) => putWeekCard(t, finds, h.clock.now()))),
+      );
       registerFindParts(finds.able);
       mountFinds({ clock: h.clock, finds, settle });
       h.extend('toolRegistry', (r) => r.register(findsTool({ store: () => h.store, finds, settle })));

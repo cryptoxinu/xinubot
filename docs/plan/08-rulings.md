@@ -10499,7 +10499,7 @@ until the desk has seen it work with a real account.
 1. **Nothing is prepared ahead.** No draft is written, no time is held and no reminder is set before the owner has said yes
    to that very thing. So no work is spent on what nobody wants, and nothing is in a calendar that nobody asked for.
 2. **A yes prepares and never finishes.** A draft waits for the owner's own Send. Two hours are held in the owner's own
-   calendar, with no guest, and leave it again after a week. Nothing sends, pays, cancels or deletes.
+   calendar, with no guest, and leave it again after five days. Nothing sends, pays, cancels or deletes.
 3. **One place speaks.** A find says how much it is worth and what time it is bound to. Whether it makes a sound, waits for
    the morning card or is only a row is decided where everything else is decided.
 4. **A talk of its own.** The cards stand in "What I noticed", one for each space, so that words of a mail come into no talk

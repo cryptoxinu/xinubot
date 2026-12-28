@@ -49,8 +49,10 @@ export async function findLab(t: TestContext, wire?: (h: Host) => void): Promise
   const x: FindLab = {
     ...{ lab, finds },
     offer(c = {}) {
+      const before = new Set(x.all().map((f) => f.id));
       b.tx((t2) => finds.offer(t2, { ...BILL, ...c }));
-      return x.all().at(-1) as Find;
+      const all = x.all();
+      return (all.find((f) => !before.has(f.id)) ?? all.at(-1)) as Find;
     },
     sweep: () => b.tx((t2) => finds.sweep(t2)),
     all: () => b.read((r) => findsWhere(r, '1 ORDER BY created_at, id', [])),
