@@ -332,6 +332,16 @@ thing only: whether the owner ordered exactly this.
   there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
   ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
   for another reason still asks.
+- **What code holds an order against (CHANGES 1404).** Only a closed list of verbs that add or send counts as the act, as an
+  order or a wish says them, and the tool of a server must say by its own name that it adds or sends and does nothing
+  else. Of two different values each goes to the argument that the words name; one may go unnamed, to the argument for the
+  thing itself. An argument that the schema of the tool does not name asks, and so does one that is empty, unless it holds
+  what the server takes by itself. Text typed into a page always asks. The words that may be left over are a closed
+  list too; conditions are looked for outside what is to be written down. **An order is used once:** when something has
+  gone out by a message, or an act of the same kind since it, the next one asks. An order that names several things, each
+  one word or in quotation marks, covers each of them once. Any refusal on a card of this work since the message ends the
+  order. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
+  this" and names the message (`action.state.ordered`).
 - **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
   outside in the owner's own calendar, and in a calendar that others see also without guests.
 - **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
@@ -2961,25 +2971,38 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
 2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
    newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
    They are one item, so no order and no limit parts them. A talk
-   that already holds one side is given both at its next turn. Where such an item has no room the block says that there is
-   more.
+   that already holds one side is given both at its next turn. Of a side that the bot may not know it is told only that
+   there is a doubt. Where such an item has no room the block says that there is more. The row that a search found, and a
+   value that the question names, are always among the sides that are shown.
 3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
    do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
-   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes "settled"
-   only when those words stand in that very message of the owner and the row is still open; then the older one is told
-   as earlier, and still found. "Later" keeps both, with the day from which the new one holds. Everything else, no
-   answer and an error leave them rivals.
-4. **Money and health** are never settled that way. Of health the one card of before asks, once for a message and about
-   every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes an
+   answer only when those words are at least a whole clause of three words or more in that very message of the owner, and
+   that clause is the one that was read or holds the new value; a word or two that stand there by chance never. Then
+   "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
+   which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
+   error leave them rivals.
+4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
+   is every kind that `predicates.yaml` marks so, a doctor and a therapy with it. Of health the one card of before asks,
+   once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
    has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
+7. **Whoever reads a value outside recall asks one function** (`standingOf` in `memory/now.ts`), never a key by itself: it
+   gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
+   An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
+   owner's name under a text is the newest one.
+8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
+   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
+   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
+   what it was said of.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.health`, `settled.together`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.health`, `settled.together`, `now.*`,
+`tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
 ## 22. The bot's own computer
@@ -3038,7 +3061,8 @@ the way "always ready", with a second size.
    only a person may click inside the guest. It serves the one space the owner names.
 3. **One size:** under 24 GB of memory in the host no guest is offered; from there on 4 GB and 2 cores. 3 GB is under the
    minimum that Apple states for the image, and 8 GB finds no room beside other work (E11). One guest for an installation. The
-   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills.
+   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills; longer where its volume has more room
+   (CHANGES 1387).
 4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a
    lease on it, or when the owner opens it. It asks for
    4.5 GB, which is what E11 measured with `xinu-vm` and some room; with the 8 GB beside it (R-560, point 2) it starts from
@@ -3116,7 +3140,8 @@ reach of another's.
 6. **macOS inside the guest is not updated in this version;** its own download is off. Health says when it is 60 days behind,
    counted from the day on which it was first seen to be older than the host's, as nobody tells when Apple brought out a version.
    The way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
-   room for two. A guest newer than its host does not start. Before the owner signs in to anything inside a guest, an update
+   room for two. A guest whose macOS updated itself past the host's and past the one it was made with does not start
+   (CHANGES 1385). Before the owner signs in to anything inside a guest, an update
    inside it has to be proven.
 
 **R-226. Order of building.**
@@ -6209,6 +6234,9 @@ a device tells, so nothing polls.
 3. **A restart in the middle.** A firing is an occurrence of L19: not lost, not twice. Each act is a value to set,
    so doing it again changes nothing. A firing that is older than its window when the host is back (5 minutes
    unless the rule says otherwise) is not run; the log says "Missed: the server was down from 02:10 to 02:31."
+   The first word of a thing that nobody has heard for longer than that window says how it is and not when it
+   became so: it is written, starts nothing, and the log of the rule holds `unseen`. After a shorter silence it
+   starts the rule.
    A step "after 5 minutes" is an occurrence of its own and survives the restart.
 4. **A device does not answer.** The act is tried for 10 seconds, twice more. Then the rule goes on with its other
    parts and the log holds "Hall light did not answer". Nothing is kept for later: a lamp does not come on at
@@ -7547,7 +7575,8 @@ a person taps without reading. Settled:
 3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
    else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
    goes without a question while the chat has read nothing from outside and holds nothing private from elsewhere, or
-   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356).
+   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356
+   and 1404).
    After text from outside it asks once for the task: "for this task" stands first on the card, and the page that is
    signed says what it lets in.
 4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
@@ -8702,8 +8731,8 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    changes it never. So the data gets its whole share at once: 40 GB, which hold the quotas of section 11 (28) and 12 for the
    database, working files, staging and the snapshot before an update. 20 of them are kept free for it, so that a disk that
    others fill does not stop the daemon. The setup needs 140 GB free for that and stops with less,
-   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, and only where 100 GB stay free after both
-   are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
+   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, all of them kept free for it (CHANGES 1387),
+   and only where 100 GB stay free after both are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
    it. That needs an administrator again, because nobody else can make a volume.
 4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when
    `XinuHome/<account>` exists. Only root can write above it: root never works by a path that the account could turn elsewhere.

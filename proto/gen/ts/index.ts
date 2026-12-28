@@ -2456,6 +2456,12 @@ export interface ActionStateChanged {
   state: ActionState;
   receipt?: Receipt;
   receiptLevel?: ReceiptLevel;
+  ordered?: OrderedBy;
+}
+
+export interface OrderedBy {
+  messageId: MessageId;
+  text: string;
 }
 
 export interface ApprovalRequested {
@@ -3006,10 +3012,11 @@ export interface ProposalCard {
   rule?: ProposedRule;
 }
 
-/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. */
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. */
 export interface ProposedRule {
   bot: Slug;
   slug: Slug;
+  version?: number;
   name: string;
   spans: RuleSpan[];
   tested: string;
@@ -7281,11 +7288,18 @@ export interface HousePresenceRequest {
   at: Millis;
 }
 
-/** One pill of the sentence of a rule: its field, and the value of the choice. */
+/** One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`. */
 export interface HouseRulePatch {
   clientOpId: ClientOpId;
+  version: number;
   field: string;
   value: Json;
+}
+
+/** Try it now: the first acts of a rule once. version: as in HouseRulePatch. */
+export interface HouseRuleTry {
+  clientOpId: ClientOpId;
+  version: number;
 }
 
 /** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
@@ -7346,6 +7360,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  diskBytes?: number;
   volume?: "open" | "locked" | "missing" | "wrong";
   memory?: HostMemory;
 }
@@ -8497,12 +8512,14 @@ export interface VmSpaceParams {
   space: string;
 }
 
+/** The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say. */
 export interface VmVolume {
   used: number;
   free: number;
+  reserved?: number;
 }
 
-/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say. */
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. */
 export interface VmHost {
   role: "operator" | "hosted";
   guestSpace?: string;
@@ -8511,11 +8528,13 @@ export interface VmHost {
   place: "data" | "open" | "closed" | "not_made";
   startDiskFree: number;
   volume?: VmVolume;
+  diskBytes?: number;
   liveHeld: number;
   copies: ("setup" | "before_run")[];
   hostOs: string;
   imageOs?: string;
   guestOs?: string;
+  guestFits?: boolean;
   shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other")[];
 }
 

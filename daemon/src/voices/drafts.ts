@@ -15,6 +15,9 @@ import { without } from './without.ts';
 
 /** Seven days from the last edit (contracts, section 11). */
 export const KEEPS_FOR = 7 * 86_400_000;
+/** The owner has had a hand in it on its card, so what it says is theirs: no bot is told of it, and only they send it. */
+export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): boolean =>
+  context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
@@ -423,7 +426,7 @@ export class StoredDrafts implements Drafts {
     // A send that the owner had approved was without this file, so it is taken back.
     const now = this.changes(t, d, 'edit');
     const target = { ...(now.target as JsonObject), attachments: [...files, file] as unknown as Json[] };
-    const context = without(now.context, 'notSent', 'canSend');
+    const context = without(now.context, 'notSent', 'canSend', 'copies');
     const next = { ...now, context, target, rev: d.rev + 1, editedAt: this.#o.clock.now() };
     return { rev: this.save(t, next, { labels: unionLabels(this.labelsOf(t, d), labels) }).d.rev };
   }

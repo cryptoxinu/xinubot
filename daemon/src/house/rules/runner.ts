@@ -1,10 +1,11 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { pause } from '../../clock.ts';
-import type { Reader } from '../../engine/rows.ts';
+import { type Reader, isPaused } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { UpRecord } from '../../host/up.ts';
 import type { Clock } from '../../ports.ts';
 import { type Automation, type AutomationId, isTimed } from '../../scheduler/automation.ts';
+import { inForce } from '../../scheduler/holds.ts';
 import type { FireLater, TriggerHost } from '../../scheduler/module.ts';
 import { firstOf } from '../../scheduler/occurrences.ts';
 import { type JobInput, type JobOutput, type JobParts, isByHand } from '../../scheduler/registries.ts';
@@ -25,8 +26,9 @@ import { proposedOf } from './proposed.ts';
 import { allTargets } from './reach.ts';
 import { sentence } from './sentence.ts';
 import { nextSun } from './sun.ts';
+import { NO_ANSWER } from './still.ts';
 import { ruleIn } from './triggers.ts';
-import { type HouseRule, WINDOW } from './types.ts';
+import { type HouseRule, WINDOW, isSame } from './types.ts';
 import { holds } from './when.ts';
 
 /** An act that nobody answers is tried again, so often and this far apart (R-482, point 4). */
@@ -78,7 +80,7 @@ export class Runs {
             { text: 'At home: ' },
             { name: textOf(sentence(params as unknown as HouseRule, houseOf(this.#p.house, r))) },
           ],
-    ruleOf: (r, a, bot) => proposedOf(r, a, bot, { ...this.#p, p: this.#p.host().p }),
+    ruleOf: (r, a, at) => proposedOf(r, a, at, { ...this.#p, p: this.#p.host().p }),
   };
 
   #check(params: JsonObject, r: Reader, a: Automation): void {
@@ -115,18 +117,25 @@ export class Runs {
 
     const start = clock.now();
     const failed: Happened[] = [];
+    let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
     for (let n = 1; ; n++) {
       signal.throwIfAborted();
       const only: ReadonlySet<string> | null = again;
       const started = store().tx((t) => {
+        if (!this.#stands(t, i, params)) return null;
         const all = allTargets(acts, rule.except ?? [], houseOf(house, t));
         const mine = all.filter((x) => only === null || only.has(keyOf(x)));
         const targets = this.#open(t, mine, cause, first);
         const s = house.start(t, targets, cause);
-        if (n === 1) this.#beside(t, i, rule, { cause, isFirst: first === null });
+        if (n === 1 && !hasBegun) this.#beside(t, i, rule, { cause, isFirst: first === null });
         return s;
       });
+      if (started === null) {
+        // What was asked already and has not answered is told all the same: a door may be open.
+        failed.push(...silent);
+        break;
+      }
       await house.ended(started);
       const ended = store().readTx((r) =>
         started.steps.flatMap(({ target, outcome, row }): Happened[] => {
@@ -139,7 +148,7 @@ export class Runs {
       );
       const isSilent = ({ outcome }: Happened): boolean =>
         outcome?.result === 'no_answer' || outcome?.result === 'away';
-      const silent = ended.filter(isSilent);
+      silent = ended.filter(isSilent);
       failed.push(...ended.filter((h) => h.outcome?.result === 'refused' || h.outcome?.result === 'failed'));
       const left = start + n * TRY_MS - clock.now();
       const isOver = n === TRIES || clock.now() - start >= TRIES * TRY_MS;
@@ -151,8 +160,21 @@ export class Runs {
       if (left > 0) await pause(clock, left, signal);
     }
     if (failed.length === 0) return { result: 'nothing' };
-    return report(store().readTx((r) => this.#toldOf(r, i, failed)));
+    return {
+      ...report(store().readTx((r) => this.#toldOf(r, i, failed))),
+      ...(failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
+    };
   };
+
+  /** Whether this rule may still do something: it is on, nobody holds it, and it says what it said when this began. */
+  #stands(r: Reader, i: JobInput, params: JsonObject): boolean {
+    const s = findAutomation(r, idIn(i));
+    if (s?.enabled !== true || isPaused(r)) return false;
+    // That nobody answers is what the further tries are for.
+    if (s.holds.some((h) => h.cause !== NO_ANSWER)) return false;
+    const now = inForce(this.#p.host().p, r, s)?.job;
+    return now?.runner === 'house' && isSame(now.params, params);
+  }
 
   /**
    * What is still to be done: not what this start has done already, and nothing that somebody has set since, for his hand
@@ -213,8 +235,6 @@ export class Runs {
   /** What closes a way into the house or shuts a thing off rings, and all else that did not do it is one quiet line. */
   #toldOf(r: Reader, i: JobInput, failed: readonly Happened[]): Told[] {
     const rows = failed.map((h) => ({ h, part: readPart(r, h.part.id) }));
-    const isWatched = ({ part, ability, value }: Happened): boolean =>
-      isSafer(part.kind, ability, value, part.limits);
     const [watched, others] = [failed.filter(isWatched), failed.filter((h) => !isWatched(h))];
     const name = this.#nameIn(r, i);
     return [
@@ -256,6 +276,9 @@ export class Runs {
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
 
+/** What closes a way into the house or shuts a thing off. */
+const isWatched = ({ part, ability, value }: Happened): boolean =>
+  isSafer(part.kind, ability, value, part.limits);
 /** A card, and of what it tells. */
 interface Told {
   content: EngineContent;

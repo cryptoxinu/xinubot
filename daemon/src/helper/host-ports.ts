@@ -258,11 +258,12 @@ export function helperModule(o: {
       };
       const hostProbe: HostProbe = {
         async sample() {
-          const { loadPerCore, freeDiskBytes, freeOutsideBytes, memory } = await refresh(client);
+          const { loadPerCore, freeDiskBytes, freeOutsideBytes, diskBytes, memory } = await refresh(client);
           if (typeof loadPerCore !== 'number') throw new XinuError('tool_failed', 'the load is not a number');
           return {
             ...{ loadPerCore, freeDiskBytes },
             ...(freeOutsideBytes === undefined ? {} : { freeOutsideBytes }),
+            ...(diskBytes === undefined ? {} : { diskBytes }),
             ...(memory === undefined ? {} : { memory }),
           };
         },

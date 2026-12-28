@@ -22,7 +22,7 @@ import {
   movesRows,
   startsByItself,
 } from './kinds.ts';
-import { isOrdered } from './ordered-share.ts';
+import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -95,7 +95,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     tight.carries &&
     !onFloor &&
     isPromised(c, { ...start, tainted: tight.untrusted, conditions });
-  const isAsTold = isHeldBack && (o.asIfOrdered === true || isOrdered(c));
+  const order = isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null;
+  const isAsTold = isHeldBack && (o.asIfOrdered === true || order !== null);
   const need: Need = {
     tainted: tight.untrusted,
     disclosure: !told && (tight.disclosure === 'ask' || (isHeldBack && !isAsTold)),
@@ -159,7 +160,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
       }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
       ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
-      ...(isAsTold && c.a.order !== undefined ? { order: c.a.order } : {}),
+      ...(order === null ? {} : { order }),
     },
     log,
     limited: match.limited,

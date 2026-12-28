@@ -11517,16 +11517,29 @@ public struct HousePresenceRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// One pill of the sentence of a rule: its field, and the value of the choice.
+/// One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`.
 public struct HouseRulePatch: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
+  public var version: Int
   public var field: String
   public var value: JSONValue
 
-  public init(clientOpId: ClientOpId, field: String, value: JSONValue) {
+  public init(clientOpId: ClientOpId, version: Int, field: String, value: JSONValue) {
     self.clientOpId = clientOpId
+    self.version = version
     self.field = field
     self.value = value
+  }
+}
+
+/// Try it now: the first acts of a rule once. version: as in HouseRulePatch.
+public struct HouseRuleTry: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var version: Int
+
+  public init(clientOpId: ClientOpId, version: Int) {
+    self.clientOpId = clientOpId
+    self.version = version
   }
 }
 

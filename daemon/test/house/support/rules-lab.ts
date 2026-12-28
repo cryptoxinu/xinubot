@@ -1,11 +1,13 @@
 import type { TestContext } from 'node:test';
 import type { HouseCard, HouseView, ProposedRule } from '@xinu/proto';
 import type { DaemonModule } from '../../../src/host.ts';
+import type { UpRecord } from '../../../src/host/up.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import type { Ability, Value } from '../../../src/house/model.ts';
 import { houseModule } from '../../../src/house/module.ts';
 import { houseRulesModule } from '../../../src/house/rules/module.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { whyHandler } from '../../../src/house/rules/why.ts';
 import type { Automation } from '../../../src/scheduler/automation.ts';
 import type { FakeClock } from '../../support/fake-clock.ts';
 import { rest } from '../../support/engine-start.ts';
@@ -19,7 +21,12 @@ import { lines } from './program.ts';
 export const BERLIN = { label: 'Berlin', lat: 525, lon: 134, tz: 'Europe/Berlin' };
 
 /** The real store, engine, policy, bots, scheduler and house, over things that a test moves. No model is there. */
-export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
+export async function rulesLab(
+  t: TestContext,
+  has: (d: FakeDriver) => void,
+  /** What the record of being up says. Without it nobody knows how long the server was away. */
+  up?: Pick<UpRecord, 'known'>,
+) {
   let driver = null as FakeDriver | null;
   let host = null as FakeHost | null;
   /** The things and where the server is outlive the daemon. */
@@ -48,7 +55,10 @@ export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
     {
       modules: (dir) => [house(dir), houseRulesModule()],
       // Nothing here has an account of a maker.
-      wire: (h) => h.provide('connections', { inSpace: () => [] } as never),
+      wire(h) {
+        h.provide('connections', { inSpace: () => [] } as never);
+        if (up !== undefined) h.provide('upRecord', up);
+      },
     },
   );
   const { b } = lab;
@@ -82,8 +92,30 @@ export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
   const view = (): HouseView => b.read((r) => b.port('house').view(r));
   const cards = <T>(kind: string): (T & { id: string; state: string })[] =>
     b.cards(kind).map((c) => ({ ...(c.body as unknown as T), id: c.id, state: c.state }));
+  const houseCards = () => cards<HouseCard>('house');
   return {
-    ...{ lab, b, thread, view, enrolled },
+    ...{ lab, b, thread, view, enrolled, houseCards },
+    /** A talk that this device alone sees. */
+    privateTalk(device: string): string {
+      const id = b.thread('personal');
+      b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([device, id]));
+      return id;
+    },
+    /** The owner asks why something is as it is. Null: it is no such question. */
+    asks(words: string, threadId = thread): HouseCard | null {
+      const why = whyHandler({
+        ...{ house: b.port('house'), talk: () => b.port('houseTalk'), now: () => b.clock.now() },
+        ranBy: (r, id, there) => b.port('houseRules').ranBy(r, id, there),
+      });
+      const runId = b.say(threadId, words);
+      const answer = why(
+        { ...{ id: 'msg', words, threadId, runId }, ...{ bot: 'primary', space: 'personal' } },
+        { signal: new AbortController().signal, read: (fn) => b.read(fn) },
+      );
+      if (answer === 'pass' || !('handled' in answer)) return null;
+      b.tx((x) => answer.handled(x));
+      return houseCards().at(-1) ?? null;
+    },
     get driver() {
       return the(driver);
     },
@@ -99,13 +131,13 @@ export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
     log: () => b.read((r) => r.prepare('SELECT * FROM house_log ORDER BY id').all([])),
     lives: (): void => b.tx((x) => b.port('houseRules').place(x, BERLIN)),
     /** A bot has typed it. Nothing is on. */
-    wishes(name: string, rule: HouseRule, trigger?: Automation['trigger']) {
+    wishes(name: string, rule: HouseRule, trigger?: Automation['trigger'], threadId = thread) {
       const made = b.tx((x) =>
         b.port('houseRules').make(
           x,
           { name, rule, ...(trigger === undefined ? {} : { trigger }) },
           {
-            ...{ bot: 'primary', space: 'personal', threadId: thread, labels: NO_LABELS, provenance: 'bot' },
+            ...{ bot: 'primary', space: 'personal', threadId, labels: NO_LABELS, provenance: 'bot' },
           },
         ),
       );
@@ -116,8 +148,13 @@ export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
       return { ...made, id: card.id, shown };
     },
     /** And the owner taps "Turn it on", without a signature. */
-    async on(name: string, rule: HouseRule, trigger?: Automation['trigger']): Promise<string> {
-      const { id, slug } = this.wishes(name, rule, trigger);
+    async on(
+      name: string,
+      rule: HouseRule,
+      trigger?: Automation['trigger'],
+      threadId = thread,
+    ): Promise<string> {
+      const { id, slug } = this.wishes(name, rule, trigger, threadId);
       await b.accept(id, { plain: true });
       await rest();
       return slug;
@@ -145,7 +182,6 @@ export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
       await b.crashWith(async () => b.clock.jump(meanwhile));
       await ready();
     },
-    houseCards: () => cards<HouseCard>('house'),
     notices: () => cards<{ code: string; text: string }>('notice'),
     holds: (slug: string) => lab.stored(slug).holds.map((h) => h.cause),
   };

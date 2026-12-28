@@ -6,10 +6,10 @@ import MacCore
 public struct AppleImage: Equatable, Sendable {
   public var url: URL
   public var os: String
-  /// The smallest guest that it runs in.
-  public var needs: GuestSize
+  /// The smallest guest that it runs in. Nil: Apple's framework does not run it on this Mac.
+  public var needs: GuestSize?
 
-  public init(url: URL, os: String, needs: GuestSize) {
+  public init(url: URL, os: String, needs: GuestSize?) {
     self.url = url
     self.os = os
     self.needs = needs
@@ -36,13 +36,13 @@ public enum FirstEnd: Sendable {
 /// What making a guest needs of the framework and the net, or what a test plays of it.
 @MainActor public protocol MakingTools: AnyObject {
   typealias Percent = @MainActor (Int) -> Void
-  /// The newest that this Mac can run. Nil: there is none.
+  /// The newest that Apple offers for this Mac. Nil: there is none.
   func newest() async throws -> AppleImage?
   func fetch(_ image: AppleImage, to file: URL, _ percent: @escaping Percent) async throws
   /// Makes the whole set in `set` from the image, and gives the macOS that is in it. Never with more than `size`: that much
   /// was kept free, and no more.
   func install(
-    _ image: URL, into set: URL, size: GuestSize, _ percent: @escaping Percent
+    _ image: URL, into set: URL, size: GuestSize, diskBytes: Int, _ percent: @escaping Percent
   ) async throws -> String
   /// The guest of its first start, in a window at this Mac.
   func first(
@@ -78,8 +78,6 @@ public enum FirstEnd: Sendable {
   public struct Parts {
     var tools: any MakingTools
     var clock: any HostClock
-    /// Of this Mac. A guest that is newer does not start on it.
-    var hostOs: OperatingSystemVersion
     /// Bytes that are free where this folder lies. Nil: nobody can say.
     var free: @MainActor (URL) -> Int?
     var report: @MainActor (Report) -> Void
@@ -87,13 +85,12 @@ public enum FirstEnd: Sendable {
     var leave: @MainActor () -> Void
 
     public init(
-      tools: any MakingTools, clock: any HostClock, hostOs: OperatingSystemVersion,
+      tools: any MakingTools, clock: any HostClock,
       free: @escaping @MainActor (URL) -> Int? = GuestMaker.free,
       report: @escaping @MainActor (Report) -> Void, leave: @escaping @MainActor () -> Void
     ) {
       self.tools = tools
       self.clock = clock
-      self.hostOs = hostOs
       self.free = free
       self.report = report
       self.leave = leave
@@ -105,6 +102,7 @@ public enum FirstEnd: Sendable {
     let files: GuestFolder
     let kit: URL
     let size: GuestSize
+    let diskBytes: Int
     let login: GuestLogin
   }
 
@@ -123,11 +121,12 @@ public enum FirstEnd: Sendable {
   public func take(_ order: Order) {
     switch order {
     case .look: Task { await look() }
-    case .make(let attempt, let folder, let size, let kit, let login):
+    case .make(let attempt, let folder, let size, let diskBytes, let kit, let login):
       guard now == nil else { return }
       let files = GuestFolder(root: URL(filePath: folder, directoryHint: .isDirectory))
       let making = Making(
-        attempt: attempt, files: files, kit: URL(filePath: kit), size: size, login: login)
+        attempt: attempt, files: files, kit: URL(filePath: kit), size: size, diskBytes: diskBytes,
+        login: login)
       now = making
       Task { await make(making) }
       Task { await watch(making) }
@@ -144,7 +143,9 @@ public enum FirstEnd: Sendable {
   }
 
   private func look() async {
-    parts.report(.image(os: try? await parts.tools.newest()?.os))
+    let image = try? await parts.tools.newest()
+    // One that does not run here is none.
+    parts.report(.image(os: image?.needs == nil ? nil : image?.os))
     parts.leave()
   }
 
@@ -197,8 +198,9 @@ public enum FirstEnd: Sendable {
     guard let image = try? await tools.newest(), AppleImage.isApples(image.url) else {
       throw .noImage
     }
-    guard !Self.isNewer(image.os, than: parts.hostOs) else { throw .newer }
-    guard image.needs.memoryMb <= making.size.memoryMb, image.needs.cpus <= making.size.cpus else {
+    // Whether it runs here the framework knows, and no comparison of versions: it offers a Mac also newer ones than its own.
+    guard let needs = image.needs else { throw .refused }
+    guard needs.memoryMb <= making.size.memoryMb, needs.cpus <= making.size.cpus else {
       throw .larger
     }
     try check()
@@ -212,9 +214,9 @@ public enum FirstEnd: Sendable {
     say(.install, 0)
     let os: String
     do {
-      os = try await tools.install(files.image, into: files.fresh, size: making.size) {
-        self.count(.install, $0)
-      }
+      os = try await tools.install(
+        files.image, into: files.fresh, size: making.size, diskBytes: making.diskBytes
+      ) { self.count(.install, $0) }
     } catch { throw why(error, or: .install) }
     try check()
     // Apple says one thing of its image and the image another: then it is not the one that was looked at.
@@ -321,10 +323,5 @@ public enum FirstEnd: Sendable {
       percent > last || (step == .download && percent == 0)
     else { return }
     say(step, percent)
-  }
-
-  /// `os` as in "27.0.1". What nobody can read counts as newer.
-  static func isNewer(_ os: String, than host: OperatingSystemVersion) -> Bool {
-    !GuestFolder.supports(os, on: host)
   }
 }

@@ -1,4 +1,4 @@
-import type { Done, HousePresenceRequest, HouseRulePatch, Operation } from '@xinu/proto';
+import type { Done, HousePresenceRequest, HouseRulePatch, HouseRuleTry } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -23,13 +23,13 @@ export function mountRules(o: { maker: RuleMaker; starts: Starts; clock: Clock }
   });
   mount<RouteInput<HouseRulePatch>, Done>('PATCH /house/rules/{bot}/{slug}', {
     handle(t, q, c) {
-      o.maker.patch(t, idOf(q), q.body, c.deviceId);
+      o.maker.patch(t, idOf(q), q.body, { deviceId: c.deviceId, version: q.body.version });
       return DONE;
     },
   });
-  mount<RouteInput<Operation>, Done>('POST /house/rules/{bot}/{slug}/try', {
+  mount<RouteInput<HouseRuleTry>, Done>('POST /house/rules/{bot}/{slug}/try', {
     handle(t, q, c) {
-      o.maker.tries(t, idOf(q), c.deviceId);
+      o.maker.tries(t, idOf(q), { deviceId: c.deviceId, version: q.body.version });
       return DONE;
     },
   });

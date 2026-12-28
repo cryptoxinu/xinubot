@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { HouseCard } from '@xinu/proto';
 import type { Value } from '../../../src/house/model.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
 import { houseOf } from '../../../src/house/rules/place.ts';
 import { sentence } from '../../../src/house/rules/sentence.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
-import { whyHandler } from '../../../src/house/rules/why.ts';
-import { codeIs } from '../../support/temp-store.ts';
+import type { AutomationId } from '../../../src/scheduler/automation.ts';
+import type { Tx } from '../../../src/store/index.ts';
+import { automation } from '../../support/automations.ts';
+import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
 import { DAY, HOUR, MINUTE } from '../../support/scheduler-lab.ts';
 import { type FakeDriver, prt } from '../support/fake-house.ts';
 import { BERLIN, type RulesLab, rulesLab } from '../support/rules-lab.ts';
@@ -258,20 +259,7 @@ test('K58: why the hall light went on is answered from the log, and the name of 
   await l.on(name, { when: MOTION, do: [power(HALL, 'on')] });
   await l.tells(SENSOR, 'sensor', moves(true));
   const acts = l.acts().length;
-  const why = whyHandler({
-    ...{ house: l.b.port('house'), talk: () => l.b.port('houseTalk'), now: () => l.b.clock.now() },
-    ranBy: (r, id) => l.b.port('houseRules').ranBy(r, id),
-  });
-  const asks = (words: string): HouseCard | null => {
-    const runId = l.b.say(l.thread, words);
-    const answer = why(
-      { ...{ id: 'msg', words, threadId: l.thread, runId }, ...{ bot: 'primary', space: 'personal' } },
-      { signal: new AbortController().signal, read: (fn) => l.b.read(fn) },
-    );
-    if (answer === 'pass' || !('handled' in answer)) return null;
-    l.b.tx((x) => answer.handled(x));
-    return l.houseCards().at(-1) ?? null;
-  };
+  const asks = (words: string) => l.asks(words);
   for (const words of [
     ...['Why did the hall light go on?', 'why is the hall light on', 'Who turned on the hall light?'],
     'who turned the hall light on today?',
@@ -296,7 +284,7 @@ test('house.rules: a pill changes one field with no model, a wrong one is refuse
   const patch = (field: string, value: unknown) =>
     l.b.route('PATCH /house/rules/{bot}/{slug}', {
       params,
-      body: { clientOpId: `op-${field}`, field, value },
+      body: { clientOpId: `op-${field}`, version: l.lab.stored(slug).version, field, value },
     });
   await patch('do.0', { ability: 'level', value: 60 });
   const now = l.b.proposals('automation');
@@ -305,7 +293,10 @@ test('house.rules: a pill changes one field with no model, a wrong one is refuse
   await assert.rejects(patch('do.0', { ability: 'level', value: 600 }), codeIs('invalid_argument'));
   await assert.rejects(patch('when', { sun: 'set', offset: 0 }), codeIs('invalid_argument'));
 
-  await l.b.route('POST /house/rules/{bot}/{slug}/try', { params, body: { clientOpId: 'op-try' } });
+  await l.b.route('POST /house/rules/{bot}/{slug}/try', {
+    params,
+    body: { clientOpId: 'op-try', version: l.lab.stored(slug).version },
+  });
   await l.passes(2_000, 500);
   assert.deepEqual(l.acts(), ['act level 60']);
   assert.ok(l.houseCards().at(-1)?.undo !== undefined, 'the card has a way back');
@@ -336,4 +327,113 @@ test('house.rules: a still day with forty devices and three rules asks no model,
   assert.equal(l.driver.asked.length, before, 'things that tell by themselves are asked nothing');
   assert.equal(fired(), began);
   assert.deepEqual(l.lab.runs(), []);
+});
+
+test('house.rules: what the owner turned on with a tap is theirs, and no bot puts another version in its place without them', async (t) => {
+  const l = await lab(t);
+  const slug = await l.on('Evening', { when: MOTION, do: [power(HALL, 'on')] });
+  const { approvedVersion, approvedDigest } = l.lab.stored(slug);
+  // It would need no yes if nothing were there under this name.
+  const other = automation({ slug, name: 'Evening', provenance: 'bot' });
+  const from = { bot: 'primary', by: 'bot', provenance: 'bot', labels: NO_LABELS, given: [] } as const;
+  const isFree = (slug_: string): boolean =>
+    l.b.read((r) => l.lab.versions.free(r, { ...other, slug: slug_ }, from));
+  assert.deepEqual([isFree('another'), isFree(slug)], [true, false]);
+  const made = l.lab.propose(other, from);
+  assert.equal(made.free, false);
+  assert.equal(l.b.proposals('automation').length, 1, 'it waits for the owner');
+  const now = l.lab.stored(slug);
+  assert.deepEqual(
+    [now.approvedVersion, now.approvedDigest, now.enabled],
+    [approvedVersion, approvedDigest, true],
+  );
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.deepEqual(l.acts(), ['act power "on"'], 'the rule of the owner goes on');
+});
+
+for (const [how, stop] of [
+  ['switched off', (l, x, id) => l.lab.versions.disable(x, id)],
+  ['held', (l, x, id) => void l.b.port('holds').add(x, id, 'owner')],
+] as [string, (l: RulesLab, x: Tx, id: AutomationId) => void][])
+  test(`house.trouble: a rule that is ${how} between two tries asks no more, and what may stand open is told`, async (t) => {
+    const l = await lab(t);
+    const slug = await l.on('Night', {
+      when: MOTION,
+      do: [{ part: prt(DOOR), ability: 'lock', value: 'locked' }],
+    });
+    l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+    await l.tells(SENSOR, 'sensor', moves(true));
+    assert.equal(l.acts().length, 1);
+    l.b.tx((x) => stop(l, x, { bot: 'primary', slug }));
+    await l.passes(MINUTE, 1_000);
+    assert.equal(l.acts().length, 1, 'no further try');
+    assert.equal(l.notices().filter((n) => n.code === 'house_not_safe').length, 1);
+  });
+
+test('house.trouble: a scene that a rule has set starts the rules that wait for it once, also when a restart cuts the rule off', async (t) => {
+  const l = await lab(t);
+  const scene = `grp_${'9'.padStart(26, '0')}`;
+  const members = [{ part: prt(HALL), set: [{ ability: 'power', value: 'on' }] }];
+  l.b.tx((x) =>
+    x
+      .prepare("INSERT INTO house_groups VALUES (?, 'Evening', 'scene', ?, 1)")
+      .run([scene, JSON.stringify(members)]),
+  );
+  await l.on('One', { when: MOTION, do: [{ scene }] });
+  const two = await l.on('Two', { when: { scene }, do: [power(FISH, 'off')] });
+  l.driver.answers.set(prt(HALL), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.lab.all(two).length, 1);
+  const tried = l.acts().filter((x) => x === 'act power "on"').length;
+  await l.dies();
+  await l.passes(MINUTE, 1_000);
+  assert.ok(l.acts().filter((x) => x === 'act power "on"').length > tried, 'the first rule goes on');
+  assert.equal(l.lab.all(two).length, 1);
+});
+
+test('house.rules: what a rule does never starts that rule itself', async (t) => {
+  const l = await lab(t);
+  const slug = await l.on('Blink', {
+    when: { state: prt(HALL), ability: 'power', is: 'on' },
+    do: [power(HALL, 'off')],
+    then: { after: 5, do: [power(HALL, 'on')] },
+  });
+  await l.tells(HALL, 'power', 'on', 'switch');
+  await l.passes(MINUTE, 1_000);
+  assert.deepEqual(l.acts(), ['act power "off"', 'act power "on"']);
+  assert.equal(l.is(HALL, 'power'), 'on');
+  assert.deepEqual(l.holds(slug), []);
+});
+
+test('K58: asked while the act of a rule is not confirmed yet, the answer names the rule and never says that there is no record', async (t) => {
+  const l = await lab(t);
+  await l.on('Evening', {
+    when: MOTION,
+    do: [power(HALL, 'on'), { part: prt(DOOR), ability: 'lock', value: 'locked' }],
+  });
+  for (const n of [HALL, DOOR]) l.driver.answers.set(prt(n), () => Promise.resolve('sent'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.deepEqual(
+    l.log().flatMap((x) => (String(x['cause']).startsWith('rule:') ? [x['result']] : [])),
+    ['sent', 'sent'],
+  );
+  assert.equal(l.is(HALL, 'power'), 'on', 'its tile says so');
+  const because = 'because “Evening” ran when Hall sensor sees motion';
+  assert.match(
+    l.asks('why is the hall light on?')?.line ?? '',
+    new RegExp(`all light went on at \\d\\d:\\d\\d ${because}\\.$`),
+  );
+  // Of a lock nothing is taken for done before it says so itself.
+  assert.equal(l.is(DOOR, 'lock'), 'unlocked');
+  assert.match(
+    l.asks('why is the front door locked?')?.line ?? '',
+    new RegExp(
+      `ront door was asked to lock at \\d\\d:\\d\\d ${because}, and has not said yet that it did\\.$`,
+    ),
+  );
+  await l.tells(DOOR, 'lock', 'locked');
+  assert.match(
+    l.asks('why is the front door locked?')?.line ?? '',
+    new RegExp(`ront door was locked at \\d\\d:\\d\\d ${because}\\.$`),
+  );
 });

@@ -37,7 +37,9 @@ export type MetaKey =
   | `link_picture:${string}`
   | `blob_upload:${string}`
   /** Which conversation a chat was opened to answer (L13b). */
-  | `reply_to:${string}`;
+  | `reply_to:${string}`
+  /** Whatever is drafted in this chat the owner sees first (L13b). */
+  | `see_first:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);

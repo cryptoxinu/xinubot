@@ -109,6 +109,21 @@ import Testing
     #expect(try leftovers.isEmpty)
   }
 
+  @Test func aNewDiskTakesItsVolumeButForTheCopiesAndTheRest() throws {
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: nil) == 50 << 30, "in the data folder")
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: 64_000_000_000) == 50 << 30)
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: 20_000_000_000) == 50 << 30)
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: 250_000_000_000) == 223 << 30)
+  }
+
+  @Test func theLengthOfADiskIsReadFromTheOneThatStands() throws {
+    let new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
+    #expect(new.diskBytes == nil)
+    let disk = guest.live.appending(path: GuestFolder.disk)
+    #expect(truncate(disk.path(), 50 << 30) == 0)
+    #expect(guest.diskBytes == 50 << 30, "an older one stays as it was made")
+  }
+
   @Test func aGuestIsNoneUntilItIsWholeAndThenItHasItsCopy() throws {
     let new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
     try new.begin()

@@ -14,7 +14,7 @@ import { type Placing, chosenFor } from './placing.ts';
 import { targetBuilder } from './ports.ts';
 import { peopleIn, retarget } from './retarget.ts';
 import type { StyleEvents } from './style-events.ts';
-import type { Account, Draft, Recipient } from './types.ts';
+import type { Account, Draft, DraftContext, Recipient } from './types.ts';
 import { without } from './without.ts';
 
 export interface EditorParts {
@@ -66,9 +66,9 @@ export function draftEditor(o: EditorParts): Editor {
     const context = [
       ['claim_open', open.length > 0, open.join('. ')] as const,
       ['other_language', !known] as const,
-    ].reduce((c, [flag, on, note]) => flagged(c, flag, on, note), {
-      ...without(moved.context, 'notSent', 'canSend'),
-      ...{ missing, untouched: text === modelText },
+    ].reduce<DraftContext>((c, [flag, on, note]) => flagged(c, flag, on, note), {
+      ...without(moved.context, 'notSent', 'canSend', 'copies'),
+      ...{ missing, untouched: text === modelText, touched: true as const },
       ...(typeof target['subject'] === 'string' ? { subject: target['subject'] } : {}),
     });
     const { d: saved } = drafts.save(

@@ -196,6 +196,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
+          codeOff: (module) => h.health().find((x) => x.module === module)?.code,
           deltas: () => h.optional('deltas'),
           pickModels,
           choice,

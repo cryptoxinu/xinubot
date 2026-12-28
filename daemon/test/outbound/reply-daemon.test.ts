@@ -10,12 +10,9 @@ import { lineIn } from '../support/fake-mail/arrived.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { allowMail, draftOnPhone, mailDaemon, sameInternet } from '../support/mail-daemon.ts';
-import { DANA, says } from '../support/mail-desk.ts';
-import { mandateApp } from '../support/mandate-app.ts';
+import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
-import { ownTexts } from '../support/own-texts.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR = 60 * 60_000;
 const WROTE = 'The plan comes tomorrow, and I will send it to you then.';
@@ -23,27 +20,16 @@ const call = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
 
-/** Dana is a customer, the owner has said so, and the voice for customers knows how the owner writes. */
-function knowsDana(d: WholeDaemon): void {
-  d.store.tx((tx) => {
-    const files = Object.entries(ownTexts()).map(([path, text]) => ({ path, text }));
-    const actor = { kind: 'system', job: 'test' } as const;
-    d.host.port('homeRepo').commitIn(tx, { verb: 'edit', files, origin: 'owner', actor });
-    tx.prepare(
-      `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
-       VALUES (?, 'work', 'person', 'Dana Reed', ?, 'customer', 1, 'owner', '{}', 0)`,
-    ).run([`ent_${'DANA'.padStart(26, '0')}`, JSON.stringify([DANA])]);
-  });
-}
-
-test('daemon.reply: a mail of the morning becomes a draft, waits without a grant, goes by a signed one, and a kill sends no second', async (t) => {
+test('daemon.reply: a mail of the morning becomes a draft that only the owner sends, a signed grant lets one go from another talk, and a kill sends no second', async (t) => {
   const turns: Turn[] = [];
+  let wrote = WROTE;
   const x = await mailDaemon(
     t,
     (seen) =>
       /^BRIEF /m.test(textOf(seen))
-        ? says(JSON.stringify({ text: WROTE, missing: [] }))
-        : (turns.shift() ?? says('Done.')),
+        ? says(JSON.stringify({ text: wrote, missing: [] }))
+        : // A question without tools is one of the daemon's own, and takes no turn of the bot.
+          ((seen.tools.length > 0 ? turns.shift() : undefined) ?? says('Done.')),
     { spaces: ['personal', 'work'] },
   );
   const { d, mails } = x;
@@ -120,40 +106,38 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
   assert.ok(first.text.includes(WROTE));
   assert.equal(first.grantMaySend, true, JSON.stringify([first.flags, first.notes]));
 
-  // -- The bot is to send it, and nothing allows that: it waits for the owner.
+  // -- The owner signs that this bot may answer there. What they asked to see waits for them all the same.
+  await mayAnswerDana(d, account, 't-1');
   const send = (): Turn => {
     const { draftId, rev } = draft();
     return call('draft_message', { ...letter, intent: 'send_if_allowed', replaces: { draftId, rev } });
   };
-  turns.push(send());
-  assert.equal(await d.ask(chat, 'Send it if you may.'), 'needs_owner', d.lines.slice(-8).join(''));
+  turns.push(send(), says('It is on the card.'));
+  assert.equal(await d.ask(chat, 'Send it if you may.'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(draft().grantMaySend, true);
   assert.deepEqual([draft().state, mails.taken, d.rows('SELECT id FROM actions')], ['open', [], []]);
+  await d.phone.answer(draft().cardId, { action: 'discard', rev: draft().rev });
 
-  // -- The owner signs that this bot may answer there, and the daemon is killed when the mail has just gone.
-  const sheets = mandateApp(d, d.phone);
-  const subject = { kind: 'conversation', account, conversation: 't-1', recipients: [DANA] };
-  const offer = await sheets.stage({
-    ...{ space: 'work', everyday: true },
-    add: [
-      {
-        ...{ tool: 'draft_message', operation: 'send', subject },
-        ...{ coversTainted: true, coversDisclosure: true },
-      },
-    ],
-  });
-  await sheets.confirm(sheets.sign(offer));
+  // -- In a talk as any other it goes by that, and the daemon is killed when the mail has just gone.
+  wrote = 'The plan is with you tomorrow, as I said.';
+  const { thread: opened } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const { id: talk } = opened as { id: string };
+  turns.push(call('draft_message', letter), says('It is on the card.'));
+  assert.equal(await d.ask(talk, 'Answer Dana that the plan comes tomorrow.'), 'succeeded');
   const { cardId } = draft();
+  assert.equal(turns.length, 0);
   turns.push(send());
   const folder = join(dirname(d.root), 'authority');
   mkdirSync(folder);
   const env = sameInternet(x.web, folder);
   await d.phone.snapshot();
   const running = await d.asProcess({ ...env, XINU_FAULT: 'after_effect_call:1' });
-  const { runId } = await d.phone.send(chat, 'Now you may. Send it.');
+  const { runId } = await d.phone.send(talk, 'Now you may. Send it.');
   // A run that comes to rest has sent nothing, and then no kill comes either.
   const rests = d.settled(runId as string).catch(() => running.ended);
   const end = await Promise.race([running.ended, rests]);
-  assert.deepEqual(end, { code: null, signal: 'SIGKILL' });
+  const heard = d.script.seen.slice(-3).map((s) => textOf(s).slice(-1200));
+  assert.deepEqual(end, { code: null, signal: 'SIGKILL' }, heard.join('\n--\n'));
   assert.equal(mails.taken.length, 1);
 
   // -- The next one looks in the mailbox, and sends nothing again.
@@ -163,7 +147,7 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
   assert.ok(mails.asked.slice(before).every((a) => a.method === 'GET'));
   const [mail, ...more] = mails.taken;
   assert.equal(more.length, 0);
-  assert.ok(mail?.text.includes(WROTE));
+  assert.ok(mail?.text.includes(wrote));
   assert.deepEqual(
     ['To', 'Cc', 'Subject', 'In-Reply-To'].map((n) => lineIn(mail?.lines ?? [], n)),
     [DANA, undefined, 'Re: The plan', '<m-1@mail.example>'],

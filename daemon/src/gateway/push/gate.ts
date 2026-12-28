@@ -36,6 +36,8 @@ const WORTH_KNOWING = new Set([
   'connection_broke',
   // Every bot stands still after a way back, and only the owner can help.
   'update_rest_waits',
+  // Days before anything stops, so that there is time to make room.
+  'disk_filling',
   ...['sandbox_off', 'held_summary', 'away_report'],
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',

@@ -85,7 +85,7 @@ test('question-restart: a question waits through a restart, and its answer is wh
   assert.deepEqual(approvals, [], 'an answer approves nothing');
 });
 
-test('question: a message instead of an answer, and no answer at all, close the card', async (t) => {
+test('question: a message instead of an answer closes the card, and no time does', async (t) => {
   const { x, question, lastResult } = await loop(t);
   const thread = x.thread();
   x.script.add(ask({ prompt: 'Which day?' }));
@@ -99,12 +99,17 @@ test('question: a message instead of an answer, and no answer at all, close the 
 
   x.script.add(ask({ prompt: 'And the car?' }));
   const second = await x.ask(thread, 'Book a car');
-  x.script.add(says('Nobody said'));
-  await x.clock.jump(25 * HOUR);
+  for (const hours of [25, 40 * 24]) {
+    await x.clock.jump(hours * HOUR);
+    await rest();
+    assert.deepEqual([question().state, x.run(second).state], ['open', 'needs_owner'], `${hours} hours`);
+  }
+  x.script.add(says('The small one'));
+  x.tx((tx) => answerCard(tx, question().id, 'A small one'));
   await rest();
   await x.settled(second);
-  assert.equal(question().state, 'expired');
-  assert.match(lastResult(), /"status":"expired"/);
+  assert.equal(x.run(second).state, 'succeeded');
+  assert.match(lastResult(), /"status":"answered","text":"A small one"/);
 });
 
 test('question: what is missing is a list that an app can act on', async (t) => {

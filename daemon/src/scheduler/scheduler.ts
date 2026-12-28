@@ -585,9 +585,12 @@ export class Scheduler {
     const threadId = store.tx((t) => {
       const [o, s] = [readOccurrence(t, occurrence), findAutomation(t, f.s)];
       if (o.state !== 'due') return null;
-      // Somebody stopped it meanwhile, so nothing that it found is told.
+      // Somebody stopped it meanwhile, so nothing that it found is told, but for what is not safe now.
       if (s?.enabled !== true || s.holds.length > 0) {
-        move(this.#p, t, o.id, 'skipped', { reason: s?.enabled === true ? 'held' : 'disabled' });
+        const over = s?.enabled === true ? 'held' : 'disabled';
+        if (s !== null && found?.is === 'job' && found.toldIfStopped === true)
+          return this.#outcomes.found(t, { ...f, s }, { ...found, over });
+        move(this.#p, t, o.id, 'skipped', { reason: over });
         return null;
       }
       const now = { ...f, s };

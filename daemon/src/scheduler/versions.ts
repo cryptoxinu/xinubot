@@ -100,6 +100,8 @@ export interface Proposed {
   /** What waits for the owner's signature. */
   proposalId?: string;
 }
+/** Whether whoever asks sees this talk. */
+export type ShowsTalk = (threadId: string) => boolean;
 /** What the tool, the routes, L41 and L92 make automations with. */
 export interface Automations {
   propose(t: Tx, a: Automation, from: Asked): Proposed;
@@ -109,10 +111,15 @@ export interface Automations {
   offers(r: Reader): { id: AutomationId; space: string; proposalId: string; offer: Offered }[];
   /** Such an offer has no reason any more. */
   withdraw(t: Tx, proposalId: string): void;
-  /** The version that waits for the owner, or else the one in force. */
-  latest(r: Reader, id: AutomationId): Automation | null;
-  /** The owner changes one thing of the version that waits, or else of the one in force. */
-  edit(t: Tx, id: AutomationId, change: (a: Automation) => Automation, deviceId: string): Proposed;
+  /** The version that waits for the owner, if `shows` its talk, or else the one in force. */
+  latest(r: Reader, id: AutomationId, shows: ShowsTalk): { a: Automation; version: number } | null;
+  /** The owner changes one thing of that version. */
+  edit(
+    t: Tx,
+    id: AutomationId,
+    change: (a: Automation) => Automation,
+    from: { deviceId: string; shows: ShowsTalk },
+  ): Proposed;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -142,8 +149,11 @@ interface Waiting {
 const waitingOf = (p: Pick<Proposal, 'change'>): Waiting | null =>
   (p.change as { automation?: Waiting } | null)?.automation ?? null;
 /** What a new version would take away: something that the owner made or signed, which no bot does without a word (rule 50). */
-const isOwners = (s: Stored): boolean =>
-  s.provenance !== 'bot' || (s.approvedVersion !== null && s.authority?.by !== 'free');
+const isOwners = (s: Stored, now: Automation | null): boolean =>
+  s.provenance !== 'bot' ||
+  (s.approvedVersion !== null && s.authority?.by !== 'free') ||
+  // No bot turns such a one on, so the owner has.
+  (now !== null && takesTap(now, s.bot));
 /** The holds that a signature on "enable" ends (rule 29), with those that this lane set and nobody else ends. */
 const ENDED_BY_ENABLE = [
   ...['owner', 'budget', 'failures', 'restore', 'mandate', 'check_failed', 'model', 'device', LOOP],
@@ -276,7 +286,7 @@ export class Versions implements Automations, AutomationDigests {
     // Switching on a held template takes the enable sheet, even when its work is free.
     if (from.by === 'owner' && from.provenance === 'template' && s !== null && s.holds.length > 0)
       return false;
-    if (from.by === 'bot' && s !== null && isOwners(s)) return false;
+    if (from.by === 'bot' && s !== null && isOwners(s, inForce(this.#p, r, s))) return false;
     if (s !== null && this.opens(r, s, from)) return false;
     return !this.#counts(s, from) || freeMade(r, from.bot, this.#p.clock.now()) < FREE_A_DAY;
   }
@@ -345,7 +355,10 @@ export class Versions implements Automations, AutomationDigests {
     const { offer } = from;
     const isQuiet = offer !== undefined && from.threadId === undefined;
     const shown = offer === undefined ? sheet : `${offer.line}\n\n${sheet}`;
-    const rule = findJob(a.job?.runner ?? '')?.ruleOf?.(t, a, id.bot);
+    const rule = findJob(a.job?.runner ?? '')?.ruleOf?.(t, a, {
+      ...{ bot: id.bot, version },
+      ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
+    });
     const proposalId = this.#proposals().queue(t, {
       ...{ kind: 'automation', target: path, origin: this.#origin(from) },
       spaces: isQuiet ? [] : [a.delivery.space],
@@ -519,14 +532,21 @@ export class Versions implements Automations, AutomationDigests {
   waitingSheet(
     r: Reader,
     id: AutomationId,
-    /** Whether whoever reads it sees the talk that asked for it. */
-    shows: (threadId: string) => boolean = () => true,
+    shows: ShowsTalk = () => true,
   ): { sheet: AutomationSheet; proposalId: string } | null {
+    const found = this.#shown(r, id, shows);
+    if (found === null) return null;
+    const a = textIn(found.p);
+    return {
+      sheet: this.#withText(r, this.sheetOf(r, a, id.bot, found.w.version), a),
+      proposalId: found.p.id,
+    };
+  }
+  #shown(r: Reader, id: AutomationId, shows: ShowsTalk): { p: Proposal; w: Waiting } | null {
     const [p] = this.#waiting(r, id);
     const w = p === undefined ? null : waitingOf(p);
     if (p === undefined || w === null || (w.threadId !== undefined && !shows(w.threadId))) return null;
-    const a = textIn(p);
-    return { sheet: this.#withText(r, this.sheetOf(r, a, id.bot, w.version), a), proposalId: p.id };
+    return { p, w };
   }
   withdraw(t: Tx, proposalId: string): void {
     this.#proposals().lapse(t, proposalId);
@@ -650,14 +670,23 @@ export class Versions implements Automations, AutomationDigests {
     this.put(t, a, from, why, { version: s.approvedVersion ?? s.version });
   }
 
-  latest(r: Reader, id: AutomationId): Automation | null {
-    const [p] = this.#waiting(r, id);
-    return p === undefined ? inForce(this.#p, r, id) : textIn(p);
+  latest(r: Reader, id: AutomationId, shows: ShowsTalk): { a: Automation; version: number } | null {
+    const found = this.#shown(r, id, shows);
+    if (found !== null) return { a: textIn(found.p), version: found.w.version };
+    const a = inForce(this.#p, r, id);
+    if (a === null) return null;
+    const s = readStored(r, id);
+    return { a, version: s.approvedVersion ?? s.version };
   }
-  edit(t: Tx, id: AutomationId, change: (a: Automation) => Automation, deviceId: string): Proposed {
-    const [p] = this.#waiting(t, id);
-    const w = p === undefined ? null : waitingOf(p);
-    if (p !== undefined && w !== null) {
+  edit(
+    t: Tx,
+    id: AutomationId,
+    change: (a: Automation) => Automation,
+    { deviceId, shows }: { deviceId: string; shows: ShowsTalk },
+  ): Proposed {
+    const found = this.#shown(t, id, shows);
+    if (found !== null) {
+      const { p, w } = found;
       const a = textIn(p);
       return this.propose(t, change(a), {
         ...{ bot: id.bot, by: 'owner', deviceId, isDraft: true, provenance: a.provenance },

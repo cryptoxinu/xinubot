@@ -523,6 +523,25 @@ test('executor.draft_stands: while its card is open, a send that came to nothing
     }
     await m.w.end();
   });
+  await t.test('a later try has sent it, or is sending it: that is what is told', async (t) => {
+    const later = [
+      ['sent', 'resolved', /has been sent since, from its card\. Do not write it or send it again/],
+      ['sending', 'open', /is on its way at this moment/],
+    ] as const;
+    for (const [state, card, says] of later) {
+      const m = await mailOnCard(t);
+      over(m.x, m.id, 'stricter');
+      m.x.tx((tx) => {
+        tx.prepare('UPDATE drafts SET state = ?, action_id = NULL').run([state]);
+        tx.updateCard(CARD, card === 'open' ? { state: card } : { state: card, resolvedBy: null });
+      });
+      for (const text of [textIn(await m.now()), m.later()]) {
+        assert.match(text, says);
+        assert.doesNotMatch(text, /was not done|did not happen|still on a card/);
+      }
+      await m.w.end();
+    }
+  });
   await t.test('a restore: what went out after the backup was made is not in its data', async (t) => {
     for (const allowed of [false, true]) {
       const m = await mailOnCard(t);

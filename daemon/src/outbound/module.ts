@@ -67,7 +67,8 @@ function build(h: Host): { repair: () => void; stop: () => void } {
     audit: () => h.port('audit'),
   });
   const effect = sendEffect({ store, drafts, policy });
-  registerEffect(heldToDraft(effect, drafts));
+  const voices = () => h.port('voices');
+  registerEffect(heldToDraft(effect, { store, clock, drafts, voices }));
   onActionState(SEND.tool, SEND.operation, (t, a) => follow.follow(t, a));
   h.extend('drafts', (d) => {
     d.onChange((t, draft, change) => {
@@ -81,10 +82,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
     ...([SEND.tool, SEND.operation, null] as const),
     floorsOfSend((account, handle) => contacts().isFirstContact(account, handle, [])),
   );
-  mount(
-    'POST /drafts/{id}/prepare',
-    prepareRoute({ ...{ store, clock, log, drafts, policy, effects }, voices: () => h.port('voices') }),
-  );
+  mount('POST /drafts/{id}/prepare', prepareRoute({ store, clock, log, drafts, policy, effects, voices }));
   const taps = sendTaps({
     store,
     log,
@@ -102,10 +100,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   registerSettling(handoffs.settle);
   registerAnswerRef('handoff', (t, id, deviceId) => ({ ...handoffs.words(t, id, deviceId) }));
   registerSendIfAllowed(
-    sendIfAllowedBy({
-      ...{ store, clock, log, drafts, policy, effects, states, effect },
-      voices: () => h.port('voices'),
-    }),
+    sendIfAllowedBy({ store, clock, log, drafts, policy, effects, states, effect, voices }),
   );
   h.provide('handoffs', handoffs);
   h.provide('replyDrafts', { start: (t, i) => startReplyDraft(t, h, i) });

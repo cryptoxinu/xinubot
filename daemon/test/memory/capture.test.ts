@@ -382,7 +382,14 @@ test('capture.no_double: two things that can both be so stand side by side, and 
     s.writer = finds(item({ predicate, value, updates: row(old) }));
     await s.say(chat, text);
   }
-  assert.deepEqual(inForce(s), [
+  // Of health the owner says it themselves.
+  const [card, ...more] = s.cards();
+  assert.deepEqual(more, []);
+  const [yes = ''] = (card?.body['options'] ?? []) as string[];
+  await s.tap(card?.id ?? '', yes);
+  // What stood beside another keeps its own key once it is the only one.
+  const keys = inForce(s).map((x) => x.replace(/dentist_~\w+/, 'dentist'));
+  assert.deepEqual(keys, [
     ...[`owner | child/${valueKey('Leo')} | Leo`, `owner | child/${valueKey('Max')} | Max`],
     ...['owner | doctor | Dr Moss', 'owner | doctor/dentist | Dr Orr'],
     `owner | preference/${valueKey('coffee')} | coffee`,

@@ -164,12 +164,24 @@ public struct ActionStateChanged: Codable, Sendable, Equatable {
   public var state: ActionState
   public var receipt: Receipt?
   public var receiptLevel: ReceiptLevel?
+  public var ordered: OrderedBy?
 
-  public init(actionId: ActionId, state: ActionState, receipt: Receipt? = nil, receiptLevel: ReceiptLevel? = nil) {
+  public init(actionId: ActionId, state: ActionState, receipt: Receipt? = nil, receiptLevel: ReceiptLevel? = nil, ordered: OrderedBy? = nil) {
     self.actionId = actionId
     self.state = state
     self.receipt = receipt
     self.receiptLevel = receiptLevel
+    self.ordered = ordered
+  }
+}
+
+public struct OrderedBy: Codable, Sendable, Equatable {
+  public var messageId: MessageId
+  public var text: String
+
+  public init(messageId: MessageId, text: String) {
+    self.messageId = messageId
+    self.text = text
   }
 }
 

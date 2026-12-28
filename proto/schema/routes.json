@@ -6019,14 +6019,25 @@
       }
     },
     "HouseRulePatch": {
-      "description": "One pill of the sentence of a rule: its field, and the value of the choice.",
+      "description": "One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "field", "value"],
+      "required": ["clientOpId", "version", "field", "value"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "integer", "minimum": 1 },
         "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
         "value": { "x-json": true, "x-maxSize": 8000 }
+      }
+    },
+    "HouseRuleTry": {
+      "description": "Try it now: the first acts of a rule once. version: as in HouseRulePatch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "integer", "minimum": 1 }
       }
     },
     "HouseSceneRequest": {
@@ -7433,7 +7444,7 @@
     "POST /house/rules/{bot}/{slug}/try": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
+      "request": { "$ref": "#/$defs/HouseRuleTry" },
       "response": { "x-json": true }
     },
     "POST /house/remove": {
