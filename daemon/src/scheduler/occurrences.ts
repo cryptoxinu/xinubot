@@ -383,6 +383,11 @@ export const begin = (p: Parts, t: Tx, id: string): boolean =>
 /** It waits for its turn again, with whatever is one with it. */
 export const giveBack = (t: Tx, id: string): void =>
   void t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([id]);
+/** Its run counts for nothing: it waits for another one. */
+export const runAgain = (t: Tx, id: string): void =>
+  void t
+    .prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?")
+    .run([id]);
 /** What was at work when the daemon stopped begins again. */
 export function takeBack(t: Tx): void {
   t.prepare("UPDATE occurrences SET started_at = NULL WHERE state = 'due' AND started_at IS NOT NULL").run(

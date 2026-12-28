@@ -4,8 +4,9 @@ import { openPeriods } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
+import type { Tool } from '../tools/types.ts';
 import { type Automation, type AutomationId, runsADay, runsWithoutTools } from './automation.ts';
-import { threadFor } from './delivery.ts';
+import { RESULTS, threadFor } from './delivery.ts';
 import { labelsOfAll, move, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { causeOf } from './registries.ts';
@@ -84,6 +85,27 @@ function readThere(p: Parts, t: Tx, runId: string, { privateSources }: Labels): 
 export function isWithoutTools(r: Reader, runId: string): boolean {
   const run = r.prepare('SELECT link_tools FROM runs WHERE id = ?').get([runId]);
   return run?.['link_tools'] === '[]';
+}
+
+/** What a run tells the owner with. */
+export const MESSAGE = 'send_card';
+export const isRead = (tools: readonly Tool[], tool: string, operation: string): boolean =>
+  tools.find((x) => x.name === tool)?.operations[operation]?.effect === 'read';
+/** Whether nothing came of this run but results that the owner has not touched, so that another one does nothing twice. */
+export function hasOnlyLooked(r: Reader, tools: readonly Tool[], runId: string): boolean {
+  const calls = r
+    .prepare(
+      `SELECT DISTINCT s.tool, s.operation FROM steps s JOIN runs x ON x.id = s.run_id
+       WHERE x.root_id = ? AND s.kind = 'tool' AND s.tool IS NOT ?`,
+    )
+    .all([runId, MESSAGE]);
+  const other = r
+    .prepare(
+      `SELECT 1 FROM cards c JOIN runs x ON x.id = c.run_id
+       WHERE x.root_id = ? AND (c.state <> 'open' OR c.kind NOT IN (SELECT value FROM json_each(?))) LIMIT 1`,
+    )
+    .get([runId, JSON.stringify(RESULTS)]);
+  return other === undefined && calls.every((c) => isRead(tools, String(c['tool']), String(c['operation'])));
 }
 
 const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;

@@ -5,6 +5,7 @@ import type { EngineContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { AUTOMATION_CHANGED_SINCE, AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
+import type { Tool } from '../tools/types.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
@@ -24,13 +25,23 @@ import {
   putOff,
   retryBooking,
   retryOf,
+  runAgain,
   saveState,
   splitOff,
   stateAccount,
   triggerKeys,
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { awayOf, findJob, isOfBot, isOnTime, isTold, namesOf, recheck } from './registries.ts';
+import {
+  type StillTrue,
+  awayOf,
+  findJob,
+  isOfBot,
+  isOnTime,
+  isTold,
+  namesOf,
+  recheck,
+} from './registries.ts';
 import { REFUSED, type Refusal, isOurs, mayRepeat } from './right.ts';
 import {
   type Occurrence,
@@ -41,7 +52,7 @@ import {
   patchStored,
   readOccurrence,
 } from './rows.ts';
-import { type Ended, type Wanted, isWithoutTools, queueRun, takePending } from './runs.ts';
+import { type Ended, type Wanted, hasOnlyLooked, isWithoutTools, queueRun, takePending } from './runs.ts';
 import { tappedOf } from './tag.ts';
 import type { Versions } from './versions.ts';
 import { timeWords } from './words.ts';
@@ -85,11 +96,13 @@ export class Outcomes {
   readonly #p: Parts;
   readonly #holds: StoredHolds;
   readonly #versions: Versions;
+  readonly #tools: () => readonly Tool[];
 
-  constructor(p: Parts, o: { holds: StoredHolds; versions: Versions }) {
+  constructor(p: Parts, o: { holds: StoredHolds; versions: Versions; tools: () => readonly Tool[] }) {
     this.#p = p;
     this.#holds = o.holds;
     this.#versions = o.versions;
+    this.#tools = o.tools;
   }
 
   /** The deferred keys wait by themselves even when the work on the others failed. */
@@ -103,7 +116,15 @@ export class Outcomes {
 
   /** The code of a firing has answered. A run that is wanted is given by its id. */
   found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
-    const given = this.#split(t, asked, found.later);
+    const given = { ...this.#split(t, asked, found.later) };
+    // The work was done without those that had gone before it began, so they are no part of what comes of it.
+    const { worked } = found;
+    if (worked !== undefined)
+      given.all = this.#without(
+        t,
+        given.all,
+        given.all.map((x) => x.key).filter((k) => !worked.includes(k)),
+      );
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
@@ -141,18 +162,16 @@ export class Outcomes {
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
-      // A static report cannot drop just the part about a lost input. A rebuilt card can.
-      // Booking retries have their own key, separate from the firings checked at delivery.
-      const inputs = cards.length > 0 && retryOf(o) === undefined ? found.worked : undefined;
-      const still = atDelivery(t, f, inputs);
+      const still = atDelivery(t, f);
       if (still.unknown === true) {
         this.#keptBack(t, f);
         return null;
       }
-      const isLost = (key: string): boolean => !still.keys.includes(key) && !still.eventKeys?.includes(key);
-      if (!still.isGone && inputs?.some(isLost) === true) {
+      // A static report cannot drop just the part about a lost input. A rebuilt card can.
+      const lost = cards.length > 0 ? lostIn(still, f.all) : [];
+      if (lost.length > 0) {
         // The others are told of all the same, by a new look that knows nothing of the one that has gone.
-        f.all = this.#without(t, f.all, f.all.map((x) => x.key).filter(isLost));
+        f.all = this.#without(t, f.all, lost);
         if (mayRepeat(f.a) && found.over === undefined) giveBack(t, f.all[0]?.id ?? o.id);
         else this.#doneUntold(t, f, found.state);
         return null;
@@ -437,6 +456,19 @@ export class Outcomes {
       if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
     }
+    const lost = still === null ? [] : lostIn(still, f.all);
+    if (lost.length > 0) {
+      f.all = this.#without(t, f.all, lost);
+      const shown = openResults(t, e.runId);
+      if (isAnswered && (said !== '' || shown.length > 0)) {
+        // Its words may speak of the one that has gone. One that has only looked looks again without it.
+        const mayAgain = isPlain || hasOnlyLooked(t, this.#tools(), e.runId);
+        for (const id of shown) t.updateCard(id, { state: 'superseded' });
+        if (mayAgain) return runAgain(t, o.id);
+        const state = pending !== undefined && isTold(t, a, e.runId, pending) ? pending : undefined;
+        return this.#doneUntold(t, f, state);
+      }
+    }
     const cards = isPlain
       ? deliver(this.#p, t, f, [isAnswered && said !== '' ? asText(said) : unansweredCard(t, f, e.state)])
       : deliveredBy(this.#p, t, o, e.runId);
@@ -453,10 +485,7 @@ export class Outcomes {
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.
-        t.prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?").run([
-          o.id,
-        ]);
-        return;
+        return runAgain(t, o.id);
       case 'out_of_budget':
         return this.#outOfBudget(t, f, e.reason, offered);
       case 'failed':
@@ -557,8 +586,12 @@ const unansweredCard = (t: Tx, f: Fired, state: RunState | null): EngineContent 
   asText(
     `“${f.a.name}” has nothing to say about what started it: ${(state === null ? undefined : WHY_NOT[state]) ?? 'the model could not finish'}.${namesIn(t, f, '\n\nLook for yourself: ')}`,
   );
-const atDelivery = (t: Tx, { s, a, all }: Fired, inputs?: readonly string[]) =>
-  recheck(t, s, a, inputs ?? triggerKeys(t, a, all), 'delivery');
+const atDelivery = (t: Tx, { s, a, all }: Fired) => recheck(t, s, a, triggerKeys(t, a, all), 'delivery');
+/** Those that have gone while others hold. A retry of a booking has its own key, apart from the firings that are checked. */
+const lostIn = (still: StillTrue & { isGone: boolean }, all: readonly Occurrence[]): string[] =>
+  still.isGone || still.unknown === true || retryOf(all[0]) !== undefined
+    ? []
+    : all.map((x) => x.key).filter((k) => !still.keys.includes(k) && !still.eventKeys?.includes(k));
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),

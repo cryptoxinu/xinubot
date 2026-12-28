@@ -2,14 +2,28 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { registerJob } from '../../src/scheduler/registries.ts';
 import type { JobOutput } from '../../src/scheduler/registries.ts';
+import type { Trigger } from '../../src/scheduler/automation.ts';
+import type { Tool } from '../../src/tools/types.ts';
 import { MINUTE } from '../support/scheduler-lab.ts';
-import { Feed, bySlack, triggersLab, watches } from '../support/triggers-lab.ts';
+import type { Script } from '../support/scripted-worker.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { Feed, bySlack, speaks, triggersLab, watches } from '../support/triggers-lab.ts';
 
 // What fired some work goes away while the work is on.
 
 const KEYS = ['one', 'two', 'three'];
 const eventsOf = (all: readonly { readonly events: readonly { [key: string]: unknown }[] }[]): unknown[][] =>
   all.map((i) => i.events.map((e) => e['key']));
+
+/** One of its operations only reads. */
+const LOOKS: Tool = {
+  ...{ name: 'slack', description: 'A chat.', load: 'always' },
+  operations: {
+    history: { schema: { type: 'object' }, effect: 'read', labels: 'per_result' },
+    react: { schema: { type: 'object' }, effect: 'internal_write', labels: 'per_result' },
+  },
+  run: () => Promise.reject(new Error('nobody calls it')),
+};
 
 /** `job`: what it answers, and what it is to the owner's things. */
 async function waiting(t: TestContext, job?: { effect: 'free' | 'asks'; answer: () => JobOutput }) {
@@ -19,7 +33,8 @@ async function waiting(t: TestContext, job?: { effect: 'free' | 'asks'; answer: 
     t,
     { 'message:slack': feed },
     {
-      wire() {
+      wire(h) {
+        h.extend('toolRegistry', (tools) => tools.register(LOOKS));
         if (job === undefined) return;
         const run = (i: (typeof seen)[number]) => {
           seen.push(i);
@@ -122,4 +137,87 @@ test('lost.effects: a job that failed is not begun again because one of its mess
   await come();
   await lab.pass(5 * MINUTE, MINUTE);
   assert.deepEqual([seen.length, state('one')[0]], [1, 'failed']);
+});
+
+/** Reads what has come, does `calls`, and shows a card of what it was given, while "one" goes. */
+async function prompted(t: TestContext, calls: { tool: string; operation: string }[], words: string | null) {
+  const x = await waiting(t);
+  const { lab, feed } = x;
+  const given: string[] = [];
+  const run: Script = (ctx) => {
+    const [o] = lab.all('asks').filter((y) => y.runId === ctx.run.id);
+    given.push(KEYS.filter((k) => (o === undefined ? '' : lab.givenTo(o)).includes(`"${k}"`)).join(' and '));
+    for (const c of calls) ctx.endStep(ctx.beginStep({ kind: 'tool', ...c }).id, { status: 'done' });
+    feed.holds = (keys) => ({ keys: keys.filter((k) => k !== 'one') });
+    ctx.commit((y) => {
+      ctx.takeInputs(y);
+      if (words !== null)
+        y.putCard({
+          ...{ kind: 'text', threadId: ctx.run.threadId, runId: ctx.run.id, createdBy: 'bot' },
+          ...{ labels: NO_LABELS, body: { markdown: `${words} ${given.at(-1) ?? ''}` } },
+        });
+    });
+    return { state: words === null ? 'nothing_to_do' : 'succeeded' };
+  };
+  lab.b.worker.usual = run;
+  await lab.make(watches('asks', bySlack, { prompt: 'Say what is new.', tools: ['slack'] }));
+  for (const key of KEYS) feed.add(key);
+  await lab.tell('message:slack');
+  await lab.pass(5 * MINUTE, MINUTE);
+  const open = lab.b.cards('text').filter((c) => c.state === 'open');
+  const ends = KEYS.map((key) => lab.all('asks').find((y) => y.key === key)).map((o) => [
+    o?.state,
+    o?.reason,
+  ]);
+  return { ...x, given, ends, open: open.map((c) => c.body['markdown']) };
+}
+
+test('lost.run: a run that has only looked is done again without the message that has gone', async (t) => {
+  const { lab, given, open, ends } = await prompted(t, [{ tool: 'slack', operation: 'history' }], 'New:');
+  assert.deepEqual(given, ['one and two and three', 'two and three']);
+  assert.deepEqual(open, ['New: two and three']);
+  assert.deepEqual(ends[0], ['gated_out', 'changed']);
+  assert.deepEqual(ends[1], ['done', undefined]);
+  assert.deepEqual(lab.notices('automation_failed'), []);
+});
+
+test('lost.run: a run that may have done something is not done again, and the owner hears of it', async (t) => {
+  const { lab, given, open, ends } = await prompted(t, [{ tool: 'slack', operation: 'react' }], 'Filed:');
+  assert.deepEqual([given, open], [['one and two and three'], []]);
+  assert.deepEqual(
+    [ends[0], ends[1]],
+    [
+      ['gated_out', 'changed'],
+      ['done', undefined],
+    ],
+  );
+  assert.deepEqual(lab.notices('automation_failed'), [
+    '“On asks” is done, but part of what started it is gone since. So its result was not sent. Look for yourself: the message two , the message three',
+  ]);
+});
+
+test('lost.run: a run that had nothing to say stays the only one', async (t) => {
+  const { lab, given, open } = await prompted(t, [], null);
+  assert.deepEqual([given.length, open, lab.notices('automation_failed')], [1, [], []]);
+});
+
+const byGithub: Trigger = {
+  ...{ kind: 'event_source', extract: { type: 'text' }, state: 'changed', cooldown: 0 },
+  source: { type: 'registered', name: 'github', params: {} },
+};
+
+test('lost.run: the words of a run without tools are of what remains', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'registered:github': feed });
+  await lab.make(watches('checks', byGithub, { prompt: 'Say what failed.' }));
+  lab.b.worker.usual = (ctx) => {
+    const [o] = lab.all('checks').filter((x) => x.runId === ctx.run.id);
+    const given = o === undefined ? '' : lab.givenTo(o);
+    feed.holds = (keys) => ({ keys: keys.filter((k) => k !== 'one') });
+    return speaks(lab, KEYS.filter((k) => given.includes(`"${k}"`)).join(' and '))(ctx);
+  };
+  for (const key of KEYS) feed.add(key);
+  await lab.tell('registered:github');
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([lab.told('text'), lab.runs().length], [['two and three'], 2]);
 });
