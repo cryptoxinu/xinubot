@@ -47,19 +47,19 @@ const NO_MORE = new RegExp(
 const TEXT =
   '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
 const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly )?";
-// Permission can come last in a list of things the owner will give. A booking confirmation
-// is a document, whereas “my confirmation” is a decision. Neither is a confirmation number.
-const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?) `, 'iu');
+// An address list can contain words such as “email” that also start a new request.
+// Read the whole condition, excluding references and requests for someone else's approval.
+const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?|send|sent) `, 'iu');
+const REFERENCE = /\b(?:booking|reservation) confirmation\b|\bconfirmation (?:pdf|file|document)\b/giu;
+const OTHER = /\bask (?:her|him|them) for (?:their |his |her )?(?:approval|permission|confirmation)\b/giu;
 const ASSENT =
-  /\b(?:ok|okay|approval|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
-const CONFIRMATION =
-  /(?<!\b(?:booking|reservation) )\bconfirmation\b(?! (?:number|code|id|link|receipt)\b)/iu;
+  /\b(?:ok|okay|approval|confirmation|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
 
-function givesApproval(clause: string): boolean {
-  const giving = GIVING.exec(clause);
+function givesApproval(sentence: string): boolean {
+  const giving = GIVING.exec(sentence);
   if (giving === null) return false;
-  const rest = clause.slice(giving.index + giving[0].length);
-  return ASSENT.test(rest) || CONFIRMATION.test(rest);
+  const rest = sentence.slice(giving.index + giving[0].length);
+  return ASSENT.test(rest.replace(REFERENCE, ' ').replace(OTHER, ' '));
 }
 
 const LOOKS = [
@@ -70,7 +70,7 @@ const LOOKS = [
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
   `${CONDITION}(?:approved?|confirm(?:ed)?|review(?:ed)?|check(?:ed)?|read|seen?|agreed?)\\b`,
-  '\\b(?:after|once|when|if|until|with|without) my (?:explicit )?(?:ok|okay|approval|confirmation|review)\\b',
+  '\\b(?:after|once|when|if|until|with|without) my (?:(?:explicit|final|written|verbal) )*(?:ok|okay|approval|confirmation|review|permission|consent)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
 
@@ -124,12 +124,11 @@ function isTold(clause: string, { handle, names }: Called): boolean {
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
   let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
   for (const sentence of sentencesOf(said)) {
-    const clauses = clausesOf(sentence);
-    if (clauses.some(givesApproval) || LOOKS.some((form) => form.test(sentence))) {
+    if (givesApproval(sentence) || LOOKS.some((form) => form.test(sentence))) {
       wish = { isHeld: true, isAll: false, who: new Set() };
       continue;
     }
-    for (const clause of clauses) {
+    for (const clause of clausesOf(sentence)) {
       const told = readers.filter((p) => isTold(clause, p)).map((p) => p.handle);
       if (REQUEST.test(clause)) {
         const isAll = isHere && NO_MORE.test(clause);
