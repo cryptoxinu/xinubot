@@ -1,20 +1,20 @@
-import type { MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { ownParts, siteKey } from '../policy/named-sites.ts';
+import { type OwnMessage, theirMessages } from '../memory/pass/own-messages.ts';
+import { siteKey } from '../policy/named-sites.ts';
 import { isFromOwner } from '../policy/steps.ts';
 import type { Tx } from '../store/index.ts';
 import { keepsLogin } from '../vault/items.ts';
-import { ownMessages } from '../web/address-record.ts';
-import { lastWordOn } from './said-of-sites.ts';
 import { listOf, namedTo } from './sites.ts';
 import { labelsIn } from './which-account.ts';
+
+const MOST_MESSAGES = 1000;
 
 export interface NewSite {
   space: string;
   /** As `URL.origin` gives it. */
   origin: string;
-  /** The run that needs it. What the owner wrote in its talk, and who began it, is the proof. */
+  /** The run that needs it. */
   runId: string;
   /** The owner wants an account beside those that there are. The bot says so, for it has read their words. */
   another?: boolean;
@@ -41,45 +41,69 @@ interface Row extends NamedAccount {
 }
 
 /**
+ * What stands between a run and a login at a site. `there`: this bot has an account of it. `kept`: it has none, and the
+ * owner keeps a login for it here that this bot may be given. `new`: neither, so one is made only by the owner's order or
+ * their yes (`floor.new_site`). `closed`: nobody of theirs asked, for this began by itself, or a command line or a device in
+ * question had a word in it (R-531).
+ */
+export type Door = 'there' | 'kept' | 'new' | 'closed';
+interface Found {
+  door: Door;
+  all: Row[];
+  mine: Row[];
+  /** What the owner wrote for this work. */
+  order: OwnMessage[];
+}
+
+function find(r: Reader, { space, origin, runId, another = false }: NewSite): Found {
+  const run = readRun(r, runId);
+  if (run.space !== space) throw new XinuError('policy_blocked', 'this run works in another space');
+  const { bot, rootId } = run;
+  const all = rowsAt(r, space, origin);
+  const mine = all.filter((a) => a.bots.includes(bot));
+  const isTheirs = isFromOwner(r, run);
+  const order = isTheirs ? theirMessages(r, { runs: [rootId] }) : [];
+  const found = { all, mine, order };
+  if (mine.length > 0) return { ...found, door: another && wantsMore(r, mine, order) ? 'new' : 'there' };
+  if (!isTheirs) return { ...found, door: 'closed' };
+  const isKept = readRun(r, rootId).bot === bot && keepsLogin(r, { space, bot, site: origin });
+  return { ...found, door: isKept ? 'kept' : 'new' };
+}
+/**
+ * The bot may ask more than once for what one message of the owner wants. Where there was none before it, the message
+ * wants two, and the second one comes once somebody is signed in to the first.
+ */
+function wantsMore(r: Reader, mine: readonly Row[], order: readonly OwnMessage[]): boolean {
+  const asked = numberOf(r, order.at(-1));
+  if (asked === null) return false;
+  const made = mine.filter((a) => a.afterMessage >= asked);
+  return made.length === 0 || (made.length === mine.length && made.length === 1 && made[0]?.state === 'ok');
+}
+const numberOf = (r: Reader, m: OwnMessage | undefined): number | null =>
+  m === undefined ? null : Number(r.prepare('SELECT n FROM messages WHERE id = ?').get([m.id])?.['n']);
+
+export const doorTo = (r: Reader, q: NewSite): Door => find(r, q).door;
+
+/**
  * Which account of a site this run signs in with (change 1340): the one that its bot may use; of several the one that the
  * owner named or that this work has used, and else nobody but the owner can say it. Never simply the first. Of accounts that
  * this bot may not use nothing is said, also not that there are any.
  *
- * Where there is none, the connection of a site that the owner named, or whose login they keep, is made without a question
- * (R-498), and so is a further one when the bot says that they want `another`. It gives nobody a session: that begins when the owner
- * signs in. No run that began by itself has such a proof, no task that another bot gave is one, and the owner's "no" to a
- * site, in any talk of the space, stands against both (R-531).
+ * Where there is none a connection is made, and so is a further one when the bot says that they want `another` (R-498).
+ * Whether they do is judged before this, by whoever calls it: see `doorTo`. It gives nobody a session: that begins when the
+ * owner signs in.
  */
-export function chooseSite(
-  t: Tx,
-  { space, origin, runId, another = false }: NewSite,
-  add: (t: Tx, namedTo: string[]) => string,
-): SiteChoice {
-  const run = readRun(t, runId);
-  if (run.space !== space) throw new XinuError('policy_blocked', 'this run works in another space');
-  const { bot, rootId, threadId } = run;
-  const all = rowsAt(t, space, origin);
-  const mine = all.filter((a) => a.bots.includes(bot));
-  const isProved = (): boolean =>
-    isFromOwner(t, run) &&
-    ['names', null].includes(lastWordOn(t, { space }, origin)) &&
-    (lastWordOn(t, { threadId }, origin) === 'names' ||
-      (readRun(t, rootId).bot === bot && keepsLogin(t, { space, bot, site: origin })));
-
-  const order = isFromOwner(t, run) ? orderOf(t, rootId) : [];
-  const asked = order.at(-1);
-  if (another && mine.length > 0 && asked !== undefined && isProved()) {
-    // The bot may ask more than once for what one message of the owner wants. Where there was none before it, the message
-    // wants two, and the second one comes once somebody is signed in to the first.
-    const made = mine.filter((a) => a.afterMessage >= asked.n);
-    const isFirst = made.length === mine.length && made.length === 1;
-    const last = isFirst && made[0]?.state === 'ok' ? undefined : made.at(-1);
-    return { account: last?.account ?? add(t, [bot]) };
+export function chooseSite(t: Tx, q: NewSite, add: (t: Tx, namedTo: string[]) => string): SiteChoice {
+  const { door, all, mine, order } = find(t, q);
+  const { bot, rootId, threadId } = readRun(t, q.runId);
+  if (door === 'closed') return null;
+  if (mine.length > 0) {
+    if (door === 'new') return { account: add(t, [bot]) };
+    const asked = q.another === true ? numberOf(t, order.at(-1)) : null;
+    const made = asked === null ? undefined : mine.filter((a) => a.afterMessage >= asked).at(-1);
+    return made === undefined ? oneOf(t, mine, { order, rootId, threadId }) : { account: made.account };
   }
-  if (mine.length > 0) return oneOf(t, mine, { order, rootId, threadId });
-  if (!isProved()) return null;
-
-  // One that the owner added in Connections and that is nobody's yet, or that was this bot's until their "no".
+  // One that the owner added in Connections and that is nobody's yet, or that was this bot's until they ended it.
   const free = all.filter(
     (a) => !a.hasList && a.bots.length === 0 && (!a.wasUsed || a.endedFor.includes(bot)) && !a.isPaused,
   );
@@ -117,32 +141,13 @@ function rowsAt(r: Reader, space: string, origin: string): Row[] {
     });
 }
 
-interface Said {
-  text: string;
-  n: number;
-}
-const textOf = (all: readonly Said[]): string => all.map((m) => m.text).join('\n');
-const wordsIn = (blocks: readonly MessageBlock[]): string =>
-  blocks.map((b) => ownParts(b).join(' ')).join('\n');
-/** What the owner wrote for this work, on a device of theirs. */
-const orderOf = (r: Reader, rootId: string): Said[] =>
-  r
-    .prepare(
-      `SELECT m.blocks, m.n FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
-       ORDER BY m.n`,
-    )
-    .all([rootId])
-    .map((m) => ({
-      text: wordsIn(JSON.parse(String(m['blocks'])) as MessageBlock[]),
-      n: Number(m['n']),
-    }));
+const textOf = (all: readonly OwnMessage[]): string => all.map((m) => m.text).join('\n');
 
 /** One of those that this bot may use. */
 function oneOf(
   r: Reader,
   mine: readonly Row[],
-  { order, rootId, threadId }: { order: readonly Said[]; rootId: string; threadId: string },
+  { order, rootId, threadId }: { order: readonly OwnMessage[]; rootId: string; threadId: string },
 ): SiteChoice {
   const awake = mine.filter((a) => !a.isPaused);
   const open = awake.length > 0 ? awake : mine;
@@ -154,8 +159,8 @@ function oneOf(
   if (inOrder.length === 0) {
     const used = usedBy(r, rootId, open);
     if (used.length === 1) return { account: used[0]?.account ?? '' };
-    for (const blocks of ownMessages(r, { threadId })) {
-      const named = labelsIn(wordsIn(blocks), open);
+    for (const { text } of theirMessages(r, { talk: threadId }, { most: MOST_MESSAGES }).reverse()) {
+      const named = labelsIn(text, open);
       if (named.length === 1) return { account: named[0]?.account ?? '' };
       if (named.length > 1) break;
     }
@@ -174,33 +179,23 @@ function usedBy(r: Reader, rootId: string, among: readonly Row[]): Row[] {
   return among.filter((a) => had.get([rootId, a.account]) !== undefined);
 }
 
-export interface EndedLogin {
-  account: string;
-  label: string;
-  wasSignedIn: boolean;
-}
 /**
- * Ends what the owner had connected by naming it, where their last word on the site is a plain "no" to it (R-531). On a
- * doubt it stays, and a list that they signed is theirs to change. Gives the connections that ended.
+ * Ends the login that a bot uses at a site, by the owner's order or their yes (`floor.ends_login`). The bots that had it by
+ * being sent there lose it; a list that the owner signed is theirs to change. Gives whether somebody was signed in.
  */
-export function endForbidden(t: Tx, space: string): EndedLogin[] {
-  const rows = t
-    .prepare(
-      `SELECT id, origin_url, state, label, config FROM accounts
-       WHERE space = ? AND kind = 'site' AND json_array_length(config, '$.namedTo') > 0`,
-    )
-    .all([space])
-    .filter((a) => listOf(t, String(a['id'])) === null)
-    .filter((a) => lastWordOn(t, { space }, String(a['origin_url'])) === 'forbids');
-  return rows.map((a) => {
-    const id = String(a['id']);
-    const before = JSON.parse(String(a['config'])) as { namedTo?: string[] };
-    const config = JSON.stringify({ ...before, namedTo: [], endedFor: before.namedTo ?? [] });
-    t.prepare(
-      "UPDATE accounts SET config = ?, state = 'needs_sign_in', rev = rev + 1 WHERE id = ? AND state <> 'removing'",
-    ).run([config, id]);
-    const rev = Number(t.prepare('SELECT rev FROM accounts WHERE id = ?').get([id])?.['rev']);
-    t.append({ type: 'connection.changed', payload: { accountId: id, rev } });
-    return { account: id, label: String(a['label']), wasSignedIn: a['state'] === 'ok' };
-  });
+export function endLogin(t: Tx, account: string): boolean {
+  const row = t
+    .prepare("SELECT state, config FROM accounts WHERE id = ? AND state <> 'removing'")
+    .get([account]);
+  if (row === undefined) return false;
+  const before = JSON.parse(String(row['config'])) as { namedTo?: string[] };
+  const { namedTo: bots = [] } = before;
+  const config = listOf(t, account) === null ? { ...before, namedTo: [], endedFor: bots } : before;
+  t.prepare("UPDATE accounts SET config = ?, state = 'needs_sign_in', rev = rev + 1 WHERE id = ?").run([
+    JSON.stringify(config),
+    account,
+  ]);
+  const rev = Number(t.prepare('SELECT rev FROM accounts WHERE id = ?').get([account])?.['rev']);
+  t.append({ type: 'connection.changed', payload: { accountId: account, rev } });
+  return row['state'] === 'ok';
 }

@@ -52,7 +52,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_cap:
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
-  'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
+  'errand.site': 'This asks once before anything is looked up on this site.',
   'tight.untrusted': 'This run has read something from outside, and it is not certain that you ordered this.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',

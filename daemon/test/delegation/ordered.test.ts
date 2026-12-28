@@ -128,9 +128,10 @@ test('ordered.once_told: what a bot has heard by an order it may hear again in t
   const chat = x.chat();
   assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
   assert.deepEqual(await goes(x, chat, 'And some with a chair.', GIVE), NONE);
-  assert.deepEqual(await goes(x, chat, 'And near me.', GYM, null), ASKED, 'another fact');
+  // Each card is answered, for the next message in this chat would withdraw one that is still open.
+  assert.deepEqual(await goes(x, chat, 'And near me.', GYM), ASKED, 'another fact');
   assert.deepEqual(
-    await goes(x, chat, 'Write it down.', consult('post', 'Is lower back pain common?'), null),
+    await goes(x, chat, 'Write it down.', consult('post', 'Is lower back pain common?')),
     ASKED,
     'another bot',
   );

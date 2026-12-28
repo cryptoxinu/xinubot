@@ -10675,4 +10675,21 @@ What differs is kept, and each has its reason:
 4. **A message that ends a permission or puts something in question** counts from any device: what makes the bot more careful
    needs no proof.
 
+**What the owner wants at a site is an order like any other.** Three lists of words decided it: one read a "no" to a site and
+ended the login there, one read which site was meant, and one which text was theirs. They are gone, and this takes the place
+of R-498, point 4, of R-531, point 4, and of the first yes of R-540, point 2.
+
+5. **A search on a site** goes where they are signed in and have not spoken of the site in this talk, or by a grant. Any other
+   is `errand.site`, which `ownerOrder` answers: "what flights cost on Kayak, not on Expedia" is one order for one site.
+   What may be typed without a question are words of theirs from the talk, days, numbers, codes of places and public results.
+   What a bot remembers of them is no longer among it: their order says whether it goes there.
+6. **A login at a new site** is an act with the floor `new_site`. Code states the site to `ownerOrder` only where they have it,
+   by a kept login, a connection or an act there that they allowed, or where its address or its whole name stands in their
+   words. One that a page, a mail or a model brought up is always shown on a sheet: that is where a password would go.
+7. **"My electricity company"** is looked for among what they have (`sign_in`, operation `sites`), and then in their mail. Two
+   that fit are one short question.
+8. **A login ends** by the act `sign_out` with the floor `ends_login`: by their order or by a tap, and never by a sentence that
+   code has read. A list that they signed stays.
+9. Without the lock, or where no model answers, each of these is one sheet.
+
 *Test:* `test/policy/their-messages.test.ts`.

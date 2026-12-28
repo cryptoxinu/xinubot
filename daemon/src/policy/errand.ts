@@ -1,13 +1,11 @@
 import type { JsonObject, Subject } from '@xinu/proto';
-import { type Word, wordInBlocks } from '../browser/said-of-sites.ts';
 import { readRun } from '../engine/rows.ts';
 import type { Case } from './case.ts';
 import { sameJson } from './case.ts';
-import { withAddress } from './errand-names.ts';
 import { checkGrant, readGrant } from './grants.ts';
-import { isConnected, siteKey } from './named-sites.ts';
+import { isConnected, isSpokenOf, siteKey } from './named-sites.ts';
 import { doubtOf, isBegunByOwner } from './steps.ts';
-import { isTold, ownTexts } from './told.ts';
+import { isTold, ownText } from './told.ts';
 
 /** The one tool that looks something up on a site by pressing and typing. */
 const TOOL = 'browser';
@@ -15,8 +13,11 @@ const OPERATION = 'act';
 /** Of told texts, to one site in one task. What is more is judged like any other text. */
 const MOST_TOLD = 512;
 
-/** Who gave the yes for looking things up on a site in this task (R-540). */
-export type Yes = 'named' | 'account' | 'granted';
+/**
+ * What stands for the owner's yes to looking things up on a site in this task (R-540). What they wrote of a site is no yes
+ * here: whether their words send a bot there is answered by `ownerOrder` alone (R-713).
+ */
+export type Yes = 'account' | 'granted';
 export interface Errand {
   origin: string;
   /** Null: nobody has said yes for this site yet. */
@@ -67,18 +68,8 @@ function yesFor(c: Case, origin: string): Yes | null {
   if (isGrantedInTask(c, origin)) return 'granted';
   // What begins by itself or by a tap on a view goes by what the owner has signed, and by no word in a talk.
   if (!isBegunByOwner(c.t, readRun(c.t, c.run.rootId))) return null;
-  const said = lastWord(c, origin);
-  if (said !== null) return said === 'names' ? 'named' : null;
-  return isConnected(c, origin) ? 'account' : null;
-}
-
-/** The owner's last word on this site in the talk of this task, by its address or by its name. */
-function lastWord(c: Case, origin: string): Word | null {
-  for (const blocks of ownTexts(c)) {
-    const word = wordInBlocks(blocks, origin, withAddress);
-    if (word !== null) return word;
-  }
-  return null;
+  // Where they speak of the site it may be to leave it out, so that they connected it once says nothing for this task.
+  return isConnected(c, origin) && !isSpokenOf(ownText(c), origin) ? 'account' : null;
 }
 
 /** A signed yes for this task, given in another run of it to the same bot. Those of this run are found by step 6. */

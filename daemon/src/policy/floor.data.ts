@@ -39,6 +39,8 @@ export const FLOOR_CONDITIONS = {
   'floor.hidden_people': 'Somebody is in this event whom the service does not name, and they hear of it.',
   'floor.books_room': 'A room or a thing is booked with this event.',
   'floor.second_one': 'Nobody knows yet whether the first of these was made, and this makes one more.',
+  'floor.new_site': 'This bot has no login of yours at this site yet.',
+  'floor.ends_login': 'This ends your login at this site.',
   'floor.text': 'This is a text message.',
   'floor.errand': 'This is the last step of an errand on a site.',
   'floor.crossing': 'This would take something from one space to another.',

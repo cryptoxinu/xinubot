@@ -23,7 +23,8 @@ import type { BrowserSystem } from './chrome/system.ts';
 import { ChromePages } from './chrome-pages.ts';
 import type { BrowserAct, SiteRule } from './classify.ts';
 import { TabFiles } from './files.ts';
-import { type SiteChoice, chooseSite, endForbidden } from './new-site.ts';
+import { type TheirSite, placeAt, theirSites } from './their-sites.ts';
+import { type Door, type NewSite, type SiteChoice, chooseSite, doorTo, endLogin } from './new-site.ts';
 import { HOLDS_SECRET } from './page/guard.ts';
 import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
@@ -285,13 +286,30 @@ export class Browser implements BrowserService {
     });
   }
   chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice {
+    this.#checkSite(origin);
+    const add = (t: Tx, namedTo: string[]): string => this.sites.add(t, { space, origin, namedTo });
+    return this.#p.store().tx((t) => chooseSite(t, { space, origin, ...by }, add));
+  }
+  #checkSite(origin: string): void {
     const url = URL.parse(origin);
     if (url?.protocol !== 'https:' || url.origin !== origin)
       throw new XinuError('invalid_argument', 'a site is given as https://name, without a path');
     const why = this.sites.why(url, null);
     if (why !== null) throw new XinuError('policy_blocked', why);
-    const add = (t: Tx, namedTo: string[]): string => this.sites.add(t, { space, origin, namedTo });
-    return this.#p.store().tx((t) => chooseSite(t, { space, origin, ...by }, add));
+  }
+  /** What stands between this run and a login there, and the site as a place that an order of the owner can mean. */
+  doorTo(q: NewSite): { door: Door; place: Place | null } {
+    this.#checkSite(q.origin);
+    return this.#read((r) => ({ door: doorTo(r, q), place: placeAt(r, readRun(r, q.runId), q.origin) }));
+  }
+  theirSites(runId: string): TheirSite[] {
+    return this.#read((r) => theirSites(r, readRun(r, runId)));
+  }
+  /** The owner wants a login no longer used. Who is signed in there is forgotten with it. */
+  endLogin(account: string): void {
+    this.#p.store().tx((t) => {
+      if (endLogin(t, account)) this.sites.ended(t, account);
+    });
   }
   async #mayWork(): Promise<void> {
     if (this.#read(isPaused)) throw new XinuError('paused', 'Xinu Bot is paused');
@@ -944,8 +962,6 @@ export class Browser implements BrowserService {
   /** The daemon calls it with what was committed. */
   saw(events: readonly EventRow[]): void {
     for (const e of events) {
-      if (e.type === 'message.created')
-        this.#heard(e.payload as { message?: { threadId?: string; role?: string } });
       if (e.type === 'connection.changed') {
         const { accountId } = e.payload as { accountId: string };
         queueMicrotask(() => this.rightsChanged(accountId));
@@ -997,43 +1013,6 @@ export class Browser implements BrowserService {
     await this.running.clear(profile);
   }
 
-  /** The owner may have forbidden a site that is connected by its name alone. After the transaction of the message. */
-  #heard({ message }: { message?: { threadId?: string; role?: string } }): void {
-    const { threadId, role } = message ?? {};
-    if (role !== 'owner' || threadId === undefined) return;
-    queueMicrotask(() => {
-      try {
-        const space = this.#read((r) =>
-          r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId]),
-        )?.['space'];
-        if (typeof space === 'string') this.#endForbidden(space);
-      } catch (e) {
-        this.#p.failed('browser.sites', e);
-      }
-    });
-  }
-  #endForbidden(space: string): void {
-    const named = "kind = 'site' AND space = ? AND json_array_length(config, '$.namedTo') > 0";
-    // Almost every message is said where there is none, and then nothing is written.
-    if (this.#read((r) => r.prepare(`SELECT 1 FROM accounts WHERE ${named}`).get([space])) === undefined)
-      return;
-    this.#p.store().tx((t) => {
-      const all = endForbidden(t, space);
-      // They are told where they said it, which is where they wrote last.
-      const last = t
-        .prepare(
-          `SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
-           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.n DESC LIMIT 1`,
-        )
-        .get([space]);
-      for (const { account } of all.filter((e) => e.wasSignedIn)) this.sites.ended(t, account);
-      for (const { label } of all.filter((e) => e.wasSignedIn && last !== undefined))
-        t.putMessage({
-          ...{ threadId: String(last?.['thread_id']), role: 'system', source: 'system', origin: 'system' },
-          blocks: [{ type: 'text', text: loginEnded(label) }],
-        });
-    });
-  }
   #follow(runId: string, state: string, needs: string | undefined): void {
     try {
       const isActive = ACTIVE.includes(state as never);
@@ -1087,10 +1066,6 @@ export class Browser implements BrowserService {
     // Pinned ones of a process that is gone: their pages went with it.
     const left = this.#read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all());
     for (const { id } of left) this.#p.leases().release(String(id));
-    const spaces = this.#read((r) =>
-      r.prepare("SELECT DISTINCT space FROM accounts WHERE kind = 'site'").all(),
-    );
-    for (const { space } of spaces) this.#endForbidden(String(space));
     await Promise.all([this.running.tidy(), this.files.tidy(this.#p.clock.now(), true)]);
     // While nobody can sign in anywhere there is nothing to put in order.
     if (this.#p.connections() !== null)
@@ -1297,10 +1272,6 @@ interface InTab {
 
 /** Somebody signs in there, by hand or by code: nobody is signed in yet, and that is no fault. */
 const isAtDoor = (o: OpenTab): boolean => o.hold === 'owner_sign_in' || o.hold === 'fill';
-
-/** One line, with the way back. */
-const loginEnded = (site: string): string =>
-  `You said no to ${site}, so your login there is no longer used. To take it back, write “Use ${site}” and sign in once.`;
 
 const gone = (): never => {
   throw new XinuError('conflict', 'the page to sign in at is gone', { reason: 'challenge_lost' });

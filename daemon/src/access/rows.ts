@@ -96,6 +96,7 @@ const ON: OnRow[] = [
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),
   op('browse.save', 'browser.download', 'by_call', 'L17'),
   op('browse.close', 'browser.close', 'read', 'L17'),
+  op('browse.sites', 'sign_in.sites', 'read', 'AM'),
   op('weather.forecast', 'weather.forecast', 'read', 'W36'),
   op('places.find', 'places.find', 'read', 'W36'),
   op('mail.search', 'mail.search', 'read', 'L20a'),
@@ -236,6 +237,7 @@ const NEVER: NeverRow[] = [
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },
+  { what: 'sign_in.sign_out', rule: 'R-713' },
   ...FORM_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },

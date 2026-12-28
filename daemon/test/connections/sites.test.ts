@@ -361,16 +361,20 @@ test('sites.off: the build as it ships offers no site, takes none, and says that
   assert.deepEqual(cards(d, 'sign_in'), []);
 });
 
-test('sites.named: a site named in a chat stands in Connections from its first moment, and can be removed there', async (t) => {
+test('sites.named: a site where the owner lets a bot sign in stands in Connections from then on, and can be removed there', async (t) => {
   openSites(t);
   const web = await startFixtureWeb(t);
   const d = await wholeDaemon(t, [signsIn({ site: SHOP }), says('There is no Chrome here.')], {
     ...{ web, browser: { ...testChrome(web), app: () => null } },
   });
   assert.equal(await d.host.need('browser'), 'ready');
-  assert.equal(await d.ask(await d.thread(), `Sign in to ${SHOP} please.`), 'succeeded');
+  // Nobody reads their words here, so there is one sheet, and before the yes no login is begun.
+  assert.equal(await d.ask(await d.thread(), `Sign in to ${SHOP} please.`), 'needs_owner');
   const phone = app(d.phone);
-  const all = (await phone.list()).accounts.filter((a) => a.service === SITE);
+  const listed = async () => (await phone.list()).accounts.filter((a) => a.service === SITE);
+  assert.deepEqual(await listed(), []);
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  const all = await listed();
   assert.deepEqual(
     all.map((a) => [a.label, a.words, a.next, a.bots]),
     [['shop.example.com', 'not_finished', 'live_view', ['primary']]],

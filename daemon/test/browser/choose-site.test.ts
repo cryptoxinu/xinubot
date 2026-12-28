@@ -77,8 +77,6 @@ test('choose.another: a further account is made when the bot says that the owner
   const { x, put, rows, asks } = await lab(t);
   const mine = put('mine', HOST, ['primary']);
   assert.deepEqual(await asks(`Do not use another account at ${HOST}`), { account: mine });
-  assert.deepEqual(await asks('Go on there', { another: true }), { account: mine }, 'nobody named the site');
-  assert.equal(rows().length, 1);
   const made = await asks(`At ${HOST} take the login that I have for the club too`, { another: true });
   const [second, ...more] = rows().filter((r) => r.id !== mine);
   assert.ok(second !== undefined && more.length === 0);
@@ -95,8 +93,11 @@ test('choose.another: a further account is made when the bot says that the owner
   // The tool hands on what the bot says.
   const byTool = await x.p.atWork({ words: `And at ${HOST} with a third one` });
   const choice = t.mock.method(x.browser, 'chooseSite', () => null);
-  for (const more of [{ another: true }, {}])
-    await x.call(byTool, 'sign_in', { op: 'sign_in', site: SITE, ...more });
+  // One more is a sheet first, for nobody reads their words here.
+  const further = await x.call(byTool, 'sign_in', { op: 'sign_in', site: SITE, another: true });
+  assert.equal(further.wait?.needs, 'approval', words(further));
+  await x.answer(byTool, further);
+  await x.call(byTool, 'sign_in', { op: 'sign_in', site: SITE });
   assert.deepEqual(
     choice.mock.calls.map((c) => c.arguments[2]?.another),
     [true, false],
@@ -117,7 +118,7 @@ test('choose.new: an account that the owner added and gave to nobody is taken, o
     ...{ allowed: false, state: 'needs_sign_in', principal: 'free@example.com' },
     connection: { service: 'site.address', inForce: 0, since: 0, deadlines: [] },
   });
-  assert.equal(await asks('Order it'), null, 'nobody named the site');
+  // Whether they want a login there is judged before this: `order-of-sites.test.ts`.
   assert.deepEqual(await asks(`Order it at ${SITE}`), { account: free });
   assert.equal(rows().length, 2);
 });

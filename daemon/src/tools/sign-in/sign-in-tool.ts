@@ -1,12 +1,14 @@
+import type { JsonObject } from '@xinu/proto';
 import type { Browser } from '../../browser/service.ts';
 import type { NamedAccount } from '../../browser/new-site.ts';
 import type { Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
+import { nameOf } from '../../browser/their-sites.ts';
 import type { SignInFailure, SignInResult } from '../../browser/types.ts';
 import type { SignInOf } from '../../credentials/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { NEEDS_CHROME, NO_SITES } from '../browser/not-yet.ts';
-import type { Tool, ToolContext, ToolResult } from '../types.ts';
+import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { NONE } from '../labels.ts';
 
 export const SIGN_IN_TOOL = 'sign_in';
@@ -100,43 +102,93 @@ export function signInTool(p: SignInParts): Tool {
     }
   }
 
+  /** The account that this run may use there, or what only the owner can say. */
+  function accountOf(args: unknown, { space, runId }: ToolContext): string | ToolResult {
+    const { account, site, another } = asked(args);
+    if (account !== null) return account;
+    const chosen = browser.chooseSite(space, site, { runId, another });
+    if (chosen === null) return answer({ ok: false, reason: 'needs_owner' }, null, NOT_THEIRS);
+    return 'which' in chosen ? severalAt(chosen.which) : chosen.account;
+  }
+  /** The site of a call, also where it names the account. */
+  function siteIn(args: unknown, { space, runId }: ToolContext): string {
+    const { account, site } = asked(args);
+    return account === null ? site : browser.sites.need(account, { runId, space, signingIn: true }).origin;
+  }
+  function signOut(args: unknown, ctx: ToolContext): ToolResult {
+    const { space, runId } = ctx;
+    const { door } = browser.doorTo({ space, origin: siteIn(args, ctx), runId });
+    if (door !== 'there') return answer({ ok: false, reason: 'needs_owner' }, null, NO_LOGIN);
+    const account = accountOf(args, ctx);
+    if (typeof account !== 'string') return account;
+    const { label } = browser.sites.need(account, { runId, space, signingIn: true });
+    browser.endLogin(account);
+    return {
+      ...{ content: [{ type: 'text', text: JSON.stringify({ ok: true, ended: label, note: ENDED }) }] },
+      ...{ origin: 'system', labels: NONE },
+    };
+  }
+
+  /** What a call would do. For what is new or ends the policy asks whether the owner has ordered it. */
+  function stated(op: string, args: unknown, ctx: ToolContext): ActionFacts {
+    if (op === 'sites' || !p.canClaim()) return factsOf({}, 'The sites of the owner');
+    const { account, site, another } = asked(args);
+    const target = account === null ? { site } : { account };
+    const isEnd = op === 'sign_out';
+    if (isEnd || account === null) {
+      const origin = siteIn(args, ctx);
+      const { door, place } = browser.doorTo({ space: ctx.space, origin, runId: ctx.runId, another });
+      const at = place === null ? {} : { sites: place };
+      if (isEnd)
+        return { ...factsOf({ ...target, ends: true }, `Your login at ${origin} is no longer used`), ...at };
+      if (door === 'new')
+        return { ...factsOf({ ...target, isNew: true }, `You sign in at ${origin} for this bot`), ...at };
+    }
+    const risks = p.tiers().length === 0 ? [] : (['credential_release'] as const);
+    return {
+      ...factsOf(target, 'Sign in with what is stored for this account'),
+      ...{ account, risks: [...risks] },
+    };
+  }
+
   return {
     name: SIGN_IN_TOOL,
     description:
-      'The owner signs in to a site by hand: `account` of its connection, or `site` as https://name. Gives a `tab`, or `accounts` to ask about. `another`: only when they want one more account there.',
+      'Logins of the owner, by `account` or `site` (https://name). `sign_in`: by their own hand; gives a `tab`, or `accounts` to ask about. `another`: only if they want one more. `sites`: where they have one; for “my bank” look there, then in their mail. `sign_out`: they want one no longer used.',
     load: 'always',
     operations: {
       sign_in: {
         schema: {
           type: 'object',
-          properties: {
-            account: { type: 'string', maxLength: 64 },
-            site: { type: 'string', maxLength: 300 },
-            another: { type: 'boolean' },
-          },
+          properties: { ...WHERE, another: { type: 'boolean' } },
           ...{ additionalProperties: false },
         },
         effect: () => (p.tiers().length === 0 ? 'internal_write' : 'external_effect'),
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
       },
+      sign_out: {
+        schema: { type: 'object', properties: WHERE, additionalProperties: false },
+        effect: 'internal_write',
+        labels: { readsPrivate: false, returnsUntrusted: false },
+      },
+      sites: {
+        schema: { type: 'object', properties: {}, additionalProperties: false },
+        effect: 'read',
+        labels: { readsPrivate: true, returnsUntrusted: false },
+      },
     },
     notYet: { sites: NO_SITES, chrome: NEEDS_CHROME },
-    summary: () => 'Signing in to a site',
-    facts(_op, args) {
-      const { account, site } = asked(args);
-      const payload = new TextEncoder().encode('Sign in with what is stored for this account');
-      return Promise.resolve({
-        ...{
-          subject: null,
-          target: account === null ? { site } : { account },
-          account,
-          machine: 'host',
-          payload,
-        },
-        risks: p.tiers().length === 0 ? [] : ['credential_release'],
-      });
-    },
-    async run(_op, args, ctx) {
+    summary: (op) => SUMMARIES[op] ?? 'Signing in to a site',
+    facts: (op, args, ctx) => Promise.try(() => stated(op, args, ctx)),
+    async run(op, args, ctx) {
+      if (op === 'sites') {
+        const sites = browser.theirSites(ctx.runId).map((s) => ({ site: s.origin, name: nameOf(s) }));
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ sites }) }],
+          origin: 'system',
+          labels: NONE,
+        };
+      }
       if (!p.canClaim())
         throw new XinuError(
           'unsupported',
@@ -144,12 +196,10 @@ export function signInTool(p: SignInParts): Tool {
           { notYet: 'sites' },
         );
       const { space, runId } = ctx;
-      const { account: given, site, another } = asked(args);
-      const chosen =
-        given === null ? browser.chooseSite(space, site, { runId, another }) : { account: given };
-      if (chosen === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
-      if ('which' in chosen) return severalAt(chosen.which);
-      return signIn(browser.siteFor(chosen.account, { runId, space, signingIn: true }), ctx);
+      if (op === 'sign_out') return signOut(args, ctx);
+      const account = accountOf(args, ctx);
+      if (typeof account !== 'string') return account;
+      return signIn(browser.siteFor(account, { runId, space, signingIn: true }), ctx);
     },
     async resume(_op, _args, ctx, end) {
       const h = held.get(end.stepId);
@@ -194,8 +244,23 @@ function asked(args: unknown): { account: string | null; site: string; another: 
     throw new XinuError('invalid_argument', 'give either account or site');
   return { account: account ?? null, site: URL.parse(site ?? '')?.origin ?? '', another };
 }
-const UNNAMED =
-  'the owner has not named this site and keeps no login for it: ask them for its address, or whether you should sign in there';
+const WHERE = {
+  account: { type: 'string', maxLength: 64 },
+  site: { type: 'string', maxLength: 300 },
+} as const;
+const SUMMARIES: Readonly<Record<string, string>> = {
+  sign_out: 'Ending a login at a site',
+  sites: 'Looking for a site of yours',
+};
+const factsOf = (target: JsonObject, words: string): ActionFacts => ({
+  ...{ subject: null, risks: [], target, account: null, machine: 'host' },
+  payload: new TextEncoder().encode(words),
+});
+const NOT_THEIRS =
+  'this work was not begun by the owner alone, so it connects no new site: tell them, and they can ask for it in a new chat';
+const NO_LOGIN = 'no login of theirs is used by you there, so there is nothing to end';
+const ENDED =
+  'it is no longer used: tell the owner in one sentence, and that they can sign in there once more to take it back';
 const ASK_WHICH = {
   ...{ ok: false, reason: 'needs_owner' },
   note: 'the owner has several accounts there: ask them once in the chat which one, by these names, then call again with `account`',
