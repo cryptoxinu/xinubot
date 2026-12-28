@@ -113,6 +113,17 @@ export function namesToAsk(r: Reader, begins: readonly string[]): string[] {
     );
   });
 }
+/** The first step is shared by every answer. A purge of older rows can also have recorded the
+ * one-message ending from survivingNames, even if the conversation went on. */
+export function openingNames(r: Reader, begins: readonly string[]): string[] {
+  const names = namesToAsk(r, begins.slice(0, 1));
+  const word = begins[0]?.split(':')[1]?.split('.')[0];
+  if (word) {
+    const keyed = digests(r);
+    names.push(ended(keyed, shorter(keyed, word)));
+  }
+  return names;
+}
 /** Only an earlier count without openings asks for this exact match. A later export with its own
  * id and time must not inherit a purge just because another conversation had the same words. */
 const labelOf = (keyed: Keyed, space: string, name: string): string =>

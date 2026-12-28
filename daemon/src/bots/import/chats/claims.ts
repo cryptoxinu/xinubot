@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Reader } from '../../../engine/rows.ts';
-import { namesToAsk } from './begins.ts';
+import { namesToAsk, openingNames } from './begins.ts';
 import type { SeenChat } from './counted.ts';
-import { isAnyGone, shortOf } from './gone.ts';
+import { goneOf, isAnyGone, isIn, shortOf } from './gone.ts';
 import { Reach, asRead } from './reach.ts';
 import type { OldMessage } from './recognise.ts';
 
@@ -62,49 +62,66 @@ interface Branch {
 }
 
 type Keys = Pick<Branch, 'byId' | 'byPath'>;
-type Slot = Keys & { ids: string[]; marks: Pick<SeenChat, 'key' | 'count' | 'digest'>[] };
+type Mark = Pick<SeenChat, 'key' | 'count' | 'digest'> & { counted?: boolean };
+type Slot = Keys & { ids: string[]; marks: Mark[] };
 
 /** A full digest cannot identify a shorter export. Only after the full matches, compare with the
  * surviving messages, never a count alone or just the last checkpoint before the file ends. */
-function matchShorter(r: Reader, group: Branch[], free: Set<Slot>, assigned: Map<Branch, Slot>): void {
+function matchShorter(
+  r: Reader,
+  group: Branch[],
+  slots: Slot[],
+  free: Set<Slot>,
+  assigned: Map<Branch, Keys>,
+): void {
   const pending = group.filter((b) => !assigned.has(b)).sort((a, b) => b.said.length - a.said.length);
   if (pending.length === 0) return;
   const rows = r.prepare(
-    'SELECT position, speaker, text, said_at FROM imported_chats WHERE chat = ? AND position < ? ORDER BY position',
+    'SELECT position, speaker, text, said_at FROM imported_chats WHERE chat = ? AND position < ?',
   );
-  for (const slot of free) {
+  for (const slot of slots) {
     for (const { key, count } of slot.marks) {
       const shorter = (b: Branch): boolean => !assigned.has(b) && b.said.length < count;
       const longest = pending.find(shorter);
       if (longest === undefined) continue;
-      const kept = rows.all([key, longest.said.length]);
-      const match = pending.find((b) => {
-        if (!shorter(b)) return false;
-        return b.said.every((m, n) => {
-          const row = kept[n];
-          return (
-            row?.['position'] === n &&
-            row['speaker'] === m.who &&
-            row['text'] === m.text &&
-            (m.at === null || row['said_at'] === m.at)
-          );
+      const gone = goneOf(r, key);
+      if (!free.has(slot) && gone.length === 0) continue;
+      const kept = new Map(rows.all([key, longest.said.length]).map((row) => [Number(row['position']), row]));
+      for (const b of pending) {
+        if (!shorter(b)) continue;
+        const crosses = gone.some((span) => span.from < b.said.length);
+        if (!crosses && !free.has(slot)) continue;
+        const agrees = b.said.every((m, n) => {
+          const row = kept.get(n);
+          if (row === undefined) return isIn(gone, n);
+          if (row['speaker'] !== m.who || (m.at !== null && row['said_at'] !== m.at)) return false;
+          return row['text'] === m.text || (row['text'] === '' && isIn(gone, n));
         });
-      });
-      if (match === undefined) continue;
-      assigned.set(match, slot);
-      free.delete(slot);
-      break;
+        if (!agrees) continue;
+        // Even beside the full copy, a shorter copy crossing an erasure must use the very same
+        // key. Neither another ordinal nor its alternative path carries the positional bar.
+        assigned.set(b, crosses ? { byId: null, byPath: key } : slot);
+        free.delete(slot);
+      }
     }
   }
 }
 
 /** A new answer may now stand where a surviving one used to be. Reserve the surviving keys before
  * handing out the remaining positions. Match the longest saved prefix, also when the answer went on. */
-function matchKept(r: Reader, group: Branch[], free: Set<Slot>, assigned: Map<Branch, Slot>): void {
+function matchKept(
+  r: Reader,
+  group: Branch[],
+  free: Set<Slot>,
+  assigned: Map<Branch, Keys>,
+  allowExtensions: boolean,
+): void {
   const byDigest = new Map<string, Slot[]>();
   const lengths = new Set<number>();
   for (const slot of free) {
-    for (const { count, digest } of slot.marks) {
+    for (const { count, digest, counted } of slot.marks) {
+      // A pending list is no proof that an ambiguous continuation was ever kept.
+      if (counted && !allowExtensions) continue;
       lengths.add(count);
       const slots = byDigest.get(digest) ?? [];
       slots.push(slot);
@@ -112,13 +129,24 @@ function matchKept(r: Reader, group: Branch[], free: Set<Slot>, assigned: Map<Br
     }
   }
   if (lengths.size === 0) return;
+  const saved = [...free];
+  for (const branch of group) {
+    if (assigned.has(branch) || !lengths.has(branch.said.length)) continue;
+    const digest = new Reach(branch.said).to(branch.said.length).digest(r);
+    const exact = byDigest.get(digest)?.find((slot) => free.has(slot));
+    if (exact === undefined) continue;
+    assigned.set(branch, exact);
+    free.delete(exact);
+  }
+  matchShorter(r, group, saved, free, assigned);
+  if (!allowExtensions) return;
   const counts = [...lengths].sort((a, b) => a - b);
   for (const branch of group) {
     if (assigned.has(branch)) continue;
     const read = new Reach(branch.said);
     let match: Slot | undefined;
     for (const count of counts) {
-      if (count > branch.said.length) break;
+      if (count >= branch.said.length) break;
       const slots = byDigest.get(read.to(count).digest(r));
       if (slots === undefined) continue;
       match = slots.find((slot) => free.has(slot)) ?? match;
@@ -129,9 +157,9 @@ function matchKept(r: Reader, group: Branch[], free: Set<Slot>, assigned: Map<Br
   }
 }
 
-/** Before 0176 a purge kept only keys. A purge of an entire import can have many of those, but no
- * opening aliases. The keys themselves outlive the messages in import_items. */
-function keyOnly(r: Reader, slots: Slot[]): Keys | undefined {
+/** A backup may predate every key in a whole-import purge. Only an actual opening mark on
+ * that same ledger entry distinguishes a purge with aliases from one with just keys. */
+function keyOnly(r: Reader, slots: Slot[], begins: readonly string[]): Keys | undefined {
   const keys = new Map<string, string>();
   for (const { ids, byId, byPath } of slots) {
     if (ids.length === 0) continue;
@@ -142,12 +170,11 @@ function keyOnly(r: Reader, slots: Slot[]): Keys | undefined {
     .prepare(
       `SELECT g.chat FROM imported_chats_gone g WHERE g.chat IN (SELECT value FROM json_each(?))
          AND g.from_position = 0 AND g.to_position IS NULL AND NOT EXISTS (
-           SELECT 1 FROM imported_chats_gone a WHERE a.tombstone_id = g.tombstone_id AND a.chat <> g.chat
-             AND a.from_position = 0 AND a.to_position IS NULL AND NOT EXISTS (
-               SELECT 1 FROM import_items WHERE key >= a.chat AND key < a.chat || 'g'))
+           SELECT 1 FROM imported_chats_gone a WHERE a.tombstone_id = g.tombstone_id
+             AND a.from_position = 0 AND a.to_position IS NULL AND a.chat IN (SELECT value FROM json_each(?)))
        LIMIT 1`,
     )
-    .get([JSON.stringify([...keys.keys()])]);
+    .get([JSON.stringify([...keys.keys()]), JSON.stringify(openingNames(r, begins))]);
   const key = keys.get(String(row?.['chat']));
   return key === undefined ? undefined : { byId: null, byPath: key };
 }
@@ -172,14 +199,14 @@ export function matchBranches(
   );
   const slotOf = ({ byId, byPath }: Keys): Slot => {
     const keys = byId === null ? [byPath] : [byId, byPath];
-    const marks = kept.all([byId, byPath]).map((row) => ({
+    const marks: Mark[] = kept.all([byId, byPath]).map((row) => ({
       key: String(row['key']),
       count: Number(row['said_count']),
       digest: String(row['said_digest']),
     }));
     for (const key of keys) {
       const prior = seen.get(key);
-      if (prior !== undefined) marks.push(prior);
+      if (prior !== undefined) marks.push({ ...prior, counted: true });
     }
     return { byId, byPath, ids: purges(keys.map(shortOf)), marks };
   };
@@ -200,7 +227,7 @@ export function matchBranches(
     // Keep the original slots intact until every removed branch has claimed one. A swap can move
     // a second removed key into a slot we have already visited.
     const free = new Set(slots);
-    const assigned = new Map<Branch, Slot>();
+    const assigned = new Map<Branch, Keys>();
     const byPurge = new Map<string, Branch[]>();
     for (const [index, branch] of group.entries()) {
       const ids = purges(namesToAsk(r, branch.begins));
@@ -229,11 +256,10 @@ export function matchBranches(
     }
     // Absence from this file does not vacate a removed or surviving answer's place.
     for (const slot of free) if (slot.ids.length > 0) free.delete(slot);
-    matchKept(r, group, free, assigned);
-    matchShorter(r, group, free, assigned);
     // With no opening evidence an unmatched answer could be the removed one at any position.
     // Route it through the actual barred key, never a fresh ordinal or the alternative path key.
-    const barred = assigned.size < group.length ? keyOnly(r, slots) : undefined;
+    const barred = assigned.size < group.length ? keyOnly(r, slots, first.begins) : undefined;
+    matchKept(r, group, free, assigned, barred === undefined);
     for (const slot of free) if (slot.marks.length > 0) free.delete(slot);
     for (const [index, branch] of group.entries()) {
       if (barred !== undefined) break;
