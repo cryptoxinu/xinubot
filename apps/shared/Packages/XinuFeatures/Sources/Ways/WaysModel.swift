@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// How the owner decides, as the Mac worked it out of what they did. Read while the page is there and kept nowhere on
