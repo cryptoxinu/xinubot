@@ -3,10 +3,13 @@ import { putNotice, noticeThread } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
+import { modeOf } from '../../policy/settings.ts';
 import type { Clock } from '../../ports.ts';
 import type { EventRow, Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { atRest } from '../at-rest.ts';
+import type { DefineParts } from '../define.ts';
+import { pathOf } from '../files.ts';
 import type { Keepers } from '../keeper.ts';
 import { sourceOf } from '../query.ts';
 import { refuse } from '../refuse.ts';
@@ -98,12 +101,20 @@ export class Aims {
   }
 
   /** `aim` of the tracker tool: the owner sets one, says another number or another day, or drops it. */
-  asked(t: Tx, a: JsonObject, by: By): Asked {
+  asked(t: Tx, a: JsonObject, by: By, parts: Pick<DefineParts, 'files' | 'home'>): Asked {
     const heard = heardIn(t, by, a['words']);
     if (a['aim'] !== undefined) return this.#change(t, a, by);
     if (a['drop'] === true) refuse('aim', 'is needed: the number of the one that is dropped');
     const slug = textOf(a['collection']);
-    const c = requireSight(t, findCollection(t, by.space, slug), slug, by.bot);
+    const found = findCollection(t, by.space, slug);
+    // Unlike a first write, an aim never adds the asking bot to the writers of a template.
+    const schema = found === null ? parts.files.schemaFrom(t, slug, null) : null;
+    const c = requireSight(
+      t,
+      found ?? (schema === null ? null : { space: by.space, slug, schema }),
+      slug,
+      by.bot,
+    );
     const today = this.#today(t);
     if (a['goal'] === undefined) refuse('goal', 'is needed: the number that the owner says');
     const what = whatOf(t, c, this.#p.keepers, a, { heard, today });
@@ -118,6 +129,18 @@ export class Aims {
       throw new XinuError('conflict', `there are ${MOST_AIMS} aims already: the owner drops one first`, {
         reason: 'too_many',
       });
+    if (schema !== null) {
+      if (modeOf(t, by.bot) === 'read_only')
+        throw new XinuError('policy_blocked', 'this bot only reads', { reason: 'read_only' });
+      if (parts.home().view(t)?.read(pathOf(by.space, slug)) != null)
+        throw new XinuError('conflict', 'this name is taken by a file that is no tracker now', {
+          reason: 'taken',
+        });
+      parts.files.put(t, {
+        ...{ space: by.space, slug, schema, origin: 'system' },
+        actor: { kind: 'bot', bot: by.bot, runId: by.runId },
+      });
+    }
     const n = addAim(t, {
       ...{ space: by.space, collection: slug, what, said: heard.id, bot: by.bot },
       createdAt: this.#p.clock.now(),

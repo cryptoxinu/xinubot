@@ -451,7 +451,10 @@ test('rights.table: an aim gives no new writer to a template, private or shared'
   assert.equal(await x.refused(thread, 'aim', { ...args, collection: 'money-accounts' }), 'not_found: ');
   assert.equal(await x.refused(thread, 'aim', { ...args, collection: 'trips' }), 'was done');
   const found = x.store.readTx((r) => r.prepare('SELECT slug, schema FROM collections').all());
-  assert.deepEqual(found.map((row) => row['slug']), ['trips']);
+  assert.deepEqual(
+    found.map((row) => row['slug']),
+    ['trips'],
+  );
   const schema = JSON.parse(String(found[0]?.['schema'])) as JsonObject;
   assert.deepEqual(schema['writers'], ['primary', 'travel']);
 });

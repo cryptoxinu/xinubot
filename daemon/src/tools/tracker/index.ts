@@ -220,7 +220,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const { labels } = o.labels().read(ctx.threadId);
     return ctx.commit((t) =>
       t.savepoint(() => {
-        const { aim: n, collection, says } = o.aims.asked(t, a, ctx);
+        const { aim: n, collection, says } = o.aims.asked(t, a, ctx, o);
         return answer({ aim: n, shown: says, note: SHOWN }, unionLabels(ofSpace(ctx, collection), labels));
       }),
     );
