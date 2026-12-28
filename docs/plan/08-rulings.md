@@ -10500,7 +10500,8 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 
 1. **Another device learns a number and no more:** no title, no talk, not which device. `elsewhere` counts what a device
    that is there can see, `unseen` what none can any more, because that device is removed or the talk is not known.
-2. **Before a device is removed** the app says how many things only that one can see, where the owner chooses it.
+2. **Before a device is removed** the app says how many things only that one can see, where the owner chooses it. It says
+   the same before a device unpairs itself, as long as the Mac can be asked.
 3. **Afterwards** one notice, `vault_unseen`, says how many no device sees. It is said once for the same things, and again
    when there is another one. The list of the vault says it for as long as it is so.
 4. **Only the owner's Face ID or Touch ID shows them,** as `vault_show`: so many, which a digest names. When they are not
@@ -10509,6 +10510,10 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 5. **A save is never answered as if it had failed.** What is saved to a thing that this device may not see is answered as
    saved, without its chip.
 6. **An event that does not say for whom its chip was is shown to nobody.** Nothing is concluded from older ones.
+7. **"Always" ends with the key that signed it, and the owner is told once** (`vault_device_gone`). A key that may count
+   again, as while Xinu Host is silent, ends nothing. What a device signed that was never the owner's is not offered to
+   them as what they chose before.
 
 *Tests:* `daemon.vault_unseen`, `vault.unseen` (three), `migration.vault_lost_source` (from 196 and from 205),
-`vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`.
+`vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
+(three), `migration.vault_device_gone`.
