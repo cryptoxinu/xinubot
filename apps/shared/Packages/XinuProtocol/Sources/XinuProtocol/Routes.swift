@@ -10768,15 +10768,17 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
+/// `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
 public struct VaultAddAnswer: Codable, Sendable, Equatable {
   public var chip: VaultChip
+  public var version: Int?
   public var messageId: MessageId?
   public var runId: RunId?
   public var leftOut: [String]?
 
-  public init(chip: VaultChip, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
+  public init(chip: VaultChip, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
     self.chip = chip
+    self.version = version
     self.messageId = messageId
     self.runId = runId
     self.leftOut = leftOut

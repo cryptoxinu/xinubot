@@ -5552,12 +5552,13 @@
       }
     },
     "VaultAddAnswer": {
-      "description": "`leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "`version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": ["chip"],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }

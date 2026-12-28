@@ -7021,9 +7021,10 @@ export interface VaultAddRequest {
   words?: VaultGivenWords;
 }
 
-/** `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+/** `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
 export interface VaultAddAnswer {
   chip: VaultChip;
+  version?: number;
   messageId?: MessageId;
   runId?: RunId;
   leftOut?: string[];
