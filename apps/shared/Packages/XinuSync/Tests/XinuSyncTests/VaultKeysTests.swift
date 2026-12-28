@@ -76,7 +76,8 @@ import XinuVaultBox
     let given = VaultGivenItem(
       kind: .login, site: "https://shop.example",
       fields: [VaultGivenField(name: "password", value: "Trout77!x")], space: "personal")
-    #expect(try await workspace.secrets.add(given) { _ in "Again" } == nil)
+    let chip = try await workspace.secrets.add(given) { _ in "Again" }
+    #expect(chip == nil)
   }
 
   // MARK: Another device

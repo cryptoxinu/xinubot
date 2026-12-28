@@ -22,7 +22,10 @@ import XinuSync
   ) async throws -> (Demo, DeviceRemoval) {
     let (demo, workspace) = try await open(.empty)
     await demo.daemon.enrol(other: Self.old, name: "Old phone")
-    await demo.daemon.set { ($0.work[Self.old], $0.onlyThere[Self.old]) = (work, onlyThere) }
+    await demo.daemon.set {
+      $0.work[Self.old] = work
+      $0.onlyThere[Self.old] = onlyThere
+    }
     let answer: DevicesAnswer = try await workspace.load("/devices")
     let device = try #require(answer.devices.first { $0.id == Self.old })
     let model = DeviceRemoval(device, workspace: workspace)
@@ -189,8 +192,12 @@ import XinuSync
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
-  @Test(arguments: Size.target == Size.touch ? [.large, .accessibility5] : [DynamicTypeSize.large])
-  func thePageThatCountsWhatOnlyItCouldSee(size: DynamicTypeSize) async throws {
+  nonisolated private static let sizes: [DynamicTypeSize] =
+    Size.target == Size.touch ? [.large, .accessibility5] : [.large]
+
+  @Test(arguments: Self.sizes) func thePageThatCountsWhatOnlyItCouldSee(size: DynamicTypeSize)
+    async throws
+  {
     let (_, model) = try await removal([], onlyThere: 2)
     model.say(.lost)
     let page = VStack(spacing: Space.card) {

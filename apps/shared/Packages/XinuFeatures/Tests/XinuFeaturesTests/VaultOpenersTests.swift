@@ -94,7 +94,10 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       code: "vault_unseen", text: "", actions: [.open, .ack],
       opens: NoticePlace(place: .vaultUnseen))
     guard case .open(let surface, _)? = NoticeModule.actions(notice, CardStatus()).first?.effect
-    else { return #expect(Bool(false), "it answers instead") }
+    else {
+      Issue.record("it answers instead")
+      return
+    }
     #expect(surface == VaultUnseenSheet.id && Catalog(registrations).hasSurface(surface))
   }
 
