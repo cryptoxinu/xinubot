@@ -72,11 +72,10 @@ function summaries(
     if (paths === undefined || first.talks !== undefined) continue;
     const marks = paths.map(talksOf);
     const complete = paths.length === total;
-    // A keep can omit a file and see an arrival in its place. Never assign the remaining
-    // paths to a changed group. They can cover an unchanged group as a whole, once per folder.
+    // On a keep these are only candidates. Even an unchanged file can be a later arrival.
     if (source === 'keep') {
-      if (complete && marks.every((m) => m.length > 0 && m !== 'many')) {
-        covered.set(folder, { first, tail: [marks.flat()] });
+      if (complete && first.files === total + MOST_FILE_NAMES && first.outcome === 'unchanged') {
+        covered.set(folder, { first, tail: marks });
       }
       continue;
     }
@@ -93,6 +92,20 @@ function summaries(
     covered.set(folder, { first, tail, shared });
   }
   return covered;
+}
+
+/** An unchanged file could be any conversation already here. Only use the candidates
+ * together when they and the visible files account for the entire set of earlier keys.
+ * A different stored key in this space could have taken the place of an omitted file. */
+function coversEarlier(t: Tx, report: Earlier, of: Talks[]): boolean {
+  if (of.some((marks) => marks === 'many' || marks.length === 0)) return false;
+  const keys = new Set(of.flat().map(shortOf));
+  const sum = report.chats;
+  if (sum === undefined || keys.size !== sum.count - sum.kept) return false;
+  const stored = t
+    .prepare('SELECT DISTINCT chat FROM imported_chats WHERE space = ? AND import_id <> ?')
+    .all([report.space, report.importId]);
+  return stored.length === keys.size && stored.every((row) => keys.has(shortOf(String(row['chat']))));
 }
 
 /**
@@ -113,25 +126,46 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   };
   const origin = typeof blob === 'string' ? 'list' : report.error === undefined ? 'keep' : 'unread';
   const covered = summaries(report.items, counted, talksOf, origin);
+  const sharedFolders = new Set<string>();
+  if (origin === 'unread') {
+    for (const { kind, source, files, talks } of report.items) {
+      if (kind !== 'conversation' || (files ?? 0) <= MOST_FILE_NAMES) continue;
+      if (Array.isArray(talks) && talks.length > 0) sharedFolders.add(source);
+    }
+  }
   const items = report.items.map((item): ReportItem => {
     if (item.kind !== 'conversation') return item;
-    // A previous recovery shared all surviving marks but also counted an empty file as a vacancy.
-    if (origin === 'unread' && item.talks !== undefined && item.of?.[MOST_FILE_NAMES]?.length === 0) {
+    // A previous recovery put the marks on one sibling and an empty slot on every sibling.
+    // The one holding the marks may already have lost its own slot on a previous restart.
+    if (
+      sharedFolders.has(item.source) &&
+      (item.files ?? 0) > MOST_FILE_NAMES &&
+      item.of?.length === MOST_FILE_NAMES + 1 &&
+      item.of[MOST_FILE_NAMES]?.length === 0
+    ) {
       return { ...item, of: item.of.slice(0, MOST_FILE_NAMES) };
     }
     if (item.talks !== undefined) return item;
     const { source, files } = item;
-    const summary = origin === 'keep' && item.outcome !== 'unchanged' ? undefined : covered.get(source);
+    const summary = covered.get(source);
     if (upgrade) {
       // Keep every visible mark, even if an earlier purge has since cleared its label.
       if (files === undefined || files <= MOST_FILE_NAMES || summary === undefined) return item;
-      if (item.of?.length !== MOST_FILE_NAMES + 1 || item.of[MOST_FILE_NAMES] !== 'many') return item;
+      if (item.of?.length !== MOST_FILE_NAMES + 1) return item;
+      if (item.of[MOST_FILE_NAMES] !== 'many' && origin !== 'keep') return item;
     } else if (item.of !== undefined) return item;
     if (files === undefined) return { ...item, talks: talksOf(source) };
     const of = item.of?.slice(0, MOST_FILE_NAMES) ?? shown(item).map(talksOf);
     if (of.length === files) return { ...item, of };
     if (summary === undefined) return { ...item, of: [...of, 'many'] };
     const { tail, first, shared } = summary;
+    if (origin === 'keep') {
+      // Older recoveries put the guessed membership in one slot. Keep only verified
+      // coverage, once for the whole group, without assigning keys to hidden paths.
+      if (coversEarlier(t, report, [...of, ...tail])) return { ...item, of, talks: tail.flat() };
+      if (item.of?.[MOST_FILE_NAMES] === 'many') return item;
+      return { ...item, of: [...of, 'many'] };
+    }
     if (item === first && shared?.length) return { ...item, of: [...of, ...tail], talks: shared };
     if (upgrade && tail.length === 1 && tail[0] === 'many') return item;
     return { ...item, of: [...of, ...tail] };
@@ -157,8 +191,9 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
                AND ((json_type(x.value, '$.talks') IS NULL AND x.value ->> ?2 = 'many'
                  AND (source_blob IS NOT NULL OR report ->> '$.error' IS NOT NULL
                    OR x.value ->> '$.outcome' = 'unchanged'))
-                 OR (report ->> '$.error' IS NOT NULL AND json_type(x.value, '$.talks') = 'array'
-                   AND x.value -> ?2 = '[]')))))
+                 OR (report ->> '$.error' IS NOT NULL AND x.value -> ?2 = '[]')
+                 OR (source_blob IS NULL AND report ->> '$.error' IS NULL
+                   AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, ?2) = 'array')))))
        ORDER BY created_at, id`,
     )
     .all([MOST_FILE_NAMES, `$.of[${MOST_FILE_NAMES}]`]);
