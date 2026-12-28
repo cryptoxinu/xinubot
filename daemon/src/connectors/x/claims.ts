@@ -70,6 +70,19 @@ function alike(h: Hold, isOnItsWay: boolean): never {
   );
 }
 
+// Compare the full decimal ids as text. Neither JS numbers nor SQLite integers cover every X id.
+const idKey = (id: string): string => id.padStart(20, '0');
+
+// 0188 could assign two versions the same revision. An earlier recovery could also leave a
+// whole chain ahead of its original. Check only the group of the draft or receipt (at most six ids).
+const MISORDERED = `EXISTS (
+  SELECT 1 FROM x_post_versions a JOIN x_post_versions b
+    ON b.original_id = a.original_id AND b.revision >= a.revision
+  WHERE a.original_id = p.original_id AND a.post_id <> b.post_id
+    AND (a.revision = b.revision OR
+         substr('00000000000000000000' || a.post_id, -20) > substr('00000000000000000000' || b.post_id, -20))
+)`;
+
 /** Shared versions anchor the order. Between anchors either history may omit edits.
  * Break ties between those separate runs by X id, without rounding a 20-digit id. */
 function mergeVersions(ids: string[], known: string[]): string[] {
@@ -85,7 +98,7 @@ function mergeVersions(ids: string[], known: string[]): string[] {
     while (at < joined.length) {
       const other = joined[at];
       if (other === undefined || anchors.has(other)) break;
-      if (other.padStart(20, '0') > version.padStart(20, '0')) break;
+      if (idKey(other) > idKey(version)) break;
       at++;
     }
     joined.splice(at++, 0, version);
@@ -124,7 +137,7 @@ export class Claims {
     const seen = new Set<string>();
     for (const id of ids) {
       if (seen.has(id)) continue;
-      const known = recovering?.get(id) ?? this.#stored(r, id);
+      const known = this.#stored(r, id, recovering);
       for (const version of known) seen.add(version);
       joined = mergeVersions(joined, known);
     }
@@ -140,22 +153,28 @@ export class Claims {
     }
     return this.#stored(r, id);
   }
-  #stored(r: Reader, id: string): string[] {
+  #stored(r: Reader, id: string, recovering?: Map<string, string[]>): string[] {
+    const joined = recovering?.get(id);
+    if (joined !== undefined) return joined;
     const rows = r
       .prepare(
         `SELECT post_id FROM x_post_versions
          WHERE original_id = (SELECT original_id FROM x_post_versions WHERE post_id = ?) ORDER BY revision`,
       )
       .all([id]);
-    return rows.length === 0 ? [id] : rows.map((row) => String(row['post_id']));
+    if (rows.length === 0) return [id];
+    const ids = rows.map((row) => String(row['post_id']));
+    // Rebuild the old index before applying draft anchors and consecutive receipts.
+    if (recovering !== undefined) ids.sort((a, b) => idKey(a).localeCompare(idKey(b)));
+    return ids;
   }
 
   /** A receipt names consecutive versions. Anything indexed before the correction must also
    * precede the post it replaced, even if that post is missing from the index. */
   #joinCorrection(r: Reader, before: string, after: string, recovering?: Map<string, string[]>): string[] {
-    const earlier = recovering?.get(before) ?? this.#stored(r, before);
+    const earlier = this.#stored(r, before, recovering);
     if (earlier.includes(after)) return earlier;
-    const later = recovering?.get(after) ?? this.#stored(r, after);
+    const later = this.#stored(r, after, recovering);
     const left = earlier.indexOf(before);
     const right = later.indexOf(after);
     return [
@@ -213,7 +232,7 @@ export class Claims {
              LEFT JOIN x_post_versions p ON p.post_id = v.value
              WHERE p.original_id IS NULL OR p.original_id IS NOT (
                SELECT original_id FROM x_post_versions WHERE post_id = context ->> '$.shown.versions[0]'
-             )
+             ) OR (v.key = 0 AND ${MISORDERED})
            )`,
       )
       .all([]);
@@ -225,6 +244,7 @@ export class Claims {
            AND NOT EXISTS (
              SELECT 1 FROM x_post_versions v JOIN x_post_versions p ON p.original_id = v.original_id
              WHERE v.post_id = h.post_id AND p.post_id = h.edits AND v.revision = p.revision + 1
+               AND NOT ${MISORDERED}
            )
          ORDER BY h.rowid`,
       )

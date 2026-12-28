@@ -612,6 +612,51 @@ for (const migrated of [false, true]) {
   });
 }
 
+test('x.correction: recovery looks up just the affected histories and their receipts by index', async (t) => {
+  const x = await xDesk(t);
+  const book = new Claims(systemClock);
+  retain(x, (await x.draft('At noon.')).draftId, ['101', '104']);
+  x.d.store.tx((tx) => {
+    book.remember(tx, [
+      ['101', '104', '102', '103'],
+      ['202', '203', '201'],
+      ['301', '302'],
+    ]);
+    for (const [edits, postId] of [
+      ['202', '203'],
+      ['301', '302'],
+    ] as const) {
+      const ref = { from: 'action', ref: postId } as const;
+      book.claim(tx, ref, x.account, { intentId: postId, textDigest: postId, edits });
+      book.end(tx, ref, 'posted', postId);
+    }
+  });
+  const plans = (): string[][] =>
+    x.d.store.readTx((r) => {
+      const queries: string[][] = [];
+      const seen = {
+        prepare(sql: string) {
+          const plan = r.prepare(`EXPLAIN QUERY PLAN ${sql}`).all();
+          queries.push(plan.map((row) => String(row['detail'])));
+          return r.prepare(sql);
+        },
+      };
+      assert.deepEqual(new Claims(systemClock).versionsOf(seen, '101'), ['101', '102', '103', '104']);
+      return queries;
+    });
+  const first = plans();
+  for (const plan of first.slice(0, 2)) {
+    assert.ok(plan.some((line) => line.includes('USING INDEX x_post_history')), plan.join('\n'));
+    const scans = plan.filter((line) => /^SCAN (a|b|x_post_versions)\b/.test(line));
+    assert.deepEqual(scans, []);
+  }
+  const receipts = (queries: string[][]): number =>
+    queries.flat().filter((line) => line.includes('SEARCH x_holds USING INDEX x_holds_by_post')).length;
+  assert.equal(receipts(first), 2, first.flat().join('\n'));
+  book.recover(x.d.store);
+  assert.equal(receipts(plans()), 0);
+});
+
 test('x.correction: partial drafts interleave with indexed edits up to the history limit', async (t) => {
   const x = await xDesk(t);
   const book = new Claims(systemClock);
