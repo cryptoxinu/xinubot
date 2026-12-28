@@ -63,6 +63,18 @@ class DemoCase: XCTestCase {
 
   func tap(_ id: String, _ line: UInt = #line) { see(id, line).tap() }
 
+  /// Brings it to where a finger reaches it, waits until the page lies still, and taps. A page that still glides takes a
+  /// touch for its own.
+  func reach(_ id: String, _ line: UInt = #line) {
+    for _ in 0..<12 {
+      let part = element(id)
+      if part.exists, part.isHittable { break }
+      app.swipeUp()
+    }
+    comesToRest(id, line)
+    tap(id, line)
+  }
+
   /// Further down on a long page, where nothing is made before it comes near.
   func goDown(to id: String, _ line: UInt = #line) {
     // The page itself is there first, or the first look would be at an empty one.
@@ -143,6 +155,8 @@ class DemoCase: XCTestCase {
 
   /// Opens the signing sheet of the card in front.
   func review() {
+    // The talk opens with a movement and goes to its end by itself.
+    comesToRest("action.review")
     tap("action.review")
     see("signing.sheet")
   }

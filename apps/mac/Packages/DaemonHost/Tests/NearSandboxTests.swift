@@ -19,6 +19,7 @@ import Testing
     if isThisMacOpen {
       let lines = profile.split(separator: "\n").filter { !$0.contains("(deny network-outbound") }
       profile = lines.joined(separator: "\n")
+        .replacing("(require-not (remote tcp4 \"localhost:*\")) ", with: "")
     }
     let plan = LaunchPlan(near: [program], profile: profile, data: scratch.url)
     return try #require(await SystemCommands().run(plan.program, plan.arguments + arguments))
@@ -43,6 +44,24 @@ import Testing
     let unix = try Listener(unix: socket)
     #expect(try await tries("/usr/bin/nc", ["-w", "1", "-U", socket]) == [false, true])
     withExtendedLifetime([device, other, unix]) {}
+  }
+
+  /// Each port is a profile of its own, so one of them says little about the others.
+  @Test func thisMacIsNoDeviceWithAnyPort() async throws {
+    let all = try #require(SystemNetwork.interfaces()).values.flatMap(\.own).map(\.address)
+    let own = try #require(all.first { $0.isV4 && !$0.isLoopback }, "this Mac stands in no network")
+    for address in [NetworkAddress([127, 0, 0, 1]), own] {
+      var reached: [UInt16] = []
+      for _ in 0..<40 {
+        let here = try Listener(on: address.bytes)
+        let nc = ["-z", "-w", "5", address.text, String(here.port)]
+        if try await inside(Int(here.port), "/usr/bin/nc", nc).status == 0 {
+          reached.append(here.port)
+        }
+        withExtendedLifetime(here) {}
+      }
+      #expect(reached == [], "\(reached.count) of 40 ports")
+    }
   }
 
   /// The same port on this Mac, by each address it has. Nothing leaves it: the system hands these over inside.
