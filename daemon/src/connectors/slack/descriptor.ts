@@ -13,6 +13,7 @@ import type {
 import { XinuError } from '../../errors.ts';
 import { slackConversationKey } from '../../policy/slack-items.ts';
 import type { Clock } from '../../ports.ts';
+import type { Tx } from '../../store/index.ts';
 import { textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { endAll } from './access.ts';
@@ -33,6 +34,7 @@ export interface DescriptorParts {
   ask: () => AskService;
   /** Somebody may wait for new messages of an account that works again. */
   waited: () => void;
+  forget: (t: Tx, account: string) => void;
 }
 interface Whose {
   team: string;
@@ -132,13 +134,18 @@ export function slackDescriptor(p: DescriptorParts): ConnectionDescriptor {
       p.waited();
       return Promise.resolve();
     },
-    otherPerson: (t, a) => endAll(t, p.clock, a.id),
-    async choices(a) {
-      const all = await p.slack.channels(a, '', Infinity);
-      return all.map(({ id, name, kind, access, external }) => ({
+    removing: (t, a) => p.forget(t, a.id),
+    otherPerson(t, a) {
+      p.forget(t, a.id);
+      endAll(t, p.clock, a.id);
+    },
+    async choices(a, conversation) {
+      const { items, isWhole } = await p.slack.channelList(a, conversation, Infinity);
+      const choices = items.map(({ id, name, kind, access, external }) => ({
         ...{ id, kind, title: kind.endsWith('dm') ? name : `#${name}`, access, external },
         setting: slackConversationKey(a.id, id),
       }));
+      return { choices, incomplete: !isWhole };
     },
     async revoke(_a, c) {
       const { status, body } = await p.ask()({

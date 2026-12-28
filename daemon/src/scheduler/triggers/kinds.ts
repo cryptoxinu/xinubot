@@ -144,6 +144,13 @@ const laterOf = (all: readonly (readonly [FiredMember, StillTrue])[]): Pick<Stil
 const together = (all: readonly (readonly [FiredMember, StillTrue])[]): StillTrue => ({
   keys: all.flatMap(([f, now]) => now.keys.map((k) => `${f.prefix}${k}`)),
   events: all.flatMap(([, now]) => now.events ?? []),
+  // A replacement stands for this member alone. Keys passed on as they are still need the start check.
+  eventKeys: all.flatMap(([f, now]) => {
+    if (!now.events?.length) return [];
+    return f.own
+      .filter((k) => !now.keys.includes(k) && !now.later?.includes(k) && (now.eventKeys?.includes(k) ?? true))
+      .map((k) => `${f.prefix}${k}`);
+  }),
   labels: all
     .flatMap(([{ name, w }, { labels }]) =>
       name === null || labels === undefined ? [] : [labelsFrom(name, w, labels)],
@@ -253,7 +260,7 @@ export function watchedParts(o: {
         }),
       );
     },
-    async confirm(id, a, keys, signal) {
+    async confirm(id, a, keys, signal, onGone) {
       const fired = o.store().readTx((r) => {
         const all = firedOf(r, id, a, keys);
         // It asks with the sign-in of the account, so that is judged as before a look (rules 34 and 36).
@@ -269,21 +276,30 @@ export function watchedParts(o: {
         fired.map(async (f): Promise<[FiredMember, Confirmed]> => {
           const { w, own, source } = f;
           if (isAway(f)) return [f, { keys: [], later: own }];
+          const gone = new Set<string>();
+          const lost = (key: string): void => {
+            if (signal.aborted || !own.includes(key)) return;
+            gone.add(key);
+            onGone?.(f.prefix + key);
+          };
           try {
-            return [f, (await source?.confirm?.(w, own, signal)) ?? { keys: own }];
+            const now = (await source?.confirm?.(w, own, signal, lost)) ?? { keys: own };
+            return [gone.size === 0 ? f : { ...f, own: own.filter((key) => !gone.has(key)) }, now];
           } catch (e) {
             // A member that does not answer keeps no other from its work.
             errors.push(e);
-            return [f, { keys: [], later: own }];
+            return [f, { keys: [], later: own.filter((key) => !gone.has(key)) }];
           }
         }),
       );
-      const isAny = said.some(([, now]) => now.keys.length + (now.events?.length ?? 0) > 0);
       learn(id, said);
-      if (errors.length > 0 && !isAny) throw errors[0];
       const still = together(said);
-      // Where nothing is left to begin with, what waits is not gone.
-      return isAny || still.later === undefined ? still : { ...still, unknown: true };
+      // Only a wholly unresolved firing waits as one. Even without a live key, settle known departures.
+      if (still.keys.length === 0 && !still.events?.length && still.later?.length === keys.length) {
+        if (errors.length > 0) throw errors[0];
+        return { ...still, unknown: true };
+      }
+      return still;
     },
   };
 }

@@ -8,6 +8,7 @@ import { confirmedAudience, sourceRef } from '../shared/handles.ts';
 import { cutText } from '../mail/message.ts';
 import { type RecordParts, noteAudience } from './audience-record.ts';
 import { SlackBusy } from './api.ts';
+import { fitting } from './fitting.ts';
 import { type SlackConnector, configOf, reasonIn, slackRow } from './index.ts';
 import { readersOf } from './members.ts';
 import { type Conversation, type Read, type SlackRef, atOf, isConversation, isTs, isUser } from './types.ts';
@@ -38,36 +39,52 @@ const refOf = (thread: ThreadRef): SlackRef => {
 };
 const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().readTx((r) => slackRow(r, id));
 
+interface Talk {
+  of: Conversation;
+  all: Read[];
+  /** So many were not read before the one at this place. Null: nobody knows how many. */
+  holes: Map<number, number | null>;
+  /** These are never left out: how it began, and what is answered. */
+  must: string[];
+}
 /** The thread that is meant, or, of a direct message without one, the talk around it. */
-async function talkOf(
-  { slack }: VoiceParts,
-  c: Credentials,
-  a: Account,
-  ref: SlackRef,
-): Promise<{ of: Conversation; all: Read[] }> {
+async function talkOf({ slack }: VoiceParts, c: Credentials, a: Account, ref: SlackRef): Promise<Talk> {
   const of = await slack.open(c, a, ref.conversation);
-  const thread = await slack.threadOf(c, a, of, ref.threadTs);
+  const { all: thread, leftOut } = await slack.threadOf(c, a, of, ref.threadTs);
+  const named = thread.some((m) => m.ts === ref.ts) ? null : await slack.message(c, a, of, ref.ts);
   // The message that is named must be of this thread, and of no other one.
-  if (!thread.some((m) => m.ts === ref.ts) && (await slack.message(c, a, of, ref.ts)) === null)
-    throw new XinuError('not_found', 'there is no such message in this conversation');
-  if (thread.length > 1 || of.kind !== 'dm') return { of, all: thread };
+  if (named === null ? !thread.some((m) => m.ts === ref.ts) : named.threadTs !== ref.threadTs)
+    throw new XinuError('not_found', 'there is no such message in this thread');
+  if (thread.length > 1 || of.kind !== 'dm') {
+    const [first, ...rest] = thread;
+    const all = named === null || first === undefined ? thread : [first, named, ...rest];
+    const holes: [number, number | null][] =
+      named === null
+        ? [[1, leftOut]]
+        : [
+            [1, null],
+            [2, null],
+          ];
+    return { of, all, holes: new Map(holes), must: [ref.threadTs, ref.ts] };
+  }
   const page = await slack.api.read(c, a.id, 'conversations.history', { channel: of.id, limit: TALK });
   const newest = await slack.read(c, a, of, listIn(page, 'messages'));
-  return { of, all: newest.some((m) => m.ts === ref.ts) ? newest : [...thread, ...newest] };
+  const isThere = newest.some((m) => m.ts === ref.ts);
+  return isThere
+    ? { of, all: newest, holes: new Map(), must: [ref.ts] }
+    : { of, all: [...thread, ...newest], holes: new Map([[1, null]]), must: [ref.ts] };
 }
 export const slackThreads = (p: VoiceParts): ThreadSource => ({
   async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
     const ref = refOf(thread);
     const a = rowOf(p, ref.account);
-    const { all } = await p.slack.at(a, (c) => talkOf(p, c, a, ref));
+    const talk = await p.slack.at(a, (c) => talkOf(p, c, a, ref));
+    const { all } = talk;
     const newest = all.at(-1);
     if (newest === undefined)
       throw new XinuError('not_found', 'there is no such thread in this conversation');
     return {
-      text: within(
-        all.map((m) => `${headLine(m)}\n${m.text}`),
-        maxTokens * CHARS_A_TOKEN,
-      ),
+      text: textOf(talk, maxTokens * CHARS_A_TOKEN),
       origin: 'untrusted',
       labels: {
         ...{ spaces: [a.space], private: true, untrusted: true },
@@ -90,7 +107,7 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
         const of = await p.slack.open(c, a, id);
         const own = (all: readonly Read[]): Read[] =>
           all.filter((m) => m.isOwn && m.text !== '').toReversed();
-        const found = ref === null ? [] : own(await p.slack.threadOf(c, a, of, ref.threadTs));
+        const found = ref === null ? [] : own((await p.slack.threadOf(c, a, of, ref.threadTs)).all);
         if (found.length < MOST_OWN) {
           const page = await p.slack.api.read(c, a.id, 'conversations.history', {
             ...{ channel: id, limit: LOOKED_AT },
@@ -112,17 +129,25 @@ const headLine = (m: Read): string => {
   const day = new Date(m.at).toISOString().slice(0, 'YYYY-MM-DD HH:MM'.length).replace('T', ' ');
   return `[${day}, ${m.isOwn ? 'the owner' : m.authorName}]`;
 };
-/** The newest whole, and of the older ones what still fits, in the order in which they came. */
-function within(texts: readonly string[], most: number): string {
+/** How it began, what is answered and the newest, in the order in which they came, with a mark wherever some are left out. */
+function textOf({ all, holes, must }: Talk, most: number): string {
+  const kept = fitting(
+    all.map((m) => `${headLine(m)}\n${m.text}`),
+    most,
+    must.map((ts) => all.findIndex((m) => m.ts === ts)),
+    '\n\n'.length,
+  );
   const out: string[] = [];
-  let left = most;
-  for (const text of texts.toReversed()) {
-    if (left <= 0) break;
-    out.unshift(cutText(text, left));
-    left -= text.length;
+  let before = -1;
+  for (const [n, text] of kept) {
+    const unread = [...holes].flatMap(([at, many]) => (at > before && at <= n ? [many] : []));
+    const many = unread.reduce<number>((sum, x) => sum + (x ?? 0), n - before - 1);
+    if (unread.includes(null)) out.push('[messages are left out here]');
+    else if (many > 0) out.push(`[${many} ${many === 1 ? 'message is' : 'messages are'} left out here]`);
+    out.push(text);
+    before = n;
   }
-  const older = texts.length - out.length;
-  return [...(older > 0 ? [`[${older} older messages are left out]`] : []), ...out].join('\n\n');
+  return out.join('\n\n');
 }
 /** Nobody writes the id of a person beside their name, so a voice does not learn it. */
 const withoutIds = (text: string): string =>
@@ -162,9 +187,20 @@ export const slackTargets = (p: VoiceParts): TargetBuilder => ({
     return p.slack.at(a, async (c) => {
       const conversation = await conversationFor(p.slack, c, a, one, ref);
       const now = await readersOf(p.slack, c, a, conversation);
+      const root = ref === null ? null : await p.slack.message(c, a, now.of, ref.threadTs);
+      if (ref !== null) {
+        if (root === null || root.threadTs !== null)
+          throw new XinuError('not_found', 'there is no such thread in this conversation');
+        if (
+          ref.ts !== ref.threadTs &&
+          (await p.slack.message(c, a, now.of, ref.ts))?.threadTs !== ref.threadTs
+        )
+          throw new XinuError('not_found', 'there is no such message in this thread');
+      }
       return {
         ...{ channel: 'slack', account: a.id, conversation },
-        ...(ref === null || (now.of.kind === 'dm' && !(await isThread(p.slack, c, a, now.of, ref)))
+        // Between two people one goes on in the talk itself, and in a thread only where there is one.
+        ...(ref === null || (now.of.kind === 'dm' && root?.replyCount === 0)
           ? {}
           : { threadTs: ref.threadTs }),
         ...{ audienceDigest: noteAudience(p, a, now), attachments: [] },
@@ -172,15 +208,6 @@ export const slackTargets = (p: VoiceParts): TargetBuilder => ({
     });
   },
 });
-/** Between two people one goes on in the talk itself, and in a thread only where there is one. */
-const isThread = async (
-  slack: SlackConnector,
-  c: Credentials,
-  a: Account,
-  of: Conversation,
-  ref: SlackRef,
-): Promise<boolean> => (await slack.threadOf(c, a, of, ref.threadTs)).length > 1;
-
 /** A reply goes to where the thread is, whoever is named beside it as long as they are in that very place. */
 async function conversationFor(
   slack: SlackConnector,

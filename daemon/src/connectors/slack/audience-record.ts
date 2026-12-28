@@ -141,7 +141,7 @@ function tell(t: Tx, a: Account, conversation: string, name: string, lines: read
     ...{ code: 'slack_audience_changed', threadId },
     text: `Nothing was posted in “${insideQuotes(name)}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
     labels: {
-      ...{ spaces: [a.space], private: true, untrusted: false },
+      ...{ spaces: [a.space], private: true, untrusted: true },
       privateSources: [sourceRef(a.id, conversation)],
     },
   });

@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { changeRow, findRow } from '../../connections/rows.ts';
+import { changeRow, findRow, signInOf } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import { type Reader, epochOf } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -14,8 +14,10 @@ import {
   slackKey,
   slackStartsKey,
 } from '../../policy/slack-items.ts';
+import { watchedBy } from '../../scheduler/triggers/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Access, SlackConfig } from './types.ts';
+import { retireMentions } from './watch-state.ts';
 
 // What bots may do in each conversation of a workspace. The row holds the exceptions alone: what is not in it is read, and
 // nobody posts there before the owner has signed a first post or has chosen it in the picker.
@@ -36,22 +38,52 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
     access === 'read'
       ? []
       : [{ id: conversation, access, ...(access === 'write' ? { epoch: epochOf(t) } : {}) }];
-  changeRow(t, clock, account, { config: { conversations: [...others, ...mine] } });
+  const opened =
+    accessOf(t, a, conversation) === 'none'
+      ? { reopened: { ...configOf(a).reopened, [conversation]: clock.now() } }
+      : {};
+  changeRow(t, clock, account, { config: { conversations: [...others, ...mine], ...opened } });
 }
 /** The owner is not in these any more: what they had allowed there ends, and a later way back begins with reading. */
-export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: string) => boolean): void {
-  const a = findRow(t, account);
-  if (a?.kind !== 'slack') return;
-  for (const { id, access } of configOf(a).conversations ?? []) {
-    if (access !== 'write' || isThere(id)) continue;
-    setAccess(t, clock, account, id, 'read');
-    dropSettings(t, [slackConversationKey(account, id)]);
+export function endLeft(
+  t: Tx,
+  clock: Clock,
+  started: Account,
+  isThere: (id: string) => boolean,
+  beforeEnd?: (r: Reader) => void,
+  departed: readonly string[] = [],
+): void {
+  // Signing a room while Slack answers changes the account revision but keeps this sign-in.
+  const a = findRow(t, started.id);
+  if (
+    a?.kind !== 'slack' ||
+    a.paused ||
+    a.state !== 'ok' ||
+    a.generation !== started.generation ||
+    signInOf(t, a) !== signInOf(t, started)
+  )
+    return;
+  // Read access has no entry in conversations, but can still have an opening time.
+  const { conversations = [], reopened = {} } = configOf(a);
+  const opened = Object.entries(reopened);
+  const kept = opened.filter(([id]) => isThere(id));
+  const writes = conversations.filter(({ id, access }) => access === 'write' && !isThere(id));
+  const watches = watchedBy(t, 'message:slack').filter((w) => w.accountId === a.id);
+  if (watches.length === 0 && writes.length === 0 && kept.length === opened.length) return;
+  beforeEnd?.(t);
+  if (watches.length > 0) retireMentions(t, a.id, watches, isThere, clock.now(), departed);
+  if (kept.length !== opened.length)
+    changeRow(t, clock, a.id, { config: { reopened: Object.fromEntries(kept) } });
+  for (const { id } of writes) {
+    setAccess(t, clock, a.id, id, 'read');
+    dropSettings(t, [slackConversationKey(a.id, id)]);
   }
 }
 /** The account may be somebody else's now, so nothing that was signed for it holds. */
 export function endAll(t: Tx, clock: Clock, account: string): void {
   dropSettings(t, settingKeysOf(t, slackKey(account)));
-  if (findRow(t, account) !== null) changeRow(t, clock, account, { config: { conversations: [] } });
+  if (findRow(t, account) !== null)
+    changeRow(t, clock, account, { config: { conversations: [], reopened: {} } });
 }
 
 /** Whether the owner has signed that a new message there may start work, by the one signature that counts now. */

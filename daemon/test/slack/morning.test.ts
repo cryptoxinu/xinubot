@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { DigestCard, JsonObject } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
-import { DANA, KIM } from '../support/fake-slack/index.ts';
+import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { until } from '../support/model-lab.ts';
 import { call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
 
@@ -13,6 +13,10 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
   const x = await slackDaemon(t);
   const { d, there, account, next } = x;
   const now = d.host.clock.now();
+  // Both conversations have more than ten pages. Neither can supply the leading interval.
+  const burst = now - 60 * MINUTE;
+  for (const room of ['D0DANA', 'C0TEAM'])
+    for (let n = 0; n < 2001; n += 1) there.say(room, OWNER, 'Update', { at: burst + n });
   const asked = there.say('C0TEAM', DANA, '<@U0SAM>, is the scan of your knee back?', {
     at: now - 9 * MINUTE,
   });
@@ -68,8 +72,15 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
   assert.deepEqual(states(), ['done'], d.lines.slice(-8).join(''));
 
   const { card: composed, takes } = await d.host.port('brief').compose();
-  const [own] = d.rows("SELECT id FROM cards WHERE kind = 'digest'");
+  const [own] = d.rows("SELECT id, body FROM cards WHERE kind = 'digest'");
   assert.deepEqual(takes, [own?.['id']]);
+  const source = JSON.parse(String(own?.['body'])) as DigestCard;
+  assert.equal(source.range.gaps.length, 1);
+  assert.equal(source.range.gaps[0]?.from, source.range.from);
+  assert.ok(source.range.from < burst);
+  assert.equal(source.range.gaps[0]?.to, burst + 3);
+  assert.deepEqual(composed.range.gaps, source.range.gaps);
+  assert.ok(composed.range.from <= source.range.from);
   const items = composed.items.filter((i) => i.source.kind === 'slack');
   assert.deepEqual(
     items.filter((i) => i.asksOwner).map((i) => [i.section, i.title, i.actions.includes('open')]),

@@ -7,6 +7,7 @@ export interface SlackConfig {
   ownerUserId?: string;
   /** `https://<workspace>.slack.com`, for the links that the owner opens. */
   url?: string;
+  reopened?: Record<string, number>;
   conversations?: { id: string; access: 'none' | 'write'; epoch?: number }[];
 }
 export type Access = 'none' | 'read' | 'write';
@@ -61,10 +62,10 @@ export interface Read extends SlackMessage {
 }
 
 /** What is after `afterTs`, up to `untilTs` and with it. */
-export interface Range {
+export type Range = {
   afterTs: string;
   untilTs: string;
-}
+};
 export type GapWhy = 'offline' | 'old_thread' | 'limit' | 'no_access';
 export interface Coverage {
   covered: Range[];
@@ -83,6 +84,7 @@ export interface DigestThread {
   unread: SlackMessage[];
 }
 export interface SlackDigest extends DigestInput {
+  incomplete?: boolean;
   ranges: Record<string, Coverage>;
   threads: DigestThread[];
   /** So many messages of this conversation did not fit in. */

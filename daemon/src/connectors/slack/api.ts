@@ -63,7 +63,7 @@ const REASONS: Readonly<Record<string, ConnectionReason>> = {
   ...{ app_not_approved: 'admin_must_approve', org_login_required: 'admin_must_approve' },
 };
 const NOT_THERE: ReadonlySet<string> = new Set([
-  ...['channel_not_found', 'not_in_channel', 'thread_not_found', 'message_not_found'],
+  ...['thread_not_found', 'message_not_found'],
   ...['user_not_found', 'user_not_visible', 'users_not_found'],
 ]);
 /** Slack's own trouble. Of a post nobody knows then whether it stands there. */
@@ -82,6 +82,8 @@ export class SlackRefused extends XinuError {
   }
 }
 function wordsFor(error: string): ['provider_error' | 'too_large' | 'policy_blocked', string] {
+  if (error === 'channel_is_limited_access' || error === 'access_denied')
+    return ['policy_blocked', 'Slack limits access to this conversation'];
   if (error === 'is_archived') return ['policy_blocked', 'this conversation is archived in Slack'];
   if (error.startsWith('restricted_action'))
     return ['policy_blocked', 'this workspace does not let the owner post there'];
@@ -100,10 +102,18 @@ export class SlackBusy extends XinuError {
   }
 }
 
+/** A reply lookup can lose the room itself, even after membership was confirmed. */
+export class SlackRoomGone extends XinuError {
+  constructor() {
+    super('not_found', 'there is no such conversation in this account');
+  }
+}
+
 /** What Slack's word for a refusal means here. */
 function meaningOf(error: string): Error {
   const reason = REASONS[error];
   if (reason !== undefined) return new ConnectionError(reason);
+  if (error === 'not_in_channel' || error === 'channel_not_found') return new SlackRoomGone();
   if (NOT_THERE.has(error))
     return new XinuError('not_found', `there is no such ${HOLDS.thing} in this account`);
   return new SlackRefused(error);
@@ -143,6 +153,11 @@ class Pace {
 export interface ReadOptions {
   /** So long this question may wait for its turn. */
   mostWaitMs?: number;
+}
+
+export interface PageOptions extends ReadOptions {
+  /** A picker or another watch can confirm membership between requests for the same thread. */
+  watchPage?: (ask: () => Promise<JsonObject>) => Promise<JsonObject>;
 }
 
 /** Every request to Slack. A read may be asked again; a post is asked once, whatever becomes of it. */
@@ -234,20 +249,19 @@ export class SlackApi extends ApiReader {
     method: ReadMethod,
     list: string,
     query: Query,
-    o: ReadOptions & { most: number },
+    o: PageOptions & { most: number },
   ): Promise<{ items: JsonObject[]; isWhole: boolean }> {
     const items: JsonObject[] = [];
     let cursor = '';
     for (;;) {
-      const page = await this.read(
-        ...([c, account, method] as const),
-        { limit: PAGE, ...query, ...(cursor === '' ? {} : { cursor }) },
-        o,
-      );
+      const params = { limit: PAGE, ...query, ...(cursor === '' ? {} : { cursor }) };
+      const ask = () => this.read(c, account, method, params, o);
+      const page = await (o.watchPage === undefined ? ask() : o.watchPage(ask));
       const got = pageIn(page, list);
       items.push(...got.items);
       if (!got.isWhole) return { items, isWhole: false };
       const next = cursorIn(page);
+      if (next === null) return { items, isWhole: false };
       if (next === '') return { items, isWhole: true };
       // A cursor that comes back would go round for ever.
       if (next === cursor || items.length >= o.most) return { items, isWhole: false };
@@ -304,7 +318,12 @@ export class SlackApi extends ApiReader {
 }
 type Said = { ok: true; body: JsonObject } | { ok: false; busy: boolean; broke: boolean; error: string };
 
-export function cursorIn(page: JsonObject): string {
+/** An absent or empty cursor ends the list. A malformed one leaves the next page unknown. */
+export function cursorIn(page: JsonObject): string | null {
   const meta = page['response_metadata'];
-  return isObject(meta) ? textIn(meta, 'next_cursor') : '';
+  if (meta === undefined) return '';
+  if (!isObject(meta)) return null;
+  const next = meta['next_cursor'];
+  if (next === undefined) return '';
+  return typeof next === 'string' ? next : null;
 }
