@@ -217,10 +217,20 @@ test('daemon.slack_left: a room still listed after a history departure lets othe
   const back = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
   assert.equal(back.choices?.[0]?.access, 'read');
   there.mends();
+  x.next.push(call('send_card', { op: 'text', markdown: 'A new question.' }), says('Done.'));
   const next = there.say('C0TEAM', DANA, '<@U0SAM> Back again', { at: d.host.clock.now() + 1000 });
   await d.waited(LOOK);
-  await until('a fresh mention in the rejoined room', () => rows(d)[1]?.['state'] === 'done');
-  assert.equal(rows(d)[1]?.['trigger_key'], `slack:${account}:C0TEAM:${next.ts}`);
+  await until('a fresh mention in the rejoined room', () => {
+    const state = rows(d)[1]?.['state'];
+    return state !== undefined && state !== 'due' && state !== 'running';
+  });
+  assert.deepEqual(
+    rows(d).map((r) => [r['trigger_key'], r['state']]),
+    [
+      [`slack:${account}:C0PLAN:${fresh.ts}`, 'done'],
+      [`slack:${account}:C0TEAM:${next.ts}`, 'done'],
+    ],
+  );
 });
 
 test('daemon.slack_left: an older inventory cannot retire the new membership', async (t) => {
