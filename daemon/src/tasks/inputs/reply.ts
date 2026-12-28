@@ -5,18 +5,20 @@ import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import type { InputValue, Resolved } from './resolve.ts';
-import { NOT_THIS, valueIn } from './values.ts';
+import { NOT_THIS, continuesRefusal, valueIn } from './values.ts';
 
 /** A named amount belongs to that input alone. "Not hotel budget" is not a label for the preceding amount. */
 function clauses(answer: string, inputs: TaskInput[]) {
   const labelled = new Map<string, string>();
   const excluded = new Set<string>();
-  const parts = answer
-    .split(/[.!?]\s+|[,;](?!\d)\s*|\n+/iu)
-    .flatMap((clause) => clause.split(/\s+(?:and|und)\s+/iu).map((part, n) => ({ part, afterAnd: n > 0 })));
+  // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
+  const parts = answer.split(/([.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+)/iu);
   const remaining: string[] = [];
+  const rest = [...parts];
   let endsInRefusal = false;
-  for (const { part, afterAnd } of parts) {
+  for (let n = 0; n < parts.length; n += 2) {
+    const part = parts[n] ?? '';
+    const separator = parts[n - 1] ?? '';
     const words = ` ${wordsOnly(plain(part))} `;
     const named = inputs.flatMap((input) => {
       const label = wordsOnly(plain(input.name));
@@ -24,16 +26,22 @@ function clauses(answer: string, inputs: TaskInput[]) {
       return at === undefined ? [] : [{ input, at, end: at + label.length }];
     });
     if (named.length === 0) remaining.push(part);
+    else {
+      // Remove the labelled clause without joining two separate answers across it.
+      rest[n] = '';
+      if (n + 1 < parts.length) rest[n + 1] = '';
+      if (n > 0 && !/^[.!?]/u.test(separator)) rest[n - 1] = '\n';
+    }
     const wanted: TaskInput[] = [];
     // "Not for A or the B" excludes both, in either order. A new amount starts its own answer.
     let refusedUntil: number | undefined;
     for (const { input, at, end } of named.sort((a, b) => a.at - b.at)) {
       const before = words.slice(0, at);
-      const afterOr =
-        refusedUntil !== undefined &&
-        /^ (?:or|nor|oder)(?: (?:for|the|a|an))* $/u.test(before.slice(refusedUntil));
+      const afterOr = refusedUntil !== undefined && continuesRefusal(before.slice(refusedUntil));
       const continued =
-        afterAnd && endsInRefusal && end === words.length - 1 && /^(?: (?:for|the|a|an))* $/u.test(before);
+        endsInRefusal &&
+        end === words.length - 1 &&
+        continuesRefusal(separator.replace(/^,/u, '') + before);
       if (continued || afterOr || NOT_THIS.test(before)) {
         excluded.add(input.name);
         refusedUntil = end;
@@ -49,8 +57,7 @@ function clauses(answer: string, inputs: TaskInput[]) {
       labelled.set(only.name, before === undefined ? part : `${before} ${part}`);
     }
   }
-  const rest = remaining.length === parts.length ? answer : remaining.join(' ').trim();
-  return { labelled, excluded, remaining, rest };
+  return { labelled, excluded, remaining, rest: rest.join('').trim() };
 }
 
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
@@ -65,8 +72,9 @@ export async function replyInputs(
   const missing = inputs.filter((i) => run.missing.includes(i.name));
   const inDoubt = missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
-  const budgets = missing.filter((i) => i.type === 'money');
-  const { labelled, excluded, remaining, rest } = clauses(answer, [...open, ...budgets]);
+  // A settled budget can start a refusal even though the question no longer lists it.
+  const labels = inputs.filter((i) => i.type === 'money' || open.includes(i));
+  const { labelled, excluded, remaining, rest } = clauses(answer, labels);
   // Neither code nor the writer may use unlabelled words for an explicitly excluded input.
   const eligible = missing.filter((i) => labelled.has(i.name) || !excluded.has(i.name));
   const found = new Map<string, string>();

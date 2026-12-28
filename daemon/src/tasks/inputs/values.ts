@@ -167,9 +167,14 @@ function numberIn(name: string, words: string, today: Day): Read {
     : only;
 }
 
-/** "Not Sixt", "Hertz instead of Sixt": what is named after these words is not wanted. */
-export const NOT_THIS =
-  /(?<!\p{L}|(?:why|if) )(?:not|never|without|except|neither|instead of|than|nicht|kein\p{L}*|ohne|statt)(?:\s+(?:at|with|from|for|the|a|an|or|nor|and|oder|und)(?!\p{L}))*\s+$/iu;
+const JOIN = '(?:or|nor|and|oder|und)';
+const QUALIFIER = '(?:at|with|from|for|the|a|an|my|our|your|this|that|either)';
+const CONTINUATION = new RegExp(`^${JOIN}(?: +${QUALIFIER})*$`, 'iu');
+export const continuesRefusal = (between: string): boolean => CONTINUATION.test(between.trim());
+
+/** A comma ends a refusal unless a conjunction carries it on, as in "neither Hertz, nor Sixt". */
+const REFUSAL = String.raw`(?<!\p{L}|(?:why|if) )(?:not|never|without|except|neither|instead of|than|nicht|kein\p{L}*|ohne|statt)`;
+export const NOT_THIS = new RegExp(`${REFUSAL}(?: +${QUALIFIER}| +${JOIN}| *, *${JOIN})* +$`, 'iu');
 /** The one of the fixed choices that is named. Of two nobody but the owner can say which. */
 function choiceIn(choices: readonly string[], words: string): Read {
   const all = choices.filter((c) => c.trim() !== '').toSorted((a, b) => b.length - a.length);
@@ -182,7 +187,8 @@ function choiceIn(choices: readonly string[], words: string): Read {
         found.push({ choice, at });
         return ' '.repeat(m.length);
       });
-    return found.map(({ choice, at }) => ({ choice, isWanted: !NOT_THIS.test(bare(rest.slice(0, at))) }));
+    const prefix = (at: number) => bare(rest.slice(0, at)).replace(/[^\S\n\r]+/gu, ' ');
+    return found.map(({ choice, at }) => ({ choice, isWanted: !NOT_THIS.test(prefix(at)) }));
   };
   const whole = namedAs((c) => `(?<![\\p{L}\\p{N}])${c}(?:e?s)?(?![\\p{L}\\p{N}])`);
   const named = whole.length > 0 ? whole : namedAs((c) => c);
