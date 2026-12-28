@@ -1,9 +1,10 @@
 import type { NoticeCard, VaultChip, VaultItem } from '@xinu/proto';
-import { putNotice } from '../engine/health.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { forgetHost } from './asks.ts';
 import { chip } from './chip.ts';
 import { stopRekey } from './rekey.ts';
+import { vaultTalk } from './visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -18,12 +19,6 @@ const textFor = (code: Code, n: number): string => {
       : `${n === 1 ? 'This was' : 'These were'} on “Always”, and there is a new value since.`;
   return `${why} Now your bots ask you each time. Your Face ID or Touch ID turns ${n === 1 ? 'it' : 'them'} on again.`;
 };
-
-/** The talk that an item came from, where that is private to one device. */
-const PRIVATE_TALK = `SELECT h.id FROM vault_takes k
-  LEFT JOIN messages m ON m.id = k.source LEFT JOIN cards c ON c.id = k.source
-  JOIN threads h ON h.id = ifnull(m.thread_id, c.thread_id)
-  WHERE k.item_id = ? AND h.private_to IS NOT NULL ORDER BY h.id LIMIT 1`;
 
 /**
  * The vault in the one step of a restore. Nothing is released without the owner afterwards: what was on "Always" is at
@@ -56,20 +51,15 @@ export function restoreVault(t: Tx, kind: 'restore' | 'rollback', now: number): 
 }
 
 /** A talk that is private to one device has a card of its own, as no other device may know what comes from there. */
-function tell(t: Tx, code: Code, items: readonly string[], source?: string): void {
-  // A new message is written after its items, so its private thread is not in vault_takes yet.
-  const incoming =
-    source && t.prepare('SELECT 1 FROM threads WHERE id = ? AND private_to IS NOT NULL').get([source])
-      ? source
-      : undefined;
-  const talk = t.prepare(PRIVATE_TALK);
-  const byTalk = Map.groupBy(items, (item) => incoming ?? (talk.get([item])?.['id'] as string | undefined));
+function tell(t: Tx, code: Code, items: readonly string[]): void {
+  const byTalk = Map.groupBy(items, (item) => vaultTalk(t, item));
   for (const [threadId, its] of byTalk) {
+    if (threadId === null) continue;
     const card = putNotice(t, {
       ...{ code, text: textFor(code, its.length), actions: ['open', 'ack'] },
       opens: { place: 'vault_turn_on' },
       ...{ chips: its.flatMap((item) => chip(t, item) ?? []) },
-      ...(threadId === undefined ? {} : { threadId }),
+      ...(threadId === '' ? {} : { threadId }),
     });
     // Only the absence of a home for the card needs a second record. Acknowledging a real card is final.
     if (card === null) {
@@ -79,9 +69,25 @@ function tell(t: Tx, code: Code, items: readonly string[], source?: string): voi
   }
 }
 
-/** An item left "Always" because its value is another one now. */
-export function tellRenewed(t: Tx, item: string, source?: string): void {
-  if (!openCards(t).some((c) => itemsOn(c).includes(item))) tell(t, RENEWED, [item], source);
+/** Undo can change the audience of a reminder while the item is already at Ask.
+ * Move only a reminder that is still open. Acknowledging one remains final. */
+export function tellRenewed(t: Tx, item: string, leftAlways: boolean): void {
+  const open = openCards(t).find((c) => itemsOn(c).includes(item));
+  if (open === undefined) {
+    if (leftAlways) tell(t, RENEWED, [item]);
+    return;
+  }
+  const talk = vaultTalk(t, item);
+  const thread = talk === '' ? noticeThread(t) : talk;
+  const now = chip(t, item);
+  if (open.threadId === thread && now !== null) {
+    const chips = (open.body.chips ?? []).map((c) => (c.item === item ? now : c));
+    if (JSON.stringify(chips) !== JSON.stringify(open.body.chips))
+      t.updateCard(open.id, { body: { ...open.body, chips } });
+    return;
+  }
+  chosenSince(t, item, null);
+  tell(t, open.body.code as Code, [item]);
 }
 
 const openCards = (r: Reader): { id: string; threadId: string; body: NoticeCard }[] =>
@@ -109,23 +115,20 @@ export function wereAlways(
     if (!shows(c.threadId)) continue;
     for (const item of itemsOn(c)) if (visible.has(item)) waiting.set(item, c.body.code);
   }
-  const talk = r.prepare(PRIVATE_TALK);
   for (const row of r
     .prepare(
       "SELECT id, choice_reminder FROM vault_items WHERE choice_reminder IS NOT NULL AND choice = 'ask' ORDER BY title, id",
     )
     .all()) {
     const id = String(row['id']);
-    if (!visible.has(id)) continue;
-    const thread = talk.get([id]);
-    if (thread === undefined || shows(String(thread['id']))) waiting.set(id, String(row['choice_reminder']));
+    if (visible.has(id)) waiting.set(id, String(row['choice_reminder']));
   }
   const all = [...waiting.keys()];
   return { all, renewed: all.filter((id) => waiting.get(id) === RENEWED) };
 }
 
 /** The owner has chosen for this item since the restore, so it is listed no more. With the last one the card is done. */
-export function chosenSince(t: Tx, item: string, by: string): void {
+export function chosenSince(t: Tx, item: string, by: string | null): void {
   t.prepare('UPDATE vault_items SET choice_reminder = NULL WHERE id = ? AND choice_reminder IS NOT NULL').run(
     [item],
   );

@@ -207,7 +207,11 @@ async function say(threadId: string, text: string): Promise<Line> {
   const write = (): void =>
     store.tx((t) => {
       const { items, stamp, blocks } = taken;
-      const chips = writeItems(t, { ...{ space: 'personal', items, stamp }, clock: systemClock, audit });
+      const chips = writeItems(t, {
+        ...{ space: 'personal', items, stamp, threadId },
+        clock: systemClock,
+        audit,
+      });
       const m = { ...{ deviceId: DEVICE, clientOpId: op }, ...{ threadId, blocks, chips } };
       const { messageId } = t.acceptOwnerMessage(m);
       noteTakes(t, { source: { messageId }, threadId, items, clock: systemClock });

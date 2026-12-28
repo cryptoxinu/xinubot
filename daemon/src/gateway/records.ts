@@ -4,7 +4,8 @@ import type { Row, SqlDriver } from '../store/index.ts';
 import { guestOf } from '../store/guests.ts';
 import { type AnsweredBy, shownAnsweredBy } from '../store/messages.ts';
 import { isObject } from '../store/tx.ts';
-import { chipsIn } from '../vault/chip.ts';
+import { chipsIn, visibleBlocks } from '../vault/chip.ts';
+import type { Visibility } from './private.ts';
 
 export { threadRecord } from '../store/thread-record.ts';
 
@@ -13,8 +14,9 @@ const maybe = <K extends string>(name: K, v: unknown): Record<K, never> | object
 const parsed = (v: unknown): unknown => JSON.parse(String(v)) as Json;
 
 /** `rows`: where the items are read that the message names. */
-export function messageRecord(rows: Pick<SqlDriver, 'prepare'>, r: Row): MessageRecord {
-  const blocks = parsed(r['blocks']) as MessageRecord['blocks'];
+export function messageRecord(rows: Pick<SqlDriver, 'prepare'>, r: Row, seen: Visibility): MessageRecord {
+  const stored = parsed(r['blocks']) as MessageRecord['blocks'];
+  const blocks = visibleBlocks(stored, (item, source = String(r['id'])) => seen.standIn(item, source));
   const chips = chipsIn(rows, blocks);
   return {
     ...{ id: String(r['id']), threadId: String(r['thread_id']) },

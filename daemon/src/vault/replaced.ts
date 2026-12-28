@@ -5,6 +5,7 @@ import { chip } from './chip.ts';
 import { type SealedItem, type Source, isOffered } from './items.ts';
 import { type Kind, KINDS } from './kinds.ts';
 import { giving } from './theirs.ts';
+import { chipFits } from './visibility.ts';
 
 type Receipt = Extract<MessageBlock, { type: 'receipt' }>;
 
@@ -48,7 +49,8 @@ export function tellReplaced(
     const shown = chip(t, s.item);
     if (shown === null || (s.how !== 'version' && s.how !== 'pending')) return [];
     // The name as the stand-in in his words has it: the user can say more than the title does.
-    const it = theirs(s.kind, `${shown.title}, ${shown.hint.user ?? ''}`);
+    const name = chipFits(t, s.item, o.threadId) ? `${shown.title}, ${shown.hint.user ?? ''}` : '';
+    const it = theirs(s.kind, name);
     if (isOffered(s)) {
       const isMany = s.kind === 'bank' || s.kind === 'recovery';
       const other = it.replace(/^your /u, isMany ? 'other ' : 'another ');
@@ -88,7 +90,8 @@ export function usedLine(
 export function tellOwnAgain(t: Tx, o: { source: Source; threadId: string; item: string }): void {
   const shown = chip(t, o.item);
   if (shown === null) return;
-  const own = theirs(shown.kind, `${shown.title}, ${shown.hint.user ?? ''}`).replace(/^your /u, 'Your own ');
+  const name = chipFits(t, o.item, o.threadId) ? `${shown.title}, ${shown.hint.user ?? ''}` : '';
+  const own = theirs(shown.kind, name).replace(/^your /u, 'Your own ');
   const isMany = shown.kind === 'bank' || shown.kind === 'recovery';
   const text = `${own} ${isMany ? 'hold' : 'holds'} again. The other ${isMany ? 'ones are' : 'one is'} still here.`;
   const blocks: MessageBlock[] = [{ type: 'text', text }, offer(o.item, o.source)];

@@ -107,7 +107,7 @@ test('events.append_only: the database refuses a delete and every update but tha
   assert.throws(() => s.store.tx((tx) => tx.prepare('DELETE FROM events')), codeIs('invalid_argument'));
   s.raw((db) => {
     assert.throws(() => db.exec('DELETE FROM events'), /append-only/);
-    for (const c of ['seq', 'thread_id', 'tseq', 'type', 'at', 'created_at']) {
+    for (const c of ['seq', 'thread_id', 'tseq', 'type', 'at', 'created_at', 'vault_chip_thread']) {
       assert.throws(() => db.exec(`UPDATE events SET ${c} = ${c}`), /append-only/, c);
     }
     db.exec(`UPDATE events SET payload = '{"withheld":true}'`);

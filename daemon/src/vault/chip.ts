@@ -119,3 +119,35 @@ export function chipsIn(r: Reader, blocks: readonly MessageBlock[]): VaultChip[]
   );
   return [...new Set(items)].flatMap((item) => chip(r, item) ?? []);
 }
+
+/** Older messages copied the chip's name into the stand-in and the line above a vault receipt.
+ * Keep the surrounding words and move their ranges with them. */
+export function visibleBlocks(
+  blocks: MessageBlock[],
+  shows: (item: string, source?: string) => boolean,
+): MessageBlock[] {
+  const marker = '[vault: private]';
+  const hiddenReceipt = (b: MessageBlock | undefined): boolean =>
+    b?.type === 'receipt' &&
+    (b.change === 'replaced' || b.change === 'offered') &&
+    b.item !== undefined &&
+    !shows(b.item, b.messageId ?? b.cardId);
+  return blocks.map((block, i): MessageBlock => {
+    if (block.type === 'receipt' && hiddenReceipt(block))
+      return { type: 'receipt', change: block.change, lines: [] };
+    if (block.type !== 'text') return block;
+    if (hiddenReceipt(blocks[i + 1])) return { type: 'text', text: marker };
+    if (block.ranges === undefined) return block;
+    const hidden = new Set(
+      block.ranges.filter((r) => r.kind === 'vault' && r.item !== undefined && !shows(r.item)),
+    );
+    if (hidden.size === 0) return block;
+    const done = put(
+      block.text,
+      [...hidden].map(({ start, end }) => ({ start, end, text: marker })),
+      block.ranges.filter((r) => !hidden.has(r)),
+    );
+    const own = done.places.map((p): TextRange => ({ ...p, kind: 'vault' }));
+    return { ...block, text: done.text, ranges: [...done.ranges, ...own].sort((a, b) => a.start - b.start) };
+  });
+}

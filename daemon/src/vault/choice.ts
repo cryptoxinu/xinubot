@@ -23,6 +23,7 @@ import { chip } from './chip.ts';
 import { type Open, noItem, openVersions, writeSettled } from './items.ts';
 import { sealsFor } from './rekey.ts';
 import { chosenSince } from './restore.ts';
+import { vaultChanged } from './visibility.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
 
@@ -134,7 +135,7 @@ export function wanted(
     if (signed.item !== item)
       throw new XinuError('approval_mismatch', 'The choice was signed for another item.');
     const { choice, places, everyBot, bots, limit } = signed;
-    if (signed.count !== count || (choice === 'always' && signed.version !== version)) throw changed();
+    if (signed.count !== count || signed.version !== version) throw changed();
     const scope = { places, everyBot, bots, ...(limit === undefined ? {} : { limit }) };
     checkPlaces(scope);
     const { authority: owner } = body;
@@ -199,8 +200,7 @@ function write(t: Tx, w: Wanted, state: 'held' | 'closing', o: Parts): void {
 }
 function tell(t: Tx, item: string): void {
   const [shown, row] = [chip(t, item), itemRow(t, item)];
-  if (shown !== null)
-    t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row['version']) } });
+  if (shown !== null) vaultChanged(t, shown, Number(row['version']));
 }
 
 /**
@@ -224,7 +224,10 @@ export function writeChoice(t: Tx, w: Wanted, held: VaultChooseResult, o: Parts)
   const row = itemRow(t, w.item);
   const count = Number(row['choice_count']);
   if (w.signed !== undefined) {
-    if (count !== w.count - 1 || (w.choice === 'always' && !isAsSigned(t, w))) throw changed();
+    if (count !== w.count - 1 || row['version'] !== w.version) throw changed();
+    // The same version may have been sealed again under another key while the host answered.
+    if (w.choice === 'always' && !isDeepStrictEqual(envelopeOf(t, w.item, w.version), w.call.envelope))
+      throw changed();
     write(t, w, 'held', o);
   } else if (Number(row['choice_asked']) > w.count) return;
   else if (count <= w.count) {
@@ -238,12 +241,6 @@ export function writeChoice(t: Tx, w: Wanted, held: VaultChooseResult, o: Parts)
       ...[JSON.stringify(held.hostWrap), w.item, w.version],
     ]);
   if (w.closes.length > 0) writeSettled(t, w.closes, held.items);
-}
-
-/** The way in for Xinu Host opens the envelope that the device saw. One that was sealed anew since then has another key. */
-function isAsSigned(t: Tx, w: Wanted): boolean {
-  const version = Number(itemRow(t, w.item)['version']);
-  return version === w.version && isDeepStrictEqual(envelopeOf(t, w.item, w.version), w.call.envelope);
 }
 
 /** The items whose choice Xinu Host may not hold yet, those that were removed among them. */
