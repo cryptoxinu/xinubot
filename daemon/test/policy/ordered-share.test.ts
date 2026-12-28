@@ -72,14 +72,16 @@ async function lab(t: TestContext, o: { group?: boolean; schema?: JsonObject } =
   p.grant({ tool: 'mcp:tickets:create', operation: 'call', subject, toolDigest: DIGEST });
   const people = [ANN, ANNA];
   p.known(p.mail, ...people);
-  for (const handle of people)
+  const [annGrant] = people.map((handle) =>
     p.grant({
       tool: 'fixture_send',
       operation: 'send',
       subject: { kind: 'contact', account: p.mail, handle },
-    });
+    }),
+  );
+  assert.ok(annGrant);
   return {
-    ...{ p, model },
+    ...{ p, model, annGrant },
     /** `to`: a mail to this address, and without it a ticket. */
     call: (text: string, to?: string): Call =>
       to === undefined ? mcp(p.server, { note: text }) : send(mail(p.mail, { to: [to], subject: '' }), text),
@@ -1064,6 +1066,28 @@ test('policy.ordered: the owner names who is visible and who gets a hidden copy'
   assert.equal(await answer('Bcc', { ...both, bcc: [ANNA] }), 'ask');
 });
 
+async function checkMail(t: TestContext, words: string, body: string, goes: boolean, subject = '') {
+  const x = await lab(t);
+  const content = subject === '' ? [body] : [body, subject];
+  const w = await chat(x, words, content, [ANN]);
+  const letter = send(mail(x.p.mail, { to: [ANN], subject }), body);
+  const { decision, action } = await x.p.act(w.ctx, letter);
+  await w.end();
+  assert.equal(x.model.asked.length, 1);
+  assert.deepEqual(
+    {
+      answer: decision.answer,
+      state: action?.state,
+      by: action?.authorisedBy,
+      uses: x.p.grantRow(x.annGrant).uses,
+      texts: x.p.service.texts(),
+    },
+    goes
+      ? { answer: 'allow', state: 'confirmed', by: `grant:${x.annGrant}`, uses: 1, texts: [body] }
+      : { answer: 'ask', state: 'proposed', by: undefined, uses: 0, texts: [] },
+  );
+}
+
 for (const [act, text, quoted, goes] of [
   ['Send', 'Red, at seven', false, false],
   ['Schick', 'Rot, um sieben Uhr', false, false],
@@ -1086,6 +1110,12 @@ for (const [act, text, quoted, goes] of [
   ['Send', 'I used to send it myself', false, true],
   ['Send', 'We used to use our work account to send it', false, true],
   ['Send', 'I remember to email Dana', false, true],
+  ['Send', 'I remember that you email Dana every week', false, true],
+  ['Send', 'We remember you text Sam', false, true],
+  ['Send', 'I read your e-mail this morning', false, true],
+  ['Send', 'Thanks, e-mail is working', false, true],
+  ['Send', 'Thanks, email delivery has resumed', false, true],
+  ['Send', 'Thanks, you email Dana', false, true],
   ['Send', 'I have access to email', false, true],
   ['Send', 'I remember to use my work account to send it', false, true],
   ['Send', 'Thanks for your help with my work account, I will send it myself', false, true],
@@ -1107,13 +1137,7 @@ for (const [act, text, quoted, goes] of [
 ] as const) {
   const words = `${act} ${ANN}: ${quoted ? `"${text}"` : text}`;
   test(`policy.ordered: dispatch after a colon in ${words}`, async (t) => {
-    const x = await lab(t);
-    const w = await chat(x, words, [text], [ANN]);
-    const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
-    await w.end();
-    assert.equal(x.model.asked.length, 1);
-    assert.equal(decision.answer, goes ? 'allow' : 'ask');
-    assert.deepEqual(x.p.service.texts(), goes ? [text] : []);
+    await checkMail(t, words, text, goes);
   });
 }
 
@@ -1167,6 +1191,12 @@ const DISPATCH = [
   'Red and use my work email to forward this',
   'Red, be sure to send it upon approval',
   'Red, be sure to email Dana upon approval',
+  'Red, email Dana upon approval',
+  'Red, be sure to e-mail Dana upon approval',
+  'Red, text Sam on receipt',
+  'Red and e-mail sam on receipt',
+  'Red, remember that you email Dana',
+  'I remember that you email Dana, remember that you message Sam',
   'Red, make sure you send it upon approval',
   'Red and remember to text Dana on receipt',
   'Red, make sure that you email Dana',
@@ -1229,13 +1259,7 @@ for (const [act, text] of [
   for (const marked of [true, false]) {
     const words = `${act} ${ANN}: ${marked ? `“${text}”` : text}`;
     test(`policy.ordered: only quotation marks make the qualifier content in ${words}`, async (t) => {
-      const x = await lab(t);
-      const w = await chat(x, words, [text], [ANN]);
-      const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
-      await w.end();
-      assert.equal(x.model.asked.length, 1);
-      assert.equal(decision.answer, marked ? 'allow' : 'ask');
-      assert.deepEqual(x.p.service.texts(), marked ? [text] : []);
+      await checkMail(t, words, text, marked);
     });
   }
 }
@@ -1314,19 +1338,18 @@ for (const [order, body, answer] of [
   ['The deal is on with subject: Travel', 'The deal is on', 'allow'],
   ['Count me in with the subject: Travel', 'Count me', 'ask'],
   ['Count me in with the subject: Travel', 'Count me in', 'allow'],
+  ['The deal is on\nsubject: Travel', 'The deal is', 'ask'],
+  ['The deal is on\nsubject: Travel', 'The deal is on', 'allow'],
+  ['Count me in\nsubject: Travel', 'Count me', 'ask'],
+  ['Count me in\nsubject: Travel', 'Count me in', 'allow'],
+  ['Count me in\r\n  subject: Travel', 'Count me', 'ask'],
+  ['Count me in\r\n  subject: Travel', 'Count me in', 'allow'],
   ['Call US, thanks\nsubject: Travel', 'Call US, thanks', 'allow'],
   ['Call US, thanks\nsubject: Travel', 'Call US', 'ask'],
   ['Call US, thanks, subject: Travel, thanks', 'Call US, thanks', 'ask'],
 ] as const) {
   test(`policy.ordered: ${answer} sending ${body} from ${order}`, async (t) => {
-    const x = await lab(t);
-    const w = await chat(x, `Send ${ANN}: ${order}`, [body, 'Travel'], [ANN]);
-    const letter = send(mail(x.p.mail, { to: [ANN], subject: 'Travel' }), body);
-    const { decision } = await x.p.act(w.ctx, letter);
-    await w.end();
-    assert.equal(x.model.asked.length, 1);
-    assert.equal(decision.answer, answer);
-    assert.deepEqual(x.p.service.texts(), answer === 'allow' ? [body] : []);
+    await checkMail(t, `Send ${ANN}: ${order}`, body, answer === 'allow', 'Travel');
   });
 }
 

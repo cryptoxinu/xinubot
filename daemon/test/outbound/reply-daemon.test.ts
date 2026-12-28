@@ -229,6 +229,7 @@ async function orderedMail(t: TestContext) {
     assert.equal(shown.text, text);
     assert.equal(questions.length, before + 1, JSON.stringify([shown.notSent, shown.noGrant, shown.flags]));
     assert.ok(questions.at(-1)?.includes(text));
+    assert.ok(questions.at(-1)?.includes(order));
     if (state === 'needs_owner') {
       assert.equal(shown.state, 'open');
       // Another open draft for this recipient would itself require review on the next turn.
@@ -273,6 +274,9 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
 
 const ON_APPROVAL = 'Red, be sure to send it upon approval';
 const EMAIL_DANA = 'Red, be sure to email Dana upon approval';
+const DIRECT_EMAIL = 'Red, email Dana upon approval';
+const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
+const REMEMBER_EMAIL = 'Red, remember that you email Dana';
 const MAKE_SURE = 'Red, make sure you send it upon approval';
 const REMEMBER_ACCOUNT = 'Red, remember to use my work account to send it';
 for (const [dictated, goes, read = dictated, subjectLink] of [
@@ -286,6 +290,15 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   [`“${ON_APPROVAL}”`, true, ON_APPROVAL],
   [EMAIL_DANA, false],
   [`“${EMAIL_DANA}”`, true, EMAIL_DANA],
+  [DIRECT_EMAIL, false],
+  [`“${DIRECT_EMAIL}”`, true, DIRECT_EMAIL],
+  [HYPHENATED_EMAIL, false],
+  [`“${HYPHENATED_EMAIL}”`, true, HYPHENATED_EMAIL],
+  [REMEMBER_EMAIL, false],
+  [`“${REMEMBER_EMAIL}”`, true, REMEMBER_EMAIL],
+  ['I remember that you email Dana every week', true],
+  ['Thanks, email is working', true],
+  ['I read your e-mail this morning', true],
   [MAKE_SURE, false],
   [`“${MAKE_SURE}”`, true, MAKE_SURE],
   [REMEMBER_ACCOUNT, false],
@@ -297,20 +310,30 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   ['Call US', true, 'Call US', ', '],
   ['The deal is on', false, 'The deal is', ' with '],
   ['The deal is on', true, 'The deal is on', ' with '],
+  ['Count me in', false, 'Count me', ' with the '],
+  ['Count me in', true, 'Count me in', ' with the '],
+  ['The deal is on', false, 'The deal is', '\n'],
+  ['The deal is on', true, 'The deal is on', '\n'],
+  ['Count me in', false, 'Count me', '\n'],
+  ['Count me in', true, 'Count me in', '\n'],
 ] as const) {
-  test(`daemon.ordered_mail: grant with ${dictated} read as ${read}`, async (t) => {
+  const link = subjectLink === undefined ? '' : ` before ${JSON.stringify(subjectLink)}subject`;
+  test(`daemon.ordered_mail: grant with ${dictated} read as ${read}${link}`, async (t) => {
     const { d, mails, send } = await orderedMail(t);
-    assert.equal(await send(read, read, dictated, subjectLink), goes ? 'succeeded' : 'needs_owner');
-    assert.deepEqual(
-      mails.taken.map((m) => [lineIn(m.lines, 'To'), lineIn(m.lines, 'Subject'), m.text]),
-      goes ? [[DANA, 'Travel', read]] : [],
-    );
+    const state = await send(read, read, dictated, subjectLink);
     const [grant] = d.rows('SELECT id, uses FROM grants');
-    assert.equal(grant?.['uses'], goes ? 1 : 0);
-    const actions = d.rows('SELECT authorised_by FROM actions');
+    const actions = d.rows('SELECT state, authorised_by FROM actions');
+    const sent = mails.taken.map((m) => [lineIn(m.lines, 'To'), lineIn(m.lines, 'Subject'), m.text]);
     assert.deepEqual(
-      actions.map((a) => a['authorised_by']),
-      goes ? [`grant:${String(grant?.['id'])}`] : [],
+      { state, sent, uses: grant?.['uses'], actions: actions.map((a) => [a['state'], a['authorised_by']]) },
+      goes
+        ? {
+            state: 'succeeded',
+            sent: [[DANA, 'Travel', read]],
+            uses: 1,
+            actions: [['confirmed', `grant:${String(grant?.['id'])}`]],
+          }
+        : { state: 'needs_owner', sent: [], uses: 0, actions: [] },
     );
   });
 }
