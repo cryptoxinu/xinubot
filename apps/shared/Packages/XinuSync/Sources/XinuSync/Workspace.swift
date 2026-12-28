@@ -369,11 +369,12 @@ public final class Workspace {
   func close() async {
     isClosed = true
     for task in watching { task.cancel() }
+    // What is shown of the vault goes at once, and waits for no answer.
+    secrets.close()
     // The page of a site waits for a login that this device will not type any more.
     if let openSignIn { await dropSignIn(openSignIn) }
     connection.close()
     idling?.cancel()
-    secrets.close()
     earlier?.close()
     registering?.cancel()
     await engine.stop()
