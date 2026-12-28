@@ -219,8 +219,13 @@ test('a still day with three routines of a task asks no model', async (t) => {
       `${slug} has run`,
       () => {
         if (y.firings(slug).some((o) => o['state'] === 'nothing_to_do')) return true;
-        // To the daemon the computer has slept, so it lets two minutes go by before it makes up for a firing.
-        if (performance.now() - looked > 200) {
+        // To the daemon the computer has slept, so it lets two minutes go by before it makes up for a firing. While one is
+        // at work no time passes, or its own limit would end it.
+        const waits = y.d.rows(
+          "SELECT 1 FROM occurrences WHERE automation = ? AND state = 'due' AND started_at IS NULL",
+          slug,
+        );
+        if (waits.length > 0 && performance.now() - looked > 200) {
           looked = performance.now();
           void y.d.waited(121_000);
         }
