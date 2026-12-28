@@ -143,7 +143,7 @@ export class Run {
   readonly #bot: string;
   #facts = 0;
   /** By what this assistant is known again. Null: a pasted text is one of its own. */
-  #known: KnownBy | null = null;
+  #marks: KnownBy | null = null;
   /** The same of its notes that were read by now. */
   readonly #texts = new Set<string>();
   /** It ended in the middle of a file, whose other things the report names. */
@@ -290,15 +290,15 @@ export class Run {
       files: fileMarks(r, space, open),
       earlier: earlierIn(r, space, importId),
     }));
-    this.#known = {
+    this.#marks = {
       ...{ space, root, assistant: root, files, texts: [], chats: [] },
       ...(times.length === 0 ? {} : { at: times.reduce((a, b) => Math.max(a, b)) }),
     };
     if (earlier.length > 0) {
       await this.#lookInto(open, bots, !earlier.some((e) => e.root === root));
-      const known = this.#known;
-      const same = earlier.find((e) => areSame(known, e));
-      if (same !== undefined) this.#known = { ...known, assistant: same.assistant };
+      const known = this.#marks;
+      const same = earlier.find((e) => e.root === root) ?? earlier.find((e) => areSame(known, e));
+      if (same !== undefined) this.#marks = { ...known, assistant: same.assistant };
     }
     this.#remember({});
   }
@@ -313,21 +313,35 @@ export class Run {
     for (const f of [...last, ...first]) {
       bytes += f.entry.size;
       if (bytes > LOOKS.bytes) break;
-      this.#requireRoom();
-      const text = await this.#read(f);
-      const all = typeof text === 'string' ? await this.#chatsIn(f, text, bots) : [];
+      const text = await this.#preview(f);
+      const all = text === null ? [] : await this.#chatsIn(f, text, bots);
       for (const mark of this.#p.store().readTx((r) => chatMarks(r, space, all))) chats.add(mark);
       for (const m of all.flatMap((c) => c.said)) said = Math.max(said, m.at ?? 0);
       await othersFirst();
     }
-    if (isAll) for (const f of open.filter(isOfNotes)) await this.#read(f);
-    if (this.#known !== null)
-      this.#known = {
-        ...{ ...this.#known, chats: [...chats], texts: [...this.#texts] },
+    if (isAll) {
+      for (const f of open.filter(isOfNotes)) {
+        await this.#preview(f);
+        await othersFirst();
+      }
+    }
+    if (this.#marks !== null)
+      this.#marks = {
+        ...{ ...this.#marks, chats: [...chats], texts: [...this.#texts] },
         ...(said === 0 ? {} : { said }),
       };
   }
   /** A file that breaks its reader says so when its turn comes. */
+  async #preview(f: Sorted): Promise<string | null> {
+    this.#requireRoom();
+    try {
+      const text = await this.#read(f);
+      return typeof text === 'string' ? text : null;
+    } catch (e) {
+      if (!this.#isFault(e)) throw e;
+      return null;
+    }
+  }
   async #chatsIn(f: Sorted, text: string, bots: readonly OldBot[]): Promise<OldChat[]> {
     try {
       return (await chatsIn(f.entry.path, text, namesOf(bots))) ?? [];
@@ -338,13 +352,13 @@ export class Run {
   }
   /** Writes down by what this assistant is known, for its next export. */
   #remember({ said, chats }: { said?: number | null; chats?: string[] }): void {
-    if (this.#known === null || this.#o.isDry) return;
-    this.#known = {
-      ...{ ...this.#known, texts: [...this.#texts] },
+    if (this.#marks === null || this.#o.isDry) return;
+    this.#marks = {
+      ...{ ...this.#marks, texts: [...this.#texts] },
       ...(chats === undefined ? {} : { chats }),
       ...(said === undefined || said === null ? {} : { said }),
     };
-    const known = this.#known;
+    const known = this.#marks;
     this.#p.store().tx((t) => putKnownBy(t, this.#o.importId, known));
   }
 
@@ -790,11 +804,11 @@ export class Run {
   }
   /** The same of the assistant in it, which another export of it has too. */
   get #assistant(): string {
-    return this.#known?.assistant ?? this.#from();
+    return this.#marks?.assistant ?? this.#from();
   }
   /** Whether what this import has brought is newer than what is read now. */
   #isOlderThan(r: Reader, importId: unknown): boolean {
-    return this.#known !== null && isOlder(this.#known, knownBy(r, String(importId)));
+    return this.#marks !== null && isOlder(this.#marks, knownBy(r, String(importId)));
   }
   /**
    * A path that nothing has, or that of the same file of the same assistant. There only the exact text that an import has
