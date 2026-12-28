@@ -26,6 +26,7 @@ import type { Disowned, LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
 import { foldersAt } from './host-view.ts';
+import { notesIn } from './notes-items.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
 import { loosenedBy } from './loosens.ts';
@@ -542,9 +543,14 @@ export class PolicyChanges {
       )
       .all();
     for (const { id } of rows) this.#settle(t, String(id), 'lapsed', null);
-    // Older proposals did not establish that the names on the sheet singled out these ids.
-    for (const { id, w } of this.#waitingRows(t)) {
-      if (uncheckedNotes(w)) this.#settle(t, id, 'lapsed', null);
+    // Revocations need no Mac check. Keep them if the owner can still sign the exact sheet shown.
+    // A file's own comparison and replacement happen in proposeFile.
+    for (const { id, w, diff } of this.#waitingRows(t)) {
+      if (w.of !== 'items') continue;
+      const revokes = w.items.some(
+        (i) => i.kind === 'thing_setting' && i.value === null && notesIn(i.key) !== null,
+      );
+      if (uncheckedNotes(w) || (revokes && textNow(t, w) !== diff)) this.#settle(t, id, 'lapsed', null);
     }
   }
 
