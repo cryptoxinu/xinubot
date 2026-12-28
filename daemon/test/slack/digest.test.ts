@@ -322,3 +322,16 @@ test('digest.access_again: closing, pausing and changing accounts also apply to 
   x.tx((tx) => changeRow(tx, x.clock, account, { paused: false, binding: 22 }));
   await assert.rejects(read(), /signed in|changed/);
 });
+
+test('digest.forgotten: removing the account clears both pending and saved digest positions', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('C0TEAM', DANA, 'Here');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  x.tx((tx) => tx.prepare("INSERT INTO cursors (account_id,stream,position,created_at) VALUES ('aut:primary/missed','state',?,0)").run([JSON.stringify(state)]));
+  const count = () => x.read((r) => r.prepare("SELECT stream FROM cursors WHERE account_id = 'aut:primary/missed'").all([]).length);
+  assert.equal(count(), 2);
+  await x.route('DELETE /accounts/{id}', { params: { id: account } });
+  await assert.rejects(x.soon(x.slackPort.unread.read(run, idOf(state))));
+  assert.equal(count(), 0);
+});

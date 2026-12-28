@@ -63,3 +63,18 @@ test('slack.oldest_read: Health says within which time every conversation was re
   x.may(account, 'starts_work', null);
   assert.deepEqual(rows(), []);
 });
+
+test('slack.offline: repeated failed looks have a Health row even before the first success', async (t) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  putDigestAutomation(x, 'waiting');
+  const now = x.clock.now();
+  x.tx((tx) => putWatched(tx, {
+    ...{ bot: 'primary', slug: 'waiting', member: 0, source: 'message:slack', accountId: account },
+    ...{ arming: 'a', state: JSON.stringify({ armed: now }), nextAt: now, failures: 3 },
+  }, now));
+  const [row] = x.read((r) => readingHealth(r, now));
+  assert.equal(row?.state, 'degraded');
+  assert.match(row.detail ?? '', /could not check/i);
+});
