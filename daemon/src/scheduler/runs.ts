@@ -2,10 +2,12 @@ import type { Json, Labels, RunState } from '@xinu/proto';
 import { writeOrigin } from '../engine/origin.ts';
 import { openPeriods } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Automation, type AutomationId, runsADay, runsWithoutTools } from './automation.ts';
 import { threadFor } from './delivery.ts';
+import { type BeginTask, type TaskAutomation, isOfTask } from './forms.ts';
 import { labelsOfAll, move, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { causeOf } from './registries.ts';
@@ -57,13 +59,20 @@ export function queueRun(
       ...{ threadId, runId: id, role: 'system', source: 'automation', origin },
       blocks: [{ type: 'text', text }],
     });
-  say(`${isPlain ? PLAIN : ALONE}\n\n“${a.name}”: ${w.task}`, 'system');
+  const order = isOfTask(a) ? taskOrder(p, t, a, { id, bot: s.bot, space: s.space, threadId }) : '';
+  say(`${isPlain ? PLAIN : ALONE}\n\n“${a.name}”: ${order}${w.task}`, 'system');
   if (w.context !== undefined) say(`${FOUND}\n${w.context}`, 'untrusted');
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
   move(p, t, o.id, 'running', { runId: id });
   if (w.state !== undefined) keepPending(p, t, s, o.id, w.state);
   return id;
+}
+
+function taskOrder(p: Parts, t: Tx, a: TaskAutomation, run: Parameters<BeginTask>[2]): string {
+  const begin = p.beginTask();
+  if (begin === null) throw new XinuError('unsupported', 'a task cannot be run by the clock yet');
+  return `${begin(t, a, run)}\n`;
 }
 
 /**

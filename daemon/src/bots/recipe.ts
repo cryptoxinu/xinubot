@@ -1,6 +1,8 @@
 import type { BotRecipe, Json, JsonObject, RecipeFile, RecipeProfile } from '@xinu/proto';
 import * as valid from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
+import { takenTask } from '../tasks/share/in.ts';
+import { textOf } from '../tasks/teach/files.ts';
 import { isToolName, writeBot } from './bot-file.ts';
 import { bodyOf, withFront } from './front-matter.ts';
 import { TakenNames } from './home-paths.ts';
@@ -193,6 +195,16 @@ export function folderOf(
     entry(`skill ${i + 1}`, () => {
       if (!all.some((f) => f.path === 'SKILL.md'))
         throw new XinuError('invalid_argument', 'it has no SKILL.md');
+      const json = all.find((f) => f.path === 'task.json')?.text;
+      if (json !== undefined) {
+        const taken = takenTask(jsonOf(json), { name, at: recipe.exportedAt });
+        if (taken.left.length > 0)
+          skipped.push({ what: `skill ${i + 1}`, why: `a task brings no ${taken.left.join(', no ')}` });
+        return below(`${root}/skills/${name}`, [
+          { path: 'SKILL.md', text: skillOff(textOf(taken.task, space)) },
+          { path: 'task.json', text: `${JSON.stringify(taken.task, null, 2)}\n` },
+        ]);
+      }
       return below(`${root}/skills/${name}`, all).map((f) =>
         f.path.endsWith(`/${name}/SKILL.md`) ? { ...f, text: skillOff(f.text ?? '') } : f,
       );
@@ -200,6 +212,8 @@ export function folderOf(
   );
   recipe.automations.forEach(({ slug: job, automation, files: more = [] }, i) =>
     entry(`automation ${i + 1}`, () => {
+      if (automation['task'] !== undefined)
+        throw new XinuError('invalid_argument', 'a task from elsewhere brings no time of its own');
       const folder = `${root}/automations/${job}`;
       // A draft names the accounts and the space of this Mac. Those of a file from elsewhere are somebody else's.
       const plain = isDraft ? automation : (plainJob(automation, space) as JsonObject);
@@ -211,6 +225,13 @@ export function folderOf(
     skipped.push({ what: `plug-in ${i + 1}`, why: 'an import fetches nothing' });
   return { bot: { slug, files: [...files].map(([path, text]) => ({ path, text })) }, skipped };
 }
+const jsonOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new XinuError('invalid_argument', 'its task.json is no JSON');
+  }
+};
 /** The note with which a new bot begins its first talk. */
 const OPENING_NOTE = 'getting-started';
 /** What stands in it, without its first lines, or null for a bot that has none. */

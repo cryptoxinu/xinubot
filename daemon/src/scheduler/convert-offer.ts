@@ -60,8 +60,8 @@ function isAway(t: Tx, s: Stored, now: number): boolean {
 }
 
 function betterForm(p: OfferParts, r: Reader, s: Stored, a: Automation): Better | null {
-  const form = formOf(a, s.bot, p.taskForm());
-  if (form === 'code' || a.prompt === undefined) return null;
+  // What a task needs is worked out by code already, and one that is gone has no form at all.
+  if (a.prompt === undefined || formOf(a, s.bot, p.taskForm()) === 'code') return null;
   const runs = r
     .prepare(
       `SELECT run_id, state, ended_at FROM occurrences WHERE bot = ? AND automation = ? AND run_id IS NOT NULL

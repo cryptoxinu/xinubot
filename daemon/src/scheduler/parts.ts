@@ -9,7 +9,7 @@ import type { Clock } from '../ports.ts';
 import type { PlanLeaves } from '../runtime/plan-leaves.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import type { AutomationFiles } from './digest.ts';
-import type { TaskForm } from './forms.ts';
+import type { BeginTask, TaskForm } from './forms.ts';
 
 /** What every part of the scheduler works with. */
 export interface Parts {
@@ -29,4 +29,5 @@ export interface Parts {
   planLeaves: () => Pick<PlanLeaves, 'coversWork'>;
   /** L89c. */
   taskForm: () => TaskForm | null;
+  beginTask: () => BeginTask | null;
 }

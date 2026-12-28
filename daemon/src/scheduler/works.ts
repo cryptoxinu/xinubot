@@ -11,6 +11,7 @@ import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
 import { isBooking, retryOf, stateOf, stillTogether, triggerOccurrences } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
+import { type TaskAutomation, formOf, isOfTask } from './forms.ts';
 import type { Parts } from './parts.ts';
 import {
   type GateInput,
@@ -46,11 +47,7 @@ export interface WorkParts extends Parts {
   runTask: () => TaskRunner | null;
 }
 /** L89c: runs a taught task of a bot without a model. */
-export type TaskRunner = (
-  i: JobInput,
-  task: { name: string; inputs: Record<string, string> },
-  signal: AbortSignal,
-) => Promise<JobOutput>;
+export type TaskRunner = (i: JobInput, a: TaskAutomation, signal: AbortSignal) => Promise<JobOutput>;
 declare module '../host.ts' {
   interface PortMap {
     taskRunner: TaskRunner;
@@ -277,6 +274,8 @@ async function answerOf(
     const out = scriptOutput(await runScript(p, s, a.script, forJob, signal));
     return { is: 'job', ...out, labels: madeFrom(a.script, input) };
   }
+  // Its form is worked out anew at each firing, as the task may have changed since (rule 42 of L89).
+  if (isOfTask(a) && formOf(a, s.bot, p.taskForm()) === 'model') return { is: 'gate', wake: true, ...told };
   const out = await timed(p, jobFor(p, a)(forJob, signal), signal);
   return { is: 'job', ...out, ...checkState(out.state) };
 }
@@ -304,10 +303,9 @@ function jobFor(p: WorkParts, a: Automation): (i: JobInput, signal: AbortSignal)
     return (i, signal) => jobOf(runner).run(i, params, signal);
   }
   const run = p.runTask();
-  const { task } = a;
-  if (task === undefined || run === null)
+  if (!isOfTask(a) || run === null)
     throw new XinuError('unsupported', 'a task cannot be run by the clock yet');
-  return (i, signal) => run(i, task, signal);
+  return (i, signal) => run(i, a, signal);
 }
 
 async function timed<T>(p: WorkParts, work: Promise<T>, signal: AbortSignal, ms = JOB_MS): Promise<T> {

@@ -20,7 +20,7 @@ export interface Automation {
   prompt?: string;
   script?: Script;
   job?: Job;
-  task?: { name: string; inputs: Record<string, string> };
+  task?: TaskOfRoutine;
   /** Why a prompt with no check needs a model each time. */
   why?: string;
   trigger: Trigger;
@@ -39,6 +39,19 @@ export interface Automation {
   stopAfterResults?: number;
   expiresAt?: number;
   provenance: Provenance;
+}
+/** A task that the owner has taught this bot, and what they say when they ask for it themself (L89c). */
+export interface TaskOfRoutine {
+  name: string;
+  /** In words, as they are said. They are read anew at each firing, so "next weekend" goes on being the next one. */
+  inputs: Record<string, string>;
+  /** Only a change of its rows is told. Missing: it tells what it found at each firing. */
+  watch?: Watch;
+}
+/** What of its rows is looked at. An empty one: anything that is new, gone or different. */
+export interface Watch {
+  field?: string;
+  only?: 'new' | 'gone' | 'down' | 'up';
 }
 /** Code shipped in xinud. */
 export interface Job {
@@ -194,10 +207,18 @@ export const AUTOMATION: JSONSchema = only(
   {
     ...{ name: text(80), slug, prompt: text(8000), script },
     job: only({ runner: text(64), params: free }),
-    task: only({
-      name: text(64),
-      inputs: { type: 'object', additionalProperties: { type: 'string', maxLength: 2000 } },
-    }),
+    task: only(
+      {
+        name: text(64),
+        inputs: { type: 'object', additionalProperties: { type: 'string', maxLength: 2000 } },
+        watch: {
+          ...only({ field: text(64), only: oneOf('new', 'gone', 'down', 'up') }, 'field', 'only'),
+          description:
+            'Only for a task: code compares its rows with the last ones, and the owner hears of a change alone.',
+        },
+      },
+      'watch',
+    ),
     why: text(200, 20),
     trigger: {
       type: 'object',
@@ -336,7 +357,11 @@ export function readAutomation(v: unknown): Automation {
   if (a.brief === true && a.gate !== undefined) refuse('the morning card has its own check', 'gate');
   if (a.budget.perRunMicro > a.budget.perDayMicro) refuse('one run may not cost more than a day', 'budget');
   if (a.prompt !== undefined && a.budget.perRunMicro === 0) refuse('a prompt needs a budget', 'budget');
-  if (a.prompt === undefined && a.models !== undefined) refuse('only a prompt has a model', 'models');
+  if (a.prompt === undefined && a.task === undefined && a.models !== undefined)
+    refuse('only a prompt or a task has a model', 'models');
+  const watch = a.task?.watch;
+  if ((watch?.only === 'down' || watch?.only === 'up') && watch.field === undefined)
+    refuse('say which field has to go down or up', 'task.watch.field');
   if (a.prompt === undefined && a.task === undefined && a.tools.length > 0)
     refuse('only a prompt or a task has tools', 'tools');
   try {

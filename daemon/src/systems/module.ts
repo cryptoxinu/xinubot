@@ -21,6 +21,7 @@ import { cleanHistory, oweHistory } from './history.ts';
 import { BY_HAND, SYSTEM_JOB, StepJob } from './job.ts';
 import { automationSlug } from './manifest.ts';
 import './port.ts';
+import { stepReader } from './read-step.ts';
 import { mountSystems } from './routes.ts';
 import { type SystemId, findSystem, findVersion, ledgerOf, systemsWhere } from './rows.ts';
 import { StepRunner } from './runner.ts';
@@ -119,6 +120,11 @@ export function systemsModule(o: {
           return s === null ? null : healthOf(p, r, s).health;
         },
         onRemoved: (fn) => void removed.push(fn),
+        readStep: stepReader({
+          ...{ p, newId: () => newId('occ'), runner: () => runner },
+          fetchPage: () => h.optional('fetchPage'),
+          changed: (at) => h.store.tx((t) => systems.changedOnDisk(t, at)),
+        }),
       });
       // The morning card names a step of its own that failed already. Of the others it hears from here.
       registerBriefSection('Systems', (space) =>
