@@ -689,6 +689,14 @@ private func findings(
     #expect(row?.sentence.contains("Copy and open Messages") == true)
   }
 
+  @Test func onceTheTestTextLeftTheRowSaysThatTextsCanBeSent() {
+    let row = row("permission.apple.messages") {
+      $0.permissions = [namespace(.ok, name: "apple.messages")]
+      $0.textsLeave = true
+    }
+    #expect(row?.sentence == Texting.works)
+  }
+
   @Test func theCheckAsksNoPermission() async throws {
     let host = try TestHost()
     host.permissions.states.withLock { $0["apple.calendar"] = .ok }

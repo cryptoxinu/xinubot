@@ -92,28 +92,28 @@ import XinuProtocol
 
   @Test func whatIsNewComesOnceAndAnotherStoreBeginsAnew() throws {
     w.texts.text("before", in: samChat, from: sam, at: w.now - 5000)
-    let begin = try w.store.newSince(.init(cursor: nil, limit: 10))
+    let begin = try w.store.newSince(.init(cursor: .null, limit: 10))
     #expect(begin.items.isEmpty && !begin.reset)
     w.texts.text("one", in: samChat, from: sam, at: w.now)
     w.texts.text("two", in: samChat, from: sam, at: w.now)
-    let first = try w.store.newSince(.init(cursor: begin.cursor, limit: 1))
+    let first = try w.store.newSince(.init(cursor: .value(begin.cursor), limit: 1))
     #expect(first.items.map(\.text) == ["one"])
     // Its chat is not written yet, so the place stays before it.
     let late = w.texts.text("three", in: samChat, from: sam, at: w.now, .init(isJoined: false))
-    let second = try w.store.newSince(.init(cursor: first.cursor, limit: 10))
+    let second = try w.store.newSince(.init(cursor: .value(first.cursor), limit: 10))
     #expect(second.items.map(\.text) == ["two"])
     w.texts.place(late, in: samChat, at: w.now)
-    let third = try w.store.newSince(.init(cursor: second.cursor, limit: 10))
+    let third = try w.store.newSince(.init(cursor: .value(second.cursor), limit: 10))
     #expect(third.items.map(\.text) == ["three"])
-    #expect(try w.store.newSince(.init(cursor: third.cursor, limit: 10)).items.isEmpty)
+    #expect(try w.store.newSince(.init(cursor: .value(third.cursor), limit: 10)).items.isEmpty)
 
     let other = try InventedTexts()
     other.chat(samChat, [sam])
     for n in 1...9 { other.text("old \(n)", in: samChat, from: sam, at: w.now) }
     let there = TextStore(path: other.path, clock: w.host.clock)
-    let again = try there.newSince(.init(cursor: third.cursor, limit: 10))
+    let again = try there.newSince(.init(cursor: .value(third.cursor), limit: 10))
     #expect(again.reset && again.items.isEmpty)
-    #expect(try there.newSince(.init(cursor: "x", limit: 10)).reset)
+    #expect(try there.newSince(.init(cursor: .value("x"), limit: 10)).reset)
   }
 
   @Test func readingChangesNothingAndAnUnknownStoreIsRefused() async throws {
@@ -124,10 +124,12 @@ import XinuProtocol
 
     let none = TextStore(path: w.texts.path + "-none", clock: w.host.clock)
     #expect(code { try none.open() } == .notFound)
+    // Gone between the look and the opening.
+    #expect(code { try StoreLine(none.path) } == .toolFailed)
     let other = try TextWorld(
       tables: "CREATE TABLE message (ROWID INTEGER PRIMARY KEY, body TEXT);")
     #expect(try await other.state().reading == .unknownLayout)
-    #expect(code { try other.store.newSince(.init(cursor: nil, limit: 1)) } == .unsupported)
+    #expect(code { try other.store.newSince(.init(cursor: .null, limit: 1)) } == .unsupported)
   }
 
   @Test func theDigestIsTheSameAsInTheDaemon() {

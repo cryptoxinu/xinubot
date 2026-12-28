@@ -47,11 +47,13 @@ public final class TextDesk: NamespaceHandling {
     do {
       _ = try store.open()
       return .ok
-    } catch TextStore.noStore {
-      return .noStore
-    } catch TextStore.unknownLayout {
-      return .unknownLayout
-    } catch { return .permissionMissing }
+    } catch {
+      return switch error as? HelperFailure {
+      case TextStore.noStore: .noStore
+      case TextStore.unknownLayout: .unknownLayout
+      default: .permissionMissing
+      }
+    }
   }
   private func sending() -> TextState.Sending {
     if !proof.isSwitchedOn { return .switchedOff }

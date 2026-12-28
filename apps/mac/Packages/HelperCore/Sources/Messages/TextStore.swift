@@ -307,7 +307,9 @@ public struct TextStore: Sendable {
   func newSince(_ p: TextNewParams) throws -> TextNewResult {
     let line = try open()
     let now = try end(line)
-    guard let given = p.cursor else { return .init(items: [], cursor: now.written, reset: false) }
+    guard let given = p.cursor.value else {
+      return .init(items: [], cursor: now.written, reset: false)
+    }
     guard let from = Cursor(given), from.file == now.file, try isSame(line, from) else {
       return .init(items: [], cursor: now.written, reset: true)
     }

@@ -19,6 +19,8 @@ final class StoreLine {
     let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_PRIVATECACHE
     guard sqlite3_open_v2(path, &db, flags, nil) == SQLITE_OK else {
       sqlite3_close_v2(db)
+      // `deinit` runs after this too, and must not close it a second time.
+      db = nil
       throw Self.unreadable
     }
     sqlite3_busy_timeout(db, Self.patience)

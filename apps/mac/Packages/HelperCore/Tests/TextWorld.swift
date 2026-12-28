@@ -31,7 +31,7 @@ final class InventedTexts: @unchecked Sendable {
     """
 
   init(tables: String = InventedTexts.tables) throws {
-    folder = URL.temporaryDirectory.appending(path: "texts-\(UUID().uuidString)")
+    folder = URL.forTests.appending(path: "texts-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     sqlite3_open(path, &db)
     run("PRAGMA journal_mode=WAL; \(tables)")

@@ -30,10 +30,13 @@ public struct SystemMessages: MessagesApp {
 
   public func mayBeTold(asks: Bool) async -> Bool {
     guard await start() else { return false }
-    let messages = NSAppleEventDescriptor(bundleIdentifier: Self.bundle)
     return await Self.aside {
+      let messages = NSAppleEventDescriptor(bundleIdentifier: Self.bundle)
       guard let target = messages.aeDesc else { return false }
-      return AEDeterminePermissionToAutomateTarget(target, Code.suite, Code.send, asks) == noErr
+      // The pointer is part of the descriptor, so that has to live as long as the call.
+      return withExtendedLifetime(messages) {
+        AEDeterminePermissionToAutomateTarget(target, Code.suite, Code.send, asks) == noErr
+      }
     }
   }
 
@@ -96,7 +99,8 @@ public struct SystemMessages: MessagesApp {
     how.activates = false
     how.hides = true
     how.promptsUserIfNeeded = false
-    NSWorkspace.shared.openApplication(at: app, configuration: how)
+    // Not waited for: the loop below looks for itself, and has an end.
+    NSWorkspace.shared.openApplication(at: app, configuration: how, completionHandler: nil)
     let until = ContinuousClock.now + Self.starts
     while ContinuousClock.now < until {
       if isThere() { return true }
