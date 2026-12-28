@@ -123,6 +123,7 @@ export interface FormKept {
   runId: string;
   threadId: string;
 }
+const formAsked = ({ asked, a }: FormKept): string => `${asked.bot}/${a.slug}`;
 interface TestArgs {
   slug?: string;
   script?: Script;
@@ -528,7 +529,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const what = a.job?.params['text'];
       const kept: FormKept = { a, asked, runId: ctx.runId, threadId: ctx.threadId };
       putQuestion(t, {
-        ...{ kind: REMINDER_FORM, asks: `${asked.bot}/${a.slug}`, labels: asked.labels },
+        ...{ kind: REMINDER_FORM, asks: formAsked(kept), labels: asked.labels },
+        legacyAsks: (k) => formAsked(k as unknown as FormKept),
         ...{ threadId: ctx.threadId, runId: ctx.runId },
         prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”, on ${at}.`,
         ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },

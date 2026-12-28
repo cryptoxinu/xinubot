@@ -82,6 +82,8 @@ interface WhichKept {
   threadId: string;
   runId: string;
 }
+const whichAsked = ({ bot, change, slugs }: WhichKept): string =>
+  JSON.stringify([bot, change, Object.values(slugs).sort()]);
 const TOO_LATE = 'That time is over by now, so nothing was changed. Say when it should come.';
 
 const conflict = (what: string, reason: string): XinuError => new XinuError('conflict', what, { reason });
@@ -420,10 +422,11 @@ export class ReminderActs implements ReminderWords {
       acts: Object.fromEntries(fits.map(({ s }) => [s.slug, lastAct(r, s)])),
       ...(bare === undefined ? {} : { bare }),
     };
-    const asks = JSON.stringify([bot, change, Object.values(slugs).sort()]);
+    const asks = whichAsked(kept);
     return (t) =>
       void putQuestion(t, {
         ...{ kind: WHICH_ONE, asks, threadId, runId, prompt: 'Which reminder do you mean?' },
+        legacyAsks: (k) => whichAsked(k as unknown as WhichKept),
         ...{ options: [...Object.keys(slugs), NONE_OF_THESE], labels: NONE, kept: { ...kept } as never },
       });
   }

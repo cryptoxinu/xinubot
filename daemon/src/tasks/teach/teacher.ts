@@ -263,7 +263,7 @@ export class Teacher {
       const reply = this.#kept(t, w, said, s, written.get(s) ?? null);
       if (reply === null) continue;
       replies.push(reply);
-      const card = reply.ask === undefined ? undefined : this.#ask(t, w, reply.ask);
+      const card = reply.ask === undefined ? undefined : this.#ask(t, w, said, reply.ask);
       markTaught(
         t,
         {
@@ -298,11 +298,23 @@ export class Teacher {
       return { text: notKept(e), home: s.home, isLeft: true };
     }
   }
-  #ask(t: Tx, w: Where, ask: NonNullable<Reply['ask']>): { id: string; options: typeof ask.options } {
+  #ask(
+    t: Tx,
+    w: Where,
+    said: readonly Said[],
+    ask: NonNullable<Reply['ask']>,
+  ): { id: string; options: typeof ask.options } {
     const { prompt } = ask;
     const options = Object.keys(ask.options);
+    // The preview may be shortened. Compare the full instruction and its target, even on a repeat in a new message.
+    const wishes = Object.values(ask.options).map((wish) => {
+      if (!('messageId' in wish)) return wish;
+      const { messageId, start, end, ...action } = wish;
+      return { ...action, words: wordsAt(said, { messageId, start, end }) };
+    });
+    const asks = JSON.stringify([w.bot, w.space, prompt, options, wishes]);
     const id = putQuestion(t, {
-      ...{ kind: TAUGHT, asks: JSON.stringify([w.bot, w.space, prompt, options]), prompt, options },
+      ...{ kind: TAUGHT, asks, prompt, options },
       ...{ threadId: w.threadId, runId: w.runId, labels: this.#labels(w) },
     });
     return { id, options: ask.options };

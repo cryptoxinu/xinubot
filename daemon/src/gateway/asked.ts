@@ -32,6 +32,8 @@ export function putQuestion(
   q: {
     kind: string;
     asks: string;
+    /** Recover the same key from a cursor written before questions carried a digest. */
+    legacyAsks?: (kept: JsonObject) => string;
     prompt: string;
     options: readonly string[];
     threadId: string;
@@ -43,13 +45,15 @@ export function putQuestion(
   const asks = sha256Hex(q.asks);
   const same = t
     .prepare(
-      `SELECT c.id, c.run_id FROM cursors x JOIN cards c ON x.stream = 'card:' || c.id
-       WHERE x.account_id = ? AND x.position ->> '$.asks' = ? AND c.state = 'open'`,
+      `SELECT c.id, c.run_id, x.position, x.position ->> '$.asks' AS digest
+       FROM cursors x JOIN cards c ON x.stream = 'card:' || c.id
+       WHERE x.account_id = ? AND c.state = 'open' AND (digest = ? OR digest IS NULL)`,
     )
-    .all([`${ASKED}${q.kind}`, asks]);
+    .all([`${ASKED}${q.kind}`, asks])
+    .filter((x) => x['digest'] === asks || q.legacyAsks?.(keptIn(x['position'])) === q.asks);
   const again = same.find((c) => q.runId !== undefined && c['run_id'] === q.runId);
+  for (const c of same) if (c !== again) t.updateCard(String(c['id']), { state: 'superseded' });
   if (again !== undefined) return String(again['id']);
-  for (const c of same) t.updateCard(String(c['id']), { state: 'superseded' });
   const card = t.putCard({
     ...{ kind: 'question', threadId: q.threadId, createdBy: 'engine', labels: q.labels },
     ...(q.runId === undefined ? {} : { runId: q.runId }),
@@ -83,11 +87,14 @@ export function endQuestions(t: Tx, only?: { kind: string; threadId: string; exc
       ...{ cardId, threadId, runId: row['run_id'] === null ? null : String(row['run_id']) },
       ...{ askedAt: Number(row['created_at']), kept: keptIn(row['position']) },
     };
-    const isLeft = kind.inTalk === true && (row['state'] === 'cancelled' || isDeclined(t, q));
-    if (isLeft || kind.over(t, q) !== null) t.updateCard(cardId, { state: 'superseded' });
+    if (left(t, kind, q, row['state']) || kind.over(t, q) !== null)
+      t.updateCard(cardId, { state: 'superseded' });
   }
 }
 const keptIn = (position: unknown): JsonObject => JSON.parse(String(position)) as JsonObject;
+
+const left = (r: Reader, kind: QuestionKind, q: CodeQuestion, state: unknown): boolean =>
+  kind.inTalk === true && (state === 'cancelled' || isDeclined(r, q));
 
 /** The next thing that the owner has said in this talk is a plain no. */
 function isDeclined(r: Reader, q: CodeQuestion): boolean {
@@ -107,20 +114,27 @@ function isDeclined(r: Reader, q: CodeQuestion): boolean {
  * In the transaction of the answer. Nothing for a question of a bot. It is done as it was asked, however late, or the owner
  * reads why it cannot be any more.
  */
-export function actOnAnswer(t: Tx, card: CardRecord, answer: string, c: CallContext): void {
+export function actOnAnswer(t: Tx, card: CardRecord, answer: string, c: CallContext): 'final' | 'superseded' {
   const row = t
     .prepare(
-      `SELECT x.account_id, x.position, k.thread_id, k.run_id, k.created_at FROM cursors x JOIN cards k ON k.id = ?
+      `SELECT x.account_id, x.position, k.thread_id, k.run_id, k.created_at, r.state
+       FROM cursors x JOIN cards k ON k.id = ? LEFT JOIN runs r ON r.id = k.run_id
        WHERE x.stream = ? AND substr(x.account_id, 1, ?) = ?`,
     )
     .get([card.id, streamOf(card.id), ASKED.length, ASKED]);
-  if (row === undefined) return;
+  if (row === undefined) return 'final';
   const kind = questionKinds.get(String(row['account_id']).slice(ASKED.length));
   const [threadId, kept] = [String(row['thread_id']), keptIn(row['position'])];
   const q: CodeQuestion = {
     ...{ cardId: card.id, threadId, runId: row['run_id'] === null ? null : String(row['run_id']) },
     ...{ askedAt: Number(row['created_at']), kept, answer },
   };
+  // A resolved card would also deliver the choice to listeners after this transaction.
+  if (kind !== undefined && left(t, kind, q, row['state'])) {
+    say(t, threadId, 'That request was cancelled, so nothing was changed.');
+    t.updateCard(card.id, { state: 'superseded' });
+    return 'superseded';
+  }
   const why = kind === undefined || kind.tells === true ? null : kind.over(t, q);
   if (why !== null) say(t, threadId, why);
   else if (kind?.act !== undefined) {
@@ -137,6 +151,7 @@ export function actOnAnswer(t: Tx, card: CardRecord, answer: string, c: CallCont
   t.prepare('DELETE FROM cursors WHERE stream = ? AND account_id = ?').run([
     ...[streamOf(card.id), String(row['account_id'])],
   ]);
+  return 'final';
 }
 const say = (t: Tx, threadId: string, text: string): void =>
   void t.putMessage({

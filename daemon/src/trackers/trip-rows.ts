@@ -209,6 +209,7 @@ function ask(t: Tx, w: From, { id, part, trips }: { id: string; part: Booked; tr
   const on = when === null ? '' : ` on ${dayWords(dayOfWhen(when))}`;
   putQuestion(t, {
     ...{ kind: WHICH, asks: id, threadId: w.threadId, runId: w.runId, labels: w.item.labels },
+    legacyAsks: (k) => String(k['row']),
     prompt: `Which trip does ${nameOf(part)}${on} belong to?`,
     options: [...asked, ALL, OWN],
     // The rows and not their words, so that nothing of a mail is kept beside the card.
@@ -244,7 +245,7 @@ function whichIsOver(r: Reader, { cardId, kept, answer }: CodeQuestion): string 
     return `${named.length === 1 ? 'That trip is not' : 'None of these trips is'} there any more, so the booking stays where it is.`;
   const first = revisionsOf(r, row)[0]?.after?.['trip'];
   const isPut = typeof first === 'string' && folded(first) !== folded(moved.trip);
-  return answer === undefined && isPut ? 'That booking has its trip by now.' : null;
+  return isPut ? 'That booking has its trip by now.' : null;
 }
 
 /** In `wire`. The answer of the owner is their word: the parts have the name of the journey that they have chosen. */

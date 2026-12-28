@@ -88,24 +88,26 @@ test('questions.which: an answer that nothing can be done with any more says so 
 
 const remind = (args: JsonObject): Turn =>
   calls({ name: 'tool_call', args: { op: 'call', name: 'schedule', operation: 'remind', args } });
-/** The model has read another hour than the owner has said, so a card asks. */
-async function unsure(t: TestContext, times: number) {
+async function appointment(t: TestContext) {
   const x = await start(t);
   const [zone] = x.d.rows('SELECT time_zone FROM devices WHERE time_zone IS NOT NULL ORDER BY id LIMIT 1');
   const day = Temporal.Instant.fromEpochMilliseconds(x.d.host.clock.now() + 48 * HOUR)
     .toZonedDateTimeISO((zone?.['time_zone'] as string | undefined) ?? 'UTC')
     .toPlainDate();
-  const words = `am ${day.toLocaleString('de-DE', { weekday: 'long' })} um 9`;
+  const when = (hour: number) => `am ${day.toLocaleString('de-DE', { weekday: 'long' })} um ${hour}`;
   const next = day.add({ days: 1 }).toString();
-  for (let n = 0; n < times; n++)
-    x.d.script.add(
-      remind({ text: 'Zahnarzt anrufen', said: { hour: 9, bare: true, day: next, words } }),
-      says('Die Karte fragt.'),
-    );
-  const german = `Erinnere mich ${words} an Zahnarzt anrufen`;
+  const at = (hour: number) =>
+    remind({ text: 'Zahnarzt anrufen', said: { hour, bare: true, day: next, words: when(hour) } });
+  return { ...x, next, when, at };
+}
+/** The model has read another day than the owner has said, so a card asks. */
+async function unsure(t: TestContext, times: number) {
+  const x = await appointment(t);
+  for (let n = 0; n < times; n++) x.d.script.add(x.at(9), says('Die Karte fragt.'));
+  const german = `Erinnere mich ${x.when(9)} an Zahnarzt anrufen`;
   await x.tell(german);
   assert.match(x.questions()[0]?.prompt ?? '', /^Is this right\? “Zahnarzt anrufen”, on /);
-  return { ...x, german, next };
+  return { ...x, german };
 }
 
 test('questions.form: "Is this right?" stands until its time is over, and "Yes" sets it hours later', async (t) => {
@@ -162,17 +164,9 @@ test('questions.which: a repeat replaces a question kept before the upgrade', as
 });
 
 test('questions.form: confirming one time keeps the other time asked for together with it', async (t) => {
-  const x = await start(t);
-  const [zone] = x.d.rows('SELECT time_zone FROM devices WHERE time_zone IS NOT NULL ORDER BY id LIMIT 1');
-  const day = Temporal.Instant.fromEpochMilliseconds(x.d.host.clock.now() + 48 * HOUR)
-    .toZonedDateTimeISO((zone?.['time_zone'] as string | undefined) ?? 'UTC')
-    .toPlainDate();
-  const next = day.add({ days: 1 }).toString();
-  const when = (hour: number) => `am ${day.toLocaleString('de-DE', { weekday: 'long' })} um ${hour}`;
-  for (const hour of [9, 11])
-    x.d.script.add(remind({ text: 'Zahnarzt anrufen', said: { hour, bare: true, day: next, words: when(hour) } }));
-  x.d.script.add(says('Die Karten fragen.'));
-  await x.tell(`Erinnere mich ${when(9)} und ${when(11)} an Zahnarzt anrufen`);
+  const x = await appointment(t);
+  x.d.script.add(x.at(9), x.at(11), says('Die Karten fragen.'));
+  await x.tell(`Erinnere mich ${x.when(9)} und ${x.when(11)} an Zahnarzt anrufen`);
   const [first, second] = x.questions();
   assert.ok(first && second);
   assert.notEqual(first.prompt, second.prompt);
@@ -183,6 +177,6 @@ test('questions.form: confirming one time keeps the other time asked for togethe
   await x.d.phone.answer(second.id, { option: 'Yes' });
   assert.deepEqual(
     (await x.app.upcoming()).map(({ local }) => local).sort(),
-    [`${next}T09:00`, `${next}T11:00`],
+    [`${x.next}T09:00`, `${x.next}T11:00`],
   );
 });

@@ -30,8 +30,8 @@ export function questionsOf(store: () => Pick<Store, 'tx' | 'readTx'>) {
         first(t);
         const card = cardRecord(t.prepare('SELECT * FROM cards WHERE id = ?').get([id]) ?? assert.fail());
         assert.ok(card.kind === 'question');
-        t.updateCard(id, { body: { ...card.body, answer }, state: 'resolved', resolvedBy: DEVICE });
-        actOnAnswer(t, card, answer, { deviceId: DEVICE, kind: 'phone', epoch: 1 });
+        if (actOnAnswer(t, card, answer, { deviceId: DEVICE, kind: 'phone', epoch: 1 }) === 'final')
+          t.updateCard(id, { body: { ...card.body, answer }, state: 'resolved', resolvedBy: DEVICE });
       });
     },
     /** What the bot has said last. */

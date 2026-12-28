@@ -12,7 +12,7 @@ import type { Clock } from '../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { askedOf, bringBack, putAway } from '../trackers/at-rest.ts';
+import { askedOf, atRest, bringBack, putAway } from '../trackers/at-rest.ts';
 import type { Trackers } from '../trackers/module.ts';
 import { findCollection, findRow, liveRows } from '../trackers/rows.ts';
 import { saidOn, wordsOf } from '../trackers/said.ts';
@@ -235,7 +235,9 @@ export class CaptureTalk {
         templates: this.#p.trackers().templates(),
       };
       const fits = options.flatMap((o) => fittingIn(r, w, (c) => nameOf(c.slug) === o) ?? []);
-      if (fits.length === 0) return CHANGED;
+      // A tap can bring a log back, but there is nothing left to ask once every option is at rest.
+      const resting = atRest(r, space);
+      if (fits.every(({ c }) => resting.has(c.slug))) return CHANGED;
       const today = dayOf(at, ownerZone(r)).name;
       const isThere = fits.some(({ c, values }) => {
         const all = isLog(c.schema)

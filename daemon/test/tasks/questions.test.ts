@@ -67,7 +67,10 @@ test('taught.question: a tap after a plain no cannot remove a rule before upkeep
   assert.equal(await x.d.ask(x.thread, 'Never mind'), 'succeeded');
   assert.equal(x.state(), 'open');
   await x.d.phone.answer(x.card.id, { option: x.card.options[0] ?? '' });
-  await until('the answer was handled', () => x.d.rows('SELECT 1 FROM taught WHERE card_id = ?', x.card.id).length === 0);
+  await until(
+    'the answer was handled',
+    () => x.d.rows('SELECT 1 FROM taught WHERE card_id = ?', x.card.id).length === 0,
+  );
   assert.deepEqual(x.rules(), before);
   assert.equal(x.state(), 'superseded');
 });

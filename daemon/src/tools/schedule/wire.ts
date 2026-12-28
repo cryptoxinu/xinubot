@@ -32,7 +32,7 @@ const textOf = (a: FormKept['a']): string => {
   return typeof text === 'string' ? text : a.name;
 };
 /** Another run has asked about the same words since. Two of one run are two reminders. */
-function isAskedAnew(r: Reader, q: { cardId: string; threadId: string; a: FormKept['a'] }): boolean {
+function isAskedAnew(r: Reader, q: { cardId: string; a: FormKept['a'] }): boolean {
   return r
     .prepare(
       `SELECT x.position FROM cards mine JOIN cards c ON c.thread_id = mine.thread_id AND c.rowid > mine.rowid
@@ -41,6 +41,18 @@ function isAskedAnew(r: Reader, q: { cardId: string; threadId: string; a: FormKe
     )
     .all([`question:${REMINDER_FORM}`, q.cardId])
     .some((x) => textOf((JSON.parse(String(x['position'])) as FormKept).a) === textOf(q.a));
+}
+
+/** The line with Undo names both the run that asked and the reminder that was set. */
+function madeTogether(r: Reader, runId: string, bot: string, slug: string): boolean {
+  return (
+    r
+      .prepare(
+        `SELECT 1 FROM cursors x JOIN cards c ON x.stream = 'card:' || c.id
+         WHERE x.account_id = ? AND c.run_id = ? AND c.kind = 'notice' AND c.body ->> 'code' = ?`,
+      )
+      .get([`aut:${bot}/${slug}`, runId, REMINDER_MADE]) !== undefined
+  );
 }
 
 /** In `wire` of the scheduler: the tool, and what the buttons of its notices do. */
@@ -98,18 +110,21 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
     inTalk: true,
     over: (r, { cardId, askedAt, kept, answer }) => {
       if (answer !== undefined && answer !== YES) return null;
-      const { a, asked, threadId } = kept as unknown as FormKept;
+      const { a, asked, runId } = kept as unknown as FormKept;
       if (a.trigger.kind === 'once' && a.trigger.at <= p.clock.now())
         return 'That time is over by now, so nothing was set. Say when it should come.';
       const id = { bot: asked.bot, slug: a.slug };
       const isSetAnew = (): boolean =>
         p.reminders
           .list(r, asked.bot, [a.delivery.space])
-          .some(
-            (x) =>
-              x.text === textOf(a) && (findAutomation(r, { ...id, slug: x.slug })?.createdAt ?? 0) > askedAt,
-          );
-      return findAutomation(r, id) !== null || isSetAnew() || isAskedAnew(r, { cardId, threadId, a })
+          .some((x) => {
+            if (x.text !== textOf(a)) return false;
+            const made = findAutomation(r, { ...id, slug: x.slug });
+            if (made === null || made.createdAt <= askedAt) return false;
+            if (a.trigger.kind === 'once' && a.trigger.at === x.nextAt) return true;
+            return !madeTogether(r, runId, asked.bot, x.slug);
+          });
+      return findAutomation(r, id) !== null || isSetAnew() || isAskedAnew(r, { cardId, a })
         ? 'You have said that anew since, so I set no second one.'
         : null;
     },
