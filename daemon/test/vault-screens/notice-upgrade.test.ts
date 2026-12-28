@@ -129,12 +129,13 @@ test('daemon.vault_notice_upgrade: both readers of an old shared reminder after 
   const keep = survivor(shared, 'Cabin');
   const move = survivor(own, 'Garden');
   const lost = survivor(shared, 'Porch');
+  const first = survivor(shared, 'Wharf');
   const after = old.store.head().seq;
   const earlier = { ...keep, title: 'Old name', hint: { user: 'Former label' } };
-  const restore = notice(shared, [move, earlier, lost], 'vault_were_always');
+  const restore = notice(shared, [first, move, earlier, lost], 'vault_were_always');
   const renewal = notice(shared, [move]);
   old.store.tx((tx) => {
-    // The source of the third item is gone when the old installation is opened.
+    // The source of the last item is gone when the old installation is opened.
     tx.prepare('UPDATE vault_takes SET source = ? WHERE item_id = ?').run([old.newId('msg'), lost.item]);
     for (const id of [restore, renewal]) {
       tx.updateCard(id, {});
@@ -157,7 +158,7 @@ test('daemon.vault_notice_upgrade: both readers of an old shared reminder after 
       const types = ['card.created', 'card.updated', 'card.seen'];
       assert.deepEqual(
         versions(events, restore),
-        types.map((type) => ({ type, chips: [...privateChips, keep] })),
+        types.map((type) => ({ type, chips: [first, ...privateChips, keep] })),
       );
       assert.deepEqual(
         versions(events, renewal),
@@ -179,6 +180,7 @@ test('daemon.vault_notice_upgrade: live reminders use the reader of each frame',
   const { shared, own, survivor, upgrade } = beforeUndoRepair(t);
   const keep = survivor(shared, 'Cabin');
   const move = survivor(own, 'Garden');
+  const first = survivor(shared, 'Wharf');
   const d = await upgrade();
   d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
   const other = await pairAtHost(d);
@@ -189,7 +191,7 @@ test('daemon.vault_notice_upgrade: live reminders use the reader of each frame',
       threadId: shared,
       code: 'vault_new_value',
       text: 'These were on “Always”.',
-      chips: [keep, move],
+      chips: [first, move, keep],
     });
     assert.ok(card);
     tx.updateCard(card, {});
@@ -199,7 +201,7 @@ test('daemon.vault_notice_upgrade: live reminders use the reader of each frame',
   const through = d.store.head().seq;
   for (const device of [d.phone, other]) {
     await until(() => device.cursor >= through, 'the seen reminder');
-    const chips = device === d.phone ? [keep, move] : [keep];
+    const chips = device === d.phone ? [first, move, keep] : [first, keep];
     assert.deepEqual(
       versions(device.applied(), id),
       ['card.created', 'card.updated', 'card.seen'].map((type) => ({ type, chips })),
