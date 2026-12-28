@@ -251,7 +251,7 @@ export class Aims {
   #turned(t: Tx, c: Collection, aim: Aim, today: string): Aim {
     const { every } = aim.what;
     if (every === undefined) return aim;
-    const { from } = periodOf(every, today);
+    const { since: from } = spanOn(aim.what, today);
     if (from <= aim.period) return aim;
     const last = plusDays(from, -1);
     const state = this.#state(t, c, aim.what, last);

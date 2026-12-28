@@ -118,7 +118,8 @@ export function spanOn(what: What, day: string): Pick<What, 'since' | 'from' | '
     const first = every === undefined ? until : periodOf(every, from).to;
     return { since, from, start, ...(first === undefined ? {} : { until: earlier(first, until) }) };
   }
-  const now = periodOf(every, day);
+  // After the deadline the last period still supplies the final count.
+  const now = periodOf(every, earlier(day, until));
   // The first of them can have begun before the owner said it.
   if (now.from <= from) return { since, from, start, until: earlier(now.to, until) };
   return { since: now.from, from: now.from, start: 0, until: earlier(now.to, until) };
