@@ -434,3 +434,24 @@ test('x.correction: overlapping and incomplete reads keep every known version in
     assert.deepEqual(history, ids);
   }
 });
+
+test('x.correction: a completed correction joins two partial histories even before startup', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.me, text: 'Friday.' });
+  const second = x.x.edit(first.id, 'Saturday.');
+  await x.post('Sunday.', { corrects: second.id });
+  const third = first.history[2] ?? assert.fail('no correction');
+  const last = x.x.edit(third, 'Monday.');
+  const book = new Claims(systemClock);
+  x.d.store.tx((tx) => {
+    tx.prepare('DELETE FROM x_post_versions').run([]);
+    book.remember(tx, [
+      [first.id, second.id],
+      [third, last.id],
+    ]);
+  });
+  const history = (id: string): string[] => x.d.store.readTx((r) => book.versionsOf(r, id));
+  assert.deepEqual(history(first.id), first.history);
+  book.recover(x.d.store);
+  for (const id of first.history) assert.deepEqual(history(id), first.history);
+});
