@@ -593,7 +593,8 @@ test('chats.branches: an indexed sibling across a sorted gap outranks a wildcard
 });
 
 for (const indexed of [true, false]) {
-  test(`chats.branches: twelve unrelated ids beside ${indexed ? 'an indexed' : 'an unresolved'} removal`, async (t) => {
+  const kind = indexed ? 'an indexed' : 'an unresolved';
+  test(`chats.branches: twelve unrelated ids beside ${kind} removal`, async (t) => {
     const x = await importStart(t);
     const root = oldFolder(t, { [path]: file(full) });
     if (indexed) {
@@ -620,9 +621,26 @@ for (const indexed of [true, false]) {
       assert.equal(history(x).length, 12);
     } else {
       assert.equal(offered, undefined);
-      assert.equal(report.chats?.leftOut, 12);
+      assert.equal(report.items[0]?.reason, 'over_limit');
       assert.match(report.items[0]!.notes.join(' '), /earlier deletions/);
       assert.deepEqual(history(x), []);
     }
   });
 }
+
+test('chats.branches: whole removal remembers a protected length between checkpoints', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(extended) });
+  await bringAgain(x, { root });
+  await eraseNoon(x);
+  writeFileSync(join(root, path), file([...extended, 'Welcome.', 'Tomorrow?', 'Later.']));
+  await bringAgain(x, { root });
+  await purge(x, 'och:' + chatOf(x, 'Later.'));
+  const other = [...extended, 'Goodbye.', 'Next week?', 'Yes.'];
+  writeFileSync(join(root, path), file(other, [...full, 'Another day?', 'Yes.', 'Tomorrow?', 'Later.']));
+  const { id } = await x.bring({ root });
+  assert.equal((await x.list(id)).conversations?.count, 1);
+  await x.keepChats(id);
+  assert.equal(history(x).length, 8);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Goodbye.'"), 0);
+});
