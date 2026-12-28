@@ -103189,7 +103189,7 @@ validate2500.errors = vErrors;
 return errors === 0;
 }
 
-const schema844 = {"type":"object","additionalProperties":false,"required":["since","found"],"properties":{"since":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"found":{"type":"string","enum":["not_looked","looking","offered","same_files","other_files","unreachable","not_known"]}}};
+const schema844 = {"type":"object","additionalProperties":false,"required":["since","found"],"properties":{"since":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"found":{"type":"string","enum":["not_looked","looking","offered","same_files","other_files","unreachable","import_again","not_known"]}}};
 
 function validate2512(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -103245,7 +103245,7 @@ if(typeof data1 !== "string"){
 validate2512.errors = [{instancePath:instancePath+"/found",schemaPath:"#/properties/found/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((data1 === "not_looked") || (data1 === "looking")) || (data1 === "offered")) || (data1 === "same_files")) || (data1 === "other_files")) || (data1 === "unreachable")) || (data1 === "not_known"))){
+if(!((((((((data1 === "not_looked") || (data1 === "looking")) || (data1 === "offered")) || (data1 === "same_files")) || (data1 === "other_files")) || (data1 === "unreachable")) || (data1 === "import_again")) || (data1 === "not_known"))){
 validate2512.errors = [{instancePath:instancePath+"/found",schemaPath:"#/properties/found/enum",keyword:"enum",params:{allowedValues: schema844.properties.found.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -104727,7 +104727,7 @@ if(typeof data1 !== "string"){
 validate2537.errors = [{instancePath:instancePath+"/found",schemaPath:"#/properties/found/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((data1 === "not_looked") || (data1 === "looking")) || (data1 === "offered")) || (data1 === "same_files")) || (data1 === "other_files")) || (data1 === "unreachable")) || (data1 === "not_known"))){
+if(!((((((((data1 === "not_looked") || (data1 === "looking")) || (data1 === "offered")) || (data1 === "same_files")) || (data1 === "other_files")) || (data1 === "unreachable")) || (data1 === "import_again")) || (data1 === "not_known"))){
 validate2537.errors = [{instancePath:instancePath+"/found",schemaPath:"#/properties/found/enum",keyword:"enum",params:{allowedValues: schema844.properties.found.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

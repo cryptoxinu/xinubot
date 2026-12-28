@@ -2,6 +2,7 @@ import type { HouseKind } from '@xinu/proto';
 import type { Candidate, HouseFault } from '@xinu/proto/house';
 import type { Ability, Value } from './model.ts';
 import type { End } from './results.ts';
+import { outsideName } from '../policy/outside-name.ts';
 
 // Every sentence that the house says (R-474, R-488). A name in one of them can come from a device: it is quoted text.
 
@@ -22,24 +23,25 @@ export const needsSignIn = (maker: string): string => `Sign in to ${maker} again
 export const AT_HOME =
   'The server speaks with this one thing directly, over your home network and unprotected. It works only while the server is at home.';
 export const isTwice = (name: string): string =>
-  `Two things at home call themselves "${name}". I speak to neither of them until there is only one.`;
+  `Two things at home call themselves "${outsideName(name)}". I speak to neither of them until there is only one.`;
 export const needsIPv4 = (name: string): string =>
-  `"${name}" can only be reached over IPv6 here, and I speak to a thing like this over IPv4 alone. Look whether it can get an IPv4 address.`;
+  `"${outsideName(name)}" can only be reached over IPv6 here, and I speak to a thing like this over IPv4 alone. Look whether it can get an IPv4 address.`;
 export const isRouter = (name: string): string =>
-  `"${name}" answers at the address of your router. I do not send it anything.`;
+  `"${outsideName(name)}" answers at the address of your router. I do not send it anything.`;
 export const isThisMac = (name: string): string =>
-  `"${name}" answers at an address of this Mac. I do not send it anything.`;
+  `"${outsideName(name)}" answers at an address of this Mac. I do not send it anything.`;
 export const isElsewhere = (name: string): string =>
-  `"${name}" answers from outside of your home network. I do not send it anything.`;
+  `"${outsideName(name)}" answers from outside of your home network. I do not send it anything.`;
 export const routerUnknown = (name: string): string =>
-  `I cannot tell which address is your router now, so I do not send "${name}" anything.`;
+  `I cannot tell which address is your router now, so I do not send "${outsideName(name)}" anything.`;
 export const hasMoved = (name: string): string =>
-  `"${name}" has another address in your home now. If you did not expect that, look whether it is still your own thing.`;
+  `"${outsideName(name)}" has another address in your home now. If you did not expect that, look whether it is still your own thing.`;
 /** On the card with "Do it" and "No". Nothing goes to another address before the first of them. */
 export const askMoved = (name: string): string =>
-  `"${name}" answers at another address in your home now, so I have not sent it your key. If it is still your own thing, shall I go on with it there?`;
-export const goesOnThere = (name: string): string => `I go on with "${name}" at its new address.`;
-export const goesNowhere = (name: string): string => `I send "${name}" nothing at that address.`;
+  `"${outsideName(name)}" answers at another address in your home now, so I have not sent it your key. If it is still your own thing, shall I go on with it there?`;
+export const goesOnThere = (name: string): string =>
+  `I go on with "${outsideName(name)}" at its new address.`;
+export const goesNowhere = (name: string): string => `I send "${outsideName(name)}" nothing at that address.`;
 /** For whoever asked, a bot too. What a thing calls itself stands only in what the owner reads. */
 export const NOT_SENT = 'Nothing was sent to this thing at home. The owner has a line that says why.';
 export const WAITS_FOR_YES =
@@ -49,12 +51,18 @@ export const goesThrough = (maker: string): string =>
 export const ofAccount = (maker: string): string =>
   `This comes from your ${maker} account. Take it out there, or remove ${maker} in Connections.`;
 export const tryFirst = (name: string): string =>
-  `Nobody has tried ${name} yet. Switch it once yourself, and then I can do it too.`;
-const inOneSentence = (name: string): string =>
-  `Say it in one sentence that begins with its name, such as "${name} switches a lamp".`;
+  `Nobody has tried ${outsideName(name)} yet. Switch it once yourself, and then I can do it too.`;
+const inOneSentence = (name: string): string => {
+  // A colon is a word in the name that the owner has to say back. Keep it inside the example only.
+  const example = name
+    .split(': ')
+    .map((part) => outsideName(part))
+    .join(': ');
+  return `Say it in one sentence that begins with its name, such as "${example} switches a lamp".`;
+};
 /** Only a bot has said what kind of thing it is (R-631). */
 export const sayWhat = (name: string): string =>
-  `You have not said yet what ${name} moves, so I leave it alone. ${inOneSentence(name)}`;
+  `You have not said yet what ${outsideName(name)} moves, so I leave it alone. ${inOneSentence(name)}`;
 export const sayWhatOf = (of: readonly { name: string }[]): string => {
   const [first] = of;
   if (first === undefined) return '';
@@ -62,11 +70,11 @@ export const sayWhatOf = (of: readonly { name: string }[]): string => {
 };
 /** Its account does not name it any more, and whoever sends to its old place may reach the one that came after it. */
 export const isMissed = (name: string): string =>
-  `${name} is no longer in the list of its account, and another thing may stand in its place. I leave it alone until it is named again.`;
+  `${outsideName(name)} is no longer in the list of its account, and another thing may stand in its place. I leave it alone until it is named again.`;
 export const isHarmless = (name: string): string =>
-  `${name} can be switched now. Do that once yourself, and then I can do it too.`;
+  `${outsideName(name)} can be switched now. Do that once yourself, and then I can do it too.`;
 export const isUnclear = (name: string, runs: string): string =>
-  `I do not know "${runs}" as something harmless, so I leave ${name} alone.`;
+  `I do not know "${outsideName(runs)}" as something harmless, so I leave ${outsideName(name)} alone.`;
 /** For a bot, which must pass on no name that a thing gave itself as if it were ours. */
 export const SAY_WHAT =
   'Only a bot has said what kind of thing this is, so it is not moved before the owner has said what it moves. Ask them to say so in one whole sentence that begins with the name of the thing, such as "Hall switch switches a lamp", and pass that on with op runs.';

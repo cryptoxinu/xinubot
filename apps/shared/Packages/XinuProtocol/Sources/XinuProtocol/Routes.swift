@@ -3677,7 +3677,7 @@ public struct ExtensionUpdate: Codable, Sendable, Equatable {
   }
 }
 
-/// Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `not_known`: nothing says any more where it came from.
+/// Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `import_again`: automatic fetching stopped after two interruptions. The owner can import it again. `not_known`: nothing says any more where it came from.
 public struct ExtensionOff: Codable, Sendable, Equatable {
   public var since: Int
   public var found: Found
@@ -3694,10 +3694,11 @@ public struct ExtensionOff: Codable, Sendable, Equatable {
     case sameFiles
     case otherFiles
     case unreachable
+    case importAgain
     case notKnown
     case unknown(String)
 
-    public static let known: [Self] = [.notLooked, .looking, .offered, .sameFiles, .otherFiles, .unreachable, .notKnown]
+    public static let known: [Self] = [.notLooked, .looking, .offered, .sameFiles, .otherFiles, .unreachable, .importAgain, .notKnown]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -3707,6 +3708,7 @@ public struct ExtensionOff: Codable, Sendable, Equatable {
       case "same_files": self = .sameFiles
       case "other_files": self = .otherFiles
       case "unreachable": self = .unreachable
+      case "import_again": self = .importAgain
       case "not_known": self = .notKnown
       default: self = .unknown(rawValue)
       }
@@ -3720,6 +3722,7 @@ public struct ExtensionOff: Codable, Sendable, Equatable {
       case .sameFiles: "same_files"
       case .otherFiles: "other_files"
       case .unreachable: "unreachable"
+      case .importAgain: "import_again"
       case .notKnown: "not_known"
       case .unknown(let value): value
       }

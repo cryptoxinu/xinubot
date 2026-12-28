@@ -246,10 +246,19 @@ import XinuSync
     #expect(try words("other_files").contains("something else now"))
     #expect(try words("unreachable").contains("tries again by itself"))
     #expect(try words("unreachable", archive).contains("Choose its file again"))
+    let stopped = try words("import_again")
+    #expect(stopped.contains("Import it again"))
+    #expect(!stopped.contains("tries again by itself"))
     #expect(try words("a_new_word").contains("Add it once more"))
 
     // Asking for the same once more goes with the words that it came with, and ends at the signature.
-    let scene = try await opened([FakePlugIns.off("same_files")])
+    for found in ["same_files", "import_again"] {
+      try await importAgain(found)
+    }
+  }
+
+  private func importAgain(_ found: String) async throws {
+    let scene = try await opened([FakePlugIns.off(found)])
     let source = try #require(try scene.model.plugIn("garden-helper")?.source?.json())
     await scene.model.bring(source)
     #expect(await scene.fake.asked == [source])

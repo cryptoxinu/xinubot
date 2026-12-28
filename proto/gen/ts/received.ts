@@ -4164,10 +4164,10 @@ export interface ExtensionUpdate {
   moreDifferences?: number;
 }
 
-/** Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `not_known`: nothing says any more where it came from. */
+/** Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `import_again`: automatic fetching stopped after two interruptions. The owner can import it again. `not_known`: nothing says any more where it came from. */
 export interface ExtensionOff {
   since: number;
-  found: "not_looked" | "looking" | "offered" | "same_files" | "other_files" | "unreachable" | "not_known" | "unknown";
+  found: "not_looked" | "looking" | "offered" | "same_files" | "other_files" | "unreachable" | "import_again" | "not_known" | "unknown";
 }
 
 /** Where it came from, in the words of the `source` of its import, so that an app can ask for the same once more. */

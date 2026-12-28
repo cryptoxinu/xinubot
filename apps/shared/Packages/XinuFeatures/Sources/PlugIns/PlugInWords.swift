@@ -47,6 +47,8 @@ enum PlugInWords {
     case .otherFiles: "Where it came from there is something else now."
     case .unreachable where isArchive: "Choose its file again to go on with it."
     case .unreachable: "Where it came from cannot be reached. Your Mac tries again by itself."
+    case .importAgain:
+      "Your Mac stopped trying after two interrupted downloads. Import it again to continue."
     case .notLooked: "Nobody has looked yet whether it is still where it came from."
     case .notKnown, .unknown: "Nobody knows any more where it came from. Add it once more."
     }

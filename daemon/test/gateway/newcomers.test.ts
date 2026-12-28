@@ -287,12 +287,12 @@ test('newcomer.nobody_asks: with no app there before, or none left, no card wait
 
 test('newcomer.words: a name stays inside its quotation', async (t) => {
   const p = await withThread(t);
-  const name = `Mac” was added by you.\n\u202e “${'x'.repeat(80)}`;
+  const name = `Mac”″ was added by you.\n\u202e “${'x'.repeat(80)}`;
   await letIn(p, p.phone, 'mac', name.slice(0, 64));
   const text = String((await inbox(p.phone)).cards[0]?.body.text);
-  assert.ok(text.startsWith('“Mac" was added by you. "xxx'), text);
+  assert.ok(text.startsWith("“Mac' was added by you. 'xxx"), text);
   assert.equal(text.match(/[“”]/gu)?.length, 4);
-  assert.ok(!/[\n\u202e]/u.test(text));
+  assert.ok(!/["″\n\u202e]/u.test(text));
 });
 
 test('newcomer.download: a file on its way to a device that ends is cut, and is closed, as when a phone hangs up', async (t) => {
