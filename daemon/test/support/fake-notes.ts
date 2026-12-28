@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { FoundNote, JsonObject, NotesAccount, NotesAnswer, NotesAsked, NotesFolder } from '@xinu/proto';
+import type {
+  ConnectionChoice,
+  FoundNote,
+  JsonObject,
+  NotesAccount,
+  NotesAnswer,
+  NotesAsked,
+  NotesFolder,
+  PolicyPendingAnswer,
+} from '@xinu/proto';
+import { notesKey } from '../../src/policy/notes-items.ts';
 import { app } from './connections-journey.ts';
-import { allow } from './fake-telegram/desk.ts';
 import { startFixtureWeb } from './fixture-web.ts';
 import { mayConnect } from './mail-daemon.ts';
 import { ACK, inbox } from './newcomers.ts';
@@ -154,13 +163,20 @@ export interface Guided {
 }
 export const look = ({ phone }: Pick<NotesDesk, 'phone'>, id: string): Promise<Guided> => phone.check(id);
 
-/** What waits for the owner's signature of this connection, in its own words. */
-export async function sheet({ d, phone }: NotesDesk, id: string): Promise<string> {
-  const waits = (await phone.view(id))?.pendingId;
-  const { pending } = (await d.phone.call('GET', '/policy')) as unknown as {
-    pending: { pendingId: string; diff: string }[];
-  };
-  return pending.find((p) => p.pendingId === waits)?.diff ?? '';
+/** In these journeys the owner explicitly chooses all the listed accounts and every folder in them. */
+export async function sheet({ d, phone }: NotesDesk, id: string): Promise<PolicyPendingAnswer> {
+  const [mac, ...rest] = (await phone.list(`?choices=${id}`)).choices ?? [];
+  assert.ok(mac?.kind === 'mac');
+  const named = (x: ConnectionChoice) => ({ id: x.id, name: x.title });
+  const accounts = rest.filter((x) => x.kind === 'account').map(named);
+  const value = { v: 1, mac: named(mac), accounts };
+  const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
+  return (await d.phone.change('POST', '/policy/pending', { items })) as unknown as PolicyPendingAnswer;
+}
+export async function allow({ d }: NotesDesk, pending: PolicyPendingAnswer): Promise<void> {
+  const { pendingId, diffDigest, policyVersion } = pending;
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
 }
 /** After the signature nothing more is asked of the owner. */
 export const works = ({ d }: Pick<NotesDesk, 'd'>, id: string): Promise<void> =>
@@ -172,7 +188,7 @@ export const works = ({ d }: Pick<NotesDesk, 'd'>, id: string): Promise<void> =>
 export async function connectNotes(x: NotesDesk, space = 'personal'): Promise<string> {
   const { id } = await x.phone.add('apple_notes', space);
   assert.equal((await look(x, id)).step?.n, 2);
-  await allow(x, id);
+  await allow(x, await sheet(x, id));
   await works(x, id);
   return id;
 }

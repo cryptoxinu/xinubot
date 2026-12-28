@@ -13,9 +13,11 @@ import {
   PLAIN,
   WORK,
   connectNotes,
+  look,
   notes,
   notesDesk,
   says,
+  works,
 } from '../support/fake-notes.ts';
 import { signs } from '../support/fake-telegram/desk.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -114,9 +116,23 @@ test('notes.locked: a locked note has its title and the reason, and never its te
 
 test('notes.only_signed: what a Mac brings from another account or folder is not passed on', async (t) => {
   const x = await notesDesk(t);
-  const account = await connectNotes(x);
+  const { id: account } = await x.phone.add('apple_notes', 'personal');
   x.mac.accounts.push(OFFICE);
   x.mac.folders.push(WORK);
+  await look(x, account);
+  const choices = (await x.phone.list(`?choices=${account}`)).choices ?? [];
+  const chosen = (id: string) => {
+    const row = choices.find((x) => x.id === id) ?? assert.fail('the owner could not choose it');
+    return { id, name: row.title };
+  };
+  const value = {
+    v: 1,
+    mac: chosen(x.mac.device.id),
+    accounts: [chosen(CLOUD.id)],
+    folders: [chosen(HOUSE.id)],
+  };
+  await signs(x, { kind: 'thing_setting', key: notesKey(account), value });
+  await works(x, account);
   x.mac.notes.push({
     id: 'w1',
     title: 'canary-work',
@@ -125,7 +141,6 @@ test('notes.only_signed: what a Mac brings from another account or folder is not
     folder: WORK.id,
     changed: 9,
   });
-  await only(x, account, [plain(HOUSE)]);
   x.mac.asked.length = 0;
   x.mac.isLoose = true;
   const heard = await run(x, [

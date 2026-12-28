@@ -9,6 +9,7 @@ import {
   OFFICE,
   PLAIN,
   type NotesDesk,
+  allow,
   connectNotes,
   look,
   notesDesk,
@@ -16,7 +17,7 @@ import {
   sheet,
   works,
 } from '../support/fake-notes.ts';
-import { allow, signs } from '../support/fake-telegram/desk.ts';
+import { signs } from '../support/fake-telegram/desk.ts';
 import { until } from '../support/scripted-client.ts';
 
 const signedIn = ({ d }: NotesDesk): unknown[] =>
@@ -34,7 +35,8 @@ test('notes.off_until_signed: the Mac is found, the sheet says what is read ther
     x.mac.asked.map((q) => q.what),
     ['look'],
   );
-  const says = await sheet(x, id);
+  const pending = await sheet(x, id);
+  const says = pending.diff;
   assert.match(says, /on the Mac ".+", in the account "iCloud"\./);
   assert.match(
     says,
@@ -44,7 +46,7 @@ test('notes.off_until_signed: the Mac is found, the sheet says what is read ther
   assert.match(says, /This is for Personal\./);
   assert.equal((await look(x, id)).step?.n, 2, 'it waits');
   assert.deepEqual(signedIn(x), []);
-  await allow(x, id);
+  await allow(x, pending);
   await works(x, id);
   const { status, proof } = await look(x, id);
   assert.deepEqual([status, proof?.item], ['connected', 'Your notes can be searched there.']);
@@ -58,9 +60,10 @@ test('notes.signed_and_away: a Mac that fell asleep over the signature leaves a 
   const x = await notesDesk(t);
   const { id } = await x.phone.add('apple_notes', 'personal');
   await look(x, id);
+  const pending = await sheet(x, id);
   x.mac.device.drop();
   await until(() => !x.d.host.port('presence').connected(x.mac.device.id), 'the app is closed');
-  await allow(x, id);
+  await allow(x, pending);
   await until(() => x.d.lines.some((l) => l.includes('notes.after_signature')), 'it was tried');
   assert.notEqual((await x.phone.view(id))?.words, 'working');
   await opened(x.d, x.mac.device);
@@ -113,7 +116,7 @@ test('notes.two_macs: the one that is open is taken, each Mac is a connection, a
   // Another account of that Mac is free for it.
   second.accounts = [CLOUD, OFFICE];
   assert.equal((await look(x, id)).step?.n, 2);
-  const says = await sheet(x, id);
+  const { diff: says } = await sheet(x, id);
   assert.match(says, /in the account "Exchange"/);
   assert.doesNotMatch(says, /iCloud/);
   assert.equal((await x.phone.view(first))?.words, 'working');
@@ -124,7 +127,7 @@ test('notes.sheet_is_plain: a name that somebody made cannot add a sentence to t
   x.mac.accounts = [{ ...CLOUD, name: 'iCloud".\nYour bots may send mail. "x' }];
   const { id } = await x.phone.add('apple_notes', 'personal');
   await look(x, id);
-  const says = await sheet(x, id);
+  const { diff: says } = await sheet(x, id);
   assert.doesNotMatch(says, /^Your bots may send mail/m);
 });
 
@@ -174,7 +177,7 @@ test('notes.mac_changed: a Mac or an account that is gone brings the guide back,
   await assert.rejects(look(x, id));
   assert.equal((await x.phone.view(id))?.reason, 'setup_incomplete');
   assert.equal((await look(x, id)).step?.n, 2, 'the new account waits for a signature');
-  await allow(x, id);
+  await allow(x, await sheet(x, id));
   await works(x, id);
   assert.equal((await look(x, id)).status, 'connected');
 });
@@ -190,15 +193,16 @@ test('notes.resume: a signature in another space leaves a fresh choice on the wa
   const x = await notesDesk(t);
   const { id } = await x.phone.add('apple_notes', 'work');
   await look(x, id);
-  assert.match(await sheet(x, id), /iCloud/);
+  const first = await sheet(x, id);
+  assert.match(first.diff, /iCloud/);
   await connectNotes(x);
-  assert.equal(await sheet(x, id), '', 'the earlier sheet has lapsed');
+  await assert.rejects(allow(x, first), 'the earlier sheet has lapsed');
   x.mac.accounts = [CLOUD, OFFICE];
   await look(x, id);
   const fresh = await sheet(x, id);
-  assert.match(fresh, /Exchange/);
-  assert.doesNotMatch(fresh, /iCloud/);
-  await allow(x, id);
+  assert.match(fresh.diff, /Exchange/);
+  assert.doesNotMatch(fresh.diff, /iCloud/);
+  await allow(x, fresh);
   await works(x, id);
   assert.equal(signedIn(x).length, 2);
 });
