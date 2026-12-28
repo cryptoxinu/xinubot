@@ -47,8 +47,18 @@ import XinuSync
     return from
   }
 
-  private func joined(_ into: KnownPerson, _ from: KnownPerson) -> [String] {
-    PersonWords.afterJoining(into, from) { "“\($0)”" }
+  private func readVoices() async throws -> VoicesModel {
+    let (_, workspace) = try await XinuFeaturesTests.open()
+    let voices = VoicesModel(workspace)
+    await voices.read()
+    _ = try #require(voices.audiences)
+    return voices
+  }
+
+  private func joined(_ into: KnownPerson, _ from: KnownPerson, _ voices: VoicesModel) -> [String] {
+    PersonWords.afterJoining(into, from, defaultVoice: voices.audiences?.defaults["personal"]) {
+      voices.name(of: $0)
+    }
   }
 
   // MARK: The words
@@ -61,28 +71,39 @@ import XinuSync
     #expect(PersonWords.line(more) == "+442079460101")
   }
 
-  @Test func aJoinExplainsWhichChoicesAreClearedAndWhichVoiceComesNext() {
-    let lines = joined(orla, beside(mara, "Mara Lind", .source))
+  @Test func aJoinExplainsWhichChoicesAreClearedAndWhichVoiceComesNext() async throws {
+    let voices = try await readVoices()
+    let lines = joined(orla, beside(mara, "Mara Lind", .source), voices)
     #expect(lines.contains("Joining clears both relationships (“Friends” and “Family”)."))
     #expect(lines.contains("Your voice choice, “To friends”, will be cleared."))
     #expect(lines.contains("Your bots will use “Everybody else” by default."))
     #expect(!lines.joined().contains("personal-"))
+    let work = PersonWords.afterJoining(
+      orla, mara, defaultVoice: voices.audiences?.defaults["work"]
+    ) {
+      voices.name(of: $0)
+    }
+    #expect(work.contains("Your bots will use “Work, everybody else” by default."))
+    let unknown = PersonWords.afterJoining(orla, mara, defaultVoice: nil) { voices.name(of: $0) }
+    #expect(unknown.contains("Your bots will use the default voice for this space."))
   }
 
-  @Test func aSplitShowsTheVoiceNameForEachPerson() {
+  @Test func aSplitShowsTheVoiceNameForEachPerson() async throws {
+    let voices = try await readVoices()
     let desk = person(
       "ent_desk", "Quist Studio", ["+442079460101"], "customer", pin: "personal-neutral")
-    let lines = split(part(desk), from: part(mara))
+    let lines = split(part(desk), from: part(mara), voices: voices)
     #expect(lines[0].hasSuffix("Your bots will use “To friends” for drafts."))
     #expect(
-      lines[1] == "Quist Studio has +442079460101. You said they are a customer. Your bots will use “Everybody else” for drafts."
+      lines[1]
+        == "Quist Studio has +442079460101. You said they are a customer. Your bots will use “Everybody else” for drafts."
     )
     #expect(!lines.joined().contains("personal-"))
   }
 
   @Test func aRowSaysHowSomebodyIsReached() {
     #expect(PersonWords.line(orla) == "orla@quist.example and 1 more")
-    #expect(PersonWords.line(studio) == "studio@quist.example")
+    #expect(PersonWords.line(studio) == "No name yet")
     #expect(PersonWords.line(person("ent_1", "Kim", [])) == "No address yet")
     #expect(
       PersonWords.address(.init(kind: "slack_user", value: "U0123456")) == "U0123456 on Slack")
@@ -117,14 +138,16 @@ import XinuSync
 
   /// The daemon decides which name stands. The page says it, and why.
   @Test func joiningSaysWhichNameStandsAndWhy() {
-    func first(_ into: KnownPerson, _ from: KnownPerson) -> String? { joined(into, from).first }
+    func first(_ into: KnownPerson, _ from: KnownPerson) -> String? {
+      PersonWords.afterJoining(into, from, defaultVoice: nil, voice: Words.space).first
+    }
     #expect(
       first(orla, beside(mara, "Mara Lind", .source))
-        == "They are called Mara Lind. This name comes from your own word, and that counts for more than your address book."
+        == "Mara Lind stays because you gave this name. The other name comes from your address book."
     )
     #expect(
       first(mara, beside(orla, "Mara Lind", .source))
-        == "They are called Mara Lind. This name comes from your own word, and that counts for more than your address book."
+        == "Mara Lind stays because you gave this name. The other name comes from your address book."
     )
     #expect(
       first(studio, beside(orla, "Orla Quist", .address))
@@ -150,34 +173,38 @@ import XinuSync
       first(orla, beside(mara, "Orla", .first)) == "Which of the two names stays is not known.")
   }
 
-  @Test func joiningNamesWhatWillChange() {
+  @Test func joiningNamesWhatWillChange() async throws {
+    let voices = try await readVoices()
     #expect(
-      joined(orla, beside(studio, "Orla Quist", .source)) == [
+      joined(orla, beside(studio, "Orla Quist", .source), voices) == [
         "They are called Orla Quist. This name comes from your address book, and that counts for more than a message.",
         "All 3 addresses are theirs.",
         "They are a friend, as you said.",
         "You can make them two again later.",
       ])
     let guess = person("ent_1", "Orla Quist", [], "customer", isConfirmed: false)
-    #expect(joined(studio, guess).contains("They seem to be a customer."))
-    #expect(joined(guess, orla).first == "All 2 addresses are theirs.", "one name needs no word")
+    #expect(joined(studio, guess, voices).contains("They seem to be a customer."))
     #expect(
-      joined(studio, mara).contains("Your bots write to them in the voice “personal-friend”."))
+      joined(guess, orla, voices).first == "All 2 addresses are theirs.", "one name needs no word")
+    #expect(
+      joined(studio, mara, voices).contains("Your bots will use “To friends” for drafts."))
   }
 
   /// The daemon keeps neither of two answers, so the owner hears it before they say yes.
-  @Test func twoAnswersOfTheOwnerDoNotGoAwayUnsaid() {
-    let kinds = joined(orla, mara)
-    #expect(
-      kinds.contains("You said one is a friend and the other is family. Neither holds any more."))
-    #expect(kinds.contains("The voice “personal-friend” is no longer theirs."))
-    #expect(kinds.contains("You are asked again who they are."))
+  @Test func twoAnswersOfTheOwnerDoNotGoAwayUnsaid() async throws {
+    let names = try await readVoices()
+    let kinds = joined(orla, mara, names)
+    #expect(kinds.contains("Joining clears both relationships (“Friends” and “Family”)."))
+    #expect(kinds.contains("Your voice choice, “To friends”, will be cleared."))
+    #expect(kinds.contains("Your bots may ask who this person is to you."))
     #expect(!kinds.contains { $0.hasSuffix("as you said.") })
     var other = mara
     other.voicePin = "personal-neutral"
-    let voices = joined(mara, other)
-    #expect(voices.contains("Each has a voice of their own, and neither is kept."))
-    #expect(voices.contains("Who they are to you no longer holds."))
+    let voices = joined(mara, other, names)
+    #expect(
+      voices.contains("Both voice choices will be cleared (“To friends” and “Everybody else”)."))
+    #expect(voices.contains("Joining clears the relationship “Family”."))
+    #expect(voices.contains("Your bots will use “Everybody else” by default."))
   }
 
   private func part(_ person: KnownPerson, isNew: Bool = false) -> EntityPart {
@@ -189,21 +216,22 @@ import XinuSync
       handles: person.handles.map { EntityHandle(kind: $0.kind, value: $0.value) })
   }
 
-  private func split(_ picked: EntityPart, from rest: EntityPart) -> [String] {
-    PersonWords.afterSplitting(EntityParts(picked: picked, rest: rest)) { "“\($0)”" }
+  private func split(_ picked: EntityPart, from rest: EntityPart, voices: VoicesModel) -> [String] {
+    PersonWords.afterSplitting(EntityParts(picked: picked, rest: rest)) { voices.name(of: $0) }
   }
 
-  @Test func splittingSaysWhatEachWillHave() {
+  @Test func splittingSaysWhatEachWillHave() async throws {
+    let voices = try await readVoices()
     let apart = "Your bots keep the two apart from then on."
     #expect(
-      split(part(mara), from: part(orla)) == [
+      split(part(mara), from: part(orla), voices: voices) == [
         "Orla Quist has orla@quist.example and +442079460101. You said they are a friend.",
-        "Mara Lind has mara@example.com and mara.lind@north.example. You said they are family. Their voice is “personal-friend”.",
+        "Mara Lind has mara@example.com and mara.lind@north.example. You said they are family. Your bots will use “To friends” for drafts.",
         apart,
       ])
     let new = person("", "Orla Quist", ["+442079460101"])
     #expect(
-      split(part(new, isNew: true), from: part(orla))[1]
+      split(part(new, isNew: true), from: part(orla), voices: voices)[1]
         == "+442079460101 goes to a new person, also called Orla Quist. You have not said who they are to you."
     )
     // A Mac of before does not say it, so nothing is promised.
@@ -375,6 +403,19 @@ import XinuSync
     #expect((picksTheirs ? [parts.rest, parts.picked] : [parts.picked, parts.rest]) == said)
   }
 
+  @Test func aRefreshDoesNotReportARejectedEdit() async throws {
+    let (demo, workspace, model) = try await openedBeside("ent_orla")
+    model.step = .joining(try await known("ent_studio", workspace))
+    await demo.daemon.turn { $0.people.persons["personal"]?[0].voicePin = "personal-neutral" }
+    await model.read()
+    #expect(model.notice == .refreshed)
+    #expect(
+      model.notice?.words
+        == "These details changed. Check the names, addresses and voice before you continue."
+    )
+    #expect(model.person?.voicePin == "personal-neutral" && model.done == nil)
+  }
+
   /// Somebody else has said something of them since the page was read: nothing is done, and the owner sees them as they are.
   @Test func whoHasChangedIsShownAndNothingIsDone() async throws {
     let (demo, workspace, model) = try await openedBeside("ent_orla")
@@ -384,7 +425,11 @@ import XinuSync
     model.step = .joining(try await known("ent_studio", workspace))
     await elsewhere("personal-neutral")
     try await model.join()
-    #expect(model.hasChanged && model.done == nil && !model.isBusy)
+    #expect(model.notice == .notSaved && model.done == nil && !model.isBusy)
+    #expect(
+      model.notice?.words
+        == "Your edit was not saved because the details changed. Check the names, addresses and voice before trying again."
+    )
     #expect(model.person?.voicePin == "personal-neutral" && model.person?.handles.count == 2)
     guard case .joining(let other) = model.step else {
       Issue.record("the owner cannot decide again")
@@ -394,19 +439,19 @@ import XinuSync
 
     await elsewhere("personal-friend")
     model.step = .looking
-    #expect(!model.hasChanged)
+    #expect(model.notice == nil)
     try await model.pin(nil)
-    #expect(model.hasChanged && model.person?.voicePin == "personal-friend")
+    #expect(model.notice == .notSaved && model.person?.voicePin == "personal-friend")
 
     model.step = .splitting([try #require(model.person).handles[1]])
     await model.readPreview()
     await elsewhere("personal-neutral")
     try await model.split()
     // What each will have is read again, for these are others.
-    #expect(model.hasChanged && model.done == nil && model.canSplit)
+    #expect(model.notice == .notSaved && model.done == nil && model.canSplit)
     #expect(model.preview?.parts?.rest.voicePin == .value("personal-neutral"))
     try await model.split()
-    #expect(!model.hasChanged && model.person?.handles.count == 1)
+    #expect(model.notice == nil && model.person?.handles.count == 1)
   }
 
   @Test func whoWasJoinedToAnotherMeanwhileIsShownAsThatOne() async throws {
@@ -418,7 +463,7 @@ import XinuSync
     elsewhere.step = .joining(studio)
     try await elsewhere.join()
     try await model.join()
-    guard model.hasChanged, case .joining(let other) = model.step else {
+    guard model.notice == .notSaved, case .joining(let other) = model.step else {
       Issue.record("the owner has not seen whom they would join now")
       return
     }
@@ -527,7 +572,7 @@ import XinuSync
       if path == other.path, host.purges == 0 { host.purges = 1 }
     }
     await model.read()
-    #expect(model.step == .looking && model.person == nil && !model.hasChanged)
+    #expect(model.step == .looking && model.person == nil && model.notice == nil)
     await model.read()
     #expect(model.person?.name == "Orla")
     model.step = .splitting([orla.handles[1]])
@@ -656,23 +701,28 @@ import XinuSync
     looks(record, "persons-one", size, hasMenu: true)
   }
 
-  @Test(arguments: Self.sizes) func joiningLooksAsDrawn(size: DynamicTypeSize) {
+  @Test(arguments: Self.sizes) func joiningLooksAsDrawn(size: DynamicTypeSize) async throws {
+    let voices = try await readVoices()
     looks(
-      JoinWords(into: orla, from: beside(mara, "Mara Lind", .source)) { _ in "To friends" },
+      JoinWords(
+        into: orla, from: beside(mara, "Mara Lind", .source),
+        defaultVoice: voices.audiences?.defaults["personal"]
+      ) { voices.name(of: $0) },
       "persons-join", size)
   }
 
-  @Test(arguments: Self.sizes) func splittingLooksAsDrawn(size: DynamicTypeSize) {
+  @Test(arguments: Self.sizes) func splittingLooksAsDrawn(size: DynamicTypeSize) async throws {
+    let voices = try await readVoices()
     let stays = person("ent_orla", "Orla Quist", ["orla@quist.example"], "friend")
     let goes = person(
       "ent_desk", "Quist Studio", ["+442079460101"], "customer", pin: "personal-neutral")
-    let after = split(part(goes), from: part(stays))
+    let after = split(part(goes), from: part(stays), voices: voices)
     looks(
       SplitWords(person: orla, picked: [orla.handles[1]], after: after) { _ in }, "persons-split",
       size)
   }
 
   @Test(arguments: Self.sizes) func aChangeLooksAsDrawn(size: DynamicTypeSize) {
-    looks(PersonChanged(), "persons-changed", size)
+    looks(PersonChanged(notice: .notSaved), "persons-changed", size)
   }
 }

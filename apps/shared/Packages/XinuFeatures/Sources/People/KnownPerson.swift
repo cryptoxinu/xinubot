@@ -61,8 +61,11 @@ enum PersonWords {
 
   /// The line below a name in a list.
   static func line(_ person: KnownPerson) -> String {
-    guard let first = person.handles.first else { return "No address yet" }
-    let more = person.handles.count - 1
+    let addresses = person.handles.filter { address($0) != person.name }
+    guard let first = addresses.first else {
+      return person.handles.isEmpty ? "No address yet" : "No name yet"
+    }
+    let more = addresses.count - 1
     return address(first) + (more > 0 ? " and \(more) more" : "")
   }
 
@@ -103,10 +106,10 @@ enum PersonWords {
 
   /// What `into` is after `from` was added to them. Both stand above these lines, so only what follows is said.
   static func afterJoining(
-    _ into: KnownPerson, _ from: KnownPerson, voice: (Slug) -> String
+    _ into: KnownPerson, _ from: KnownPerson, defaultVoice: Slug?, voice: (Slug) -> String
   ) -> [String] {
     [nameAfter(into, from), addressesAfter(into, from)].compactMap(\.self)
-      + kindAfter(into, from, voice: voice)
+      + kindAfter(into, from, defaultVoice: defaultVoice, voice: voice)
       + ["You can make them two again later."]
   }
 
@@ -118,6 +121,9 @@ enum PersonWords {
     }
     let isTheirs = joined.name == from.name
     let (kept, other) = isTheirs ? (from, into) : (into, from)
+    if joined.because == .source, kept.nameFrom == .owner, let source = noun(other.nameFrom) {
+      return "\(name(kept)) stays because you gave this name. The other name comes from \(source)."
+    }
     return "They are called \(name(kept)). \(reason(joined.because, kept, other))"
   }
 
@@ -164,7 +170,7 @@ enum PersonWords {
   }
 
   private static func kindAfter(
-    _ into: KnownPerson, _ from: KnownPerson, voice: (Slug) -> String
+    _ into: KnownPerson, _ from: KnownPerson, defaultVoice: Slug?, voice: (Slug) -> String
   ) -> [String] {
     let both = [into, from]
     let said = both.compactMap { $0.audienceConfirmed ? $0.audience : nil }
@@ -174,20 +180,27 @@ enum PersonWords {
     if areTwoKinds || areTwoVoices {
       var lines: [String] = []
       if areTwoKinds {
-        let kinds = said.map(AudienceWords.one)
-        lines.append(
-          "You said one is \(kinds[0]) and the other is \(kinds[1]). Neither holds any more.")
+        let kinds = said.map(AudienceWords.name)
+        lines.append("Joining clears both relationships (“\(kinds[0])” and “\(kinds[1])”).")
+      } else if let one = said.first {
+        lines.append("Joining clears the relationship “\(AudienceWords.name(one))”.")
       } else if (into.audience ?? from.audience) != nil {
-        lines.append("Who they are to you no longer holds.")
+        lines.append("Joining clears the suggested relationship.")
       }
       if areTwoVoices {
-        lines.append("Each has a voice of their own, and neither is kept.")
+        lines.append(
+          "Both voice choices will be cleared (“\(voice(pins[0]))” and “\(voice(pins[1]))”).")
       } else if let pin = pins.first {
-        lines.append("The voice \(voice(pin)) is no longer theirs.")
+        lines.append("Your voice choice, “\(voice(pin))”, will be cleared.")
+      }
+      if let defaultVoice {
+        lines.append("Your bots will use “\(voice(defaultVoice))” by default.")
+      } else {
+        lines.append("Your bots will use the default voice for this space.")
       }
       // The question names an address.
       if !(into.handles + from.handles).isEmpty {
-        lines.append("You are asked again who they are.")
+        lines.append("Your bots may ask who this person is to you.")
       }
       return lines
     }
@@ -197,8 +210,12 @@ enum PersonWords {
     } else if let one = into.audience ?? from.audience {
       lines.append("They seem to be \(AudienceWords.one(one)).")
     }
-    if let pin = pins.first { lines.append("Your bots write to them in the voice \(voice(pin)).") }
+    if let pin = pins.first { lines.append(draftVoice(voice(pin))) }
     return lines
+  }
+
+  private static func draftVoice(_ name: String) -> String {
+    "Your bots will use “\(name)” for drafts."
   }
 
   /// What each of the two has after it, as the Mac has worked it out. Nil: it is one of before, and nothing is promised.
@@ -220,7 +237,7 @@ enum PersonWords {
       ? "\(some(handles)) \(handles.count == 1 ? "goes" : "go") to a new person, also called \(name)."
       : "\(name) has \(some(handles))."
     said += " " + kind(part.audience.value, isConfirmed: part.audienceConfirmed)
-    if let pin = part.voicePin.value { said += " Their voice is \(voice(pin))." }
+    if let pin = part.voicePin.value { said += " " + draftVoice(voice(pin)) }
     return said
   }
 

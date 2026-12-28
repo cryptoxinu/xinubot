@@ -35,7 +35,7 @@ struct PersonPage: View {
           OfflinePeople(isKnown: model.person != nil)
         }
         if let person = model.person {
-          if model.hasChanged { PersonChanged() }
+          if let notice = model.notice { PersonChanged(notice: notice) }
           step(person)
         } else if model.isGone {
           Text("Your bots do not know this person any more.")
@@ -106,7 +106,10 @@ struct PersonPage: View {
         model: others, isLive: workspace.link.isLive, isTyping: $isTyping, id: "person.other",
         without: person.entityId
       ) { turn(to: .joining($0)) }
-    case .joining(let other): JoinWords(into: person, from: other) { voices.name(of: $0) }
+    case .joining(let other):
+      JoinWords(into: person, from: other, defaultVoice: voices.audiences?.defaults[model.space]) {
+        voices.name(of: $0)
+      }
     case .splitting(let picked):
       SplitWords(
         person: person, picked: picked,
@@ -171,8 +174,10 @@ enum PersonAct {
 
 /// Above what the owner decides on, when it is no longer what they had before them.
 struct PersonChanged: View {
+  let notice: PersonModel.Notice
+
   var body: some View {
-    Text("Something has changed since you opened this. This is how it is now, so decide again.")
+    Text(verbatim: notice.words)
       .font(Letters.second).foregroundStyle(Tint.text2)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page)
@@ -213,9 +218,9 @@ struct PersonRecord: View {
       .padding(.horizontal, Space.page)
       VStack(alignment: .leading, spacing: 0) {
         Sentence {
-          Text("Your bots write to them in")
-          InlinePill(voice ?? "the usual voice", id: "person.voice") {
-            if voice != nil { Button("the usual voice") { act(.voice(nil)) } }
+          Text("Voice for drafts")
+          InlinePill(voice ?? "Usual voice", id: "person.voice") {
+            if voice != nil { Button("Usual voice") { act(.voice(nil)) } }
             ForEach(offered) { voice in Button(voice.name) { act(.voice(voice.slug)) } }
           }
           .disabled(!isIdle)
@@ -223,8 +228,8 @@ struct PersonRecord: View {
         .font(Letters.message).foregroundStyle(Tint.ink)
         Text(
           voice == nil
-            ? "The usual voice goes with who they are to you."
-            : "This voice is for them, whoever they are to you."
+            ? "Your bots choose a voice based on who this person is to you."
+            : "This choice applies only to this person."
         )
         .font(Letters.small).foregroundStyle(Tint.text2)
       }
@@ -276,6 +281,7 @@ struct PersonRecord: View {
 struct JoinWords: View {
   let into: KnownPerson
   let from: KnownPerson
+  let defaultVoice: Slug?
   let voice: (Slug) -> String
   @Environment(\.dynamicTypeSize) private var textSize
 
@@ -291,7 +297,8 @@ struct JoinWords: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page)
-      WhatChanges(lines: PersonWords.afterJoining(into, from, voice: voice))
+      WhatChanges(
+        lines: PersonWords.afterJoining(into, from, defaultVoice: defaultVoice, voice: voice))
     }
   }
 

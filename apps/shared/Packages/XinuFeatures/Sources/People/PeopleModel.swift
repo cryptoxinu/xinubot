@@ -129,6 +129,20 @@ final class PersonModel {
     case split(KnownPerson)
   }
 
+  /// Only a refusal from the Mac tells us that an edit was not saved.
+  enum Notice: Equatable {
+    case refreshed, notSaved
+
+    var words: String {
+      switch self {
+      case .refreshed:
+        "These details changed. Check the names, addresses and voice before you continue."
+      case .notSaved:
+        "Your edit was not saved because the details changed. Check the names, addresses and voice before trying again."
+      }
+    }
+  }
+
   /// The addresses that the owner has picked for a split, and the record of which they are.
   struct Question: Equatable {
     let picked: [String]
@@ -158,9 +172,8 @@ final class PersonModel {
   }
 
   let space: Slug
-  var step = Step.looking { didSet { if step != oldValue { hasChanged = false } } }
-  /// What the owner was deciding on is something else by now, and the page shows how it is.
-  private(set) var hasChanged = false
+  var step = Step.looking { didSet { if step != oldValue { notice = nil } } }
+  private(set) var notice: Notice?
   private(set) var previewProblem: String?
   private var lastPreview: Preview?
   private var held: Held?
@@ -192,6 +205,7 @@ final class PersonModel {
   func letGo() {
     guard purges != host.purges else { return }
     (purges, held, step, done) = (host.purges, nil, .looking, nil)
+    notice = nil
     (lastPreview, previewProblem, isGone) = (nil, nil, false)
   }
 
@@ -238,13 +252,13 @@ final class PersonModel {
           return
         }
         step = .joining(theirs)
-        if isOther || theirs.state != other.state { hasChanged = true }
+        if isOther || theirs.state != other.state { notice = .refreshed }
       } else {
         step = .picking
       }
     case .splitting(let picked):
       step = Self.splitting(now, picked)
-      if isOther { hasChanged = true }
+      if isOther { notice = .refreshed }
       await readPreview()
     }
   }
@@ -255,6 +269,9 @@ final class PersonModel {
 
   /// The Mac has done nothing, for these are not the records that the owner saw. The person of this page is the first of them.
   private func show(_ present: [KnownPerson], _ purges: Int) async {
+    defer {
+      if person != nil, host.purges == purges { notice = .notSaved }
+    }
     guard let now = present.first else { return await read() }
     take(now, purges)
     switch step {
@@ -267,7 +284,6 @@ final class PersonModel {
       step = Self.splitting(now, picked)
       await readPreview()
     }
-    if person != nil { hasChanged = true }
   }
 
   // MARK: What a split would make
@@ -363,7 +379,7 @@ final class PersonModel {
 
   private func change(_ work: @MainActor () async throws -> Void) async throws {
     guard !isBusy else { return }
-    (isBusy, done, hasChanged) = (true, nil, false)
+    (isBusy, done, notice) = (true, nil, nil)
     defer { isBusy = false }
     let asked = host.purges
     do { try await work() } catch DaemonError.refused(let body)
