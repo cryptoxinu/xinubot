@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { namesByKey } from '../../src/bots/import/chats/begins.ts';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
@@ -118,24 +119,85 @@ test('chats.archives: a known transcript retires every list for the same upload'
   for (const { id } of [work, personal]) await assert.rejects(x.keepChats(id), conflict('folder_gone'));
 });
 
+async function replay(x: ImportLab, ref: string, keys: string[], span: string): Promise<void> {
+  const line: PurgeEntry = {
+    v: 1,
+    kind: 'purge',
+    tombstoneId: 'tmb_01JZ0000000000000000000001',
+    at: x.d.host.clock.now(),
+    refs: [ref],
+    digests: [`imported_chats:${keys.sort().join('')}:${span}`],
+    gitObjects: [],
+    keepOldSets: false,
+  };
+  await x.d.host.port('revocationLedger').append(line);
+  await x.d.host.port('purger').reapply(line);
+}
+
+function recordedNames(x: ImportLab, ...answers: number[]): string[] {
+  const keys = answers.map((n) => shortOf(answer(x, n).slice(4)));
+  const names = x.d.store.readTx((r) => [...namesByKey(r, keys)].flat(2));
+  assert.ok(names.length > keys.length);
+  return names;
+}
+
+test('chats.archives: replay of a missing message keeps opening aliases in the known space', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const zip = oldZip({ [path]: file(safe), 'sessions/token-refresh.json': file(safe) });
+  const archive = await x.upload(zip);
+  const work = await x.bring({ archive });
+  const personal = await x.bring({ archive, space: 'personal' });
+  assert.equal(personal.report.bySkip.sensitive_path, 1);
+  await replay(x, 'och_01JZ0000000000000000000002', recordedNames(x, 0), '1-1');
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
+  assert.equal((await x.list(work.id)).conversations?.pickAgain, true);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  assert.equal((await x.keepChats(personal.id)).report.chats?.kept, 1);
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+});
+
+test('chats.archives: replay of a partly restored import finds the other transcript by key', async (t) => {
+  const x = await importStart(t);
+  const first = await x.bring({ root: oldFolder(t, { [path]: originalFile }) });
+  const by = await x.keepChats(first.id);
+  const second = file(conversation('second', 'Answer 1.'));
+  await bringAgain(x, { root: oldFolder(t, { [path]: second }) });
+  const archive = await x.upload(oldZip({ [path]: second, [other]: file(safe) }));
+  const waiting = await x.bring({ archive });
+  assert.equal((await x.list(waiting.id)).conversations?.count, 1);
+  // The ledger saw both conversations under the first import. The restored rows have two owners.
+  await replay(x, by.id, recordedNames(x, 0, 1), '0-');
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  assert.equal((await x.list(waiting.id)).conversations?.pickAgain, true);
+  await assert.rejects(x.keepChats(waiting.id), conflict('folder_gone'));
+});
+
+test('chats.archives: a settled import still identifies its upload while another space waits', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip({ [path]: originalFile }));
+  const work = await x.bring({ archive });
+  const personal = await x.bring({ archive, space: 'personal' });
+  assert.equal((await x.keepChats(work.id)).report.chats?.kept, 1);
+  assert.equal(x.count('SELECT count(*) FROM imports WHERE source_blob IS NOT NULL'), 1);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await x.d.stop();
+  const y = await importStart(t, { root: x.d.root });
+  assert.equal((await y.list(personal.id)).conversations?.pickAgain, undefined);
+  await purge(y, answer(y, 0));
+  assert.deepEqual(hasArchive(y, archive), [0, false]);
+  assert.equal((await y.list(personal.id)).conversations?.pickAgain, true);
+  await assert.rejects(y.keepChats(personal.id), conflict('folder_gone'));
+});
+
 test('chats.archives: replay finds a transcript under a different message id', async (t) => {
   const x = await importStart(t);
   await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
   const key = shortOf(answer(x, 0).slice(4));
   const archive = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
   const { id } = await x.bring({ archive });
-  const line: PurgeEntry = {
-    v: 1,
-    kind: 'purge',
-    tombstoneId: 'tmb_01JZ0000000000000000000001',
-    at: x.d.host.clock.now(),
-    refs: ['och_01JZ0000000000000000000002'],
-    digests: [`imported_chats:${key}:1-1`],
-    gitObjects: [],
-    keepOldSets: false,
-  };
-  await x.d.host.port('revocationLedger').append(line);
-  await x.d.host.port('purger').reapply(line);
+  await replay(x, 'och_01JZ0000000000000000000002', [key], '1-1');
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
   assert.deepEqual(hasArchive(x, archive), [0, false]);
   await assert.rejects(x.keepChats(id), conflict('folder_gone'));
