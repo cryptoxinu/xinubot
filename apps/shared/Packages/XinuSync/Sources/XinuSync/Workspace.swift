@@ -1406,6 +1406,8 @@ public final class Workspace {
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
+    // The lock of the app sends these itself, a PIN with the digits that are not in the body.
+    case .unlock, .lock, .pin, .letBack, .unlockKey: throw GateError.notOffered
     // It goes over the view's own line, on which the control then stays.
     case .takeover: throw GateError.notOffered
     case .release: ("POST /update/start", [:])

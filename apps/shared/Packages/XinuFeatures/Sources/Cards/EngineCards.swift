@@ -481,7 +481,8 @@ public enum NoticeModule: CardModule {
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .call: return place.id.map(CallSurface.open)
     case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
-    case .unknown: return nil
+    // The pages of the lock are not in this app yet.
+    case .closedRequests, .attempts, .unknown: return nil
     }
   }
   private static func open(_ route: SurfaceRoute) -> ActionEffect {

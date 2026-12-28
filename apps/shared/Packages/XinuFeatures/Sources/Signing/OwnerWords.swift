@@ -52,6 +52,11 @@ enum OwnerWords {
     case .call(let call): "Call \(call.sheet.business) once"
     case .phoneLine: "Let your bots call through \(CallWords.service)"
     case .answering: "Let a bot answer your calls"
+    case .unlock: "Open Xinu Bot"
+    case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
+    case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
+    case .letBack: "Let a locked device open Xinu Bot again"
+    case .unlockKey: "Let the code of this device open Xinu Bot"
     }
   }
 
@@ -91,6 +96,11 @@ enum OwnerWords {
     case .call: CallWords.act
     case .phoneLine: "Use this number"
     case .answering: "Let it answer"
+    case .unlock: "Open"
+    case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
+    case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
+    case .letBack: "Let it back in"
+    case .unlockKey: "Allow"
     }
   }
 
@@ -217,6 +227,16 @@ enum OwnerWords {
       case .vaultDevice: []
       case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
       case .vaultShow(let show): [("Items", show.items.formatted())]
+      case .unlock, .pin, .unlockKey: []
+      case .lock(let lock):
+        lock.isOn
+          ? [
+            ("Closes by itself", "After \(lock.idleMinutes) min without use"),
+            ("Also asks for your PIN", lock.alsoPin ? "Yes" : "No"),
+            ("The code of the device opens it", lock.passcode ? "Yes" : "No"),
+            ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
+          ] : [("From then on", "Each act asks for a signature of its own")]
+      case .letBack(let back): [("The device", back.lockedDevice)]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
