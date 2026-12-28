@@ -47,13 +47,16 @@ export class DeviceAsks<T extends object> {
       const done = (said: T | NoAnswer): void => {
         if (finish()) resolve(said);
       };
+      const fail = (error: unknown): void => {
+        if (finish()) reject(error instanceof Error ? error : new Error('could not send the question'));
+      };
       const canSend = (): boolean => {
         if (!this.#asks.has(askId)) return false;
         try {
           o.check?.();
           return true;
         } catch (error) {
-          if (finish()) reject(error);
+          fail(error);
           return false;
         }
       };
@@ -70,7 +73,7 @@ export class DeviceAsks<T extends object> {
         // An immediate send can have ended the question inside tell.
         if (!this.#asks.has(askId)) withdraw?.();
       } catch (error) {
-        if (finish()) reject(error);
+        fail(error);
       }
     });
   }

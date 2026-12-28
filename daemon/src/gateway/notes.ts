@@ -58,12 +58,7 @@ export class MacNotes implements OwnerNotes {
   /** Each Mac waits for completion alone. Only the caller gets the answer. */
   readonly #line = new Map<string, Promise<void>>();
 
-  constructor(o: {
-    host: () => Host;
-    devices: () => Devices;
-    presence: PresenceBook;
-    tell: TellMac;
-  }) {
+  constructor(o: { host: () => Host; devices: () => Devices; presence: PresenceBook; tell: TellMac }) {
     this.#h = o.host;
     this.#devices = o.devices;
     this.#presence = o.presence;
