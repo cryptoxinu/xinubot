@@ -35,6 +35,8 @@
       public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
       public var rules = PolicyNow(policyVersion: 3, items: [], pending: [])
+      /// The conversations of an account, by its id. One that is not here has none.
+      public var conversations: [AccountId: [ConnectionChoice]] = [:]
       /// What a connector asks to be signed once it is signed itself, by its key.
       public var toolsAfter: [String: [DemoRule]] = [:]
       public fileprivate(set) var pages = 0
@@ -92,6 +94,9 @@
           state.rows = rows
           Self.withTasks(&state)
           if let last = state.rows.indices.last { state.rows[last].checkedLongAgo = true }
+        case "connections_chat":
+          state.rows = rows
+          Self.withChat(&state)
         // Nothing is connected yet, and the owner closes the window of the service.
         case "connections_closed": state.outcome = .closed
         // A sign-in was lost, and the owner closes the window as well.
@@ -158,7 +163,12 @@
       let result: (any Encodable, AccountId?)? = try state.withLock { state in
         switch (method, words.first, words.count) {
         case ("GET", "accounts", 1):
-          return (AccountsAnswer(accounts: state.rows, services: Self.shown(state)), nil)
+          let choices = path.split(separator: "?choices=").dropFirst().first.map(String.init)
+          return (
+            AccountsAnswer(
+              accounts: state.rows, services: Self.shown(state),
+              choices: choices.map { state.conversations[$0] ?? [] }), nil
+          )
         case ("POST", "accounts", 1): return try Self.create(&state, body, text)
         case ("DELETE", "accounts", 2): return Self.remove(&state, words[1])
         case ("POST", "accounts", 3) where words[2] == "pause":
@@ -362,6 +372,7 @@
         pause(&state, id, false)
         return id
       }
+      if item.key.hasPrefix(chatKey) { return settle(&state, item) }
       state.rules.items.removeAll { $0.key == item.key }
       state.rules.items.append(item)
       guard

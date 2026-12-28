@@ -5,10 +5,10 @@ import XinuDemo
 import XinuProtocol
 import XinuSigning
 import XinuStore
-import XinuSync
 
 @testable import XinuCards
 @testable import XinuFeatures
+@testable import XinuSync
 
 /// The Mac that is left alone, and a restart of it (L85b).
 @MainActor @Suite("host.page") struct HostPageTests {

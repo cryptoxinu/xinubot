@@ -4,6 +4,7 @@ import type { DigestCard, Json, JsonObject } from '@xinu/proto';
 import { threadOfRef } from '../../src/connectors/slack/digest.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { type SlackTest, putDigestAutomation, runWith, slackStart, unread } from '../support/slack-start.ts';
+import { randomFrom } from '../support/temp-store.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -78,6 +79,36 @@ test('digest.exact_range: the first digest goes back a day, each next one from t
   x.there.say('D0DANA', DANA, 'One more');
   const next = await unread(x, account, again.state ?? null);
   assert.deepEqual(await texts(next.state), ['One more']);
+});
+
+test('digest.gaps: over fifty broken lines each message stands in one digest, and none in two', async (t) => {
+  const { x, account } = await ready(t);
+  const random = randomFrom(9);
+  const rooms = ['C0TEAM', 'C0PLAN', 'D0DANA'] as const;
+  const said: string[] = [];
+  const read: string[] = [];
+  let state: Json = null;
+  let failed = 0;
+  const gather = async (): Promise<void> => {
+    await x.clock.advance(MINUTE);
+    const got = await unread(x, account, state);
+    x.there.mends();
+    state = got.state ?? null;
+    if (!got.wake) return;
+    const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, got.state), idOf(got.state)));
+    read.push(...digest.threads.flatMap((th) => th.unread.map((m) => m.text)));
+  };
+  for (let n = 0; n < 50; n += 1) {
+    x.there.say(rooms[random(rooms.length)] ?? 'C0TEAM', DANA, `Number ${n}`);
+    said.push(`Number ${n}`);
+    x.there.breaks(random);
+    // The state of one that failed as a whole is not kept, as its run never was.
+    await gather().catch(() => (failed += 1));
+    x.there.mends();
+  }
+  for (let n = 0; n < 2; n += 1) await gather();
+  assert.ok(failed > 0 && failed < 45, `${failed} came to nothing`);
+  assert.deepEqual(read.toSorted(), said.toSorted());
 });
 
 test('digest.gaps: a conversation that could not be read stays a gap, and is told when it can be read', async (t) => {
@@ -166,8 +197,24 @@ test('digest.card_check: what the model leaves out comes back, what it makes up 
   assert.deepEqual(threadOfRef(ref), {
     ...{ channel: 'slack', account, conversation: 'C0PLAN', threadTs: asked.ts, ts: asked.ts },
   });
-  for (const strange of ['', `${account}/C0PLAN`, `x/C0PLAN/${asked.ts}`, `${ref}/more`])
+  for (const strange of [
+    ...['', `${account}/C0PLAN`, `x/C0PLAN/${asked.ts}`],
+    ...[`${ref}/more`, `${ref}/`, `${ref}/${asked.ts}/${asked.ts}`],
+  ])
     assert.equal(threadOfRef(strange), null);
+});
+
+test('digest.reply_ref: an item whose newest message is a reply is answered under the first message of that thread', async (t) => {
+  const { x, account } = await ready(t);
+  const first = x.there.say('C0PLAN', KIM, 'The offer is here.');
+  const reply = x.there.say('C0PLAN', DANA, 'Can you sign it, <@U0SAM>?', { thread: first.ts });
+  const { state } = await unread(x, account);
+  const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, state), idOf(state)));
+  const [one, ...others] = digest.threads;
+  assert.equal(others.length, 0);
+  assert.deepEqual(threadOfRef(one?.ref ?? ''), {
+    ...{ channel: 'slack', account, conversation: 'C0PLAN', threadTs: first.ts, ts: reply.ts },
+  });
 });
 
 test('digest.crash: the digest of a run is there again after the daemon was killed, and no other run can read it', async (t) => {

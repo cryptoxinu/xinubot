@@ -36,6 +36,8 @@ export type SourceKind =
   | 'conversation'
   | 'pasted'
   | 'other';
+/** A conversation that a note names: the short form of its key, and its name. A purge of it finds the name by that. */
+export type NamedChat = [chat: string, name: string];
 export interface ReportItem {
   /** Below the folder that was given, or below the archive. */
   source: string;
@@ -50,6 +52,8 @@ export interface ReportItem {
   notes: string[];
   /** It stands for so many files of the folder that is its source, all with the same end. */
   files?: number;
+  /** The conversations that its notes name. */
+  chats?: NamedChat[];
 }
 /** Old conversations (R-518). The first import only counts them, and the second one keeps them. */
 export interface ChatSum {
@@ -112,6 +116,8 @@ export interface Source {
   /** The name of the folder, for a bot that has no other. */
   name: string;
   entries: readonly Entry[];
+  /** Where it lies, or the digest of the archive. Two assistants can each have a file with the same path in them. */
+  at?: string;
   /** Throws `Unread`. */
   read(path: string): Promise<Uint8Array>;
 }

@@ -106,8 +106,10 @@ export interface IndexParts {
   now: () => number;
   arrived: (id: string) => void;
 }
+/** Whose words a piece is, which stands there with its heading. */
+type OriginOf = (path: string, piece: string) => Origin;
 /** Brings the index to what one file says now. A piece whose heading and words are the same keeps its id. */
-export function indexFile(t: Tx, p: IndexParts, path: string, text: string | null, origin: Origin): void {
+export function indexFile(t: Tx, p: IndexParts, path: string, text: string | null, originOf: OriginOf): void {
   const wanted = text === null ? [] : chunksIn(path, text);
   if (wanted === null) return;
   const sha = text === null ? '' : sha256Hex(text);
@@ -122,12 +124,12 @@ export function indexFile(t: Tx, p: IndexParts, path: string, text: string | nul
   for (const w of wanted)
     for (const piece of w.pieces) {
       const x = { ...piece, heading: masked(piece.heading), text: masked(piece.text) };
-      const from = x.origin ?? origin;
       const same = known.get(keyOf(w.scope, x.heading, x.text))?.shift();
       if (same !== undefined) {
         t.prepare('UPDATE chunks SET file_sha = ? WHERE id = ?').run([sha, String(same['id'])]);
         continue;
       }
+      const from = x.origin ?? originOf(path, `${piece.heading}\n${piece.text}`);
       const made = p.newId('chk');
       t.prepare(
         `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
@@ -148,7 +150,7 @@ const labelsOf = (space: string, origin: Origin): Labels => ({
 });
 
 /** At a start: files that the index has not read, as after a restore or the first start with this part. */
-export function indexAll(t: Tx, p: IndexParts, view: HomeView, originOf: (path: string) => Origin): string[] {
+export function indexAll(t: Tx, p: IndexParts, view: HomeView, originOf: OriginOf): string[] {
   const read = Map.groupBy(
     t.prepare("SELECT DISTINCT path, file_sha FROM chunks WHERE kind IN ('note', 'journal')").all(),
     (c) => String(c['path']),
@@ -161,11 +163,10 @@ export function indexAll(t: Tx, p: IndexParts, view: HomeView, originOf: (path: 
     if (kind === 'note' && spaceOfNote(text) === null) nowhere.push(path);
     // A row of an older version beside those of this one is too many.
     const [first, ...older] = read.get(path) ?? [];
-    if (first?.['file_sha'] !== sha256Hex(text) || older.length > 0)
-      indexFile(t, p, path, text, originOf(path));
+    if (first?.['file_sha'] !== sha256Hex(text) || older.length > 0) indexFile(t, p, path, text, originOf);
     read.delete(path);
   }
-  for (const path of read.keys()) indexFile(t, p, path, null, 'system');
+  for (const path of read.keys()) indexFile(t, p, path, null, originOf);
   return nowhere;
 }
 /** Notes that no bot finds, since they do not say to which space they belong. */

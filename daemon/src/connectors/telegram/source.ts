@@ -11,7 +11,6 @@ import { isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { TELEGRAM } from './account.ts';
 import type { TelegramMessage } from './backend.ts';
-import { messageIn, newestSeq } from './bot/store.ts';
 import type { TelegramConnector } from './connector.ts';
 
 type ByMessage = Trigger & { kind: 'message' };
@@ -38,8 +37,9 @@ export class TelegramSource implements TriggerSource<ByMessage> {
   everyMinutes(): null {
     return null;
   }
-  begin(r: Reader): Json {
-    return { cursor: String(newestSeq(r)) };
+  begin(r: Reader, { trigger }: Watch<ByMessage>): Json {
+    const a = findRow(r, trigger.account);
+    return { cursor: a === null ? '0' : this.#p.telegram.of(a).newest(r, a) };
   }
   check(r: Reader, { trigger, space }: Watch<ByMessage>): void {
     const a = findRow(r, trigger.account);
@@ -50,9 +50,7 @@ export class TelegramSource implements TriggerSource<ByMessage> {
 
   /** Each look has at most a hundred messages, so that no chat ever gives more at once. */
   async poll(w: Watch<ByMessage>, given: Json | null): Promise<Look> {
-    const state = (given as unknown as State | null) ?? {
-      cursor: String(this.#p.store().readTx((r) => newestSeq(r))),
-    };
+    const state = (given ?? this.#p.store().readTx((r) => this.begin(r, w))) as unknown as State;
     const a = this.#p.store().readTx((r) => findRow(r, w.trigger.account));
     const as = { ...state } as JsonObject;
     // Its card tells the owner. What waits here goes on from its place.
@@ -68,13 +66,23 @@ export class TelegramSource implements TriggerSource<ByMessage> {
     return { firings, state: { cursor }, ...(more ? { more } : {}) };
   }
 
-  /** A message that its writer has deleted, or that was set aside, starts nothing any more. */
-  recheck(r: Reader, w: Watch<ByMessage>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue {
-    if (when === 'delivery') return { keys: [...keys] };
+  /**
+   * A message starts and tells nothing any more once its writer has deleted it, the owner has purged it, it was set aside, or
+   * it says something else by now that the filter does not want. This is asked before the work and again before its result
+   * reaches the owner.
+   */
+  recheck(r: Reader, { trigger }: Watch<ByMessage>, keys: readonly string[]): StillTrue {
+    const a = findRow(r, trigger.account);
+    if (a === null) return { keys: [] };
+    const filter = filterOf(trigger.filter, 'trigger.filter');
+    const backend = this.#p.telegram.of(a);
     return {
       keys: keys.filter((key) => {
         const [, account = '', chat = '', id = ''] = key.split(':');
-        return account === w.trigger.account && messageIn(r, account, chat, id) !== null;
+        const m = account === a.id ? backend.now(r, a, chat, id) : null;
+        // Its words went by their age alone, so nobody has taken anything back.
+        if (m === null || m === 'gone_words') return m !== null;
+        return matches(filter, itemOf(r, a, m).facts, m.sender === 'owner');
       }),
     };
   }

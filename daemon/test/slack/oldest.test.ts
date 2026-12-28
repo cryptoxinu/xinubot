@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Json } from '@xinu/proto';
+import { changeRow } from '../../src/connections/rows.ts';
+import { readingHealth } from '../../src/connectors/slack/oldest.ts';
+import { putWatched } from '../../src/scheduler/triggers/rows.ts';
+import { putDigestAutomation, slackStart } from '../support/slack-start.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+test('slack.oldest_read: Health says within which time every conversation was read, and when that is too long ago', async (t) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  const now = x.clock.now();
+  const watch = (slug: string, state: Json): void => {
+    putDigestAutomation(x, slug);
+    x.tx((tx) =>
+      putWatched(
+        tx,
+        {
+          ...{ bot: 'primary', slug, member: 0, source: 'message:slack', accountId: account },
+          ...{ arming: 'a', state: JSON.stringify(state), nextAt: now, failures: 0 },
+        },
+        now,
+      ),
+    );
+  };
+  const rows = () => x.read((r) => readingHealth(r, now));
+  const said = () => rows().map((c) => [c.state, c.detail]);
+  assert.deepEqual(rows(), [], 'nobody waits for new messages');
+  watch('before', { armed: now, places: {}, began: '1.000000' });
+  assert.deepEqual(rows(), [], 'a state from before says nothing of it');
+
+  watch('one', { looked: { C0TEAM: now - 10_000, D0DANA: now - 20_000 } });
+  assert.deepEqual(rows(), [
+    {
+      ...{ component: `reading/${account}`, state: 'ok', title: 'New messages in Slack' },
+      detail: 'Every conversation was read within the last minute.',
+    },
+  ]);
+  // Of two that wait, the one that is further behind counts.
+  watch('two', { looked: { C0TEAM: now, C0PLAN: now - 12 * MINUTE } });
+  assert.deepEqual(said(), [['ok', 'Every conversation was read within the last 12 minutes.']]);
+  watch('three', { looked: { C0TEAM: now - 3 * HOUR } });
+  assert.deepEqual(said(), [
+    [
+      'degraded',
+      'Every conversation was read within the last 3 hours. A new message may start its work late.',
+    ],
+  ]);
+
+  // What stands still, or needs the owner, says so elsewhere, and is not called late.
+  x.tx((tx) => tx.prepare("UPDATE automations SET enabled = 0 WHERE slug = 'three'").run([]));
+  assert.equal(rows()[0]?.state, 'ok');
+  x.tx((tx) => changeRow(tx, x.clock, account, { paused: true }));
+  assert.deepEqual(rows(), []);
+  x.tx((tx) => changeRow(tx, x.clock, account, { paused: false }));
+  x.may(account, 'starts_work', null);
+  assert.deepEqual(rows(), []);
+});

@@ -119,6 +119,8 @@ export interface ServiceDeleteEntry {
   digests: string[];
 }
 export type MemoryLedgerEntry = PurgeEntry | ForgetEntry | ServiceDeleteEntry;
+/** Of which the database holds a tombstone before the line is asked for, so that a start finishes them by itself. */
+export type TombstoneEntry = PurgeEntry | ForgetEntry;
 
 /** The lines that a backup from before them does not know (L34). Without it nothing is written down there. */
 export interface RevocationLedger {
@@ -126,7 +128,7 @@ export interface RevocationLedger {
    * Resolves with the number of the line once it is on the disk, and, for a purge, once no backup that is under way
    * still holds a plain copy. A repeat adds no line.
    */
-  append(e: MemoryLedgerEntry): Promise<number>;
+  append(e: TombstoneEntry): Promise<number>;
   /** By the id of the tombstone, the device or the key. */
   proof(id: string): Proof;
 }

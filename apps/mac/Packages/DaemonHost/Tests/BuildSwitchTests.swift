@@ -63,6 +63,26 @@ final class StubPlacer: Placing {
     #expect(await bench.core.supervisor.condition == .stopped)
   }
 
+  /// The desk has said yes, and the Mac slept while the daemon ended.
+  @Test func aBuildForTheNightIsNotPutInPlaceAfterIt() async throws {
+    let bench = try HostBench(StubLauncher())
+    let (placer, left) = (StubPlacer(), Left())
+    let builds = builds(bench, placer, left)
+    let launcher = try #require(bench.launcher as? StubLauncher)
+    await bench.core.begin()
+    while launcher.count == 0 { await Task.yield() }
+    let now = bench.clock.millis()
+    await finish(bench.clock) { await builds.make(.place(digest: "d", until: now)) }
+    #expect(placer.calls.withLock { $0.isEmpty })
+    try #require(left.count.withLock { $0 } == 0)
+    // The daemon that ended for it comes back.
+    while launcher.count < 2 { await Task.yield() }
+    let later = now + 24 * 60 * 60 * 1000
+    await finish(bench.clock) { await builds.make(.place(digest: "d", until: later)) }
+    #expect(placer.calls.withLock { $0 } == ["place d"])
+    #expect(left.count.withLock { $0 } == 1)
+  }
+
   /// Judges until this was called, or the judge has nothing more to say.
   private func judge(
     _ bench: HostBench, _ builds: BuildSwitch, _ placer: StubPlacer, until last: String? = nil

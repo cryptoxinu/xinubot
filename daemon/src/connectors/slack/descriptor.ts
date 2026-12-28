@@ -11,6 +11,7 @@ import type {
   Proved,
 } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
+import { slackConversationKey } from '../../policy/slack-items.ts';
 import type { Clock } from '../../ports.ts';
 import { textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
@@ -74,6 +75,7 @@ export function slackDescriptor(p: DescriptorParts): ConnectionDescriptor {
     can: { reads: ['your Slack conversations'], asks: ['posts a message', 'reacts to one'] },
     removeBy: 'open your workspace’s page of installed apps, choose Xinu Bot, and remove it.',
     isUntried: true,
+    hasConversations: true,
     config: () => ({ conversations: [] }),
     oauth: (_a, use) => slackRequest([...READ_SCOPES, ...(use === 'read_write' ? WRITE_SCOPES : [])]),
     async granted(a, c, scopes, use): Promise<Allowed> {
@@ -133,7 +135,10 @@ export function slackDescriptor(p: DescriptorParts): ConnectionDescriptor {
     otherPerson: (t, a) => endAll(t, p.clock, a.id),
     async choices(a) {
       const all = await p.slack.channels(a, '', Infinity);
-      return all.map(({ id, name, kind }) => ({ id, kind, title: kind.endsWith('dm') ? name : `#${name}` }));
+      return all.map(({ id, name, kind, access, external }) => ({
+        ...{ id, kind, title: kind.endsWith('dm') ? name : `#${name}`, access, external },
+        setting: slackConversationKey(a.id, id),
+      }));
     },
     async revoke(_a, c) {
       const { status, body } = await p.ask()({

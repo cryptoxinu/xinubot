@@ -296,9 +296,17 @@ private struct ActPage: View {
     if let warning = approval.mayHaveGone ?? model.draft?.mayHaveGone {
       SheetWarning(marked: warning)
     }
-    ForEach(Array(approval.warnings.enumerated()), id: \.offset) { _, warning in
+    let facts = approval.draftFacts
+    ForEach(Array(facts.filter { DraftFacts.isWarning($0.kind) }.enumerated()), id: \.offset) {
+      _, fact in
+      SheetWarning(marked: DraftFacts.words(fact))
+    }
+    let others = DraftFacts.others(approval.warnings, beside: facts)
+    ForEach(Array(others.enumerated()), id: \.offset) { _, warning in
       SheetWarning(marked: warning)
     }
+    let plain = facts.filter { !DraftFacts.isWarning($0.kind) }
+    if !plain.isEmpty { DraftFacts(facts: plain).padding(.top, Space.m) }
     ForEach(Array(approval.draftNotes.enumerated()), id: \.offset) { _, note in
       if !note.text.isEmpty { SheetWarning(marked: note.text) }
     }

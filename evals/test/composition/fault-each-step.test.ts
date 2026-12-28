@@ -42,8 +42,16 @@ const OTHER_PARTS = new RegExp(
 );
 /** Of a sign-in, its renewal and its move to another space. The tests of Connections kill there. */
 const OF_CONNECTIONS = [
-  ...['exchanged', 'proved', 'slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
+  ...['exchanged', 'proved', 'sign_in_signed'],
+  ...['slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
 ];
+/**
+ * Of a plug-in that is imported. A kill at the first leaves an import that is still reading and what was laid out in
+ * `workspaces/.plug-ins`; at the second also a copy under `extensions` that no row knows; at the third all of it is there, with
+ * the one question to the owner. Nothing is installed or on at any of them. The next start clears away what was laid out,
+ * goes on with the import, and ends with one import, one copy and one question: `import.crash` of L28b kills there.
+ */
+const OF_PLUG_INS = ['plug_in_unpacked', 'plug_in_copied', 'plug_in_told'];
 const TICK_MS = 5000;
 const TICKS = 60;
 
@@ -192,7 +200,7 @@ async function endOf(w: World): Promise<Required<End> & { runs: string[] }> {
 
 test('composition.fault_each_step: every point of the daemon is one of these', () => {
   const its = faultPoints().filter((p) => !OTHER_PARTS.test(p));
-  assert.deepEqual([...POINTS, ...ELSEWHERE, ...OF_CONNECTIONS].sort(), its);
+  assert.deepEqual([...POINTS, ...ELSEWHERE, ...OF_CONNECTIONS, ...OF_PLUG_INS].sort(), its);
   const named = Object.keys(ENDS).map((k) => k.split(':')[0] ?? '');
   assert.ok(named.every((p) => POINTS.includes(p)));
 });

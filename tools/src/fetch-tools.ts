@@ -11,6 +11,10 @@ export interface PinnedTool {
   platform: string;
   url: string;
   sha256: string;
+  /** On this day its maker marked every release at GitHub as a first try. The monthly look then counts them (L95, rule 39). */
+  allMarkedFirstTry?: string;
+  /** A newer one is not taken on purpose: why, and the day on which somebody last looked whether that still holds. */
+  held?: { why: string; looked: string };
 }
 
 const CACHE = join(ROOT, 'tools', '.cache');

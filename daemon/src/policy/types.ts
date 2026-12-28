@@ -1,6 +1,7 @@
 import type {
   ApprovalDecision,
   AutomationRef,
+  DraftFact,
   EarlierCopy,
   Effect,
   ErrorCode,
@@ -142,6 +143,8 @@ export interface StoredFacts extends EffectFacts {
    * block was another one. It only ever names more copies.
    */
   bare?: string;
+  /** Of a drafted message: what code stated of it to whoever says yes. When it goes, the same must still be so. */
+  shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
@@ -267,6 +270,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
+    ...(p.shown === undefined ? {} : { shown: p.shown }),
   };
 }
 

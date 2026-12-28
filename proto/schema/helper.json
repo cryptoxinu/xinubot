@@ -561,13 +561,14 @@
       }
     },
     "UpdateOrderParams": {
-      "description": "The owner's word for one build, as it comes in. It counts for this digest, for a day and one install.",
+      "description": "The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. until: the end of the night that it was given for. From then on Xinu Host does not begin with it. None: the owner wants it now.",
       "type": "object",
       "additionalProperties": false,
       "required": ["authority", "release"],
       "properties": {
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
-        "release": { "$ref": "#/$defs/ReleaseEntry" }
+        "release": { "$ref": "#/$defs/ReleaseEntry" },
+        "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "UpdateBuildParams": {

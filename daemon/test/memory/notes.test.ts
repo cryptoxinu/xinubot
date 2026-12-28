@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { memoryStart } from '../support/memory-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 const PATH = 'bots/primary/notes/work-boat.md';
 const SAME = '## Hull\n\nThe hull was tarred at quokkatown.\n\n';
@@ -46,4 +47,43 @@ test('notes.left_over: rows of an older version beside those of the file go at t
   await x.crash();
   await x.wait(1);
   assert.deepEqual(ids(), before);
+});
+
+const [BOAT, THEIRS] = [
+  'spaces/work/notes/boat.md',
+  'The hull was tarred at quokkatown by the brother of the smith.',
+];
+const brought = (text: string): string => `---\nspace: work\nimported_from: notes/boat.md\n---\n\n${text}\n`;
+test('notes.whose: a note from outside stays that when the owner has changed a letter, at the next start and when it is taken back', async (t) => {
+  const x = await memoryStart(t);
+  const origins = (): Record<string, string> =>
+    Object.fromEntries(
+      x.store.readTx((r) =>
+        r
+          .prepare('SELECT heading, origin FROM chunks WHERE path = ? ORDER BY heading')
+          .all([BOAT])
+          .map((c) => [String(c['heading']), String(c['origin'])]),
+      ),
+    );
+  x.put({ [BOAT]: brought(THEIRS) }, 'imported');
+  assert.deepEqual(origins(), { '': 'imported' });
+
+  const nearly = brought(THEIRS.replace('smith', 'smiths'));
+  x.put({ [BOAT]: nearly });
+  assert.deepEqual(origins(), { '': 'imported' });
+  // What the owner writes below it is their own.
+  x.put({ [BOAT]: `${nearly}\n## Mooring\n\nWe pay for the berth in March.\n` });
+  assert.deepEqual(origins(), { '': 'imported', Mooring: 'owner' });
+
+  x.tx((tx) => tx.prepare('DELETE FROM chunks WHERE path = ?').run([BOAT]));
+  await x.crash();
+  assert.deepEqual(origins(), { '': 'imported', Mooring: 'owner' });
+
+  // The owner clears it, and takes that back.
+  x.put({ [BOAT]: brought('Nothing is known of it.') });
+  assert.deepEqual(origins(), { '': 'owner' });
+  const home = x.port('homeRepo');
+  const last = x.store.readTx((r) => home.lastChange(r, BOAT))?.changeId ?? assert.fail('no change');
+  await home.revert(last, { kind: 'owner', deviceId: DEVICE });
+  assert.deepEqual(origins(), { '': 'imported', Mooring: 'owner' });
 });

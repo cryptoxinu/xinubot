@@ -179,6 +179,11 @@ private struct DetailActs: View {
           BigPill("Tools", .pale, id: "connection.tools") { await flow.lookAtTools() }
         }
       }
+      if row.hasConversations == true, !row.paused, row.words == .working {
+        BigPill("Conversations", .pale, id: "connection.conversations") {
+          await flow.lookAtConversations()
+        }
+      }
       ButtonRow {
         if row.paused {
           Pill("Resume", symbol: "faceid", .main, id: "connection.resume") {
