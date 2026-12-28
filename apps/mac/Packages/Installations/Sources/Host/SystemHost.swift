@@ -143,28 +143,40 @@
 
     // MARK: Volumes
 
+    // What `diskutil` calls these in its lists.
     private struct Box: Decodable {
       struct Volume: Decodable {
-        var Name: String
-        var APFSVolumeUUID: String
-        var CapacityInUse: Int?
+        var name: String
+        var uuid: String
+        var used: Int?
+        enum CodingKeys: String, CodingKey {
+          case name = "Name"
+          case uuid = "APFSVolumeUUID"
+          case used = "CapacityInUse"
+        }
       }
-      var ContainerReference: String
-      var Volumes: [Volume]
+      var volumes: [Volume]
+      enum CodingKeys: String, CodingKey { case volumes = "Volumes" }
     }
-    private struct Boxes: Decodable { var Containers: [Box] }
+    private struct Boxes: Decodable {
+      var containers: [Box]
+      enum CodingKeys: String, CodingKey { case containers = "Containers" }
+    }
     private struct Disk: Decodable {
-      var DeviceNode: String?
-      var APFSContainerReference: String?
-      var APFSContainerFree: Int?
+      var device: String?
+      var container: String?
+      enum CodingKeys: String, CodingKey {
+        case device = "DeviceNode"
+        case container = "APFSContainerReference"
+      }
     }
 
     private func boxes() throws -> [Box] {
       let bytes = try run.answer("/usr/sbin/diskutil", "apfs", "list", "-plist")
       guard let all = try? PropertyListDecoder().decode(Boxes.self, from: bytes),
-        !all.Containers.isEmpty
+        !all.containers.isEmpty
       else { throw ActFault("the volumes of this Mac could not be read whole") }
-      return all.Containers
+      return all.containers
     }
     private func disk(_ which: String) throws -> Disk {
       let bytes = try run.answer("/usr/sbin/diskutil", "info", "-plist", which)
@@ -191,16 +203,16 @@
 
     public func volumes() throws -> [HostVolume] {
       let open = try mounts()
-      return try boxes().flatMap(\.Volumes).map { one in
+      return try boxes().flatMap(\.volumes).map { one in
         // Asked only for ours, as each question takes a moment.
-        let isOurs = one.Name.hasPrefix("Xinu")
-        let device = isOurs ? try disk(one.APFSVolumeUUID).DeviceNode : nil
+        let isOurs = one.name.hasPrefix("Xinu")
+        let device = isOurs ? try disk(one.uuid).device : nil
         if isOurs && device == nil {
-          throw ActFault("the volume \(one.APFSVolumeUUID) could not be read")
+          throw ActFault("the volume \(one.uuid) could not be read")
         }
         return HostVolume(
-          name: one.Name, uuid: one.APFSVolumeUUID,
-          usedGB: Int((Double(one.CapacityInUse ?? 0) / 1_000_000_000).rounded(.up)),
+          name: one.name, uuid: one.uuid,
+          usedGB: Int((Double(one.used ?? 0) / 1_000_000_000).rounded(.up)),
           openAt: device.flatMap { open[$0] })
       }
     }
@@ -223,7 +235,7 @@
     }
 
     public func makeVolume(named name: String, limitGB: Int, keyFile: String) throws -> HostVolume {
-      guard let box = try disk("/System/Volumes/Data").APFSContainerReference else {
+      guard let box = try disk("/System/Volumes/Data").container else {
         throw ActFault("the disk of this Mac could not be read")
       }
       // No room is kept free for it (R-246): the start disk's floor is held by the warden.

@@ -22,7 +22,7 @@ final class FakeHost: HostSystem {
     501: [.init(pid: 10, memoryMB: 900, cpuMs: 0)],
     21_000: [.init(pid: 20, memoryMB: 300, cpuMs: 0, isOfInstallation: true, isHelper: true)],
   ]
-  var now_room = HostRoom(freeMB: 12_000, swappedOutMB: 0, freeDiskGB: 400)
+  var nowRoom = HostRoom(freeMB: 12_000, swappedOutMB: 0, freeDiskGB: 400)
   var homes: [UInt32: Int] = [:]
   var builds: [String: InstallationStatus.Ready] = [:]
   /// The first call of this name fails.
@@ -118,7 +118,7 @@ final class FakeHost: HostSystem {
     try doing("startSession", account.name)
     onStart(account)
   }
-  func room() throws -> HostRoom { now_room }
+  func room() throws -> HostRoom { nowRoom }
   func homeMB(_ account: HostAccount) throws -> Int { homes[account.uid] ?? 100 }
   func check(build app: String) throws -> InstallationStatus.Ready {
     if let one = builds[app] { return one }
