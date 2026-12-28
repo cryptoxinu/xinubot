@@ -17,6 +17,7 @@ import {
   hold,
   isOverdue,
   limitReason,
+  lookAgain,
   takeOrder,
   takeSaid,
   takeTime,
@@ -27,6 +28,7 @@ import {
 import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
+import { PLAN_BUSY } from './plan-busy.ts';
 import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
@@ -129,7 +131,7 @@ export class Workers {
     FAULT: fault('before_lease_commit');
     const run = e.store.tx((t) => {
       const queued = readRun(t, runId);
-      if (queued.state !== 'queued' || isPaused(t)) return null;
+      if (queued.state !== 'queued' || e.pauseSwitch.isHeld || isPaused(t)) return null;
       const now = e.clock.now();
       if (queued.deadlineAt !== undefined && queued.deadlineAt <= now) {
         endRun(e, t, queued, timeUp(queued));
@@ -164,11 +166,14 @@ export class Workers {
       // Never past the day on which the mandate behind it ends.
       const ends = queued.mandate === undefined ? Infinity : readMandate(t, queued.mandate).notAfter;
       if (inLegs) openLeg(t, queued.id, 1, now);
+      const lane = laneAfterBreak(t, queued, { lane: plan.lane, now });
       const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
           ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro, limit_seq: 0 },
-          lane: laneAfterBreak(t, queued, { lane: plan.lane, now }),
+          // The sign-in the choice resolved to, for the owner-first wait to read (R-637 point 5); only on the plan lane.
+          lane,
+          plan_account: lane === 'runtime' && plan.planAccount !== undefined ? plan.planAccount : null,
           ...{ step_limit: plan.stepLimit ?? STEPS, leg: inLegs ? 1 : null },
           deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time, inLegs ? ends : Infinity),
           input_seq: headOf(t),
@@ -193,13 +198,15 @@ export class Workers {
     FAULT: fault('before_lease_commit');
     const next = e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state !== 'needs_owner' || isPaused(t)) return null;
+      if (waiting.state !== 'needs_owner' || e.pauseSwitch.isHeld || isPaused(t)) return null;
       const wait = {
         needs: waiting.needs ?? 'question',
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
-      if (wait.needs === 'limit' && (waiting.leg !== undefined || wait.ref === PROVIDER)) {
+      // The wait for a sign-in that the owner uses is the plan's own, also of a run in legs (R-637).
+      const isLong = waiting.leg !== undefined && wait.ref !== PLAN_BUSY;
+      if (wait.needs === 'limit' && (isLong || wait.ref === PROVIDER)) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
@@ -237,6 +244,15 @@ export class Workers {
     }
     this.#start(next.run, lowDisk, next.resumed);
     return true;
+  }
+
+  /** Of a waiting run that finds no place: what the owner reads of it stays true. */
+  lookAgain(runId: string): void {
+    const e = this.#e;
+    e.store.tx((t) => {
+      const waiting = readRun(t, runId);
+      if (waiting.state === 'needs_owner' && !isPaused(t)) lookAgain(e, t, waiting);
+    });
   }
 
   /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
@@ -432,7 +448,7 @@ export class Workers {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
       if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1) && !isRoutine)
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit') {
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && outcome.ref !== PLAN_BUSY) {
         const over = endOfFiring(e, t, run, outcome.ref);
         if (over !== null) {
           endRun(e, t, run, over);
@@ -550,6 +566,11 @@ export class Workers {
       this.#e.wakes.set(`grace:${runId}`, this.#e.clock.now() + GRACE_MS, () => this.#force(h));
     }
     return h.ended.promise;
+  }
+
+  /** The same for every run at work, without a word in the store: each end is written once the disk takes it. */
+  stopAll(verdict: End): Promise<unknown> {
+    return Promise.all(this.ids().map((id) => this.stop(id, verdict)));
   }
 
   /** Whether what it has on its way may take the longer time. */

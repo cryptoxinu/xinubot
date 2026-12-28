@@ -9,7 +9,7 @@
   /// The scenes of the design, each with its own talk, so that a screen can be put beside its picture.
   struct DemoScenes: Sendable {
     let daemon: FakeDaemon
-    let now = Date()
+    let now = SampleTime.now()
 
     init(_ daemon: FakeDaemon) { self.daemon = daemon }
 
@@ -50,6 +50,9 @@
       await daemon.turn { $0.wishes = Self.wishes }
       switch scene {
       case "quiet": await quiet()
+      case "no_rules":
+        await quiet()
+        await daemon.set { ($0.waiting, $0.grants) = ([], []) }
       case "figures": await DemoTalks(daemon).figures()
       case "one": await one()
       case "suggestions":
@@ -496,6 +499,11 @@
         await talk.show(
           "8:01", samples,
           .signIn(SignInCard(accountId: "acc_firm", reason: "expired", name: "Microsoft 365")))
+      case "sites":
+        let talk = await talk("poppy", "The olive oil", "8:00")
+        await talk.say("8:00", .owner, "Order the usual olive oil, please.")
+        await talk.say("8:01", .bot, "The shop wants you to sign in first.")
+        await atSite(talk, samples)
       case "connections_offer":
         let talk = await talk("poppy", "Work mail", "8:00")
         await talk.say("8:00", .owner, "Connect my Google mail for work, please.")
@@ -527,6 +535,22 @@
         await talk.say("9:38", .owner, "A. Friday at 19:00.")
         await talk.work("9:39", "Choosing 19:00 for four")
       }
+    }
+
+    /// The page of a shop that waits for the owner, and one that opens from Connections.
+    private func atSite(_ talk: Talk, _ samples: Samples) async {
+      var site = FakeSite(DemoConnections.shop, page: "https://shop.example/account/login")
+      let page = FakeDaemon.page(of: site, label: "Olive shop", until: now.millis + 900_000)
+      await talk.show(
+        "8:01", samples,
+        .signIn(
+          SignInCard(
+            accountId: site.account, reason: "expired", name: page.label, of: .site, site: page)))
+      await daemon.turn { [site] daemon in
+        if let card = daemon.cards.last { daemon.sites.pages[card.id] = site }
+      }
+      site.page = "https://club.example/login"
+      await daemon.turn { [site] in $0.sites.opens = site }
     }
 
     /// Work that has gone on for some hours, and work that waits for more money.

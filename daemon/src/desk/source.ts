@@ -284,8 +284,8 @@ export class MacSource implements ComputerSource {
     const isHolder = this.#frozen !== null;
     // Where a secret is being typed nobody looks but the one who types it (rule 30).
     if (picture.isSecret === true && !isHolder) return true;
-    // While nobody inside can say, it counts as secret for everybody but the owner in control.
-    const isSecret = picture.isSecret ?? !isHolder;
+    // While nobody inside can say, it counts as one with a secret, and says so to the one in control too.
+    const isSecret = picture.isSecret ?? true;
     capture.look.sink(
       {
         // Number and control are the view's own. Each picture is a whole one.

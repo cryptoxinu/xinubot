@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PLAN_BUSY, PLAN_BUSY_WAIT_MS, beginPlanWait } from '../../src/engine/plan-busy.ts';
 import { atWork, rest } from '../support/engine-start.ts';
 import { DOLLAR, HOUR, legsLab, legsOfRun } from '../support/legs-lab.ts';
 
@@ -57,4 +58,23 @@ test('legs.no_clock: what waited for a tap when its eight hours were over goes o
   await w.end({ state: 'needs_owner', needs: 'limit', ref: 'deadline', until: null });
   await rest();
   assert.notEqual(x.run(w.run.id).state, 'needs_owner');
+});
+
+test('legs.plan_busy: work in legs waits for a sign-in that the owner uses, and is not begun again and again', async (t) => {
+  const x = await legsLab(t);
+  const w = await atWork(x);
+  const owner = await atWork(x);
+  x.tx((tx) => {
+    tx.prepare("UPDATE runs SET plan_account = 'plan' WHERE id = ?").run([owner.run.id]);
+    beginPlanWait(tx, w.run.id, 'plan', x.clock.now());
+  });
+  const until = x.clock.now() + PLAN_BUSY_WAIT_MS;
+  await w.end({ state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until });
+  await x.clock.advance(60_000);
+  const { state, waitRef, generation } = x.run(w.run.id);
+  assert.deepEqual([state, waitRef, generation], ['needs_owner', PLAN_BUSY, w.run.generation]);
+  assert.deepEqual(x.holds(w.run.id), [], 'the owner is asked nothing');
+  const again = await atWork(x, () => owner.end());
+  assert.deepEqual([again.run.id, again.run.leg], [w.run.id, 1]);
+  assert.equal((await again.end()).state, 'succeeded');
 });

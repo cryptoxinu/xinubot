@@ -208,7 +208,9 @@ test('export.other_programs: the library for age and the tar of the system open 
   const ours = join(lab.outside, 'ours');
   await openExport({ file, key: key.text, folder: ours, mark: () => Promise.resolve() });
   const files = filesIn(ours);
-  assert.deepEqual([...filesIn(theirs)], [...files]);
+  // The tar of a Mac writes an umlaut as a letter and its dots. To its file system that is the same name.
+  const named = (all: typeof files) => new Map([...all].map(([path, data]) => [path.normalize('NFC'), data]));
+  assert.deepEqual(named(filesIn(theirs)), named(files));
   assert.ok([...files.keys()].some((p) => p.length > 150 && p.startsWith('Chats/')));
 });
 

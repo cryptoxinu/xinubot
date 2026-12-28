@@ -115,8 +115,17 @@ export class FakeSwitch implements PauseSwitch {
     this.#h = host;
   }
 
+  held: string | null = null;
+  get isHeld(): boolean {
+    return this.held !== null;
+  }
+
   begin(): void {
     this.barrier = true;
+  }
+
+  hold(by: string): void {
+    this.held = by;
   }
 
   write(t: Tx, on: boolean, by: string): void {
@@ -139,7 +148,7 @@ export class FakeSwitch implements PauseSwitch {
 
   after(): Promise<void> {
     const row = this.#h().store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get());
-    this.barrier = row?.['value'] === '1';
+    this.barrier = this.isHeld || row?.['value'] === '1';
     return Promise.resolve();
   }
 }

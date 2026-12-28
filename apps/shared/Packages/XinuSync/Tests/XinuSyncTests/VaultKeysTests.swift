@@ -44,6 +44,66 @@ import XinuVaultBox
     return workspace.secrets.shown?.text("password") == madeUpSecret
   }
 
+  // MARK: What only another device sees
+
+  /// The list says how many, and one signature shows just those (R-691).
+  @Test func whatNoDeviceSeesIsShownWithOneSignature() async throws {
+    let (device, workspace) = try await first()
+    let desk: VaultDesk = workspace.secrets
+    #expect(desk.content.elsewhere == 0 && desk.content.unseen == nil)
+    await daemon.turn {
+      $0.room.elsewhere = [login("itm_8")]
+      $0.room.unseen = [login("itm_9")]
+    }
+    desk.refresh()
+    try await eventually("it is counted") { desk.content.unseen?.items == 1 }
+    #expect(desk.content.elsewhere == 1 && desk.content.items.map(\.id) == ["itm_1"])
+
+    let counted = try #require(desk.content.unseen)
+    await daemon.turn { $0.room.unseen.append(login("itm_10")) }
+    await #expect(throws: VaultProblem.changed) { try await desk.show(counted, reason: "Show it") }
+    #expect(desk.content.items.count == 1, "one that the owner did not count stays hidden")
+    desk.refresh()
+    try await eventually("it is counted again") { desk.content.unseen?.items == 2 }
+    try await desk.show(try #require(desk.content.unseen), reason: "Show them")
+    #expect(prompts(device) == ["Show it", "Show them"])
+    #expect(desk.content.unseen == nil && desk.content.items.count == 3)
+  }
+
+  @Test func whatAnotherDeviceShowsIsSavedAllTheSame() async throws {
+    let (_, workspace) = try await first()
+    await daemon.turn { $0.room.hidesSaved = true }
+    let given = VaultGivenItem(
+      kind: .login, site: "https://shop.example",
+      fields: [VaultGivenField(name: "password", value: "Trout77!x")], space: "personal")
+    let elsewhere = try await workspace.secrets.add(given) { _ in "Again" }
+    #expect(elsewhere == VaultSaved(chip: nil, isUnseen: false))
+    // The other device is gone, so nobody can be sent there.
+    await daemon.turn { $0.room.losesSaved = true }
+    let unseen = try await workspace.secrets.add(given) { _ in "Again" }
+    #expect(unseen == VaultSaved(chip: nil, isUnseen: true))
+  }
+
+  /// What a device left that was never the owner's goes without a signature, and only what was counted (R-691).
+  @Test func whatAStrangerLeftIsThrownAwayUnseen() async throws {
+    let (device, workspace) = try await first()
+    let desk: VaultDesk = workspace.secrets
+    await daemon.turn {
+      $0.room.unseen = [login("itm_8")]
+      $0.room.notYours = [login("itm_9")]
+    }
+    desk.refresh()
+    try await eventually("it is counted") { desk.content.notYours?.items == 1 }
+    let counted = try #require(desk.content.notYours)
+    await daemon.turn { $0.room.notYours.append(login("itm_10")) }
+    await #expect(throws: VaultProblem.changed) { try await desk.throwAway(counted) }
+    desk.refresh()
+    try await eventually("it is counted again") { desk.content.notYours?.items == 2 }
+    try await desk.throwAway(try #require(desk.content.notYours))
+    #expect(desk.content.notYours == nil && desk.content.unseen?.items == 1)
+    #expect(desk.content.items.map(\.id) == ["itm_1"] && prompts(device).isEmpty)
+  }
+
   // MARK: Another device
 
   /// A device asks by itself, and one Face ID on a device that opens the vault lets it in.

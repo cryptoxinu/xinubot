@@ -11,7 +11,6 @@ import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
 import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
-import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
 import { PlanLeaves } from '../runtime/plan-leaves.ts';
 import type { DataDir } from '../store/datadir.ts';
@@ -41,6 +40,7 @@ import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
+import { compareMandates, freeUnder, holdUnder } from './mandate-holds.ts';
 import {
   type Fired,
   type Firing,
@@ -64,7 +64,7 @@ import { awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
-import { audienceOf, automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
+import { audienceOf, findAutomation, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
@@ -220,7 +220,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('accountHolds', accountHolds(holds));
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
-      h.extend('attention', (at) => at.install(ownerGate({ read, decisions, work: workBehind(p) })));
+      h.provide('attentionWork', workBehind(p));
       h.provide('nextDelivery', { at: () => read((r) => nextExpected(p, r, decisions)) });
       registerSystemJob('attention.held', 'daily@07:00', () =>
         Promise.try(() => h.store.tx((t) => tellHeld(p, t))),
@@ -313,6 +313,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       // A restore ends devices while nothing of this runs.
       lookAtLeft = () =>
         h.store.tx((t) => {
+          compareMandates(t, p, holds);
           endOldHolds(t, holds, (s) => inForce(p, t, s)?.name ?? s.slug);
           pauseLeft(t, holds, p.clock.now());
         });
@@ -324,19 +325,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
-          const all = automationsWhere(t, 'mandate_id = ?', [id]);
-          for (const s of all) holds.add(t, s, 'mandate');
+          const all = holdUnder(t, holds, id);
           // The names go on a notice that every device reads.
           const shared = all.filter((s) => audienceOf(t, s) === 'space');
           return shared.map((s) => inForce(p, t, s)?.name ?? s.slug);
         });
-        m.onSigned((t, id) => {
-          for (const s of automationsWhere(t, 'mandate_id = ?', [id])) {
-            // When it ends once more, that is told once more.
-            patchStored(t, s, { toldDigest: null });
-            holds.end(t, s, 'mandate');
-          }
-        });
+        m.onSigned((t, id) => freeUnder(t, holds, id));
       });
       const gate = (t: Tx, run: Run): string | null => {
         payHolds(t, holds);
