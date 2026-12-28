@@ -18,7 +18,7 @@ import { notOurs } from './laid.ts';
 import { TRY_OUT } from './open.ts';
 import { LEAST, RESERVE, neededFor, noRoom } from './room.ts';
 import { type Wanted, forgottenIn, wantedIn, wantsNone } from './wanted.ts';
-import { Way } from './way.ts';
+import { Way, noTry } from './way.ts';
 
 /** It gives way to everything else on this Mac. */
 const LAST_IN_LINE = 10;
@@ -47,6 +47,7 @@ export interface TryOutParts {
 type TimerName = 'last' | 'watch' | 'again' | 'tell';
 interface Running {
   id: string;
+  endsAt: number;
   child: TryChild;
   door: Door;
   way: Way;
@@ -98,21 +99,44 @@ export class TryOut {
     if (!this.isOpen) return { state: 'off', limitMicro };
     const note = this.#folder.note();
     if (note === null) return { state: 'none', limitMicro, ...why };
+    if (this.#expired(note)) return { state: 'removing', limitMicro };
     const { id, at, endsAt, version, model } = note;
     const spentMicro = Math.min(limitMicro, note.spentMicro + (this.#now === null ? note.heldMicro : 0));
     const state = this.#now?.isUp === true ? 'on' : this.#now === null ? 'stopped' : 'making';
     return { state, ...{ id, at, endsAt, version, model, spentMicro, limitMicro }, ...why };
   }
   /** `id`: the copy that the app is in. No request that was made for one goes into another. */
-  way(id: string): Way | null {
-    return this.#now?.isUp === true && this.#now.id === id && this.#ending === 0 ? this.#now.way : null;
+  way(id: string): Pick<Way, 'ask' | 'join'> | null {
+    const running = this.#now;
+    if (running?.id !== id || !running.isUp) return null;
+    const open = (): boolean =>
+      this.#now === running && !this.#hasStopped && this.#ending === 0 && !this.#expired(running);
+    if (!open()) return null;
+    // The gateway may still have to read the body. Check again before sending it to this child.
+    return {
+      ask: (request) => (open() ? running.way.ask(request) : Promise.reject(noTry())),
+      join: (app, hello) => {
+        if (!open()) throw noTry();
+        running.way.join(app, hello);
+      },
+    };
+  }
+  /** Status and restart can be read inside a store transaction. Refuse now and remove after it closes. */
+  #expired({ id, endsAt }: Pick<TryNote, 'id' | 'endsAt'>): boolean {
+    if (this.#h.clock.now() < endsAt) return false;
+    void Promise.resolve()
+      .then(() => {
+        if (!this.#hasStopped) return this.#finish(id);
+      })
+      .catch((e: unknown) => this.#h.log.error('try.end', e));
+    return true;
   }
   /** An app cannot restart an expired copy, even if the clock moved ahead of its timer. */
   wanted(r: Reader): Wanted | null {
     const wanted = this.#requested(r);
     if (wanted === null) return null;
     const note = this.#folder.note();
-    return note?.id === wanted.id && note.endsAt <= this.#h.clock.now() ? null : wanted;
+    return note?.id === wanted.id && this.#expired(note) ? null : wanted;
   }
   /** Cleanup still needs the stored id after the deadline. */
   #requested(r: Reader): Wanted | null {
@@ -145,6 +169,7 @@ export class TryOut {
    * A late repeat must leave a stopped replacement alone. What begins goes on by itself.
    */
   settle(id: string | undefined): Promise<void> {
+    if (this.#hasStopped) return Promise.resolve();
     const wanted = this.#h.store.readTx((r) => this.#requested(r));
     const over = this.#endUnwanted(wanted);
     if (wanted !== null && wanted.id === id) this.#begin(wanted);
@@ -193,6 +218,7 @@ export class TryOut {
 
   /** At a start: goes on with a good one, and takes away one that is over or of another build, or older data. */
   async resume(): Promise<void> {
+    if (this.#hasStopped) return;
     const note = this.#folder.note();
     const { clock, store } = this.#h;
     const wanted = store.readTx((r) => this.#requested(r));
@@ -205,7 +231,12 @@ export class TryOut {
       note.epoch === store.head().epoch &&
       note.forgotten === store.readTx(forgottenIn);
     if (isGood) {
-      if ((await this.#free()) < LEAST) return this.#finish(note.id, 'no_room');
+      this.#deadline(note);
+      const mine = this.#ends;
+      const free = await this.#free();
+      if (mine !== this.#ends || this.#hasStopped) return;
+      if (clock.now() >= note.endsAt) return this.#finish(note.id);
+      if (free < LEAST) return this.#finish(note.id, 'no_room');
       return this.settle(note.id);
     }
     const over = this.end();
@@ -222,7 +253,9 @@ export class TryOut {
       if (this.#making === null && this.#ending === 0 && !this.#folder.isEmpty()) await this.#clear();
       return;
     }
+    if (note.endsAt <= this.#h.clock.now()) return this.#finish(note.id);
     const isShort = (await this.#free()) < LEAST;
+    if (this.#hasStopped) return;
     if (!isShort && note.endsAt > this.#h.clock.now()) return;
     await this.#finish(note.id, isShort ? 'no_room' : undefined);
   }
@@ -436,6 +469,11 @@ export class TryOut {
     );
   }
 
+  /** Even a resume that never gets a disk answer must end at the original deadline. */
+  #deadline({ id, endsAt }: TryNote): void {
+    this.#timer('last', Math.max(0, endsAt - this.#h.clock.now()), () => this.#finish(id));
+  }
+
   async #run(given: TryNote, current: () => boolean): Promise<void> {
     const { laid = programOf, reserve = RESERVE } = this.#p;
     const h = this.#h;
@@ -451,7 +489,7 @@ export class TryOut {
     };
     if (!goesOn()) return;
     // The copy keeps its deadline even when it never comes up, falls or gives back its memory.
-    this.#timer('last', Math.max(0, endsAt - clock.now()), () => this.#finish(id));
+    this.#deadline(given);
     const data = this.#folder.checked(id);
     const isOwn = version === given.by;
     if (!isOwn) {
@@ -472,6 +510,7 @@ export class TryOut {
     const door = new Door({
       ...{ path, clock, log: () => log, client: () => h.port('modelClient') },
       shut: () => {
+        if (this.#expired(note)) return 'this try-out has ended';
         if (!note.model) return 'this try-out runs without a model';
         return store.readTx(isPaused) ? 'Xinu Bot is paused, and asks no model for a try-out either' : null;
       },
@@ -507,7 +546,7 @@ export class TryOut {
     }
     void child.ended.then(givesBack);
     const way = new Way({ socket: wayIn(path), key, clock });
-    const running: Running = { id, child, door, way, isUp: false };
+    const running: Running = { id, endsAt, child, door, way, isUp: false };
     this.#now = running;
     child.isLast(setPriority, LAST_IN_LINE);
     void child.ended.then(() => {
@@ -527,16 +566,25 @@ export class TryOut {
     log.info('try.on');
   }
 
-  /** Until it has ended, whatever goes wrong at one look. */
+  /** Keep checking the wall clock even while the one disk check is waiting. */
   #watch(running: Running): void {
-    this.#timer('watch', WATCH_MS, async () => {
+    let checking = false;
+    const look = async (): Promise<void> => {
+      if (this.#now !== running || this.#hasStopped || this.#ending > 0) return;
+      if (this.#h.clock.now() >= running.endsAt) return this.#finish(running.id);
+      this.#timer('watch', WATCH_MS, look);
+      if (checking) return;
+      checking = true;
       try {
-        if ((await this.#free()) >= LEAST || this.#now !== running) return;
-        await this.#finish(running.id, 'no_room');
+        const free = await this.#free();
+        if (this.#now !== running || this.#hasStopped) return;
+        if (this.#h.clock.now() >= running.endsAt) await this.#finish(running.id);
+        else if (free < LEAST) await this.#finish(running.id, 'no_room');
       } finally {
-        if (this.#now === running) this.#watch(running);
+        checking = false;
       }
-    });
+    };
+    this.#timer('watch', WATCH_MS, look);
   }
   #timer(name: TimerName, ms: number, work: () => Promise<void> | void): void {
     this.#cancel(name);
