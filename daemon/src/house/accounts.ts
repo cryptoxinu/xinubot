@@ -33,6 +33,7 @@ import {
 } from './describe/own.ts';
 import { nearOf } from './describe/near.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
+import { excludedSpeakers, isNotMine } from './heard.ts';
 import { MAKERS, SPOKEN, isSpoken, makerNamed } from './makers/index.ts';
 import {
   type Allowed,
@@ -145,7 +146,7 @@ export class Accounts {
 
   constructor(o: AccountsOptions) {
     this.#o = o;
-    this.#sonos = new Sonos(o.clock);
+    this.#sonos = new Sonos(o.clock, () => o.store().readTx(excludedSpeakers));
   }
 
   /** In `wire`. A maker appears in Connections with the others, and has no screen of its own (R-098). */
@@ -366,9 +367,13 @@ export class Accounts {
     const { near } = this.#o;
     if (near === undefined || home === null) throw new ConnectionError('not_supported');
     return (ref, q, what) => {
+      // A speaker can name another one, and the owner can mark it while a look or an act is under way.
+      const key = `${HEARD_AS}${ref}`;
+      if (this.#o.store().readTx((r) => isNotMine(r, key)))
+        throw new XinuError('house_refused', 'the owner has excluded this speaker');
       const called = known.find((k) => k.ref === ref)?.name ?? 'Sonos speaker';
       const soap = q.soap === undefined ? {} : { soap: { ...q.soap, called } };
-      return near.ask(`${HEARD_AS}${ref}`, { ...q, ...soap, signal }, what, until, home);
+      return near.ask(key, { ...q, ...soap, signal }, what, until, home);
     };
   }
   #wayTo(d: Description, what: NearAsk, until: number, home: Home | null): AskService {

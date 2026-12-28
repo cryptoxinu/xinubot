@@ -90,6 +90,7 @@ const isObject = (v: Value): v is JsonObject => typeof v === 'object' && v !== n
 /** The speakers of one household or several, each asked by itself. */
 export class Sonos {
   readonly #clock: Clock;
+  readonly #notMine: () => readonly string[];
   /** The last thing that is done with a speaker, or with what a group plays. What comes later begins after it. */
   readonly #last = new Map<string, Promise<unknown>>();
   /** The newest wish of a sort for a speaker. */
@@ -98,8 +99,9 @@ export class Sonos {
   /** By the leader of a group: a group goes on once, however many of its rooms were asked to. */
   readonly #skips = new Map<string, { by: string; at: number; said: Promise<Said> }>();
 
-  constructor(clock: Clock) {
+  constructor(clock: Clock, notMine: () => readonly string[] = () => []) {
     this.#clock = clock;
+    this.#notMine = notMine;
   }
 
   /**
@@ -108,11 +110,13 @@ export class Sonos {
    */
   async list(ask: AskPlayer, { known, heard, tapped, notMine = [] }: Sought): Promise<Thing[]> {
     const have = new Set(known.map((k) => k.ref));
-    const isOurs = (ref: string): boolean => have.has(ref) || ref === tapped;
-    const isMarked = (ref: string): boolean => !isOurs(ref) && notMine.includes(ref);
+    const isMarked = (ref: string): boolean => notMine.includes(ref);
+    const isOurs = (ref: string): boolean => !isMarked(ref) && (have.has(ref) || ref === tapped);
     // Whoever announces a thousand of them keeps none of ours waiting.
     const others = heard.filter((ref) => !isOurs(ref) && !isMarked(ref)).slice(0, MOST_SPEAKERS);
-    let seeds = [...new Set([...heard.filter(isOurs), ...others, ...have])].filter(isRef);
+    let seeds = [...new Set([...heard.filter(isOurs), ...others, ...have])].filter(
+      (ref) => isRef(ref) && !isMarked(ref),
+    );
     const households: Group[][] = [];
     let hasAnswered = false;
     while (seeds.length > 0) {
@@ -131,8 +135,8 @@ export class Sonos {
     const groups = households
       .filter((h) => refsOf(h).some(isOurs) || (!isOneOff && !refsOf(h).some(isMarked)))
       .flat();
-    const refs = [...new Set(refsOf(groups))];
-    const news = refs.filter((ref) => !have.has(ref) && !isMarked(ref));
+    const refs = [...new Set(refsOf(groups))].filter((ref) => !isMarked(ref));
+    const news = refs.filter((ref) => !have.has(ref));
     const wanted = new Set([
       ...refs.filter((ref) => have.has(ref)),
       ...news.slice(0, Math.max(0, MOST_SPEAKERS - have.size)),
@@ -141,18 +145,18 @@ export class Sonos {
     const all = new Map(things.filter((x) => x.answers || have.has(x.ref)).map((x) => [x.ref, x]));
     for (const { ref, name } of known)
       if (!all.has(ref)) all.set(ref, { ref, name, abilities: ['media'], answers: false, states: [] });
+    if (all.size === 0) throw new ConnectionError('server_unreachable');
     return [...all.values()];
   }
   async #thingsOf(all: readonly Group[], wanted: ReadonlySet<string>, ask: AskPlayer): Promise<Thing[]> {
     const groups = all.filter((g) => g.members.some((m) => wanted.has(m.ref)));
     const leads = new Set(groups.map((g) => g.lead));
-    const refs = new Set([...leads, ...wanted]);
     const plays = new Map<string, JsonObject | null>();
     const sounds = new Map<string, JsonObject | null>();
     // One speaker is asked all of it before the next one: each has a program of its own while it is asked.
-    await atOnce(ASK_AT_ONCE, [...refs], async (ref) => {
+    await atOnce(ASK_AT_ONCE, [...wanted], async (ref) => {
       const p = new Player(ref, ask);
-      if (wanted.has(ref)) sounds.set(ref, await soundOf(p).catch(silently));
+      sounds.set(ref, await soundOf(p).catch(silently));
       if (leads.has(ref)) plays.set(ref, await playsOf(p).catch(silently));
     });
     return groups.flatMap((g) =>
@@ -225,7 +229,7 @@ export class Sonos {
         ...(isMoved || (group?.members.length ?? 0) > 1 ? { others: true as const } : {}),
       };
     } catch (e) {
-      if (e instanceof PlayerSaidNo || isSilent(e)) return { also: [] };
+      if (isItsOwn(e)) return { also: [] };
       throw e;
     }
   }
@@ -246,7 +250,7 @@ export class Sonos {
         (await p.groups()).some((g) => g.lead === p.ref && g.members.every((m) => m.ref === p.ref));
       return (await isAlone()) ? 'confirmed' : this.#sure(p.standAlone, isAlone);
     }
-    const { lead, source } = await leadOf(p, ask);
+    const { lead, source } = await this.#playbackGroup(p, ask);
     if (value === 'next') return this.#nextFor(p, lead, ask, w);
     return this.#inTurn(`${lead.ref} plays`, () => this.#plays(p, lead, source, ask, w));
   }
@@ -323,12 +327,20 @@ export class Sonos {
     return to === now ? 'confirmed' : this.#setTo(p, to);
   }
   async #join(p: Player, other: Player, ask: AskPlayer, w: SonosWish): Promise<Said> {
-    const { lead } = await leadOf(other, ask);
+    const { lead } = await this.#playbackGroup(other, ask);
     if (lead.ref === p.ref) return 'confirmed';
     const isThere = async (): Promise<boolean> => (await p.source()).follows === lead.ref;
     if (await isThere()) return 'confirmed';
     await this.#allWithin([p.ref], ask, w);
     return this.#sure(() => p.follow(lead.ref), isThere);
+  }
+  /** A pause or a skip moves the whole group even when no volume check is needed. */
+  async #playbackGroup(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
+    const playing = await leadOf(p, ask);
+    const excluded = this.#notMine();
+    if (excluded.length > 0 && (await groupOf(p, playing.lead)).some((ref) => excluded.includes(ref)))
+      throw new CannotDo('A speaker in this group is marked “Not mine”.');
+    return playing;
   }
   /**
    * Before any of these begins to sound: somebody may have left it louder than the owner allows. Each has a limit of its

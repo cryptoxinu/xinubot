@@ -219,7 +219,8 @@ test('daemon.house_speakers: an excluded leader is never asked, even through its
   await h.exclude(hall);
   assert.deepEqual(await h.adds(kitchen), { state: 'added', words: 'Added: 1 speaker.' });
   await h.looks(kitchen);
-  assert.deepEqual(hall.asked, [], 'neither discovery nor a later look asks who leads');
+  assert.deepEqual(hall.asked, [], 'neither discovery nor a later look asks the leader');
+  assert.equal((await h.adds(hall)).state, 'failed', 'a stale tap cannot override the mark');
   assert.equal((await h.taps(kitchen, 'playing'))?.result, 'refused');
   assert.equal((await h.taps(kitchen, { volume: 12 }))?.result, 'confirmed');
   assert.deepEqual([kitchen.volume, hall.play, hall.asked], [12, 'STOPPED', []]);
@@ -237,7 +238,12 @@ test('daemon.house_speakers: an excluded follower cannot be turned down or start
   for (const value of ['playing', 'radio', 'next'])
     assert.equal((await h.taps(bath, value))?.result, 'refused', value);
   assert.deepEqual([hall.asked, hall.volume, kitchen.play, kitchen.at], [[], 90, 'STOPPED', 0]);
+  kitchen.play = 'PLAYING';
+  for (const value of ['next', 'paused'])
+    assert.equal((await h.taps(bath, value))?.result, 'refused', value);
+  assert.deepEqual([hall.asked, kitchen.play, kitchen.at], [[], 'PLAYING', 0]);
   h.sonos.parts(hall);
+  kitchen.play = 'STOPPED';
   assert.equal((await h.taps(bath, 'playing'))?.result, 'confirmed');
 });
 
