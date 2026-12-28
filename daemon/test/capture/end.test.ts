@@ -173,6 +173,8 @@ test('capture.end: at retirement a timed aim supersedes only the question about 
   assert.equal(asked(x).length, 2);
   // Both questions were already open when the daemon found these aims on disk.
   const until = dayFrom(dayNumber(on) + 30).toString();
+  const [entry] = x.records('runs');
+  assert.ok(entry);
   x.tx((tx) => {
     // The earlier daemon did not yet mark the reason on the question.
     tx.prepare(
@@ -180,7 +182,7 @@ test('capture.end: at retirement a timed aim supersedes only the question about 
     ).run([]);
     for (const collection of ['runs', 'swims'])
       addAim(tx, {
-        ...{ collection, space: 'personal', bot: 'primary', said: 'msg_1', createdAt: x.clock.now() },
+        ...{ collection, space: entry.space, bot: 'primary', said: 'msg_1', createdAt: x.clock.now() },
         what: { counts: 'entries', goal: { n: 5 }, where: [], since: on, from: on, start: 0, until },
       });
   });

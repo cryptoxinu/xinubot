@@ -56,8 +56,8 @@ test('order-in-legs: consecutive sends in different legs each have their own rec
   assert.equal(await d.ask(await d.thread(), words), 'succeeded');
   assert.equal(d.task('dispatch')?.exact, true);
   turns.push(...['Summary', 'Details'].map((text) => calls('outbox', { op: 'send', text })), says('Done.'));
-  const { runId } = await d.phone.send(await d.thread(), 'Dispatch, please.');
-  const id = String(runId);
+  const { runId: id } = await d.phone.send(await d.thread(), 'Dispatch, please.');
+  assert.ok(typeof id === 'string');
   assert.equal(await d.settled(id), 'succeeded', d.lines.slice(-8).join(''));
   const acts = d.rows(
     `SELECT a.id, s.leg FROM actions a JOIN steps s ON s.id = a.step_id
