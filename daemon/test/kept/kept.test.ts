@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -9,6 +9,7 @@ import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts'
 import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
+import { tempRoot } from '../support/temp-store.ts';
 import { hitsIn } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter, World } from './part.ts';
@@ -114,20 +115,38 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
 ];
 
 /** The oldest and the two newest, and before the first release the one of today. */
-function installations(today: Buffer): { version: string; packed: Buffer }[] {
-  const all = releasesIn(ROOT);
+function installations(root: string, today: Buffer): { version: string; packed: Buffer }[] {
+  const all = releasesIn(root);
   const some = all.filter((_, i) => i < 2 || i === all.length - 1);
   if (some.length === 0) return [{ version: 'today', packed: today }];
   return some.map((version) => ({
     version,
-    packed: readFileSync(join(ROOT, 'releases', version, INSTALLATION)),
+    packed: readFileSync(join(root, 'releases', version, INSTALLATION)),
   }));
 }
+
+test('kept.predecessors: drafts cannot displace a published installation from the upgrade test', (t) => {
+  const root = tempRoot(t);
+  const today = Buffer.from('today');
+  assert.deepEqual([...installations(root, today)], [{ version: 'today', packed: today }]);
+  const drafts = ['0.5.0', '0.4.0'];
+  const published = ['0.3.0', '0.2.0', '0.1.0'];
+  const versions = [...drafts, ...published];
+  for (const version of versions) {
+    const folder = join(root, 'releases', version);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, INSTALLATION), version);
+  }
+  assert.deepEqual(
+    [...installations(root, today)],
+    versions.map((version) => ({ version, packed: Buffer.from(version) })),
+  );
+});
 
 test('kept: every release is opened by the build of today, and works there as it did', async (t) => {
   const today = await makeInstallation(t, '0.0.1');
 
-  for (const { version, packed } of installations(today))
+  for (const { version, packed } of installations(ROOT, today))
     await t.test(`kept.upgrade ${version}`, async (one) => {
       const opened = await openInstallation(one, packed);
       const known = version === 'today' ? {} : { version };

@@ -14,7 +14,14 @@ import { type TestContext, test } from 'node:test';
 import { brotliCompressSync } from 'node:zlib';
 import { ROOT } from '../../src/lib.ts';
 import { checkReleased } from '../../src/released/check.ts';
-import { byVersion, filesOf, filesOfRelease, migrationsNow, releasesIn } from '../../src/released/folder.ts';
+import {
+  byVersion,
+  filesOf,
+  filesOfRelease,
+  migrationsNow,
+  protocolIn,
+  releasesIn,
+} from '../../src/released/folder.ts';
 import { checkMigrations } from '../../src/released/migrations.ts';
 import { openKeep, packFolder, readKeep } from '../../src/released/xkeep.ts';
 import { cleanEnv, runTool, scratchDir } from '../helpers.ts';
@@ -41,6 +48,27 @@ const rules = (root: string): string[] => checkReleased(root).map((f) => f.rule)
 
 test('released.committed: this commit fits the releases before it', () => {
   assert.deepEqual(checkReleased(ROOT), []);
+});
+
+test('released.draft_protocol: the next build can return to the protocol of the published app', (t) => {
+  const { root } = released(t);
+  const wire = join(root, 'proto/src/wire.ts');
+  const current = readFileSync(wire, 'utf8');
+  const draft = join(root, 'releases', '0.2.0');
+  mkdirSync(draft);
+  const { min, max } = protocolIn(root);
+  writeFileSync(wire, `export const PROTOCOL: ProtocolRange = { min: ${min}, max: ${max + 1} };`);
+  for (const [name, bytes] of filesOfRelease(root, 'b'.repeat(40), Buffer.from('draft')))
+    writeFileSync(join(draft, name), bytes);
+  writeFileSync(wire, current);
+
+  assert.deepEqual(rules(root), ['protocol-went-back']);
+  writeFileSync(join(root, 'gh'), '#!/bin/sh\necho mac-v0.1.0\n', { mode: 0o755 });
+  const check = () => runTool('src/released/check.ts', [root, '--published'], cleanEnv({ PATH: root }));
+  const published = check();
+  assert.equal(published.status, 0, published.output);
+  writeFileSync(join(draft, 'recipes.json'), '{}');
+  assert.match(check().output, /release-changed .*recipes\.json/);
 });
 
 test('released.files: a release is whole and stays as it was made', (t) => {

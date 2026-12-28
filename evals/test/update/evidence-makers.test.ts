@@ -348,6 +348,27 @@ test('evidence_list: a Swift dependency needs a literal source even beside a loc
   }
 });
 
+test('evidence_list: an interpolated Swift URL cannot hide a dependency after its quotes', (t) => {
+  const root = scratch(t);
+  const pin = {
+    identity: 'one',
+    location: 'https://example.com/one.git',
+    state: { version: '1.0.0', revision: 'c1' },
+  };
+  put(join(root, 'apps/a/Package.resolved'), JSON.stringify({ pins: [pin] }));
+  for (const url of [
+    '"\\(mirror ?? "https://example.org")/a.git"',
+    '#"\\#(mirror ?? "https://example.org")/a.git"#',
+    '"""\n\\(mirror ?? "https://example.org")/a.git\n"""',
+  ]) {
+    put(
+      join(root, 'apps/a/Package.swift'),
+      `let deps: [Package.Dependency] = [${url}].map { .package /* source */ (url: $0, from: "1.0.0") }`,
+    );
+    assert.throws(() => swiftParts(root), /literal/, url);
+  }
+});
+
 test('evidence_list: Swift comments cannot hide a source beside a locked one', (t) => {
   const root = scratch(t);
   const url = 'https://example.com/one.git';
