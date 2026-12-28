@@ -67,7 +67,7 @@ type Became = 'kept' | 'there' | 'forgotten' | 'secret_only' | 'changed';
 /** `name`: what the file calls it, as a report may say it. */
 type Named = OldChat & Pick<SeenChat, 'key' | 'name' | 'begins'> & { last: number | null };
 /** What becomes of the conversations of one file, the newest first. */
-type Take = (f: Sorted, chats: Named[], beyond: number) => Promise<ReportItem>;
+type Take = (f: Sorted, chats: Named[], beyond: number, omitted: number) => Promise<ReportItem>;
 
 /** The conversations of an earlier assistant (R-518): counted by the first import, and kept by the one after the tap. */
 export class OldChats {
@@ -149,9 +149,9 @@ export class OldChats {
       await othersFirst();
     }
   }
-  #look(f: Sorted, chats: Named[], beyond: number): ReportItem {
-    if (chats.length === 0) return this.#beyond(f, beyond);
-    this.sum.leftOut += beyond;
+  #look(f: Sorted, chats: Named[], beyond: number, omitted: number): ReportItem {
+    if (chats.length === 0) return this.#beyond(f, beyond, omitted);
+    this.sum.leftOut += beyond + omitted;
     const { store, chats: kept } = this.#p;
     const { lacks, seen, other } = store().readTx((r) => ({
       lacks: chats.map((c) => kept.lacks(r, c.key, c.said.length)),
@@ -162,7 +162,11 @@ export class OldChats {
       other: new Set(chats.filter((c) => this.#isOtherHere(r, c)).map((c) => c.key)),
     }));
     // Also of those that are here already: the owner may have one removed that stands in this archive too.
-    this.counted.set(f.entry.path, { chats: seen, beyond });
+    this.counted.set(f.entry.path, {
+      chats: seen,
+      beyond: beyond + omitted,
+      ...(omitted ? { omitted } : {}),
+    });
     if (other.size > 0) this.#apart.set(f, [...other]);
     const isNew = chats.filter((c, n) => (lacks[n] ?? []).length > 0 && !other.has(c.key));
     this.#count(isNew);
@@ -182,11 +186,12 @@ export class OldChats {
     const { chats } = this.#p;
     return chats.lacks(r, key, said.length) !== null && chats.isOther(r, key, said);
   }
-  /** Nothing of it has room, so nobody can keep it. */
-  #beyond(f: Sorted, count: number): ReportItem {
-    this.sum.leftOut += count;
-    this.counted.set(f.entry.path, { chats: [], beyond: count });
-    return this.#overLimit(f, count);
+  /** Nothing in this file could be offered. Keep the reason for the tap. */
+  #beyond(f: Sorted, count: number, omitted = 0): ReportItem {
+    const beyond = count + omitted;
+    this.sum.leftOut += beyond;
+    this.counted.set(f.entry.path, { chats: [], beyond, ...(omitted ? { omitted } : {}) });
+    return omitted ? skip(aboutOf(f), 'not_converted') : this.#overLimit(f, count);
   }
   #overLimit(f: Sorted, count: number, unchecked = false): ReportItem {
     const note = unchecked
@@ -196,6 +201,14 @@ export class OldChats {
     const item = skip({ ...about, notes: [...about.notes, several(count)] }, 'over_limit', note);
     if (unchecked) this.#inPart.add(item);
     return item;
+  }
+  #withOmissions(item: ReportItem, omitted: number): ReportItem {
+    if (!omitted) return item;
+    if (this.#keeps) this.#isPartial = true;
+    const note = `I left out ${several(omitted)} because I could not tell which earlier deletions apply`;
+    const explained = { ...item, notes: [...item.notes, note] };
+    this.#inPart.add(explained);
+    return explained;
   }
 
   get marks(): string[] {
@@ -234,12 +247,17 @@ export class OldChats {
       const seen = counted.get(f.entry.path);
       if (seen !== undefined && seen.chats.length === 0 && seen.beyond > 0) {
         this.sum.leftOut += seen.beyond;
+        if (seen.omitted) {
+          const item = skip(aboutOf(f), 'not_converted');
+          return Promise.resolve(this.#withOmissions(item, seen.omitted));
+        }
         return Promise.resolve(this.#overLimit(f, seen.beyond, seen.unchecked));
       }
       bytes += f.entry.size;
-      if (bytes > LIMITS.chats) return Promise.resolve(this.#noRoom(f, seen));
-      return this.#safely(f, Number.POSITIVE_INFINITY, (_, chats) =>
-        this.#keepFile(f, chats, seen ?? NOTHING_SEEN),
+      if (bytes > LIMITS.chats)
+        return Promise.resolve(this.#withOmissions(this.#noRoom(f, seen), seen?.omitted ?? 0));
+      return this.#safely(f, Number.POSITIVE_INFINITY, (_, chats, _beyond, omitted) =>
+        this.#keepFile(f, chats, seen ?? NOTHING_SEEN, omitted),
       );
     });
   }
@@ -257,8 +275,9 @@ export class OldChats {
     return this.#overLimit(f, count);
   }
 
-  async #keepFile(f: Sorted, all: Named[], seen: SeenFile): Promise<ReportItem> {
-    this.sum.leftOut += seen.beyond;
+  async #keepFile(f: Sorted, all: Named[], seen: SeenFile, omitted: number): Promise<ReportItem> {
+    const capacity = seen.beyond - (seen.omitted ?? 0);
+    this.sum.leftOut += capacity + omitted;
     const { store, chats } = this.#p;
     const now = store().readTx((r) =>
       matched(seen, all, {
@@ -271,7 +290,7 @@ export class OldChats {
     if (now.leftOut > 0) this.#isOther = true;
     if (now.missing > 0) this.#isPartial = true;
     this.#count(now.keep);
-    const about = this.#found(f, now.keep, seen.beyond);
+    const about = this.#found(f, now.keep, capacity);
     const became = await this.#keepAll(now.keep);
     const clashed = now.keep.filter((c) => this.#clashed.has(c.key));
     if (clashed.length > 0) this.#isOther = true;
@@ -463,16 +482,17 @@ export class OldChats {
       this.#lost(f);
       return skip(aboutOf(f), 'empty', 'nobody says anything in it');
     }
-    if (room <= 0) return await take(f, [], talks.length);
+    if (room <= 0) return await take(f, [], talks.length, 0);
     this.#sparse ??= this.#p.store().readTx((r) => new SparseKeys(r));
     if (!(await this.#sparse.check(talks, entry.path, dayOfName(entry.path), this.#p.space, this.#p.turn))) {
       throw new IdentityLimit(talks.length);
     }
     const { chats, omitted } = await this.#named(f, talks);
-    if (omitted && this.#keeps) this.#isPartial = true;
     chats.sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
     this.#talks.set(entry.path, this.#talksOf(chats));
-    return await take(f, chats.slice(0, room), omitted + Math.max(0, chats.length - room));
+    const left = Math.max(omitted, this.#p.counted?.get(entry.path)?.omitted ?? 0);
+    const item = await take(f, chats.slice(0, room), Math.max(0, chats.length - room), left);
+    return this.#withOmissions(item, left);
   }
 
   /**

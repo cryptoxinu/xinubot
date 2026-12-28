@@ -102,9 +102,12 @@ function matchKept(
 ): void {
   const saved = [...free];
   const unknown = new Set<string>();
+  let unknownThrough = 0;
   for (const slot of saved) {
-    for (const key of slot.positions.keys()) {
-      if (!slot.marks.some((m) => !m.counted && m.key === key)) unknown.add(key);
+    for (const [key, spans] of slot.positions) {
+      if (slot.marks.some((m) => !m.counted && m.key === key)) continue;
+      unknown.add(key);
+      for (const span of spans) unknownThrough = Math.max(unknownThrough, (span.to ?? Infinity) + 1);
     }
   }
 
@@ -128,6 +131,10 @@ function matchKept(
         const kept = verified.get(digest) ?? [];
         kept.push(choice);
         verified.set(digest, kept);
+        // A retained sibling covering every orphaned blank keeps its own continuations.
+        // Pin all copies so a second copy cannot consume the orphan by file order.
+        if (unknown.size && count >= unknownThrough && !protectedBy.has(digest))
+          protectedBy.set(digest, choice);
       }
       if (!counted && slot.positions.has(key)) {
         protectedBy.set(digest, choice);
@@ -168,7 +175,7 @@ function matchKept(
       if (!byDigest.has(digest)) continue;
       originals.set(digest, said);
       if (count === said.length) claim(branch, digest);
-      else if (!barred && !unknown.size) choices.push(digest);
+      else if (!barred && count >= unknownThrough) choices.push(digest);
     }
     if (choices.length && !assigned.has(branch)) extensions.set(branch, choices);
   }

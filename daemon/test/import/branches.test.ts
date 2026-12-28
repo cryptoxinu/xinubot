@@ -763,3 +763,29 @@ test('chats.branches: exhausted prefix checks explain the missing branch at coun
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Later.'"), 0);
   assert.ok(chatOf(x, 'Tomorrow.'));
 });
+
+test('chats.branches: the tap remembers both an unresolved branch and an older one without room', async (t) => {
+  const x = await importStart(t);
+  await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0), ordinal(x, 2)], '1-1');
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const safe = (extra: string[][]) =>
+    file(['Tomorrow.'], ['Later.'], ...extra).replace('"main"', '"first"').replace('"main"', '"second"');
+  const root = oldFolder(t, { [path]: safe([full]) });
+  const count = await x.bring({ root });
+  assert.equal((await x.list(count.id)).conversations?.count, 1);
+  // The omitted branch is absent at the tap. Only the saved count can explain it.
+  writeFileSync(join(root, path), safe([]));
+  const tap = await x.keepChats(count.id);
+  for (const { report } of [count, tap]) {
+    const item = report.items.find((i) => i.source === path);
+    assert.ok(item);
+    assert.equal(report.chats?.leftOut, 2);
+    assert.match(item.notes.join(' '), /one conversation because .*earlier deletions/);
+    assert.match(item.notes.join(' '), /1 older had no room/);
+  }
+  assert.equal(tap.report.partial, true);
+  assert.equal(history(x).length, 2);
+  assert.ok(chatOf(x, 'Tomorrow.'));
+});
