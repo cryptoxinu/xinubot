@@ -84,12 +84,13 @@ enum VaultCall: Equatable, Identifiable {
     case .asks(_, let name):
       (
         "\(name) asks to open your vault",
-        "It was paired with your Mac. Let it in if it is yours.", "Look", "key.horizontal"
+        "It was paired with your Mac. Let it in if it is yours.", "Review request",
+        "key.horizontal"
       )
     case .waits(let byDevice, let byPaper):
       (
         "This \(Compat.deviceWord) can’t open the vault yet",
-        Self.help(byDevice, byPaper), "Look", "lock"
+        Self.help(byDevice, byPaper), "View unlock options", "lock"
       )
     case .closed:
       (
@@ -136,10 +137,10 @@ enum VaultCall: Equatable, Identifiable {
     switch (byDevice, byPaper) {
     case (true, true):
       "Let it in on another of your devices, or type your recovery key at your Mac."
-    case (true, false): "Let it in on another of your devices."
+    case (true, false): "Approve it on another device that can open your vault."
     case (false, true): "Type your recovery key at your Mac to let it in."
     case (false, false):
-      "Let it in on a device that opens the vault, or type your recovery key at your Mac."
+      "Let it in on a device that opens the vault."
     }
   }
 

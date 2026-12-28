@@ -320,7 +320,7 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
   @Test(arguments: Self.sizes) func calls(size: DynamicTypeSize) {
     let calls: [VaultCall] = [
       .asks("dev_2", name: "Sam’s MacBook"), .turnOn(3, .restore), .paper,
-      .waits(byDevice: true, byPaper: true),
+      .waits(byDevice: true, byPaper: false),
       .removed(
         "Passport",
         VaultInBackups(sets: [1_798_700_000_000, 1_798_600_000_000], goBy: 1_799_400_000_000)),
