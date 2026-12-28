@@ -283,9 +283,15 @@ export class HandoffBook implements Handoffs {
     ]);
   }
   /** Tells the way there what became of it. */
-  #tell(t: Tx, g: Pick<Given, 'id' | 'accountId'>, how: 'there' | 'not_there' | 'unknown'): void {
+  #tell(t: Tx, g: Given, how: 'there' | 'not_there' | 'unknown'): void {
     const kind = t.prepare('SELECT kind FROM accounts WHERE id = ?').get([g.accountId])?.['kind'];
-    if (typeof kind === 'string') ways.get(kind)?.ended?.(t, g.id, how);
+    if (typeof kind === 'string') return ways.get(kind)?.ended?.(t, g.id, how);
+    // The draft outlives a removed connection. Its channel still knows how to settle a claim.
+    const channel = t.prepare('SELECT channel FROM drafts WHERE id = ?').get([g.draftId])?.['channel'];
+    for (const key of ways.keys()) {
+      const way = ways.get(key);
+      if (way !== undefined && way.channel === channel) way.ended?.(t, g.id, how);
+    }
   }
 
   #close(t: Tx, g: Given, to: State): void {
