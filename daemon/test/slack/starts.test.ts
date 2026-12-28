@@ -344,3 +344,25 @@ test('slack.names: a busy directory never blocks reading and the next look fills
   assert.ok((await list()).every((of) => of.name !== of.id));
   assert.equal(x.there.asked.filter((a) => a.method === 'users.info' && a.args['user'] === 'U90').length, 1);
 });
+
+test('slack.catch_up: a burst continues from the unread range, without replay or dropping later messages', async (t) => {
+  const { x, account, w } = await ready(t);
+  const keys = Array.from({length: 1500}, (_,n) =>
+    `slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, `Message ${n}`).ts}`);
+  await w.look();
+  keys.push(`slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, 'Later').ts}`);
+  await w.look();
+  await w.look();
+  assert.deepEqual(w.got.map((f) => f.key).sort(), keys.sort());
+});
+
+test('slack.reopen: a look while closed does not discard the first new post after reopening', async (t) => {
+  const { x, account, w } = await ready(t);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.there.say('C0TEAM', DANA, 'While closed');
+  assert.deepEqual(await w.look(), []);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(1000);
+  const next = x.there.say('C0TEAM', DANA, 'After reopening');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
+});
