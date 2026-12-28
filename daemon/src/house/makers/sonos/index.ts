@@ -88,6 +88,8 @@ interface Changes {
 }
 type Attempt = SonosWish & { changes: Changes };
 type Skip = { said: Promise<Said>; changes: Changes };
+/** A join affects the group being left as well as the one being checked for playback. */
+type CheckedGroup = { refs: string[]; affected: string[] };
 
 function changed(c: Changes): boolean {
   return c.lower.size + c.unsure.size > 0 || c.station !== undefined;
@@ -251,9 +253,12 @@ export class Sonos {
     return mine;
   }
   async #act(send: AskPlayer, wish: SonosWish): Promise<SonosDone> {
-    const ask: AskPlayer = (ref, q, what) => {
-      if (what === 'act') this.#ours([ref]);
-      return send(ref, q, what);
+    const ask: AskPlayer = (ref, q, what, affected = [ref]) => {
+      if (what === 'question') return send(ref, q, what);
+      // The owner can mark a follower while the leader waits for its turn.
+      const beforeSend = () => this.#ours(affected);
+      beforeSend();
+      return send(ref, { ...q, beforeSend }, what);
     };
     const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() } };
     const p = new Player(w.ref, ask);
@@ -326,13 +331,15 @@ export class Sonos {
         : 'refused';
     }
     if (value === 'alone') {
+      let affected: string[] = [];
       const isAlone = async (): Promise<boolean> => {
         const group = groupFor(await p.groups(), p.ref);
         if (group === undefined) throw new ConnectionError('bad_answer');
-        this.#ours([group.lead, ...refsOf([group])]);
+        affected = [group.lead, ...refsOf([group])];
+        this.#ours(affected);
         return group.lead === p.ref && group.members.length === 1;
       };
-      return (await isAlone()) ? 'confirmed' : this.#sure(p.standAlone, isAlone);
+      return (await isAlone()) ? 'confirmed' : this.#sure(() => p.standAlone(affected), isAlone);
     }
     const { lead, source } = await this.#playbackGroup(p, ask);
     if (value === 'next') return this.#nextFor(p, lead, ask, w);
@@ -342,8 +349,11 @@ export class Sonos {
     const { value } = w;
     if (value === 'paused') {
       if ((await lead.transport()) === 'paused') return 'confirmed';
-      await this.#group(p, lead);
-      return this.#sure(lead.pause, async () => (await lead.transport()) === 'paused');
+      const { affected } = await this.#group(p, lead);
+      return this.#sure(
+        () => lead.pause(affected),
+        async () => (await lead.transport()) === 'paused',
+      );
     }
     if (value !== 'playing' && value !== 'radio') return 'refused';
     const choose = value === 'radio' && !isRadio(source.uri);
@@ -352,14 +362,14 @@ export class Sonos {
     const station = choose ? (await p.stations())[0] : undefined;
     if (choose && station === undefined) throw new CannotDo(NO_STATION);
 
-    const refs = await this.#group(p, lead);
+    const { refs } = await this.#group(p, lead);
     const check = () => this.#group(p, lead, refs);
     await this.#allWithin(refs, ask, w, check);
-    await check();
+    let group = await check();
     if (station !== undefined) {
       const take = async (): Promise<void> => {
         try {
-          await lead.take(station.uri, station.meta);
+          await lead.take(group.affected, station.uri, station.meta);
           w.changes.station = 'uncertain';
         } catch (e) {
           if (isSilent(e)) w.changes.station = 'uncertain';
@@ -370,9 +380,12 @@ export class Sonos {
       if (taken !== 'confirmed') return taken;
       w.changes.station = 'selected';
       // Some speakers release their followers on taking a station. No new room may start unchecked.
-      await this.#group(lead, lead, refs, 'station');
+      group = await this.#group(lead, lead, refs, 'station');
     }
-    return this.#sure(lead.play, () => this.#soon(async () => (await lead.transport()) === 'playing'));
+    return this.#sure(
+      () => lead.play(group.affected),
+      () => this.#soon(async () => (await lead.transport()) === 'playing'),
+    );
   }
 
   #nextFor(p: Player, lead: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
@@ -389,13 +402,16 @@ export class Sonos {
     const said = this.#inTurn(`${lead.ref} plays`, async () => {
       // Some begin to play with it.
       const playing = (await lead.transport()) === 'playing';
-      const refs = playing ? undefined : await this.#group(p, lead);
+      const refs = playing ? undefined : (await this.#group(p, lead)).refs;
       const check = () => this.#group(p, lead, refs);
       if (refs !== undefined) await this.#allWithin(refs, ask, w, check);
       const { mark } = await lead.track();
-      await check();
+      const { affected } = await check();
       const isOther = async (): Promise<boolean> => (await lead.track()).mark !== mark;
-      const result = await this.#sure(lead.next, () => this.#soon(isOther));
+      const result = await this.#sure(
+        () => lead.next(affected),
+        () => this.#soon(isOther),
+      );
       // It has taken it. The same title again is one that repeats, and nothing else will ever say so.
       return result === 'sent' ? 'confirmed' : result;
     });
@@ -428,11 +444,11 @@ export class Sonos {
     if (lead.ref === p.ref) return 'confirmed';
     const isThere = async (): Promise<boolean> => (await p.source()).follows === lead.ref;
     if (await isThere()) return 'confirmed';
-    const refs = await this.#group(other, lead, undefined, p);
+    const { refs } = await this.#group(other, lead, undefined, p);
     const check = () => this.#group(other, lead, refs, p);
     await this.#allWithin([p.ref], ask, w, check);
-    await check();
-    return this.#sure(() => p.follow(lead.ref), isThere);
+    const { affected } = await check();
+    return this.#sure(() => p.follow(affected, lead.ref), isThere);
   }
   async #playbackGroup(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
     const playing = await leadOf(p, ask);
@@ -450,7 +466,7 @@ export class Sonos {
     lead: Player,
     checked?: readonly string[],
     move?: Player | 'station',
-  ): Promise<string[]> {
+  ): Promise<CheckedGroup> {
     const groups = await lead.groups();
     const mine = groups.filter((g) => g.lead === lead.ref || g.members.some((m) => m.ref === p.ref));
     const [group] = mine;
@@ -463,20 +479,21 @@ export class Sonos {
       new Set(refs).size !== refs.length
     )
       throw new CannotDo('The speaker group changed.');
+    let affected = refs;
     if (move instanceof Player) {
       const from = groups.filter((g) => g.members.some((m) => m.ref === move.ref));
       const [origin] = from;
       if (from.length !== 1 || origin === undefined || origin === group)
         throw new CannotDo('The speaker group changed.');
-      this.#ours([origin.lead, ...refsOf(from)]);
+      affected = [...refs, origin.lead, ...refsOf(from)];
     }
-    this.#ours(refs);
+    this.#ours(affected);
     if (
       checked !== undefined &&
       (refs.some((ref) => !checked.includes(ref)) || (move !== 'station' && refs.length !== checked.length))
     )
       throw new CannotDo('The speaker group changed.');
-    return refs;
+    return { refs, affected };
   }
   /**
    * Before any of these begins to sound: somebody may have left it louder than the owner allows. Each has a limit of its
@@ -486,7 +503,7 @@ export class Sonos {
     refs: readonly string[],
     ask: AskPlayer,
     w: Attempt,
-    check: () => Promise<string[]>,
+    check: () => Promise<CheckedGroup>,
   ): Promise<void> {
     const [tooLoud, unheard]: [string[], string[]] = [[], []];
     const { lower, unsure } = w.changes;
@@ -502,12 +519,12 @@ export class Sonos {
         const before = await p.volume();
         // A read can come back after the deadline. It must not start a write then.
         if (expired || before <= most) return true;
-        await check();
+        const { affected } = await check();
         if (expired) return true;
         const set = async (): Promise<void> => {
           sent = true;
           try {
-            await p.setVolume(most);
+            await p.setVolume(most, affected);
           } catch (e) {
             if (!isSilent(e)) sent = false;
             throw e;
