@@ -156,7 +156,7 @@ for (const [kind, request, expected = 'open'] of [
     assert.deepEqual(
       [states, mails.taken.length, actions.length, uses],
       expected === 'sent' ? [['sent'], 1, 1, 1] : [['open'], 0, 0, 0],
-      card.notSent,
+      card.notSent ?? request ?? kind,
     );
     assert.deepEqual(
       d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]),

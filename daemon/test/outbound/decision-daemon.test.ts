@@ -78,7 +78,8 @@ for (const said of [
     const card = await draft(3, said);
     const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
     const actions = d.rows('SELECT id FROM actions');
-    assert.deepEqual([card.state, mails.taken.length, actions.length, uses], ['sent', 1, 1, 1], card.notSent);
+    const outcome = [card.state, mails.taken.length, actions.length, uses];
+    assert.deepEqual(outcome, ['sent', 1, 1, 1], card.notSent ?? said);
   });
 
 for (const said of [
