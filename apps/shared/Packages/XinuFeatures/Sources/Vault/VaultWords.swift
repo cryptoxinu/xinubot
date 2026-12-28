@@ -224,6 +224,12 @@ enum VaultWords {
 
   static let savedElsewhere =
     "It belongs to something that only another of your devices can show. You find it in the vault there."
+  static let savedUnseen =
+    "It belongs to something that none of your devices can show now. The vault can show it on all of them again, with one \(Compat.isPhone ? "Face ID" : "Touch ID")."
+  /// Nobody could count what goes out of sight. The device may go all the same.
+  static func notCounted(on device: String) -> String {
+    "It is not known now whether something in your vault can be seen only on \(device). What is in the vault stays saved, and the vault then says how many things none of your devices shows."
+  }
   static func onlyThere(_ count: Int) -> String { only(count, on: "that device") }
   static func onlyHere(_ count: Int) -> String { only(count, on: "this \(Compat.deviceWord)") }
   private static func only(_ count: Int, on device: String) -> String {

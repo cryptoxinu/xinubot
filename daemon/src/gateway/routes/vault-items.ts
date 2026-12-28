@@ -39,7 +39,7 @@ import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
-import { leftUnseen, showUnseen } from '../../vault/unseen.ts';
+import { claimTyped, isLost, leftUnseen, showUnseen } from '../../vault/unseen.ts';
 import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
@@ -353,7 +353,10 @@ export function mountVaultItems(p: Parts): void {
           body: chipFits(t, its.item, card.threadId) ? { ...card.body, saved: its } : card.body,
           ...{ state: 'resolved', resolvedBy: c.deviceId },
         });
-      } else vaultChanged(t, its, saved.version);
+      } else {
+        claimTyped(t, its.item, h().clock.now());
+        vaultChanged(t, its, saved.version);
+      }
       p.devices.ownerActed(t, c.deviceId);
       return {
         status: 200,
@@ -375,7 +378,7 @@ export function mountVaultItems(p: Parts): void {
       // It is saved, whether or not this device may know what the item looks like now.
       const isShown = new Visibility(t, c.deviceId).vault(item);
       return asJson({
-        ...(isShown ? { chip: its } : {}),
+        ...(isShown ? { chip: its } : isLost(t, item) ? { unseen: true } : {}),
         ...(version === undefined ? {} : { version }),
         ...(messageId === undefined ? {} : { messageId }),
         ...(runId === undefined ? {} : { runId }),

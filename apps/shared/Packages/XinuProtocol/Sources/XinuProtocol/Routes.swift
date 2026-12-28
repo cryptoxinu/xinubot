@@ -10494,7 +10494,7 @@ public struct FillAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, since a new value came that the owner did not sign for (`renewed` names those among them), or since the device that signed it was removed or set up again (`deviceGone`). `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. Of neither is more said here than the number (R-691).
+/// `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, since a new value came that the owner did not sign for (`renewed` names those among them), or since the device that signed it was removed or set up again (`deviceGone`). `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. `notYours`: the same of what came only from a device that the owner said was not theirs, for `POST /vault/throw-away` or `POST /vault/show`. Of none of these is more said here than the number (R-691).
 public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var items: [VaultItem]
   public var setUp: Bool
@@ -10510,8 +10510,9 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var deviceGone: [ItemId]?
   public var elsewhere: Int?
   public var unseen: VaultUnseen?
+  public var notYours: VaultUnseen?
 
-  public init(items: [VaultItem], setUp: Bool, closed: Bool? = nil, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil, renewed: [ItemId]? = nil, deviceGone: [ItemId]? = nil, elsewhere: Int? = nil, unseen: VaultUnseen? = nil) {
+  public init(items: [VaultItem], setUp: Bool, closed: Bool? = nil, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil, renewed: [ItemId]? = nil, deviceGone: [ItemId]? = nil, elsewhere: Int? = nil, unseen: VaultUnseen? = nil, notYours: VaultUnseen? = nil) {
     self.items = items
     self.setUp = setUp
     self.closed = closed
@@ -10526,6 +10527,7 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
     self.deviceGone = deviceGone
     self.elsewhere = elsewhere
     self.unseen = unseen
+    self.notYours = notYours
   }
 
   public enum Paper: OpenEnum {
@@ -10580,6 +10582,19 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// Just the things that `notYours` of the list counted. Nobody has seen them, so no name of them stands here.
+public struct VaultThrowAwayRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var items: Int
+  public var digest: String
+
+  public init(clientOpId: ClientOpId, items: Int, digest: String) {
+    self.clientOpId = clientOpId
+    self.items = items
+    self.digest = digest
   }
 }
 
@@ -10900,16 +10915,18 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Without `chip` it is saved, and only another device can show it. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
+/// Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
 public struct VaultAddAnswer: Codable, Sendable, Equatable {
   public var chip: VaultChip?
+  public var unseen: Bool?
   public var version: Int?
   public var messageId: MessageId?
   public var runId: RunId?
   public var leftOut: [String]?
 
-  public init(chip: VaultChip? = nil, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
+  public init(chip: VaultChip? = nil, unseen: Bool? = nil, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
     self.chip = chip
+    self.unseen = unseen
     self.version = version
     self.messageId = messageId
     self.runId = runId
@@ -11332,7 +11349,7 @@ public struct RevokeRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// `vault`: so many things in the vault can be seen on this device alone. Without it there are none.
+/// `vault`: so many things in the vault can be seen on this device alone. Without it the device that asks is not told: it is a command line, or the owner is still asked about it.
 public struct DeviceWorkAnswer: Codable, Sendable, Equatable {
   public var work: [DeviceWork]
   public var vault: Int?
@@ -12009,6 +12026,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/vault/locks", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/locks", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/rekey", auth: .device, approvalKey: ["vault_rekey"], mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/throw-away", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/show", auth: .device, approvalKey: ["vault_show"], mutation: true, transient: false),
     Route(method: "POST", path: "/vault/device", auth: .device, approvalKey: ["vault_device"], mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/vault", auth: .device, approvalKey: nil, mutation: true, transient: false),

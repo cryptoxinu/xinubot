@@ -111,6 +111,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
+  'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',
   'POST /vault/setup': 'refused',
   'POST /vault/device': 'refused',

@@ -231,6 +231,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /vault/items/{id}/put-back': 'write',
   'POST /vault/items/{id}/use': 'write',
   'POST /vault/items/{id}/forget': 'write',
+  'POST /vault/throw-away': 'write',
   'POST /vault/save': 'write',
   'GET /vault/items': 'read',
   'GET /vault/items/{id}': 'read',

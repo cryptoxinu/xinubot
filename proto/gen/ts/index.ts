@@ -6941,7 +6941,7 @@ export interface FillAnswer {
   kept?: boolean;
 }
 
-/** `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, since a new value came that the owner did not sign for (`renewed` names those among them), or since the device that signed it was removed or set up again (`deviceGone`). `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. Of neither is more said here than the number (R-691). */
+/** `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, since a new value came that the owner did not sign for (`renewed` names those among them), or since the device that signed it was removed or set up again (`deviceGone`). `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. `notYours`: the same of what came only from a device that the owner said was not theirs, for `POST /vault/throw-away` or `POST /vault/show`. Of none of these is more said here than the number (R-691). */
 export interface VaultItemsAnswer {
   items: VaultItem[];
   setUp: boolean;
@@ -6957,6 +6957,14 @@ export interface VaultItemsAnswer {
   deviceGone?: ItemId[];
   elsewhere?: number;
   unseen?: VaultUnseen;
+  notYours?: VaultUnseen;
+}
+
+/** Just the things that `notYours` of the list counted. Nobody has seen them, so no name of them stands here. */
+export interface VaultThrowAwayRequest {
+  clientOpId: ClientOpId;
+  items: number;
+  digest: string;
 }
 
 export interface VaultUnseen {
@@ -7097,9 +7105,10 @@ export interface VaultAddRequest {
   words?: VaultGivenWords;
 }
 
-/** Without `chip` it is saved, and only another device can show it. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+/** Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
 export interface VaultAddAnswer {
   chip?: VaultChip;
+  unseen?: boolean;
   version?: number;
   messageId?: MessageId;
   runId?: RunId;
@@ -7265,7 +7274,7 @@ export interface RevokeRequest {
   stop?: boolean;
 }
 
-/** `vault`: so many things in the vault can be seen on this device alone. Without it there are none. */
+/** `vault`: so many things in the vault can be seen on this device alone. Without it the device that asks is not told: it is a command line, or the owner is still asked about it. */
 export interface DeviceWorkAnswer {
   work: DeviceWork[];
   vault?: number;
@@ -9281,6 +9290,7 @@ export const ROUTES = {
   "GET /vault/locks": {"method":"GET","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/locks": {"method":"POST","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/rekey": {"method":"POST","path":"/vault/rekey","auth":"device","approvalKey":["vault_rekey"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /vault/throw-away": {"method":"POST","path":"/vault/throw-away","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/show": {"method":"POST","path":"/vault/show","auth":"device","approvalKey":["vault_show"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /vault/device": {"method":"POST","path":"/vault/device","auth":"device","approvalKey":["vault_device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /secrets/vault": {"method":"POST","path":"/secrets/vault","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

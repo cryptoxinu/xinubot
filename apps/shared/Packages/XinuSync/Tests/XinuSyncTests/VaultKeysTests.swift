@@ -76,8 +76,34 @@ import XinuVaultBox
     let given = VaultGivenItem(
       kind: .login, site: "https://shop.example",
       fields: [VaultGivenField(name: "password", value: "Trout77!x")], space: "personal")
-    let chip = try await workspace.secrets.add(given) { _ in "Again" }
-    #expect(chip == nil)
+    #expect(
+      try await workspace.secrets.add(given) { _ in "Again" }
+        == VaultSaved(chip: nil, isUnseen: false))
+    // The other device is gone, so nobody can be sent there.
+    await daemon.turn { $0.room.losesSaved = true }
+    #expect(
+      try await workspace.secrets.add(given) { _ in "Again" }
+        == VaultSaved(chip: nil, isUnseen: true))
+  }
+
+  /// What a device left that was never the owner's goes without a signature, and only what was counted (R-691).
+  @Test func whatAStrangerLeftIsThrownAwayUnseen() async throws {
+    let (device, workspace) = try await first()
+    let desk: VaultDesk = workspace.secrets
+    await daemon.turn {
+      $0.room.unseen = [login("itm_8")]
+      $0.room.notYours = [login("itm_9")]
+    }
+    desk.refresh()
+    try await eventually("it is counted") { desk.content.notYours?.items == 1 }
+    let counted = try #require(desk.content.notYours)
+    await daemon.turn { $0.room.notYours.append(login("itm_10")) }
+    await #expect(throws: VaultProblem.changed) { try await desk.throwAway(counted) }
+    desk.refresh()
+    try await eventually("it is counted again") { desk.content.notYours?.items == 2 }
+    try await desk.throwAway(try #require(desk.content.notYours))
+    #expect(desk.content.notYours == nil && desk.content.unseen?.items == 1)
+    #expect(desk.content.items.map(\.id) == ["itm_1"] && prompts(device).isEmpty)
   }
 
   // MARK: Another device

@@ -51,9 +51,17 @@
     /// What only another device can see, and what none can any more.
     var elsewhere: [VaultItem] = []
     var unseen: [VaultItem] = []
-    /// An item that is typed in anew belongs to another device.
+    /// What a device left that was never the owner's.
+    var notYours: [VaultItem] = []
+    /// An item that is typed in anew belongs to another device, or to one that is gone.
     var hidesSaved = false
-    var digest: String { "d\(unseen.map(\.id).joined(separator: ","))" }
+    var losesSaved = false
+    static func counted(_ items: [VaultItem]) -> VaultUnseen? {
+      items.isEmpty
+        ? nil
+        : VaultUnseen(
+          items: items.count, digest: "d\(items.map(\.id).joined(separator: ","))")
+    }
     /// New locks that wait for a new key.
     var waiting: [ItemId: VaultWrap] = [:]
     /// Somebody puts something in, just before the locks are handed in.
@@ -479,8 +487,7 @@
         renewed: room.renewed.isEmpty ? nil : room.renewed.sorted(),
         deviceGone: room.deviceGone.isEmpty ? nil : room.deviceGone.sorted(),
         elsewhere: room.elsewhere.isEmpty ? nil : room.elsewhere.count,
-        unseen: room.unseen.isEmpty
-          ? nil : VaultUnseen(items: room.unseen.count, digest: room.digest))
+        unseen: FakeVault.counted(room.unseen), notYours: FakeVault.counted(room.notYours))
     }
 
     /// What was typed under the lock becomes a message with a stand-in where the value was.
@@ -501,11 +508,15 @@
     }
 
     func showUnseen(_ signed: OwnerVaultShow) throws {
-      guard signed.items == room.unseen.count, signed.digest == room.digest, signed.items > 0 else {
+      let said = VaultUnseen(items: signed.items, digest: signed.digest)
+      let shown: [VaultItem]
+      if said == FakeVault.counted(room.unseen) {
+        (shown, room.unseen) = (room.unseen, [])
+      } else if said == FakeVault.counted(room.notYours) {
+        (shown, room.notYours) = (room.notYours, [])
+      } else {
         throw refusal(.conflict)
       }
-      let shown = room.unseen
-      room.unseen = []
       for item in shown {
         try keep(item, [(name: "password", secret: true, value: "made up")])
       }
@@ -513,7 +524,9 @@
 
     /// `POST /secrets/vault`. The title is made from the kind, as the real one does without a better one.
     func add(_ request: VaultAddRequest) throws -> VaultAddAnswer {
-      if room.hidesSaved { return VaultAddAnswer(version: 2) }
+      if room.hidesSaved || room.losesSaved {
+        return VaultAddAnswer(unseen: room.losesSaved ? true : nil, version: 2)
+      }
       let kind = request.item?.kind ?? .login
       let known = ["user", "expiry", "routing", "network"]
       let values =

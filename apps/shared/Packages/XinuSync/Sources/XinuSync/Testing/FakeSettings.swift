@@ -93,6 +93,8 @@
     public var work: [DeviceId: [DeviceWork]] = [:]
     /// How many things in the vault can be seen on it alone.
     public var onlyThere: [DeviceId: Int] = [:]
+    /// Otherwise the device that asks is not told how many.
+    public var countsVault = true
     /// Devices whose approval key is dead or that never had one.
     public var cannotApprove: Set<DeviceId> = []
     /// Devices that no notice reaches.
@@ -246,7 +248,8 @@
       case _ where words.first == "devices" && words.last == "work":
         return try json(
           DeviceWorkAnswer(
-            work: settings.work[words[1]] ?? [], vault: settings.onlyThere[words[1]]))
+            work: settings.work[words[1]] ?? [],
+            vault: settings.countsVault ? settings.onlyThere[words[1]] ?? 0 : nil))
       case ["policy"]:
         return try plain(rules)
       case ["usage"]: return try plain(usage)

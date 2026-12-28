@@ -119,7 +119,7 @@ struct VaultRows: View {
             .padding(.top, Space.page)
         }
       } else if content.items.isEmpty {
-        if content.elsewhere > 0 || content.unseen != nil {
+        if content.elsewhere > 0 || content.unseen != nil || content.notYours != nil {
           nothing(
             "Nothing to show here", "What is in your vault can’t be seen on this device.")
         } else {
@@ -264,6 +264,8 @@ struct VaultPlaceView: View {
             VaultAdd(workspace: workspace) {
               opened = $0
               isAdding = false
+            } review: {
+              stage.surface = SurfaceRoute(surface: VaultUnseenSheet.id)
             }
           } else if let opened {
             VaultItemPage(id: opened, workspace: workspace, bots: roster.faces) {

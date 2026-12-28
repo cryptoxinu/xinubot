@@ -30,6 +30,8 @@ public struct VaultContent: Sendable, Equatable {
   public var elsewhere = 0
   /// What no device can see any more, until the owner shows it.
   public var unseen: VaultUnseen?
+  /// The same of what only a device left that was never the owner's.
+  public var notYours: VaultUnseen?
   /// Goes up with each event about an item or about who opens the vault, so that the list is read again.
   public var changes = 0
 
@@ -162,6 +164,7 @@ private func vaultContent(_ db: Database) throws -> VaultContent {
       (content.isClosed, content.renewed) = (answer.closed == true, Set(answer.renewed ?? []))
       content.deviceGone = Set(answer.deviceGone ?? [])
       (content.elsewhere, content.unseen) = (answer.elsewhere ?? 0, answer.unseen)
+      content.notYours = answer.notYours
     }
   }
   return content

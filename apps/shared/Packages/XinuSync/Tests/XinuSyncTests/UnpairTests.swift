@@ -56,13 +56,24 @@ import XinuProtocol
 
   /// Before it goes the owner hears how many things in the vault nobody could see after that (R-691).
   @Test func itCountsWhatOnlyItCanSeeBeforeItGoes() async throws {
-    let device = try await Device(daemon, id: "dev_1")
-    #expect(await device.client.seenOnlyHere() == 0, "it is not open yet")
+    let device = try await Device(daemon, id: "dev_1", clock: ContinuousClock())
+    #expect(await device.client.seenOnlyHere() == nil, "it is not open yet")
     _ = try await device.open()
     #expect(await device.client.seenOnlyHere() == 0)
     await daemon.set { $0.onlyThere = ["dev_1": 2, "dev_2": 5] }
     #expect(await device.client.seenOnlyHere() == 2)
     #expect(await revokes().isEmpty)
+    await daemon.set { $0.countsVault = false }
+    #expect(await device.client.seenOnlyHere() == nil, "not told is not none")
+  }
+
+  /// A device that is lost goes at once, also when the Mac takes its time to count.
+  @Test func aCountThatDoesNotComeHoldsNothingUp() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    _ = try await device.open()
+    await daemon.turn { $0.holds = "/devices/dev_1/work" }
+    #expect(await device.client.seenOnlyHere() == nil)
+    await daemon.letGo()
   }
 
   /// The phone may be about to be given away.

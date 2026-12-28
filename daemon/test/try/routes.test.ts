@@ -53,6 +53,7 @@ const CLOSED: readonly string[] = [
     'POST /vault/items/{id}/put-back',
     'POST /vault/items/{id}/use',
     'POST /vault/items/{id}/forget',
+    'POST /vault/throw-away',
     'POST /vault/save',
     'GET /vault/items',
     'GET /vault/items/{id}',

@@ -1381,6 +1381,12 @@
           throw refusal(.approvalMismatch)
         }
         try showUnseen(signed)
+      case ("vault", "throw-away"):
+        let said = try read(VaultThrowAwayRequest.self, body)
+        guard
+          VaultUnseen(items: said.items, digest: said.digest) == FakeVault.counted(room.notYours)
+        else { throw refusal(.conflict) }
+        room.notYours = []
       case ("vault", "put-back") where chipped[words[2]] == nil:
         try room.putBack(words[2], read(VaultPutBackRequest.self, body).words)
         append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)

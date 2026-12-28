@@ -101,6 +101,25 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(surface == VaultUnseenSheet.id && Catalog(registrations).hasSurface(surface))
   }
 
+  /// It says where they came from, and comes before what was the owner's.
+  @Test func whatAStrangerLeftIsSaidAsThat() {
+    let left = content {
+      $0.isSetUp = false
+      ($0.unseen, $0.notYours) = (
+        VaultUnseen(items: 2, digest: "ab"), VaultUnseen(items: 1, digest: "cd")
+      )
+    }
+    let calls = VaultCall.all(left, devices, canApprove: false)
+    #expect(calls == [.notYours(1), .unseen(2)])
+    #expect(calls[0].words.title == "One thing came from a device that wasn’t yours")
+    #expect(calls.map(\.route?.surface) == [VaultUnseenSheet.id, VaultUnseenSheet.id])
+    #expect(calls[0].route != calls[1].route)
+    #expect(UnseenView.strangeLine(1, mayShow: true).contains("throw it away. If you want to look"))
+    // Only what another device still shows is to be looked for there.
+    #expect(VaultWords.savedUnseen != VaultWords.savedElsewhere)
+    #expect(!VaultWords.savedUnseen.contains("another"))
+  }
+
   @Test func onlyAReadyKeyIsOfferedForRecovery() throws {
     for known in [devices, []] {
       let ready = content { $0.opens = false }
@@ -373,6 +392,16 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
         VaultCalls(calls: [.unseen(3)], read: {}) { _ in }
         UnseenView(count: 3, mayShow: true)
         UnseenView.button(3) {}
+      })
+  }
+
+  @Test(arguments: Self.sizes) func notYours(size: DynamicTypeSize) {
+    expectAlike(
+      "not-yours", size,
+      VStack(spacing: Space.page) {
+        VaultCalls(calls: [.notYours(1)], read: {}) { _ in }
+        UnseenView(count: 1, mayShow: true, isStrange: true)
+        StrangeActs(count: 1, show: {}) {}
       })
   }
 

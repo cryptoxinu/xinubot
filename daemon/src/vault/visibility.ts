@@ -26,6 +26,23 @@ export function vaultTalk(r: Reader, item: string, version?: number): string | n
   return typeof row?.['talk'] === 'string' ? row['talk'] : null;
 }
 
+/**
+ * The talks of the items that were removed, as their last row in the audit log says it: nothing else is left of them. One
+ * of which nobody knew the talk is not among them.
+ */
+export const removedTalks = (r: Reader): ReadonlyMap<string, string> =>
+  new Map(
+    r
+      .prepare(
+        `SELECT json_extract(body, '$.item') AS item, json_extract(body, '$.talk') AS talk FROM audit_log
+         WHERE kind IN ('vault', 'purge') AND json_type(body, '$.talk') = 'text' ORDER BY n`,
+      )
+      .all()
+      .map((x) => [String(x['item']), String(x['talk'])]),
+  );
+/** For the row of its removal. */
+export const asRemoved = (talk: string | null): { talk?: string } => (talk === null ? {} : { talk });
+
 export const showsVault = (talk: unknown, shows: (threadId: string) => boolean): boolean =>
   typeof talk === 'string' && (talk === '' || shows(talk));
 
@@ -48,19 +65,18 @@ export function chipFits(r: Reader, item: string, thread: string): boolean {
   return talk === '' || talk === thread;
 }
 
-const SOURCE = "coalesce(json_extract(payload, '$.messageId'), json_extract(payload, '$.cardId'))";
+/** A talk that was written down earlier. One that is gone since shows nothing. */
+export const showsNoted = (r: Reader, talk: string, shows: (thread: string) => boolean): boolean =>
+  talk === '' || (r.prepare('SELECT 1 FROM threads WHERE id = ?').get([talk]) !== undefined && shows(talk));
 
-function recorded(r: Reader, talk: string, shows: (thread: string) => boolean): boolean {
-  if (talk === '') return true;
-  return r.prepare('SELECT 1 FROM threads WHERE id = ?').get([talk]) !== undefined && shows(talk);
-}
+const SOURCE = "coalesce(json_extract(payload, '$.messageId'), json_extract(payload, '$.cardId'))";
 
 /** Whether the chip of this event may be shown. One that does not say for whom its chip was is shown to nobody. */
 export function showsVaultEvent(r: Reader, seq: number, shows: (thread: string) => boolean): boolean {
   const talk = r.prepare('SELECT vault_chip_thread FROM events WHERE seq = ?').get([seq])?.[
     'vault_chip_thread'
   ];
-  return typeof talk === 'string' && recorded(r, talk, shows);
+  return typeof talk === 'string' && showsNoted(r, talk, shows);
 }
 
 /** Put Back can turn either a pending take or a repeat into "new". Only the save remembers
@@ -89,6 +105,6 @@ export function showsStandIn(
     .all([source, item, Number(take['version'])]);
   return (
     saves.length > 0 &&
-    saves.every(({ vault_chip_thread: talk }) => typeof talk === 'string' && recorded(r, talk, shows))
+    saves.every(({ vault_chip_thread: talk }) => typeof talk === 'string' && showsNoted(r, talk, shows))
   );
 }

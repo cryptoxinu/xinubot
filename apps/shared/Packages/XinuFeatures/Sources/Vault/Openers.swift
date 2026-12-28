@@ -75,8 +75,8 @@ private struct OpenersSheet: View {
   @State private var isBusy = false
   @State private var problem: String?
   @State private var removing: Opener?
-  /// So many things can be seen on that device alone.
-  @State private var onlyThere = 0
+  /// So many things can be seen on that device alone. Nil: it is not known.
+  @State private var onlyThere: Int?
   @State private var isStartingOver = false
   @Environment(VaultDesk.self) private var desk: VaultDesk?
 
@@ -97,6 +97,7 @@ private struct OpenersSheet: View {
       titleVisibility: .visible, presenting: removing
     ) { opener in
       Button("Remove", role: .destructive) { lose(opener) }
+      if onlyThere == nil { Button("Look again") { ask(opener) } }
     } message: { _ in
       Text(verbatim: OpenersView.removal(opens: desk?.content.opens == true, onlyThere: onlyThere))
     }
@@ -146,7 +147,7 @@ private struct OpenersSheet: View {
     guard let desk, !isBusy else { return }
     isBusy = true
     Task {
-      onlyThere = await desk.seenOnly(on: opener.id) ?? 0
+      onlyThere = await desk.seenOnly(on: opener.id)
       isBusy = false
       removing = opener
     }
@@ -182,8 +183,9 @@ struct OpenersView: View {
   let act: (Opener) -> Void
   let remove: (Opener) -> Void
 
-  static func removal(opens: Bool, onlyThere: Int = 0) -> String {
+  static func removal(opens: Bool, onlyThere: Int? = 0) -> String {
     let ends = removal(opens)
+    guard let onlyThere else { return "\(ends) \(VaultWords.notCounted(on: "that device"))" }
     guard onlyThere > 0 else { return ends }
     return "\(ends) \(VaultWords.onlyThere(onlyThere)). \(VaultWords.afterRemoval(onlyThere))"
   }

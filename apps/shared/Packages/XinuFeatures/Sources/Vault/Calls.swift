@@ -16,6 +16,8 @@ enum VaultCall: Equatable, Identifiable {
   case closed
   /// So many can’t be seen on any device any more.
   case unseen(Int)
+  /// So many came from a device that was never the owner's.
+  case notYours(Int)
   /// So many were on "Always".
   case turnOn(Int, Why)
   /// The recovery key is there and opens nothing yet.
@@ -57,6 +59,7 @@ enum VaultCall: Equatable, Identifiable {
     case .waits: "waits"
     case .closed: "closed"
     case .unseen: "unseen"
+    case .notYours: "not_yours"
     case .turnOn: "turn_on"
     case .paper: "paper"
     case .removed: "removed"
@@ -69,8 +72,13 @@ enum VaultCall: Equatable, Identifiable {
   ) -> [VaultCall] {
     let last = removed.map { VaultCall.removed($0.title, $0.backups) }
     // Also before the set-up, and on a device that opens nothing: those things are saved all the same.
-    let unseen = content.isRead ? content.unseen.map { VaultCall.unseen($0.items) } : nil
-    return [last, unseen].compactMap { $0 } + waiting(content, devices, canApprove)
+    let hidden =
+      content.isRead
+      ? [
+        content.notYours.map { VaultCall.notYours($0.items) },
+        content.unseen.map { VaultCall.unseen($0.items) },
+      ] : []
+    return ([last] + hidden).compactMap { $0 } + waiting(content, devices, canApprove)
   }
 
   private static func waiting(
@@ -119,6 +127,12 @@ enum VaultCall: Equatable, Identifiable {
         count == 1
           ? "It is still saved. You can show it on all of them."
           : "They are still saved. You can show them on all of them.", "Review", "eye.slash"
+      )
+    case .notYours(let count):
+      (
+        UnseenView.title(count, isStrange: true),
+        "None of your devices shows \(count == 1 ? "it" : "them"). You can throw \(count == 1 ? "it" : "them") away.",
+        "Review", "eye.slash"
       )
     case .turnOn(let count, let why):
       (
@@ -170,7 +184,9 @@ enum VaultCall: Equatable, Identifiable {
   var route: SurfaceRoute? {
     switch self {
     case .asks, .waits, .closed, .paper: SurfaceRoute(surface: VaultOpeners.id)
-    case .unseen: SurfaceRoute(surface: VaultUnseenSheet.id)
+    case .notYours: SurfaceRoute(surface: VaultUnseenSheet.id)
+    case .unseen:
+      SurfaceRoute(surface: VaultUnseenSheet.id, parameters: [VaultUnseenSheet.own: "true"])
     case .turnOn: SurfaceRoute(surface: VaultTurnOn.id)
     case .removed: nil
     }

@@ -58,6 +58,9 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /vault/items/{id}/use': NOT_DONE,
   'POST /vault/save': NOT_DONE,
   'POST /vault/ask': 'only a device that approves, once the vault has a key of the owner',
+  'POST /vault/show': 'only for what no device can see any more, and here there is nothing of that',
+  'POST /vault/throw-away':
+    'only for what a device left that was not the owner’s, and here there is nothing of that',
   'POST /house/act': NOT_DONE,
   'POST /house/find': NOT_DONE,
   'DELETE /house/devices/{id}': NOT_DONE,

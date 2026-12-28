@@ -938,6 +938,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "StageFieldAnswer": StageFieldAnswer.self,
   "FillAnswer": FillAnswer.self,
   "VaultItemsAnswer": VaultItemsAnswer.self,
+  "VaultThrowAwayRequest": VaultThrowAwayRequest.self,
   "VaultUnseen": VaultUnseen.self,
   "VaultItemAnswer": VaultItemAnswer.self,
   "VaultKeysQuery": VaultKeysQuery.self,

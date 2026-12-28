@@ -121,10 +121,11 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput, DeviceWorkAnswer>('GET /devices/{id}/work', {
     handle(t, { params }, c) {
       const { id } = known(t, params['id'] ?? '');
-      const vault = onlyOn(t, id);
+      // The number is for whoever may take the device away: one of the owner's in an app, or the device itself.
+      const isTold = c.kind !== 'cli' && (id === c.deviceId || !isHeld(t, c.deviceId));
       return {
         status: 200,
-        response: { work: workOf(t, id, c.deviceId), ...(vault === 0 ? {} : { vault }) },
+        response: { work: workOf(t, id, c.deviceId), ...(isTold ? { vault: onlyOn(t, id) } : {}) },
       };
     },
   });

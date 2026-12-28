@@ -370,7 +370,12 @@ struct PlaceView: View {
       } else {
         VaultPlaceView(workspace: workspace, roster: roster, stage: stage, opened: id, go: go)
       }
-    case .vaultAdd: VaultAdd(workspace: workspace) { replace($0.map(Place.vaultItem) ?? .vault) }
+    case .vaultAdd:
+      VaultAdd(workspace: workspace) {
+        replace($0.map(Place.vaultItem) ?? .vault)
+      } review: {
+        stage.surface = SurfaceRoute(surface: VaultUnseenSheet.id)
+      }
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)

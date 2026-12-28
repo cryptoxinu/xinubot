@@ -5,7 +5,14 @@ import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 import { chip, visibleBlocks } from '../vault/chip.ts';
 import { isReminder } from '../vault/restore.ts';
-import { showsStandIn, showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
+import {
+  removedTalks,
+  showsNoted,
+  showsStandIn,
+  showsVault,
+  showsVaultEvent,
+  vaultTalk,
+} from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -38,6 +45,7 @@ export class Visibility {
   #all: boolean | null = null;
   /** Where a version came from. A replay of many saves asks it of the same few again and again. */
   readonly #talks = new Map<string, string | null>();
+  #removed: ReadonlyMap<string, string> | null = null;
 
   constructor(r: Reader, deviceId: string) {
     this.#r = r;
@@ -161,6 +169,23 @@ export class Visibility {
   /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
   file(path: string, o: { before?: boolean } = {}): boolean {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
+  }
+
+  /**
+   * A row of the audit log. One about something in the vault is for the devices that see it, and once it is removed for
+   * those that saw it last. The others learn how many such things there are, and no more (R-691).
+   */
+  audit({ kind, body }: { kind: string; body: Json }): boolean {
+    if (!this.object(body)) return false;
+    if (!isObject(body) || (kind !== 'vault' && kind !== 'purge')) return true;
+    const items = Array.isArray(body['items']) ? body['items'] : [body['item']];
+    return items.every((x) => typeof x !== 'string' || this.vault(x) || this.#sawLast(x));
+  }
+  #sawLast(item: string): boolean {
+    if (chip(this.#r, item) !== null) return false;
+    this.#removed ??= removedTalks(this.#r);
+    const talk = this.#removed.get(item);
+    return talk !== undefined && showsNoted(this.#r, talk, (id) => this.thread(id));
   }
 
   /** Whether a JSON object, an event's payload or the body of an audit row, is about a thread that is shown. */
