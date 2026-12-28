@@ -273,8 +273,9 @@ test('x.review: the first restart keeps a later destination beyond two split cor
     const split = tx.prepare('UPDATE x_post_versions SET original_id = ?, revision = ? WHERE post_id = ?');
     split.run([second, 0, second]);
     split.run([second, 1, third]);
-    tx.prepare('INSERT INTO x_post_versions (post_id, original_id, revision, created_at) VALUES (?, ?, 1, 0)')
-      .run([last.id, first.id]);
+    const add =
+      'INSERT INTO x_post_versions (post_id, original_id, revision, created_at) VALUES (?, ?, 1, 0)';
+    tx.prepare(add).run([last.id, first.id]);
   });
   await x.d.phone.snapshot();
   await x.process();
