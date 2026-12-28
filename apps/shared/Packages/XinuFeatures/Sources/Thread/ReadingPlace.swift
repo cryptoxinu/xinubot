@@ -28,6 +28,7 @@ struct ReadingPlace: Equatable, Sendable {
   private var telling: Task<Void, Never>?
   private var pending: (@MainActor () -> Void)?
   private var leaving: [String: Span] = [:]
+  private var before: [String: Span] = [:]
   private var watched: (row: String, tell: @MainActor () -> Void)?
 
   /// The place in a talk of these rows.
@@ -40,10 +41,15 @@ struct ReadingPlace: Equatable, Sendable {
     return nil
   }
 
-  /// The first of these rows that is in view, by its place in the talk.
+  /// The Mac may report the new rows or discard the old ones before reporting the length of the page.
+  func beforePage(nearTop: Bool) { before = nearTop ? spans : [:] }
+
+  /// Only a row that survives the insertion can tell how far the page moved it.
   func row(in items: [TimelineItem], room: CGFloat) -> KeptPlace.Row? {
+    let layout = before.isEmpty ? spans : before
+    defer { before = [:] }
     for item in items {
-      if let span = spans[item.id], span.bottom > 0, span.top < room {
+      if let span = layout[item.id], span.bottom > 0, span.top < room {
         return KeptPlace.Row(id: item.id, at: span.at)
       }
     }

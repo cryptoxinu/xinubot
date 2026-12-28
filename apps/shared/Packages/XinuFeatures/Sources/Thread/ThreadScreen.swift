@@ -205,7 +205,9 @@ public struct ThreadScreen: View {
   }
 
   private var rows: some View {
-    ScrollView {
+    // Match a geometry report to the rows it laid out, even if the store already delivered another page.
+    let oldest = model.content.all.first?.id
+    return ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
           TimelineRowView(
@@ -309,7 +311,7 @@ public struct ThreadScreen: View {
         length: geometry.contentSize.height, y: geometry.contentOffset.y,
         top: geometry.contentInsets.top)
     } action: { old, edges in
-      keepPlace(old, edges)
+      keepPlace(old, edges, oldest: oldest)
       isAtEnd = edges.isAtEnd
       isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
@@ -326,9 +328,13 @@ public struct ThreadScreen: View {
         position.scrollTo(edge: .bottom)
       }
       loadOlder(near: edges.y)
-      if let desk {
+      if desk != nil || (!Compat.isPhone && place.row != nil) {
         inView.settle {
-          guard wanted == nil else { return }
+          if place.row != nil {
+            place.finishLayout()
+            if place.row == nil { inView.unwatch() }
+          }
+          guard let desk, wanted == nil else { return }
           inView.remember(model.id, in: desk, items: model.items, follows: follows)
         }
       }
@@ -355,24 +361,27 @@ public struct ThreadScreen: View {
     var isCovered: Bool { end - y > 1 }
   }
 
-  private func keepPlace(_ old: Edges, _ edges: Edges) {
+  private func keepPlace(_ old: Edges, _ edges: Edges, oldest: MessageId?) {
     let next = place.move(
-      KeptPlace.Look(y: old.y, length: old.length),
-      KeptPlace.Look(y: edges.y, length: edges.length),
-      oldest: model.content.all.first?.id, isAtEnd: follows, isRunning: isMoved
+      KeptPlace.Look(y: old.y, length: old.length, topInset: old.top),
+      KeptPlace.Look(y: edges.y, length: edges.length, topInset: edges.top),
+      oldest: oldest, isAtEnd: follows, isRunning: isMoved
     ) { inView.row(in: model.items, room: old.room) }
-    guard let next else { return }
-    if let row = place.row { inView.watch(row.id, correctPlace) }
-    shift(to: next + edges.top)
+    if let row = place.row {
+      inView.watch(row.id, correctPlace)
+    } else {
+      inView.unwatch()
+    }
+    if let next { shift(to: next + edges.top) }
   }
 
   /// The lengths have brought the talk close to where it was read, and the row that was read says how close.
   private func correctPlace() {
     guard place.owed == 0, let row = place.row, let now = inView.settled(row.id) else { return }
-    inView.unwatch()
     if let off = place.correct(now, isCoasting: scroll == .decelerating) {
       shift(to: inView.offset + off)
     }
+    if place.row == nil { inView.unwatch() }
   }
 
   /// Under a scroll that may still be running.
@@ -389,7 +398,9 @@ public struct ThreadScreen: View {
   private var isHeld: Bool { scroll == .tracking || scroll == .interacting }
 
   private func loadOlder(near y: CGFloat) {
-    guard y < Size.column, wanted == nil, !follows, !isHeld, place.owed == 0 else { return }
+    let nearTop = y < Size.column && wanted == nil && !follows && !isHeld && place.owed == 0
+    if !Compat.isPhone { inView.beforePage(nearTop: nearTop) }
+    guard nearTop else { return }
     Task { await model.loadOlder() }
   }
 

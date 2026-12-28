@@ -102,6 +102,21 @@ import XinuCardsTesting
 
   @MainActor private final class Told { var times = 0 }
 
+  /// A page can replace the first date and recycle the old rows before the scroll view reports its new size.
+  @Test func aPageUsesTheLayoutFromBeforeTheRowsWereRecycled() {
+    let rows = RowsInView()
+    let items = (1...3).map { TimelineItem(row: .moment($0), space: 0) }
+    rows.moved(items[1].id, to: .init(top: 0, bottom: 30, at: 700))
+    rows.moved(items[2].id, to: .init(top: 40, bottom: 940, at: 740))
+    rows.beforePage(nearTop: true)
+    rows.remove(items[1].id)
+    rows.remove(items[2].id)
+    rows.moved(items[0].id, to: .init(top: 0, bottom: 30, at: 700))
+    let page = [items[0], items[2]]
+    #expect(rows.row(in: page, room: 700) == KeptPlace.Row(id: items[2].id, at: 740))
+    #expect(rows.row(in: page, room: 700) == KeptPlace.Row(id: items[0].id, at: 700))
+  }
+
   /// The talk hears of a scroll before its rows do. Until then a row still says where it lay.
   @Test func aRowThatHasNotHeardOfTheScrollIsNotAsked() {
     let rows = RowsInView()
