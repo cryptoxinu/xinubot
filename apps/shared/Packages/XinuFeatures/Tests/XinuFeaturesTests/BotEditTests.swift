@@ -427,8 +427,9 @@ import XinuSync
       head(digest, .needs, choice)
     }
     .frame(maxWidth: .infinity).padding(Space.page).background(Tint.canvas)
+    // In a window on the Mac too: without one the system draws a yellow block where something can be dropped.
     let problems = LookPicture.check(
-      page, "bot-face-\(size == .large ? "usual" : "largest")", size: size, hasMenu: true)
+      page, "bot-face-\(size == .large ? "usual" : "largest")", size: size, hasField: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }

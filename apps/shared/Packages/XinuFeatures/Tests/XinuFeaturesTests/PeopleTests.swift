@@ -831,12 +831,13 @@ import XinuSync
       "persons-join", size)
   }
 
-  @Test(arguments: Self.sizes) func pickingANameLooksAsDrawn(size: DynamicTypeSize) {
+  @Test(arguments: Self.sizes) func pickingANameLooksAsDrawn(size: DynamicTypeSize) async throws {
     let other = beside(mara, "Orla Quist", .bothGiven)
+    let voices = try await readVoices()
     looks(
       JoinWords(
-        into: orla, from: other, defaultVoice: "personal-neutral", voice: { _ in "To friends" },
-        kept: mara.entityId),
+        into: orla, from: other, defaultVoice: voices.audiences?.defaults["personal"],
+        voice: { voices.name(of: $0) }, kept: mara.entityId),
       "persons-join-names", size)
   }
 
