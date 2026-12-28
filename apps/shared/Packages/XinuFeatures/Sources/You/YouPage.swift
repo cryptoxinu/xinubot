@@ -115,6 +115,11 @@ struct YouPage: View {
             PageCard(
               Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
             ) { go(.mac) }
+            if workspace.nearMe.isPossible {
+              PageCard(
+                "location", "Near me", line: NearMeWords(workspace.nearMe).card, id: "you.near_me"
+              ) { go(.nearMe) }
+            }
             PageCard(
               Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
               line: String(localized: workspace.approving.short),

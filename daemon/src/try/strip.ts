@@ -50,6 +50,8 @@ const META = [
   ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
   // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
   'expected_back_at',
+  // Where the owner is, their phone says to the real bots alone.
+  'owner_place',
   TRY_WANTED,
 ];
 

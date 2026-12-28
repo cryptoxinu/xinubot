@@ -41,6 +41,8 @@ const CLOSED: readonly string[] = [
     'PUT /health-days/kinds',
     'POST /health-days/off',
   ],
+  // Where the owner is.
+  ...['GET /owner-place', 'PUT /owner-place', 'DELETE /owner-place'],
   // What is secret, and the accounts.
   ...[
     'POST /automations/{bot}/{slug}/hooks/{hook}/key',

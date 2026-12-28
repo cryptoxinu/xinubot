@@ -22,6 +22,7 @@ import { onNoticeAction } from './mount.ts';
 import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
+import { PlacePermission } from './place-permission.ts';
 import { PhonePlace } from './place.ts';
 import { PresenceBook } from './presence.ts';
 import { mountBlobs } from './routes/blobs.ts';
@@ -152,12 +153,18 @@ export function gatewayModule(o: {
           }),
       });
       const owners = new Owners(h);
+      const placePermission = new PlacePermission({ clock: host.clock, audit: () => host.port('audit') });
       place = new PhonePlace({
-        ...{ host: h, devices: () => devices, presence },
-        tell: (deviceId, askId) => serving?.streams.askPlace(deviceId, askId),
+        ...{ host: h, permission: placePermission, presence },
+        tell: (deviceId, asked) => serving?.streams.askPlace(deviceId, asked),
       });
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });
+      // With the key or the device goes what it has signed.
+      devices.onRevoked((t, id) => {
+        placePermission.takeBack(t, id, id);
+        place.drop(id);
+      });
       newcomers = new Newcomers({ host: h, devices });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string | null => o.listener.address;
@@ -269,7 +276,7 @@ export function gatewayModule(o: {
       mountDevices(parts);
       mountSystem(parts);
       mountLink(parts);
-      mountPlace(place);
+      mountPlace(place, placePermission);
     },
     /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
     reconcile() {

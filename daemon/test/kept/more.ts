@@ -43,6 +43,8 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
+  'PUT /owner-place': NEEDS_OTHER,
+  'DELETE /owner-place': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
   'POST /host/readiness/{id}/leave': 'only for a row that is wrong, and here none was read',
   'POST /host/restart/prepare': 'it stops everything until the Mac was restarted',

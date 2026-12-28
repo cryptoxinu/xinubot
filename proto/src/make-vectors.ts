@@ -325,6 +325,7 @@ good(
   'OwnerBody',
   owner('health_kinds', { revision: 4, kinds: ['pulse'], from: '2027-01-19' }),
 );
+good('owner, where the phone is, for one question', 'OwnerBody', owner('owner_place'));
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',

@@ -45,6 +45,6 @@ test('daemon.question: a question of the owner stands on every day of the week, 
 
 test('question.unattended: a run that nobody has asked for waits a day, so that the next one can ask', () => {
   const clock = { now: () => 1_000 } as Parameters<typeof forAnswer>[0]['clock'];
-  assert.deepEqual(forAnswer({ clock, attended: false }), { needs: 'question', expiresAt: 1_000 + DAY });
-  assert.ok(forAnswer({ clock, attended: true }).expiresAt > 1_000 + 100 * 365 * DAY);
+  assert.deepEqual(forAnswer({ clock, attended: false }, 'crd_1'), { needs: 'question', card: 'crd_1', expiresAt: 1_000 + DAY });
+  assert.ok(forAnswer({ clock, attended: true }, 'crd_1').expiresAt > 1_000 + 100 * 365 * DAY);
 });

@@ -7,10 +7,16 @@ export class PresenceBook implements Presence {
   readonly #canApprove: (deviceId: string) => boolean;
   /** For each device its open sockets, and since when each one has said `active`. */
   readonly #open = new Map<string, Map<object, number | null>>();
+  readonly #away: ((deviceId: string) => void)[] = [];
 
   constructor(o: { clock: () => Clock; canApprove: (deviceId: string) => boolean }) {
     this.#clock = o.clock;
     this.#canApprove = o.canApprove;
+  }
+
+  /** Called at once when a device is `active` no more. */
+  onAway(fn: (deviceId: string) => void): void {
+    this.#away.push(fn);
   }
 
   opened(deviceId: string, socket: object): void {
@@ -23,9 +29,10 @@ export class PresenceBook implements Presence {
   set(deviceId: string, socket: object, active: boolean): void {
     const sockets = this.#open.get(deviceId);
     if (sockets?.has(socket) !== true) return;
-    const since = this.#since(deviceId) ?? this.#clock().now();
+    const was = this.#since(deviceId);
     for (const s of sockets.keys()) sockets.set(s, null);
-    if (active) sockets.set(socket, since);
+    if (active) sockets.set(socket, was ?? this.#clock().now());
+    else if (was !== null) this.#left(deviceId);
   }
 
   closed(deviceId: string, socket: object): void {
@@ -36,7 +43,13 @@ export class PresenceBook implements Presence {
     if (sockets.size === 0) this.#open.delete(deviceId);
     // Active until the end of its last socket.
     const other = sockets.keys().next().value;
-    if (typeof since === 'number' && other !== undefined) sockets.set(other, since);
+    if (typeof since !== 'number') return;
+    if (other === undefined) this.#left(deviceId);
+    else sockets.set(other, since);
+  }
+
+  #left(deviceId: string): void {
+    for (const fn of this.#away) fn(deviceId);
   }
 
   of(deviceId: string): 'active' | 'idle' | 'offline' {

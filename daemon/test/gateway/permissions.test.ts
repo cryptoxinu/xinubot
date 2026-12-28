@@ -36,6 +36,8 @@ const CLI: RouteId[] = [
   ] as const),
   ...(['POST /blobs', 'POST /blobs/parts', 'POST /blobs/join', 'WS /stream', 'POST /sync/ledger'] as const),
   ...(['POST /backup/run', 'POST /backup/test', 'POST /health-days/off'] as const),
+  // Taking back that the phone may say where it is, which gives nothing away (R-589).
+  ...(['DELETE /owner-place'] as const),
   // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).
   ...(['POST /runtime/install/{runtime}', 'POST /models/doors/{id}', 'POST /models/sign-ins/{id}'] as const),
 ];
@@ -104,6 +106,8 @@ test('permissions.table: a command line answers questions and notices only, and 
   assert.deepEqual(await cli.call('POST', '/sync/ledger', { entries: [] }), { applied: [], open: [] });
 });
 
+/** What the gateway serves itself. */
+const GATEWAYS: readonly RouteId[] = ['POST /resume', 'PUT /link/relay', 'PUT /owner-place'];
 /** What they do with a right signature has tests of its own: `gateway/pairing` and `vault-screens`. */
 const TESTED: readonly RouteId[] = [
   ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device', 'POST /vault/rekey'] as const),
@@ -118,7 +122,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   const { g, phone, add } = await paired(t, {
     wire: () => {
       for (const { id } of own) {
-        if (['POST /resume', 'PUT /link/relay'].includes(id) || TESTED.includes(id)) continue;
+        if (GATEWAYS.includes(id) || TESTED.includes(id)) continue;
         mount(id, {
           handle: (_t, _q, c) => {
             done.push(`${id} ${c.signed?.kind ?? 'unsigned'}`);
@@ -165,8 +169,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     assert.equal(await call(good), 'done', id);
     assert.equal(await call(good), 'conflict', `${id}: a used nonce`);
   }
-  // Those that are tested elsewhere, and the two that the gateway has itself.
-  assert.equal(done.length, own.length - TESTED.length - 2);
+  assert.equal(done.length, own.length - TESTED.length - GATEWAYS.length);
   assert.ok(done.every((d) => !d.endsWith('unsigned')));
   // Used up for good, a restart included.
   const again = phone.own({ kind: 'resume' });
@@ -188,6 +191,7 @@ const SIGNED: Record<string, JsonObject> = {
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
   health_kinds: { revision: 1, kinds: ['steps'] },
+  owner_place: {},
   site_fill: {
     ...{
       account: 'acc_1',

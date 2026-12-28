@@ -144,6 +144,9 @@ export type DeviceKind = "phone" | "mac" | "cli" | "node";
 
 export type Origin = "owner" | "agent" | "untrusted" | "imported" | "system";
 
+/** What a question for the place of the phone is for. It sets how the phone rounds: a tenth of a degree for the weather, a hundredth for places. */
+export type PlacePurpose = "weather" | "places";
+
 export type Effect = "read" | "internal_write" | "external_effect";
 
 export type Mode = "read_only" | "ask" | "run_everything";
@@ -554,6 +557,16 @@ export interface OwnerHouseNoHeat {
   nonce: string;
   part: string;
   name: string;
+}
+
+/** For one question of the owner the phone that signs may say roughly where it is (R-589). It holds for this phone until it is taken back. */
+export interface OwnerPlace {
+  v: 1;
+  kind: "owner_place";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
 }
 
 /** One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault. */
@@ -2739,9 +2752,13 @@ export interface HouseNow {
   again?: boolean;
 }
 
-/** A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers. */
+/** A question of the owner needs to know where they are now. Sent live to the phone that the owner's message of this run was written on, and to no other device. It rounds as purpose says before it answers with POST /place/answers, once, and gives no answer while it is locked or the app is not in front. revision: of the permission that is asked under. until: from then on, by the clock of the frame's at, the daemon has gone on without it. */
 export interface PlaceAsked {
   askId: string;
+  runId: RunId;
+  purpose: PlacePurpose;
+  revision: number;
+  until: Millis;
 }
 
 export interface HousePartNow {
@@ -3725,6 +3742,11 @@ export interface SignedOperation {
   authority: OwnerSigned;
 }
 
+/** The phones that may say roughly where they are when the owner asks about something near. None: it is off. */
+export interface OwnerPlaceView {
+  phones: DeviceId[];
+}
+
 /** rev is the one that the owner saw. */
 export interface LinkChoiceRequest {
   clientOpId: ClientOpId;
@@ -3990,7 +4012,7 @@ export interface PhonePoint {
   lon: number;
 }
 
-/** askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason. */
+/** askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason. */
 export interface PlaceAnswer {
   askId: string;
   place?: PhonePoint;
@@ -9223,6 +9245,9 @@ export const ROUTES = {
   "PUT /link/choice": {"method":"PUT","path":"/link/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /link/relay": {"method":"PUT","path":"/link/relay","auth":"device","approvalKey":["link_relay"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /link/more": {"method":"POST","path":"/link/more","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /owner-place": {"method":"GET","path":"/owner-place","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /owner-place": {"method":"PUT","path":"/owner-place","auth":"device","approvalKey":["owner_place"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "DELETE /owner-place": {"method":"DELETE","path":"/owner-place","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /restore": {"method":"GET","path":"/restore","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /restore/seen": {"method":"POST","path":"/restore/seen","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

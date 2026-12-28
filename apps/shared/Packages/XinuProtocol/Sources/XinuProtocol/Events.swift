@@ -949,12 +949,20 @@ public struct HouseNow: Codable, Sendable, Equatable {
   }
 }
 
-/// A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.
+/// A question of the owner needs to know where they are now. Sent live to the phone that the owner's message of this run was written on, and to no other device. It rounds as purpose says before it answers with POST /place/answers, once, and gives no answer while it is locked or the app is not in front. revision: of the permission that is asked under. until: from then on, by the clock of the frame's at, the daemon has gone on without it.
 public struct PlaceAsked: Codable, Sendable, Equatable {
   public var askId: String
+  public var runId: RunId
+  public var purpose: PlacePurpose
+  public var revision: Int
+  public var until: Millis
 
-  public init(askId: String) {
+  public init(askId: String, runId: RunId, purpose: PlacePurpose, revision: Int, until: Millis) {
     self.askId = askId
+    self.runId = runId
+    self.purpose = purpose
+    self.revision = revision
+    self.until = until
   }
 }
 

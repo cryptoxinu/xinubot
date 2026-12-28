@@ -146,6 +146,9 @@ export type DeviceKind = "phone" | "mac" | "cli" | "node" | "unknown";
 
 export type Origin = "owner" | "agent" | "untrusted" | "imported" | "system" | "unknown";
 
+/** What a question for the place of the phone is for. It sets how the phone rounds: a tenth of a degree for the weather, a hundredth for places. */
+export type PlacePurpose = "weather" | "places" | "unknown";
+
 export type Effect = "read" | "internal_write" | "external_effect" | "unknown";
 
 export type Mode = "read_only" | "ask" | "run_everything" | "unknown";
@@ -1946,9 +1949,13 @@ export interface HouseNow {
   again?: boolean;
 }
 
-/** A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers. */
+/** A question of the owner needs to know where they are now. Sent live to the phone that the owner's message of this run was written on, and to no other device. It rounds as purpose says before it answers with POST /place/answers, once, and gives no answer while it is locked or the app is not in front. revision: of the permission that is asked under. until: from then on, by the clock of the frame's at, the daemon has gone on without it. */
 export interface PlaceAsked {
   askId: string;
+  runId: RunId;
+  purpose: PlacePurpose;
+  revision: number;
+  until: Millis;
 }
 
 export interface HousePartNow {
@@ -2932,6 +2939,11 @@ export interface SignedOperation {
   authority: OwnerSigned;
 }
 
+/** The phones that may say roughly where they are when the owner asks about something near. None: it is off. */
+export interface OwnerPlaceView {
+  phones: DeviceId[];
+}
+
 /** rev is the one that the owner saw. */
 export interface LinkChoiceRequest {
   clientOpId: ClientOpId;
@@ -3197,7 +3209,7 @@ export interface PhonePoint {
   lon: number;
 }
 
-/** askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason. */
+/** askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason. */
 export interface PlaceAnswer {
   askId: string;
   place?: PhonePoint;
@@ -8223,6 +8235,7 @@ export interface ReceivedTypes {
   "JsonObject": JsonObject;
   "DeviceKind": DeviceKind;
   "Origin": Origin;
+  "PlacePurpose": PlacePurpose;
   "Effect": Effect;
   "Mode": Mode;
   "Channel": Channel;
@@ -8281,6 +8294,7 @@ export interface ReceivedTypes {
   "OwnerPurge": OwnerPurge;
   "OwnerHouseRemove": OwnerHouseRemove;
   "OwnerHouseNoHeat": OwnerHouseNoHeat;
+  "OwnerPlace": OwnerPlace;
   "OwnerSiteFill": OwnerSiteFill;
   "OwnerLinkRelay": OwnerLinkRelay;
   "OwnerHealthKinds": OwnerHealthKinds;
@@ -8669,6 +8683,7 @@ export interface ReceivedTypes {
   "FilesCard": FilesCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
+  "OwnerPlaceView": OwnerPlaceView;
   "LinkChoiceRequest": LinkChoiceRequest;
   "LinkMoreRequest": LinkMoreRequest;
   "SignedPairing": SignedPairing;

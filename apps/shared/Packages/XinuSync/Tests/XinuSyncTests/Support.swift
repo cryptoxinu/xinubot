@@ -193,6 +193,7 @@ struct Device {
   let keys: KeyRef
   let notifier = TestNotifier()
   let session = TestSession()
+  let whereabouts = TestWhereabouts()
   let identities: MemoryIdentityStore
   let mirror: any MirrorVault
   let client: Client
@@ -203,14 +204,13 @@ struct Device {
   private let ways: Ways
   private let locks: LockRules
   private let notices: NoticeWay
-  private let whereabouts: (any Whereabouts)?
   private let health: TestHealth?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
-    notices: NoticeWay = .push, whereabouts: (any Whereabouts)? = nil, health: TestHealth? = nil,
+    notices: NoticeWay = .push, health: TestHealth? = nil,
     now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -231,10 +231,9 @@ struct Device {
     self.setsUpVault = setsUpVault
     self.locks = locks
     self.notices = notices
-    self.whereabouts = whereabouts
     self.health = health
     client = Self.app(
-      self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, health,
+      self.ways, vault, mirror, notifier, session, whereabouts, health, identities, locks, notices,
       clock, now, setsUpVault)
   }
 
@@ -243,10 +242,9 @@ struct Device {
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
-    (locks, notices, whereabouts) = (before.locks, before.notices, before.whereabouts)
-    health = before.health
+    (locks, notices, health) = (before.locks, before.notices, before.health)
     client = Self.app(
-      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, health,
+      ways, vault, mirror, notifier, session, whereabouts, health, identities, locks, notices,
       clock, now, setsUpVault)
   }
 
@@ -258,9 +256,9 @@ struct Device {
 
   private static func app(
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
-    _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
-    _ locks: LockRules, _ notices: NoticeWay,
-    _ whereabouts: (any Whereabouts)?, _ health: TestHealth?, _ clock: any Clock<Duration>,
+    _ notifier: TestNotifier, _ session: TestSession, _ whereabouts: TestWhereabouts,
+    _ health: TestHealth?, _ identities: MemoryIdentityStore, _ locks: LockRules,
+    _ notices: NoticeWay, _ clock: any Clock<Duration>,
     _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
     Opened.note(

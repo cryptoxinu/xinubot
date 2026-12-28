@@ -143,6 +143,24 @@ import XinuProtocol
     #expect(OwnerWords.isForGood(purge))
   }
 
+  @Test func thePillsOfAPlace() {
+    let place = OwnerBody.ownerPlace(OwnerPlace(expiresAt: 0, epoch: 1, deviceId: "", nonce: ""))
+    #expect(OwnerWords.title(place) == "Let this phone say roughly where you are")
+    #expect(OwnerWords.act(place) == "Allow")
+    #expect(
+      OwnerWords.fields(place).first?.value
+        == "When I ask about something near me, my phone may say roughly where I am")
+  }
+
+  @Test func thePageOfThePlaceSaysWhoSaysNo() {
+    #expect(NearMeWords(isOn: false, isRefused: false).card == "Off")
+    #expect(NearMeWords(isOn: true, isRefused: false).state == .on)
+    // The no of the phone counts more than the yes of the owner, and the page leads to its settings.
+    #expect(NearMeWords(isOn: true, isRefused: true).state == .refused)
+    #expect(NearMeWords(isOn: false, isRefused: true).title == "Location is off for Xinu Bot")
+    #expect(NearMeWords(isOn: true, isRefused: false, isTooOld: true).state == .tooOld)
+  }
+
   @Test func thePillsOfAnExport() {
     let export = { (recovery: String?) in
       OwnerBody.export(

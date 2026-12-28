@@ -261,6 +261,9 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'PUT /link/choice': 'write',
   'PUT /link/relay': 'key',
   'POST /link/more': 'write',
+  'GET /owner-place': 'read',
+  'PUT /owner-place': 'key',
+  'DELETE /owner-place': 'less',
   'GET /computers': 'read',
   'POST /computers/{id}/start': 'write',
   'POST /computers/{id}/stop': 'write',
@@ -296,6 +299,7 @@ export const LASTING: ReadonlySet<RouteId> = new Set<RouteId>([
   'POST /folders/{id}/close',
   'POST /accounts/{id}/pause',
   'POST /pause',
+  'DELETE /owner-place',
   'POST /devices/{id}/revoke',
   'POST /devices/{id}/drop-approval',
 ]);

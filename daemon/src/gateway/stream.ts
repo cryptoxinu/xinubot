@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseNow, JsonObject } from '@xinu/proto';
+import type { HouseNow, JsonObject, PlaceAsked } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -223,9 +223,10 @@ export class Streams implements DeltaSink {
   }
 
   /** To one device alone, and to nobody when it has gone. */
-  askPlace(deviceId: string, askId: string): void {
-    const text = JSON.stringify({ type: 'place.asked', payload: { askId }, at: this.#h.clock.now() });
-    for (const client of this.#clients) if (client.device.id === deviceId) client.latest('place', text);
+  askPlace(deviceId: string, payload: PlaceAsked): void {
+    const text = JSON.stringify({ type: 'place.asked', payload, at: this.#h.clock.now() });
+    for (const client of this.#clients)
+      if (client.device.id === deviceId) client.latest(`place ${payload.askId}`, text);
   }
 
   /** After the signed first frame. Null when the client was sent away for a snapshot. */

@@ -103,7 +103,7 @@ const STEP: Record<keyof StoredStep, Place> = {
 };
 const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
   ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
-  ...{ name: 'form', operation: 'form', args: 'content', left: 'form' },
+  ...{ name: 'form', operation: 'form', args: 'content', left: 'form', asked: 'form', made: 'record' },
 };
 const RESULT: Record<keyof StoredResult, Place> = {
   ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },

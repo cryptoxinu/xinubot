@@ -33,6 +33,7 @@ enum OwnerWords {
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .healthKinds: "Read these numbers from Apple Health"
+    case .ownerPlace: "Let this phone say roughly where you are"
     case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
@@ -74,6 +75,7 @@ enum OwnerWords {
     case .siteFill: "Sign in"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .healthKinds: "Read them"
+    case .ownerPlace: "Allow"
     case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -154,6 +156,7 @@ enum OwnerWords {
           ("Goes to", "Your own Mac"),
           ("Who sees it", "You, and a model that runs on your own Mac. No model in a cloud"),
         ]
+      case .ownerPlace: NearMeWords.signed
       case .export(let export):
         [
           (

@@ -1436,6 +1436,46 @@ public struct OwnerHouseNoHeat: Codable, Sendable, Equatable {
   }
 }
 
+/// For one question of the owner the phone that signs may say roughly where it is (R-589). It holds for this phone until it is taken back.
+public struct OwnerPlace: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String) {
+    self.v = 1
+    self.kind = "owner_place"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "owner_place", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+  }
+}
+
 /// One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.
 public struct OwnerSiteFill: Codable, Sendable, Equatable {
   public let v: Int
@@ -2975,6 +3015,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case siteFill(OwnerSiteFill)
   case takeover(OwnerTakeover)
   case export(OwnerExport)
+  case ownerPlace(OwnerPlace)
   case restart(OwnerRestart)
   case vaultSetup(OwnerVaultSetup)
   case vaultChoice(OwnerVaultChoice)
@@ -3003,6 +3044,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
     case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
     case "export": self = .export(try OwnerExport(from: decoder))
+    case "owner_place": self = .ownerPlace(try OwnerPlace(from: decoder))
     case "restart": self = .restart(try OwnerRestart(from: decoder))
     case "vault_setup": self = .vaultSetup(try OwnerVaultSetup(from: decoder))
     case "vault_choice": self = .vaultChoice(try OwnerVaultChoice(from: decoder))
@@ -3033,6 +3075,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .siteFill(let value): try value.encode(to: encoder)
     case .takeover(let value): try value.encode(to: encoder)
     case .export(let value): try value.encode(to: encoder)
+    case .ownerPlace(let value): try value.encode(to: encoder)
     case .restart(let value): try value.encode(to: encoder)
     case .vaultSetup(let value): try value.encode(to: encoder)
     case .vaultChoice(let value): try value.encode(to: encoder)

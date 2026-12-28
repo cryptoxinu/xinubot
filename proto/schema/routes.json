@@ -19,6 +19,13 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "OwnerPlaceView": {
+      "description": "The phones that may say roughly where they are when the owner asks about something near. None: it is off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phones"],
+      "properties": { "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 } }
+    },
     "LinkChoiceRequest": {
       "description": "rev is the one that the owner saw.",
       "type": "object",
@@ -433,7 +440,7 @@
       }
     },
     "PlaceAnswer": {
-      "description": "askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason.",
+      "description": "askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason.",
       "type": "object",
       "additionalProperties": false,
       "required": ["askId"],
@@ -7172,6 +7179,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/LinkMoreRequest" },
       "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "GET /owner-place": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "PUT /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["owner_place"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "DELETE /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
     },
     "POST /resume": {
       "auth": "device",

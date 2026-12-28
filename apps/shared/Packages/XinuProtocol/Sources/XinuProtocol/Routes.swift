@@ -21,6 +21,15 @@ public struct SignedOperation: Codable, Sendable, Equatable {
   }
 }
 
+/// The phones that may say roughly where they are when the owner asks about something near. None: it is off.
+public struct OwnerPlaceView: Codable, Sendable, Equatable {
+  public var phones: [DeviceId]
+
+  public init(phones: [DeviceId]) {
+    self.phones = phones
+  }
+}
+
 /// rev is the one that the owner saw.
 public struct LinkChoiceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -730,7 +739,7 @@ public struct PhonePoint: Codable, Sendable, Equatable {
   }
 }
 
-/// askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason.
+/// askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason.
 public struct PlaceAnswer: Codable, Sendable, Equatable {
   public var askId: String
   public var place: PhonePoint?
@@ -11902,6 +11911,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/link/relay", auth: .device, approvalKey: ["link_relay"], mutation: true, transient: false),
     Route(method: "POST", path: "/link/more", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/owner-place", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/owner-place", auth: .device, approvalKey: ["owner_place"], mutation: true, transient: false),
+    Route(method: "DELETE", path: "/owner-place", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "GET", path: "/restore", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/restore/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),

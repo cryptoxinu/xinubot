@@ -241,7 +241,7 @@ export class Workers {
   /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
   #laneOn(t: Tx, run: Run, w: Pick<Wait, 'needs' | 'ref'>, by: ResumedBy): 'stop' | Run['lane'] {
     const now = this.#e.clock.now();
-    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, by, now);
+    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, { cardId: w.ref, by, now });
     if (w.needs === 'owner_takeover') return run.lane;
     return laneAfterBreak(t, run, { lane: run.lane, now, since: waitsSince(t, run.id) });
   }
