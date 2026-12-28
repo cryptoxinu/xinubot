@@ -8,6 +8,7 @@ import {
   breaksAt,
   bringAgain,
   conflict,
+  ended,
   hasArchive,
   importStart,
   purge,
@@ -79,6 +80,29 @@ test('chats.archives: an incomplete count shares bytes with a retry in another s
   await x.d.stop();
   const y = await importStart(t, { root: x.d.root });
   assert.equal((await y.list(personal.id)).conversations?.pickAgain, undefined);
+  assert.equal((await y.keepChats(personal.id)).report.chats?.kept, 1);
+  assert.deepEqual(hasArchive(y, archive), [0, false]);
+});
+
+test('chats.archives: a restart cannot reopen a pending read from the other space', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const archive = await x.upload(oldZip({ [path]: file(safe) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  // Stop the reader between handing over the archive and counting it.
+  await x.d.host.port('importers').close();
+  const { importId } = await x.d.phone.change('POST', '/imports', {
+    kind: 'folder',
+    input: { archive, space: 'work' },
+  });
+  const id = String(importId);
+  assert.equal(x.count("SELECT count(*) FROM imports WHERE id = ? AND state = 'reading'", id), 1);
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await x.d.stop();
+  const y = await importStart(t, { root: x.d.root });
+  assert.equal((await ended(y.d, id)).state, 'failed');
+  assert.equal(y.count('SELECT count(*) FROM imports WHERE id = ? AND source_blob IS NOT NULL', id), 0);
   assert.equal((await y.keepChats(personal.id)).report.chats?.kept, 1);
   assert.deepEqual(hasArchive(y, archive), [0, false]);
 });
