@@ -24,6 +24,7 @@ export function credentialsModule(): DaemonModule {
         signIns ??= new SignIns({
           ...{ clock: h.clock, log: h.log, store: () => h.store, helper: () => h.optional('helper') },
           audit: () => h.port('audit'),
+          vault: () => h.optional('vault'),
           fill: new Fill({ browser: browser(), clock: h.clock }),
           tabOf(card) {
             const id = browser().challenges.ofCard(card);

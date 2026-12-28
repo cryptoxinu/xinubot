@@ -27,8 +27,8 @@ export class WatchedSites implements SiteConnections {
   owns(id: string, who: SiteIdentity): boolean | null {
     return this.#real.owns(id, who);
   }
-  signedIn(t: Tx, id: string, who: SiteIdentity | null, from: number): number | null {
-    const to = this.#real.signedIn(t, id, who, from);
+  signedIn(t: Tx, id: string, who: SiteIdentity | null, from: number, isSame?: boolean): number | null {
+    const to = this.#real.signedIn(t, id, who, from, isSame);
     if (to !== null) this.told.push(`signed in ${who?.shown ?? 'without a name'}`);
     return to;
   }

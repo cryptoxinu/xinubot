@@ -694,7 +694,7 @@ export class GatewayServer {
       blindDigest: digestOf(req, ''),
     });
     try {
-      return claimed ? await h.run(q, c) : h.present(op, c, q);
+      return await (claimed ? h.run(q, c) : h.present(op, c, q));
     } catch (e) {
       throw bare(e);
     }

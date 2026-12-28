@@ -59,8 +59,12 @@ function lab(t: TestContext) {
       config,
     };
   };
-  const signIn = (account: string, w: ReturnType<typeof who> | null, from = Number(row(account).binding)) =>
-    s.store.tx((x) => sites.signedIn(x, account, w, from));
+  const signIn = (
+    account: string,
+    w: ReturnType<typeof who> | null,
+    from = Number(row(account).binding),
+    isSame?: boolean,
+  ) => s.store.tx((x) => sites.signedIn(x, account, w, from, isSame));
   const fails = (account: string, reason: 'expired' | 'rejected'): void =>
     s.store.tx((x) => {
       sites.reportFailure(x, account, reason);
@@ -97,6 +101,39 @@ test('sites.no_name: a site that names nobody is a new account each time, and wh
   assert.ok(x.told.includes(`binding ${FIRST}`) && x.told.includes(`grants ${FIRST}`));
   assert.equal(x.signIn(FIRST, who('alex')), 4, 'whether it was this person before nobody can tell');
   assert.equal(x.sites.owns(FIRST, who('alex')), true);
+});
+
+test('sites.same_word: where the site names nobody the owner’s word keeps the account, its bots and its login', (t) => {
+  const x = lab(t);
+  x.put(FIRST);
+  assert.equal(x.signIn(FIRST, null, 1, true), 2, 'nobody was there of whom it could be true');
+  const note = { item: 'itm_1', kept: { item: 'itm_1', version: 1 } };
+  const keep = (): void =>
+    x.s.store.tx((tx) => {
+      const sql = "UPDATE accounts SET config = json_set(config, '$.item', ?, '$.kept', json(?)) WHERE id = ?";
+      tx.prepare(sql).run([note.item, JSON.stringify(note.kept), FIRST]);
+    });
+  const itsNote = () => {
+    const { item, kept } = x.row(FIRST).config;
+    return { item, kept };
+  };
+  keep();
+  assert.equal(x.signIn(FIRST, null, 2, true), 2);
+  assert.deepEqual(itsNote(), note);
+  assert.ok(!x.told.some((w) => /^(binding|grants)/.test(w)), 'nothing that waits for it ends');
+  assert.equal(x.signIn(FIRST, null, 1, true), null, 'it is another account since');
+
+  // They say that it is another one, or nothing.
+  assert.equal(x.signIn(FIRST, null, 2), 3);
+  assert.deepEqual(itsNote(), { item: null, kept: null }, 'the login was that of the one before');
+  assert.ok(x.told.includes(`binding ${FIRST}`) && x.told.includes(`grants ${FIRST}`));
+
+  // A name that the site shows says more than the owner, and one that was seen is not forgotten by a page without it.
+  assert.equal(x.signIn(FIRST, who('alex'), 3, true), 4);
+  keep();
+  assert.equal(x.signIn(FIRST, null, 4, true), 4);
+  assert.deepEqual([x.sites.owns(FIRST, who('alex')), itsNote()], [true, note]);
+  assert.equal(x.signIn(FIRST, who('sam'), 4, true), null);
 });
 
 test('sites.several: two accounts at one site are two people, and one person is one account in all spaces', (t) => {

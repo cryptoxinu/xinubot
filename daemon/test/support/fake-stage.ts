@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import type { ErrorCode, HelperParams, HelperResults } from '@xinu/proto';
+import type { ErrorCode, HelperParams, HelperResults, VaultSealed } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
+import type { FakeVault } from './fake-vault.ts';
 
 type P = HelperParams;
 type Stage = P['cred.stage_begin'] & {
   values: Map<string, string>;
   token: string | null;
   isToKeep: boolean;
+  kept: { op: string; sealed: VaultSealed } | null;
 };
 
 export class StageRefusal extends Error {
@@ -28,7 +30,7 @@ export class FakeStage {
       if (s.account === p.account && (s.from === 'code') === (p.from === 'code')) this.stages.delete(id);
     if (this.stages.size >= 4) throw new StageRefusal('conflict');
     const stageId = randomBytes(16).toString('base64url');
-    this.stages.set(stageId, { ...p, values: new Map(), token: null, isToKeep: false });
+    this.stages.set(stageId, { ...p, values: new Map(), token: null, isToKeep: false, kept: null });
     return { stageId };
   }
   #of(id: string): Stage {
@@ -73,6 +75,27 @@ export class FakeStage {
     this.#given.set(s.attempt, s.from === 'code' ? (this.#given.get(s.attempt) ?? 0) + 1 : 0);
     if (body.keep && s.from !== 'code') this.stages.set(stageId, { ...s, isToKeep: true });
     return { fields: s.fields.map((name) => ({ name, value: s.values.get(name) ?? '' })) };
+  }
+  /** `vault`: that of the same helper. The first answer stays the answer, for the operation that got it. */
+  keep({ stageId, op, item, known, ownerPub }: P['cred.stage_keep'], vault: FakeVault): VaultSealed {
+    const s = this.#of(stageId);
+    if (!s.isToKeep) throw new StageRefusal('not_found');
+    if (s.kept !== null) {
+      if (s.kept.op !== op) throw new StageRefusal('conflict');
+      return s.kept.sealed;
+    }
+    const fields = s.fields.map((name) => ({
+      ...{ name: name === 'username' ? 'user' : name, secret: name !== 'username' },
+      value: s.values.get(name) ?? '',
+    }));
+    const { items } = vault.seal({
+      ...{ op, space: s.space, ...(ownerPub === undefined ? {} : { ownerPub }) },
+      items: [{ item, kind: 'login', fields, said: [], known: known === undefined ? [] : [known] }],
+    });
+    const [sealed] = items;
+    if (sealed === undefined) throw new StageRefusal('tool_failed');
+    s.kept = { op, sealed };
+    return sealed;
   }
   drop({ stageId }: P['cred.stage_drop']): { ok: true } {
     this.stages.delete(stageId);

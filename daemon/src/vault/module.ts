@@ -31,6 +31,7 @@ import {
   throwAway,
   writeSettled,
 } from './items.ts';
+import { type LoginToKeep, type TypedLogin, keepLogin, mayKeep } from './keep.ts';
 import { lostAnswer, openHere } from './lost.ts';
 import type { ReaderFault, VaultReader } from './reader/child.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
@@ -86,6 +87,13 @@ export interface VaultPort {
   ask(t: Tx, deviceId: string, ask: VaultWord): boolean;
   /** Asks Xinu Host to let a device in with the paper key, if that was typed there (rule 31). */
   letIn(deviceId: string): Promise<void>;
+  /** Whether a login that is typed for this account now could be kept. */
+  mayKeep(w: TypedLogin): boolean;
+  /**
+   * Keeps the login of a sign-in that worked, as Xinu Host still holds it (R-490). False: it cannot be kept. It throws when
+   * Xinu Host does not answer or the vault changed meanwhile. Either way nothing is written then.
+   */
+  keep(w: LoginToKeep): Promise<boolean>;
   /** The one change a model may make, from the owner's own words (rule 16). */
   rename(t: Tx, o: Rename): VaultChip;
 }
@@ -507,6 +515,11 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
           // Its former key opens nothing any more, and it may have been the last that did.
           if (!opens && isSetUp) sayWhoOpens(t);
           return opens;
+        },
+        mayKeep: (w) => !isCopy && h.optional('helper') !== null && h.store.readTx((r) => mayKeep(r, w)),
+        async keep(w) {
+          if (isCopy) return false;
+          return keepLogin({ ...parts(), store: h.store, helper: h.optional('helper') }, w);
         },
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });

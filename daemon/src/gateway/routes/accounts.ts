@@ -12,6 +12,7 @@ import type {
   RouteId,
   SignInAnswer,
 } from '@xinu/proto';
+import type { SitePages } from '../../browser/owner-pages.ts';
 import type { By } from '../../connections/attempt.ts';
 import type { FinishRequest } from '../../connections/flow.ts';
 import type { Connections } from '../../connections/service.ts';
@@ -25,7 +26,12 @@ import { mountTransient } from '../mount.ts';
 const idOf = ({ params }: RouteInput): string => params['id'] ?? '';
 
 /** Accounts and their sign-ins. The module of Connections calls this, so that a request waits for it (R-101). */
-export function mountAccounts(o: { connections: () => Connections; store: () => Store }): void {
+export function mountAccounts(o: {
+  connections: () => Connections;
+  store: () => Store;
+  /** Where the owner signs in to a site by its page. Null: there is no browser. */
+  pages: () => SitePages | null;
+}): void {
   const all = (): Connections => o.connections();
 
   mount<RouteInput<unknown, AccountsQuery>, AccountsAnswer>('GET /accounts', {
@@ -70,6 +76,11 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
     );
     return by;
   }
+  const pages = (): SitePages => {
+    const its = o.pages();
+    if (its === null) throw new XinuError('unsupported', 'there is no browser here', { notYet: 'sites' });
+    return its;
+  };
   const over = (): never => {
     throw new XinuError('conflict', 'this request has ended');
   };
@@ -98,11 +109,16 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
       const { mode, redirect, use } = q.body;
       const by = noted('POST /accounts/{id}/reauth', q, c);
       if (mode === 'check') return answer(await all().check(idOf(q), by, use));
+      if (all().site(idOf(q)) !== null) return answer(await pages().open(idOf(q)));
       if (redirect === undefined) throw new XinuError('invalid_argument', 'a sign-in names its way back');
       return answer(await all().start(idOf(q), { redirect, ...(use === undefined ? {} : { use }) }, by));
     },
-    present: (op, c) =>
-      op.accountId === undefined ? over() : answer(all().presentAny(op.accountId, c.deviceId)),
+    async present({ accountId }, c, q) {
+      if (accountId === undefined) return over();
+      const site = q.body.mode === 'sign_in' ? all().site(accountId) : null;
+      if (site === null) return answer(all().presentAny(accountId, c.deviceId));
+      return answer((await pages().shown(accountId)) ?? (site.isSignedIn ? { status: 'connected' } : over()));
+    },
   });
 }
 

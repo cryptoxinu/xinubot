@@ -104,7 +104,7 @@ export function connectionsModule(o: {
         h.provide('siteConnections', new SiteAccounts(parts));
         registerConnectionSource('site', siteSource);
       }
-      mountAccounts({ connections: () => port, store });
+      mountAccounts({ connections: () => port, store, pages: () => h.optional('sitePages') });
       pauses.register();
       h.extend('devices', (d) => d.onDisowned(namedOfConnections));
       h.extend('hostAnswers', (host) =>

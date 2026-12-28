@@ -281,6 +281,8 @@ export class FakeHelper {
       if (method === 'cred.stage_seal') return { ...this.stage.seal(as<'cred.stage_seal'>()) };
       if (method === 'cred.release_for_fill')
         return this.stage.release(as<'cred.release_for_fill'>()) as unknown as Json;
+      if (method === 'cred.stage_keep')
+        return this.stage.keep(as<'cred.stage_keep'>(), this.vault) as unknown as Json;
       if (method === 'cred.stage_drop') return this.stage.drop(as<'cred.stage_drop'>());
     } catch (e) {
       if (e instanceof StageRefusal) throw new Refusal(e.code, e.message);

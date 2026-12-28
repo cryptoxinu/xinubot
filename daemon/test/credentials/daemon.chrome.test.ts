@@ -1,14 +1,26 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { FillAnswer, JsonObject, StageAnswer, StageFieldAnswer } from '@xinu/proto';
+import type {
+  AccountAnswer,
+  FillAnswer,
+  JsonObject,
+  SignInAnswer,
+  StageAnswer,
+  StageFieldAnswer,
+  VaultEnvelope,
+  VaultItemsAnswer,
+  VaultWrap,
+} from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { openSites, testChrome } from '../support/browser-lab.ts';
 import { cards, says } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -148,6 +160,142 @@ test(
     // The same look finds what is there.
     writeFileSync(join(d.root, 'kept.txt'), Buffer.from(PASSWORD).toString('base64'));
     assert.notDeepEqual(finds(PASSWORD, filesIn(d.root)), []);
+  },
+);
+
+test(
+  'daemon.from_connections: the owner signs in from Connections with no bot in it, keeps the login, and says who it is',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    const sent: (string | null)[] = [];
+    // It shows nobody's name.
+    web.set('/', () => ({ body: isThere ? '<title>Club</title><h1>Your orders</h1>' : LOGIN }));
+    web.set('/session', (_n, r) => {
+      sent.push(new URLSearchParams(r.body).get('pass'));
+      isThere = true;
+      return { body: '<title>Club</title><h1>Hello</h1>' };
+    });
+    const d = await shop(t, web, []);
+    const { phone } = d;
+    const change = async <T>(method: string, path: string, body: JsonObject = {}): Promise<T> =>
+      (await phone.change(method, path, body)) as unknown as T;
+    const { accounts } = await change<AccountAnswer>('POST', '/accounts', {
+      ...{ service: 'site', space: 'personal', label: 'Mine', definition: { address: SHOP } },
+    });
+    const account = accounts[0]?.id ?? assert.fail('nothing was made');
+    // As `Workspace.openSite` of the app has it: two fields and no way back, and the same request again while none is answered.
+    const asks = (clientOpId = randomUUID()) => {
+      const once = async (): Promise<SignInAnswer> =>
+        (await phone.call('POST', `/accounts/${account}/reauth`, {
+          ...{ clientOpId, mode: 'sign_in' },
+        })) as unknown as SignInAnswer;
+      return once;
+    };
+    const tabs = (): number => d.host.port('browser').tabs.all.length;
+    const stands = () => {
+      const [row] = d.rows('SELECT state, binding, config FROM accounts WHERE id = ?', account);
+      const config = JSON.parse(String(row?.['config'])) as JsonObject & { kept?: JsonObject | null };
+      return { state: row?.['state'], binding: Number(row?.['binding']), config };
+    };
+    const onPage = async (once = asks()) => {
+      const { status, card = '', site } = await once();
+      assert.equal(status, 'on_page');
+      return { card, site: site ?? assert.fail('no page') };
+    };
+    /** As the sheet does it: the fields, one signature, and then the word on the card. */
+    const signsIn = async (card: string, password: string, same?: boolean): Promise<string> => {
+      const a = await change<StageAnswer>('POST', `/accounts/${account}/stage`, { card, from: 'sheet' });
+      assert.deepEqual([a.address, a.fields, a.canKeep], [`${SHOP}/`, ['username', 'password'], true]);
+      let token = '';
+      for (const field of a.fields) {
+        const value = field === 'username' ? NAME : password;
+        const path = `/secrets/stage/${a.stageId}/${field}`;
+        token = (await change<StageFieldAnswer>('POST', path, { value })).token ?? token;
+      }
+      const { address, attempt } = a;
+      const signed = phone.own({ kind: 'site_fill', account, address, attempt, token, keep: true });
+      const body = { clientOpId: randomUUID(), authority: signed as unknown as JsonObject };
+      const fill = async (): Promise<FillAnswer> =>
+        (await phone.call('POST', `/accounts/${account}/fill`, body)) as unknown as FillAnswer;
+      const went = await fill();
+      assert.equal(went.why, 'to_confirm', 'the site shows no name');
+      await change('POST', `/cards/${card}/answer`, {
+        answer: { action: 'done', ...(same === undefined ? {} : { same }) },
+      });
+      await until('it is noted', () => stands().state === 'ok');
+      await until('it is kept', () => (d.rows('SELECT was_kept FROM sign_ins WHERE id = ?', attempt)[0]?.['was_kept'] ?? 0) === 1);
+      const later = await fill();
+      assert.deepEqual([later.ok, later.kept], [true, true], 'the same request hears how it ended');
+      await until('its page is closed', () => tabs() === 0);
+      return attempt;
+    };
+
+    // Without a talk nobody could say that they are done, so no page opens.
+    await assert.rejects(asks()(), { code: 'conflict' });
+    assert.equal(tabs(), 0);
+    await d.thread();
+    const once = asks();
+    const [first, again] = await Promise.all([once(), once()]);
+    assert.deepEqual(again, first, 'one page for a request that came twice');
+    const one = await onPage();
+    assert.deepEqual([one.card, tabs()], [first.card, 1], 'and for another device');
+    assert.deepEqual([one.site.label, one.site.address, one.site.asksSame], ['Mine', SHOP, undefined]);
+    await signsIn(one.card, PASSWORD);
+    assert.deepEqual(await once(), { status: 'connected' }, 'the first request, asked once more');
+
+    const { items } = (await phone.call('GET', '/vault/items')) as unknown as VaultItemsAnswer;
+    assert.deepEqual(
+      items.map(({ title, kind, choice }) => [title, kind, choice]),
+      [['Mine', 'login', 'ask']],
+    );
+    const values = (): unknown[] =>
+      d
+        .rows('SELECT envelope, host_wrap FROM vault_versions ORDER BY version')
+        .map((v) =>
+          d.mac.vault.read(
+            JSON.parse(String(v['envelope'])) as VaultEnvelope,
+            JSON.parse(String(v['host_wrap'])) as VaultWrap,
+          ),
+        );
+    assert.deepEqual(values(), [{ user: NAME, password: PASSWORD }]);
+    const { binding, config } = stands();
+    assert.deepEqual([config['item'], config.kept?.['version']], [items[0]?.id, 1]);
+
+    // Later the site has forgotten them. It is the same account, with another password.
+    const forgets = (): void => {
+      isThere = false;
+      d.store.tx((x) => {
+        d.host.port('siteConnections').reportFailure(x, account, 'expired');
+      });
+    };
+    forgets();
+    const two = await onPage();
+    assert.equal(two.site.asksSame, true);
+    await signsIn(two.card, `${PASSWORD}-new`, true);
+    assert.equal(stands().binding, binding, 'whatever was allowed to it stays');
+    assert.deepEqual([stands().config['item'], stands().config.kept?.['version']], [items[0]?.id, 2]);
+    assert.deepEqual(values().at(-1), { user: NAME, password: `${PASSWORD}-new` });
+    assert.deepEqual(sent, [PASSWORD, `${PASSWORD}-new`]);
+
+    // The owner signs in by hand, and it is another account.
+    forgets();
+    const three = await onPage();
+    isThere = true;
+    await assert.rejects(
+      change('POST', `/cards/${three.card}/answer`, { answer: { action: 'done', same: 'no' } }),
+      { code: 'invalid_argument' },
+    );
+    await change('POST', `/cards/${three.card}/answer`, { answer: { action: 'done', same: false } });
+    await until('it is noted', () => stands().state === 'ok');
+    assert.equal(stands().binding, binding + 1);
+    assert.equal(stands().config.kept, null, 'the login that is kept is not theirs');
+    await until('its page is closed', () => tabs() === 0);
+    assert.deepEqual(d.script.seen, [], 'no model had a part in it');
+
+    for (const secret of [PASSWORD, NAME]) assert.deepEqual(lies(d, secret), [], 'in no file and no row');
+    assert.deepEqual(finds(PASSWORD, new Map([['the log', d.lines.join('')]])), []);
   },
 );
 

@@ -1,5 +1,6 @@
 import type { SignInNext } from '@xinu/proto';
 import type { SignInFailure } from '../browser/types.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 /** What the owner reads of a sign-in. One sentence for each end, and never a word of the page. */
 const WHY: Readonly<Record<SignInFailure, string>> = {
@@ -39,4 +40,7 @@ export const nextOf = (why: SignInFailure): SignInNext => NEXT[why];
 /** For `unconfirmed` at the limit of code attempts. */
 export const CODES_SPENT =
   'You reached the code attempt limit. Check the page to see if you’re signed in, or sign in again.';
+/** On a card of its own: the owner said "Done" on the page, and nobody waits there for an answer. */
+export const notKept = (site: string): string =>
+  `You are signed in at ${insideQuotes(site)}, but your login could not be kept. Sign in there once more to keep it.`;
 export const SIGNED_IN = 'You are signed in.';
