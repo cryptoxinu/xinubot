@@ -78,7 +78,9 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
           if (isIt) wantsNone(t, h.clock.now());
           return { status: 200, response: { deleted: isIt } };
         },
-        after: () => tryOut.left(),
+        after({ deleted }) {
+          if (deleted) return tryOut.left();
+        },
       });
     },
     // Nobody waits for it: it takes a while, and the real bots come first.

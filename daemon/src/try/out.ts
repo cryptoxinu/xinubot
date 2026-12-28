@@ -139,14 +139,17 @@ export class TryOut {
    */
   settle(): Promise<void> {
     const wanted = this.#h.store.readTx((r) => this.wanted(r));
-    const here = this.#making?.id ?? this.#folder.note()?.id;
-    const over = here !== undefined && here !== wanted?.id ? this.#end() : Promise.resolve();
+    const over = this.#endUnwanted(wanted);
     if (wanted !== null) this.#begin(wanted);
     return over;
   }
-  /** The same for whoever waits for an answer: what takes longer goes on, and stands in `status`. */
+  #endUnwanted(wanted: Wanted | null): Promise<void> {
+    const here = this.#making?.id ?? this.#folder.note()?.id;
+    return here !== undefined && here !== wanted?.id ? this.#end() : Promise.resolve();
+  }
+  /** A successful delete can be repeated after another copy has stopped. Finish removal without starting it. */
   async left(): Promise<void> {
-    const over = this.settle();
+    const over = this.#endUnwanted(this.#h.store.readTx((r) => this.wanted(r)));
     // What went wrong is in the log, and is tried again.
     over.catch(() => undefined);
     await Promise.race([
