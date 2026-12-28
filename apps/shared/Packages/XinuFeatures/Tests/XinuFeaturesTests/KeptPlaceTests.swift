@@ -86,7 +86,24 @@ import XinuProtocol
 
     @Test func aPartialStepWhileWaitingDoesNotPushTheTargetFurtherDown() {
       let partway = KeptPlace.Look(y: 746, length: 7900)
-      #expect(moves([(Self.grown, "m1"), (partway, "m1"), (Self.landed, "m1")]) == [4600, 4600, nil])
+      #expect(
+        moves([(Self.grown, "m1"), (partway, "m1"), (Self.landed, "m1")]) == [4600, 4600, nil])
+    }
+
+    @Test func aStepPastHalfwayStillLeavesTheMacSomeWayToGo() {
+      var place = KeptPlace()
+      _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+      let grown = KeptPlace.Look(y: 700, length: 7900)
+      let next = place.move(Self.before, grown, oldest: "m1", isAtEnd: false) {
+        KeptPlace.Row(id: "read", at: 800)
+      }
+      #expect(next == 4600)
+      let partway = KeptPlace.Look(y: 3000, length: 7900)
+      #expect(place.move(grown, partway, oldest: "m1", isAtEnd: false) == 4600)
+      #expect(place.owed == 1600)
+      #expect(place.move(partway, Self.landed, oldest: "m1", isAtEnd: false) == nil)
+      #expect(place.row?.id == "read")
+      #expect(place.correct(.init(id: "read", at: 4734)) == 34)
     }
 
     @Test func aStepAsTheSecondPageArrivesCountsOnce() {
@@ -219,6 +236,29 @@ import XinuProtocol
     let last = place.endCoasting(atRest: isAtRest)
     let wanted: CGFloat? = isAtRest ? 160 : nil
     #expect(last == wanted)
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
+  /// Part of the first move arrives with the second page. It shortens the move left to take,
+  /// but the row still travelled the full height of both pages.
+  @Test(arguments: [756, 3000] as [CGFloat])
+  func aStepWithTheSecondPageWhileCoastingCountsOnce(y: CGFloat) {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let next = place.move(Self.before, first, oldest: "m2", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    #expect(next == 4600)
+    let second = KeptPlace.Look(y: y, length: 10_900)
+    let both = place.move(first, second, oldest: "m1", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "other", at: 780)
+    }
+    #expect(both == 7600)
+    let landed = KeptPlace.Look(y: 7600, length: 10_900)
+    #expect(place.move(second, landed, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.row?.id == "read")
+    #expect(place.correct(.init(id: "read", at: 7700), isCoasting: true) == nil)
     #expect(place.endCoasting(atRest: true) == nil)
   }
 

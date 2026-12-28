@@ -171,6 +171,55 @@ import XinuCardsTesting
     #expect(place.move(twice, twice, oldest: "m1", isAtEnd: false) == nil)
   }
 
+  @Test func anAnimatedJumpTakesOverFromAPageMove() {
+    let rows = RowsInView()
+    var place = KeptPlace()
+    let before = KeptPlace.Look(y: 700, length: 4000)
+    let grown = KeptPlace.Look(y: 700, length: 7900)
+    _ = place.move(before, before, oldest: "m3", isAtEnd: false)
+    _ = place.move(before, grown, oldest: "m2", isAtEnd: false) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    rows.watch("read") { Issue.record("the jump still watched the old row") }
+    let phase = ScrollPhase.animating
+    let off = rows.changed(to: phase, place: &place)
+    #expect(off == nil)
+    #expect(place.owed == 0)
+    #expect(place.row == nil)
+    rows.moved("read", to: .init(top: 134, bottom: 234, at: 4734))
+    let twice = KeptPlace.Look(y: 500, length: 10_900)
+    let next = place.move(
+      grown, twice, oldest: "m1", isAtEnd: false, isHeld: phase.holdsRows)
+    #expect(next == nil)
+    let rest = rows.changed(to: .idle, place: &place)
+    #expect(rest == nil)
+    #expect(place.move(twice, twice, oldest: "m1", isAtEnd: false) == nil)
+  }
+
+  @Test(arguments: [ScrollPhase.animating, .decelerating])
+  func onlyACoastingTalkRetriesItsCorrectionAtRest(phase: ScrollPhase) {
+    let rows = RowsInView()
+    var place = KeptPlace()
+    let before = KeptPlace.Look(y: 700, length: 4000)
+    let grown = KeptPlace.Look(y: 700, length: 7900)
+    let landed = KeptPlace.Look(y: 4600, length: 7900)
+    _ = place.move(before, before, oldest: "m2", isAtEnd: false)
+    _ = place.move(before, grown, oldest: "m1", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    _ = place.move(grown, landed, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(place.correct(.init(id: "read", at: 4734), isCoasting: true) == 34)
+    let off = rows.changed(to: phase, place: &place)
+    #expect(off == nil)
+    let further = KeptPlace.Look(y: 4553, length: 7900)
+    let coasting = phase == .decelerating
+    let next = place.move(
+      landed, further, oldest: "m1", isAtEnd: false, isRunning: coasting, isHeld: phase.holdsRows)
+    #expect(next == (coasting ? 4587 : nil))
+    let rest = rows.changed(to: .idle, place: &place)
+    #expect(rest == (coasting ? 34 : nil))
+  }
+
   /// The talk hears of a scroll before its rows do. Until then a row still says where it lay.
   @Test func aRowThatHasNotHeardOfTheScrollIsNotAsked() {
     let rows = RowsInView()
