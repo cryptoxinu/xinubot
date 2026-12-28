@@ -707,10 +707,12 @@ export class Accounts {
       if (isCodedOwn(d))
         return connections().use(account, HOME_SPACE, (c, signal) =>
           within(clock, until - clock.elapsed(), signal, (s) =>
-            doneBy(d, this.#hands(d, c, s, until, home), {
-              ...{ ref, ability, value, quiet },
-              most: m.most ?? loudestOf({}),
-            }),
+            doneBy(
+              d,
+              this.#hands(d, c, s, until, home),
+              { ref, ability, value, quiet, most: m.most ?? loudestOf({}) },
+              this.#o.store().readTx((r) => othersOf(r, account, ref)),
+            ),
           ),
         );
       return connections().use(account, HOME_SPACE, (c, signal) =>
@@ -777,6 +779,15 @@ export const makerAccounts = (r: Reader): string[] =>
     .prepare("SELECT id FROM accounts WHERE kind = ? AND state <> 'removing' ORDER BY id")
     .all([HOUSE_MAKER])
     .map((row) => String(row['id']));
+
+/** What an account has beside this one, as its maker calls it. */
+const othersOf = (r: Reader, account: string, ref: string): ReadonlySet<string> =>
+  new Set(
+    r
+      .prepare('SELECT ref FROM house_devices WHERE account_id = ? AND ref <> ?')
+      .all([account, ref])
+      .map((row) => String(row['ref'])),
+  );
 
 /** Ends the work after `ms`, or with `signal`. */
 async function within<T>(

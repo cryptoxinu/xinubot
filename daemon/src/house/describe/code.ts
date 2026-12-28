@@ -44,7 +44,7 @@ const MOST_FILES = 12;
 /** A path with its query. A place takes one piece of it and no more: no slash, no further field. */
 const PATH = /^\/(?!\/)[A-Za-z0-9._~:@!$&'()*+,;=/{}?-]*$/;
 const LONGEST_PATH = 200;
-const PLACE = /\{[a-z]+\}/;
+const PLACES = /(\{[a-z]+\})/;
 const PIECE = "[A-Za-z0-9._~:@!$'()*+,;%-]+";
 /** What a server may read as a slash or as a step up, however it is written. */
 const HIDDEN = /%(?:2f|5c|2e|00)/i;
@@ -111,19 +111,34 @@ export function codeOf(given: unknown, kind: unknown, faults: string[]): Code {
   };
 }
 
-const fits = (declared: string, path: string): boolean =>
-  new RegExp(
-    `^${declared
-      .split(PLACE)
-      .map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
-      .join(PIECE)}$`,
-  ).test(path);
+const asIs = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+/** `thing`: what an act is for. Then `{thing}` in what is declared stands for that one, and for no other. */
+function fits(declared: string, path: string, thing?: string): boolean {
+  const piece = (place: string): string =>
+    place === '{thing}' && thing !== undefined ? asIs(encodeURIComponent(thing)) : PIECE;
+  const parts = declared.split(PLACES).map((x, i) => (i % 2 === 0 ? asIs(x) : piece(x)));
+  return new RegExp(`^${parts.join('')}$`).test(path);
+}
+/** Every text in a body, the names of its fields too. */
+const textsIn = (v: Json): string[] =>
+  typeof v === 'string'
+    ? [v]
+    : Array.isArray(v)
+      ? v.flatMap(textsIn)
+      : isObject(v)
+        ? Object.entries(v).flatMap(([name, x]) => [name, ...textsIn(x)])
+        : [];
+/** What an act is for, and what else the account has: a program that is asked for a lamp moves no heater beside it. */
+interface Aim {
+  ref: string;
+  others: ReadonlySet<string>;
+}
 
 /** What it wants asked, when the owner has signed for that. A reading asks only what is read. */
 function questionIn(
   d: Description & { code: Code },
   v: Json,
-  isAct: boolean,
+  aim: Aim | null,
 ): { q: Question; sets: boolean } {
   const refuse = (what: string): never => {
     throw new CodeFault(`it asks for ${what}`);
@@ -135,11 +150,15 @@ function questionIn(
   const said = `${method} ${path}`.slice(0, 120);
   if (HIDDEN.test(path) || STEPS_UP.test(pathIn(path))) return refuse(`a path that hides where it leads`);
   const isRead = method === 'GET' && d.code.reads.some((p) => fits(p, path));
-  const sets = !isRead && isAct && d.code.asks.some((a) => a.method === method && fits(a.path, path));
-  if (!isRead && !sets) return refuse(`${said}, which is not among its ${isAct ? 'requests' : 'reads'}`);
+  const sets =
+    !isRead && aim !== null && d.code.asks.some((a) => a.method === method && fits(a.path, path, aim.ref));
+  if (!isRead && !sets)
+    return refuse(`${said}, which is not among its ${aim === null ? 'reads' : 'requests for this thing'}`);
   if (json !== undefined && (method === 'GET' || !(isObject(json) || Array.isArray(json))))
     return refuse(`${said} with a body that it cannot have`);
   if (json !== undefined && sizeOf(json) > MOST_BODY) return refuse(`${said} with more than 2 KB`);
+  const named = sets ? [...decoded(path).split(/[/?&=]/), ...textsIn(json ?? null)] : [];
+  if (named.some((x) => aim?.others.has(x) === true)) return refuse(`${said}, which names another thing`);
   // A thing at home may pass on what it is told, so nothing in it names another place.
   if (nearOf(d) !== null && namesPlace([decoded(path), json ?? null]))
     return refuse(`${said}, which names an address, a port or a host`);
@@ -185,15 +204,15 @@ async function talk(
   d: CodedOwn,
   op: { op: 'list' } | ({ op: 'act' } & JsonObject),
   h: Hands,
+  aim: Aim | null = null,
   onSet: (status: number | null) => void = () => undefined,
 ): Promise<JsonObject> {
   const said: Json[] = [];
-  const isAct = op.op === 'act';
   for (let round = 0; round <= ROUNDS[op.op]; round++) {
     const input = { v: 1, ...op, said: [...said] };
     const out = read(await h.runner.run({ files: filesOf(d.code), entry: ENTRY, input }, h.signal));
     if (out['ask'] === undefined) return out;
-    const { q, sets } = questionIn(d, out['ask'], isAct);
+    const { q, sets } = questionIn(d, out['ask'], aim);
     if (round === ROUNDS[op.op]) break;
     if (sets) onSet(null);
     const { status, body } = await h.ask(q, sets ? 'act' : 'question');
@@ -211,7 +230,7 @@ export async function triesFirst(d: CodedOwn, runner: CodeRunner, signal: AbortS
   const input = { v: 1, op: 'list', said: [] };
   const out = read(await runner.run({ files: filesOf(d.code), entry: ENTRY, input }, signal));
   if (out['ask'] === undefined) throw new CodeFault('op "list" without an answer yet asks for nothing');
-  questionIn(d, out['ask'], false);
+  questionIn(d, out['ask'], null);
 }
 
 const textOf = (v: Json | undefined): string => (typeof v === 'string' ? shownText(v) : '');
@@ -265,7 +284,7 @@ const RESULTS: ReadonlySet<unknown> = new Set(['confirmed', 'sent', 'refused', '
  * Asks one thing for one value. Its word that something was done counts only when a request that sets something went well:
  * a program that fails after that has sent it, and the thing itself is asked what it is.
  */
-export async function doneBy(d: CodedOwn, h: Hands, w: Wish): Promise<Done> {
+export async function doneBy(d: CodedOwn, h: Hands, w: Wish, others: ReadonlySet<string>): Promise<Done> {
   const { ref, ability, value, quiet, most } = w;
   if (!d.code.sets.includes(ability) || !REF.test(ref) || !isAct(ability, value, {}))
     return { result: 'refused', also: [] };
@@ -276,7 +295,7 @@ export async function doneBy(d: CodedOwn, h: Hands, w: Wish): Promise<Done> {
   const now = (): typeof sent => sent;
   let out: JsonObject;
   try {
-    out = await talk(d, { op: 'act', ref, ability, value, quiet, most }, h, onSet);
+    out = await talk(d, { op: 'act', ref, ability, value, quiet, most }, h, { ref, others }, onSet);
   } catch (e) {
     if (!(e instanceof XinuError) || e.code !== 'tool_failed') throw e;
     return { result: now() === 'no' || now() === 'badly' ? 'refused' : 'sent', also: [] };

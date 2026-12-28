@@ -168,7 +168,7 @@ test('house.describe.code: its word that something is done counts only after a r
     wish: Wish = WISH,
   ): Promise<[string, string[]]> => {
     const { hands, asked } = lab(program, () => ({ ...well(), status }));
-    return [(await doneBy(d, hands, wish)).result, asked];
+    return [(await doneBy(d, hands, wish, new Set(['heater']))).result, asked];
   };
   const then =
     (word: unknown) =>
@@ -184,6 +184,13 @@ test('house.describe.code: its word that something is done counts only after a r
   assert.deepEqual(await result(() => ({ v: 1, result: 'confirmed' })), ['refused', []]);
   assert.deepEqual(await result(then({ v: 1, result: 'confirmed' }), 404), ['refused', sent]);
   assert.deepEqual(await result(() => ask('PUT', '/v1/scenes/x')), ['refused', []]);
+  // Asked for a lamp it moves nothing else, neither by its address nor in what it sends.
+  for (const other of [
+    ask('PUT', '/v1/things/heater', { on: true }),
+    ask('PUT', '/v1/things/l1', { on: true, also: ['heater'] }),
+    ask('PUT', '/v1/things/l1', { heater: { on: true } }),
+  ])
+    assert.deepEqual(await result(() => other), ['refused', []], JSON.stringify(other));
   // What the owner did not sign for is not even asked of the program.
   const never = (): never => assert.fail('it was run');
   assert.deepEqual(await result(never, 200, { ...WISH, ability: 'cover', value: 0 }), ['refused', []]);
@@ -217,7 +224,7 @@ test('house.describe.code: a thing at home is never told another place', async (
     );
   const [away, told] = [of(`/json/${PLACE}`), of('/json/state', { udpn: { ip: PLACE } })];
   await assert.rejects(thingsBy(d, away.hands), ConnectionError);
-  assert.equal((await doneBy(d, told.hands, WISH)).result, 'refused');
+  assert.equal((await doneBy(d, told.hands, WISH, new Set())).result, 'refused');
   assert.deepEqual([...away.asked, ...told.asked], []);
 });
 

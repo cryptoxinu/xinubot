@@ -101,6 +101,7 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   turns = [rule({ presence: 'i_arrive' }), says('It is on the card.')];
   await d.ask(thread, 'Unlock the front door when I come home.');
   const [asked] = waiting();
+  assert.ok(asked !== undefined, JSON.stringify(d.server.calls().at(-1)).slice(-3000));
   const accept = (more: JsonObject = {}) =>
     d.phone.change('POST', `/proposals/${String(asked?.['id'])}/resolve`, { decision: 'accept', ...more });
   await assert.rejects(accept(), /needs_approval/);

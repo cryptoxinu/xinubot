@@ -52,7 +52,7 @@ function inTracker(text: string): Found[] {
 /**
  * A connector that a bot wrote for a maker: its part "key" says how the key is called, where it is deleted and how it is
  * sent, and never holds it. The word "key" there gives nothing beside it away, so each of its four lines is read by itself.
- * All the rest is read as one. Code writes the file, and only a part that stands as code writes it is taken for this one:
+ * The lines of a program that stands in it are read as a program, and all the rest as one. Code writes the file, and only a part that stands as code writes it is taken for this one:
  * no text of the file has a line in it that begins like that.
  */
 const CONNECTOR = /^house\/connectors\/own_[a-z0-9_]{1,28}\.json$/;
@@ -60,7 +60,22 @@ const CONNECTOR = /^house\/connectors\/own_[a-z0-9_]{1,28}\.json$/;
 export const SENT_AS = /^(?:[A-Za-z]{1,20} )?\{key\}$/;
 const KEY_PART =
   /(?<=\n) {2}"key": \{\n {4}"label": "(?:[^"\\\n]|\\.)*",\n {4}"removeBy": "(?:[^"\\\n]|\\.)*",\n {4}"header": "(?:[^"\\\n]|\\.)*",\n {4}"value": "(?:[^"\\\n]|\\.)*"\n {2}\}/;
+/** Its last part: one line of the file for each line of the program. */
+const PROGRAM_PART = /(?<=\n) {2}"code": \{\n(?: {4}.*\n)*? {4}"files": \{\n[\s\S]*$/;
 function inConnector(text: string): Found[] {
+  const code = PROGRAM_PART.exec(text);
+  if (code === null) return inTables(text);
+  // A quotation mark is one again, and every place in the text stays where it was.
+  const lines = code[0].replaceAll('\\"', ' "');
+  return [
+    ...inTables(text.slice(0, code.index)),
+    ...recogniseProgram(lines).map((f) => ({
+      ...f,
+      ...{ start: code.index + f.start, end: code.index + f.end },
+    })),
+  ];
+}
+function inTables(text: string): Found[] {
   const part = KEY_PART.exec(text);
   if (part === null) return recognise(text);
   const [key] = part;

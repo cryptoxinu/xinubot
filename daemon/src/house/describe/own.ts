@@ -189,7 +189,8 @@ const linesOfCode = ({ reads, asks, sets }: Code): string[] => [
   ...reads.map((path) => `- Reads your things and how they are: GET ${path}\n`),
   ...asks.map(({ method, path }) => `- Sets something: ${method} ${path}\n`),
   'It is a program that the bot wrote. It runs shut off from your files and from every network, and never has your key: ',
-  'it says which of these requests it wants, and no other one is sent.\n',
+  'it says which of these requests it wants, and no other one is sent. ',
+  'When you set one thing, {thing} is that one. What else a request holds stands in the lines below.\n',
   ...(sets.length === 0
     ? []
     : [`It sets ${sets.join(', ')}. Nothing that needs your signature goes through it.\n`]),
