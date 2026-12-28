@@ -127,18 +127,20 @@ function startsStatement(all: readonly string[], at: number): boolean {
   return PREDICATE.has(verb) || RECEIVED.has(verb) || verb.endsWith('ed');
 }
 
-/** A comma or semicolon may introduce another statement or continue a list. An
- * aside can itself be a statement while the list carries on after it. */
+/** Read complete statements back from the end. If a list resumes after an
+ * aside, even a subject and verb in the aside cannot end that list. */
 function partsOf(text: string) {
   const clauses = clausesOf(text);
   const parts = clauses.map(wordsIn);
   const last = parts.findLastIndex((all) => all.length > 0);
-  return clauses.map((clause, i) => {
-    const next = parts[i + 1] ?? [];
-    const separate = i + 1 === last || /[,;]$/u.test(clause);
-    const ends = i === last || (separate && startsStatement(next, next[0] === 'and' ? 1 : 0));
-    return { all: parts[i] ?? [], ends };
-  });
+  let boundary = last;
+  while (boundary > 0) {
+    const all = parts[boundary] ?? [];
+    if (!startsStatement(all, all[0] === 'and' ? 1 : 0)) break;
+    if (boundary !== last && !/[,;]$/u.test(clauses[boundary - 1] ?? '')) break;
+    boundary--;
+  }
+  return parts.map((all, i) => ({ all, ends: i >= boundary }));
 }
 
 const TOPIC_HEAD = words(
@@ -156,7 +158,11 @@ function hasApprovalCondition(raw: string): boolean {
       const before = all[i - 1] ?? '';
       // A coordinated verb can share the subject of "we agreed", but "pending" still
       // governs a list such as "legal and signed approval".
-      if (link === 'topic' && before === 'and' && (RECEIVED.has(word) || startsStatement(all, i))) {
+      if (
+        link === 'topic' &&
+        (before === 'and' || before === 'then') &&
+        (RECEIVED.has(word) || startsStatement(all, i))
+      ) {
         link = undefined;
       }
       if (CONDITIONAL.has(word) || (word === 'to' && before === 'subject')) link = 'condition';
