@@ -546,3 +546,36 @@ for (const { days, delay, renew } of [
     const kept = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
     assert.deepEqual(replay(rule, kept), { looked: 7, runs: [] });
   });
+
+for (const day of [28, 31])
+  test(`house.replay: an arrival on day ${day} is not the first without a known empty house`, async (t) => {
+    const l = await lab(t);
+    const mine = l.enrolled('Mine');
+    const other = l.enrolled('Other');
+    const says = (device: string, state: 'home' | 'away') =>
+      l.b.route(
+        'POST /house/presence',
+        { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
+        { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+      );
+    await l.tells(HALL, 'power', 'on', 'switch');
+    await says(mine, 'home');
+    l.b.clock.set(27 * DAY);
+    await says(other, 'away');
+    const rule: HouseRule = { when: { presence: 'first_arrives' }, do: [power(READING, 'off')] };
+    await l.on('First home', rule);
+    l.b.clock.set((day - 27) * DAY);
+    const arrival = l.b.clock.now();
+    await says(other, 'home');
+    await l.passes(5_000, 500);
+    assert.deepEqual(l.acts(), []);
+    const check = (): void => {
+      const past = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
+      assert.deepEqual(replay(rule, past).runs, []);
+      assert.deepEqual(replay({ ...rule, when: { presence: 'i_arrive' } }, past).runs, [arrival]);
+    };
+    check();
+    if (day < 31) l.b.clock.set((31 - day) * DAY);
+    l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    check();
+  });
