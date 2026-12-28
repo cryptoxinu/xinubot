@@ -161,3 +161,25 @@ test('own_voice.free_again: a free draft alone leaves the next brief usable', as
   assert.equal(d.context.freeOf, 'work-partner');
   assert.deepEqual([...x.states(d), uses(x)], ['sent', 'confirmed', 'resolved', 1]);
 });
+
+for (const selection of ['changed', 'empty'])
+  test(`own_voice.selection: an inherited sample stays private with an ${selection} selection`, async (t) => {
+    const x = await start(t);
+    const thread = x.chat({ space: 'work' });
+    x.writes(QUOTES);
+    const first = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+    assert.equal(first.context.quoted, true);
+    await x.tap(first, { action: 'discard', rev: first.rev });
+    const other = Object.entries(ownTexts()).map(([path, text]) => [
+      path,
+      text.replace('leave the side door open', 'call the driver again'),
+    ]);
+    x.put(Object.fromEntries(other) as Record<string, string>);
+    const brief = 'the plan comes tomorrow, leave the side door open';
+    const language = selection === 'empty' ? 'Write it in German. ' : '';
+    const d = await x.mail({ ...IF_ALLOWED, brief: language + brief }, { thread, said: 'Answer Mira.' });
+    assert.equal(d.exemplarIds.length === 0, selection === 'empty');
+    assert.ok(sourcesOf(x, d).includes(VOICE));
+    assert.equal(d.context.freeOf, undefined);
+    assert.deepEqual([d.state, x.service.texts(), uses(x)], ['open', [], 0]);
+  });

@@ -146,3 +146,30 @@ test('owner.another: the owner can ask this run for one more answer', async (t) 
   const d = await x.mail({ ...IF_ALLOWED, thread, subject: undefined }, { said: `Write to ${MIRA} again.` });
   assert.deepEqual([d.state, x.service.done.length, uses(x)], ['sent', 1, 1]);
 });
+
+test('owner.legacy_edit: a pre-upgrade edit still needs a rewrite request and an owner send', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  const thread = x.chat({ space: 'work' });
+  const first = await x.mail(REVIEW, { thread });
+  const edited = await x.tap(first, { action: 'edit', rev: first.rev, text: MINE });
+  // 0177 set acted, but these editors had no touched bit.
+  x.tx((tx) =>
+    tx.prepare("UPDATE drafts SET context = json_remove(context, '$.touched') WHERE id = ?").run([first.id]),
+  );
+  assert.equal(x.now(first).context.untouched, false);
+  const redo = { ...IF_ALLOWED, replaces: { draftId: first.id, rev: edited.rev } };
+  assert.match(await x.call(redo, { thread, said: LATER }), /policy_blocked/);
+  assert.equal(x.card(first).body.text, MINE);
+  const next = await x.mail(redo, { thread, said: 'Rewrite it more briefly and send it.' });
+  assert.equal(next.context.touched, true);
+  assert.deepEqual([next.state, x.service.texts(), uses(x)], ['open', [], 0]);
+});
+
+test('owner.conditional: a second answer waits for the requested confirmation', async (t) => {
+  const { x, talk, thread } = await withThread(t);
+  talk.messages.push({ id: 'mine', from: null, at: x.clock.now() - 1, text: MINE });
+  await x.mail({ ...IF_ALLOWED, thread, subject: undefined }, { said: 'Email Mira only if I confirm.' });
+  held(x);
+});

@@ -124,3 +124,11 @@ test('own_voice.short: a telling word or short clause from a sample needs a look
     assert.equal(has(text, { language, samples: [sample], said: [text] }), false, text);
   }
 });
+
+test('own_voice.year: a request for the same day in a different year does not supply a sample date', () => {
+  const text = 'It is due on 2028-03-03.';
+  const samples = ['We meet on 2028-03-03.'];
+  assert.ok(has(text, { samples, said: ['due 2027-03-03'] }));
+  assert.ok(has(text, { samples, said: ['due March 3'] }));
+  assert.ok(!has(text, { samples, said: ['due 2028-03-03'] }));
+});

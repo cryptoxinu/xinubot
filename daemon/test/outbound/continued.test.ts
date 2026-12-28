@@ -27,8 +27,12 @@ test('reply.openers: every place that opens a thread considers what the earlier 
   for (const [file, code] of openers) assert.match(code, /goesOnThere\(t, /, file);
 });
 
-for (const kind of ['spawn', 'handoff'] as const)
-  test(`daemon.reply_${kind}: a helper keeps the conversation and leaves its answer on the card`, async (t) => {
+for (const [kind, ordinary] of [
+  ['spawn', false],
+  ['handoff', false],
+  ['handoff', true],
+] as const)
+  test(`daemon.reply_${kind}: a helper keeps review from a ${ordinary ? 'regular' : 'reply'} chat`, async (t) => {
     const job = 'Write the answer about the plan.';
     let account = '';
     let started = false;
@@ -88,9 +92,10 @@ for (const kind of ['spawn', 'handoff'] as const)
           soul: 'Ada answers letters.',
           at: d.host.clock.now(),
         });
-      openedFor(tx, parent, ref(), d.host.clock.now());
+      if (!ordinary) openedFor(tx, parent, ref(), d.host.clock.now());
     });
-    assert.equal(await d.ask(parent, 'Get help with this draft.'), 'succeeded', d.lines.slice(-6).join(''));
+    const request = ordinary ? 'Show me the draft first.' : 'Get help with this draft.';
+    assert.equal(await d.ask(parent, request), 'succeeded', d.lines.slice(-6).join(''));
     const child = () => d.rows('SELECT thread_id, state FROM runs WHERE link = ?', kind)[0];
     await until('the helper has finished', () =>
       ['succeeded', 'needs_owner', 'failed'].includes(String(child()?.['state'])),
@@ -99,7 +104,7 @@ for (const kind of ['spawn', 'handoff'] as const)
     assert.notEqual(id, parent);
     assert.deepEqual(
       d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]),
-      [ref(), true],
+      [ordinary ? null : ref(), true],
     );
     assert.equal(written, true);
     assert.deepEqual(

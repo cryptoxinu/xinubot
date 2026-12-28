@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toldTo } from '../../src/policy/disclosure.ts';
+import { actsOn } from '../../src/voices/owner-acts.ts';
 import { DANA, OWNER } from '../support/fake-slack/index.ts';
 import {
   LEE,
@@ -39,4 +40,28 @@ test('daemon.known_telegram: earlier words belong to this chat and the next mess
   const next = await drafts(x, link.id, LEE, 'On my way.', { intent: 'send_if_allowed' });
   known(d, next.draftId, link.id, idOf(LEE));
   assert.deepEqual([next.state, x.api.taken.length], ['open', 0]);
+});
+
+for (const [from, to] of [
+  ['#team', 'C0TEAM'],
+  ['C0TEAM', '#team'],
+  [DANA, 'D0DANA'],
+] as const)
+  test(`daemon.slack_discard: a decision follows ${from} to ${to} in another chat`, async (t) => {
+    const x = await slackDaemon(t);
+    const { d } = x;
+    const first = await x.draft(from);
+    await d.phone.answer(first.cardId, { action: 'discard', rev: first.rev });
+    const next = await x.draft(to);
+    const drafts = d.host.port('drafts');
+    const acts = d.store.readTx((r) => actsOn(r, drafts.read(r, next.draftId)));
+    assert.deepEqual(acts.map((a) => a.draftId), [first.draftId]);
+    assert.deepEqual(x.there.posted, []);
+  });
+
+test('daemon.slack_label: a named channel uses the readers of the actual post', async (t) => {
+  const x = await slackDaemon(t);
+  x.there.say('C0TEAM', OWNER, 'We are meeting tomorrow.');
+  const draft = await x.draft('#team');
+  known(x.d, draft.draftId, x.account, 'C0TEAM');
 });

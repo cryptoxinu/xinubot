@@ -59,3 +59,13 @@ const keepTheEdit = [
   'Rewrite it. Wait.',
 ];
 for (const text of keepTheEdit) test(`owner.keep: ${text}`, () => assert.ok(!asksForAnother(text)));
+
+test('owner.priority: urgency says nothing about changing the text', () => {
+  assert.ok(!asksForAnother('Make it a priority.'));
+  assert.ok(asksForAnother('Make it shorter.'));
+});
+
+test('owner.confirm: a conditional instruction leaves the decision with the owner', () => {
+  for (const text of ['Email Mira only if I confirm.', 'Send it if I approve.', 'Reply once I confirm.'])
+    assert.ok(wishOf(text, [mira], true).isHeld, text);
+});
