@@ -11,7 +11,7 @@ import { automation } from '../support/automations.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
-import { call, says, slackDaemon } from '../support/slack-daemon.ts';
+import { type SlackDaemon, call, says, slackDaemon } from '../support/slack-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const LOOK = 61_000;
@@ -55,6 +55,117 @@ const rows = (d: WholeDaemon) =>
   d.rows(
     "SELECT trigger_key, state, unknown_since, run_id FROM occurrences WHERE automation = 'watch' ORDER BY trigger_key",
   );
+
+async function restarted(t: TestContext, { d, web, next }: SlackDaemon) {
+  const live = await wholeDaemon(t, () => next.shift() ?? says('Done.'), {
+    again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets), mac: d.mac },
+    ...{ web, rules: mayConnect, clockOff: 3 * LOOK, spaces: ['personal', 'work'] },
+  });
+  for (const part of ['scheduler', 'triggers', 'slack', 'connections'])
+    assert.equal(await live.host.need(part), 'ready', live.lines.slice(-8).join('\n'));
+  return live;
+}
+
+for (const restart of [false, true]) {
+  const when = restart ? 'after restart' : 'after rejoin';
+  test(`daemon.slack_left: picker precedes the first DM position ${when}`, async (t) => {
+    const x = await watching(t);
+    const { d, there, account } = x;
+    const room = there.room('D0KIM', '', [OWNER, KIM]);
+    const old = there.say(room.id, KIM, '<@U0SAM> Old question', { at: d.host.clock.now() + 5000 });
+    const source = findSource('message:slack') ?? assert.fail();
+    const poll = source.poll.bind(source);
+    const resume = Promise.withResolvers<void>();
+    let held = false;
+    t.mock.method(source, 'poll', async (...args: Parameters<typeof poll>) => {
+      const look = await poll(...args);
+      if (!held && look.firings.some((f) => f.key === `slack:${account}:D0KIM:${old.ts}`)) {
+        held = true;
+        await resume.promise;
+      }
+      return look;
+    });
+    const picker = async () =>
+      (await d.phone.call('GET', `/accounts?choices=${account}&conversation=D0KIM`)) as unknown as AccountsAnswer;
+    try {
+      await d.waited(LOOK);
+      await until('the first DM poll', () => held);
+      assert.deepEqual(rows(d), []);
+      room.members = [KIM];
+      assert.deepEqual((await picker()).choices, []);
+      room.members.push(OWNER);
+      assert.equal((await picker()).choices?.[0]?.access, 'read');
+      if (restart) await d.stop();
+    } finally {
+      resume.resolve();
+    }
+    if (!restart) {
+      await until('the watch to finish', () =>
+        d.rows("SELECT member FROM watches WHERE automation = 'watch' AND next_at > ?", d.host.clock.now())
+          .length === 1,
+      );
+      assert.deepEqual(rows(d), []);
+    }
+    const fresh = there.say(room.id, KIM, '<@U0SAM> New question', { at: d.host.clock.now() + 1000 });
+    const live = restart ? await restarted(t, x) : d;
+    if (!restart) await d.waited(LOOK);
+    await until('a new DM answer', () => rows(live).some((r) => r['state'] === 'done'));
+    assert.deepEqual(
+      rows(live).map((r) => r['trigger_key']),
+      [`slack:${account}:D0KIM:${fresh.ts}`],
+    );
+  });
+}
+
+test('daemon.slack_left: an older inventory cannot retire the new membership', async (t) => {
+  const { d, account, there, web, sign } = await watching(t);
+  const room = there.rooms.get('C0TEAM') ?? assert.fail();
+  const picker = async (suffix = '') =>
+    (await d.phone.call('GET', `/accounts?choices=${account}${suffix}`)) as unknown as AccountsAnswer;
+  room.members = [DANA];
+  assert.deepEqual((await picker('&conversation=C0TEAM')).choices, []);
+  const { api } = d.host.port('slack').connector;
+  const all = api.all.bind(api);
+  const resume = Promise.withResolvers<void>();
+  const confirm = Promise.withResolvers<void>();
+  let held = false;
+  t.mock.method(api, 'all', async (...args: Parameters<typeof all>) => {
+    const page = await all(...args);
+    if (!held && args[2] === 'users.conversations' && page.isWhole) {
+      held = true;
+      await resume.promise;
+    }
+    return page;
+  });
+  const inventory = picker();
+  let checking = false;
+  try {
+    await until('the old inventory', () => held);
+    room.members.push(OWNER);
+    assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'read');
+    await sign({ in: 'C0TEAM' }, 'write');
+    web.set('slack.com/api/conversations.info', async () => {
+      checking = true;
+      await confirm.promise;
+      return {
+        type: 'application/json',
+        body: JSON.stringify({ ok: true, channel: { id: 'C0TEAM', is_member: true } }),
+      };
+    });
+    const fresh = there.say(room.id, DANA, '<@U0SAM> Welcome back', { at: d.host.clock.now() + 1000 });
+    await d.waited(LOOK);
+    await until('the fresh mention to reach confirmation', () => checking);
+    assert.equal(rows(d)[0]?.['trigger_key'], `slack:${account}:C0TEAM:${fresh.ts}`);
+    resume.resolve();
+    await inventory;
+    assert.equal(rows(d)[0]?.['state'], 'due');
+  } finally {
+    resume.resolve();
+    confirm.resolve();
+  }
+  await until('the fresh mention to run', () => rows(d)[0]?.['state'] === 'done');
+  assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'write');
+});
 
 for (const picker of [true, false]) {
   test(`daemon.slack_left: ${picker ? 'picker' : 'inventory'} settles a retry before rejoin`, async (t) => {
@@ -109,7 +220,8 @@ for (const [slow, restart, room] of [
 ] as const) {
   const when = restart ? 'after restart' : 'after a departure';
   test(`daemon.slack_left: watch ${slow} returns ${when} in ${room}`, async (t) => {
-    const { d, there, web, account, next } = await watching(t, room);
+    const x = await watching(t, room);
+    const { d, there, web, account } = x;
     // Neither watch has a saved position for a newly discovered DM.
     const author = room === 'D0KIM' ? KIM : DANA;
     if (room === 'D0KIM') there.room(room, '', [OWNER, KIM]);
@@ -149,12 +261,7 @@ for (const [slow, restart, room] of [
     const fresh = there.say(room, author, 'New question', { at: d.host.clock.now() + 1000 });
     let live = d;
     if (restart) {
-      live = await wholeDaemon(t, () => next.shift() ?? says('Done.'), {
-        again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets), mac: d.mac },
-        ...{ web, rules: mayConnect, clockOff: 3 * LOOK, spaces: ['personal', 'work'] },
-      });
-      for (const part of ['scheduler', 'triggers', 'slack', 'connections'])
-        assert.equal(await live.host.need(part), 'ready', live.lines.slice(-8).join('\n'));
+      live = await restarted(t, x);
     } else {
       await until(
         'the delayed watch to finish',
