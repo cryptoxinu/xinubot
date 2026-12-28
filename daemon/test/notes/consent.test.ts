@@ -28,15 +28,16 @@ const change = async (x: NotesDesk, id: string, value: Json): Promise<PolicyPend
 const house = (x: NotesDesk) => ({
   v: 1,
   mac: { id: x.mac.device.id, name: 'Desk' },
-  accounts: [CLOUD],
+  accounts: [{ ...CLOUD }],
   folders: [{ id: HOUSE.id, name: HOUSE.name }],
 });
+type Proposal = PolicyPendingAnswer & { words: string[] };
 const pending = async (x: NotesDesk) =>
-  (await x.d.phone.call('GET', '/policy')).pending as unknown as (PolicyPendingAnswer & { words: string[] })[];
+  (await x.d.phone.call('GET', '/policy'))['pending'] as unknown as Proposal[];
 
-async function ask(x: NotesDesk, operation: string, thread = ''): Promise<string> {
+async function ask(x: NotesDesk, operation: string, thread?: string): Promise<string> {
   x.next.push(notes(operation, operation === 'choose' ? { folders: [HOUSE.id] } : {}), says('Done.'));
-  assert.equal(await x.d.ask(thread || (await x.d.thread()), 'Check my notes'), 'succeeded');
+  assert.equal(await x.d.ask(thread ?? (await x.d.thread()), 'Check my notes'), 'succeeded');
   return textOf(x.d.script.seen.at(-1));
 }
 
@@ -71,9 +72,9 @@ for (const from of ['device', 'chat']) {
     const old = await choose();
     // A proposal as kept before selections were checked against the complete list.
     x.d.store.tx((tx) =>
-      tx.prepare("UPDATE proposals SET source = json_remove(source, '$.notesChecked') WHERE id = ?").run([
-        old.pendingId,
-      ]),
+      tx
+        .prepare("UPDATE proposals SET source = json_remove(source, '$.notesChecked') WHERE id = ?")
+        .run([old.pendingId]),
     );
     x.mac.folders = [HOUSE, { ...PLAIN, name: HOUSE.name }];
     await assert.rejects(allow(x, old), { code: 'conflict' });
@@ -100,7 +101,14 @@ test('notes.revoke_one: the signed words and subsequent search concern only the 
   const first = await connectNotes(x);
   x.mac.accounts.push(OFFICE);
   x.mac.folders.push(WORK);
-  x.mac.notes.push({ id: 'w', title: 'Agenda', text: 'Monday', account: OFFICE.id, folder: WORK.id, changed: 9 });
+  x.mac.notes.push({
+    id: 'w',
+    title: 'Agenda',
+    text: 'Monday',
+    account: OFFICE.id,
+    folder: WORK.id,
+    changed: 9,
+  });
   const { id } = await x.phone.add('apple_notes', 'personal');
   await look(x, id);
   await allow(x, await sheet(x, id));
