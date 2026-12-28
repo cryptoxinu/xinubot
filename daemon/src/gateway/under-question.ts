@@ -66,6 +66,15 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /mandates/{id}/stop': 'named',
   // Nothing takes a call back.
   'POST /calls/{id}/sign': 'refused',
+  'POST /calls/choice': 'refused',
+  'POST /calls/number': 'refused',
+  'POST /calls/line/offer': 'refused',
+  'POST /calls/line': 'refused',
+  // It only ends what goes on by itself.
+  'POST /calls/line/off': 'named',
+  'POST /calls/answering/offer': 'refused',
+  'POST /calls/answering': 'refused',
+  'POST /calls/answering/off': 'named',
   'POST /pause': 'named',
   'POST /resume': 'refused',
   'POST /host/readiness/{id}/leave': 'refused',
@@ -145,6 +154,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'WS /notices': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
+  'WS /calls/{id}/sound': 'refused',
   'POST /computers/{id}/start': 'refused',
   'POST /computers/{id}/stop': 'refused',
   // Connections: whose account it is, only the owner can say.

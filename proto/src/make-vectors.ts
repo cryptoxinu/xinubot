@@ -396,6 +396,18 @@ good(
   }),
 );
 good(
+  'owner, the phone service',
+  'OwnerBody',
+  owner('phone_line', {
+    sheet: {
+      ...{ service: { accountId: 'acc_phone', generation: 2 }, provider: 'telnyx', number: '+13125550188' },
+      opening: 'Hi, … The name is Zoë Größe.',
+      rules: 'Telnyx wants people to be told that a machine speaks.',
+      monthMicro: 5_000_000,
+    },
+  }),
+);
+good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),

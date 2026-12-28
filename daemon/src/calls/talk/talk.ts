@@ -1,0 +1,608 @@
+import type { CallAgreed, CallNeed } from '@xinu/proto';
+import { asked } from '../look.ts';
+import { FIRST, type LineNews, type LineSound, type Phone, type Thought } from '../line.ts';
+import type { CallParts } from '../parts.ts';
+import * as hears from './hears.ts';
+import { type TalkRow, findTalk, linesAfter, putLine, setTalk } from './lines.ts';
+import type { Live } from './live.ts';
+import { type Promised, type Reply, readReply } from './reply.ts';
+import { type Signed, agreedIn, forbids } from './says.ts';
+import * as words from './words.ts';
+
+/** So long the other side is asked to wait for the owner (R-697). */
+export const OWNER_MS = 20_000;
+/** So long an app that speaks may be gone before the bot goes on in its place. */
+export const APP_GONE_MS = 2500;
+const THINK_MS = 15_000;
+const SAY_MS = 10_000;
+const NEWS_MS = 30_000;
+const FILLER_MS = 1500;
+const SILENCE_MS = 8000;
+const PATIENCE_MS = 90_000;
+const TONE_MS = 10_000;
+/** Longer than any sentence takes that may be said. */
+const SPOKEN_MS = 40_000;
+/** So long before its end the bot comes to one by itself. */
+const LAST_MS = 25_000;
+const AGAIN_MS = 1000;
+
+export interface TalkOrder {
+  callId: string;
+  serviceId: string;
+  way: 'out' | 'in';
+  /** Whom the bot speaks for, and where they are rung. */
+  name: string;
+  callback: string;
+  signed: Signed | null;
+  /** The first sentences, which the line has spoken by itself. A machine that takes messages hears them once more. */
+  opening: string;
+  mostSeconds: number;
+  brief: () => string;
+  /** What code has given it to say, as the free times. */
+  given: () => readonly string[];
+  /** Does what was promised to a caller, before a word of it is said. Else why not, for the one who thinks. */
+  keep?: (p: Promised) => Promise<string | null>;
+  /** Who they say they are and what they want. */
+  heeds?: (r: Reply) => void;
+  /** It is about to be said on the line that the owner comes. */
+  calls: (need: CallNeed) => void;
+  /** The card has to be drawn again. */
+  changed: () => void;
+  /** Ends the call at the service. */
+  hangUp: () => void;
+}
+export interface TalkEnd {
+  wantsNoCalls: boolean;
+  isSpam: boolean;
+  /** Nobody spoke but a machine that takes messages. */
+  isMachine: boolean;
+  /** So long the telephone of the owner was on the line too, which costs as much as the first. */
+  ownerSeconds: number;
+}
+
+type Timer = 'filler' | 'silence' | 'needs' | 'tone' | 'spoken' | 'last' | 'app';
+type Mode = 'bot' | 'owner';
+
+/**
+ * One call that is talked through, from the first word to the last. Everything that happens comes through one queue, one
+ * after the other: what the line says, what was thought, the clock, and the owner. What it ends by is not here: the time
+ * and the money that were signed are held by the service and by whoever began this.
+ */
+export class Talk {
+  readonly #p: CallParts;
+  readonly #o: TalkOrder;
+  readonly #phone: Phone;
+  readonly #live: Live;
+  readonly #stop = new AbortController();
+  readonly #timers = new Map<Timer, { cancel(): void }>();
+  readonly #queue: (() => void)[] = [];
+  #wake: (() => void) | null = null;
+  /** What is sent to the line, in its order. */
+  #sends: Promise<void> = Promise.resolve();
+
+  #mode: Mode = 'bot';
+  /** What is being spoken now, and whether the call ends with it. */
+  #speaking: { key: string; ends: boolean } | null = { key: FIRST, ends: false };
+  #thinking: AbortController | null = null;
+  #needs: CallNeed | null = null;
+  #n = 0;
+  #whispers: string[] = [];
+  #heard: string[] = [];
+  #heardMenu = false;
+  #waits = false;
+  #patience = false;
+  #voicemail: 'no' | 'greets' | 'left' = 'no';
+  #isEnding = false;
+  #asksStill = 0;
+  #fillers = 0;
+  /** The sentence that notes are taken was cut off, so it comes with the next words. */
+  #owesNotes = false;
+  #ownerFrom: number | null = null;
+  #app: LineSound | null = null;
+  readonly #end: TalkEnd = { wantsNoCalls: false, isSpam: false, isMachine: false, ownerSeconds: 0 };
+
+  constructor(p: CallParts, o: { order: TalkOrder; phone: Phone; live: Live }) {
+    this.#p = p;
+    this.#o = o.order;
+    this.#phone = o.phone;
+    this.#live = o.live;
+  }
+
+  /** Until `stop`. It never throws: whatever goes wrong here leaves a call that its limits still end. */
+  async run(): Promise<TalkEnd> {
+    const { signal } = this.#stop;
+    const news = this.#listen(signal);
+    while (!signal.aborted) {
+      const next = this.#queue.shift();
+      if (next === undefined) {
+        await new Promise<void>((resolve) => {
+          this.#wake = resolve;
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        continue;
+      }
+      try {
+        next();
+      } catch (e) {
+        this.#p.log().error('calls.talk', e);
+      }
+    }
+    await news;
+    await this.#sends;
+    return this.result();
+  }
+  /** Somebody has answered. The time that was signed counts from here. */
+  begun(): void {
+    this.#timer('last', Math.max(5000, this.#o.mostSeconds * 1000 - LAST_MS), () => this.#isLast());
+  }
+  /** The line is over, or this process ends. */
+  stop(): void {
+    this.#thinking?.abort();
+    for (const t of this.#timers.values()) t.cancel();
+    this.#timers.clear();
+    this.#stop.abort();
+  }
+  result(): TalkEnd {
+    const now = this.#p.clock.now();
+    const open = this.#ownerFrom === null ? 0 : Math.ceil((now - this.#ownerFrom) / 1000);
+    return { ...this.#end, ownerSeconds: this.#end.ownerSeconds + open };
+  }
+
+  // -- What the owner does
+
+  /** For the bot alone. It widens nothing: what may be said and agreed to is held by code. */
+  whisper(text: string): void {
+    this.#do(() => {
+      this.#whispers.push(text);
+      if (this.#mode === 'bot' && this.#speaking === null && this.#needs === null && !this.#waits) this.#think();
+    });
+  }
+  /** Rings the telephone of the owner. The bot goes on until they are there. */
+  ringOwner(): void {
+    this.#do(() => {
+      if (this.#mode === 'owner' || this.#row()?.owner === 'called') return;
+      this.#set({ owner: 'called', by: 'phone' });
+      this.#send(() => this.#phone.line.ringOwner(this.#o.serviceId, this.#o.callback), () => {
+        // Nobody rings, so the bot goes on as if nothing had been asked.
+        this.#do(() => this.#set({ owner: null, by: null }));
+      });
+    });
+  }
+  /**
+   * The owner speaks in an app. The line lets them in first, and only then the bot falls silent: when it cannot, nothing
+   * has changed for the other side.
+   */
+  async takeInApp(sound: LineSound): Promise<void> {
+    await sound.speaks(true);
+    this.#do(() => {
+      this.#clear('app');
+      this.#app = sound;
+      this.#ownerIsOn('app');
+    });
+  }
+  /** `gone`: the connection of the app was lost, and it may come back in a moment. */
+  leftApp(sound: LineSound, how: 'gives' | 'gone'): void {
+    this.#do(() => {
+      if (this.#app !== sound) return;
+      if (how === 'gives') return this.#botGoesOn(false);
+      this.#timer('app', APP_GONE_MS, () => this.#app === sound && this.#botGoesOn(true));
+    });
+  }
+  handBack(): void {
+    this.#do(() => {
+      if (this.#mode !== 'owner') return;
+      if (this.#row()?.by === 'phone') this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
+      this.#botGoesOn(false);
+    });
+  }
+
+  // -- The queue, the clock and the rows
+
+  #do(fn: () => void): void {
+    this.#queue.push(fn);
+    this.#wake?.();
+    this.#wake = null;
+  }
+  #timer(name: Timer, ms: number, fn: () => void): void {
+    this.#timers.get(name)?.cancel();
+    this.#timers.set(
+      name,
+      this.#p.clock.setTimer(ms, () => {
+        this.#timers.delete(name);
+        this.#do(fn);
+      }),
+    );
+  }
+  #clear(...names: Timer[]): void {
+    for (const name of names) {
+      this.#timers.get(name)?.cancel();
+      this.#timers.delete(name);
+    }
+  }
+  /** One order to the line after the other. One that fails changes nothing for those after it. */
+  #send(fn: () => Promise<void>, failed?: () => void): void {
+    this.#sends = this.#sends.then(async () => {
+      try {
+        await asked(this.#p.clock, fn, { ms: SAY_MS });
+      } catch (e) {
+        this.#p.log().info('calls.line', { why: e instanceof Error ? e.name : 'failed' });
+        failed?.();
+      }
+    });
+  }
+  #row(): TalkRow | null {
+    return this.#p.store().readTx((r) => findTalk(r, this.#o.callId));
+  }
+  #set(change: Parameters<typeof setTalk>[2]): void {
+    this.#p.store().tx((t) => setTalk(t, this.#o.callId, change));
+    this.#o.changed();
+  }
+  #write(key: string, who: 'bot' | 'note', text: string, state: 'hearing' | 'said' | 'cut'): void {
+    const now = this.#p.clock.now();
+    this.#p.store().tx((t) => putLine(t, this.#o.callId, { key, who, text, state, at: now }, now));
+    this.#live.tell(this.#o.callId);
+  }
+
+  // -- What the line says
+
+  async #listen(signal: AbortSignal): Promise<void> {
+    let after = this.#row()?.cursor ?? 0;
+    while (!signal.aborted) {
+      const all = await asked(this.#p.clock, (s) => this.#phone.line.news(this.#o.serviceId, after, s), {
+        ...{ signal, ms: NEWS_MS },
+      }).catch(() => null);
+      if (signal.aborted) return;
+      if (all === null) {
+        await new Promise<void>((resolve) => {
+          const timer = this.#p.clock.setTimer(AGAIN_MS, resolve);
+          signal.addEventListener('abort', () => (timer.cancel(), resolve()), { once: true });
+        });
+        continue;
+      }
+      const fresh = all.filter((x) => x.n > after);
+      if (fresh.length === 0) continue;
+      after = Math.max(...fresh.map((x) => x.n));
+      writeNews(this.#p, this.#o.callId, fresh);
+      this.#live.tell(this.#o.callId);
+      this.#do(() => {
+        for (const x of fresh) this.#one(x);
+      });
+    }
+  }
+
+  #one(x: LineNews): void {
+    switch (x.is) {
+      case 'heard':
+        if (x.who === 'them') this.#hear(x.text, x.whole);
+        return;
+      case 'spoken':
+        if (this.#speaking?.key === x.key) this.#spoken(x.key, x.cut);
+        return;
+      case 'music':
+        this.#waits = x.on;
+        this.#set({ waits: x.on });
+        if (x.on) this.#clear('silence', 'filler');
+        else this.#quiet();
+        return;
+      case 'tone':
+        this.#voicemail = this.#voicemail === 'left' ? 'left' : 'greets';
+        return this.#leaveMessage();
+      case 'owner':
+        if (x.on) this.#ownerIsOn('phone');
+        else if (this.#mode === 'owner' && this.#app === null) this.#botGoesOn(true);
+        else if (this.#mode === 'bot') this.#set({ owner: null, by: null });
+        return;
+    }
+  }
+
+  #hear(text: string, isWhole: boolean): void {
+    this.#clear('silence', 'filler');
+    if (this.#waits && isWhole) {
+      this.#waits = false;
+      this.#set({ waits: false });
+    }
+    if (isWhole && hears.wantsNoCalls(text)) this.#end.wantsNoCalls = true;
+    if (this.#mode === 'owner' || this.#isEnding) return;
+    if (hears.isVoicemail(text) && this.#o.way === 'out') return this.#isMachine(isWhole);
+    if (this.#voicemail !== 'no') return;
+    if (hears.isNod(text) && this.#speaking !== null) return;
+    // They speak, so the bot is silent, and what it was about to say is out of date.
+    if (this.#speaking !== null) this.#hush();
+    this.#thinking?.abort();
+    this.#thinking = null;
+    if (!isWhole) return;
+    this.#heard.push(text);
+    this.#heardMenu ||= hears.isMenu(text);
+    this.#patience = hears.asksToWait(text);
+    if (this.#end.wantsNoCalls) return this.#say(words.NO_MORE_CALLS, { ends: true });
+    if (hears.asksOutright(text)) return this.#need('who');
+    if (this.#o.way === 'in' && hears.isUrgent(text)) return this.#need('urgent');
+    if (hears.wantsOwner(text, this.#o.name)) return this.#need('asked');
+    if (this.#needs !== null) {
+      // They wait for the owner already, and hear that once more when they ask.
+      if (text.includes('?')) this.#say(words.HOLD);
+      return;
+    }
+    this.#think();
+  }
+
+  #hush(): void {
+    const { key } = this.#speaking ?? { key: '' };
+    if (key === FIRST) this.#owesNotes = true;
+    this.#speaking = null;
+    this.#clear('spoken');
+    this.#send(() => this.#phone.line.hush(this.#o.serviceId));
+  }
+  #spoken(key: string, isCut: boolean): void {
+    const ends = this.#speaking?.ends === true;
+    this.#speaking = null;
+    this.#clear('spoken');
+    if (key === FIRST && isCut) this.#owesNotes = true;
+    if (ends) return this.#o.hangUp();
+    this.#quiet();
+  }
+
+  /** After the last word of the bot, or after music: they are to speak now. */
+  #quiet(): void {
+    const isTheirs =
+      this.#mode === 'bot' && this.#speaking === null && this.#thinking === null && this.#needs === null;
+    if (!isTheirs || this.#waits || this.#isEnding || this.#voicemail !== 'no') return;
+    this.#timer('silence', this.#patience ? PATIENCE_MS : SILENCE_MS, () => {
+      if (this.#speaking !== null || this.#mode === 'owner' || this.#needs !== null) return;
+      this.#asksStill += 1;
+      if (this.#asksStill > 1) this.#say(words.GOODBYE, { ends: true });
+      else this.#say(words.STILL_THERE);
+    });
+  }
+
+  // -- A machine takes messages
+
+  #isMachine(isWhole: boolean): void {
+    this.#end.isMachine = true;
+    if (this.#voicemail === 'left') return;
+    this.#voicemail = 'greets';
+    if (this.#speaking !== null) this.#hush();
+    this.#thinking?.abort();
+    this.#thinking = null;
+    // Some give no tone that can be heard.
+    if (isWhole) this.#timer('tone', TONE_MS, () => this.#leaveMessage());
+  }
+  #leaveMessage(): void {
+    if (this.#o.way !== 'out' || this.#voicemail === 'left' || this.#mode === 'owner') return;
+    this.#voicemail = 'left';
+    this.#end.isMachine = true;
+    this.#clear('tone', 'silence');
+    this.#say(`${this.#o.opening} ${words.GOODBYE}`, { ends: true });
+  }
+  // -- Thinking and speaking
+
+  #think(not?: string): void {
+    this.#thinking?.abort();
+    const own = new AbortController();
+    this.#thinking = own;
+    this.#clear('silence');
+    const thought = this.#thought(not);
+    if (thought === null) return;
+    if (not === undefined && this.#fillers === 0)
+      this.#timer('filler', FILLER_MS, () => {
+        if (this.#thinking !== own || this.#speaking !== null) return;
+        this.#fillers += 1;
+        this.#say(words.FILLER, { goesOn: true });
+      });
+    const work = asked(this.#p.clock, (s) => this.#phone.voice.think(thought, s), {
+      ...{ signal: AbortSignal.any([own.signal, this.#stop.signal]), ms: THINK_MS },
+    });
+    void work
+      .then(readReply, () => null)
+      .then((reply) => {
+        if (own.signal.aborted) return;
+        this.#do(() => {
+          if (this.#thinking !== own) return;
+          this.#thinking = null;
+          this.#clear('filler');
+          void this.#answer(reply, not !== undefined);
+        });
+      });
+  }
+  #thought(not?: string): Thought | null {
+    const lines = this.#p.store().readTx((r) => {
+      const talk = findTalk(r, this.#o.callId);
+      return talk === null ? null : linesAfter(r, talk, 0);
+    });
+    if (lines === null) return null;
+    return {
+      ...{ actionId: this.#o.callId, brief: this.#o.brief(), whispers: [...this.#whispers] },
+      lines: lines.flatMap(({ who, text }) => (who === 'note' ? [] : [{ who, text }])),
+      ...(not === undefined ? {} : { not }),
+      ...(this.#fillers > 0 ? { isLate: true as const } : {}),
+    };
+  }
+
+  /** What the model wants to do, once code has read it. A second answer that may not be said ends the call in good order. */
+  async #answer(reply: Reply | null, isSecond: boolean): Promise<void> {
+    if (this.#mode === 'owner' || this.#isEnding) return;
+    if (reply === null) return isSecond ? this.#giveUp() : this.#think('Your answer had not the form that is needed.');
+    if (reply.flag === 'stop') {
+      this.#end.wantsNoCalls = true;
+      return this.#say(words.NO_MORE_CALLS, { ends: true });
+    }
+    if (reply.flag === 'spam' && this.#o.way === 'in') {
+      this.#end.isSpam = true;
+      return this.#say(words.NO_THANKS, { ends: true });
+    }
+    this.#o.heeds?.(reply);
+    if (reply.flag === 'who' || reply.flag === 'asked' || (reply.flag === 'urgent' && this.#o.way === 'in'))
+      return this.#need(reply.flag);
+    const why = forbids(reply, {
+      ...{ way: this.#o.way, name: this.#o.name, callback: this.#o.callback, signed: this.#o.signed },
+      ...{ given: this.#o.given(), heard: this.#heard.join(' . ') },
+    });
+    if (why !== null) {
+      this.#p.log().info('calls.not_said', { callId: this.#o.callId });
+      return isSecond ? this.#giveUp(reply) : this.#think(why);
+    }
+    if (reply.promise !== undefined && this.#o.keep !== undefined) {
+      const mode = this.#n;
+      const not = await this.#o.keep(reply.promise).catch(() => 'It could not be done. Say that you will get back to them.');
+      // They have said something meanwhile, or the owner has come: these words are out of date.
+      if (mode !== this.#n || this.#stop.signal.aborted) return;
+      if (not !== null) return isSecond ? this.#giveUp(reply) : this.#think(not);
+    }
+    this.#settle(agreedIn(reply, this.#o.signed), reply.left);
+    if (reply.keys !== '') this.#press(reply.keys);
+    if (reply.say !== '') this.#say(reply.say, { ends: reply.ends });
+    else if (reply.ends) this.#say(words.GOODBYE, { ends: true });
+    else this.#quiet();
+  }
+  #giveUp(reply?: Reply): void {
+    const topic = this.#heard.at(-1);
+    this.#settle([], [...(reply?.left ?? []), ...(topic === undefined ? [] : [`They said: ${topic}`])]);
+    this.#say(words.PASSES, { ends: true });
+  }
+  #settle(agreed: readonly CallAgreed[], left: readonly string[]): void {
+    if (agreed.length === 0 && left.length === 0) return;
+    const row = this.#row();
+    if (row === null) return;
+    this.#p.store().tx((t) => {
+      const clean = (x: string): string => t.clean(x, row.threadId);
+      const more = agreed.filter((a) => !row.agreed.some((b) => b.what === a.what));
+      const open = left.map((l) => clean(l).slice(0, 300)).filter((l) => !row.left.includes(l));
+      setTalk(t, this.#o.callId, {
+        agreed: [...row.agreed, ...more.map((a) => ({ ...a, what: clean(a.what) }))].slice(-10),
+        left: [...row.left, ...open].slice(-10),
+      });
+    });
+    this.#o.changed();
+  }
+  /** Only for a menu that they have read out, and never more than it takes to choose from it. */
+  #press(keys: string): void {
+    if (!this.#heardMenu || !/^[\d*#]{1,2}$/u.test(keys)) return;
+    this.#heardMenu = false;
+    const key = this.#key();
+    this.#write(key, 'note', `Pressed ${keys}`, 'said');
+    this.#send(() => this.#phone.line.press(this.#o.serviceId, { key, keys }));
+  }
+
+  #key(): string {
+    this.#n += 1;
+    return `b${String(this.#p.clock.now())}-${String(this.#n)}`;
+  }
+  #say(text: string, o: { ends?: boolean; goesOn?: boolean } = {}): void {
+    if (this.#isEnding) return;
+    const key = this.#key();
+    const said = this.#owesNotes && o.goesOn !== true ? `${words.NOTES_SAID} ${text}` : text;
+    if (said !== text) this.#owesNotes = false;
+    this.#clear('silence');
+    this.#speaking = { key, ends: o.ends === true };
+    this.#isEnding = o.ends === true;
+    if (o.goesOn !== true) {
+      this.#heard = [];
+      this.#fillers = 0;
+      if (text !== words.STILL_THERE) this.#asksStill = 0;
+    }
+    this.#write(key, 'bot', said, 'hearing');
+    this.#send(
+      () => this.#phone.line.say(this.#o.serviceId, { key, text: said }),
+      () => this.#do(() => this.#speaking?.key === key && this.#spoken(key, true)),
+    );
+    // The word that it was spoken can get lost, and nobody waits for that.
+    this.#timer('spoken', SPOKEN_MS, () => this.#speaking?.key === key && this.#spoken(key, false));
+  }
+
+  // -- The owner on the line
+
+  /** They are wanted now: they are told, and the other side is asked to wait. */
+  #need(need: CallNeed): void {
+    if (this.#needs !== null) {
+      this.#say(words.HOLD);
+      return;
+    }
+    this.#needs = need;
+    this.#set({ needs: need, needsUntil: this.#p.clock.now() + OWNER_MS });
+    this.#say(words.HOLD);
+    this.#o.calls(need);
+    this.#timer('needs', OWNER_MS, () => this.#nobodyCame(need));
+  }
+  #nobodyCame(need: CallNeed): void {
+    if (this.#needs !== need || this.#mode === 'owner') return;
+    this.#needs = null;
+    this.#set({ needs: null, needsUntil: null });
+    if (this.#row()?.owner === 'called') this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
+    if (need === 'who') {
+      this.#settle([], ['They asked who or what was speaking. Nobody told them.']);
+      return this.#say(words.PASSES, { ends: true });
+    }
+    if (this.#o.way === 'out') {
+      this.#settle([], ['They wanted to speak with you.']);
+      return this.#say(words.PASSES, { ends: true });
+    }
+    this.#whispers.push('Nobody could come to the telephone. Take the message now, and end the call kindly.');
+    this.#say(need === 'urgent' ? words.URGENT_PASSES : words.NOT_THERE);
+  }
+  #ownerIsOn(by: 'app' | 'phone'): void {
+    const isNew = this.#mode !== 'owner';
+    this.#mode = 'owner';
+    this.#n += 1;
+    this.#needs = null;
+    this.#isEnding = false;
+    this.#thinking?.abort();
+    this.#thinking = null;
+    this.#clear('needs', 'silence', 'filler', 'tone');
+    if (this.#speaking !== null) this.#hush();
+    if (by === 'phone') this.#ownerFrom ??= this.#p.clock.now();
+    this.#set({ owner: 'on', by, needs: null, needsUntil: null });
+    if (isNew) this.#write(this.#key(), 'note', 'You took over', 'said');
+  }
+  #botGoesOn(isLost: boolean): void {
+    if (this.#mode !== 'owner') return;
+    this.#mode = 'bot';
+    this.#clear('app');
+    if (this.#ownerFrom !== null) {
+      this.#end.ownerSeconds += Math.ceil((this.#p.clock.now() - this.#ownerFrom) / 1000);
+      this.#ownerFrom = null;
+    }
+    // Before the bot says a word, nobody else is heard in its place.
+    const app = this.#app;
+    this.#app = null;
+    if (app !== null) this.#send(() => app.speaks(false));
+    this.#set({ owner: null, by: null });
+    this.#write(this.#key(), 'note', isLost ? 'Your line was lost, and Xinu Bot went on' : 'You gave it back', 'said');
+    this.#whispers.push(
+      isLost
+        ? 'The owner has spoken with them, and their line was lost. Go on at once, with a short sentence that fits what was said last.'
+        : 'The owner has spoken with them and gives the call back to you. Go on from what was said.',
+    );
+    if (!this.#waits) this.#think();
+  }
+
+  #isLast(): void {
+    if (this.#isEnding) return;
+    if (this.#mode === 'owner') return this.#write(this.#key(), 'note', 'The call ends in half a minute', 'said');
+    if (this.#needs !== null || this.#waits) return this.#say(words.PASSES, { ends: true });
+    this.#whispers.push('The time is nearly over. End the call now with one short sentence, and set "ends".');
+    if (this.#speaking === null) this.#think();
+  }
+}
+
+/** Writes what the line has told, each once, also after a start. */
+export function writeNews(p: CallParts, callId: string, all: readonly LineNews[]): void {
+  p.store().tx((t) => {
+    const talk = findTalk(t, callId);
+    if (talk === null) return;
+    const now = p.clock.now();
+    for (const x of [...all].sort((a, b) => a.n - b.n)) {
+      if (x.n <= talk.cursor) continue;
+      if (x.is === 'heard')
+        putLine(
+          t,
+          callId,
+          { key: `${x.who}:${x.key}`, who: x.who, text: x.text, state: x.whole ? 'said' : 'hearing', at: x.at },
+          now,
+        );
+      if (x.is === 'spoken')
+        putLine(t, callId, { key: x.key, who: 'bot', text: x.text, state: x.cut ? 'cut' : 'said', at: x.at }, now);
+      talk.cursor = x.n;
+    }
+    setTalk(t, callId, { cursor: talk.cursor });
+  });
+}

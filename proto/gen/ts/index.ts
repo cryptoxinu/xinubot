@@ -954,6 +954,27 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
+/** The phone service through which the bot calls, whole. Nothing is dialled or answered before it is signed. */
+export interface PhoneLineSheet {
+  service: CallService;
+  provider: "telnyx";
+  number: string;
+  opening: string;
+  rules?: string;
+  monthMicro: number;
+}
+
+/** Connects the phone service. sheet is the one that the daemon offered last, unchanged. */
+export interface OwnerPhoneLine {
+  v: 1;
+  kind: "phone_line";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  sheet: PhoneLineSheet;
+}
+
 export interface AnsweringTimes {
   accountId: string;
   zone: string;
@@ -985,7 +1006,7 @@ export interface OwnerAnswering {
   sheet: AnsweringSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerAnswering;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerPhoneLine | OwnerAnswering;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -3788,6 +3809,7 @@ export interface CallLive {
   needs?: CallNeed;
   until?: Millis;
   owner?: "called" | "on";
+  by?: "app" | "phone";
   waits?: boolean;
 }
 
@@ -3811,6 +3833,13 @@ export interface CallPromise {
   state: "made" | "open" | "unsure" | "undoing" | "undone" | "stays";
 }
 
+/** What the parts of a call have cost. */
+export interface CallCosts {
+  lookUpMicro: number;
+  lineMicro: number;
+  voiceMicro: number;
+}
+
 /** One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer. */
 export interface CallCard {
   callId: ActionId;
@@ -3829,6 +3858,7 @@ export interface CallCard {
   said?: string;
   seconds?: number;
   costMicro?: number;
+  costs?: CallCosts;
   again?: boolean;
   way?: "out" | "in";
   runId?: RunId;
@@ -3878,9 +3908,14 @@ export interface CallWhisper {
   text: string;
 }
 
-/** The telephone of the owner rings, and then they speak. */
+/** The telephone of the owner rings, and then they speak. In an app they take a call over on `WS /calls/{id}/sound`. */
 export interface CallTake {
   kind: "take";
+}
+
+/** The owner is done, and the bot goes on. It knows what was said meanwhile. */
+export interface CallHandBack {
+  kind: "hand_back";
 }
 
 export interface CallUndo {
@@ -3889,7 +3924,7 @@ export interface CallUndo {
 }
 
 /** number: who calls and where the owner is reached. never: this number is not to be called again, for good. */
-export type CallAnswer = CallNumber | CallCode | CallOtherNumber | CallAgain | CallHangUp | CallWhisper | CallTake | CallUndo | CallNever | CallClose;
+export type CallAnswer = CallNumber | CallCode | CallOtherNumber | CallAgain | CallHangUp | CallWhisper | CallTake | CallHandBack | CallUndo | CallNever | CallClose;
 
 /** Why a file was meant. `picked_before`: the owner chose it for words like these. */
 export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before";
@@ -3969,11 +4004,39 @@ export interface CallCalendar {
   label: string;
 }
 
+export interface PhoneLineView {
+  sheet: PhoneLineSheet;
+  state: "on" | "off" | "closed";
+  problem?: string;
+}
+
+export interface PhoneLineAccount {
+  accountId: string;
+  label: string;
+}
+
+export interface PhoneLineWish {
+  clientOpId: ClientOpId;
+  accountId: string;
+  number: string;
+  monthMicro: number;
+}
+
+export interface PhoneLineOffer {
+  sheet: PhoneLineSheet;
+}
+
 /** The page of calls: what is possible, and what the owner has chosen. */
 export interface CallsView {
   canCall: boolean;
   canAnswer: boolean;
   keepsText: boolean;
+  takes: "app" | "phone";
+  opening: "plain" | "says_it";
+  line?: PhoneLineView;
+  voice: CallVoice;
+  lines: PhoneLineAccount[];
+  voices: CallVoice[];
   answers: boolean;
   sheet?: AnsweringSheet;
   name?: string;
@@ -3984,9 +4047,69 @@ export interface CallsView {
   spentMicro: number;
 }
 
+export type CallVoice = "gemini" | "grok" | "openai";
+
+export interface CallSoundBeat {
+  kind: "beat";
+}
+
+/** The owner speaks from here on, once `owner` answers it. */
+export interface CallSoundTake {
+  kind: "take";
+}
+
+/** The bot goes on. */
+export interface CallSoundGive {
+  kind: "give";
+}
+
+/** What the owner says: 16-bit samples, 16,000 a second, one channel, the lower byte first, up to a quarter of a second. */
+export interface CallSoundSaid {
+  kind: "sound";
+  n: number;
+  data: string;
+}
+
+export interface CallSoundHello {
+  kind: "hello";
+  speaks: boolean;
+}
+
+/** Whether this device speaks. */
+export interface CallSoundOwner {
+  kind: "owner";
+  speaks: boolean;
+}
+
+/** The frame after it has so many bytes of both sides, in the same form. */
+export interface CallSoundHeard {
+  kind: "sound";
+  bytes: number;
+}
+
+export interface CallSoundRefused {
+  kind: "refused";
+  message: string;
+}
+
+export interface CallSoundClosed {
+  kind: "closed";
+  reason: "over" | "gone" | "silent";
+}
+
+/** What a device says on WS /calls/{id}/sound. */
+export type CallSoundAsk = CallSoundBeat | CallSoundTake | CallSoundGive | CallSoundSaid;
+
+/** What the daemon says on WS /calls/{id}/sound. */
+export type CallSoundTell = CallSoundBeat | CallSoundHello | CallSoundOwner | CallSoundHeard | CallSoundRefused | CallSoundClosed;
+
+/** What is not named stays. */
 export interface CallsChoice {
   clientOpId: ClientOpId;
-  keepText: boolean;
+  keepText?: boolean;
+  takes?: "app" | "phone";
+  opening?: "plain" | "says_it";
+  voice?: CallVoice;
 }
 
 /** Where the owner is reached: name and number, and then the code that went there. */
@@ -9415,9 +9538,13 @@ export const ROUTES = {
   "GET /calls": {"method":"GET","path":"/calls","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /calls/choice": {"method":"POST","path":"/calls/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /calls/number": {"method":"POST","path":"/calls/number","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /calls/line/offer": {"method":"POST","path":"/calls/line/offer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /calls/line": {"method":"POST","path":"/calls/line","auth":"device","approvalKey":["phone_line"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /calls/line/off": {"method":"POST","path":"/calls/line/off","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /calls/answering/offer": {"method":"POST","path":"/calls/answering/offer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /calls/answering": {"method":"POST","path":"/calls/answering","auth":"device","approvalKey":["answering"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /calls/answering/off": {"method":"POST","path":"/calls/answering/off","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "WS /calls/{id}/sound": {"method":"WS","path":"/calls/{id}/sound","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /calls/{id}/text": {"method":"GET","path":"/calls/{id}/text","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /calls/{id}/sign": {"method":"POST","path":"/calls/{id}/sign","auth":"device","approvalKey":["call"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /mandates": {"method":"GET","path":"/mandates","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

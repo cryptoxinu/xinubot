@@ -3384,13 +3384,15 @@ public struct CallLive: Codable, Sendable, Equatable {
   public var needs: CallNeed?
   public var until: Millis?
   public var owner: Owner?
+  public var by: By?
   public var waits: Bool?
 
-  public init(since: Millis, needs: CallNeed? = nil, until: Millis? = nil, owner: Owner? = nil, waits: Bool? = nil) {
+  public init(since: Millis, needs: CallNeed? = nil, until: Millis? = nil, owner: Owner? = nil, by: By? = nil, waits: Bool? = nil) {
     self.since = since
     self.needs = needs
     self.until = until
     self.owner = owner
+    self.by = by
     self.waits = waits
   }
 
@@ -3413,6 +3415,30 @@ public struct CallLive: Codable, Sendable, Equatable {
       switch self {
       case .called: "called"
       case .on: "on"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum By: OpenEnum {
+    case app
+    case phone
+    case unknown(String)
+
+    public static let known: [Self] = [.app, .phone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "app": self = .app
+      case "phone": self = .phone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .app: "app"
+      case .phone: "phone"
       case .unknown(let value): value
       }
     }
@@ -3521,6 +3547,19 @@ public struct CallPromise: Codable, Sendable, Equatable {
   }
 }
 
+/// What the parts of a call have cost.
+public struct CallCosts: Codable, Sendable, Equatable {
+  public var lookUpMicro: Int
+  public var lineMicro: Int
+  public var voiceMicro: Int
+
+  public init(lookUpMicro: Int, lineMicro: Int, voiceMicro: Int) {
+    self.lookUpMicro = lookUpMicro
+    self.lineMicro = lineMicro
+    self.voiceMicro = voiceMicro
+  }
+}
+
 /// One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer.
 public struct CallCard: Codable, Sendable, Equatable {
   public var callId: ActionId
@@ -3539,6 +3578,7 @@ public struct CallCard: Codable, Sendable, Equatable {
   public var said: String?
   public var seconds: Int?
   public var costMicro: Int?
+  public var costs: CallCosts?
   public var again: Bool?
   public var way: Way?
   public var runId: RunId?
@@ -3550,7 +3590,7 @@ public struct CallCard: Codable, Sendable, Equatable {
   public var hasText: Bool?
   public var stopped: Bool?
 
-  public init(callId: ActionId, step: CallStep, business: String, number: String, site: String, asks: String, ordered: String? = nil, sheet: CallSheet? = nil, lookUps: CallLookUps, changes: [String]? = nil, callback: String? = nil, problem: String? = nil, outcome: CallOutcome? = nil, said: String? = nil, seconds: Int? = nil, costMicro: Int? = nil, again: Bool? = nil, way: Way? = nil, runId: RunId? = nil, live: CallLive? = nil, agreed: [CallAgreed]? = nil, left: [String]? = nil, caller: CallCaller? = nil, promises: [CallPromise]? = nil, hasText: Bool? = nil, stopped: Bool? = nil) {
+  public init(callId: ActionId, step: CallStep, business: String, number: String, site: String, asks: String, ordered: String? = nil, sheet: CallSheet? = nil, lookUps: CallLookUps, changes: [String]? = nil, callback: String? = nil, problem: String? = nil, outcome: CallOutcome? = nil, said: String? = nil, seconds: Int? = nil, costMicro: Int? = nil, costs: CallCosts? = nil, again: Bool? = nil, way: Way? = nil, runId: RunId? = nil, live: CallLive? = nil, agreed: [CallAgreed]? = nil, left: [String]? = nil, caller: CallCaller? = nil, promises: [CallPromise]? = nil, hasText: Bool? = nil, stopped: Bool? = nil) {
     self.callId = callId
     self.step = step
     self.business = business
@@ -3567,6 +3607,7 @@ public struct CallCard: Codable, Sendable, Equatable {
     self.said = said
     self.seconds = seconds
     self.costMicro = costMicro
+    self.costs = costs
     self.again = again
     self.way = way
     self.runId = runId
@@ -3761,7 +3802,7 @@ public struct CallWhisper: Codable, Sendable, Equatable {
   }
 }
 
-/// The telephone of the owner rings, and then they speak.
+/// The telephone of the owner rings, and then they speak. In an app they take a call over on `WS /calls/{id}/sound`.
 public struct CallTake: Codable, Sendable, Equatable {
   public let kind: String
 
@@ -3777,6 +3818,25 @@ public struct CallTake: Codable, Sendable, Equatable {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.kind = try values.decode(String.self, forKey: .kind)
     try decoder.require(self.kind == "take", "kind")
+  }
+}
+
+/// The owner is done, and the bot goes on. It knows what was said meanwhile.
+public struct CallHandBack: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "hand_back"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "hand_back", "kind")
   }
 }
 
@@ -3810,6 +3870,7 @@ public indirect enum CallAnswer: Codable, Sendable, Equatable {
   case hangUp(CallHangUp)
   case whisper(CallWhisper)
   case take(CallTake)
+  case handBack(CallHandBack)
   case undo(CallUndo)
   case never(CallNever)
   case close(CallClose)
@@ -3825,6 +3886,7 @@ public indirect enum CallAnswer: Codable, Sendable, Equatable {
     case "hang_up": self = .hangUp(try CallHangUp(from: decoder))
     case "whisper": self = .whisper(try CallWhisper(from: decoder))
     case "take": self = .take(try CallTake(from: decoder))
+    case "hand_back": self = .handBack(try CallHandBack(from: decoder))
     case "undo": self = .undo(try CallUndo(from: decoder))
     case "never": self = .never(try CallNever(from: decoder))
     case "close": self = .close(try CallClose(from: decoder))
@@ -3841,6 +3903,7 @@ public indirect enum CallAnswer: Codable, Sendable, Equatable {
     case .hangUp(let value): try value.encode(to: encoder)
     case .whisper(let value): try value.encode(to: encoder)
     case .take(let value): try value.encode(to: encoder)
+    case .handBack(let value): try value.encode(to: encoder)
     case .undo(let value): try value.encode(to: encoder)
     case .never(let value): try value.encode(to: encoder)
     case .close(let value): try value.encode(to: encoder)

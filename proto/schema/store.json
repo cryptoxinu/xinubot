@@ -3089,10 +3089,17 @@
           "optional": true,
           "mark": "metadata"
         },
+        "owner_by": {
+          "type": "text",
+          "values": ["app", "phone"],
+          "optional": true,
+          "mark": "metadata"
+        },
         "waits": { "type": "integer", "mark": "metadata" },
         "agreed": { "type": "json", "mark": "content" },
         "left_open": { "type": "json", "mark": "content" },
         "is_kept": { "type": "integer", "mark": "metadata" },
+        "costs": { "type": "json", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
@@ -3191,20 +3198,26 @@
       },
       "primaryKey": ["id"]
     },
-    "call_answering": {
+    "call_sheets": {
       "columns": {
+        "kind": {
+          "type": "text",
+          "values": ["line", "answering"],
+          "mark": "metadata"
+        },
         "state": {
           "type": "text",
-          "values": ["offered", "on", "off"],
+          "values": ["offered", "on", "off", "closed"],
           "mark": "metadata"
         },
         "sheet": { "type": "json", "mark": "content" },
         "authority": { "type": "json", "optional": true, "mark": "content" },
+        "problem": { "type": "text", "optional": true, "mark": "metadata" },
         "epoch": { "type": "integer", "mark": "metadata" },
         "signed_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["state"]
+      "primaryKey": ["kind", "state"]
     },
     "call_callbacks": {
       "columns": {

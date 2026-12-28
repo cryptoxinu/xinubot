@@ -3156,6 +3156,91 @@ public struct OwnerCall: Codable, Sendable, Equatable {
   }
 }
 
+/// The phone service through which the bot calls, whole. Nothing is dialled or answered before it is signed.
+public struct PhoneLineSheet: Codable, Sendable, Equatable {
+  public var service: CallService
+  public var provider: Provider
+  public var number: String
+  public var opening: String
+  public var rules: String?
+  public var monthMicro: Int
+
+  public init(service: CallService, provider: Provider, number: String, opening: String, rules: String? = nil, monthMicro: Int) {
+    self.service = service
+    self.provider = provider
+    self.number = number
+    self.opening = opening
+    self.rules = rules
+    self.monthMicro = monthMicro
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case service, provider, number, opening, rules, monthMicro
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["service", "provider", "number", "opening", "rules", "monthMicro"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.service = try values.decode(CallService.self, forKey: .service)
+    self.provider = try values.decode(Provider.self, forKey: .provider)
+    self.number = try values.decode(String.self, forKey: .number)
+    try decoder.require(self.number.utf16.count <= 16, "number")
+    self.opening = try values.decode(String.self, forKey: .opening)
+    try decoder.require(self.opening.utf16.count <= 400, "opening")
+    self.rules = try values.decodeIfPresent(String.self, forKey: .rules)
+    try decoder.require(self.rules == nil || (self.rules!.utf16.count <= 400), "rules")
+    self.monthMicro = try values.decode(Int.self, forKey: .monthMicro)
+    try decoder.require((0...9007199254740991).contains(self.monthMicro), "monthMicro")
+  }
+
+  public enum Provider: String, Codable, Sendable, CaseIterable {
+    case telnyx = "telnyx"
+  }
+}
+
+/// Connects the phone service. sheet is the one that the daemon offered last, unchanged.
+public struct OwnerPhoneLine: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var sheet: PhoneLineSheet
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, sheet: PhoneLineSheet) {
+    self.v = 1
+    self.kind = "phone_line"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.sheet = sheet
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, sheet
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sheet"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "phone_line", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.sheet = try values.decode(PhoneLineSheet.self, forKey: .sheet)
+  }
+}
+
 public struct AnsweringTimes: Codable, Sendable, Equatable {
   public var accountId: String
   public var zone: String
@@ -3303,6 +3388,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case vaultDevice(OwnerVaultDevice)
   case vaultRekey(OwnerVaultRekey)
   case call(OwnerCall)
+  case phoneLine(OwnerPhoneLine)
   case answering(OwnerAnswering)
 
   public init(from decoder: any Decoder) throws {
@@ -3332,6 +3418,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "vault_device": self = .vaultDevice(try OwnerVaultDevice(from: decoder))
     case "vault_rekey": self = .vaultRekey(try OwnerVaultRekey(from: decoder))
     case "call": self = .call(try OwnerCall(from: decoder))
+    case "phone_line": self = .phoneLine(try OwnerPhoneLine(from: decoder))
     case "answering": self = .answering(try OwnerAnswering(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
@@ -3363,6 +3450,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .vaultDevice(let value): try value.encode(to: encoder)
     case .vaultRekey(let value): try value.encode(to: encoder)
     case .call(let value): try value.encode(to: encoder)
+    case .phoneLine(let value): try value.encode(to: encoder)
     case .answering(let value): try value.encode(to: encoder)
     }
   }

@@ -13,7 +13,10 @@ export interface Rates {
   line(seconds: number): number;
   voiceMost(seconds: number): number;
   voiceUsed(used: TokenUsage): number;
-  /** All that is paid from the signature on: the look-up right before dialling, the line and the voice at their dearest. */
+  /**
+   * All that is paid from the signature on: the look-up right before dialling, the line and the voice at their dearest, and
+   * the telephone of the owner as a second line, as they may take the call over at any moment.
+   */
   most(seconds: number): number;
 }
 
@@ -42,7 +45,7 @@ export function ratesOf(
   return {
     ...{ ...line, version: minute.priceVersion, lookUp: lookUp.micro, line: lineFor, voiceMost },
     voiceUsed: (used) => prices.exact(talk, used).micro,
-    most: (seconds) => lookUp.micro + lineFor(seconds) + voiceMost(seconds),
+    most: (seconds) => lookUp.micro + 2 * lineFor(seconds) + voiceMost(seconds),
   };
 }
 

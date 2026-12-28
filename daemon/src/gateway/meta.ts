@@ -19,6 +19,8 @@ export type MetaKey =
   /** The newest list of reminders from which a device has said what it holds. */
   | `held_seq:${string}`
   | 'link'
+  /** What the owner has chosen for calls (R-697). */
+  | 'calls_choice'
   | 'successors'
   | `digest_done:${string}`
   | `house_step:${string}`

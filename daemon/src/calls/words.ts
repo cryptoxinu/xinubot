@@ -37,3 +37,8 @@ export function wordsForbid(w: Pick<Wish, 'business' | 'asks' | 'tells' | 'mayAg
   if (all.some(hasSecretDigits)) return 'a number that looks like that of a card or an identity is not told';
   return null;
 }
+
+/** Of words that are spoken: a stand-in for a secret, a card, or the number of an identity. */
+export const holdsSecret = (text: string): boolean => hasGap(text) || hasSecretDigits(text);
+/** Of words that are spoken: they are about paying or signing. */
+export const obliges = (text: string): boolean => OBLIGES.test(text);

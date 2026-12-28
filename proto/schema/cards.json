@@ -1697,9 +1697,14 @@
         "needs": { "$ref": "#/$defs/CallNeed" },
         "until": { "description": "So long the other side is asked to wait for the owner.", "$ref": "common.json#/$defs/Millis" },
         "owner": {
-          "description": "called: the telephone of the owner rings. on: the owner speaks, and the bot is silent until the end.",
+          "description": "called: the telephone of the owner rings, and the bot goes on until they are there. on: the owner speaks, and the bot listens and is silent. Without it the bot speaks.",
           "type": "string",
           "enum": ["called", "on"]
+        },
+        "by": {
+          "description": "How the owner is on the line.",
+          "type": "string",
+          "enum": ["app", "phone"]
         },
         "waits": { "description": "There is music on the line.", "type": "boolean" }
       }
@@ -1743,6 +1748,17 @@
         }
       }
     },
+    "CallCosts": {
+      "description": "What the parts of a call have cost.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lookUpMicro", "lineMicro", "voiceMicro"],
+      "properties": {
+        "lookUpMicro": { "type": "integer", "minimum": 0 },
+        "lineMicro": { "type": "integer", "minimum": 0 },
+        "voiceMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
     "CallCard": {
       "description": "One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer.",
       "type": "object",
@@ -1770,6 +1786,7 @@
         "said": { "description": "The note: what came of it, or why nothing was dialled.", "type": "string", "maxLength": 1000 },
         "seconds": { "type": "integer", "minimum": 0 },
         "costMicro": { "type": "integer", "minimum": 0 },
+        "costs": { "$ref": "#/$defs/CallCosts" },
         "again": { "description": "Another try is offered: a new sheet, with a new signature.", "type": "boolean" },
         "way": {
           "description": "in: somebody has called the owner. Without it the bot calls.",
@@ -1869,12 +1886,21 @@
       }
     },
     "CallTake": {
-      "description": "The telephone of the owner rings, and then they speak.",
+      "description": "The telephone of the owner rings, and then they speak. In an app they take a call over on `WS /calls/{id}/sound`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind"],
       "properties": {
         "kind": { "const": "take" }
+      }
+    },
+    "CallHandBack": {
+      "description": "The owner is done, and the bot goes on. It knows what was said meanwhile.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "hand_back" }
       }
     },
     "CallUndo": {
@@ -1896,6 +1922,7 @@
         { "$ref": "#/$defs/CallHangUp" },
         { "$ref": "#/$defs/CallWhisper" },
         { "$ref": "#/$defs/CallTake" },
+        { "$ref": "#/$defs/CallHandBack" },
         { "$ref": "#/$defs/CallUndo" },
         { "$ref": "#/$defs/CallNever" },
         { "$ref": "#/$defs/CallClose" }

@@ -4,6 +4,7 @@ import { sameJson } from '../policy/case.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
 import { provedCallback } from './callback.ts';
+import { chosenOf } from './choice.ts';
 import { drawCard, isShownWhole } from './card.ts';
 import { closesAt, faultIn, opensNext } from './hours.ts';
 import { type Connected, connected, factsOf, lookAtPage, lookUpLine } from './look.ts';
@@ -57,7 +58,7 @@ function putUp(p: CallParts, t: Tx, c: Call, conn: Connected): Call {
   const now = p.clock.now();
   const callback = provedCallback(t);
   if (c.request === null || callback === null) return drawCard(p, t, c);
-  const sheet = sheetFor({ id: c.id, request: c.request, looked: c.looked }, { ...conn, callback, now });
+  const sheet = sheetFor({ id: c.id, request: c.request, looked: c.looked }, { ...conn, callback, now, says: chosenOf(t).opening });
   const offered = move(t, c.id, { from: ['preparing'], to: 'offered', now }, { sheet, note: null });
   if (offered === null) return c;
   const drawn = drawCard(p, t, offered);

@@ -251,6 +251,13 @@ export class Streams implements DeltaSink {
     for (const client of apps) client.latest(`house ${key}`, text);
   }
 
+  call(threadId: string, now: CallNow): void {
+    const text = JSON.stringify({ type: 'call.now', payload: now, at: this.#h.clock.now() });
+    this.#each((client, seen) => {
+      if (isApp(client.device.kind) && seen.thread(threadId)) client.delta(text);
+    });
+  }
+
   /** To one device alone, and to nobody when it has gone. */
   ask(deviceId: string, q: DeviceQuestion): void | (() => void) {
     const { type, payload } = q;

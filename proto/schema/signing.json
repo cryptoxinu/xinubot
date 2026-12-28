@@ -1244,6 +1244,50 @@
         "sheet": { "$ref": "#/$defs/CallSheet" }
       }
     },
+    "PhoneLineSheet": {
+      "description": "The phone service through which the bot calls, whole. Nothing is dialled or answered before it is signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service", "provider", "number", "opening", "monthMicro"],
+      "properties": {
+        "service": { "$ref": "#/$defs/CallService" },
+        "provider": {
+          "type": "string",
+          "enum": ["telnyx"]
+        },
+        "number": { "description": "That of the bot: it calls from there, and can be called there.", "type": "string", "maxLength": 16 },
+        "opening": {
+          "description": "The first words of a call, as they are at the signature. They are a setting, and stand on the sheet of each call.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "rules": {
+          "description": "What the rules of this service want and the owner knows when they sign.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "monthMicro": {
+          "description": "For all calls of one month, those that are answered too. Beyond it nothing is dialled and nobody is answered.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "OwnerPhoneLine": {
+      "description": "Connects the phone service. sheet is the one that the daemon offered last, unchanged.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sheet"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "phone_line" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "sheet": { "$ref": "#/$defs/PhoneLineSheet" }
+      }
+    },
     "AnsweringTimes": {
       "type": "object",
       "additionalProperties": false,
@@ -1321,6 +1365,7 @@
         { "$ref": "#/$defs/OwnerVaultDevice" },
         { "$ref": "#/$defs/OwnerVaultRekey" },
         { "$ref": "#/$defs/OwnerCall" },
+        { "$ref": "#/$defs/OwnerPhoneLine" },
         { "$ref": "#/$defs/OwnerAnswering" }
       ]
     },

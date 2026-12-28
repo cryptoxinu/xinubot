@@ -3,14 +3,18 @@ import { sameJson } from '../policy/case.ts';
 import type { Callback } from './callback.ts';
 import { closesAt, endOf, opensNext } from './hours.ts';
 import { type Connected, PROOF_MS } from './look.ts';
+import type { CallsChosen } from './choice.ts';
 import { inWriting } from './numbers.ts';
 import { NotCallable } from './parts.ts';
+import { openingFor, opensFor } from './talk/words.ts';
 import type { Looked, Request } from './types.ts';
 
-/** The first sentences (R-643, point 8). Code speaks them as they stand on the sheet, before the model says a word. */
-export const openingFor = ({ name, number }: Pick<Callback, 'name' | 'number'>): string =>
-  `Hello, I am an automated assistant calling for ${name}. This call is not recorded. ` +
-  `You can call back at ${inWriting(number)}.`;
+/** The first sentences of this call. Code speaks them as they stand on the sheet, before the model says a word. */
+export const openingOf = (
+  q: Pick<Request, 'opens' | 'about' | 'asks'>,
+  callback: Pick<Callback, 'name' | 'number'>,
+  says: CallsChosen['opening'],
+): string => openingFor(callback, q.opens ?? opensFor(q.about, q.asks), says);
 
 const NAME = /^\p{L}[\p{L}\p{M} .'’-]{0,59}$/u;
 /** The name that is said at the start. It is a name, and no sentence of its own. */
@@ -19,7 +23,7 @@ export const isName = (name: string): boolean => NAME.test(name) && name.split('
 /** The whole of one call, for one signature. Throws where the business is closed or a price is not known. */
 export function sheetFor(
   o: { id: string; request: Request; looked: readonly Looked[] },
-  by: { callback: Callback; now: number } & Pick<Connected, 'service' | 'rates'>,
+  by: { callback: Callback; now: number; says: CallsChosen['opening'] } & Pick<Connected, 'service' | 'rates'>,
 ): CallSheet {
   const { request: q, id } = o;
   const { service, rates, callback, now } = by;
@@ -31,7 +35,7 @@ export function sheetFor(
     ...{ actionId: id, service: { accountId: service.accountId, generation: service.generation } },
     ...{ business: q.business, number: q.number, country: 'US', about: q.about, facts: q.facts },
     callback: { number: callback.number, provedAt: callback.at },
-    opening: openingFor(callback),
+    opening: openingOf(q, callback, by.says),
     ...{ asks: q.asks, tells: q.tells, mayAgree: q.mayAgree, hours: q.hours },
     ...{ mostSeconds, mostMicro: rates.most(mostSeconds) },
     until: Math.min(endOf(closes, now), oldest + PROOF_MS),

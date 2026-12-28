@@ -23,6 +23,8 @@ export interface Wish {
   page: string;
   about: CallSheet['about'];
   asks: string;
+  /** The first sentence, as the owner would say it. */
+  opens?: string;
   tells: string[];
   mayAgree: string[];
   hours: CallHours;
@@ -38,6 +40,7 @@ export interface Request extends Wish {
 /** What the bot asked for, without what the row keeps beside it. */
 export const wishOf = (q: Request): Wish => ({
   ...{ business: q.business, number: q.number, page: q.page, about: q.about, asks: q.asks },
+  ...(q.opens === undefined ? {} : { opens: q.opens }),
   ...{ tells: q.tells, mayAgree: q.mayAgree, hours: q.hours, minutes: q.minutes },
 });
 /** One look-up. The digest is that of the facts that it found, so two of them can be compared and a page can not be. */

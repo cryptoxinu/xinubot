@@ -199,6 +199,12 @@ const SIGNED: Record<string, JsonObject> = {
     ...{ scope: 'full', record: false },
   },
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
+  phone_line: {
+    sheet: {
+      ...{ service: { accountId: 'acc_1', generation: 1 }, provider: 'telnyx', number: '+13125550167' },
+      ...{ opening: 'Hi, this is Robin.', monthMicro: 1 },
+    },
+  },
   answering: {
     sheet: {
       ...{ service: { accountId: 'acc_1', generation: 1 }, name: 'Robin Lark', greeting: 'Hi, this is Robin.' },

@@ -8,6 +8,7 @@ import type { CallParts } from './parts.ts';
 import { changesBetween } from './sheet.ts';
 import { isStopped } from './stops.ts';
 import { findCall, move } from './store.ts';
+import { talkOnCard } from './talk/face.ts';
 import { type Call, OVER, type Request } from './types.ts';
 
 /** So long the card of a call that is over takes "Again" and "Never call them again". */
@@ -65,6 +66,7 @@ function bodyOf(r: Reader, c: Call, q: Request, now: number): CallCard {
     ...(c.costMicro === undefined ? {} : { costMicro: c.costMicro }),
     ...(canTryAgain(r, c, now) && c.epoch === epochOf(r) ? { again: true } : {}),
     ...(isStopped(r, q.number) ? { stopped: true } : {}),
+    ...talkOnCard(r, c.id),
   };
 }
 

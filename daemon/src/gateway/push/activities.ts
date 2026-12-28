@@ -138,8 +138,11 @@ export class Activities {
       // The owner may have tapped "Stop following" while Apple was told of another one.
       const isThere = r.prepare('SELECT 1 AS n FROM push_tokens WHERE token = ? AND run_id = ?');
       if (isThere.get([f.token, f.runId]) === undefined) return null;
-      const run = r.prepare('SELECT thread_id, state, needs, ended_at FROM runs WHERE id = ?').get([f.runId]);
-      if (run === undefined || isHeld(r, f.deviceId)) return null;
+      const row = r.prepare('SELECT thread_id, state, needs, ended_at FROM runs WHERE id = ?').get([f.runId]);
+      if (row === undefined || isHeld(r, f.deviceId)) return null;
+      // A call is followed by a run of its own, which has no worker: how the call stands is read in its place (R-697).
+      const call = this.#h().optional('followedCall')?.(r, f.runId) ?? null;
+      const run = call === null ? row : { ...row, state: call.state, needs: call.needs, ended_at: call.endedAt };
       // The engine keeps the end across a restart. Never retry an expired address, even if Apple is back.
       const ended = run['ended_at'];
       if (typeof ended === 'number' && this.#h().clock.now() - ended >= FAREWELL_MS) return null;
