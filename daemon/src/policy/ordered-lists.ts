@@ -60,7 +60,7 @@ export interface Language {
   who: WordSet;
 }
 
-const EN: Language = {
+export const EN: Language = {
   adds: words(`
     add put create make write note log enter insert append jot save record file drop pop stick post
     submit open new

@@ -1,0 +1,249 @@
+import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
+import { holdsBack } from '../bots/delegation/order-words.ts';
+import { sentencesOf } from '../bots/delegation/sent-on.ts';
+import { ownerZone } from '../engine/zone.ts';
+import type { Reader } from '../engine/rows.ts';
+import { meaning } from '../reminders/meaning.ts';
+import { halfWord, tokensOf } from '../reminders/words.ts';
+import { isAmong, namesHandle, sameHandle } from '../voices/addresses.ts';
+import { type Person, namedLike, peopleOf } from '../voices/relations.ts';
+import type { Case } from './case.ts';
+import { isKnown } from './correspondents.ts';
+import { type Span, isWholeThing } from './ordered-content.ts';
+import { EN, words } from './ordered-lists.ts';
+import { type OwnersWords, calledIn, isUsed, saidByOwner } from './ordered-share.ts';
+import { folded, placeOf, placeOfAct, plain, saysNoMore, withMarks } from './ordered-words.ts';
+import type { OrderAsked } from './order-reader.ts';
+import { type Invited, invitedRule, partsOfDay } from './registries.ts';
+import type { OrderRead } from './types.ts';
+
+// "Put dinner with Sam on Friday at 7 and invite him", typed by the owner, is an order as one for a mail is (R-608, point 4).
+// A model says which words are the event, its time, its guests and the wish that they are invited (`order-reader.ts`), and
+// that alone counts for nothing. The code here holds each of them against the message and the event:
+//
+// - the title, the place and the notes are quoted whole, so that no word goes out that the owner has not written, and none of
+//   them takes in a word that says when, how or whether (`ordered-content.ts`);
+// - the words for the time mean exactly this beginning, by the reader that reminders have, and nothing was said of an end;
+// - the message says "invite", and each guest is somebody whom it names and whom the owner knows by one address alone;
+// - no word is left over that could make it later, never, perhaps, or about somebody else;
+// - nothing was refused since, and nothing has gone out by this order yet.
+//
+// Whatever fails one of these is one question.
+
+/** The event that is made, where it has guests and code can read all of it. */
+export const invitedBy = (c: Case): Invited | null =>
+  c.a.effect === 'read' ? null : (invitedRule(c.where)?.(c.a.target) ?? null);
+
+/** Whether there is anything to ask a model about: the event and an invitation can stand in the newest message at all. */
+export function mayBeInvited(c: Case): { said: OwnersWords[]; event: Invited } | null {
+  const event = invitedBy(c);
+  const said = event === null ? null : saidByOwner(c);
+  const newest = said?.at(-1);
+  if (event === null || said === null || newest === undefined) return null;
+  const text = folded(newest.text);
+  const isThere = [event.title, ...event.more].every((x) => text.includes(folded(x)));
+  return isThere && INVITE.test(text) ? { said, event } : null;
+}
+
+/**
+ * The same, as the question to the model. It hears how many guests there are and not who: an address that was looked up for
+ * a name is no part of what the owner has said, and code compares it.
+ */
+export function invitationAsked(c: Case): Pick<OrderAsked, 'said' | 'out' | 'event'> | null {
+  const found = mayBeInvited(c);
+  if (found === null) return null;
+  const { said, event } = found;
+  const begins = Temporal.Instant.fromEpochMilliseconds(event.start)
+    .toZonedDateTimeISO(ownerZone(c.t))
+    .toPlainDateTime()
+    .toString({ smallestUnit: 'minute' });
+  return {
+    ...{ said, out: { receivers: [], values: [event.title, ...event.more], ...NO_TOOL } },
+    event: { guests: event.guests.length, begins },
+  };
+}
+
+const NO_TOOL = { fields: [], known: [], isSent: false, says: [] };
+
+/** The order that this event with its guests is, held against the message at this moment. Null: it is none, or it was used. */
+export function invitationOf(c: Case): OrderRead | null {
+  const { order } = c.a;
+  if (order?.time !== 'now') return null;
+  const found = mayBeInvited(c);
+  const newest = found?.said.at(-1);
+  if (found === null || newest === undefined || newest.id !== order.message) return null;
+  const { said, event } = found;
+  const isOrdered =
+    isUnreserved(said, order.receivers) &&
+    saysWhatIsMade(order, event) &&
+    areTheGuests(c, order.receivers, event.guests) &&
+    beginsAsSaid(c.t, order.begins ?? [], newest, { start: event.start, space: c.run.space }) &&
+    accountsFor(newest.text, order, calledIn(c)) &&
+    !isUsed(c, newest);
+  return isOrdered ? order : null;
+}
+/** Anything earlier in the run that keeps something back, or the last word to the owner, still holds. */
+function isUnreserved(said: readonly OwnersWords[], names: readonly string[]): boolean {
+  if (said.some(({ text }) => isReserved(text) || holdsBack(text, names))) return false;
+  return !sentencesOf(said.at(-1)?.text ?? '').some(isUnsaid);
+}
+
+// -- The event against the quotations
+
+/** Everything that goes out is quoted, and nothing is quoted beside it. */
+function saysWhatIsMade({ content }: OrderRead, { title, more }: Invited): boolean {
+  const [quoted, made] = [content.map(folded), [title, ...more].map(folded)];
+  return made.every((x) => quoted.includes(x)) && quoted.every((x) => made.includes(x));
+}
+
+/** Each name means one of them, and each of them is named. */
+function areTheGuests(c: Case, named: readonly string[], guests: readonly string[]): boolean {
+  if (named.length === 0 || named.length !== guests.length) return false;
+  const people = peopleOf(c.t, c.run.space).filter((p) => p.isKnown);
+  const meant = named.map((name) => addressOf(c, people, name));
+  return (
+    meant.every((h) => h !== null && isAmong(guests, h)) &&
+    guests.every((g) => meant.some((h) => h !== null && sameHandle(h, g)))
+  );
+}
+/**
+ * The one address that a name of the owner's stands for. Null: nobody whom they know is called so, or two are, or the one
+ * has two addresses, or none but an old one. An address that they have typed stands for itself, where they know it.
+ */
+function addressOf(c: Case, people: readonly Person[], name: string): string | null {
+  if (name.includes('@')) {
+    const isTheirs =
+      people.some((p) => isAmong(p.handles, name) && !isAmong(p.old, name)) ||
+      c.recipients.some((p) => sameHandle(p.handle, name) && isKnown(c.t, p.account, p.handle)) ||
+      c.a.audience?.recipients.some((p) => sameHandle(p.handle, name) && isKnown(c.t, p.account, p.handle));
+    return isTheirs === true ? name : null;
+  }
+  const [one, other] = namedLike(people, name);
+  if (one === undefined || other !== undefined) return null;
+  const [mail, second] = one.handles.filter((h) => h.includes('@') && !isAmong(one.old, h));
+  return mail === undefined || second !== undefined ? null : mail;
+}
+
+/**
+ * The words mean one time alone, and it is this one. The reader of reminders reads them, as strictly as it does there: an
+ * hour has to be said, and one that can be of the morning or the evening needs a word that tells ("dinner", "pm").
+ */
+function beginsAsSaid(
+  r: Reader,
+  quoted: readonly string[],
+  { text, at }: OwnersWords,
+  event: { start: number; space: string },
+): boolean {
+  const all = tokensOf(quoted.join(' '));
+  const zone = ownerZone(r);
+  const word = halfWord(tokensOf(text));
+  const found = meaning(all, 0, all.length, { now: at, zone, parts: partsOfDay(), space: event.space, word });
+  if (found === null || !('at' in found.when)) return false;
+  const { bare, readAs, when } = found;
+  if (readAs === 'day' || readAs?.startsWith('part:') === true) return false;
+  // From seven to eleven the table only guesses.
+  if (bare?.why === 'table' && bare.hour >= 7 && bare.hour <= 11) return false;
+  // With an offset, or a day and an hour on the owner's clock.
+  const begins = /(?:Z|[+-]\d\d:\d\d)$/.test(when.at)
+    ? Temporal.Instant.from(when.at).epochMilliseconds
+    : Temporal.PlainDateTime.from(when.at).toZonedDateTime(zone).epochMilliseconds;
+  return begins === event.start;
+}
+
+// -- The quotations against the message
+
+const INVITE = /(?<!\p{L})invit(?:e|ing)(?!\p{L})/iu;
+/** What puts something into a calendar. "Move" and "cancel" speak of an event that is there. */
+const ACTS = words('put add create make schedule plan set enter note invite');
+/** The wish itself: "invite", and behind it "him" or the names. What stands there besides is another wish. */
+const WISH = /^invite(?:\s+(?<who>.+?))?(?:\s+(?:too|also|as well|along))?$/isu;
+const ONE = words('him her them');
+const SEVERAL = words('them both');
+/** Between two of the guests. */
+const BETWEEN = /^\s*(?:,|,?\s*(?:and|&))\s*$/i;
+/** Right before the first of them, so that they are those with whom it is. */
+const WITH = /(?<!\p{L})(?:with|to|for)\s+$/iu;
+/** What an event is put into, and what it is. "Today" is none of these: it is the time, and has to be quoted as that. */
+const EMPTY = words('to in into on onto at with for it calendar diary event entry');
+
+/** Whether the message is these quotations and nothing more that matters. */
+function accountsFor(message: string, order: OrderRead, bot: readonly string[]): boolean {
+  const text = plain(message);
+  const quoted = (x: string): string => plain(x).trim();
+  const [invites, begins] = [quoted(order.invites ?? ''), (order.begins ?? []).map(quoted)];
+  if (!ACTS.has(order.act.toLowerCase()) || begins.length === 0) return false;
+  const invite = placeOf(text, invites, []);
+  const who = WISH.exec(invites)?.groups?.['who']?.trim();
+  if (invite === null || who === undefined) return false;
+
+  const spans: Span[] = [invite];
+  const texts: Span[] = [];
+  const placed = new Map<string, Span>();
+  const titles = new Set(order.content.map(quoted));
+  // The longest first, so that a word of one is not taken for another.
+  for (const quote of [...new Set([...titles, ...begins])].toSorted((a, b) => b.length - a.length)) {
+    const at = placeOf(text, quote, spans);
+    if (at === null) return false;
+    const span = titles.has(quote) ? withMarks(text, at) : at;
+    if (titles.has(quote)) {
+      // A title takes in no word that says when, how or whether.
+      const kind = { isMarked: span.from !== at.from, isPoint: false, isLed: false };
+      const thing = { ...span, ...kind, value: folded(quote), raw: quote };
+      if (!isWholeThing(text, thing, order.receivers, EN)) return false;
+      texts.push(span);
+    }
+    placed.set(quote, span);
+    spans.push(span);
+  }
+  // "Invite Sam to dinner" does both with one word.
+  const isAct = order.act.toLowerCase() === 'invite';
+  const act = isAct ? invite : placeOfAct(text, quoted(order.act), EN, spans);
+  if (act === null) return false;
+  if (!isAct) spans.push(act);
+  // Before the act a time says when it is to be done, and behind another wish when they are to be invited.
+  const times = begins.flatMap((x) => placed.get(x) ?? []);
+  const isAtEvent = times.every(
+    (t, i) => t.from > (times[i - 1] ?? act).from && (isAct || t.to < invite.from),
+  );
+  if (!isAtEvent) return false;
+
+  const names = guestsIn(text, order, { invite, who, texts, spans });
+  return names !== null && saysNoMore(text, [...spans, ...names], EN, { bot, isKnown: (w) => EMPTY.has(w) });
+}
+
+/**
+ * Where the guests stand beside the other quotations. Null: the words do not say that these are invited and nobody else.
+ * Either they are named behind "invite", or it says "him" or "them" of those with whom the event is.
+ */
+function guestsIn(
+  text: string,
+  order: OrderRead,
+  o: { invite: Span; who: string; texts: readonly Span[]; spans: readonly Span[] },
+): Span[] | null {
+  const isPronoun = (order.receivers.length === 1 ? ONE : SEVERAL).has(o.who.toLowerCase());
+  const [from, to] = isPronoun ? [0, o.invite.from] : [o.invite.from, o.invite.to];
+  const within = text.slice(from, to);
+  const names: Span[] = [];
+  for (const name of order.receivers.toSorted((a, b) => b.length - a.length)) {
+    const at = placeOf(within, plain(name).trim(), names);
+    if (at === null || (name.includes('@') && !namesHandle(within, name))) return null;
+    names.push(at);
+  }
+  names.sort((a, b) => a.from - b.from);
+  const [first, last] = [names[0], names.at(-1)];
+  if (first === undefined || last === undefined) return null;
+  if (names.some((n, i) => i > 0 && !BETWEEN.test(within.slice(names[i - 1]?.to, n.from)))) return null;
+  // Named with the wish itself, they are all that stands behind "invite".
+  if (!isPronoun) return within.slice(first.from, last.to) === o.who ? [] : null;
+
+  const placed = names.map((n) => ({ from: n.from + from, to: n.to + from }));
+  const home = o.texts.find((s) => s.from <= first.from && s.to >= last.to);
+  // "Dinner with Sam and Anna's dog": the names end what they stand in, or it is about somebody else too.
+  if (home !== undefined && /[\p{L}\p{N}]/u.test(text.slice(last.to, home.to))) return null;
+  if (!WITH.test(text.slice(0, first.from))) return null;
+  // A place or a note between them and "him" can have somebody in it, too.
+  if (o.texts.some((s) => s !== home && s.from > last.to)) return null;
+  if (home !== undefined) return [];
+  // They stand in no quotation, and then they are in none by half.
+  return placed.some((n) => o.spans.some((s) => n.from < s.to && n.to > s.from)) ? null : placed;
+}

@@ -26,6 +26,15 @@ import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../t
 import { ownerWords } from '../../voices/relations.ts';
 import { type Aim, Planner, accountFor, invitedAnew, mayWrite, seenIn } from './change.ts';
 import { nextNumber, noteSpent } from './number.ts';
+import {
+  chatLabels,
+  factsOfChat,
+  guestsIn,
+  holdsOnlyAsked,
+  isOfChat,
+  markOf,
+  peopleAsNamed,
+} from './of-chat.ts';
 import { numberOf, outcomeOf, wholeOf } from './outcome.ts';
 import { type CalendarToolParts, type FreeBusyArgs, type ListArgs, freeBusy, list } from './read.ts';
 import type { CalendarUndo, Made } from './undo.ts';
@@ -106,7 +115,7 @@ export function calendarTool(p: CalendarParts): Tool {
     if (op === 'list') return list(p, args as ListArgs, ctx);
     if (op === 'free_busy') return freeBusy(p, args as FreeBusyArgs, ctx);
     if (ctx.key !== undefined && ctx.approved !== undefined)
-      return change(ctx.approved.target as unknown as Aim, ctx.key, ctx);
+      return change(ctx.approved.target as unknown as Aim, ctx.key, guestsIn(args), ctx);
     const way = inTheWay(op, args, ctx);
     if (way === 'no_account') return noAccount();
     if (way === 'no_route') return { ...noAccount(), notYet: way };
@@ -119,7 +128,7 @@ export function calendarTool(p: CalendarParts): Tool {
   };
 
   /** Carries out what was allowed, and nothing that is worked out again. */
-  const change = async (aim: Aim, key: string, ctx: ToolContext): Promise<ToolResult> => {
+  const change = async (aim: Aim, key: string, guests: string[], ctx: ToolContext): Promise<ToolResult> => {
     const a = read<Account>((r) => p.calendar.row(r, aim.account, ctx.space));
     const under = underOf(p, a, ctx);
     let done: Done;
@@ -138,7 +147,13 @@ export function calendarTool(p: CalendarParts): Tool {
         labels: labelsOf(aim, a),
       };
       const canUndo = left !== null && p.undo.offer(t, aim, left, o);
-      return doneResult(aim, a, { ...done, canUndo }, ctx.clock.now());
+      const isBefore = isOfChat(t, aim, { threadId: ctx.threadId, binding: under.binding });
+      const { made } = done;
+      const isOurs =
+        made === null
+          ? aim.act === 'delete' && isBefore
+          : left !== null && holdsOnlyAsked(aim, made, isBefore);
+      return doneResult(aim, a, { ...done, canUndo, named: isOurs ? guests : null }, ctx.clock.now());
     });
   };
   const carryOut = async (
@@ -186,7 +201,8 @@ export function calendarTool(p: CalendarParts): Tool {
   const doneResult = (
     aim: Aim,
     a: Account,
-    { made, left, answered, canUndo }: Done & { canUndo: boolean },
+    // `named`: the answer holds nothing that this chat has not written itself, and is said in the words of its call.
+    { made, left, answered, canUndo, named }: Done & { canUndo: boolean; named: string[] | null },
     at: number,
   ): ToolResult => {
     const zone = p.calendar.zone();
@@ -196,9 +212,14 @@ export function calendarTool(p: CalendarParts): Tool {
     });
     const facts: JsonObject = {
       done: aim.act,
-      ...(made === null ? {} : { event: factsOfMade(aim, made, zone, left !== null) }),
+      ...(made === null
+        ? {}
+        : {
+            event:
+              named === null ? factsOfMade(aim, made, zone, left !== null) : factsOfChat(made, zone, named),
+          }),
       ...(answered === undefined ? {} : answeredFor(answered, zone)),
-      told: aim.told.map((x) => x.handle),
+      ...toldIn(aim, named),
       ...(twice.length === 0
         ? {}
         : {
@@ -215,13 +236,14 @@ export function calendarTool(p: CalendarParts): Tool {
       ...{ level: made === null ? 'submitted' : 'read_back', at },
       ref: {
         ...{ account: a.id, event: made === null ? (aim.eventId ?? '') : made.id },
+        ...(made === null || named === null ? {} : markOf(made)),
         ...(answered === undefined ? {} : { start: { ...answered.event.start } }),
       },
     };
     return {
       content: [{ type: 'text', text: JSON.stringify(facts) }],
-      origin: aim.act === 'create' ? 'agent' : 'untrusted',
-      labels: labelsOf(aim, a),
+      origin: aim.act === 'create' || named !== null ? 'agent' : 'untrusted',
+      labels: named === null ? labelsOf(aim, a) : chatLabels(a),
       receipt,
     };
   };
@@ -261,6 +283,10 @@ export function calendarTool(p: CalendarParts): Tool {
         object(
           {
             ...{ account: id, calendarId: id, ...fields },
+            end: {
+              ...time,
+              description: `Only when it was said; else it lasts an hour. ${time.description}`,
+            },
             another: {
               type: 'boolean',
               description: 'Only when the owner wants one more beside the same event that was made before',
@@ -388,6 +414,12 @@ interface Done {
   /** Null: nobody can say which version of the event is that of this change. */
   left: Made | null;
   answered?: Answered;
+}
+function toldIn(aim: Aim, named: string[] | null): JsonObject {
+  const told = aim.told.map((x) => x.handle);
+  if (named === null) return { told };
+  const { named: people, more } = peopleAsNamed(told, named);
+  return { told: people, ...(more === 0 ? {} : { toldBesides: more }) };
 }
 /** For which time the owner's answer was given, and whether the meeting was moved at that very moment. */
 const answeredFor = ({ event, movedTo }: Answered, zone: string): JsonObject => ({

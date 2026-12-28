@@ -28,13 +28,13 @@ import type { OrderRead } from './types.ts';
 export interface OwnersWords {
   id: string;
   text: string;
+  /** When it was said, which "tomorrow" goes by. */
+  at: number;
 }
 
 /** Whether there is anything to ask a model about: what goes out stands in the owner's newest message, and so does who gets it. */
 export function mayBeOrdered(c: Case): { said: OwnersWords[]; out: Outgoing } | null {
-  if (!c.run.attended || c.isLeftBehind || c.run.mandate !== undefined || !isFromOwner(c.t, c.run))
-    return null;
-  const said = saidInRun(c);
+  const said = saidByOwner(c);
   const newest = said?.at(-1);
   const out = newest === undefined ? null : outgoingOf(c);
   if (said === null || newest === undefined || out === null) return null;
@@ -54,12 +54,19 @@ export function orderOf(c: Case): OrderRead | null {
   const { said, out } = found;
   // Anything earlier in the run that keeps something back still holds.
   if (said.slice(0, -1).some(({ text }) => isReserved(text) || holdsBack(text, out.receivers))) return null;
-  const called = [c.run.bot, nameOfBot(c.t, c.run.bot) ?? c.run.bot];
-  const read = orders(newest.text, order, out, called);
+  const read = orders(newest.text, order, out, calledIn(c));
   if (read === null || isUsed(c, newest, read.part)) return null;
   const { message, act, receivers, content, time } = order;
   return { message, act, receivers, content, time, ...read };
 }
+
+/** What the owner calls the bot. */
+export const calledIn = (c: Case): string[] => [c.run.bot, nameOfBot(c.t, c.run.bot) ?? c.run.bot];
+/** Null: nobody is there who could have ordered it just now. */
+export const saidByOwner = (c: Case): OwnersWords[] | null =>
+  !c.run.attended || c.isLeftBehind || c.run.mandate !== undefined || !isFromOwner(c.t, c.run)
+    ? null
+    : saidInRun(c);
 
 /**
  * Every run of the works that have read the owner's message, and the ones that began in them. What came first in them is asked
@@ -80,7 +87,7 @@ function sinceOf(r: Reader, message: string, root: string): [works: string, done
  * Whether something has gone out by this message, in whichever work, or the same kind of act since it came by another yes of
  * theirs. Of an order with several things only the same one is used, where both say which they were.
  */
-function isUsed(c: Case, { id }: OwnersWords, part: string | undefined): boolean {
+export function isUsed(c: Case, { id }: OwnersWords, part?: string): boolean {
   return c.t
     .prepare(
       `SELECT facts ->> '$.order.message' AS message, facts ->> '$.order.part' AS part FROM actions
@@ -100,7 +107,7 @@ function saidInRun(c: Case): OwnersWords[] | null {
   const runs = [c.run.id, c.run.rootId] as const;
   const rows = c.t
     .prepare(
-      `SELECT m.id, m.n, m.run_id, m.blocks,
+      `SELECT m.id, m.n, m.run_id, m.blocks, m.created_at,
          m.source = 'owner' AND ifnull(d.kind, '') IN ('phone', 'mac') AND ifnull(d.is_owners, 0) = 1 AS is_theirs
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = (SELECT thread_id FROM runs WHERE id = ?2)
@@ -112,11 +119,11 @@ function saidInRun(c: Case): OwnersWords[] | null {
   if (hasAnswered(c.t, String(last['id']), c.run.rootId)) return null;
   const said = rows.flatMap((m) => {
     const parts = saidIn(messageParts(JSON.parse(String(m['blocks'])) as MessageBlock[]));
-    return [{ id: String(m['id']), parts }];
+    return [{ id: String(m['id']), at: Number(m['created_at']), parts }];
   });
   if (said.at(-1)?.parts.some(({ by }) => by !== 'owner') !== false) return null;
-  return said.map(({ id, parts }) => ({
-    id,
+  return said.map(({ id, at, parts }) => ({
+    ...{ id, at },
     text: parts.flatMap(({ by, text }) => (by === 'owner' ? [text] : [])).join('\n'),
   }));
 }

@@ -54,7 +54,7 @@ export const folded = (text: string): string =>
     .replaceAll(/\s+/g, ' ')
     .replaceAll(/^ | ?[.,;!]? ?$/g, '');
 /** A character stays a character, so that places in it are places in the message. */
-const plain = (text: string): string => text.normalize('NFC').replaceAll(/[‘’‚]/g, "'");
+export const plain = (text: string): string => text.normalize('NFC').replaceAll(/[‘’‚]/g, "'");
 /** A person, or a channel. */
 export const isAddress = (v: string): boolean => /^\s*[#@]|\S@\S/.test(v);
 const isSamePlace = (a: string, b: string): boolean =>
@@ -137,7 +137,8 @@ function ordersIn(
     return withLink(text, whole, l) ?? whole;
   });
   const all = [...things, ...linked, verb, ...details];
-  if (!saysNoMore(text, all, l, { bot, isKnown: isKnownIn(text, things, out, l, isRow) })) return null;
+  const isKnown = isKnownIn(text, things, out, l, isRow);
+  if (!saysNoMore(text, all, l, { bot, isKnown, says: [l.today] })) return null;
   if (!isAllowedBy(without(text, [...things, ...linked]), verb, out)) return null;
   // Only the Portuguese preposition bound to a destination means "in the", not a refusal.
   const checked = l.to.has('no')
@@ -156,7 +157,7 @@ const MARKS = /["“”„«»]/u;
 const isMark = (x: string | undefined): boolean => x === "'" || MARKS.test(x ?? '');
 
 /** Where it stands as a whole: "Tickets" is not in "Tickets-West", and no address is in a longer one. */
-function placeOf(text: string, quote: string, taken: readonly Span[], start = 0): Span | null {
+export function placeOf(text: string, quote: string, taken: readonly Span[], start = 0): Span | null {
   if (quote === '') return null;
   for (let from = text.indexOf(quote, start); from >= 0; from = text.indexOf(quote, from + 1)) {
     const to = from + quote.length;
@@ -176,7 +177,7 @@ function joins(side: string, where: 'before' | 'behind'): boolean {
   }
   return false;
 }
-function withMarks(text: string, at: Span): Span {
+export function withMarks(text: string, at: Span): Span {
   const [before, behind] = [text[at.from - 1], text[at.to]];
   const isPair = isMark(before) && isMark(behind) && (before === "'") === (behind === "'");
   return isPair ? { from: at.from - 1, to: at.to + 1 } : at;
@@ -251,23 +252,24 @@ function actIn(
   taken: readonly Span[],
 ): Act | null {
   const word = act.toLowerCase();
-  const isInfinitive = l.infinitives.has(word);
-  const isSending = l.sends.has(word) || l.sendings.has(word);
+  const at = placeOfAct(text, act, l, taken);
+  if (at === null || (!l.infinitives.has(word) && at.from > (things[0]?.from ?? 0))) return null;
+  // "Open a ticket", and not "Open Red".
+  if (WITH_THING.has(word) && !isWithThing(text.slice(at.to), l)) return null;
+  return { ...at, isSending: l.sends.has(word) || l.sendings.has(word) };
+}
+/** The first place where this word is what is to be done. "The note", "my post" and "to add" alone are none. */
+export function placeOfAct(text: string, act: string, l: Language, taken: readonly Span[]): Span | null {
   for (let start = 0; ;) {
     const at = placeOf(text, act, taken, start);
     if (at === null) return null;
     start = at.from + 1;
-    if (!isInfinitive && at.from > (things[0]?.from ?? 0)) return null;
     const before = text.slice(0, at.from).toLowerCase();
     const isWish = [...l.wishing, ...l.asking].some((w) =>
       new RegExp(`(?<!\\p{L})${w}\\s+$`, 'u').test(before),
     );
     const last = /([\p{L}\p{M}]+)\s+$/u.exec(before)?.[1] ?? '';
-    // "The note", "my post", and "to add" alone.
-    if (!isWish && (l.its.has(last) || l.to.has(last))) continue;
-    // "Open a ticket", and not "Open Red".
-    if (WITH_THING.has(word) && !isWithThing(text.slice(at.to), l)) return null;
-    return { ...at, isSending };
+    if (isWish || !(l.its.has(last) || l.to.has(last))) return at;
   }
 }
 function isWithThing(behind: string, l: Language): boolean {
@@ -357,12 +359,15 @@ const HARMLESS = new RegExp(
   `^(?:[\\p{L}\\p{N}\\p{M}\\s.,:;!?¿¡–—-]|${EMOJI}\\p{Emoji_Modifier}?\\u{fe0f}?)*$`,
   'u',
 );
-/** All that may be left of a message beside what the act takes says nothing for or against. */
-function saysNoMore(
+/**
+ * Whether nothing is left beside these places that could change what is meant. `bot`: what the owner calls it. `isKnown` and
+ * `says`: words and phrases that say nothing here either.
+ */
+export function saysNoMore(
   text: string,
   taken: readonly Span[],
   l: Language,
-  { bot, isKnown }: { bot: readonly string[]; isKnown: (w: string) => boolean },
+  o: { bot: readonly string[]; isKnown: (w: string) => boolean; says?: readonly string[] },
 ): boolean {
   const gaps: string[] = [];
   let end = 0;
@@ -374,7 +379,7 @@ function saysNoMore(
   if (gaps.some((g) => /\.\s*\./.test(g))) return false;
   let first = gaps[0] ?? '';
   let last = gaps.at(-1) ?? '';
-  for (const name of bot.map((b) => RegExp.escape(plain(b).toLowerCase()))) {
+  for (const name of o.bot.map((b) => RegExp.escape(plain(b).toLowerCase()))) {
     first = first.replace(new RegExp(`^(\\s*(?:${GREETINGS})[\\s,]+)${name}(?!\\p{L})`, 'u'), '$1 ');
     first = first.replace(new RegExp(`^\\s*${name}\\s*[,:]`, 'u'), ' ');
     last = last.replace(new RegExp(`,\\s*${name}(?=\\s*[.!?]?\\s*$)`, 'u'), ' ');
@@ -383,7 +388,7 @@ function saysNoMore(
   const wish = [...l.asking, ...l.wishing].find((w) => phrase(w).test(first));
   if (wish !== undefined) first = first.replace(phrase(wish), ' ');
   const shorter = (part: string): string =>
-    [...l.says, l.today].reduce(
+    [...l.says, ...(o.says ?? [])].reduce(
       (all, p) => all.replaceAll(new RegExp(phrase(p).source, 'gu'), ' '),
       part.replaceAll(/(?<!\S)[:;=]-?[)d](?!\S)/gu, ' '),
     );
@@ -404,7 +409,7 @@ function saysNoMore(
   if (!HARMLESS.test(left)) return false;
   // The optional presentation mark of an emoji is not a word.
   return (left.replaceAll(/\uFE0F/gu, '').match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).every(
-    (w) => l.empty.has(w) || EVERYWHERE.has(w) || isKnown(w),
+    (w) => l.empty.has(w) || EVERYWHERE.has(w) || o.isKnown(w),
   );
 }
 const phrase = (words: string): RegExp => new RegExp(`(?<!\\p{L})${words}(?!\\p{L})`, 'u');
