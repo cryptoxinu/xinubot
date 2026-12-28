@@ -35,8 +35,10 @@ struct MemoryPage: View {
     SidePage("What it knows", id: "memory") {
       VStack(alignment: .leading, spacing: Space.l) {
         question
-        SearchField(text: $model.asked.words, isTyping: $isTyping, id: "memory.search")
-          .padding(.horizontal, Space.l)
+        SearchField(
+          text: $model.asked.words, isTyping: $isTyping, in: .page, id: "memory.search"
+        )
+        .padding(.horizontal, Space.page)
         if !workspace.link.isLive { offline }
         ways
         found

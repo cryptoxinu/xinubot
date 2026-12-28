@@ -22,6 +22,8 @@ public struct ThreadScreen: View {
   private let go: (Place) -> Void
   private let openBot: () -> Void
   @State private var isAtEnd = true
+  /// Something of the last row still lies below the field, and no finger put it there.
+  @State private var isCovered = false
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
   @State private var end: KeptEnd
   @State private var scroll = ScrollPhase.idle
@@ -275,6 +277,16 @@ public struct ThreadScreen: View {
         if !macEnd.isGliding { position.scrollTo(edge: .bottom) }
       }
     }
+    // What stands over the field can come after the talk has gone to its end, and with large letters it is as high as a
+    // row. So once the talk rests, it looks again whether its end can be read.
+    .task(id: follows && isCovered && scroll == .idle) {
+      guard Compat.isPhone else { return }
+      for _ in 0..<5 {
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled, follows, isCovered, scroll == .idle, wanted == nil else { return }
+        shift(to: inView.end)
+      }
+    }
     .onChange(of: Compat.growth) { macEnd.grows() }
     .defaultScrollAnchor(.bottom)
     // A short talk starts at the top.
@@ -296,7 +308,9 @@ public struct ThreadScreen: View {
     } action: { old, edges in
       keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
+      isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
+      inView.end = edges.end + edges.top
       correctPlace()
       guard wanted == nil else { return }
       if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
@@ -332,6 +346,10 @@ public struct ThreadScreen: View {
     let length: CGFloat
     let y: CGFloat
     let top: CGFloat
+
+    /// Where the talk lies when its last row stands right above the field.
+    var end: CGFloat { max(length - room, -top) }
+    var isCovered: Bool { end - y > 1 }
   }
 
   private func keepPlace(_ old: Edges, _ edges: Edges) {

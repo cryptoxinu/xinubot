@@ -402,7 +402,10 @@ public struct SearchField: View {
 
   public var body: some View {
     switch place {
-    case .header: field.frame(minHeight: Size.header).floating(.field)
+    // The header keeps its height. On a page there is room for every size of the letters.
+    case .header:
+      field.dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .frame(minHeight: Size.header).floating(.field)
     case .page:
       field.frame(minHeight: Size.field)
         .background(Tint.fillSoft, in: .rect(cornerRadius: Size.field / 2))
@@ -418,7 +421,6 @@ public struct SearchField: View {
         .focused(isTyping).submitLabel(.search)
         .accessibilityLabel(label).accessibilityIdentifier(id)
     }
-    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     .padding(.horizontal, Space.card).frame(maxWidth: .infinity)
   }
 }
