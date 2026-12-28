@@ -8,13 +8,13 @@ struct TryOutPart: View {
   let make: (Bool, String?) -> Void
   let startAgain: (String) -> Void
   let open: () -> Void
-  let delete: (String?) -> Void
+  let delete: (String) -> Void
   /// It costs something, so it begins as no.
   @State private var answers = false
   @State private var isNew = true
   /// The copy that the owner is asked about. The page may show another one before they have answered.
   @State private var goes: Going?
-  private struct Going { let id: String? }
+  private struct Going { let id: String }
 
   var body: some View {
     UpdateCard(title: "Try-out", id: "update.tryout") {
@@ -43,9 +43,9 @@ struct TryOutPart: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
           }
-          if look.canDelete {
+          if let id = look.id {
             Pill("Delete", .danger, size: .small, id: "update.tryout.delete") {
-              goes = Going(id: look.id)
+              goes = Going(id: id)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
           }

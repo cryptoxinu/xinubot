@@ -32,21 +32,13 @@ struct TryOutLook: Equatable {
   var offered: String?
   /// Whether the next look comes soon, as something is under way.
   var isMoving = false
-  var canDelete = false
+  var canDelete: Bool { id != nil }
   /// It did not go as asked.
   var warns = false
 
   /// `runs`: the version at the Mac. `offered`: the one that could be installed there.
   static func now(
     _ status: TryStatus, end: TryOutEnd?, runs: String? = nil, offered: String? = nil
-  ) -> TryOutLook? {
-    var look = made(of: status, end: end, runs: runs, offered: offered)
-    look?.id = status.id
-    return look
-  }
-
-  private static func made(
-    of status: TryStatus, end: TryOutEnd?, runs: String?, offered: String?
   ) -> TryOutLook? {
     let limit = Money.words(status.limitMicro)
     /// It is another one than the bots have.
@@ -75,12 +67,12 @@ struct TryOutLook: Equatable {
           newer.map {
             "Your Mac fetches version \($0), checks it and makes the copy. That can take a while."
           } ?? "Your Mac makes the copy. That can take a few minutes."
-        ], isMoving: true, canDelete: true)
+        ], id: status.id, isMoving: true)
     case .on where end == .cameLater:
       return TryOutLook(
         lines: [
           "This \(Compat.deviceWord) came after the try-out was made, so it has no part in it. Delete it and make a new one."
-        ], canDelete: true, warns: true)
+        ], id: status.id, warns: true)
     case .on:
       return TryOutLook(
         lines: [
@@ -89,14 +81,14 @@ struct TryOutLook: Equatable {
           } ?? "A copy of your bots is there. \(stays(status))",
           money(status),
         ],
-        step: .open, canDelete: true)
+        step: .open, id: status.id)
     case .stopped:
       return TryOutLook(
         lines: [
           newer.flatMap { status.fault == .notUp ? unfit($0) : nil }
             ?? status.fault.map(said) ?? "The try-out stands still.",
           "What was said in it is still there. \(stays(status))",
-        ], step: status.id.map(Step.startAgain), canDelete: true, warns: status.fault != nil)
+        ], step: status.id.map(Step.startAgain), id: status.id, warns: status.fault != nil)
     // An app of now does not know what a later Mac means by it.
     case .unknown: return nil
     }

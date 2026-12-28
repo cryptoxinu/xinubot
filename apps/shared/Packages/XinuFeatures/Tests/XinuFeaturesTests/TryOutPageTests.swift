@@ -103,9 +103,9 @@ import XinuVerify
     // Another device has deleted it and made a new one.
     await demo.daemon.endTryOut()
     await demo.daemon.tries(on: FakeDaemon())
-    let id = await demo.daemon.tryStatus.id
+    let id = try #require(await demo.daemon.tryStatus.id)
     // The question was asked about the first, and the page has read of the second before the owner says yes.
-    let asked = model.tryOut(nil)?.id
+    let asked = try #require(model.tryOut(nil)?.id)
     await model.read()
     #expect(model.tryOut(nil)?.id == id && asked != id)
     await model.deleteTryOut(asked)
@@ -172,7 +172,8 @@ import XinuVerify
 
     await model.open(demo.client)
     #expect(model.problem == nil && demo.client.tryOut?.isTryOut == true)
-    await model.deleteTryOut(model.tryOut(nil)?.id)
+    let id = try #require(model.tryOut(nil)?.id)
+    await model.deleteTryOut(id)
     try await eventually("it closed") { demo.client.tryOut == nil }
     #expect(demo.client.tryOutEnd == .gone)
     #expect(model.tryOut(demo.client.tryOutEnd)?.lines.first == "The try-out is over.")
