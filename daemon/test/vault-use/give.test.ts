@@ -4,7 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { planRequest, requestText } from '../../src/vault/sinks/request.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { filesIn, finds as found, withTables } from '../support/spellings.ts';
-import { KEY, type UseLab, finds, gives, reads, says, useLab } from '../support/vault-use-lab.ts';
+import { MADE_UP, type UseLab, finds, gives, reads, says, useLab } from '../support/vault-use-lab.ts';
 
 const HOST = 'api.example.com';
 const ORIGIN = `https://${HOST}`;
@@ -41,7 +41,7 @@ test('sink.request: a key goes into the one request that the owner allowed, and 
     },
   }));
   const { at, turns } = turnsOf((item) => [finds('robot'), gives(me(item)), reads(), says('It is Robin.')]);
-  const x = await useLab(t, turns, { internet, shows: () => `the key is ${KEY}` });
+  const x = await useLab(t, turns, { internet, shows: () => `the key is ${MADE_UP}` });
   at.item = await x.keepKey();
   const run = (await x.d.phone.send(await x.d.thread(), 'Who am I at the robot service?'))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
@@ -58,11 +58,11 @@ test('sink.request: a key goes into the one request that the owner allowed, and 
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
   assert.deepEqual(
     internet.asked.map((r) => [r.host, r.method, r.headers.authorization]),
-    [[HOST, 'GET', `Bearer ${KEY}`]],
+    [[HOST, 'GET', `Bearer ${MADE_UP}`]],
   );
   const [use] = x.uses();
   assert.deepEqual([use?.['phase'], use?.['outcome'], use?.['under']], ['over', 'ok', 'once']);
-  assert.deepEqual(found(KEY, places(x)), []);
+  assert.deepEqual(found(MADE_UP, places(x)), []);
 });
 
 test('sink.request: a redirect is told and not followed, so the key goes to no second place', async (t) => {
@@ -127,8 +127,8 @@ test('sink.request: when the line breaks after the key went out, that is said an
   await x.allow();
   await x.d.settled(run, 'needs_owner');
   assert.equal(internet.asked.length, 1);
-  assert.deepEqual(JSON.parse(internet.asked[0]?.body ?? '{}'), { act: 'go', key: KEY });
-  assert.deepEqual(found(KEY, places(x)), []);
+  assert.deepEqual(JSON.parse(internet.asked[0]?.body ?? '{}'), { act: 'go', key: MADE_UP });
+  assert.deepEqual(found(MADE_UP, places(x)), []);
 });
 
 test('sink.command: a command reads it from its standard input, and what it prints or writes is without it', async (t) => {
@@ -150,7 +150,7 @@ test('sink.command: a command reads it from its standard input, and what it prin
     x.uses().map((u) => u['outcome']),
     ['ok'],
   );
-  assert.deepEqual(found(KEY, places(x)), []);
+  assert.deepEqual(found(MADE_UP, places(x)), []);
 });
 
 test('sink.command: a pipe, a second command, a script of the bot and an install get nothing and ask nobody', async (t) => {
