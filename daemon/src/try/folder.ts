@@ -87,6 +87,7 @@ export class TryFolder {
   readonly #note: string;
   /** Bytes for nothing, which are given up first when the disk is full. */
   readonly #reserve: string;
+  #checking: PromiseWithResolvers<void> | null = null;
 
   constructor(root: string) {
     this.#root = join(root, 'try');
@@ -176,16 +177,26 @@ export class TryFolder {
     });
   }
 
+  /** Only the read may be left behind. Opening, writing and closing the file stay in the same turn as removal. */
+  cancelCheck(): void {
+    this.#checking?.resolve();
+  }
   /** Keeps so many bytes, which the system cannot give to anybody else. `mayTake` throws when the disk has no room for them. */
-  async reserve(bytes: number, mayTake: () => Promise<void>): Promise<void> {
+  async reserve(bytes: number, mayTake: () => Promise<void>, goesOn: () => boolean): Promise<void> {
     if (at(this.#reserve)?.size === bytes) return;
     rmSync(this.#reserve, { force: true });
-    await mayTake();
+    this.#checking = Promise.withResolvers<void>();
+    try {
+      await Promise.race([mayTake(), this.#checking.promise]);
+    } finally {
+      this.#checking = null;
+    }
+    if (!goesOn()) return;
     // A volume gives no room to a file of nothing but zeros that nobody wrote.
     const part = randomBytes(MB);
     const file = await open(this.#reserve, 'wx', 0o600);
     try {
-      for (let left = bytes; left > 0; left -= part.length)
+      for (let left = bytes; left > 0 && goesOn(); left -= part.length)
         await file.writeFile(part.subarray(0, Math.min(left, part.length)));
     } finally {
       await file.close();

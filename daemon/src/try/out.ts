@@ -94,7 +94,11 @@ export class TryOut {
   status(): TryStatus {
     const limitMicro = LIMIT_MICRO;
     const why = this.#fault === null ? {} : { fault: this.#fault };
-    if (this.#making !== null) return { state: 'making', limitMicro, ...this.#making };
+    if (this.#making !== null) {
+      const note = this.#folder.note();
+      if (note?.id === this.#making.id && this.#expired(note)) return { state: 'removing', limitMicro };
+      return { state: 'making', limitMicro, ...this.#making };
+    }
     if (this.#ending > 0 || this.#isLeft) return { state: 'removing', limitMicro, ...why };
     if (!this.isOpen) return { state: 'off', limitMicro };
     const note = this.#folder.note();
@@ -117,7 +121,7 @@ export class TryOut {
       ask: (request) => (open() ? running.way.ask(request) : Promise.reject(noTry())),
       join: (app, hello) => {
         if (!open()) throw noTry();
-        running.way.join(app, hello);
+        running.way.join(app, hello, open);
       },
     };
   }
@@ -383,6 +387,7 @@ export class TryOut {
   #cutShort(): void {
     this.#ends += 1;
     this.#cancel('last');
+    this.#folder.cancelCheck();
     this.#fetch?.abort();
     void this.#worker?.end();
   }
@@ -501,9 +506,13 @@ export class TryOut {
     // What was under way when the last daemon ended may have been billed, and nobody can say so.
     const note = { ...given, spentMicro: given.spentMicro + given.heldMicro, heldMicro: 0 };
     this.#folder.write(note);
-    await this.#folder.reserve(reserve, async () => {
-      if ((await this.#free()) < LEAST + reserve) throw noRoom();
-    });
+    await this.#folder.reserve(
+      reserve,
+      async () => {
+        if ((await this.#free()) < LEAST + reserve) throw noRoom();
+      },
+      goesOn,
+    );
     if (!goesOn()) return;
     const program = isOwn ? this.#p.program : laid(newer);
     const key = newKey();
