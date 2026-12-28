@@ -2,6 +2,9 @@ import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
+import type { Protection } from '../../protection/module.ts';
+import { KIND_WORDS } from '../../protection/true-kind.ts';
+import type { Odd } from '../../protection/who-writes.ts';
 import type { Store } from '../../store/index.ts';
 import {
   type Unread,
@@ -18,7 +21,7 @@ import {
 import { argsText } from '../../tools/schema.ts';
 import type { Operation, Tool, ToolContext, ToolResult } from '../../tools/types.ts';
 import { type Link, type LinksOf, addressesIn } from '../../web/address-record.ts';
-import { sourceRef } from '../shared/handles.ts';
+import { isKnown, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { TelegramMessage } from './backend.ts';
 import type { TelegramConnector } from './connector.ts';
@@ -80,6 +83,8 @@ export interface TelegramToolParts {
   mask: MaskSecrets;
   /** Throws `disk_low` when no file may be kept now. */
   room: () => void;
+  /** Null while that part is off. */
+  protection?: () => Protection | null;
 }
 
 const dateText = (at: number): string => new Date(at).toISOString();
@@ -97,6 +102,7 @@ function cutTo(text: string, most: number): { text: string; count: number } {
 function told(
   items: readonly TelegramMessage[],
   mask: MaskSecrets,
+  odd?: ReadonlyMap<string, Odd>,
 ): { messages: JsonObject[]; texts: string[]; left: number } {
   const texts: string[] = [];
   const messages: JsonObject[] = [];
@@ -113,6 +119,7 @@ function told(
       ...(clean.length > text.length ? { cut: true } : {}),
       ...(m.replyTo === undefined ? {} : { replyTo: m.replyTo }),
       ...(m.attachment === undefined ? {} : { attachment: { ...m.attachment } }),
+      ...(odd?.has(keyOf(m)) === true ? { odd: odd.get(keyOf(m))?.words ?? '' } : {}),
     };
     const around = JSON.stringify(facts).length + 1 + block.length - text.length;
     [seen, places] = [seen - count - around, places - text.length - around];
@@ -121,6 +128,28 @@ function told(
     messages.push(facts);
   }
   return { messages, texts, left: items.length - messages.length };
+}
+const keyOf = (m: Pick<TelegramMessage, 'chat' | 'id'>): string => `${m.chat}/${m.id}`;
+/** What is odd about whoever wrote. The number is the service's own word, and the name is theirs. */
+export function oddOf(
+  store: Store,
+  protection: Protection | null,
+  account: Account,
+  items: readonly TelegramMessage[],
+): ReadonlyMap<string, Odd> | undefined {
+  const others = store.readTx((r) =>
+    items.flatMap((m) =>
+      m.sender === 'owner'
+        ? []
+        : [
+            {
+              ...{ ref: keyOf(m), from: m.sender.value, name: m.senderName, text: m.text },
+              isKnown: isKnown(r, account.space, m.sender.value),
+            },
+          ],
+    ),
+  );
+  return protection?.chat('telegram', account, others);
 }
 const sourcesOf = (items: readonly TelegramMessage[]): string[] =>
   items.map((m) => sourceRef(m.ref.account, m.chat));
@@ -222,7 +251,8 @@ export function telegramTool(p: TelegramToolParts): Tool {
       const { items, complete, since, withheld } = await telegram
         .of(account)
         .history(account, a.chat, a.before ?? null, a.limit ?? 30);
-      const { messages, texts, left } = told(items, p.mask);
+      const odd = oddOf(p.store(), p.protection?.() ?? null, account, items);
+      const { messages, texts, left } = told(items, p.mask, odd);
       return readAnswer(
         {
           ...{ messages, complete, since: since === null ? null : dateText(since), withheld, known: LIMITS },
@@ -243,10 +273,17 @@ export function telegramTool(p: TelegramToolParts): Tool {
         .of(account)
         .file(account, a.chat, a.messageId, ctx.signal);
       const labels = readLabels(ctx.space, [sourceRef(account.id, a.chat)]);
-      const { sha256, size } = await ctx.blobs.put(once(data), {
-        ...{ maxBytes: MOST_FILE_BYTES, mediaType: plainType(mediaType), origin: 'untrusted', labels },
+      const look = p.protection?.()?.file(name, data, {
+        ...{ way: 'telegram', account, who: a.chat, ref: `${a.chat}/${a.messageId}` },
       });
-      return readAnswer({ saved: { name: p.mask(name).text, size, blob: sha256 } }, [], labels);
+      if (look?.refused !== undefined)
+        return readAnswer({ saved: false, name: p.mask(name).text, why: look.refused }, [], labels);
+      const { sha256, size } = await ctx.blobs.put(once(data), {
+        ...{ maxBytes: MOST_FILE_BYTES, mediaType: look?.mediaType ?? plainType(mediaType) },
+        ...{ origin: 'untrusted', labels },
+      });
+      const is = look === undefined || look.kind === 'other' ? {} : { is: KIND_WORDS[look.kind] };
+      return readAnswer({ saved: { name: p.mask(name).text, size, blob: sha256, ...is } }, [], labels);
     } catch (error) {
       return ended(account, error, ctx);
     }

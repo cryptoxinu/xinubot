@@ -9,6 +9,7 @@ import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import { type Stored, findAutomation } from '../../scheduler/rows.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import type { Protection } from '../../protection/module.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
 import {
@@ -23,6 +24,7 @@ import { accessOf, configOf, startsWork } from './access.ts';
 import { SlackBusy, SlackRefused } from './api.ts';
 import { timesOf } from './coverage.ts';
 import { MessageUncertain, type SlackConnector, type WatchRead, isSlack, reasonIn } from './index.ts';
+import { oddOf } from './odd.ts';
 import { type ReplyPlace, olderReplies, watchNews } from './reading.ts';
 import {
   type Conversation,
@@ -61,6 +63,8 @@ export interface SlackSourceParts {
   clock: Clock;
   store: () => Store;
   slack: SlackConnector;
+  /** Null while that part is off. */
+  protection?: () => Protection | null;
 }
 
 const keyOf = (account: string, channel: string, ts: string): string => `slack:${account}:${channel}:${ts}`;
@@ -282,6 +286,9 @@ export class SlackSource implements TriggerSource<ByMessage> {
       },
       { signal, signIn },
     );
+    const protection = this.#p.protection?.() ?? null;
+    const others = found.filter(({ m }) => !m.isOwn).map(({ m }) => m);
+    oddOf(store(), protection, a, others);
     const firings = store().readTx((r) => {
       mustBeSignIn(r, a, signIn);
       // It was switched off while Slack was asked, and maybe on again.
@@ -289,15 +296,19 @@ export class SlackSource implements TriggerSource<ByMessage> {
       const live = findRow(r, a.id);
       if (live === null) return null;
       const unique = new Map(found.map((f) => [keyOf(a.id, f.of.id, f.m.ts), f]));
-      return [...unique.values()]
-        .filter(
-          ({ of, m }) =>
-            accessOf(r, live, of.id) !== 'none' && m.at >= (configOf(live).reopened?.[of.id] ?? 0),
-        )
-        .toSorted((x, y) => compareTs(x.m.ts, y.m.ts))
-        .map(({ of, m }) => ({ of, m, item: this.#itemOf(r, a, of, m) }))
-        .filter(({ of, item }) => matches(inFilter(filter, of), item.facts, false))
-        .map(({ m, item }) => firingOf(a, m, item));
+      return (
+        [...unique.values()]
+          .filter(
+            ({ of, m }) =>
+              accessOf(r, live, of.id) !== 'none' && m.at >= (configOf(live).reopened?.[of.id] ?? 0),
+          )
+          // Whoever was blocked starts nothing, whatever a filter says.
+          .filter(({ m }) => protection?.isBlocked(r, 'slack', m.authorId) !== true)
+          .toSorted((x, y) => compareTs(x.m.ts, y.m.ts))
+          .map(({ of, m }) => ({ of, m, item: this.#itemOf(r, a, of, m) }))
+          .filter(({ of, item }) => matches(inFilter(filter, of), item.facts, false))
+          .map(({ m, item }) => firingOf(a, m, item))
+      );
     });
     if (firings === null) return { firings: [], state: armedOf(known.armed) };
     if (missed.length > 0) this.#tellMissed(a, missed);

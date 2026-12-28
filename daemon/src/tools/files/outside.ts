@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
+import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import { folded } from '../paths/sensitive.ts';
@@ -26,6 +27,31 @@ const isMarked = (paths: readonly string[], whole: boolean): Promise<boolean> =>
     const args = [...paths, ...depth, '-xattrname', 'com.apple.quarantine', '-print', '-quit'];
     execFile(FIND, args, { env: {}, timeout: MOST_MS }, (e, out) => resolve(e !== null || out !== ''));
   });
+
+/** Puts the mark of macOS on files from outside, so that the system looks at a program before it is opened. */
+export type MarkOutside = (paths: readonly string[]) => Promise<void>;
+
+const XATTR = '/usr/bin/xattr';
+/** The form in which browsers write it: brought from outside, and nobody has said yes to it yet. */
+const markText = (now: number): string => `0081;${Math.floor(now / 1000).toString(16)};Xinu Bot;`;
+export const macMark =
+  (clock: Pick<Clock, 'now'>): MarkOutside =>
+  async (paths) => {
+    if (process.platform !== 'darwin') return;
+    for (let at = 0; at < paths.length; at += BATCH)
+      await new Promise<void>((resolve, reject) => {
+        const args = ['-w', 'com.apple.quarantine', markText(clock.now()), ...paths.slice(at, at + BATCH)];
+        execFile(XATTR, args, { env: {}, timeout: MOST_MS }, (e) => {
+          if (e === null) resolve();
+          else
+            reject(
+              new XinuError('tool_failed', 'macOS did not take the mark of a file from outside', {
+                cause: e.message,
+              }),
+            );
+        });
+      });
+  };
 
 const DOWNLOADS = /^\/users\/[^/]+\/downloads(?:\/|$)/;
 /** Whether it lies in somebody's folder for downloads. */
@@ -55,11 +81,13 @@ export class OutsideFiles {
   readonly #store: () => Store;
   readonly #clock: Clock;
   readonly #quarantined: Quarantined;
+  readonly #mark: MarkOutside;
 
-  constructor(o: { store: () => Store; clock: Clock; quarantined: Quarantined }) {
+  constructor(o: { store: () => Store; clock: Clock; quarantined: Quarantined; mark?: MarkOutside }) {
     this.#store = o.store;
     this.#clock = o.clock;
     this.#quarantined = o.quarantined;
+    this.#mark = o.mark ?? macMark(o.clock);
   }
 
   /** Whether any of these files came from outside. `digests`: of what was read of them. */
@@ -92,6 +120,11 @@ export class OutsideFiles {
         .get([JSON.stringify(folder.ids), placeOf(folder.path)]),
     );
     return row !== undefined || (await this.#quarantined([folder.path], true));
+  }
+
+  /** Before they leave the workspace, so that they never stand in a folder of the owner without it. */
+  mark(paths: readonly string[]): Promise<void> {
+    return paths.length === 0 ? Promise.resolve() : this.#mark(paths);
   }
 
   /** Before the bytes stand there, so that a kill in between leaves nothing that passes for the owner's own. */

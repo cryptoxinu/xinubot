@@ -80,6 +80,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
   import_parts: out('working_copies', 'what an import has said until its report is written'),
+  tries: out('log', 'who tried to pass for you or for somebody you know'),
+  blocked_senders: out('permissions', 'whom you have blocked here'),
   extensions: out('permissions', 'which plug-ins are installed here'),
   import_items: out('working_copies', 'marks of what an import has already brought over'),
   imported_chats_gone: out('working_copies', 'marks of what was removed of earlier conversations'),

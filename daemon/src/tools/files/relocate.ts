@@ -330,7 +330,10 @@ async function takeCopy(
 async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<void> {
   const { folderId } = m.to;
   if (folderId === undefined) return;
-  if (m.from.inWorkspace !== undefined) return p.outside.note(await broughtIn(p, m, ctx));
+  if (m.from.inWorkspace !== undefined) {
+    await p.outside.mark((await theirsUnder(p, m.from.real, ctx)).map(({ real }) => real));
+    return p.outside.note(await broughtIn(p, m, ctx));
+  }
   const files = filesUnder(m.from.real).map((from) => ({
     ...{ from, to: `${m.to.real}${from.slice(m.from.real.length)}`, folderId },
   }));

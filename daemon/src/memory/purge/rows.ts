@@ -420,6 +420,16 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: (t, _, __, rows) =>
       rows.forEach((r) => o.contact(t, String(r['account_id']), String(r['handle']))),
   },
+  {
+    ...{ name: 'tries.who tries.asked tries.done', table: 'tries', kind: 'log', ids: 'try:' },
+    ...{ key: 'x.id', at: 'x.last_at' },
+    remove: 'DELETE FROM tries WHERE id = :key',
+  },
+  {
+    ...{ name: 'blocked_senders.who', table: 'blocked_senders', kind: 'person', ids: 'blk:' },
+    ...{ key: "x.way || '/' || x.who", at: 'x.created_at' },
+    remove: "DELETE FROM blocked_senders WHERE way || '/' || who = :key",
+  },
   ...houseRows,
   ...documentRows,
   ...errandRows,

@@ -28,7 +28,7 @@ import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.t
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
 import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
-import { OutsideFiles, type Quarantined, macQuarantine } from './files/outside.ts';
+import { type MarkOutside, OutsideFiles, type Quarantined, macQuarantine } from './files/outside.ts';
 import type { FileParts } from './files/parts.ts';
 import { accessAt, placeFinder } from './files/place.ts';
 import { rescueCopies } from './files/rescue.ts';
@@ -65,6 +65,8 @@ export function coreToolsModule(o: {
   /** For tests, which mount nothing and have no Xinu Host. */
   volumes?: VolumeReader;
   quarantined?: Quarantined;
+  /** Only a test gives it: what marks a file from outside. */
+  markOutside?: MarkOutside;
   helper?: Pick<Helper, 'call'>;
 }): DaemonModule {
   let kept: KeptFiles | null = null;
@@ -120,6 +122,7 @@ export function coreToolsModule(o: {
         room: () => h.port('quotas').assertRoom('files'),
         outside: new OutsideFiles({
           ...{ store: () => h.store, clock: h.clock, quarantined: o.quarantined ?? macQuarantine },
+          ...(o.markOutside === undefined ? {} : { mark: o.markOutside }),
         }),
       };
       h.provide('workspace', workspaces);

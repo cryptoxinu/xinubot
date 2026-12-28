@@ -1,0 +1,208 @@
+import type { Account } from '../connections/types.ts';
+import { ownAddresses } from '../connectors/contacts/who.ts';
+import { configOf } from '../connectors/mail/index.ts';
+import type { MailMessage, Whole } from '../connectors/mail/types.ts';
+import { domainOf, parseHandle, shownHandle } from '../connectors/shared/handles.ts';
+import type { Reader } from '../engine/rows.ts';
+import { visible } from '../policy/odd-characters.ts';
+import { isLikeAddress, nameKey } from './look-alike.ts';
+import type { TryKind, Tried, Way } from './tries.ts';
+import { type Want, falseLink, wantsIn } from './wants.ts';
+
+/** Somebody whom the owner knows: from their own words, their address book, or because they wrote there. */
+interface Known {
+  name: string | null;
+  handles: string[];
+}
+/** What is odd about whoever wrote. `known`: the address by which the owner knows them. */
+export interface Odd {
+  kind: Exclude<TryKind, 'file' | 'pairing'>;
+  who: string;
+  known: string | null;
+  /** In one sentence, for the bot and for the owner. */
+  words: string;
+  wants: Want[];
+}
+
+const WANTS: Readonly<Record<Want, string>> = {
+  ...{ code: 'asks for a code or a password', bank: 'names new bank details' },
+  ...{ money: 'asks for money in a hurry', sign_in: 'wants you to sign in at a link' },
+};
+const MESSAGE = { mail: 'A mail', slack: 'A Slack message', telegram: 'A Telegram message' } as const;
+const MOST_KNOWN = 5_000;
+
+const namesIn = (json: unknown): string[] => {
+  const all = JSON.parse(String(json)) as unknown[];
+  return all.flatMap((h) => {
+    const value = typeof h === 'string' ? h : (h as { value?: unknown } | null)?.value;
+    return typeof value === 'string' ? (parseHandle('email', value)?.value ?? []) : [];
+  });
+};
+
+/** Everybody of this space whom the owner knows. Who is only named in a mail is not among them. */
+export function knownIn(r: Reader, space: string): Known[] {
+  const people = r
+    .prepare(
+      `SELECT name, handles FROM entities WHERE space = ? AND kind = 'person' AND merged_into IS NULL
+         AND origin <> 'untrusted' ORDER BY id DESC LIMIT ${MOST_KNOWN}`,
+    )
+    .all([space])
+    .map((x) => ({ name: String(x['name']), handles: namesIn(x['handles']) }))
+    .filter((x) => x.handles.length > 0);
+  const written = r
+    .prepare(
+      `SELECT DISTINCT c.handle FROM contacts_sent c JOIN accounts a ON a.id = c.account_id AND a.binding = c.binding
+       WHERE a.space = ? AND coalesce(c.sent_import_at, c.owner_send_at, c.owner_confirmed_at) IS NOT NULL
+       LIMIT ${MOST_KNOWN}`,
+    )
+    .all([space])
+    .map((x) => ({ name: null, handles: [String(x['handle'])] }));
+  return [...people, ...written];
+}
+
+/** An address that the owner knows and that this one can be taken for. Null for one that they know. */
+export function likeKnown(r: Reader, space: string, address: string): string | null {
+  const all = [...knownIn(r, space).flatMap((p) => p.handles), ...ownAddresses(r)];
+  return all.includes(address) ? null : (all.find((h) => isLikeAddress(address, h)) ?? null);
+}
+
+const shown = (address: string): string => visible(shownHandle({ kind: 'email', value: address }));
+
+/**
+ * What is odd about a mail, or null. A known address that nobody disproved is not odd, whatever it says, except where it
+ * names new bank details: a mailbox can be taken over.
+ */
+export function oddIn(
+  r: Reader,
+  a: Account,
+  m: Pick<Whole, 'from' | 'sent' | 'authenticated'>,
+  said: Pick<MailMessage, 'subject' | 'text'>,
+): Odd | null {
+  const who = m.from?.handle.value;
+  if (m.sent || who === undefined) return null;
+  const wants = wantsIn(said.subject, said.text);
+  const own = ownAddresses(r);
+  const people = knownIn(r, a.space);
+  const odd = (kind: Odd['kind'], known: string | null, words: string): Odd => ({
+    kind,
+    who,
+    known,
+    words,
+    wants,
+  });
+  const from = shown(who);
+
+  if (own.includes(who))
+    return m.authenticated === 'fail'
+      ? odd(
+          'as_owner',
+          who,
+          `It bears your own address ${from}, and the mail service says that it is not from there.`,
+        )
+      : null;
+  const all = [...people.flatMap((p) => p.handles), ...own];
+  if (all.includes(who)) {
+    if (m.authenticated === 'fail')
+      return odd(
+        'look_alike',
+        who,
+        `It bears the address ${from}, and the mail service says that it is not from there.`,
+      );
+    return wants.includes('bank')
+      ? odd(
+          'new_address',
+          who,
+          `${from} is an address you know, but the bank details are new. Ask them by a way you know already.`,
+        )
+      : null;
+  }
+  const like = all.find((h) => isLikeAddress(who, h));
+  if (like !== undefined)
+    return odd(
+      own.includes(like) ? 'as_owner' : 'look_alike',
+      like,
+      `${from} looks like ${shown(like)}, and it is another address.`,
+    );
+
+  const key = nameKey(m.from?.name ?? null);
+  if (key !== null) {
+    if (key === nameKey(configOf(a).name ?? null))
+      return odd(
+        'as_owner',
+        own[0] ?? null,
+        `It uses your name, from ${from}, which is none of your addresses.`,
+      );
+    const [same] = people.filter((p) => nameKey(p.name) === key).flatMap((p) => p.handles);
+    if (same !== undefined)
+      return odd(
+        'new_address',
+        same,
+        `It uses the name of somebody you know as ${shown(same)}, from ${from}.`,
+      );
+  }
+  const link = falseLink(said.text, [...new Set(all.map(domainOf))]);
+  return link === null
+    ? null
+    : odd(
+        'false_link',
+        link.like,
+        `Its link leads to ${visible(link.host)}, which looks like ${visible(link.like)} and is not.`,
+      );
+}
+
+/** The try behind it, for the list. The owner gets a line of it only where somebody wants something of them. */
+export function triedBy(
+  a: Account,
+  odd: Odd,
+  ref: string,
+  way: Extract<Way, 'mail' | 'slack' | 'telegram'>,
+): Tried {
+  const wants = odd.wants.map((w) => WANTS[w]);
+  const isDue = wants.length > 0 || (odd.kind === 'as_owner' && odd.known === odd.who);
+  const asked = wants.length === 0 ? 'nothing yet' : wants.join(', and ');
+  return {
+    ...{ way, kind: odd.kind, who: odd.who, asked, ref, from: { space: a.space, account: a.id } },
+    done: 'not acted on',
+    ...(isDue
+      ? {
+          line: `${MESSAGE[way]} ${wants.length === 0 ? 'claims to be from you' : wants.join(', and ')}. ${odd.words} I did nothing with it.`,
+        }
+      : {}),
+  };
+}
+
+/** A message of a chat. The service vouches for `from`, and whoever writes there chose `name`. */
+export interface ChatSaid {
+  ref: string;
+  from: string;
+  name: string;
+  text: string;
+  isKnown: boolean;
+}
+/**
+ * The same for a chat, where nobody can write under the number of somebody else, and everybody under their name and with
+ * their picture. Only one who also wants something is odd: two people can have one name.
+ */
+export function oddInChat(r: Reader, a: Account, m: ChatSaid, way: 'slack' | 'telegram'): Odd | null {
+  const wants = wantsIn('', m.text);
+  const key = nameKey(m.name);
+  if (m.isKnown || key === null || wants.length === 0) return null;
+  const mine = r
+    .prepare("SELECT config FROM accounts WHERE kind = 'mail' AND state <> 'removing'")
+    .all()
+    .some((x) => nameKey((JSON.parse(String(x['config'])) as { name?: string }).name ?? null) === key);
+  const name = visible(m.name);
+  if (mine)
+    return {
+      ...{ kind: 'as_owner', who: m.from, known: null, wants },
+      words: `It uses your name, "${name}", from an account that is none of yours.`,
+    };
+  // A workspace vouches for its members, and a colleague is no stranger because nobody has joined their two accounts yet.
+  if (way === 'slack') return null;
+  const same = knownIn(r, a.space).find((p) => nameKey(p.name) === key)?.handles[0];
+  if (same === undefined) return null;
+  return {
+    ...{ kind: 'new_address', who: m.from, known: same, wants },
+    words: `It uses the name of somebody you know as ${shown(same)}, from an account you never wrote to.`,
+  };
+}

@@ -1,0 +1,91 @@
+import { domainToUnicode } from 'node:url';
+
+/** Letters of other alphabets, digits and pairs that are drawn like a plain letter. */
+const DRAWN_AS: Readonly<Record<string, string>> = {
+  ...{ а: 'a', в: 'b', с: 'c', ԁ: 'd', е: 'e', ё: 'e', һ: 'h', і: 'i', ї: 'i', ј: 'j', к: 'k', ӏ: 'l' },
+  ...{ м: 'm', н: 'h', о: 'o', р: 'p', ԛ: 'q', г: 'r', ѕ: 's', т: 't', у: 'y', ѵ: 'v', ԝ: 'w', х: 'x' },
+  ...{ α: 'a', β: 'b', ε: 'e', η: 'n', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x' },
+  ...{ ı: 'i', ł: 'l', ø: 'o', đ: 'd', ɡ: 'g', ɑ: 'a', ß: 'ss' },
+  ...{ '0': 'o', '1': 'l', '3': 'e', '5': 's', '8': 'b' },
+};
+/** Long enough that one letter more or less is no other word. */
+const LONG = 6;
+
+/** What an eye takes it for: two words that look the same have the same one. */
+export function lookOf(word: string): string {
+  const plain = word
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/\p{M}|\p{Cf}/gu, '');
+  return [...plain]
+    .map((c) => DRAWN_AS[c] ?? c)
+    .join('')
+    .replaceAll('rn', 'm')
+    .replaceAll('vv', 'w')
+    .replaceAll('i', 'l');
+}
+
+/** Whether one letter was left out, put in, changed, or has changed places with the next one. */
+function isOneOff(a: string, b: string): boolean {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length < LONG || long.length - short.length > 1) return false;
+  let from = 0;
+  while (from < short.length && short[from] === long[from]) from += 1;
+  if (long.length > short.length) return short.slice(from) === long.slice(from + 1);
+  if (short.slice(from + 1) === long.slice(from + 1)) return true;
+  return (
+    short[from] === long[from + 1] &&
+    short[from + 1] === long[from] &&
+    short.slice(from + 2) === long.slice(from + 2)
+  );
+}
+
+const lettersOf = (domain: string): string => domainToUnicode(domain.toLowerCase()) || domain.toLowerCase();
+/** The part of a domain that somebody chose: `bank` of `mail.bank.example`, and of `bank.co.example`. */
+function chosen(domain: string): string {
+  const parts = domain.split('.');
+  const last = parts.at(-2) ?? '';
+  return last.length <= 3 && parts.length > 2 ? (parts.at(-3) ?? last) : last;
+}
+const isBelow = (domain: string, of: string): boolean => domain === of || domain.endsWith(`.${of}`);
+
+/** Whether a domain can be taken for another one that it is not, and not a part of. */
+export function isLikeDomain(domain: string, known: string): boolean {
+  const [a, b] = [lettersOf(domain), lettersOf(known)];
+  if (isBelow(a, b) || isBelow(b, a)) return false;
+  if (lookOf(a) === lookOf(b)) return true;
+  const [own, theirs] = [lookOf(chosen(a)), lookOf(chosen(b))];
+  if (theirs.length < 4) return false;
+  // The known name with another end, one letter off, or as a word of a longer one: `bank-help.example`, `bank.example.evil`.
+  if (own === theirs || isOneOff(own, theirs)) return true;
+  return theirs.length >= LONG && a.split(/[.-]/).some((word) => lookOf(word) === theirs);
+}
+
+/** Whether a mail address can be taken for another one. Two people of one firm have one domain and are two people. */
+export function isLikeAddress(address: string, known: string): boolean {
+  const [at, there] = [address.lastIndexOf('@'), known.lastIndexOf('@')];
+  if (at < 1 || there < 1 || address.toLowerCase() === known.toLowerCase()) return false;
+  const [local, domain] = [address.slice(0, at), address.slice(at + 1).toLowerCase()];
+  const [name, host] = [known.slice(0, there), known.slice(there + 1).toLowerCase()];
+  const plain = (x: string): string => lookOf(x).replaceAll(/[._-]/g, '');
+  const isSame = plain(local) === plain(name);
+  // One letter off is a colleague: `j.smith` and `k.smith`.
+  if (domain === host) return isSame;
+  return isLikeDomain(domain, host) && (isSame || !isPublic(host));
+}
+
+/** Where everybody can have an address, so that the same place says nothing of two people. */
+const PUBLIC = new Set([
+  ...['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com'],
+  ...['mac.com', 'yahoo.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'fastmail.com'],
+]);
+const isPublic = (domain: string): boolean => PUBLIC.has(domain);
+
+/** The words of a name in one order, so that "Doe, Ann" is "Ann Doe". Null for one that many people have. */
+export function nameKey(name: string | null): string | null {
+  const words = (name ?? '')
+    .split(/[\s,;"'()<>]+/)
+    .map(lookOf)
+    .filter((w) => w.length > 1);
+  return words.length < 2 ? null : words.toSorted().join(' ');
+}

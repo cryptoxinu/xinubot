@@ -104,12 +104,21 @@ export function slackModule(o: {
       registerDigestCheck('slack', unread.checked);
       registerDigestThread('slack', threadOfRef);
       registerDigestGaps(unread.gaps);
-      registerTriggerSource('message:slack', new SlackSource({ clock, store, slack }));
+      registerTriggerSource(
+        'message:slack',
+        new SlackSource({
+          ...{ clock, store, slack },
+          protection: () => h.optional('protection'),
+        }),
+      );
       h.extend('healthParts', (parts) =>
         parts.also(() => store().readTx((r) => readingHealth(r, clock.now())), ['reading']),
       );
 
-      const tool = slackTool({ store, slack, unread, refused: () => h.port('refusedSearches') });
+      const tool = slackTool({
+        ...{ store, slack, unread, refused: () => h.port('refusedSearches') },
+        protection: () => h.optional('protection'),
+      });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(SLACK_TOOL, '*', []);
       // An address in a message is one that somebody else chose, so no page is opened by itself to show it.

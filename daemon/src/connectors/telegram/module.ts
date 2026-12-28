@@ -112,12 +112,19 @@ export function telegramModule(o: {
       const tool = telegramTool({
         ...{ store, telegram, mask },
         room: () => h.port('quotas').assertRoom('files'),
+        protection: () => h.optional('protection'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(TELEGRAM_TOOL, '*', []);
       registerLinks(TELEGRAM_TOOL, linksIn, { opens: false });
       registerAccountTool(TELEGRAM, TELEGRAM_TOOL);
-      registerTriggerSource('message:telegram', new TelegramSource({ store, telegram }));
+      registerTriggerSource(
+        'message:telegram',
+        new TelegramSource({
+          ...{ store, telegram },
+          protection: () => h.optional('protection'),
+        }),
+      );
       registerDigestGaps(telegramGaps(store));
 
       const out = new TelegramSender({ clock, store, telegram, mask });

@@ -51,6 +51,7 @@ import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
+import { protectionModule } from './protection/module.ts';
 import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
@@ -244,6 +245,8 @@ export const modules = (o: {
             }),
             whenPaused: true as const,
           },
+          // Who claims to be the owner or somebody they know, and what kind a file from outside really is.
+          { module: protectionModule(), whenPaused: true as const },
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },

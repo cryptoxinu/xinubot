@@ -1220,6 +1220,33 @@
       },
       "primaryKey": ["place", "sha256"]
     },
+    "tries": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "way": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "optional": true, "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "who": { "type": "text", "mark": "content" },
+        "asked": { "type": "text", "mark": "content" },
+        "done": { "type": "text", "mark": "content" },
+        "times": { "type": "integer", "mark": "metadata" },
+        "first_at": { "type": "integer", "mark": "metadata" },
+        "last_at": { "type": "integer", "mark": "metadata" },
+        "last_ref": { "type": "text", "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "blocked_senders": {
+      "columns": {
+        "way": { "type": "text", "mark": "metadata" },
+        "who": { "type": "text", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["way", "who"]
+    },
     "doc_files": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
