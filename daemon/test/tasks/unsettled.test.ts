@@ -1041,6 +1041,7 @@ for (const words of [
 }
 
 for (const words of [
+  'Passengers: 2, would a budget of 150 euros work?',
   'We need 2 passengers and is the hotel budget 150 euros?',
   'Please book for two passengers and could the hotel budget be 150 euros?',
   'We need 2 passengers, is the hotel budget 150 euros?',
@@ -1100,6 +1101,7 @@ for (const words of [
 }
 
 for (const words of [
+  'Hotel budget: 150 euros, are 2 nights included in that? Passengers: 2.',
   'Hotel budget: 150 euros, did you mean for 2 nights? Passengers: 2.',
   'Hotel budget: 150 euros, did you mean for 2 passengers? Passengers: 2.',
   'Hotel budget: 150 euros, would that cover 3 days? Passengers: 2.',
@@ -1120,6 +1122,12 @@ for (const [correction, field, replacement, old] of [
     '150 EUR',
   ],
   ['Correction: 900 EUR instead of 800 EUR for flights.', 'flight budget', '900 EUR', '800 EUR'],
+  [
+    'Correction: Not for the hotel but for flights: 900 EUR instead of 800 EUR.',
+    'flight budget',
+    '900 EUR',
+    '800 EUR',
+  ],
   ['Update: Flights without hotel are 900 EUR instead of 800 EUR.', 'flight budget', '900 EUR', '800 EUR'],
   ['Update: 180 EUR instead of 150 EUR for the hotel.', 'hotel budget', '180 EUR', '150 EUR'],
   ['Update: 180 EUR instead of 150 EUR not for flights.', 'hotel budget', '180 EUR', '150 EUR'],
@@ -1155,5 +1163,12 @@ test('tasks.subject: a repeated count noun still qualifies both alternatives', a
   const words = 'Passengers: 3 or if cheaper and available 2 passengers.';
   const plan = await answer(t, 'passengers', 'number', words, '2', false);
   checkReply(plan, {}, bothMissing);
+  assert.deepEqual(plan.requests, []);
+});
+
+test('tasks.subject: a trailing budget label applies to both qualified alternatives', async (t) => {
+  const words = '180 EUR or, if needed and approved, 220 EUR for the hotel budget.';
+  const plan = await answer(t, 'flight budget', 'money', words, '220 EUR');
+  checkDispute(plan, [hotel], ['flight budget']);
   assert.deepEqual(plan.requests, []);
 });
