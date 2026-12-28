@@ -47,9 +47,20 @@ const NO_MORE = new RegExp(
 const TEXT =
   '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
 const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly )?";
-// The draft or recipient between "give" and "my approval" can have a name of any length.
-// In "the confirmation number" the owner gives a reference, not permission to send.
-const ASSENT = String.raw`(?:ok|okay|approval|confirmation|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)`;
+// Permission can come last in a list of things the owner will give. A booking confirmation
+// is a document, whereas “my confirmation” is a decision. Neither is a confirmation number.
+const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?) `, 'iu');
+const ASSENT = /\b(?:ok|okay|approval|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
+const CONFIRMATION =
+  /(?:^|\b(?:my|the|explicit|final|you|them|her|him|us) )confirmation\b(?! (?:number|code|id|link|receipt)\b)/iu;
+
+function givesApproval(sentence: string): boolean {
+  const giving = GIVING.exec(sentence);
+  if (giving === null) return false;
+  const rest = sentence.slice(giving.index + giving[0].length);
+  return ASSENT.test(rest) || CONFIRMATION.test(rest);
+}
+
 const LOOKS = [
   `\\bshow me (?:${TEXT}|first|before|what you)\\b`,
   `\\bshow ${TEXT} to me\\b`,
@@ -58,7 +69,6 @@ const LOOKS = [
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
   `${CONDITION}(?:approved?|confirm(?:ed)?|review(?:ed)?|check(?:ed)?|read|seen?|agreed?)\\b`,
-  `${CONDITION}(?:given?|grant(?:ed)?) (?:[^,;:!?]*? )?${ASSENT}`,
   '\\b(?:after|once|when|if|until|with|without) my (?:explicit )?(?:ok|okay|approval|confirmation|review)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
@@ -113,7 +123,7 @@ function isTold(clause: string, { handle, names }: Called): boolean {
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
   let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
   for (const sentence of sentencesOf(said)) {
-    if (LOOKS.some((form) => form.test(sentence))) {
+    if (givesApproval(sentence) || LOOKS.some((form) => form.test(sentence))) {
       wish = { isHeld: true, isAll: false, who: new Set() };
       continue;
     }
