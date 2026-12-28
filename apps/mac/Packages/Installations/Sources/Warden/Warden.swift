@@ -311,7 +311,7 @@ public struct WardenRound {
         return
       }
       record.off = .init(at: system.now(), why: .warden)
-      try registry.write(record)
+      try registry.write(record, system)
     }
   }
 

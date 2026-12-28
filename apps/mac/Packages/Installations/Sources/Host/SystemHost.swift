@@ -459,8 +459,8 @@
 
     // MARK: What the account may read and write
 
-    public func letRead(_ account: HostAccount, _ path: String) throws {
-      try run.quiet("/bin/chmod", "+a", "user:\(account.name) allow read", path)
+    public func letRead(_ account: String, _ path: String) throws {
+      try run.quiet("/bin/chmod", "+a", "user:\(account) allow read", path)
     }
     public func give(_ account: HostAccount, folder path: String) throws {
       try plainFolder(path)

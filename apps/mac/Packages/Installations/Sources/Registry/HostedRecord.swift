@@ -201,8 +201,11 @@ public struct Registry: Sendable {
 
   // For `xinu-install` alone, which runs as root.
 
-  public func write(_ record: HostedRecord) throws {
-    try RootFile.write(json(record), to: paths.record(record.generation), mode: 0o400)
+  /// The one account it is about may read it too, from the moment that it stands there.
+  func write(_ record: HostedRecord, _ system: any HostSystem) throws {
+    try RootFile.write(json(record), to: paths.record(record.generation), mode: 0o400) {
+      try system.letRead(record.account, $0)
+    }
   }
   public func retire(_ generation: Int, at now: Int) throws {
     let marker = RemovedMarker(generation: generation, removedAt: now)
@@ -218,7 +221,10 @@ func json(_ value: some Encodable) throws -> Data {
 
 /// Files that root writes: whole or not at all, and never through a link.
 public enum RootFile {
-  public static func write(_ data: Data, to path: String, mode: Int) throws {
+  /// `opens`: whom it is opened for beside root, done before it takes its place, so that nobody ever finds it closed.
+  public static func write(
+    _ data: Data, to path: String, mode: Int, opens: (String) throws -> Void = { _ in }
+  ) throws {
     let folder = (path as NSString).deletingLastPathComponent
     try FileManager.default.createDirectory(
       atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
@@ -233,6 +239,7 @@ public enum RootFile {
       try handle.synchronize()
       try handle.close()
       try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: fresh)
+      try opens(fresh)
       guard rename(fresh, path) == 0 else { throw ActFault("\(path) cannot be written") }
     } catch {
       try? FileManager.default.removeItem(atPath: fresh)

@@ -3,7 +3,7 @@ import Testing
 
 @testable import Installations
 
-private let confirmed = { (record: HostedRecord) in
+private func confirmed(_ record: HostedRecord) -> [String] {
   [record.account, String(record.volumeUUID.prefix(8)), String(record.generation)]
 }
 
@@ -239,8 +239,10 @@ func mismatch() throws {
   let record = try host.hosted()
   let one = Operator(host)
   try host.says(1) { _ in }
-  #expect(one.run("stop", "1") == 0 && host.record(1)?.installId == "ins_0123456789abcdef01")
-  try host.says(1) { $0.installId = "ins_ffffffffffffffffff" }
+  #expect(
+    one.run("stop", "1") == 0 && host.record(1)?.installId == "01234567-89ab-4cde-8f01-23456789abcd"
+  )
+  try host.says(1) { $0.installId = "ffffffff-ffff-4fff-8fff-ffffffffffff" }
   one.answers = confirmed(record) + [Command.discardWords]
   #expect(one.run("remove", "--discard", "1") == 1 && one.text.hasPrefix("identity_mismatch"))
   #expect(one.run("start", "1") == 1)
@@ -249,11 +251,11 @@ func mismatch() throws {
   #expect(one.text.contains("identity_mismatch"))
   // After a restore it names the one it came from.
   try host.says(1) {
-    $0.installId = "ins_ffffffffffffffffff"
-    $0.restoredFrom = "ins_0123456789abcdef01"
+    $0.installId = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+    $0.restoredFrom = "01234567-89ab-4cde-8f01-23456789abcd"
   }
   #expect(one.run("start", "1") == 0, "\(one.text)")
-  #expect(host.record(1)?.installId == "ins_ffffffffffffffffff")
+  #expect(host.record(1)?.installId == "ffffffff-ffff-4fff-8fff-ffffffffffff")
 }
 
 @Test("invite.fields: the link, the daemon's hash and the operator's name, and no secret")
@@ -273,4 +275,22 @@ func invite() throws {
   #expect(sent.hosted && sent.generation == 1 && sent.operatorName == "Sam")
   #expect(sent.link.id == String(repeating: "e", count: 64))
   #expect(sent.daemonKeyHash == String(repeating: "d", count: 43))
+}
+
+@Test("record.stays_readable: after each act the account may still read its record and its acts")
+func staysReadable() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try host.hosted()
+  let one = Operator(host)
+  for act in [["stop", "1"], ["start", "1"], ["limits", "1", "--runs", "1"]] {
+    #expect(
+      Command(
+        host, host.paths, ownApp: host.ownApp, operatorUid: 501,
+        talk: .init(say: { _ in }, ask: { _ in nil }, wait: { host.clock += $0 })
+      ).run(try #require(Asked.read(act))) == 0)
+    #expect(host.mayRead(record.account, host.paths.record(1)), "\(act)")
+    #expect(host.mayRead(record.account, host.paths.droppedActs(1)), "\(act)")
+  }
+  #expect(one.run("list") == 0)
 }

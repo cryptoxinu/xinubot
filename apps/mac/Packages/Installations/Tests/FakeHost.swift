@@ -132,7 +132,19 @@ final class FakeHost: HostSystem {
     try FileManager.default.createDirectory(atPath: place, withIntermediateDirectories: true)
     try JSONEncoder().encode(check(build: app)).write(to: URL(fileURLWithPath: "\(place)/build"))
   }
-  func letRead(_ account: HostAccount, _ path: String) throws { try doing("letRead", account.name) }
+  func letRead(_ account: String, _ path: String) throws {
+    try doing("letRead", account)
+    // As an ACL: it belongs to the file and not to its name.
+    if let node = try FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? Int
+    {
+      opened[node, default: []].insert(account)
+    }
+  }
+  private var opened: [Int: Set<String>] = [:]
+  func mayRead(_ account: String, _ path: String) -> Bool {
+    let node = try? FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber] as? Int
+    return node.flatMap { opened[$0] }?.contains(account) == true
+  }
   func give(_ account: HostAccount, folder path: String) throws { try doing("give", account.name) }
   func startAtSignIn(_ account: HostAccount, app: String) throws {
     try doing("startAtSignIn", account.name)
@@ -203,7 +215,8 @@ extension FakeHost {
 
   func says(_ n: Int, _ change: (inout InstallationStatus) -> Void) throws {
     var status = InstallationStatus(
-      at: clock, state: .running, appVersion: "1.0.0", installId: "ins_0123456789abcdef01",
+      at: clock, state: .running, appVersion: "1.0.0",
+      installId: "01234567-89ab-4cde-8f01-23456789abcd",
       daemonKeyHash: String(repeating: "d", count: 43), linkId: String(repeating: "e", count: 64),
       startedAt: clock, actsWritten: 0)
     change(&status)

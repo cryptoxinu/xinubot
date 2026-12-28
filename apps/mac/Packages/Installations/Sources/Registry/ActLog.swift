@@ -31,19 +31,25 @@ public struct ActLog: Sendable {
   public func all() -> [ActLine] { Self.lines(paths.acts) }
 
   /// `shows`: whether the installation is told, which one that is not there yet, or no longer, cannot be.
-  func put(_ line: ActLine, shows: Bool) throws {
-    try put(line, in: paths.acts, mode: 0o600)
-    if shows { try put(line, in: paths.droppedActs(line.generation), mode: 0o400) }
+  func put(_ line: ActLine, shows: Bool, _ system: any HostSystem) throws {
+    try put(line, in: paths.acts, mode: 0o600) { _ in }
+    guard shows else { return }
+    try put(line, in: paths.droppedActs(line.generation), mode: 0o400) {
+      try system.letRead(HostedRecord.accountName(line.generation), $0)
+    }
   }
 
-  private func put(_ line: ActLine, in path: String, mode: Int) throws {
+  private func put(
+    _ line: ActLine, in path: String, mode: Int, opens: (String) throws -> Void
+  ) throws {
     var lines = Self.lines(path)
     if let n = lines.firstIndex(where: { $0.op == line.op }) {
       lines[n] = line
     } else {
       lines.append(line)
     }
-    try RootFile.write(lines.reduce(Data()) { try $0 + json($1) }, to: path, mode: mode)
+    try RootFile.write(
+      lines.reduce(Data()) { try $0 + json($1) }, to: path, mode: mode, opens: opens)
   }
 }
 

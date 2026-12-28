@@ -164,7 +164,9 @@ public struct SeenStatus: Sendable, Equatable {
   }
   /// SHA-256 as hex, or 32 bytes as base64url.
   static func hash(_ text: String) -> String? { matches(text, "[0-9a-f]{64}|[A-Za-z0-9_-]{43}") }
-  static func id(_ text: String) -> String? { matches(text, "[a-z]{2,8}_[0-9A-Za-z]{16,40}") }
+  static func id(_ text: String) -> String? {
+    matches(text, "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+  }
   static func set(_ text: String) -> String? { matches(text, "[0-9A-Za-z_-]{8,64}") }
   private static func matches(_ text: String, _ pattern: String) -> String? {
     text.range(of: "^(\(pattern))$", options: .regularExpression) == nil ? nil : text

@@ -189,7 +189,7 @@ public final class Command {
       let isRestored = status(record)?.restoredFrom == record.installId
       guard record.installId == nil || isRestored else { continue }
       record.installId = reported
-      try registry.write(record)
+      try registry.write(record, system)
     }
   }
 
@@ -270,10 +270,7 @@ public final class Command {
     var line = ActLine(
       op: UUID().uuidString.lowercased(), generation: generation, kind: kind,
       askedAt: system.now())
-    try log.put(line, shows: shows)
-    if shows, let account = try? theirs(record(generation)) {
-      try? system.letRead(account, paths.droppedActs(generation))
-    }
+    try log.put(line, shows: shows, system)
     do {
       try work()
     } catch {
@@ -289,10 +286,7 @@ public final class Command {
   private func finish(_ line: ActLine, _ shows: Bool) throws {
     // After a removal there is nobody to tell, and no folder to tell them in.
     let stays = shows && FileManager.default.fileExists(atPath: paths.drop(line.generation))
-    try log.put(line, shows: stays)
-    if stays, let account = try? theirs(record(line.generation)) {
-      try? system.letRead(account, paths.droppedActs(line.generation))
-    }
+    try log.put(line, shows: stays, system)
   }
 
   // -- Acts that change little
@@ -303,7 +297,7 @@ public final class Command {
     try logged(.stop, generation) {
       // First, so that nothing that ends is started again.
       record.off = .init(at: system.now(), why: .operator)
-      try registry.write(record)
+      try registry.write(record, system)
       try WardenRound.stop(record, system, talk.wait)
     }
     talk.say("number \(generation) is stopped")
@@ -315,7 +309,7 @@ public final class Command {
     let wasWarden = bound.record.off?.why == .warden
     try logged(.start, generation) {
       bound.record.off = nil
-      try registry.write(bound.record)
+      try registry.write(bound.record, system)
       if try system.isSignedIn(bound.record.uid) {
         try system.startSession(bound.account, job: Self.signInJob(bound.account))
       }
@@ -354,7 +348,7 @@ public final class Command {
     if new.peakMB > bound.record.limits.peakMB { try admit(peakMB: new.peakMB, diskGB: 0) }
     try logged(.limits, generation) {
       bound.record.limits = new
-      try registry.write(bound.record)
+      try registry.write(bound.record, system)
     }
     talk.say(
       "number \(generation): \(new.diskGB) GB of disk, \(new.peakMB) MB of memory, \(new.runs) runs at once"

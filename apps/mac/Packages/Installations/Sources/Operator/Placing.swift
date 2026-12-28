@@ -122,7 +122,7 @@ extension Command {
     }
     var record = bound.record
     record.off = .init(at: system.now(), why: .operator)
-    try registry.write(record)
+    try registry.write(record, system)
     try WardenRound.stop(record, system, talk.wait)
     return
       "needs_operator: version \(journal.to) did not say that it runs, so it was stopped. `place --back \(generation)` brings the one before"

@@ -122,8 +122,7 @@ extension Command {
       operatorName: name,
       limits: .init(diskGB: Figures.diskGB, peakMB: Figures.peakMB, runs: Figures.runs),
       nightlyHour: (3 + generation) % 24)
-    try registry.write(record)
-    try system.letRead(account, paths.record(generation))
+    try registry.write(record, system)
     try system.startAtSignIn(account, app: "\(current(generation))/\(Self.appName)")
   }
 

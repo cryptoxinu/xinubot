@@ -105,7 +105,7 @@ public protocol HostSystem {
   func check(build app: String) throws -> InstallationStatus.Ready
   func copy(build app: String, to place: String) throws
   /// Root's own, and to be read by this account too.
-  func letRead(_ account: HostAccount, _ path: String) throws
+  func letRead(_ account: String, _ path: String) throws
   /// A folder outside of the volume that this account may write.
   func give(_ account: HostAccount, folder path: String) throws
   /// The job that starts the app when this account signs in.

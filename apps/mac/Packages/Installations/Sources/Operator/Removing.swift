@@ -137,7 +137,7 @@ extension Command {
     case .stopped:
       var stopped = record
       stopped.off = .init(at: system.now(), why: .operator)
-      try registry.write(stopped)
+      try registry.write(stopped, system)
       if account != nil { try WardenRound.stop(record, system, andSession: true, talk.wait) }
     case .deleted: try delete(&removal, account)
     case .marked: try registry.retire(n, at: system.now())
