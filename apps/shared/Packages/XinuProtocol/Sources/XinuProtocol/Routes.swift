@@ -3660,8 +3660,10 @@ public struct ExtensionShown: Codable, Sendable, Equatable {
   public var proposalId: ProposalId?
   public var update: ExtensionUpdate?
   public var off: ExtensionOff?
+  public var routines: [String]?
+  public var connections: [ExtensionConnection]?
 
-  public init(id: String, digest: Sha256, state: State, importId: String, since: Int, name: String, version: String? = nil, description: String? = nil, author: String? = nil, homepage: String? = nil, license: String? = nil, source: ExtensionSource? = nil, git: ExtensionCommit? = nil, files: Int? = nil, items: [ExtensionItem], unsupported: [ExtensionUnsupported], skipped: [ExtensionSkipped], variables: [ExtensionVariable]? = nil, previousDigest: Sha256? = nil, proposalId: ProposalId? = nil, update: ExtensionUpdate? = nil, off: ExtensionOff? = nil) {
+  public init(id: String, digest: Sha256, state: State, importId: String, since: Int, name: String, version: String? = nil, description: String? = nil, author: String? = nil, homepage: String? = nil, license: String? = nil, source: ExtensionSource? = nil, git: ExtensionCommit? = nil, files: Int? = nil, items: [ExtensionItem], unsupported: [ExtensionUnsupported], skipped: [ExtensionSkipped], variables: [ExtensionVariable]? = nil, previousDigest: Sha256? = nil, proposalId: ProposalId? = nil, update: ExtensionUpdate? = nil, off: ExtensionOff? = nil, routines: [String]? = nil, connections: [ExtensionConnection]? = nil) {
     self.id = id
     self.digest = digest
     self.state = state
@@ -3684,6 +3686,8 @@ public struct ExtensionShown: Codable, Sendable, Equatable {
     self.proposalId = proposalId
     self.update = update
     self.off = off
+    self.routines = routines
+    self.connections = connections
   }
 
   public enum State: OpenEnum {
@@ -3711,6 +3715,17 @@ public struct ExtensionShown: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// `id`: for DELETE /accounts/{id}.
+public struct ExtensionConnection: Codable, Sendable, Equatable {
+  public var id: AccountId
+  public var name: String
+
+  public init(id: AccountId, name: String) {
+    self.id = id
+    self.name = name
   }
 }
 

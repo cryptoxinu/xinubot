@@ -88,20 +88,22 @@ const READ: Readonly<Record<string, string>> = {
   message: 'in a text that you pasted or passed on',
   file: 'in a file',
 };
-/** Where the link came from, for the sheet. `from`: as the record of addresses says it, null when nothing read held it. */
-export function linkWords(from: string | null): string {
-  if (from === 'owner') return 'You named its link in the chat.';
+/**
+ * Who named the link, for the sheet. `from`: as the record of addresses says it, `near` for a page beside one that the
+ * owner named, and null when nothing that was read held it. `bot`: its name.
+ */
+export function linkWords(from: string | null, bot: string): string {
+  if (from === 'owner') return 'You named this link.';
+  if (from === 'near') return `You named another page there, and ${bot} chose this link.`;
+  if (from === null)
+    return `You did not name this link. ${bot} did, and nothing that it has read here holds it.`;
   const where =
-    from === null
-      ? null
-      : from === 'search'
-        ? 'in a search of the web'
-        : /^https?:/.test(from)
-          ? `on ${from}`
-          : (READ[from.split(':', 1)[0] ?? ''] ?? 'in something that it has read');
-  return where === null
-    ? 'You did not name its link. A bot did, and nothing that it has read here holds it.'
-    : `You did not name its link. A bot found it ${where}.`;
+    from === 'search'
+      ? 'in a search of the web'
+      : /^https?:/.test(from)
+        ? `on ${from}`
+        : (READ[from.split(':', 1)[0] ?? ''] ?? 'in something that it has read');
+  return `${bot} found this link ${where}. You did not name it.`;
 }
 
 /**

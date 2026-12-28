@@ -71,8 +71,10 @@ interface Chat {
   threadId: string;
   bot: string;
   runId: string;
-  /** Who named the link, as the record of addresses says it. */
+  /** Who named the link, for `linkWords`. */
   link: string | null;
+  /** What was asked for, by which the tool knows the same wish again. */
+  wish: string;
 }
 type Why = 'install' | 'update' | 'back' | 'again';
 
@@ -86,6 +88,8 @@ export interface PlugInParts extends SourceParts {
   proposals: () => Proposals | null;
   audit: () => AuditSink;
   ids: Pick<ServerIds, 'isTaken' | 'isBegun' | 'hold'>;
+  /** What the owner calls this bot. */
+  nameOf: (r: Reader, bot: string) => string;
   clean: Clean;
   git: Pick<GitFetcher, 'fetch' | 'meanings' | 'newest'>;
 }
@@ -93,10 +97,13 @@ export interface PlugInParts extends SourceParts {
 const NOTHING = 'no_plug_in';
 const LABELS: Labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
 /** What the tool of a bot has written beside the import. */
-const chatOf = ({ threadId, bot, runId, link }: JsonObject): Partial<Chat> =>
-  typeof threadId === 'string' && typeof bot === 'string' && typeof runId === 'string'
-    ? { threadId, bot, runId, link: typeof link === 'string' ? link : null }
-    : {};
+const chatOf = ({ threadId, bot, runId, link, wish }: JsonObject): Chat | null =>
+  typeof threadId === 'string' &&
+  typeof bot === 'string' &&
+  typeof runId === 'string' &&
+  typeof wish === 'string'
+    ? { threadId, bot, runId, wish, link: typeof link === 'string' ? link : null }
+    : null;
 export const changeOf = (p: Pick<Proposal, 'change'>): Change => p.change as unknown as Change;
 const skillKeys = (r: Reader, id: string): string[] => settingKeysOf(r, `skill:${id}`);
 
@@ -452,7 +459,7 @@ export class PlugIns {
       base: PlugIn | null;
       again?: number;
       /** Where a bot was asked for it. The question then stands there too. */
-      chat?: Partial<Chat>;
+      chat?: Chat | null;
     },
   ): string {
     const { report, importId, toldBy, why, whole, base } = o;
@@ -466,13 +473,14 @@ export class PlugIns {
     dropOffered(t, id, digest);
     const change: Change = { id, digest, importId, toldBy, base: base?.digest ?? null };
     // What the owner brings in on their own page needs no word about it.
-    const named = o.chat?.link === undefined ? '' : linkWords(o.chat.link);
+    const { chat = null } = o;
+    const named = chat === null ? '' : linkWords(chat.link, outsideName(this.#p.nameOf(t, chat.bot)));
     return (this.#p.proposals() ?? notNow('proposals')).queue(t, {
       ...{ kind: 'extension', target: `extensions/${id}`, origin: 'imported', tainted: true, labels: LABELS },
       // Each part was cleaned by itself. Side by side two of them can look like a secret.
       diff: clean(installText(report, why, whole, named)),
       short: clean(installText(report, why, '', named)),
-      source: { import: 'extension', importId, plugIn: id, ...o.chat },
+      source: { import: 'extension', importId, plugIn: id, ...chat },
       change: change as unknown as Json,
       // A new import of the same files is a new question.
       same: { id, digest, importId, why, again: o.again ?? 0 },

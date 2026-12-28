@@ -4275,6 +4275,14 @@ export interface ExtensionShown {
   proposalId?: ProposalId;
   update?: ExtensionUpdate;
   off?: ExtensionOff;
+  routines?: string[];
+  connections?: ExtensionConnection[];
+}
+
+/** `id`: for DELETE /accounts/{id}. */
+export interface ExtensionConnection {
+  id: AccountId;
+  name: string;
 }
 
 /** Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed. */
@@ -8984,6 +8992,7 @@ export interface ReceivedTypes {
   "ImportKept": ImportKept;
   "ExtensionsAnswer": ExtensionsAnswer;
   "ExtensionShown": ExtensionShown;
+  "ExtensionConnection": ExtensionConnection;
   "ExtensionUpdate": ExtensionUpdate;
   "ExtensionOff": ExtensionOff;
   "ExtensionSource": ExtensionSource;

@@ -168,9 +168,6 @@ const SINCE_THE_RESET = `SELECT m.blocks, d.kind FROM events e
       WHERE s.thread_id = ?1 AND s.session_no = h.session_no), 0)
   ORDER BY e.seq DESC LIMIT ?2`;
 
-/** What the owner wrote on a screen in the one message that began this run. What came to it later may answer what was read. */
-export const beganWith = (r: Reader, run: Run): string[] => saidBy(r, run, true).onScreen;
-
 /**
  * The own words of the owner, by where he said them: messages, and answers to questions of the bot. What he picks there
  * was written by the bot, so in a strict talk it says nothing. A Reset begins anew: what was said before it is over.

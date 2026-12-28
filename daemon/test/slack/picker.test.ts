@@ -73,9 +73,10 @@ test('slack.picker_limit: a cut list says so and a member can still close a conv
   assert.deepEqual(other['choices'], []);
 });
 
-test('slack.picker_search: a conversation behind the first 2,000 is found by a part of its name', async (t) => {
+test('slack.picker_search: a conversation behind 3,000 others is found by a part of its name', async (t) => {
   const { d, there, account, web } = await slackDaemon(t);
-  for (let n = 0; n < 2100; n += 1) there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  // So many that a search which ends where the list does would not come to it.
+  for (let n = 0; n < 3000; n += 1) there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
   there.room('C9LATE', 'zürich-launch', [OWNER, LEE], { kind: 'private' });
   there.room('C9CAPS', 'design', [OWNER, LEE]);
   there.room('C9GONE', 'zurich-old', [LEE]);

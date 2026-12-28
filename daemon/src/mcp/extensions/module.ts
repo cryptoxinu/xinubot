@@ -101,6 +101,7 @@ export function extensionsModule(o: {
       const clean = (text: string): string => h.port('redactor').redact(text, 'store', { thread: null }).text;
       const made = new PlugIns({
         ...{ store, clock: h.clock, log: () => h.log, copies },
+        nameOf: (r, bot) => h.optional('roster')?.find(r, bot)?.file?.name ?? bot,
         ids: new ServerIds(store, (id) => copies.isOfOther(id, 'plugIn')),
         ...{ blobs: () => h.port('blobs'), folders },
         ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
@@ -179,7 +180,11 @@ export function extensionsModule(o: {
       // Nothing with such a key is ever in force: whoever asks for it hears why.
       onPolicyChange('thing_setting', { check: notBuilt }, PARTS);
       onPolicyConfirm('thing_setting', PARTS, notBuilt);
-      mountExtensions({ plugIns: made, proposals: () => h.optional('proposals') });
+      mountExtensions({
+        plugIns: made,
+        proposals: () => h.optional('proposals'),
+        home: () => h.optional('homeRepo'),
+      });
     },
     async work(h) {
       unhook ??= h.store.onCommit((events) => {
