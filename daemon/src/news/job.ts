@@ -9,7 +9,7 @@ import type { Store } from '../store/index.ts';
 import type { FetchPage } from '../tools/web/fetch-tool.ts';
 import { openable } from '../web/fetch/pipeline.ts';
 import { FROM_WEB } from '../web/results.ts';
-import { type Follow, type FollowState, type Looked, type Story, look } from './follow.ts';
+import { type Follow, type FollowState, type Looked, type Story, look, toAsk } from './follow.ts';
 import { type ReadFeed, readFeed } from './read-feed.ts';
 
 export const NEWS_JOB = 'news';
@@ -82,9 +82,11 @@ async function run(p: NewsParts, i: JobInput, f: Follow, signal: AbortSignal): P
   const at = p.store().readTx((r) => ({ space: findAutomation(r, by)?.space, zone: ownerZone(r) }));
   const { space } = at;
   if (space === undefined) throw new XinuError('not_found', 'this automation is gone');
+  const before = i.state as FollowState | null;
+  const isAsked = isByHand(i.key);
   const read = new Map(
     await Promise.all(
-      f.reads.map(async (url): Promise<[string, ReadFeed | null]> => {
+      toAsk(f, before, { now: i.now, isAsked }).map(async (url): Promise<[string, ReadFeed | null]> => {
         const page = await fetch(space, url, by, signal, READ_AGE_MS, { whole: true });
         return [url, page.status === 'ok' ? feedOf(page.text, page.finalUrl) : null];
       }),
@@ -92,9 +94,7 @@ async function run(p: NewsParts, i: JobInput, f: Follow, signal: AbortSignal): P
   );
   // Nothing was seen, so nothing is remembered: not even that a site was silent.
   if (p.isOffline() && [...read.values()].every((x) => x === null)) return { result: 'nothing' };
-  const found = look(f, i.state as FollowState | null, read, {
-    ...{ now: i.now, day: dayOf(f, i, at.zone), isAsked: isByHand(i.key) },
-  });
+  const found = look(f, before, read, { now: i.now, day: dayOf(f, i, at.zone), isAsked });
   const state = found.state as unknown as JsonObject;
   const text = wordsFor(f, found, at.zone);
   return text === '' ? { result: 'nothing', state } : { result: 'report', text, state, labels: FROM_WEB };
@@ -132,11 +132,11 @@ function lineOf(s: Story): string {
   return `- ${linkOf(s.title, s.url)} · ${plainly(siteOf(s.url ?? s.feed))}${rest}`;
 }
 /** Empty when there is nothing to say. */
-function wordsFor(f: Follow, { stories, gone }: Looked, zone: string): string {
+function wordsFor(f: Follow, { stories, more, gone }: Looked, zone: string): string {
   // What most sites have comes first, and then what is newest.
   const all = stories.toSorted((a, b) => b.also.length - a.also.length || (b.at ?? 0) - (a.at ?? 0));
   const shown = all.slice(0, MOST_SHOWN);
-  const left = all.length - shown.length;
+  const left = all.length - shown.length + more;
   const news =
     shown.length === 0
       ? []

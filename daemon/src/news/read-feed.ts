@@ -73,7 +73,7 @@ export const wordsOf = (html: string, most: number): string =>
     html
       .slice(0, MOST_FIELD)
       .replaceAll(/&(#x?[\da-f]{1,6}|[a-z]{2,8});/gi, signOf)
-      .replaceAll(/<(?:script|style)\b[^>]*>[^<]*/gi, ' ')
+      .replaceAll(/<(?:script|style)\b[^<>]*>[^<]*/gi, ' ')
       .replaceAll(INLINE, '')
       .replaceAll(/<\/?[a-z!][^<>]*>/gi, ' ')
       .replaceAll(/&(#x?[\da-f]{1,6}|[a-z]{2,8});/gi, signOf),

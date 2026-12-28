@@ -18,8 +18,10 @@ const MOST_WAITING = 30;
 const [TITLE, SUMMARY, ADDRESS] = [160, 240, 600];
 /** A site that cannot be read for so long is told once. */
 const GONE_MS = 3 * DAY;
-/** A feed without dates in which so many entries are all unknown was built anew. So was a shorter one with the old titles. */
+/** A feed without dates in which so many entries are all unknown was built anew, if they have no links of their own. */
 const REBUILT = 5;
+/** A site that does not answer is asked at growing intervals, and once a day at last. A clock is a little early at times. */
+const [LONGEST_WAIT, EARLY] = [DAY, 0.9];
 /** All of the state together, below the limit of the scheduler for one. */
 const MOST_STATE = 55_000;
 
@@ -44,6 +46,8 @@ interface Known {
   /** The last time that it was read, and since when it cannot be. */
   read?: number;
   bad?: number;
+  /** When it was asked last, while it cannot be read. */
+  tried?: number;
   /** That was said. */
   said?: true;
 }
@@ -53,12 +57,16 @@ export interface FollowState {
   /** What was told, and when. */
   told: (Story & { when: number })[];
   waits: Story[];
+  /** So many more wait that there was no room for. */
+  more?: number;
   /** The last day of which the news were told. */
   day?: string;
 }
 export interface Looked {
   state: FollowState;
   stories: Story[];
+  /** So many more there were than are kept. */
+  more: number;
   /** Feeds that nobody could read for days, and since when. */
   gone: { feed: string; since: number }[];
 }
@@ -93,14 +101,19 @@ function newIn(feed: ReadFeed, was: Known | undefined): { fresh: FeedEntry[]; na
     const hasTitle = known.has(title);
     const isAgain = hasTitle && (own.length === 0 || (e.at !== undefined && e.at <= (last ?? 0)));
     const isNew = !isOld && !isAgain && !own.some((n) => known.has(n));
-    return { e, names: [...own, title], isNew, hasTitle };
+    return { e, names: [...own, title], isNew, hasTitle, hasPage: own.length > (e.id === undefined ? 0 : 1) };
   });
+  const isMost = (n: number): boolean => n * 2 >= seen.length;
+  // Most titles are the old ones, or nothing but new names tells that anything is new.
   const isRebuilt =
     known.size > 0 &&
     seen.every((s) => s.isNew && s.e.at === undefined) &&
-    (seen.length >= REBUILT || seen.every((s) => s.hasTitle));
+    (isMost(seen.filter((s) => s.hasTitle).length) ||
+      (seen.length >= REBUILT && !isMost(seen.filter((s) => s.hasPage).length)));
+  const isNews = (s: (typeof seen)[number]): boolean =>
+    s.isNew && (!isRebuilt || (!s.hasTitle && (s.hasPage || seen.length < REBUILT)));
   const names = [...new Set([...seen.flatMap((s) => s.names), ...known])].slice(0, KNOWN_NAMES).join('');
-  return { fresh: isRebuilt ? [] : seen.flatMap((s) => (s.isNew ? [s.e] : [])), names };
+  return { fresh: seen.flatMap((s) => (isNews(s) ? [s.e] : [])), names };
 }
 
 /** What is told of one entry. */
@@ -112,9 +125,22 @@ const toldOf = (feed: string, e: FeedEntry, now: number): Told => ({
   at: Math.min(e.at ?? now, now),
 });
 
+/** The feeds that are asked at this look. One that has not answered for a day is asked again after about a day. */
+export function toAsk(
+  f: Follow,
+  before: FollowState | null,
+  at: { now: number; isAsked: boolean },
+): string[] {
+  return f.reads.filter((feed) => {
+    const { bad, tried } = before?.feeds[shortOf(feed)] ?? {};
+    if (at.isAsked || bad === undefined || tried === undefined) return true;
+    return at.now - tried >= Math.min(LONGEST_WAIT, tried - bad) * EARLY;
+  });
+}
+
 /**
  * One look at all feeds: which stories are new, each once however many sites have it. `read` holds null for a feed that
- * could not be read. `day` is the last one of which the hour in `at` has come, so that a look that comes late, even after
+ * could not be read, and nothing for one that was not asked. `day` is the last one of which the hour in `at` has come, so that a look that comes late, even after
  * midnight, tells what the one before it would have told. `isAsked`: the owner wants to have now what there is.
  */
 export function look(
@@ -130,11 +156,15 @@ export function look(
   const waits = structuredClone(was.waits);
   const feeds: Record<string, Known> = {};
   const found: Told[] = [];
+  for (const feed of f.reads) {
+    const known = was.feeds[shortOf(feed)];
+    if (known !== undefined && !read.has(feed)) feeds[shortOf(feed)] = known;
+  }
   for (const [feed, got] of read) {
     const key = shortOf(feed);
     const known = was.feeds[key];
     if (got === null) {
-      feeds[key] = { ...(known ?? { names: '' }), bad: known?.bad ?? now };
+      feeds[key] = { ...(known ?? { names: '' }), bad: known?.bad ?? now, tried: now };
       continue;
     }
     const { fresh, names } = newIn(got, known);
@@ -157,7 +187,7 @@ export function look(
     at.isAsked || f.at === undefined || (was.day !== undefined && last !== undefined && last > was.day);
   const day = at.isAsked ? (was.day ?? last) : was.day === undefined || isDue ? last : was.day;
   const gone = isDue
-    ? [...read.keys()].flatMap((feed) => {
+    ? f.reads.flatMap((feed) => {
         const k = feeds[shortOf(feed)];
         if (k?.bad === undefined || k.said === true || k.bad > now - GONE_MS) return [];
         k.said = true;
@@ -165,13 +195,15 @@ export function look(
       })
     : [];
   const stories = isDue ? waits : [];
+  const over = Math.max(0, waits.length - MOST_WAITING);
   const state: FollowState = {
     feeds,
     told: [...told, ...stories.map((s) => ({ ...s, also: [], when: now }))].slice(-MOST_TOLD),
     waits: isDue ? [] : waits.slice(-MOST_WAITING),
+    ...(isDue || (was.more ?? 0) + over === 0 ? {} : { more: (was.more ?? 0) + over }),
     ...(day === undefined ? {} : { day }),
   };
-  return { state: fitted(state), stories, gone };
+  return { state: fitted(state), stories, more: isDue ? (was.more ?? 0) : 0, gone };
 }
 
 /** What was told longest ago is forgotten first, and what waits is not. */
@@ -182,5 +214,6 @@ function fitted(s: FollowState): FollowState {
   while (over > 0 && told.length > 0) over -= sizeOf(told.shift()) + 1;
   const waits = [...s.waits];
   while (over > 0 && waits.length > 0) over -= sizeOf(waits.shift()) + 1;
-  return { ...s, told, waits };
+  const more = (s.more ?? 0) + s.waits.length - waits.length;
+  return { ...s, told, waits, ...(more === 0 ? {} : { more }) };
 }

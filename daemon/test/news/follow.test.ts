@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Follow, type FollowState, look } from '../../src/news/follow.ts';
+import { type Follow, type FollowState, look, toAsk } from '../../src/news/follow.ts';
 import type { FeedEntry } from '../../src/news/read-feed.ts';
 import { lastDayAt } from '../../src/scheduler/cron.ts';
 
@@ -20,6 +20,7 @@ function follower(o: Partial<Follow> = {}) {
   let now = START;
   return {
     size: () => JSON.stringify(state).length,
+    asks: (after: number, isAsked = false) => toAsk(f, state, { now: now + after, isAsked }),
     look(feeds: Record<string, FeedEntry[] | null>, after = HOUR, isAsked = false) {
       now += after;
       const read = new Map(
@@ -35,7 +36,7 @@ function follower(o: Partial<Follow> = {}) {
       return {
         told: got.stories.map((s) => s.title),
         also: got.stories.map((s) => s.also.length),
-        gone: got.gone,
+        ...{ gone: got.gone, more: got.more },
       };
     },
     now: () => now,
@@ -119,6 +120,59 @@ test('follow.rebuilt: a feed that gives all its entries new names tells nothing 
     old.look({ [A]: [entry('Ancient', { at: START - 30 * DAY }), entry('One pump')] }).told,
     [],
   );
+});
+
+test('follow.many: a feed without dates that brings many new entries at once has news, and not new names', () => {
+  const numbered = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => entry(`Pump number ${from + i} of the ${from + i}th maker`));
+  const x = follower();
+  x.look({ [A]: numbered(0, 6) });
+  assert.equal(x.look({ [A]: numbered(100, 6) }).told.length, 6, 'a week in which all of it changed');
+  // Built anew, and with one entry that it did not have.
+  const again = (n: number) =>
+    numbered(100, 6).map((e, i) => ({ ...e, id: `${n}-${i}`, url: `https://a.example.org/v${n}/${i}` }));
+  assert.deepEqual(x.look({ [A]: [entry('Seven bolts'), ...again(2)] }).told, ['Seven bolts']);
+  // Names alone, with no link of its own on any entry, say nothing.
+  const y = follower();
+  const bare = (n: number) =>
+    numbered(n, 6).map((e, i) => ({ id: `${n}-${i}`, title: e.title, summary: '' }));
+  y.look({ [A]: bare(0) });
+  assert.deepEqual(y.look({ [A]: bare(100) }).told, []);
+});
+
+test('follow.more: of more stories than there is room for the number is told', () => {
+  const x = follower({ at: 8 });
+  x.look({ [A]: [] }, 3 * HOUR); // 09:00, behind the hour of this day
+  const makers = 'Norvik Talbot Ostrow Pelham Quarry Rudkin Selwyn Tarrant Ulster'.split(' ');
+  const things = 'valve boiler radiator compressor thermostat'.split(' ');
+  const all = makers.flatMap((m, i) =>
+    things.map((what, k) => entry(`${m} ships ${what} ${i * 10 + k + 100}`)),
+  );
+  assert.deepEqual(x.look({ [A]: all }).told, []);
+  const got = x.look({ [A]: all }, 23 * HOUR);
+  assert.equal(got.told.length + got.more, all.length);
+  assert.ok(got.more > 0);
+  assert.equal(x.look({ [A]: all }, DAY).more, 0, 'once');
+});
+
+test('follow.dead: a site that does not answer is asked less and less often, and at once when the owner asks', () => {
+  const x = follower({ reads: [A, B] });
+  x.look({ [A]: [entry('One pump')], [B]: [] });
+  x.look({ [A]: null, [B]: [] }, 4 * HOUR);
+  const asked: number[] = [];
+  // Every four hours for eight days, by a clock that is a second early.
+  for (let hour = 4; hour <= 8 * 24; hour += 4) {
+    const isAsked = x.asks(4 * HOUR - 1000).includes(A);
+    if (isAsked) asked.push(hour);
+    x.look(isAsked ? { [A]: null, [B]: [] } : { [B]: [] }, 4 * HOUR - 1000);
+  }
+  assert.deepEqual(asked.slice(0, 6), [4, 8, 16, 32, 56, 80]);
+  assert.deepEqual([x.asks(HOUR).includes(A), x.asks(HOUR, true).includes(A)], [false, true]);
+  // What it was known for is not forgotten, and it is asked as before once it answers.
+  assert.deepEqual(x.look({ [A]: [entry('Two valves'), entry('One pump')], [B]: [] }, DAY).told, [
+    'Two valves',
+  ]);
+  assert.equal(x.asks(HOUR).includes(A), true);
 });
 
 test('follow.titles: a title that comes again each morning is news, and so are entries that lead to one page', () => {

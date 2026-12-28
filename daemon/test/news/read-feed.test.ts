@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFeed } from '../../src/news/read-feed.ts';
+import { readFeed, wordsOf } from '../../src/news/read-feed.ts';
 
 const AT = 'https://example.org/blog/';
 const DAY = Date.UTC(2026, 0, 5, 7);
@@ -72,4 +72,13 @@ test('read_feed.hostile: nothing of a DOCTYPE is carried out, and a feed without
   assert.equal(readFeed(many, AT).entries.length, 5000);
   const deep = rss(`<item><title>One</title><link>/1</link></item><item>${'<x>'.repeat(5000)}`);
   assert.equal(readFeed(deep, AT).entries.length, 1);
+});
+
+test('read_feed.time: a summary that is made to keep the reader busy takes no time', () => {
+  const began = performance.now();
+  for (const bait of ['<script ', '<style', '<a ', '</', '<!', '&#x', '<script></', '< '])
+    for (let i = 0; i < 100; i++) wordsOf(bait.repeat(Math.ceil(20_000 / bait.length)), 100);
+  // Where each start looks through all of the rest, this takes half a minute.
+  assert.ok(performance.now() - began < 5000, `${performance.now() - began} ms`);
+  assert.equal(wordsOf('<p>Quiet<script type="a">let x = 1;</script> pump</p>', 100), 'Quiet pump');
 });
