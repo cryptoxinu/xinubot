@@ -401,25 +401,29 @@ test('daemon.slack_folded: only the unresolved mention runs after the other room
        WHERE automation = 'watch' ORDER BY trigger_key`,
     );
   let folded = false;
-  let back = false;
+  const checked: string[] = [];
   web.set('slack.com/api/conversations.info', (_, request) => {
-    const id = new URL(request.path, 'https://slack.com').searchParams.get('channel');
+    const id = new URL(request.path, 'https://slack.com').searchParams.get('channel') ?? '';
     folded ||= rows().some((o) => o['folded_into'] !== null);
+    // The split can wake the scheduler immediately. Rejoin before it asks about either message again.
+    const back = checked.length >= 2;
+    checked.push(id);
     const channel = back ? { id, is_member: true } : id === 'C0PLAN' ? { id, is_member: false } : { id };
     return { type: 'application/json', body: JSON.stringify({ ok: true, channel }) };
   });
-  await d.waited(MINUTE + 1000);
-  await until('the folded check', () => rows().some((o) => o['unknown_since'] !== null));
-  assert.ok(folded);
-  assert.equal(place(), pending.ts);
-  assert.equal(d.rows("SELECT id FROM runs WHERE automation = 'watch'").length, 0);
   next.push(call('send_card', { op: 'text', markdown: 'Dana has a question.' }), says('Done.'));
-  back = true;
   await d.waited(MINUTE + 1000);
+  await until('the folded check', () =>
+    rows().some((o) => o['unknown_since'] !== null || o['state'] === 'gated_out'),
+  );
+  assert.ok(folded);
+  assert.equal(rows()[0]?.['state'], 'gated_out');
+  assert.equal(place(), pending.ts);
   await until('the retry', () => rows().some((o) => o['state'] === 'done'));
   const after = there.say('C0TEAM', OWNER, 'Done');
   await d.waited(MINUTE + 1000);
   await until('another look', () => place() === after.ts);
+  assert.deepEqual(checked, ['C0TEAM', 'C0PLAN', 'C0TEAM']);
   assert.deepEqual(
     rows().map((o) => [o['trigger_key'], o['state'], o['run_id'] !== null]),
     [
