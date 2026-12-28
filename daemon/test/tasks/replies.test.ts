@@ -1344,20 +1344,60 @@ for (const words of [
     checkReply(plan, {}, ['flight budget', 'hotel budget']);
   });
 
+for (const [words, value] of [
+  ['Hotel 180 EUR, flight 320 EUR, no more', '180 EUR'],
+  ['Hotel 180 EUR, flight 320 EUR, not a cent more.', '180 EUR'],
+  ['Hotel 180 EUR, flight 320 EUR each', '180 EUR'],
+  ['Not hotel 180 EUR, flight 320 EUR', null],
+] as const)
+  test(`tasks.pairs: what a "no" is about the model says, in "${words}"`, async (t) => {
+    const read = { 'flight budget': '320 EUR', 'hotel budget': value };
+    const plan = await answer(t, 'flight budget', 'money', words, read, false);
+    const said = value === null ? {} : { 'hotel budget': value };
+    checkReply(plan, { 'flight budget': '320 EUR', ...said }, value === null ? ['hotel budget'] : []);
+    const silent = await answer(t, 'flight budget', 'money', words, undefined, false);
+    assert.deepEqual(silent.missing, ['flight budget', 'hotel budget']);
+  });
+
 for (const words of [
   'The flight was 220 EUR',
   '200 EUR is not enough',
   '200 EUR isn’t enough',
   'I paid 400 EUR last time',
   'Our best rate is 240 EUR',
+])
+  test(`tasks.told: code settles no budget with a price that may only be told of: ${words}`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, undefined, 'flight');
+    assert.deepEqual(plan.missing, [HOTEL]);
+    assert.equal(plan.requests.length, 1);
+  });
+
+for (const words of [
   '---------- Forwarded message ----------\nFrom: Ben\n\nOur best rate is 240 EUR',
   'Ben wrote:\n240 EUR is fine',
   '> 240 EUR',
 ])
-  test(`tasks.told: a price that is only told of settles no budget: ${words.replaceAll('\n', ' ')}`, async (t) => {
-    const plan = await answer(t, 'flight budget', 'money', words, '220 EUR', 'flight');
-    assert.deepEqual(plan.missing, [HOTEL]);
+  test(`tasks.told: a price of somebody else settles no budget and is not asked about: ${words.replaceAll('\n', ' ')}`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, '240 EUR', 'flight');
+    assert.deepEqual([plan.missing, plan.requests], [[HOTEL], []]);
   });
+
+for (const [words, price] of [
+  ['The hotel costs 300 EUR', '300 EUR'],
+  ['I paid 400 EUR last time, 250 EUR is fine', '250 EUR'],
+  ['Their rate is 240 EUR, I take that', '240 EUR'],
+] as const)
+  test(`tasks.told: the model reads which price is the budget: ${words}`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, price, 'flight');
+    assert.equal(plan.inputs.find((i) => i.name === HOTEL)?.value, price);
+  });
+
+test('tasks.told: what the model gives counts only as a price that stands in the answer', async (t) => {
+  for (const wrong of ['999 EUR', 'last time']) {
+    const plan = await answer(t, 'flight budget', 'money', 'I paid 400 EUR last time', wrong, 'flight');
+    assert.deepEqual(plan.missing, [HOTEL], wrong);
+  }
+});
 
 for (const [words, value] of [
   ['I paid 400 EUR last time, now 250 EUR.', '250 EUR'],
