@@ -280,14 +280,14 @@ export class Browser implements BrowserService {
       policy.stageFor(t, [item], asks, { ...NONE, spaces: [space] });
     });
   }
-  chooseSite(space: string, origin: string, { runId }: { runId: string }): SiteChoice {
+  chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice {
     const url = URL.parse(origin);
     if (url?.protocol !== 'https:' || url.origin !== origin)
       throw new XinuError('invalid_argument', 'a site is given as https://name, without a path');
     const why = this.sites.why(url, null);
     if (why !== null) throw new XinuError('policy_blocked', why);
     const add = (t: Tx, namedTo: string[]): string => this.sites.add(t, { space, origin, namedTo });
-    return this.#p.store().tx((t) => chooseSite(t, { space, origin, runId }, add));
+    return this.#p.store().tx((t) => chooseSite(t, { space, origin, ...by }, add));
   }
   async #mayWork(): Promise<void> {
     if (this.#read(isPaused)) throw new XinuError('paused', 'Xinu Bot is paused');

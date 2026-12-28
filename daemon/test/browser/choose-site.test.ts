@@ -24,9 +24,11 @@ async function lab(t: TestContext) {
       .map((r) => ({ id: String(r['id']), label: String(r['label']) }));
   /** What a run gets that these words of the owner began, once and when it asks again. */
   const asks = async (text: string, o: JsonObject = {}, site = SITE): Promise<SiteChoice> => {
-    const w = await x.p.atWork({ words: text, ...(o as Record<string, string>) });
-    const first = x.browser.chooseSite(SPACE, site, { runId: w.run.id });
-    assert.deepEqual(x.browser.chooseSite(SPACE, site, { runId: w.run.id }), first, 'asked twice');
+    const { another = false, ...how } = o;
+    const w = await x.p.atWork({ words: text, ...(how as Record<string, string>) });
+    const by = { runId: w.run.id, another: another === true };
+    const first = x.browser.chooseSite(SPACE, site, by);
+    assert.deepEqual(x.browser.chooseSite(SPACE, site, by), first, 'asked twice');
     await w.end();
     return first;
   };
@@ -71,27 +73,40 @@ test('choose.several: the one that the owner named, and else they are asked by t
   assert.deepEqual([rows().length, x.p.cards('sign_in').length], [3, 0]);
 });
 
-test('choose.another: a further account comes from plain words of the owner, once for each message', async (t) => {
+test('choose.another: a further account is made when the bot says that the owner wants one, once for each message', async (t) => {
   const { x, put, rows, asks } = await lab(t);
   const mine = put('mine', HOST, ['primary']);
   assert.deepEqual(await asks(`Do not use another account at ${HOST}`), { account: mine });
+  assert.deepEqual(await asks('Go on there', { another: true }), { account: mine }, 'nobody named the site');
   assert.equal(rows().length, 1);
-  const made = await asks(`I have another account at ${HOST}, sign in with that`);
+  const made = await asks(`At ${HOST} take the login that I have for the club too`, { another: true });
   const [second, ...more] = rows().filter((r) => r.id !== mine);
   assert.ok(second !== undefined && more.length === 0);
   assert.deepEqual([made, second.label], [{ account: second.id }, `${HOST} 2`]);
   // The clock is put back while the bot asks: what one message wants is still made once.
   const w = await x.p.atWork({ words: `I have another account at ${HOST}, sign in with that` });
   x.p.clock.set(-3_600_000);
-  const third = x.browser.chooseSite(SPACE, SITE, { runId: w.run.id });
-  assert.deepEqual(x.browser.chooseSite(SPACE, SITE, { runId: w.run.id }), third);
+  const by = { runId: w.run.id, another: true };
+  const third = x.browser.chooseSite(SPACE, SITE, by);
+  assert.deepEqual(x.browser.chooseSite(SPACE, SITE, by), third);
   x.p.clock.set(3_600_000);
   await w.end();
   assert.equal(rows().length, 3);
+  // The tool hands on what the bot says.
+  const byTool = await x.p.atWork({ words: `And at ${HOST} with a third one` });
+  const choice = t.mock.method(x.browser, 'chooseSite', () => null);
+  for (const more of [{ another: true }, {}])
+    await x.call(byTool, 'sign_in', { op: 'sign_in', site: SITE, ...more });
+  assert.deepEqual(
+    choice.mock.calls.map((c) => c.arguments[2]?.another),
+    [true, false],
+  );
+  choice.mock.restore();
+  await byTool.end();
   // No run that began by itself makes one, whatever stands in its chat.
   const thread = x.p.thread();
   x.p.say(thread, `Use another account at ${HOST}`);
-  await asks('Go on', { thread, source: 'automation' });
+  await asks('Go on', { thread, source: 'automation', another: true });
   assert.equal(rows().length, 3);
 });
 

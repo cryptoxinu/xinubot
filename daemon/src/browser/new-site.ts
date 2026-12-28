@@ -8,7 +8,7 @@ import { keepsLogin } from '../vault/items.ts';
 import { ownMessages } from '../web/address-record.ts';
 import { lastWordOn } from './said-of-sites.ts';
 import { listOf, namedTo } from './sites.ts';
-import { labelsIn, wantsAnother } from './which-account.ts';
+import { labelsIn } from './which-account.ts';
 
 export interface NewSite {
   space: string;
@@ -16,6 +16,8 @@ export interface NewSite {
   origin: string;
   /** The run that needs it. What the owner wrote in its talk, and who began it, is the proof. */
   runId: string;
+  /** The owner wants an account beside those that there are. The bot says so, for it has read their words. */
+  another?: boolean;
 }
 /** An account by the name that the owner knows it by. */
 export interface NamedAccount {
@@ -44,13 +46,13 @@ interface Row extends NamedAccount {
  * this bot may not use nothing is said, also not that there are any.
  *
  * Where there is none, the connection of a site that the owner named, or whose login they keep, is made without a question
- * (R-498), and so is a further one when they say so in plain words. It gives nobody a session: that begins when the owner
+ * (R-498), and so is a further one when the bot says that they want `another`. It gives nobody a session: that begins when the owner
  * signs in. No run that began by itself has such a proof, no task that another bot gave is one, and the owner's "no" to a
  * site, in any talk of the space, stands against both (R-531).
  */
 export function chooseSite(
   t: Tx,
-  { space, origin, runId }: NewSite,
+  { space, origin, runId, another = false }: NewSite,
   add: (t: Tx, namedTo: string[]) => string,
 ): SiteChoice {
   const run = readRun(t, runId);
@@ -65,8 +67,8 @@ export function chooseSite(
       (readRun(t, rootId).bot === bot && keepsLogin(t, { space, bot, site: origin })));
 
   const order = isFromOwner(t, run) ? orderOf(t, rootId) : [];
-  const asked = order.findLast((m) => wantsAnother(m.text, mine.length));
-  if (mine.length > 0 && asked !== undefined && isProved()) {
+  const asked = order.at(-1);
+  if (another && mine.length > 0 && asked !== undefined && isProved()) {
     // The bot may ask more than once for what one message of the owner wants. Where there was none before it, the message
     // wants two, and the second one comes once somebody is signed in to the first.
     const made = mine.filter((a) => a.afterMessage >= asked.n);

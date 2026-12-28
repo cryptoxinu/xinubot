@@ -267,9 +267,10 @@ export interface BrowserService {
   line(runId: string): { place: number; since: number } | null;
   /**
    * The account that this run signs in with at a site (R-498): the one that its bot may use, one of several by what the owner
-   * said, or a new one where they named the site or keep a login for it. `which`: only the owner can say it. Null: there is
-   * none for this bot, and nothing lets it make one. It is never signed in by this.
+   * said, or a new one where they named the site or keep a login for it. `another`: they want one beside those that
+   * there are. `which`: only the owner can say it. Null: there is none for this bot, and nothing lets it make one. It is
+   * never signed in by this.
    */
-  chooseSite(space: string, origin: string, by: { runId: string }): SiteChoice;
+  chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice;
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
 }
