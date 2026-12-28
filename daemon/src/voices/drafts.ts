@@ -23,11 +23,12 @@ type ReviewWarning = (typeof REVIEW_WARNINGS)[number];
 export const isReviewWarning = (reason: string | undefined): reason is ReviewWarning =>
   REVIEW_WARNINGS.some((flag) => flag === reason);
 export type Change = 'edit' | 'discard' | 'expire' | ReviewWarning;
-/** X's refusal to let a program reply is about the destination. Editing words or files cannot change it. */
+/** Recheck permissions, but X's refusal to let a program reply belongs to the destination. */
+export function contextAfterReopen(d: Draft): DraftContext {
+  return d.channel === 'x' && d.context.canSend === 'copy_only' ? d.context : without(d.context, 'canSend');
+}
 export function contextAfterEdit(d: Draft): DraftContext {
-  return d.channel === 'x' && d.context.canSend === 'copy_only'
-    ? without(d.context, 'notSent')
-    : without(d.context, 'notSent', 'canSend');
+  return without(contextAfterReopen(d), 'notSent');
 }
 /** A stored file with the name that it goes out under. */
 export type StoredFile = Required<Attachment>;
