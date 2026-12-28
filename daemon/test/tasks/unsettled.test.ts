@@ -1279,6 +1279,29 @@ for (const who of ['2 passengers', 'the 2 passengers', 'our two passengers']) {
   });
 }
 
+for (const offers of [
+  '180 EUR for the 2 passengers or up to 220',
+  '180 EUR for our two passengers or 220',
+  '180 for the 2 passengers or, if needed and approved, up to 220 EUR',
+]) {
+  for (const remembered of [false, true]) {
+    test(`tasks.sharedCurrency: leave "${offers}" open (memory ${remembered})`, async (t) => {
+      const words = `Hotel budget: ${offers}. Passengers: 3.`;
+      const plan = await answer(t, 'passengers', 'number', words, '180 EUR', remembered);
+      if (remembered) checkDispute(plan, [{ name: 'passengers', value: '3', from: 'answer' }, hotel], []);
+      else checkReply(plan, { passengers: '3' }, ['hotel budget']);
+      assert.deepEqual(plan.requests, []);
+    });
+  }
+}
+
+test('tasks.counted: a choice of passenger counts leaves a single price', async (t) => {
+  const words = 'Hotel budget: 180 EUR for the 2 passengers or 3 passengers.';
+  const plan = await answer(t, 'passengers', 'number', words, undefined, false);
+  checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
+  assert.deepEqual(plan.requests, []);
+});
+
 test('tasks.qualifiers: keep the independent flight amount after a qualified choice', async (t) => {
   const words = `Hotel budget: ${prices} and Flight budget: 900 EUR.`;
   const plan = await answer(t, 'flight budget', 'money', words, '220 EUR');
