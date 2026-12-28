@@ -97,7 +97,7 @@ test('daemon.house_late: a lock that does not say that it is locked is told as s
 });
 
 for (const order of ['before', 'after', 'and recovery before'])
-  test(`daemon.house_late: a jam ${order} acknowledgement followed by a locked bolt corrects the receipt`, async (t) => {
+  test(`daemon.house_late: a jam ${order} acknowledgement corrects the receipt once locked`, async (t) => {
     const { d, lock, door, locks, bolts } = await slowDoor(t);
     const { acts, keeper } = d.host.port('house');
     const part = door().id;

@@ -118,7 +118,7 @@ async function deletePractice(t: TestContext, reply: 'queued' | 'direct' | 'inte
 }
 
 for (const reply of ['direct', 'interrupted'] as const)
-  test(`daemon.calendar_proof: a cancelled CalDAV occurrence settles deletion after a ${reply} reply`, async (t) => {
+  test(`daemon.calendar_proof: a cancelled CalDAV occurrence settles deletion (${reply} response)`, async (t) => {
     const { d, dav, end } = await deletePractice(t, reply);
     assert.equal(end, 'succeeded', textOf(d.script.seen.at(-1)));
     assert.equal(d.rows('SELECT state FROM actions')[0]?.['state'], 'confirmed');

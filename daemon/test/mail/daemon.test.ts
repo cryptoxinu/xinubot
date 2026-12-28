@@ -301,12 +301,10 @@ test('daemon.mail_destination: undo waits for the inbox even when Graph echoes t
   assert.doesNotMatch(String(body['text']), /could not be put back|tries again/);
   assert.equal(m.folder, 'archive');
   const looks = mails.asked.length;
-  await d.waited(61_000);
-  await until('a later look without another move', () => mails.asked.length > looks);
-  assert.equal(mails.writes().length, 2);
   m.folder = 'inbox';
   await d.waited(61_000);
   await until('the inbox is confirmed', () => notices().some((c) => String(c['body']).includes('mail_back')));
+  assert.ok(mails.asked.slice(looks).some((a) => a.path === `/messages/${m.id}`));
   assert.equal(notices().length, 1);
   assert.equal(mails.writes().length, 2);
 });

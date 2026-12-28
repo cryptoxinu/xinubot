@@ -366,7 +366,8 @@ export class DavCalendar implements CalendarBackend {
     const event = key === null ? wholeOf(got.entry, got.named) : await this.#one(c, cal, got, key);
     // The series is there and says itself that it does not come on that day.
     if (event === null) throw key === null ? notThere() : new Gone();
-    if (event.status === 'cancelled') throw new CalledOff(event);
+    // A cancelled exception removes this occurrence just as an EXDATE does. The series itself still exists.
+    if (event.status === 'cancelled') throw key === null ? new CalledOff(event) : new Gone();
     return { got, event };
   }
   async #one(c: Credentials, cal: CalendarInfo, got: Got, key: string): Promise<FoundEvent | null> {

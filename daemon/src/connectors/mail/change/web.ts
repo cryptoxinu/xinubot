@@ -1,21 +1,15 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../../connections/types.ts';
 import type { Http } from '../../../web/http.ts';
-import { idIn, textIn } from '../client.ts';
+import { idIn, namesIn, textIn } from '../client.ts';
 import type { Gmail } from '../gmail.ts';
 import { GRAPH } from '../graph.ts';
 import { askOnce } from '../post/once.ts';
 import { beforeIt } from '../post/types.ts';
-import type { Standing } from '../types.ts';
-import { type Changer, type LabelChange, type Moved, holds, isSame } from './types.ts';
+import { type Changer, type LabelChange, type Moved, type WithLabels, holds, isSame } from './types.ts';
 
 const JSON_TYPE = 'application/json';
-/** A list of names in an answer, or null where there is none. */
-const namesIn = (x: JsonObject, field: string): string[] | null => {
-  const all = x[field];
-  return Array.isArray(all) ? all.filter((n) => typeof n === 'string') : null;
-};
-/** Whether the labels in an answer are what they were to become. An answer that names none shows nothing. */
+/** Whether the labels in an answer are what they were to become. A missing list shows nothing. */
 const shows = (now: readonly string[] | null, { add, remove }: LabelChange): boolean =>
   now !== null && add.every((l) => holds(now, l)) && !remove.some((l) => holds(now, l));
 /** The credentials end by themselves with the work that they are for. */
@@ -38,7 +32,7 @@ export class GmailChanger implements Changer {
     return GOOGLES.test(name.trim());
   }
   readonly label = async (
-    ...[c, id, , { add, remove }]: [Credentials, string, Standing, LabelChange]
+    ...[c, id, , { add, remove }]: [Credentials, string, WithLabels, LabelChange]
   ): Promise<boolean> => {
     const known = await beforeIt(() => this.#gmail.labels(c));
     const idOf = (name: string): string | undefined => [...known].find(([, n]) => isSame(n, name))?.[0];
@@ -65,7 +59,9 @@ export class GmailChanger implements Changer {
   async #modify(c: Credentials, id: string, change: LabelChange): Promise<boolean> {
     const at = await beforeIt(() => idIn(id));
     const body = { addLabelIds: [...change.add], removeLabelIds: [...change.remove] };
-    return shows(namesIn(await this.#post(c, `/messages/${at}/modify`, body), 'labelIds'), change);
+    const labels = namesIn(await this.#post(c, `/messages/${at}/modify`, body), 'labelIds');
+    if (labels !== null && (holds(labels, 'TRASH') || holds(labels, 'SPAM'))) return false;
+    return shows(labels, change);
   }
   #post(c: Credentials, path: string, body: JsonObject): Promise<JsonObject> {
     const url = `${GMAIL_ME}${path}`;
@@ -85,7 +81,7 @@ export class GraphChanger implements Changer {
     return false;
   }
   readonly label = async (
-    ...[c, id, was, { add, remove }]: [Credentials, string, Standing, LabelChange]
+    ...[c, id, was, { add, remove }]: [Credentials, string, WithLabels, LabelChange]
   ): Promise<boolean> => {
     const at = await beforeIt(() => idIn(id));
     // Microsoft takes the whole list and no single change, so it is told of which state this is the next.

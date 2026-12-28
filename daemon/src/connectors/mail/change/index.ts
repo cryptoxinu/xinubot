@@ -21,8 +21,11 @@ export type Archived = Moved | null;
 /** It has mailboxes and no labels. A mail that is moved gets another id there. */
 export const imapChanger = (imap: Pick<Imap, 'moveTo'>): Changer => ({
   ...{ label: null, isTaken: () => false },
-  // The server names the new place, or says that the mail has left the old one, or it is no yes.
-  move: async (c, id, to) => ({ id: await imap.moveTo(c, id, to), isSeen: true }),
+  // EXPUNGE and VANISHED only describe the source mailbox.
+  async move(c, id, to) {
+    const moved = await imap.moveTo(c, id, to);
+    return { id: moved, isSeen: moved !== null };
+  },
 });
 
 /**
@@ -79,23 +82,30 @@ export class MailChanges {
   ): Promise<LabelChange & { isSeen: boolean }> {
     const once = (all: readonly string[]): string[] =>
       all.filter((x, i) => all.findIndex((y) => isSame(x, y)) === i);
+    const { labels } = was;
+    if (labels === null) throw new EffectNotApplied('the mail service did not show the labels');
     const change = {
-      add: once(wanted.add.filter((name) => !holds(was.labels, name))),
-      remove: once(wanted.remove.filter((name) => holds(was.labels, name))),
+      add: once(wanted.add.filter((name) => !holds(labels, name))),
+      remove: once(wanted.remove.filter((name) => holds(labels, name))),
     };
     const { label } = this.#changer(a);
     if (label === null) throw new EffectNotApplied('this mailbox has no labels');
     if (change.add.length + change.remove.length === 0) return { ...change, isSeen: true };
-    return { ...change, isSeen: await this.#change(a, (c) => label(c, id, was, change), o) };
+    return { ...change, isSeen: await this.#change(a, (c) => label(c, id, { ...was, labels }, change), o) };
   }
   /** Only out of the inbox: what the owner has put into another folder, or thrown away, stays where it is. */
   async archive(a: Account, id: string, was: Standing, o?: Under): Promise<Archived> {
     if (was.place !== 'inbox') return null;
     return this.#change(a, (c) => this.#changer(a).move(c, id, 'archive', was.folders?.archive), o);
   }
-  /** Back into the inbox, unless the owner has done something else with it since. */
-  async putBack(a: Account, id: string, o?: Under): Promise<'back' | 'left'> {
+  /** With a move already in flight, only read. A stale folder is no refusal. */
+  async putBack(a: Account, id: string, o: Under & { beforeMove: (() => void) | null }): Promise<'back' | 'left'> {
     const read = () => this.#p.mail.at(a, (b, c) => b.standing(c, id), o);
+    const unknown = () => new XinuError('outcome_unknown', 'the inbox has not been confirmed');
+    if (o.beforeMove === null) {
+      if ((await read()).place !== 'inbox') throw unknown();
+      return 'back';
+    }
     let was: Standing;
     try {
       was = await read();
@@ -104,10 +114,12 @@ export class MailChanges {
       throw e;
     }
     if (was.place === 'archive') {
-      const move = (c: Credentials) => this.#changer(a).move(c, id, 'inbox', was.folders?.inbox);
-      const { isSeen } = await this.#change(a, move, o);
-      if (!isSeen && (await read()).place !== 'inbox')
-        throw new XinuError('outcome_unknown', 'nobody knows whether this mail is in the inbox again');
+      const { beforeMove } = o;
+      const { isSeen } = await this.#change(a, (c) => {
+        beforeMove();
+        return this.#changer(a).move(c, id, 'inbox', was.folders?.inbox);
+      }, o);
+      if (!isSeen && (await read()).place !== 'inbox') throw unknown();
     }
     return was.place === 'elsewhere' ? 'left' : 'back';
   }

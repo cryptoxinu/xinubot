@@ -417,11 +417,13 @@ test('mail.archive_undo: after a lost Graph reply a restart only looks for the i
   undo(x);
   await until('the owner hears about the uncertain move', () => x.cards('notice').length > 1);
   assert.equal(notices(x, 'outcome_unknown').length, 1);
-  await x.restart();
   const reads = x.mails.asked.length;
-  await x.clock.advance(61_000);
-  await until('the archive is checked', () => x.mails.asked.length > reads);
-  assert.equal(m.folder, 'archive');
+  await x.restart();
+  await until(
+    'the archive was checked and another look is due',
+    () => x.mails.asked.slice(reads).some((a) => a.path === `/messages/${m.id}`) && x.clock.due.includes(60_000),
+  );
+  assert.deepEqual([m.folder, x.mails.writes().length], ['archive', 2]);
   m.folder = 'inbox';
   await x.clock.advance(61_000);
   await undone(x);
