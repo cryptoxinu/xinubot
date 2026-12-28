@@ -112,7 +112,9 @@ test('owner.permission: giving approval later is a condition, even before a hand
 });
 
 test('owner.separate: a second request can ask somebody else for approval', () => {
-  assert.ok(asks('Email Mira after I give her the confirmation number, and ask her for approval of the itinerary.'));
+  const request =
+    'Email Mira after I give her the confirmation number, and ask her for approval of the itinerary.';
+  assert.ok(asks(request));
   assert.ok(!asks('Email Mira after I give her the code and ask her when I give my approval.'));
 });
 

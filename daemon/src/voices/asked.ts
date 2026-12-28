@@ -53,12 +53,12 @@ const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?) `, 'iu');
 const ASSENT =
   /\b(?:ok|okay|approval|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
 const CONFIRMATION =
-  /(?:^|\b(?:my|the|explicit|final|you|them|her|him|us) )confirmation\b(?! (?:number|code|id|link|receipt)\b)/iu;
+  /(?<!\b(?:booking|reservation) )\bconfirmation\b(?! (?:number|code|id|link|receipt)\b)/iu;
 
-function givesApproval(sentence: string): boolean {
-  const giving = GIVING.exec(sentence);
+function givesApproval(clause: string): boolean {
+  const giving = GIVING.exec(clause);
   if (giving === null) return false;
-  const rest = sentence.slice(giving.index + giving[0].length);
+  const rest = clause.slice(giving.index + giving[0].length);
   return ASSENT.test(rest) || CONFIRMATION.test(rest);
 }
 
@@ -124,11 +124,12 @@ function isTold(clause: string, { handle, names }: Called): boolean {
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
   let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
   for (const sentence of sentencesOf(said)) {
-    if (givesApproval(sentence) || LOOKS.some((form) => form.test(sentence))) {
+    const clauses = clausesOf(sentence);
+    if (clauses.some(givesApproval) || LOOKS.some((form) => form.test(sentence))) {
       wish = { isHeld: true, isAll: false, who: new Set() };
       continue;
     }
-    for (const clause of clausesOf(sentence)) {
+    for (const clause of clauses) {
       const told = readers.filter((p) => isTold(clause, p)).map((p) => p.handle);
       if (REQUEST.test(clause)) {
         const isAll = isHere && NO_MORE.test(clause);
