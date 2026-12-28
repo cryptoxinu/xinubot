@@ -13,11 +13,12 @@ import { requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
+import { headOf } from '../cut.ts';
 import { takeOutput } from './output.ts';
 import type { Coming } from '../packages/types.ts';
 import { type Installing, approvedIn, bring, comingWith, hadBefore } from './installs.ts';
 import type { ShellParser } from './parse.ts';
-import { type JobPlan, type RunArgs, planJob } from './plan.ts';
+import { type Brought, type JobPlan, type RunArgs, planJob } from './plan.ts';
 import { JOB_LIMITS, type JobResult, type SandboxRunner, type StoppedBy, unavailable } from './runner.ts';
 import { wasInstalled } from './used-packages.ts';
 
@@ -25,6 +26,8 @@ const MAX_SECONDS = 600;
 /** Beside the time of the job: to put the sandbox up, and to clear away what is left. */
 const AROUND_MS = 60_000;
 const MOST_CHANGED = 20;
+/** Of the scripts from outside on one card: a card holds 64 KB, and a longer text could only be refused there. */
+const MOST_SHOWN = 24_000;
 
 export interface ShellParts extends FileParts {
   sandbox: SandboxRunner;
@@ -93,6 +96,7 @@ export function shellTool(p: ShellParts): Tool {
     await placeAttachments(p, ctx);
     const plan = await planJob(p, parser(), args, ctx);
     const { packages, argv } = plan.report;
+    const isBrought = plan.brought.length > 0;
     const fetcher = p.packages();
     const coming =
       packages.length === 0 || fetcher === null
@@ -110,11 +114,15 @@ export function shellTool(p: ShellParts): Tool {
       ...(coming === null ? {} : { downloads: coming.packages as unknown as Json }),
       ...noteOn(plan, coming),
       // Without it no grant fits: one can cover what this bot has installed before, and never a new package.
-      ...(packages.length > 0 && isKnown && argv !== null ? { argv } : {}),
+      ...(packages.length > 0 && isKnown && argv !== null && !isBrought ? { argv } : {}),
       ...(args.reason === undefined ? {} : { reason: args.reason }),
     };
     return {
       ...{ ...common, target, subject: commandSubjects(target)[0] ?? null },
+      // The owner reads the script and says yes to these very bytes, in every mode.
+      ...(isBrought
+        ? { payload: bytes(shownText(plan, p.redactor(), ctx.threadId)), asksEachTime: true as const }
+        : {}),
       // Pinned by digest and out for seven days: it stays in the workspace of the bot, so full access answers it (R-163).
       ...(coming !== null && coming.young.length === 0 ? { reach: 'own' as const } : {}),
     };
@@ -124,7 +132,7 @@ export function shellTool(p: ShellParts): Tool {
     if (!(await p.sandbox.available())) throw unavailable();
     await placeAttachments(p, ctx);
     const plan = await planJob(p, parser(), args, ctx);
-    if (plan.report.class === 'install') requireAllowed(plan, ctx);
+    if (plan.report.class === 'install' || plan.brought.length > 0) requireAllowed(plan, ctx);
     const reads = plan.report.class === 'read_only';
     if (!reads) p.room();
 
@@ -170,14 +178,16 @@ export function shellTool(p: ShellParts): Tool {
     writeFileSync(commandFile, plan.command, { mode: 0o600 });
     const [files, tmp] = [join(root, 'files'), join(root, 'tmp')];
     const installing = await installingFor(folder, ctx);
-    const { opaque } = plan.report;
+    // A script that the owner let run may use what came with it: nothing in here could tell apart what it only reads.
+    const shut = plan.brought.length > 0 ? [] : plan.strange;
+    const noRead = plan.report.opaque ? shut : [];
     const reach = {
       readFiles: [],
       readRoots: [...(reads ? [files, tmp] : []), ...installing.readRoots],
       startRoots: installing.startRoots,
       writeRoots: reads ? [own] : [files, tmp],
-      noStart: plan.strange,
-      noRead: opaque ? plan.strange : [],
+      noStart: shut,
+      noRead,
       owner: {
         layers: p.folders
           .layers(ctx.space)
@@ -187,7 +197,7 @@ export function shellTool(p: ShellParts): Tool {
     };
     const mounted = await Promise.all(plan.mounts.map((f) => labelsOfMount(f, ctx)));
     // A folder of the owner, or a file from outside that it could read, may be in all that it has written.
-    const strange = mounted.length > 0 || (!opaque && plan.strange.length > 0);
+    const strange = mounted.length > 0 || plan.strange.length > noRead.length;
     const before = reads ? null : p.workspaces.look(ctx.runId);
     // What it could read, it could write into any file, and print.
     const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, isInstall ? OF_PACKAGES : OWN_OUTPUT]);
@@ -261,12 +271,6 @@ export function shellTool(p: ShellParts): Tool {
         nearest: 'They run in the workspace.',
         lane: 'L31',
       },
-      strangers: {
-        kind: 'not_built',
-        what: 'Xinu Bot does not run the code of others on this Mac before it has containers.',
-        nearest: 'It reads that code and writes what is needed itself.',
-        lane: 'L31',
-      },
       packages: {
         kind: 'not_allowed',
         what: 'Xinu Bot installs packages of npm and pip alone, from their usual places.',
@@ -308,6 +312,21 @@ function targetOf(plan: JobPlan): JsonObject {
   };
 }
 
+/** What stands on the card: the command, and below it whole what others wrote and it would run. */
+function shownText(plan: JobPlan, redactor: Redactor, thread: string): string {
+  const clean = (text: string): string => redactor.redact(text, 'store', { thread }).text;
+  let left = MOST_SHOWN;
+  const shown = plan.brought.map(({ path, bytes: size, text }: Brought) => {
+    if (text === null) return `${path} (came from outside): a program of ${size} bytes, and no text to read.`;
+    const all = clean(text);
+    const part = headOf(all, left);
+    left -= part.length;
+    const rest = part.length < all.length ? '\n… The rest stands in the file.' : '';
+    return `${path} (came from outside):\n${part.trimEnd()}${rest}`;
+  });
+  return [plan.command, ...shown].join('\n\n');
+}
+
 /** What the owner should know of the packages before they say yes. */
 function noteOn(plan: JobPlan, coming: Coming | null): { note?: string } {
   if (plan.report.packages.length === 0) return {};
@@ -337,12 +356,10 @@ const folderClosed = (): XinuError =>
 
 /** What runs is what was allowed: the same text at the same place with the same files. */
 function requireAllowed(plan: JobPlan, ctx: ToolContext): void {
-  if (ctx.approved === undefined) throw new XinuError('policy_blocked', 'this install was not allowed');
-  const { target, payload } = ctx.approved;
+  if (ctx.approved === undefined) throw new XinuError('policy_blocked', 'this was not allowed');
+  const { target } = ctx.approved;
   const now = targetOf(plan);
-  const same =
-    new TextDecoder().decode(payload) === plan.command &&
-    Object.entries(now).every(([k, v]) => JSON.stringify(target[k]) === JSON.stringify(v));
+  const same = Object.entries(now).every(([k, v]) => JSON.stringify(target[k]) === JSON.stringify(v));
   if (!same)
     throw new XinuError(
       'conflict',
