@@ -32,6 +32,7 @@ import {
 import type { KeptMessage } from './index.ts';
 import { Reach } from './reach.ts';
 import { type OldChat, type OldMessage, chatsIn } from './recognise.ts';
+import { SparseKeys, openingOf } from './sparse.ts';
 import type { ChatStore } from './store.ts';
 
 /** So much text goes into one transaction, and lets the others have their turn. */
@@ -86,6 +87,7 @@ export class OldChats {
   readonly #claims = new Claims();
   /** Scan the surviving legacy imports once for the whole folder. */
   #retained?: number[];
+  #sparse?: SparseKeys;
   /** Files that say something else than what is here under the key of one of these. */
   readonly #apart = new Map<Sorted, string[]>();
   /** The conversations that each file holds, for its line of the report. */
@@ -451,6 +453,11 @@ export class OldChats {
       return skip(aboutOf(f), 'empty', 'nobody says anything in it');
     }
     if (room <= 0) return await take(f, [], talks.length);
+    this.#sparse ??= this.#p.store().readTx((r) => new SparseKeys(r));
+    if (!(await this.#sparse.check(talks, entry.path, dayOfName(entry.path), this.#p.space, this.#p.turn))) {
+      if (this.#keeps) this.#isPartial = true;
+      return await take(f, [], talks.length);
+    }
     const chats = (await this.#named(f, talks)).sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
     this.#talks.set(entry.path, this.#talksOf(chats));
     return await take(f, chats.slice(0, room), Math.max(0, chats.length - room));
@@ -476,28 +483,26 @@ export class OldChats {
       if (at !== null) this.#lastSaid = Math.max(this.#lastSaid ?? 0, at);
     return store().readTx((r) => {
       for (const mark of chatMarks(r, space, all)) this.#marks.add(mark);
-      const inFile = new Set<string>();
+      const ordinals = new Map<string, number>();
       // Two in one file that begin alike are two.
       const keyOf = (place: string, begins: string): string => {
-        for (let n = 0; ; n++) {
-          const key = chats.keyOf(r, place, n === 0 ? begins : `${begins}${n}`);
-          if (inFile.has(key)) continue;
-          inFile.add(key);
-          return key;
-        }
+        const name = JSON.stringify([place, begins]);
+        const n = ordinals.get(name) ?? 0;
+        ordinals.set(name, n + 1);
+        return chats.keyOf(r, place, n === 0 ? begins : begins + n);
       };
       this.#retained ??= retainedLengths(r, space);
       const lengths = legacyLengths(r, space, this.#retained);
       const keyed = all.map((c, index) => {
         const [first] = c.said as [OldMessage];
         const on = first.on ?? day;
-        const begins = JSON.stringify([c.id ?? null, on ?? null, first.who, first.text]);
+        const begins = openingOf(c, day);
         const byPath = keyOf(path, begins);
         let idOpening = c.id === undefined || on === undefined ? null : begins;
         let byId = idOpening === null ? null : keyOf('', idOpening);
         // An earlier export used the id without the file's day. Honour that key only when it exists.
         if (c.id !== undefined && first.on === undefined) {
-          const undated = JSON.stringify([c.id, null, first.who, first.text]);
+          const undated = openingOf(c);
           const old = keyOf('', undated);
           const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
           if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) {
@@ -506,7 +511,8 @@ export class OldChats {
           }
         }
         const marks = beginsOf(r, space, c, names[index] ?? '', lengths, day);
-        return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks };
+        const missing = this.#sparse?.keys(path, c, day) ?? [];
+        return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks, missing };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
       matchBranches(r, keyed, this.#p.counted?.get(path)?.chats ?? [], ({ opening, idOpening }, n) => ({
@@ -516,7 +522,7 @@ export class OldChats {
       const openings = new Map(keyed.map((k) => [k.byPath, k.begins]));
       for (const { byId, begins } of keyed) if (byId !== null) openings.set(byId, begins);
       chats.open(openings);
-      return all.map((c, n) => {
+      const named = all.map((c, n) => {
         const { byPath, byId, begins } = keyed[n] as (typeof keyed)[number];
         const key = byId === null ? byPath : this.#keyFor(r, path, { byId, byPath, said: c.said });
         this.#met.add(key);
@@ -527,6 +533,13 @@ export class OldChats {
           begins,
         };
       });
+      // Two copies spanning a blank can share a key. Count the longest once, so the
+      // shorter one cannot replace its digest in the list used by the tap.
+      const longest = new Map<string, Named>();
+      for (const c of named) {
+        if (c.said.length > (longest.get(c.key)?.said.length ?? 0)) longest.set(c.key, c);
+      }
+      return [...longest.values()];
     });
   }
   /**

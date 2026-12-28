@@ -54,6 +54,7 @@ export class Claims {
 
 interface Branch {
   opening: string;
+  missing: readonly string[];
   idOpening: string | null;
   begins: readonly string[];
   said: readonly OldMessage[];
@@ -101,7 +102,7 @@ function matchShorter(
         // Even beside the full copy, a shorter copy crossing an erasure must use the very same
         // key. Neither another ordinal nor its alternative path carries the positional bar.
         assigned.set(b, crosses ? { byId: null, byPath: key } : slot);
-        free.delete(slot);
+        if (!crosses) free.delete(slot);
       }
     }
   }
@@ -159,8 +160,8 @@ function matchKept(
 
 /** A backup may predate every key in a whole-import purge. Only an actual opening mark on
  * that same ledger entry distinguishes a purge with aliases from one with just keys. */
-function keyOnly(r: Reader, slots: Slot[], begins: readonly string[]): Keys | undefined {
-  const keys = new Map<string, string>();
+function keyOnly(r: Reader, slots: Slot[], { begins, missing }: Branch): Keys | undefined {
+  const keys = new Map(missing.map((k) => [shortOf(k), k]));
   for (const { ids, byId, byPath } of slots) {
     if (ids.length === 0) continue;
     keys.set(shortOf(byPath), byPath);
@@ -217,13 +218,17 @@ export function matchBranches(
     const slots = group.map(slotOf);
     // An export can omit even the first answer. Follow occupied ordinals beyond the end of this
     // file so a surviving answer keeps its key, including one counted just before an interrupted tap.
-    if (slots.every(vacant)) continue;
+    if (slots.every(vacant) && first.missing.length === 0) continue;
     for (;;) {
       const extra = slotOf(next(first, slots.length));
       if (vacant(extra)) break;
       slots.push(extra);
     }
-    if (slots.length < 2 || slots.every((s) => s.ids.length === 0)) continue;
+    const whole = slots.some((s) => s.ids.length > 0);
+    if (!first.missing.length && (slots.length < 2 || !whole)) {
+      // A single erased message is enough to bind overlapping exports to the same key.
+      if (slots.length < 2 || !slots.some((s) => s.marks.some((m) => goneOf(r, m.key).length > 0))) continue;
+    }
     // Keep the original slots intact until every removed branch has claimed one. A swap can move
     // a second removed key into a slot we have already visited.
     const free = new Set(slots);
@@ -258,7 +263,7 @@ export function matchBranches(
     for (const slot of free) if (slot.ids.length > 0) free.delete(slot);
     // With no opening evidence an unmatched answer could be the removed one at any position.
     // Route it through the actual barred key, never a fresh ordinal or the alternative path key.
-    const barred = assigned.size < group.length ? keyOnly(r, slots, first.begins) : undefined;
+    const barred = assigned.size < group.length ? keyOnly(r, slots, first) : undefined;
     matchKept(r, group, free, assigned, barred === undefined);
     for (const slot of free) if (slot.marks.length > 0) free.delete(slot);
     for (const [index, branch] of group.entries()) {
