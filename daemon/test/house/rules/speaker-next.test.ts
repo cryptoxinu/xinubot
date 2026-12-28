@@ -152,6 +152,104 @@ for (const playing of [true, false]) {
   });
 }
 
+test('daemon.rule_next: a second handoff preserves an unanswered skip across restart', async (t) => {
+  const h = await rooms(t, 'with Hall');
+  const { d, speakers, lead, member, hall, make, run, log, lost, id, gate, restart } = h;
+  assert.ok(hall);
+  const slug = await make('Arrival music', 'i_arrive', [lead, hall]);
+  lost.add('Next');
+  lost.add('GetPositionInfo');
+  gate.reply = (ref, action) => {
+    if (ref === hall.ref && action === 'GetTransportInfo')
+      return Promise.reject(new XinuError('house_no_answer', 'Hall did not answer.'));
+  };
+  await run(slug);
+  await until('both rooms time out', () => log().filter((r) => r['result'] === 'no_answer').length === 2);
+  delete gate.reply;
+  lost.clear();
+  const cause = String(log()[0]?.['cause']);
+  const target = id(hall);
+  speakers.joins(hall, lead);
+  speakers.parts(lead);
+  assert.equal(member.lead, hall.ref);
+  assert.equal(hall.at, 1);
+  await d.waited(10_001);
+  await until('both retry', () => log().length === 4 && log().every((r) => r['result'] !== 'sent'));
+  assert.equal(log().findLast((r) => r['part_id'] === target)?.['result'], 'no_answer');
+  // Bath was the only link to the first group. Hall keeps the queue when Bath leaves.
+  speakers.parts(member);
+  const rows = await restart(cause);
+  assert.deepEqual(hall.asked.filter((a) => a === 'Next'), [], 'Hall must not skip the same queue twice');
+  assert.equal(hall.at, 1);
+  assert.equal(rows.slice(4).findLast((r) => r['part_id'] === target)?.['result'], 'no_answer');
+});
+
+test('daemon.rule_next: a late follower cannot confirm a skip on Hall’s queue', async (t) => {
+  const { speakers, lead, member, hall, make, run, log, id, gate } = await rooms(t, 'with Hall');
+  assert.ok(hall);
+  const slug = await make('Arrival music', 'i_arrive', [lead, hall]);
+  hall.play = 'PLAYING';
+  const transport = Promise.withResolvers<void>();
+  let waiting = false;
+  gate.reply = (ref, action) => {
+    if (ref !== hall.ref || action !== 'GetTransportInfo') return;
+    waiting = true;
+    return transport.promise;
+  };
+  try {
+    await run(slug);
+    await until('Kitchen confirms while Hall waits', () => waiting && log()[0]?.['result'] === 'confirmed');
+    speakers.joins(member, hall);
+  } finally {
+    delete gate.reply;
+    transport.resolve();
+  }
+  await until('Hall answers', () => log().length === 2 && log()[1]?.['result'] !== 'sent');
+  assert.deepEqual([lead.at, hall.at], [1, 0]);
+  assert.equal(log()[1]?.['part_id'], id(hall));
+  assert.equal(log()[1]?.['result'], 'no_answer', 'Bath heard Kitchen advance, not Hall');
+});
+
+test('daemon.rule_next: a late arrival cannot borrow a cached confirmation', async (t) => {
+  const { d, speakers, lead, hall, make, run, log, gate, id } = await rooms(t, 'with Hall');
+  assert.ok(hall);
+  const slug = await make('Arrival music', 'i_arrive', [lead, hall]);
+  gate.reply = (ref, action) => {
+    if (ref === hall.ref && action === 'GetMediaInfo')
+      return Promise.reject(new XinuError('house_no_answer', 'Hall did not answer.'));
+  };
+  await run(slug);
+  await until('both rooms answer', () => log().length === 2 && log().every((r) => r['result'] !== 'sent'));
+  assert.deepEqual(
+    log().map((r) => r['result']),
+    ['confirmed', 'no_answer'],
+  );
+  delete gate.reply;
+  speakers.joins(hall, lead);
+  await d.waited(10_001);
+  await until('Hall retries', () => log().length === 3 && log()[2]?.['result'] !== 'sent');
+  assert.equal(log()[2]?.['part_id'], id(hall));
+  assert.equal(log()[2]?.['result'], 'no_answer', 'Hall arrived after Kitchen advanced');
+  assert.equal(lead.at, 1);
+});
+
+test('daemon.rule_next: a follower URI cannot confirm a lost Next reply', async (t) => {
+  const { speakers, lead, hall, make, run, log, skips, gate } = await rooms(t, 'with Hall');
+  assert.ok(hall);
+  const slug = await make('Arrival music', 'i_arrive', [lead]);
+  lead.lies = true;
+  gate.reply = (ref, action) => {
+    if (ref !== lead.ref || action !== 'Next') return;
+    speakers.joins(lead, hall);
+    return Promise.reject(new XinuError('house_no_answer', 'The answer was lost.'));
+  };
+  await run(slug);
+  await until('Kitchen answers', () => log().length === 1 && log()[0]?.['result'] !== 'sent');
+  assert.equal(skips(), 1);
+  assert.deepEqual([lead.at, hall.at], [0, 0]);
+  assert.equal(log()[0]?.['result'], 'no_answer', 'changing leaders did not advance a track');
+});
+
 test('daemon.rule_next: a new leader cannot confirm a lost reply from another group', async (t) => {
   const { d, speakers, lead, member, hall, make, run, log, lost, id } = await rooms(t, 'with Hall');
   assert.ok(hall);
