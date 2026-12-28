@@ -140,6 +140,37 @@ import XinuProtocol
     #expect(TripKit.lines(nothing).count { $0.hasSuffix("nobody has said when") } == 2)
   }
 
+  /// Before a flight it is the flight, in the air its landing, and what was cancelled never comes next.
+  @Test func aTripSaysWhatComesNext() throws {
+    func moment(_ local: String, _ zone: String) throws -> Date {
+      try #require(PlaceTime(local, zone)).moment
+    }
+    let trip = Trip.of(
+      parts([
+        TrackerRows.part(
+          1, "flight", "Example Air", service: "EX 412",
+          TrackerRows.time("2027-03-26T21:30", Self.york),
+          TrackerRows.time("2027-03-27T09:20", Self.london), from: "New York", to: "London"),
+        TrackerRows.part(
+          2, "car", "Example Cars", TrackerRows.time("2027-03-26T22:00", Self.york),
+          TrackerRows.time("2027-03-29T18:00", Self.london), status: "cancelled"),
+        TrackerRows.part(
+          3, "hotel", "Pension Alder", TrackerRows.time("2027-03-27T00:00", Self.london), nil,
+          origin: .untrusted),
+      ]))
+    let before = try #require(TripKit.next(trip, at: moment("2027-03-20T12:00", Self.london)))
+    #expect(before.hasPrefix("Next: New York → London. Leaves "))
+    #expect(before.contains(KitHour.words(21 * 60 + 30)) && before.hasSuffix("New York time"))
+    let above = try #require(TripKit.next(trip, at: moment("2027-03-27T03:00", Self.london)))
+    #expect(
+      above.hasPrefix("Next: New York → London. Lands ")
+        && above.contains(KitHour.words(9 * 60 + 20)))
+    let landed = try #require(TripKit.next(trip, at: moment("2027-03-27T10:00", Self.london)))
+    #expect(landed.hasPrefix("Next: Pension Alder. From ") && !landed.contains(KitHour.words(0)))
+    #expect(landed.hasSuffix(try #require(TrackerWords.tag(.untrusted))), "a word from outside")
+    #expect(try TripKit.next(trip, at: moment("2027-04-02T00:00", Self.london)) == nil)
+  }
+
   /// The rail and the line below it say the hour in one way.
   @Test func anHourIsWrittenInOneWay() throws {
     let time = try #require(PlaceTime("2027-03-14T02:05", Self.london))
