@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import type { SyncPage } from '@xinu/proto';
 import { Visibility } from '../../src/gateway/private.ts';
-import type { Statement } from '../../src/store/index.ts';
+import type { Row, SqlParams, Statement } from '../../src/store/index.ts';
 import { until } from '../support/scripted-client.ts';
 import { says, withPaired } from '../support/strangers.ts';
 import { chipsOf, vaultLab } from '../support/vault-lab.ts';
@@ -292,6 +293,95 @@ test('vault.repeat: a confirmed legacy repeat survives promotion to the original
   const event = mac.applied().find((e) => e.seq === legacy.seq);
   const message = (await mac.snapshot()).messages.find((m) => m.id === messageId);
   assert.deepEqual([event?.type, message?.chips?.map((c) => c.item)], ['vault.saved', [id]]);
+});
+
+test('daemon.vault_repeat: a shared repeat survives promotion between private devices', async (t) => {
+  const { d, other, threadId } = await withPaired(t, [says('Kept.'), says('Kept.'), says('Kept.')]);
+  const owner = vaultOwner(d.phone, d.mac.vault);
+  await owner.setUp();
+  const a = await d.thread();
+  const b = await d.thread();
+  d.store.tx((tx) => {
+    const set = tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?');
+    set.run([d.phone.id, a]);
+    set.run([other.id, b]);
+  });
+  const original = await d.phone.send(a, first);
+  await d.settled(String(original['runId']));
+  const item = String(d.rows('SELECT id FROM vault_items')[0]?.['id']);
+  await owner.choose(item, 'always');
+  const second = await other.send(b, first);
+  await d.settled(String(second['runId']));
+  await d.ask(threadId, first);
+  await d.phone.sync();
+  const saved = d.phone.applied().find((e) => e.type === 'vault.saved' && e.threadId === threadId);
+  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'same');
+  const { chip, version, messageId } = saved.payload;
+  const legacy = d.store.tx((tx) => {
+    const repeat = tx.append({ type: 'vault.saved', threadId, payload: saved.payload });
+    const change = tx.append({ type: 'vault.changed', payload: { chip, version } });
+    return { repeat, change };
+  });
+  await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: original['messageId'] });
+  assert.deepEqual(d.rows('SELECT source_thread FROM vault_versions WHERE item_id = ?', item), [
+    { source_thread: b },
+  ]);
+  for (const device of [d.phone, other]) {
+    const replay = (await device.call(
+      'GET',
+      `/sync?after=${legacy.repeat.seq - 1}&epoch=${device.epoch}`,
+    )) as unknown as SyncPage;
+    const messages = (await device.snapshot()).messages;
+    assert.ok(!messages.some((m) => m.threadId === (device === other ? a : b)));
+    assert.equal(replay.events.find((e) => e.seq === legacy.change.seq)?.type, 'withheld');
+    assert.equal(replay.events.find((e) => e.seq === legacy.repeat.seq)?.type, 'vault.saved');
+    assert.deepEqual(messages.find((m) => m.id === messageId)?.chips?.map((c) => c.item), [item]);
+  }
+  // A save whose original talk is lost cannot establish that the repeat was confirmed.
+  d.store.tx((tx) => {
+    tx.append({ type: 'vault.saved', payload: { chip, version, how: 'new' } });
+    for (const device of [d.phone, other]) {
+      const view = new Visibility(tx, device.id);
+      assert.equal(view.event(legacy.repeat), false);
+      assert.equal(view.standIn(item, String(messageId)), false);
+    }
+  });
+});
+
+test('vault.repeat: same-version confirmations visit a bounded number of takes', async (t) => {
+  const { x, own, shared, id } = await pair(t);
+  await x.choose(id, 'always');
+  const count = 32;
+  const sources = [];
+  for (let i = 0; i < count; i++) sources.push((await x.say(i === count - 1 ? shared : own, first)).messageId);
+  const chip = { item: id, kind: 'login' as const, title, hint: {} };
+  const repeats = x.g.host.store.tx((tx) =>
+    sources.map((messageId, i) =>
+      tx.append({
+        type: 'vault.saved',
+        threadId: i === count - 1 ? shared : own,
+        payload: { chip, version: 1, how: 'same', messageId },
+      }),
+    ),
+  );
+  const db = new DatabaseSync(x.g.dir.database, { readOnly: true });
+  t.after(() => db.close());
+  // Count rows visited inside EXISTS too, even when the outer query returns only one row.
+  let visits = 0;
+  db.function('visited', () => ++visits);
+  db.exec('CREATE TEMP VIEW vault_takes AS SELECT * FROM main.vault_takes WHERE visited()');
+  const prepare = (sql: string): Statement => {
+    const s = db.prepare(sql);
+    const args = (p: SqlParams = []) => (Array.isArray(p) ? p : [p]);
+    return {
+      get: (p) => s.get(...args(p)) as Row | undefined,
+      all: (p) => s.all(...args(p)) as Row[],
+      run: () => assert.fail('read only'),
+    };
+  };
+  const view = new Visibility({ prepare }, x.phone.id);
+  for (const repeat of repeats) assert.ok(view.event(repeat));
+  assert.ok(visits > 0 && visits <= 6 * count, `${visits} takes visited for ${count} repeats`);
 });
 
 test('vault.repeat: the same read serves two devices and a missing origin ends the evidence', async (t) => {
