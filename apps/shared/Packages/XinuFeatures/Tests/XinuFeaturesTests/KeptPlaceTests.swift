@@ -350,6 +350,69 @@ import XinuProtocol
     #expect(place.endCoasting(atRest: true) == nil)
   }
 
+  /// A successful row move does not withdraw the page retry already sent to the scroll view.
+  @Test(arguments: [34, -34] as [CGFloat], [true, false])
+  func aPageRetryAfterTheCorrectionKeepsTheMeasuredLine(off: CGFloat, measuredAgain: Bool) {
+    var place = KeptPlace()
+    let second = requestBothPages(&place)
+    let both = KeptPlace.Look(y: 7600, length: second.length)
+    let earlier = KeptPlace.Look(y: 4600, length: second.length)
+    let measured = KeptPlace.Row(id: "read", at: 7700 + off)
+    let corrected = KeptPlace.Look(y: both.y + off, length: second.length)
+    #expect(place.move(second, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(measured, isCoasting: true) == off)
+    #expect(place.move(both, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    #expect(place.move(earlier, corrected, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    if measuredAgain { #expect(place.correct(measured, isCoasting: true) == nil) }
+
+    let next = place.move(corrected, both, oldest: "m1", isAtEnd: false, isRunning: true)
+    let adjustment = place.correct(measured, isCoasting: true)
+    #expect((next ?? adjustment.map { both.y + $0 }) == corrected.y)
+    #expect(place.move(both, corrected, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(measured, isCoasting: true) == nil)
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
+  /// A coast moved the destination up by 47. Only a landing at the old request belongs to us.
+  @Test(arguments: [4600, 4620] as [CGFloat], [true, false])
+  func aPageLandingPastItsRevisionKeepsTheCoast(y: CGFloat, revisedFirst: Bool) {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let part = KeptPlace.Look(y: 756, length: first.length)
+    let coast = KeptPlace.Look(y: 709, length: first.length)
+    let past = KeptPlace.Look(y: y, length: first.length)
+    let measured = KeptPlace.Row(id: "read", at: 4700)
+    let next = place.move(Self.before, first, oldest: "m1", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    #expect(next == 4600)
+    #expect(place.move(first, part, oldest: "m1", isAtEnd: false, isRunning: true) == 4600)
+    #expect(place.move(part, coast, oldest: "m1", isAtEnd: false, isRunning: true) == 4553)
+    if revisedFirst {
+      #expect(place.move(coast, Self.coasted, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+      #expect(place.correct(measured, isCoasting: true) == nil)
+    }
+    let from = revisedFirst ? Self.coasted : coast
+    #expect(place.move(from, past, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    let expected: CGFloat? = y == 4600 ? -47 : nil
+    #expect(place.correct(measured, isCoasting: true) == expected)
+    #expect(place.endCoasting(atRest: true) == expected)
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
+  @Test func aRowRequestCanAlsoLandPastItsRevision() {
+    var place = Self.coasting()
+    let first = KeptPlace.Look(y: 4760, length: Self.landed.length)
+    let revised = KeptPlace.Look(y: 4713, length: first.length)
+    let next = place.move(Self.landed, Self.coasted, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(next == revised.y)
+    let retry = place.move(Self.coasted, first, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(retry == revised.y)
+    #expect(place.move(first, revised, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
   @Test func aFirstPageRevisedBeforeTheSecondCanStillArriveLate() {
     var place = KeptPlace()
     _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
