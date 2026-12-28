@@ -180,17 +180,27 @@ export class ArchiveNotices {
       const threadId = t.prepare('SELECT thread_id FROM cards WHERE id = ?').get([cardId])?.['thread_id'];
       if (pending.length === 0) {
         drop(t, cardId);
-        if (b.uncertain !== undefined && t.prepare("SELECT 1 FROM cards WHERE id = ? AND state = 'open'").get([b.uncertain]) !== undefined)
+        if (
+          b.uncertain !== undefined &&
+          t.prepare("SELECT 1 FROM cards WHERE id = ? AND state = 'open'").get([b.uncertain]) !== undefined
+        )
           t.updateCard(b.uncertain, { state: 'resolved', resolvedBy: null });
       } else {
         const ids = pending.map((a) => a.id);
-        const uncertain = b.uncertain ?? putNotice(t, {
-          code: 'outcome_unknown',
-          text: 'I can’t confirm that all the mail is back in the inbox. I’ll check again without moving it twice.',
-          labels: labelsOf(pending),
-          ...(typeof threadId === 'string' ? { threadId } : {}),
-        });
-        keep(t, cardId, { ids, sent: ids, asked: true, ...(uncertain === null ? {} : { uncertain }) }, this.#p.clock.now());
+        const uncertain =
+          b.uncertain ??
+          putNotice(t, {
+            code: 'outcome_unknown',
+            text: 'I can’t confirm that all the mail is back in the inbox. I’ll check again without moving it twice.',
+            labels: labelsOf(pending),
+            ...(typeof threadId === 'string' ? { threadId } : {}),
+          });
+        keep(
+          t,
+          cardId,
+          { ids, sent: ids, asked: true, ...(uncertain === null ? {} : { uncertain }) },
+          this.#p.clock.now(),
+        );
       }
       if (over.length > 0)
         putNotice(t, {

@@ -99,7 +99,11 @@ export class MailChanges {
     return this.#change(a, (c) => this.#changer(a).move(c, id, 'archive', was.folders?.archive), o);
   }
   /** With a move already in flight, only read. A stale folder is no refusal. */
-  async putBack(a: Account, id: string, o: Under & { beforeMove: (() => void) | null }): Promise<'back' | 'left'> {
+  async putBack(
+    a: Account,
+    id: string,
+    o: Under & { beforeMove?: (() => void) | null } = {},
+  ): Promise<'back' | 'left'> {
     const read = () => this.#p.mail.at(a, (b, c) => b.standing(c, id), o);
     const unknown = () => new XinuError('outcome_unknown', 'the inbox has not been confirmed');
     if (o.beforeMove === null) {
@@ -115,10 +119,14 @@ export class MailChanges {
     }
     if (was.place === 'archive') {
       const { beforeMove } = o;
-      const { isSeen } = await this.#change(a, (c) => {
-        beforeMove();
-        return this.#changer(a).move(c, id, 'inbox', was.folders?.inbox);
-      }, o);
+      const { isSeen } = await this.#change(
+        a,
+        (c) => {
+          beforeMove?.();
+          return this.#changer(a).move(c, id, 'inbox', was.folders?.inbox);
+        },
+        o,
+      );
       if (!isSeen && (await read()).place !== 'inbox') throw unknown();
     }
     return was.place === 'elsewhere' ? 'left' : 'back';

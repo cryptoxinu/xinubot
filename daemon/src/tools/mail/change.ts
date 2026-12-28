@@ -149,7 +149,9 @@ export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): P
   const isSo =
     op === 'archive'
       ? now.place === 'archive'
-      : labels !== null && names(add).every((l) => holds(labels, l)) && !names(remove).some((l) => holds(labels, l));
+      : labels !== null &&
+        names(add).every((l) => holds(labels, l)) &&
+        !names(remove).some((l) => holds(labels, l));
   // A refusal is settled at dispatch. After an interrupted write the old state can still be visible.
   return isSo ? 'applied' : 'unknown';
 }

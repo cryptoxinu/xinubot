@@ -298,7 +298,8 @@ test('daemon.mail_destination: undo waits for the inbox even when Graph echoes t
   const [answer] = notices();
   const body = JSON.parse(String(answer?.['body'])) as JsonObject;
   assert.deepEqual([body['code'], body['actions']], ['outcome_unknown', ['ack']]);
-  assert.doesNotMatch(String(body['text']), /could not be put back|tries again/);
+  assert.ok(typeof body['text'] === 'string');
+  assert.doesNotMatch(body['text'], /could not be put back|tries again/);
   assert.equal(m.folder, 'archive');
   const looks = mails.asked.length;
   m.folder = 'inbox';

@@ -445,21 +445,20 @@ export class Acts {
       at = this.#o.clock.now();
     }
     // 'sent': the device has it and has not said what it is now. Its own word settles it, or the time.
-    if (result === 'sent') {
+    const k = key(p.part, p.ability);
+    if (p.recovered && this.#late.get(k) === p && (result === 'sent' || result === 'confirmed')) {
+      // The observation already updated the tile and rules. Only settle this order, never replay the state.
       p.heardAt = at;
-      const k = key(p.part, p.ability);
-      if (p.recovered && this.#late.get(k) === p) {
-        // The observation already updated the tile and rules. Only settle this order, never replay the state.
-        this.#late.delete(k);
-        this.#o.store().tx((t) => {
-          const part = readPart(t, p.part);
-          if (part === null) return;
-          if (this.#isDoneBy(p)) this.#noteTried(t, p, part);
-          this.#endIn(t, p, 'confirmed');
-          this.#onLate(t, p.id);
-        });
-      }
-    } else this.#settle(p, result, why);
+      this.#late.delete(k);
+      this.#o.store().tx((t) => {
+        const part = readPart(t, p.part);
+        if (part === null) return;
+        if (this.#isDoneBy(p)) this.#noteTried(t, p, part);
+        this.#endIn(t, p, 'confirmed');
+        this.#onLate(t, p.id);
+      });
+    } else if (result === 'sent') p.heardAt = at;
+    else this.#settle(p, result, why);
     const now = this.#o.clock.now();
     if (also.length > 0)
       this.#o.store().tx((t) => {

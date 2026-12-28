@@ -403,7 +403,10 @@ for (const response of ['EXPUNGE', 'VANISHED', 'unrelated COPYUID'])
     }
     const call = await archives(c, 'Lunch');
     assert.equal(m.folder, response === 'EXPUNGE' ? 'archive' : 'inbox');
-    assert.deepEqual([call.isError, states(x), notices(x, MAIL_ARCHIVED)], [true, ['archive unconfirmed'], []]);
+    assert.deepEqual(
+      [call.isError, states(x), notices(x, MAIL_ARCHIVED)],
+      [true, ['archive unconfirmed'], []],
+    );
     assert.equal(imap.writes().filter((v) => v.startsWith('UID MOVE')).length, 1);
   });
 
@@ -421,7 +424,8 @@ test('mail.archive_undo: after a lost Graph reply a restart only looks for the i
   await x.restart();
   await until(
     'the archive was checked and another look is due',
-    () => x.mails.asked.slice(reads).some((a) => a.path === `/messages/${m.id}`) && x.clock.due.includes(60_000),
+    () =>
+      x.mails.asked.slice(reads).some((a) => a.path === `/messages/${m.id}`) && x.clock.due.includes(60_000),
   );
   assert.deepEqual([m.folder, x.mails.writes().length], ['archive', 2]);
   m.folder = 'inbox';
