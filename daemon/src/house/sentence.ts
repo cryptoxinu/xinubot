@@ -81,7 +81,7 @@ export function sentence(parts: readonly Said[]): string {
   const isAlone = worries[0]?.is === 'unsure' || worries[0]?.is === 'blank';
   if (!isAlone) said.push(...countOf(parts));
   const onItsWay =
-    asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked, name: name(asked) })];
+    asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked, name: called(asked) })];
   for (const w of worries) {
     // What is on its way is said as that, in the place of what it is until then.
     const own = w.parts.filter((p) => p !== asked);
@@ -124,7 +124,7 @@ function wordsOf({ is, parts }: Worry, all: readonly Said[], silent: readonly Sa
 const areOf = (parts: readonly Said[]): string => (parts.length === 1 ? 'is' : 'are');
 /** "The front door and the back door". A name that a device gave itself is its own word, and stands in quotation marks. */
 function named(parts: readonly Said[]): string {
-  const names = parts.map((p) => (p.nameBy === 'device' ? name(p) : thing(p.name, p.kind)));
+  const names = parts.map((p) => (p.nameBy === 'device' ? called(p) : thing(p.name, p.kind)));
   const [first = '', ...rest] = names.slice(0, NAMED);
   const more = parts.length - NAMED;
   return listed([
@@ -143,22 +143,23 @@ function countOf(parts: readonly Said[]): string[] {
   return [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
 }
 
-const name = (p: Said): string => (p.nameBy === 'device' ? `“${outsideName(p.name)}”` : p.name);
+export const called = (p: Pick<Said, 'name' | 'nameBy'>): string =>
+  p.nameBy === 'device' ? `“${outsideName(p.name)}”` : p.name;
 function doNotSay(blank: readonly Said[]): string {
   const [first] = blank;
   return blank.length === 1 && first !== undefined
-    ? `${name(first)} does not say how it is.`
+    ? `${called(first)} does not say how it is.`
     : `${blank.length} things do not say how they are.`;
 }
 /** Each way that is silent by its name, and the rest by their number. */
 function doNotAnswer(silent: readonly Said[]): string {
   const [first] = silent;
-  if (silent.length === 1 && first !== undefined) return `${name(first)} does not answer.`;
+  if (silent.length === 1 && first !== undefined) return `${called(first)} does not answer.`;
   const ways = silent.filter((p) => isWatched(p)).slice(0, NAMED);
   if (ways.length === 0) return `${silent.length} things do not answer.`;
   const more = silent.length - ways.length;
   const rest = more === 0 ? [] : [more === 1 ? '1 other thing' : `${more} other things`];
-  return `${listed([...ways.map(name), ...rest])} do not answer.`;
+  return `${listed([...ways.map(called), ...rest])} do not answer.`;
 }
 
 /** One room does not speak for all of them. */
