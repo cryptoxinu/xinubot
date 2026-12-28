@@ -423,9 +423,15 @@ private struct DraftEditor: View {
           "Save changes", actions.contains { $0.style == .main } ? .pale : .main,
           size: .large, id: "draft.save"
         ) {
-          if let edit = typing.edit(model, context.status) { context.perform(edit) }
+          if typing.isX {
+            typing.saveOnX(model, context.status, on: context.stage)
+          } else if let edit = typing.edit(model, context.status) {
+            context.perform(edit)
+          }
         }
-        .disabled(!hasRead || !typing.isChanged(model.draft))
+        .disabled(
+          !hasRead || !typing.isChanged(model.draft)
+            || (typing.isX && context.stage.busy.contains(model.card.id)))
         context.draftActions(actions)
       }
       .task {
@@ -475,6 +481,16 @@ private struct DraftEditor: View {
 }
 
 extension DraftTyping {
+  /// A tap that Stage would drop cannot count as a retry. Start perform on this same main-actor
+  /// turn so the card is busy before another tap can change the submission.
+  @MainActor @discardableResult
+  mutating func saveOnX(
+    _ model: DraftModule.Model, _ status: CardStatus, on stage: Stage
+  ) -> Task<Void, Never>? {
+    guard !stage.busy.contains(model.card.id), let effect = edit(model, status) else { return nil }
+    return Task.immediate { await stage.perform(effect, card: model.card) }
+  }
+
   mutating func edit(_ model: DraftModule.Model, _ status: CardStatus) -> ActionEffect? {
     // A tap can see the refusal before the editor's onChange has reconciled it.
     self = afterRefusal(status)

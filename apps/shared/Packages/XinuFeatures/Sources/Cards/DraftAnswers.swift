@@ -117,7 +117,7 @@ struct DraftTyping: Equatable {
 
   private var submitted: Submission?
   private var revision: Int
-  private let isX: Bool
+  let isX: Bool
 
   mutating func submitting(rev: Int, after refusal: String? = nil) {
     // Save the same bytes as the daemon. Trimming alone need not produce a new card.
@@ -163,11 +163,15 @@ struct DraftTyping: Equatable {
   // The owner can type and undo before the read finishes. Remember the last input even if a new
   // card arrives first. Following that card in meet is not input from the text field.
   private var typedXText: String?
+  private var beganTypingOn: Int?
   private var current: Fields
   var now: Fields {
     get { current }
     set {
-      if isX, !sameText(current.text, newValue.text) { typedXText = newValue.text }
+      if isX, !sameText(current.text, newValue.text) {
+        if typedXText == nil { beganTypingOn = revision }
+        typedXText = newValue.text
+      }
       current = newValue
     }
   }
@@ -288,8 +292,13 @@ struct DraftTyping: Equatable {
     if let typedXText { current.text = typedXText }
     guard typedXText == nil, sameFields(now, card) else {
       // New typing wins the read, but the previous save may still change this revision.
-      if isX, let sent = then.submitted, sent.xText != nil, sent.rev == revision {
+      guard isX, let sent = then.submitted, let pending = sent.xText else { return }
+      if sent.rev == revision {
         submitted = sent
+      } else if sent.rev == beganTypingOn, revision > sent.rev {
+        // The card arrived before we knew which words we had saved. Reconcile that change
+        // as if the read had finished first, without adopting the old editor contents.
+        isBehind = conflictsWithSave(pending, from: then.card.text, to: card.text)
       }
       return
     }
@@ -350,6 +359,10 @@ struct DraftTyping: Equatable {
     }.filter { seen.insert($0).inserted }
   }
 
+  private func conflictsWithSave(_ pending: String, from old: String, to next: String) -> Bool {
+    !sameText(next, pending) && !sameText(next, old) && !sameText(next, now.text)
+  }
+
   private mutating func meet(_ next: Fields) {
     let pending = submitted?.xText
     if let sent = submitted, revision > sent.rev {
@@ -380,10 +393,7 @@ struct DraftTyping: Equatable {
     }
     // While a save is in flight, typing the previous card's exact words is also an edit.
     if let pending {
-      isLost =
-        !next.text.utf8.elementsEqual(pending.utf8)
-        && !next.text.utf8.elementsEqual(card.text.utf8)
-        && !next.text.utf8.elementsEqual(now.text.utf8)
+      isLost = conflictsWithSave(pending, from: card.text, to: next.text)
     } else {
       follow(\.text, equal: sameText)
     }

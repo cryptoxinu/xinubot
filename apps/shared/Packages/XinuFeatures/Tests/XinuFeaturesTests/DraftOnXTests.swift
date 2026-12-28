@@ -146,17 +146,13 @@ import XinuSync
     var typing = DraftTyping(model.draft)
     typing.now.text = String(repeating: "x", count: 20_001)
 
-    // The editor makes the edit at the tap. Hold the first queue write open across the second tap.
-    @MainActor func save() -> Task<Void, Never>? {
-      guard let effect = typing.edit(model, CardStatus()) else { return nil }
-      return Task.immediate { await stage.perform(effect, card: card) }
-    }
+    // Hold the first queue write open across the second tap.
     var release: CheckedContinuation<Void, Never>?
     host.whenQueuing = { await withCheckedContinuation { release = $0 } }
-    let first = save()
+    let first = typing.saveOnX(model, CardStatus(), on: stage)
     host.whenQueuing = nil
     #expect(stage.busy.contains(card.id) && host.queued.isEmpty)
-    let second = save()
+    let second = typing.saveOnX(model, CardStatus(), on: stage)
     await second?.value
     release?.resume()
     await first?.value
@@ -203,8 +199,7 @@ import XinuSync
     var content = ThreadContent()
     var typing = DraftTyping(original)
     typing.now.text = saved.text
-    let first = typing.edit(model, CardStatus())
-    await stage.perform(try #require(first), card: card)
+    await typing.saveOnX(model, CardStatus(), on: stage)?.value
     let accepted = UUID()
     try await store.enqueue(try #require(host.queued.first), id: accepted, at: 1)
     try await store.settle(accepted.uuidString.lowercased(), .accepted)
@@ -214,8 +209,7 @@ import XinuSync
     // Save again before the accepted revision has reached this device.
     let gap = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
     if let words { typing.now.text = words }
-    let second = typing.edit(model, gap)
-    await stage.perform(try #require(second), card: card)
+    await typing.saveOnX(model, gap, on: stage)?.value
     let retry = UUID()
     let request = try #require(host.queued.dropFirst().first)
     try await store.enqueue(request, id: retry, at: 2)
@@ -287,6 +281,12 @@ import XinuSync
         editor.now.text = words
         #expect(editor.kept == nil && !editor.needsXReview(next))
       }
+      // Typing begun on the updated card cannot conflict with that update.
+      var beganLater = DraftTyping(model.draft)
+      beganLater.meet(next)
+      beganLater.now.text = later
+      beganLater.goOn(from: kept)
+      #expect(!beganLater.isBehind && beganLater.now.text.utf8.elementsEqual(later.utf8))
     }
   }
 
