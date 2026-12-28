@@ -6,6 +6,7 @@ import { shortOf } from '../../src/bots/import/chats/gone.ts';
 import { handedIn } from '../../src/bots/import/handed.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
+import { SWEEP_AGE_MS } from '../../src/store/blobs.ts';
 import {
   type ImportLab,
   breaksAt,
@@ -146,9 +147,26 @@ test('chats.archives: a completed dry run identifies only the matching shared up
   assert.equal((await y.keepChats(waiting.id)).report.chats?.kept, 1);
 });
 
-for (const [scenario, limited] of [
-  ['an unrelated purge', false],
-  ['a file over the count limit', true],
+test('chats.archives: a preview with nothing new reports omissions without offering a keep', async (t) => {
+  const x = await importStart(t);
+  const main = conversation('main', 'Answer 0.');
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(main) }) });
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const archive = await x.upload(oldZip({ [path]: file(main, safe) }));
+  const dry = await x.bring({ archive, dryRun: true });
+  assert.deepEqual([dry.report.chats?.count, dry.report.chats?.leftOut], [0, 1]);
+  assert.equal((await x.list(dry.id)).conversations?.pickAgain, true);
+  await assert.rejects(x.keepChats(dry.id), conflict('folder_gone'));
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Tomorrow.'"), 0);
+});
+
+for (const { scenario, limited, dryRun, expires } of [
+  { scenario: 'an unrelated purge', limited: false, dryRun: true, expires: false },
+  { scenario: 'a file over the count limit', limited: true, dryRun: true, expires: false },
+  { scenario: 'expiry after a personal re-upload', limited: false, dryRun: true, expires: true },
+  { scenario: 'an ordinary count with no new conversations', limited: true, dryRun: false, expires: false },
 ] as const) {
   test(`chats.archives: preview membership survives ${scenario}`, async (t) => {
     const x = await importStart(t);
@@ -160,23 +178,35 @@ for (const [scenario, limited] of [
       t.after(() => void Object.assign(LIMITS, { chatCount }));
       Object.assign(LIMITS, { chatCount: 1 });
     }
-    const archive = await x.upload(oldZip({ [path]: limited ? file(main, safe) : file(main) }));
+    const zip = oldZip({ [path]: limited ? file(main, safe) : file(main) });
+    const archive = await x.upload(zip);
+    const preview = expires ? await x.bring({ archive, dryRun }) : undefined;
+    if (expires) {
+      x.d.later(SWEEP_AGE_MS / 2);
+      assert.equal(await x.upload(zip), archive);
+    }
     const personal = await x.bring({ archive, space: 'personal' });
     const separate = await x.upload(oldZip({ [other]: file(conversation('control', 'Noon.')) }));
     const waiting = await x.bring({ archive: separate, space: 'personal' });
-    const dry = await x.bring({ archive, dryRun: true });
-    assert.equal(dry.state, 'ready');
-    assert.equal(x.count('SELECT count(*) FROM imports WHERE id = ? AND source_blob IS NULL', dry.id), 1);
+    const work = preview ?? (await x.bring({ archive, dryRun }));
+    assert.equal(work.state, 'ready');
+    assert.equal(x.count('SELECT count(*) FROM imports WHERE id = ? AND source_blob IS NULL', work.id), 1);
+    const clockOff = expires ? SWEEP_AGE_MS + 1_000 : 0;
     if (limited) {
       assert.equal(personal.report.chats?.leftOut, 1);
-    } else {
-      await purge(x, answer(x, 1));
-      assert.equal(x.count('SELECT count(*) FROM imports WHERE id = ? AND archive IS NULL', dry.id), 1);
-    }
+      if (!dryRun) assert.equal((await x.list(work.id)).conversations, undefined);
+    } else if (expires) {
+      x.d.later(clockOff - SWEEP_AGE_MS / 2);
+      x.d.host.port('importers').tidy('folder');
+      await x.d.host.port('blobs').sweep(SWEEP_AGE_MS);
+    } else await purge(x, answer(x, 1));
+    const closed = 'SELECT count(*) FROM imports WHERE id = ? AND archive IS NULL AND source_blob IS NULL';
+    if (!limited || !dryRun) assert.equal(x.count(closed, work.id), 1);
     assert.deepEqual(hasArchive(x, archive), [1, true]);
     await x.d.stop();
 
-    const y = await importStart(t, { root: x.d.root });
+    const y = await importStart(t, { root: x.d.root, clockOff });
+    if (!limited || !dryRun) assert.equal(y.count(closed, work.id), 1);
     assert.equal((await y.list(personal.id)).conversations?.pickAgain, undefined);
     await purge(y, answer(y, 0));
     const check = async (lab: ImportLab): Promise<void> => {
@@ -189,7 +219,7 @@ for (const [scenario, limited] of [
     };
     await check(y);
     await y.d.stop();
-    const z = await importStart(t, { root: x.d.root });
+    const z = await importStart(t, { root: x.d.root, clockOff });
     await check(z);
     assert.equal((await z.keepChats(waiting.id)).report.chats?.kept, 1);
     const kept = "SELECT count(*) FROM imported_chats WHERE space = 'personal' AND text = 'Noon.'";
