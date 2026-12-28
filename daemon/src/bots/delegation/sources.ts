@@ -1,14 +1,14 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { startOf } from '../../memory/dates.ts';
+import { ownWords } from '../../memory/pass/own-words.ts';
 import { fromOwner } from '../../runtime/history.ts';
 import type { Opening } from '../../runtime/session.ts';
 import type { StoredCall } from '../../tools/stored.ts';
 import { holds, placesOf, plain, wordsOnly } from '../../memory/tombstones.ts';
 import { TALK } from '../../store/forks.ts';
 import type { Row } from '../../store/index.ts';
-import { wordsOfOwner } from './ordered.ts';
 import { MAX_SOURCES, type PeerAnswer } from './peer-block.ts';
 
 type Source = PeerAnswer['sources'][number];
@@ -167,7 +167,9 @@ function standing(
   );
   const isKept = (m: Row): boolean => {
     if (shortened === null || Number(m['created_at']) >= Number(session?.['started_at'])) return true;
-    return runs.has(String(m['run_id'])) || isNoted(wordsOfOwner(m['blocks']));
+    return (
+      runs.has(String(m['run_id'])) || isNoted(ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]))
+    );
   };
   // Of most messages their own row says that they do not stand. Only for the others the events are looked through.
   const stands = (messageId: string): boolean => {

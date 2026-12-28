@@ -1,6 +1,4 @@
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
-import { isReserved } from '../bots/delegation/conditions.ts';
-import { holdsBack } from '../bots/delegation/order-words.ts';
 import type { Reader } from '../engine/rows.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
@@ -52,8 +50,8 @@ export function orderOf(c: Case): OrderRead | null {
   const newest = found?.said.at(-1);
   if (found === null || newest === undefined || newest.id !== order.message) return null;
   const { said, out } = found;
-  // Anything earlier in the run that keeps something back still holds.
-  if (said.slice(0, -1).some(({ text }) => isReserved(text) || holdsBack(text, out.receivers))) return null;
+  // Anything earlier in the run can keep something back, and nobody has read whether it does.
+  if (said.length > 1) return null;
   const called = [c.run.bot, nameOfBot(c.t, c.run.bot) ?? c.run.bot];
   const read = orders(newest.text, order, out, called);
   if (read === null || isUsed(c, newest, read.part)) return null;

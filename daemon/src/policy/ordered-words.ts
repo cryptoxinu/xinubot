@@ -1,6 +1,3 @@
-import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
-import { holdsBack } from '../bots/delegation/order-words.ts';
-import { sentencesOf } from '../bots/delegation/sent-on.ts';
 import { handleOf } from './case.ts';
 import type { OrderRead } from './types.ts';
 
@@ -156,7 +153,7 @@ export function orders(
   const named = namesOf(text, things, out, isRow);
   if (named === null) return null;
   taken.push(...named);
-  if (!saysNoMore(text, taken, out, bot) || isKept(text, things, out.receivers)) return null;
+  if (!saysNoMore(text, taken, out, bot) || isKept(text, things)) return null;
   return isPart ? { part: folded(out.values[0] ?? '') } : {};
 }
 const fits = <T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean): boolean =>
@@ -324,17 +321,13 @@ function saysNoMore(text: string, taken: readonly Span[], out: Outgoing, bot: re
 const phrase = (words: string): RegExp => new RegExp(`(?<!\\p{L})${words}(?!\\p{L})`, 'u');
 
 /**
- * Whether the message makes it depend on something, or keeps the last word. What the owner wants written down says neither:
- * `Add "Call my mother without me"`. Without marks only one thought counts as that.
+ * Whether what they want written down is more than one thought, so that a part of it could keep the last word: "milk, but
+ * ask me first". In marks, or alone behind a colon, all of it is what they want written. "Bread and milk" is one.
  */
-function isKept(text: string, things: readonly Quoted[], receivers: readonly string[]): boolean {
-  const without = (all: readonly Quoted[]): string =>
-    all.reduceRight((left, { from, to }) => `${left.slice(0, from)}X${left.slice(to)}`, text);
-  if (sentencesOf(without(things)).some(isUnsaid)) return true;
-  const isAside = ({ from, to, value, isMarked }: Quoted): boolean =>
-    isMarked ||
-    !JOINED.test(value) ||
-    (/:\s*$/.test(text.slice(0, from)) && /^[\s.!]*$/.test(text.slice(to)));
-  const rest = without(things.filter(isAside));
-  return isReserved(rest) || holdsBack(rest, receivers);
-}
+const isKept = (text: string, things: readonly Quoted[]): boolean =>
+  things.some(
+    ({ from, to, value, isMarked }) =>
+      !isMarked &&
+      JOINED.test(value.replaceAll(/(?<!\p{L})(?:and|und|et|y)(?!\p{L})/giu, ' ')) &&
+      !(/:\s*$/.test(text.slice(0, from)) && /^[\s.!]*$/.test(text.slice(to))),
+  );

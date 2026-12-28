@@ -417,7 +417,10 @@ export class Executor implements ToolExecutor {
   ): Promise<Outcome> {
     const { ctx } = at;
     const { decision, p } = j;
-    if (decision.answer === 'allow' && ready.effect !== 'external_effect') return this.#attempt(at, ready);
+    // What another bot is told by the owner's order has a row like what they allow on a card: the tool looks at it when it
+    // tells, and "Undo" finds it.
+    const isPlain = ready.effect !== 'external_effect' && p.tells === undefined;
+    if (decision.answer === 'allow' && isPlain) return this.#attempt(at, ready);
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
     // What came of a read says its result; an effect has a row that does.

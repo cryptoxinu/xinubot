@@ -10516,3 +10516,21 @@ until the desk has seen it work with a real account.
 
 *Tests:* `test/policy/hard-order.test.ts`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
 `test/tools/files-tools.test.ts`.
+
+**R-712. Whether the owner has ordered that a bot is told something is read in one place (AM).** It replaces the lists of
+words behind point 3 of R-543. What is compared there stays: whether a text tells something sensitive that the other bot
+has not been told.
+
+1. **An act that tells such a thing says so,** with the name of the bot and the sentences that tell it. The port of R-708
+   answers whether the owner's own words order it. Then it is told, stands in the chat, and has "Undo", with no card. The
+   same holds for what goes to another space by their order.
+2. **No order, no model or no lock: one card,** and nothing is told before the answer. With nobody there to ask, those
+   sentences are left out, as before.
+3. **What was allowed ends when the owner speaks of that bot again,** in any chat and whatever they say, when they say that
+   something stays between them and whoever hears it, or with "Undo". Nothing judges what they meant: an order in the same
+   words is read as any order, and everything else asks once.
+4. **What a bot has heard by an order it may hear again in that chat** until then.
+5. **What the owner has given to certain bots alone** asks each time. No order in passing answers that.
+
+*Tests:* `test/delegation/ordered.test.ts`, `test/delegation/kept-back.test.ts`, `test/delegation/sensitive.test.ts`,
+`test/delegation/told.test.ts`.

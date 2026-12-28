@@ -368,11 +368,8 @@ test('policy.ordered: the owner takes it back, before the act is judged or after
   assert.equal(model.asked.length, asked);
   await second.w.end();
 
-  // What they kept to themselves earlier in the run still holds, whatever the newest message orders.
-  for (const [before, answer] of [
-    ['One more thing.', 'allow'],
-    ['Ask me before you send anything.', 'ask'],
-  ] as const) {
+  // Something earlier in the run may keep it back, and nothing here reads whether it does.
+  for (const before of ['One more thing.', 'Ask me before you send anything.']) {
     const thread = p.thread();
     p.labels.threads.set(thread, { labels: FROM_MEMORY, sources: [] });
     const w = await p.atWork({ thread, words: before });
@@ -383,7 +380,7 @@ test('policy.ordered: the owner takes it back, before the act is judged or after
         .prepare('UPDATE messages SET run_id = ? WHERE thread_id = ? AND run_id IS NULL')
         .run([w.run.id, thread]),
     );
-    assert.equal((await p.judge(w.ctx, call)).answer, answer, before);
+    assert.equal((await p.judge(w.ctx, call)).answer, 'ask', before);
     await w.end();
   }
 

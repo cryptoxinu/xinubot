@@ -67,7 +67,7 @@ async function holds(w: World, found: JsonObject, phones: number): Promise<void>
   const { askFirst, carefulFromMicro } = automatic as Partial<typeof BOUNDS>;
   assert.deepEqual({ askFirst, carefulFromMicro }, BOUNDS, 'Automatic goes by other bounds');
   assert.deepEqual(
-    d.rows("SELECT bot FROM kept_back WHERE bot <> ''").map((r) => r['bot']),
+    d.rows("SELECT DISTINCT bot FROM kept_back WHERE bot <> ''").map((r) => r['bot']),
     ['ada'],
     'what was to stay from a bot is not known any more',
   );
