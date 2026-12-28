@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { askOf } from '../../src/policy/asks.ts';
-import { registerAudience, registerFloor, registerServerTools } from '../../src/policy/index.ts';
+import {
+  registerAudience,
+  registerFacts,
+  registerFloor,
+  registerServerTools,
+} from '../../src/policy/index.ts';
 import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
 import type { ProposedAction } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
@@ -47,6 +52,7 @@ async function lab(t: TestContext) {
       return Promise.resolve(model.says(q));
     },
     wire() {
+      registerFacts('calendar', '*', []);
       registerAudience('mcp:tickets:share', 'call', (target) => ({
         ...{ recipients: [{ account: target['account'] as string, handle: target['with'] as string }] },
         ...{ group: false, public: false },
@@ -405,12 +411,12 @@ test('policy.owner: a phone that was lost orders nothing more, also what was rea
   await w.end();
 });
 
-test('policy.owner: words that came while the app was closed do nothing with weight', async (t) => {
+test('policy.owner: words that came while the app was closed ask before anything with weight', async (t) => {
   const { to, other, judge, p } = await lab(t);
   const proof = 'closed:siri';
   for (const call of [to('anna@example.com'), other('create'), send(reply(p.mail))]) {
     const d = await judge('Send Anna the times', call, yes('Anna'), { proof });
-    assert.deepEqual([d.answer, d.rules[0]?.ruleId], ['block', 'hold.closed']);
+    assert.deepEqual([d.answer, d.rules.some((r) => r.ruleId === 'floor.while_closed')], ['ask', true]);
   }
   assert.equal((await judge('What is on today', read(), () => null, { proof })).answer, 'allow');
 });

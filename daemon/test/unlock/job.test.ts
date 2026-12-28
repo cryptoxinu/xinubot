@@ -18,7 +18,7 @@ async function lab(t: TestContext) {
   };
   const app = await open();
   const { runId } = await app.say(thread, 'Plan the trip to Rome and book the train');
-  const job = String(runId);
+  const job = runId as string;
   // The run is at work and has read what began it.
   p.g.host.store.tx((x) => {
     x.prepare("UPDATE runs SET state = 'running' WHERE id = ?").run([job]);

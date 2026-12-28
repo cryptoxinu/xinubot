@@ -69,12 +69,11 @@ const requireLock = (): void => {
   if (!LOCK.open) throw new XinuError('unsupported', 'This Xinu Bot has no lock for its apps yet');
 };
 function mount<Q extends RouteInput, R>(route: RouteId, r: RouteHandler<Q, R>): void {
-  const { prepare } = r;
   mountRoute<Q, R>(route, {
     ...r,
     prepare(q, c) {
       requireLock();
-      return prepare === undefined ? Promise.resolve(null) : prepare(q, c);
+      return r.prepare?.(q, c) ?? Promise.resolve(null);
     },
     handle(t, q, c, prepared) {
       requireLock();

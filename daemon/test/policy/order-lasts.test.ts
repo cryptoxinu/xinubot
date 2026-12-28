@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { setAutomationGate } from '../../src/engine/registry.ts';
+import type { AutomationWork } from '../../src/engine/types.ts';
 import { setClosedHold } from '../../src/policy/closed-app.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
@@ -7,12 +9,18 @@ import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, send } from '../fakes/fixture-tools.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 // R-707: what the owner ordered has force to the end of its work, and a routine that they ordered does each time what they
 // ordered with it. The model reads the words; here it says what a test gives it.
 
 LOCK.open = true;
 const HOUR = 60 * 60_000;
+/** What the version of the routine may use. */
+const FRIDAY: AutomationWork = {
+  ...{ tools: ['fixture_send', 'mcp:tickets'], perRunMicro: 0, model: 'background', models: [] },
+  labels: NO_LABELS,
+};
 const OPEN = 'session:ses_of_the_phone';
 const WORDS = 'Collect the offers, then send Mira the summary and make a ticket for it';
 
@@ -26,6 +34,7 @@ async function lab(t: TestContext, keeper: () => void = () => undefined) {
     },
     wire() {
       setClosedHold(keeper);
+      setAutomationGate(() => null, { work: () => FRIDAY });
     },
   });
   p.tx((x) =>
