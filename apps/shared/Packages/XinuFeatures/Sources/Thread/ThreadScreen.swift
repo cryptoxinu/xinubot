@@ -386,17 +386,20 @@ public struct ThreadScreen: View {
     if place.row == nil { inView.unwatch() }
   }
 
-  /// Under a scroll that may still be running.
+  /// Keep the current velocity without starting an animated trip of our own.
   private func shift(to y: CGFloat) {
     var transaction = Transaction()
+    transaction.disablesAnimations = true
     transaction.scrollPositionUpdatePreservesVelocity = true
     withTransaction(transaction) { position.scrollTo(y: y) }
   }
 
   private var follows: Bool { end.follows }
   /// The owner moves the talk, or it still runs on from that.
-  private var isMoved: Bool { isHeld || scroll == .decelerating }
-  /// A finger that is down holds the rows it touches, so nothing comes in above them until it lifts.
+  private var isMoved: Bool {
+    scroll == .tracking || scroll == .interacting || scroll == .decelerating
+  }
+  /// Wait for a touch or an animated jump to finish before loading another page.
   private var isHeld: Bool { scroll.holdsRows }
 
   private func loadOlder(near y: CGFloat) {

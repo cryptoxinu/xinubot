@@ -2,7 +2,8 @@ import SwiftUI
 import XinuProtocol
 
 extension ScrollPhase {
-  var holdsRows: Bool { self == .tracking || self == .interacting }
+  /// Page adjustments are immediate. An animated trip has its own destination.
+  var holdsRows: Bool { self == .tracking || self == .interacting || self == .animating }
 }
 
 /// Where the owner was in a talk that they had scrolled up in. An id and two numbers, so that it may outlive the lock.
@@ -71,7 +72,7 @@ struct ReadingPlace: Equatable, Sendable {
 
   func unwatch() { watched = nil }
 
-  /// A touch can catch a coasting talk before the scroll view reports any movement.
+  /// A touch or a jump can interrupt a page before the scroll view reports any movement.
   func changed(to phase: ScrollPhase, place: inout KeptPlace) -> CGFloat? {
     guard phase.holdsRows || phase == .idle else { return nil }
     if phase.holdsRows { unwatch() }

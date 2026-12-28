@@ -37,7 +37,7 @@ struct KeptPlace {
     var atTop: Bool { y <= -topInset }
   }
 
-  /// A finger holds the talk until it lifts. After that the talk may still be running.
+  /// A touch or an animated jump holds the talk. After a touch it may still be running.
   /// `inView` gives a row that was in view at the old look.
   mutating func move(
     _ old: Look, _ new: Look, oldest first: MessageId?, isAtEnd: Bool, isRunning: Bool = false,
@@ -45,7 +45,7 @@ struct KeptPlace {
   ) -> CGFloat? {
     let step = new.y - old.y
     let onMac = !Compat.isPhone && !isRunning
-    // Remember even a page that came in under a finger, so lifting it cannot replay that page.
+    // Remember even a page that came in during a touch or a jump, so it cannot replay at rest.
     if isHeld || (onMac && !old.atTop && new.atTop && step < 0) {
       cancel(oldest: first)
       return nil
@@ -53,9 +53,10 @@ struct KeptPlace {
     let inserted = oldest != nil && first != oldest && !isAtEnd
     oldest = first
     let waited = owed > 0
-    // The change in distance to the end already includes this frame's step. On the Mac
-    // apply it to both pages together, before taking any step off the outstanding move.
-    if onMac, inserted {
+    if step != 0, abs(step - asked) < 1 { asked = 0 }
+    // A step reported with the second page pays part of the first, even while coasting.
+    // Count it against the combined target before deciding whether the first move landed.
+    if inserted, onMac || waited {
       let correction = macCorrection ?? 0
       if !waited, correction == 0 { (anchor, guess) = (inView(), 0) }
       let target = old.y + owed + correction + (new.length - old.length)
@@ -64,20 +65,23 @@ struct KeptPlace {
       let taken = correction < 0 ? step : max(0, step)
       guess += taken + remaining - owed
       owed = remaining
-      macCorrection = 0
+      macCorrection = onMac ? 0 : nil
       isRight = false
       paid = 0
       return owed > 0 ? new.y + owed : nil
     }
-    // The talk takes it in a step of its own, or not at all and coasts on.
-    if step != 0, abs(step - asked) < 1 { asked = 0 }
-    if owed > 0, step > owed / 2 {
-      // The scroll view may have landed either side of the point it was sent to.
-      if onMac { guess += step - owed }
+    if onMac, waited, step > 0 {
+      // The Mac can report several steps, of any size, on its way to the same point.
+      if owed - step >= 1 {
+        owed -= step
+      } else {
+        // Include any overshoot when the row reports its final position.
+        guess += step - owed
+        owed = 0
+      }
+    } else if waited, step > owed / 2 {
+      // A coasting scroll can take the move and carry on in the same frame.
       (paid, owed) = (owed, 0)
-    } else if onMac, waited, step > 0 {
-      // A partial move toward the target reduces what is still owed.
-      owed -= step
     } else if isRunning, paid > 0, step < -paid / 2 {
       // The scroll that was running put the old place back.
       (owed, paid) = (paid, 0)
@@ -102,8 +106,7 @@ struct KeptPlace {
     if !isRunning { paid = 0 }
     if inserted {
       let more = max(0, (new.length - new.y) - (old.length - old.y))
-      // While the scroll still owes a move, the row that was read lies far below what is in view.
-      if !waited, owed == 0 {
+      if owed == 0 {
         (anchor, guess) = (inView(), 0)
         macCorrection = nil
       }
