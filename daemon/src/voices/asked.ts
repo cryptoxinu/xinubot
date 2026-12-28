@@ -110,8 +110,8 @@ const NOUN = `${DETERMINER} (?:${HEAD} ){0,2}${HEAD}`;
 const NAME = "(?-i:\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)*)";
 const ITEM = new RegExp(`^${NOUN}(?: (?:to|of|for) (?:${NOUN}|${NAME}))?(?: ${PAST_TIME})?$`, 'iu');
 // Extra words can be a predicate before “with my approval” (“my assistant
-// replies”) or after “approval for the trip” (“comes through”). In a send
-// condition, only absorb a single head on either side of the approval.
+// replies”) or after “approval for the trip” (“comes through”). Allow a
+// longer subject in a send condition only with an explicit past time.
 const SINGLE = `${DETERMINER} ${HEAD}`;
 const approvalItem = (subject: string): RegExp =>
   new RegExp(
@@ -120,7 +120,7 @@ const approvalItem = (subject: string): RegExp =>
     'iu',
   );
 const APPROVAL_ITEM = approvalItem(NOUN);
-const CONDITIONAL_ITEM = approvalItem(SINGLE);
+const CONDITIONAL_ITEM = approvalItem(`${SINGLE}|${NOUN}(?= ${PAST_TIME}$)`);
 const PLURAL_ITEM = /^(?:\p{L}+(?:ing|ed) )?\p{L}+s$/iu;
 
 // Only extend a receipt across a join for another object. Approval can itself
@@ -264,8 +264,10 @@ const NEXT = new RegExp(
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
 // Only a named field or the position of the body just after the address
 // (and optional subject) identifies dictation. A colon also introduces instructions.
-// After straightening, an apostrophe between letters belongs to the word.
-const QUOTED = /(?:"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»|'(?:[^'\n]|(?<=\p{L})'(?=\p{L}))*'(?!\p{L}))/u;
+// An apostrophe between letters belongs to a word. After a final s it
+// can also mark a possessive, provided a later quote closes the field.
+const QUOTED =
+  /(?:"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»|'(?:[^'\n]|(?<=\p{L})'(?=\p{L})|(?<=[sS])'(?= \p{L}))*'(?!\p{L}))/u;
 const DICTATED = new RegExp(`: *${QUOTED.source}`, 'gu');
 const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
 // Only a closed quote or a single token gives the subject an unambiguous
@@ -289,6 +291,21 @@ function namesField(line: string): boolean {
   return ADDRESS.test(address);
 }
 
+// A close after punctuation settles the whole field. If the last mark
+// could itself be possessive (“'Thanks' wait. Check the clients' schedule”),
+// prefer the first possible close unless a later one starts a cancellation.
+const cancels = (rest: string): boolean => NO.test(rest.trimStart().split(SENTENCE_END, 1)[0] ?? '');
+function afterField(quoted: string, following: string): string {
+  if (!/[sS]'$/u.test(quoted) || cancels(following)) return '';
+  let first: string | undefined;
+  for (const mark of quoted.matchAll(/(?<=[sS])'(?= \p{L})/gu)) {
+    const rest = quoted.slice(mark.index + 1);
+    if (cancels(rest)) return rest;
+    first ??= rest;
+  }
+  return first ?? '';
+}
+
 // A dictated field can span sentences. Hide it before splitting the owner's
 // instructions. The placeholder links a body to its subject and starts a new
 // clause for any instruction after the closing quote, even without punctuation.
@@ -297,9 +314,9 @@ function outsideFields(said: string): string {
   let prefix = '';
   return straight(said).replace(DICTATED, (quoted: string, at: number, words: string) => {
     const line = (prefix + words.slice(start, at)).split(SENTENCE_END).at(-1)?.trim() ?? '';
-    const field = namesField(line) ? ': ""' : quoted;
-    prefix = line + field;
     start = at + quoted.length;
+    const field = namesField(line) ? ': ""' + afterField(quoted, words.slice(start)) : quoted;
+    prefix = line + field;
     return field;
   });
 }
