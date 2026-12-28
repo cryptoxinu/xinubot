@@ -283,8 +283,13 @@ const DIRECT_EMAIL = 'Red, email Dana upon approval';
 const DO_EMAIL = 'Red, do email Dana upon approval';
 const AND_EMAIL = 'Red & email Dana upon approval';
 const HABIT = 'I remember that you email Dana every week';
-const QUALIFIED_HABIT = `${HABIT} upon approval`;
-const TRAVEL = 'Red, email Will work & travel receipts upon approval';
+const ambiguous = [
+  `${HABIT} upon approval`,
+  'Red, email Will work & travel receipts upon approval',
+  'Red, email Will work & travel receipts',
+  'Red, pending my verbal approval',
+  'Red, email Will work, school and travel receipts',
+];
 const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
 const REMEMBER_EMAIL = 'Red, remember that you email Dana';
 const MAKE_SURE = 'Red, make sure you send it upon approval';
@@ -313,14 +318,14 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   [HABIT, true],
   [HABIT, true, HABIT, ' with '],
   [`${HABIT}, tomorrow`, false, `${HABIT}, tomorrow`, ' with '],
-  [QUALIFIED_HABIT, false],
-  [QUALIFIED_HABIT, false, QUALIFIED_HABIT, ' with '],
-  [`“${QUALIFIED_HABIT}”`, true, QUALIFIED_HABIT],
-  [`“${QUALIFIED_HABIT}”`, true, QUALIFIED_HABIT, ' with '],
-  [TRAVEL, false],
-  [TRAVEL, false, TRAVEL, ' with '],
-  [`“${TRAVEL}”`, true, TRAVEL],
-  [`“${TRAVEL}”`, true, TRAVEL, ' with '],
+  ...ambiguous.flatMap((body) => [
+    [body, false] as const,
+    [body, false, body, ' with '] as const,
+    [`“${body}”`, true, body] as const,
+    [`“${body}”`, true, body, ' with '] as const,
+  ]),
+  ['We agreed on approval criteria', true],
+  ['We agreed on approval criteria', true, 'We agreed on approval criteria', ' with '],
   ['Thanks, email is working', true],
   ['Thanks, email will work', true],
   ['Thanks, email will work', true, 'Thanks, email will work', ' with '],

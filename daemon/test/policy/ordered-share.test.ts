@@ -1395,15 +1395,35 @@ for (const body of [
   'We remember you text Sam every month pending final approval',
   'Red on approval',
   'Red, email will work, subject to confirmation',
+  'Red pending the regional director’s formal sign-off',
+  'Red, on the finance team’s written consent',
+  'Red subject to legal and financial clearance',
+  'Red, pending approval of the criteria',
+  'We agreed on approval criteria, pending final approval',
+  'Red, email Will work, school, and travel receipts',
+  'Red, email Will work, travel receipts',
+  'Red, email Will work, school & travel receipts',
 ]) {
   for (const marked of [false, true]) {
     const text = marked ? `“${body}”` : body;
     const orders = [`Send ${ANN} subject: Travel: ${text}`, `Send ${ANN}: ${text} with subject: Travel`];
     for (const order of orders) {
-      test(`policy.ordered: approval condition in ${order}`, async (t) => {
+      test(`policy.ordered: possible instruction in ${order}`, async (t) => {
         await checkMail(t, order, body, marked, 'Travel');
       });
     }
+  }
+}
+
+for (const body of [
+  'We agreed on approval criteria',
+  'We agreed on the revised approval process',
+  'Thanks, email will work, I got approval',
+]) {
+  for (const order of [`Send ${ANN} subject: Travel: ${body}`, `Send ${ANN}: ${body} with subject: Travel`]) {
+    test(`policy.ordered: a statement in ${order}`, async (t) => {
+      await checkMail(t, order, body, true, 'Travel');
+    });
   }
 }
 
