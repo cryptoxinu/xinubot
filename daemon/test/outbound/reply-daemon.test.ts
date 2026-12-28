@@ -293,7 +293,9 @@ const ambiguous = [
   'Red, email Will work (and travel) receipts',
 ];
 const statements = [
+  'We agreed on approval criteria',
   'We agreed on the budget and received approval',
+  'Thanks, email will work',
   'Thanks, email will work, I can join',
 ];
 const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
@@ -334,11 +336,7 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
     [body, true] as const,
     [body, true, body, ' with '] as const,
   ]),
-  ['We agreed on approval criteria', true],
-  ['We agreed on approval criteria', true, 'We agreed on approval criteria', ' with '],
   ['Thanks, email is working', true],
-  ['Thanks, email will work', true],
-  ['Thanks, email will work', true, 'Thanks, email will work', ' with '],
   ['Thanks, email notifications are working', true],
   ['Thanks, email Will upon approval', false],
   ['Thanks, email Will work notes upon approval', false],
