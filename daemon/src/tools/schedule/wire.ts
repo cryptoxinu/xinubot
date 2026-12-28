@@ -55,18 +55,22 @@ function replacesForm(r: Reader, cardId: string, q: FormKept, x: Reminder): bool
        ORDER BY c.rowid DESC LIMIT 1`,
     )
     .get([`aut:${q.asked.bot}/${x.slug}`, cardId, REMINDER_MADE]);
-  if (notice !== undefined) {
-    if (notice['newer'] !== 1) return false;
-    return notice['run_id'] !== q.runId || (q.a.trigger.kind === 'once' && q.a.trigger.at === x.nextAt);
-  }
-  // A reminder made directly in the app has no line in the talk. Its first announcement marks creation.
+  const sameTime = q.a.trigger.kind === 'once' && q.a.trigger.at === x.nextAt;
+  if (notice?.['newer'] === 1) return notice['run_id'] !== q.runId || sameTime;
+
+  // An app creation has no notice. An edit keeps the old notice, but can move the reminder
+  // onto the very time being confirmed. Holds announce the same version again.
+  const id = { bot: q.asked.bot, slug: x.slug };
+  const version = sameTime && x.every === undefined ? readStored(r, id).approvedVersion : null;
+  if (notice !== undefined && (version === null || version <= 1)) return false;
   return (
     r
       .prepare(
-        `SELECT min(e.seq) > ${shownAt('?1', '?2')} AS newer FROM events e
-         WHERE e.type = 'automation.changed' AND e.payload ->> '$.bot' = ?3 AND e.payload ->> '$.slug' = ?4`,
+        `SELECT min(e.seq) > nullif(${shownAt('?1', '?2')}, 0) AS newer FROM events e
+         WHERE e.type = 'automation.changed' AND e.payload ->> '$.bot' = ?3 AND e.payload ->> '$.slug' = ?4
+           AND (?5 IS NULL OR e.payload ->> '$.approvedVersion' = ?5)`,
       )
-      .get([q.threadId, cardId, q.asked.bot, x.slug])?.['newer'] === 1
+      .get([q.threadId, cardId, q.asked.bot, x.slug, version])?.['newer'] === 1
   );
 }
 
