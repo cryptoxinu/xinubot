@@ -29,10 +29,11 @@ import {
   several,
   shownOf,
 } from './counted.ts';
+import { isAnyGone } from './gone.ts';
 import type { KeptMessage } from './index.ts';
 import { Reach } from './reach.ts';
 import { type OldChat, type OldMessage, chatsIn } from './recognise.ts';
-import { SparseKeys, openingOf } from './sparse.ts';
+import { IdentityLimit, SparseKeys, openingOf } from './sparse.ts';
 import type { ChatStore } from './store.ts';
 
 /** So much text goes into one transaction, and lets the others have their turn. */
@@ -187,10 +188,14 @@ export class OldChats {
     this.counted.set(f.entry.path, { chats: [], beyond: count });
     return this.#overLimit(f, count);
   }
-  #overLimit(f: Sorted, count: number): ReportItem {
-    const note = 'the newest ones come first, and there was no more room';
+  #overLimit(f: Sorted, count: number, unchecked = false): ReportItem {
+    const note = unchecked
+      ? 'I could not check all earlier deletions within the search limit, so I left this file out'
+      : 'the newest ones come first, and there was no more room';
     const about = aboutOf(f);
-    return skip({ ...about, notes: [...about.notes, several(count)] }, 'over_limit', note);
+    const item = skip({ ...about, notes: [...about.notes, several(count)] }, 'over_limit', note);
+    if (unchecked) this.#inPart.add(item);
+    return item;
   }
 
   get marks(): string[] {
@@ -229,7 +234,7 @@ export class OldChats {
       const seen = counted.get(f.entry.path);
       if (seen !== undefined && seen.chats.length === 0 && seen.beyond > 0) {
         this.sum.leftOut += seen.beyond;
-        return Promise.resolve(this.#overLimit(f, seen.beyond));
+        return Promise.resolve(this.#overLimit(f, seen.beyond, seen.unchecked));
       }
       bytes += f.entry.size;
       if (bytes > LIMITS.chats) return Promise.resolve(this.#noRoom(f, seen));
@@ -409,6 +414,12 @@ export class OldChats {
     try {
       return await this.#file(f, room, take);
     } catch (e) {
+      if (e instanceof IdentityLimit) {
+        if (this.#keeps) this.#isPartial = true;
+        this.sum.leftOut += e.count;
+        this.counted.set(f.entry.path, { chats: [], beyond: e.count, unchecked: true });
+        return this.#overLimit(f, e.count, true);
+      }
       const isBroken = this.#isShaping || !this.#keeps;
       this.#isShaping = false;
       // What the vault holds for messages that nobody writes any more goes again.
@@ -455,8 +466,7 @@ export class OldChats {
     if (room <= 0) return await take(f, [], talks.length);
     this.#sparse ??= this.#p.store().readTx((r) => new SparseKeys(r));
     if (!(await this.#sparse.check(talks, entry.path, dayOfName(entry.path), this.#p.space, this.#p.turn))) {
-      if (this.#keeps) this.#isPartial = true;
-      return await take(f, [], talks.length);
+      throw new IdentityLimit(talks.length);
     }
     const { chats, omitted } = await this.#named(f, talks);
     if (omitted && this.#keeps) this.#isPartial = true;
@@ -486,16 +496,23 @@ export class OldChats {
     return store().readTx((r) => {
       for (const mark of chatMarks(r, space, all)) this.#marks.add(mark);
       const ordinals = new Map<string, number>();
+      const families = new Map<string, string>();
+      const atOrdinal = (place: string, opening: string, n: number): string => {
+        const key = chats.keyOf(r, place, n === 0 ? opening : opening + n);
+        families.set(key, n === 0 ? key : chats.keyOf(r, place, opening));
+        return key;
+      };
       // Two in one file that begin alike are two.
       const keyOf = (place: string, begins: string): string => {
         const name = JSON.stringify([place, begins]);
         const n = ordinals.get(name) ?? 0;
         ordinals.set(name, n + 1);
-        return chats.keyOf(r, place, n === 0 ? begins : begins + n);
+        return atOrdinal(place, begins, n);
       };
       this.#retained ??= retainedLengths(r, space);
       const lengths = legacyLengths(r, space, this.#retained);
       const recovered = new Map<string, string[]>();
+      const hasDeletions = isAnyGone(r);
       const counted = this.#p.counted?.get(path)?.chats ?? [];
       const order = new Map(counted.map((c, i) => [c.key, i]));
       const keyed: Branch[] = all.map((c, index) => {
@@ -505,24 +522,31 @@ export class OldChats {
         const byPath = keyOf(path, begins);
         let idOpening = c.id === undefined || on === undefined ? null : begins;
         let byId = idOpening === null ? null : keyOf('', idOpening);
+        const sources = [byPath];
+        if (byId !== null) sources.push(byId);
         // An earlier export used the id without the file's day. Honour that key only when it exists.
         if (c.id !== undefined && first.on === undefined) {
           const undated = openingOf(c);
           const old = keyOf('', undated);
+          sources.push(old);
           if (order.has(old) || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) {
             byId = old;
             idOpening = undated;
           }
         }
         const marks = beginsOf(r, space, c, names[index] ?? '', lengths, day);
-        const missing = recovered.get(begins) ?? this.#sparse?.keys(path, c, day) ?? [];
-        recovered.set(begins, missing);
+        let missing = recovered.get(begins);
+        if (!missing) {
+          const heads = sources.map((key) => families.get(key)!);
+          missing = hasDeletions ? (this.#sparse?.keys(r, path, c, heads, all.length, day) ?? []) : [];
+          recovered.set(begins, missing);
+        }
         return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks, missing };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
       const protectedPrefixes = matchBranches(r, keyed, counted, ({ opening, idOpening }, n) => ({
-        byPath: chats.keyOf(r, path, opening + n),
-        byId: idOpening === null ? null : chats.keyOf(r, '', idOpening + n),
+        byPath: atOrdinal(path, opening, n),
+        byId: idOpening === null ? null : atOrdinal('', idOpening, n),
       }));
       const openings = new Map<string, readonly string[]>();
       for (const { byId, byPath, begins, omit } of keyed) {
@@ -530,7 +554,7 @@ export class OldChats {
         openings.set(byPath, begins);
         if (byId !== null) openings.set(byId, begins);
       }
-      chats.open(openings);
+      chats.open(openings, families);
       let omitted = 0;
       const named = all.flatMap<Named>((c, n) => {
         if (keyed[n]?.omit) {

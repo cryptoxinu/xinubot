@@ -21,6 +21,7 @@ export interface Span {
 /** `chat`: the short form of its key. */
 export interface Gone extends Span {
   chat: string;
+  alias?: boolean;
 }
 
 /** How such a digest begins in a line of the ledger. */
@@ -54,11 +55,12 @@ export function goneIn(digests: readonly string[]): Gone[] {
 
 export function putGone(t: Tx, tombstoneId: string, all: readonly Gone[], now: number): void {
   const put = t.prepare(
-    `INSERT INTO imported_chats_gone (tombstone_id, chat, from_position, to_position, created_at) VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO imported_chats_gone (tombstone_id, chat, from_position, to_position, created_at, is_alias)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT DO UPDATE SET to_position = iif(to_position IS NULL OR excluded.to_position IS NULL, NULL,
        max(to_position, excluded.to_position))`,
   );
-  for (const { chat, from, to } of all) put.run([tombstoneId, chat, from, to, now]);
+  for (const { chat, from, to, alias } of all) put.run([tombstoneId, chat, from, to, now, alias ? 1 : 0]);
 }
 
 const spanIn = (x: Row): Span => ({

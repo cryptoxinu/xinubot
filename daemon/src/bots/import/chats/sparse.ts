@@ -32,10 +32,12 @@ function ledgerKeys(r: Reader): Set<string> {
       SELECT id, substr(ref, 5, 24) AS chat FROM refs WHERE ref GLOB 'och:*'
     )
     SELECT DISTINCT g.chat FROM imported_chats_gone g
-    WHERE g.tombstone_id IN (SELECT id FROM uncertain_import)
+    WHERE g.is_alias = 0 AND NOT EXISTS (
+      SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g' AND i.said_family IS NOT NULL
+    ) AND (g.tombstone_id IN (SELECT id FROM uncertain_import)
        OR (g.to_position IS NOT NULL AND g.tombstone_id IN (SELECT id FROM uncertain_message))
        OR (g.tombstone_id, g.chat) IN (SELECT id, chat FROM explicit)
-       OR EXISTS (SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g')`);
+       OR EXISTS (SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g'))`);
   return new Set(rows.all().map((row) => String(row['chat'])));
 }
 
@@ -62,6 +64,15 @@ function lastOrdinal({ id, said }: OldChat): number {
 
 const YIELD_AFTER = 2_000;
 
+export class IdentityLimit extends Error {
+  readonly count: number;
+
+  constructor(count: number) {
+    super('Conversation lookup limit reached');
+    this.count = count;
+  }
+}
+
 /** Recover sparse ledger keys. Keep matches by opening for the rest of the folder,
  * including a second file with the same id. Never run a database query per possible ordinal. */
 export class SparseKeys {
@@ -71,6 +82,9 @@ export class SparseKeys {
   readonly #keyed: (text: string) => string;
   // Charge the fixed-size digest work, not a long path on every ordinal.
   #room = Math.floor(LIMITS.chatsCounted / 64);
+  // One export can have many copies of the same opening in separate files.
+  // Bound the number of database rows examined, independently of legacy probes.
+  #rows = 4 * LIMITS.chatCount;
 
   constructor(r: Reader) {
     this.#missing = ledgerKeys(r);
@@ -155,11 +169,26 @@ export class SparseKeys {
     return true;
   }
 
-  keys(path: string, chat: OldChat, day?: string): string[] {
-    if (this.#found.size === 0) return [];
+  keys(
+    r: Reader,
+    path: string,
+    chat: OldChat,
+    families: string[],
+    count: number,
+    day?: string,
+  ): string[] {
+    // Count limits can leave any number of holes. Include *retained* keys as
+    // well as removed ones, so a verified sibling can outrank a blank.
+    const indexed = r
+      .prepare('SELECT key FROM import_items WHERE said_family IN (SELECT value FROM json_each(?)) LIMIT ?')
+      .all([JSON.stringify(families), this.#rows + 1])
+      .map((row) => String(row['key']));
+    if (indexed.length > this.#rows) throw new IdentityLimit(count);
+    this.#rows -= indexed.length;
+    if (this.#found.size === 0) return indexed;
     const opening = openingOf(chat, day);
     const keys = (source: string, base: string) => this.#found.get(nameOf(source, base)) ?? [];
-    const own = keys(path, opening);
+    const own = [...indexed, ...keys(path, opening)];
     if (chat.id === undefined) return own;
     const earlier = day !== undefined && chat.said[0]?.on === undefined ? keys('', openingOf(chat)) : [];
     return [...own, ...keys('', opening), ...earlier];

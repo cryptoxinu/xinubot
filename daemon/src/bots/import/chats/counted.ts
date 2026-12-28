@@ -20,16 +20,17 @@ export interface SeenFile {
   chats: readonly SeenChat[];
   /** So many more of them, the oldest ones, had no room. */
   beyond: number;
+  unchecked?: true;
 }
 /** Each file in which conversations may stand by its path, also one without any. */
 export type Counted = ReadonlyMap<string, SeenFile>;
 export const NOTHING_SEEN: SeenFile = { chats: [], beyond: 0 };
 
 type Line = [key: string, count: number, digest: string, name: string, begins?: readonly string[]];
-type Written = Record<string, { chats: Line[]; beyond: number }>;
+type Written = Record<string, { chats: Line[]; beyond: number; unchecked?: true }>;
 export const asCounted = (counted: Counted): JsonObject => ({
   counted: Object.fromEntries(
-    [...counted].map(([path, { chats, beyond }]) => [
+    [...counted].map(([path, { chats, beyond, unchecked }]) => [
       path,
       {
         chats: chats.map((c) => [
@@ -40,6 +41,7 @@ export const asCounted = (counted: Counted): JsonObject => ({
           ...(c.begins === undefined ? [] : [[...c.begins]]),
         ]),
         beyond,
+        ...(unchecked ? { unchecked } : {}),
       },
     ]),
   ),
@@ -48,7 +50,7 @@ export const asCounted = (counted: Counted): JsonObject => ({
 export function countedIn({ counted }: JsonObject): Counted | null {
   if (counted === undefined) return null;
   return new Map(
-    Object.entries(counted as Written).map(([path, { chats, beyond }]) => [
+    Object.entries(counted as Written).map(([path, { chats, beyond, unchecked }]) => [
       path,
       {
         chats: chats.map(([key, count, digest, name, begins]) => ({
@@ -56,6 +58,7 @@ export function countedIn({ counted }: JsonObject): Counted | null {
           ...(begins === undefined ? {} : { begins }),
         })),
         beyond,
+        ...(unchecked ? { unchecked } : {}),
       },
     ]),
   );

@@ -129,8 +129,8 @@ function whereverItStands(r: Reader, all: readonly Gone[]): Gone[] {
     all.map((g) => g.chat),
     lengths,
   );
-  const aliases = all.flatMap((g) => [g, ...(names.get(g.chat) ?? []).map((chat) => ({ ...g, chat }))]);
-  return [...lengths, ...aliases];
+  const aliases = all.flatMap((g) => (names.get(g.chat) ?? []).map((chat) => ({ ...g, chat })));
+  return [...all, ...[...lengths, ...aliases].map((g) => ({ ...g, alias: true }))];
 }
 
 /**
