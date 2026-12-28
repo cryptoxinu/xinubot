@@ -44,10 +44,12 @@ const plain = (x: string): string => x.replaceAll('\\', '');
 const turns = (seen: Seen): Turn => {
   const [described, ...edits] = resultsIn(seen).map(plain);
   if (described === undefined) return calls('sheet', { op: 'describe', source });
-  const isTwice = JSON.stringify(seen.blocks).includes(TWICE);
+  const request = JSON.stringify(seen.blocks);
+  const isTwice = request.includes(TWICE);
   if (edits.length >= (isTwice ? 2 : 1)) return says('I have said what I know of it.');
   const [, baseTag = ''] = /"tag":"([0-9a-f]{64})"/.exec(described) ?? [];
-  const [, again] = /again: "(\w+)"/.exec(edits.at(-1) ?? '') ?? [];
+  const replay = /Repeat (dce_\w{26})/.exec(request)?.[1];
+  const [, again = replay] = /again: "(\w+)"/.exec(edits.at(-1) ?? '') ?? [];
   const more = again === undefined ? {} : { again };
   return calls('sheet', { op: 'edit', source, baseTag, changes: [append], ...more });
 };
@@ -152,6 +154,7 @@ for (const used of [false, true])
     const { d, sheet, key, disk, id } = x;
     x.opens();
     assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
+    const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
     if (used) {
       assert.equal(await d.ask(await d.thread(), TWICE), 'succeeded');
       assert.equal(milk(sheet), 2, toldBy(d));
@@ -162,6 +165,11 @@ for (const used of [false, true])
     const [set = ''] = setsIn(disk);
     const n = await restored(t, x, set);
     assert.equal(stateOf(n, id), 'confirmed');
+    if (used) {
+      assert.equal(await n.ask(await n.thread(), `Repeat ${edit}`), 'succeeded');
+      assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(n));
+      assert.match(toldBy(n), /nothing to repeat/);
+    }
     assert.equal(await n.ask(await n.thread(), MILK), 'succeeded');
     const expected = used ? 3 : 1;
     assert.deepEqual([sheet.batches.length, milk(sheet)], [expected, expected], toldBy(n));
