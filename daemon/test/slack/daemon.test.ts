@@ -364,10 +364,13 @@ test('daemon.slack_retry: a queued mention waits for membership and starts once'
   assert.equal(queued['state'], 'due');
   assert.equal(typeof queued['unknown_since'], 'number');
   assert.equal(queued['run_id'], null);
+  x.next.push(call('send_card', { op: 'text', markdown: 'Dana has a question.' }), says('Done.'));
   membership(true);
   await d.waited(MINUTE + 1000);
-  await until('the same firing finishes', () => occurrences()[0]?.['state'] === 'done');
-  assert.equal(typeof occurrences()[0]?.['run_id'], 'string');
+  await until('the retry to finish', () =>
+    occurrences().some((o) => o['state'] !== 'due' && o['state'] !== 'running'),
+  );
+  assert.equal(occurrences()[0]?.['state'], 'done');
   const later = there.say('C0TEAM', OWNER, 'Done');
   await d.waited(MINUTE + 1000);
   await until('another look', () => place() === later.ts);
@@ -375,6 +378,8 @@ test('daemon.slack_retry: a queued mention waits for membership and starts once'
     occurrences().map((o) => o['id']),
     [queued['id']],
   );
+  assert.equal(d.rows("SELECT id FROM runs WHERE automation = 'watch'").length, 1);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
   assert.ok(there.asked.some((a) => a.method === 'conversations.replies' && a.args['ts'] === post.ts));
 });
 
