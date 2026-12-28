@@ -451,7 +451,10 @@ test('digest.uncertain: a refused membership check cannot settle or discard a ca
   await assert.rejects(x.soon(x.slackPort.unread.checked(run, cardOf([]))), /Slack/);
   await assert.rejects(x.soon(x.slackPort.unread.read(run, idOf(state))), /Slack/);
   const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(state)));
-  assert.deepEqual(digest.threads.map((th) => th.channelId), ['C82000']);
+  assert.deepEqual(
+    digest.threads.map((th) => th.channelId),
+    ['C82000'],
+  );
 });
 
 test('digest.rejoin: a previous reopening no longer counts after departure with read access', async (t) => {

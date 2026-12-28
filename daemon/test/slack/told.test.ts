@@ -117,9 +117,9 @@ test('digest.quiet_limit: the daemon reports a gap beyond the owner’s replies 
   const asked = d.script.seen.length;
   await app.run('slack');
   await until('the look has ended', () =>
-    d.rows("SELECT state FROM occurrences WHERE automation = 'slack'").some((o) =>
-      !['due', 'running'].includes(String(o['state'])),
-    ),
+    d
+      .rows("SELECT state FROM occurrences WHERE automation = 'slack'")
+      .some((o) => !['due', 'running'].includes(String(o['state']))),
   );
   const rows = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
   assert.equal(rows.length, 1);
