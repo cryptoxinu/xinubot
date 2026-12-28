@@ -56,7 +56,7 @@ struct ConversationsPage: View {
       }
       if let id = choices.lookupID(for: words) {
         WordButton("Look up this ID in Slack", id: "conversations.lookup") {
-          await flow.findConversation(id)
+          Task { await flow.findConversation(id) }
         }
       } else if !choices.incomplete,
         Self.order.allSatisfy({ choices.places(now: $0, named: words).isEmpty })
