@@ -268,6 +268,7 @@ export function notesTool(p: NotesToolParts): Tool {
 
   /** A card with the text and the share sheet. Only the owner knows whether it was saved. */
   function handOver(a: { text: string }, ctx: ToolContext): ToolResult {
+    if (a.text.trim() === '') throw new XinuError('invalid_argument', 'there is no text to save in Notes');
     p.mayMakeCard(ctx.runId);
     const cardId = ctx.cards.create('text', { markdown: a.text, saveIn: 'notes' });
     const says =

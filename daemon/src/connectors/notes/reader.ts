@@ -4,7 +4,8 @@ import { findRow } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { NotesQuestion, OwnerNotes } from '../../gateway/notes.ts';
-import type { NotesScope } from '../../policy/notes-items.ts';
+import { sameJson } from '../../policy/case.ts';
+import { type NotesScope, scopeValue } from '../../policy/notes-items.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import { type AccountWork, accountsOf } from '../shared/account-work.ts';
@@ -68,11 +69,7 @@ export class NotesReader {
   ask(a: Account, question: Bare, by: Asker): Promise<NotesAnswer> {
     return this.#p.work.at(
       a,
-      async (c) => {
-        const scope = this.scope(a);
-        const said = await this.#said(scope, question, { ...by, signal: c.signal ?? by.signal });
-        return onlySigned(said, scope);
-      },
+      (c) => this.#said(a, question, { ...by, signal: c.signal ?? by.signal }),
       { signal: by.signal, binding: by.binding },
     );
   }
@@ -81,17 +78,19 @@ export class NotesReader {
   look(a: Account, by: Asker): Promise<NotesAnswer> {
     return this.#p.work.at(
       a,
-      (c) => this.#said(this.scope(a), { what: 'look' }, { ...by, signal: c.signal ?? by.signal }, true),
+      (c) => this.#said(a, { what: 'look' }, { ...by, signal: c.signal ?? by.signal }, true),
       { signal: by.signal, binding: by.binding },
     );
   }
 
   async #said(
-    { mac, accounts, folders }: NotesScope,
+    a: Account,
     question: Bare,
     { threadId, signal }: Pick<Asker, 'threadId' | 'signal'>,
     everyFolder = false,
   ): Promise<NotesAnswer> {
+    const scope = this.scope(a);
+    const { mac, accounts, folders } = scope;
     const said = await this.#p.notes().ask({
       ...{ mac: mac.id, threadId, signal },
       question: {
@@ -117,7 +116,11 @@ export class NotesReader {
       default:
     }
     const { reason } = said;
-    if (reason === undefined) return said;
+    if (reason === undefined) {
+      if (!sameJson(scopeValue(scope), scopeValue(this.scope(a))))
+        throw new XinuError('superseded', 'which notes may be read changed during this question');
+      return onlySigned(said, everyFolder ? { mac, accounts } : scope);
+    }
     switch (reason) {
       case 'refused':
         throw new ConnectionError('host_permission');

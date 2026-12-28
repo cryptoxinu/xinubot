@@ -13,14 +13,37 @@ export const APPLE_NOTES = 'apple_notes';
 export const signedScope = (r: Reader, account: string): NotesScope | null =>
   scopeIn(signedItem(r, 'thing_setting', notesKey(account)));
 
-function check(r: Reader, { key, value }: ChangedItem): void {
+/** The Notes accounts on this Mac already used by another connection, including choices on the same sheet. */
+export function accountsOfOthers(
+  r: Reader,
+  account: string,
+  mac: string,
+  all: readonly ChangedItem[] = [],
+): ReadonlySet<string> {
+  const rows = r
+    .prepare("SELECT id FROM accounts WHERE kind = ? AND id <> ? AND state <> 'removing'")
+    .all([APPLE_NOTES, account]);
+  const scopes = rows.flatMap((x) => signedScope(r, String(x['id'])) ?? []);
+  for (const { key, value } of all) {
+    const other = notesIn(key);
+    if (other === null || other === account) continue;
+    const scope = scopeIn(value);
+    if (scope !== null) scopes.push(scope);
+  }
+  return new Set(scopes.filter((s) => s.mac.id === mac).flatMap((s) => s.accounts.map((x) => x.id)));
+}
+
+function check(r: Reader, { key, value }: ChangedItem, all: readonly ChangedItem[]): void {
   const account = notesIn(key);
   if (account === null) throw new XinuError('invalid_argument', 'there is no such setting');
   if (value === null) return;
-  if (scopeIn(value) === null)
-    throw new XinuError('invalid_argument', 'this does not say which notes, on which Mac');
+  const scope = scopeIn(value);
+  if (scope === null) throw new XinuError('invalid_argument', 'this does not say which notes, on which Mac');
   if (findRow(r, account)?.kind !== APPLE_NOTES)
     throw new XinuError('invalid_argument', 'there is no such connection to Notes');
+  const others = accountsOfOthers(r, account, scope.mac.id, all);
+  if (scope.accounts.some((a) => others.has(a.id)))
+    throw new XinuError('invalid_argument', 'these notes are already connected on this Mac');
 }
 
 /**

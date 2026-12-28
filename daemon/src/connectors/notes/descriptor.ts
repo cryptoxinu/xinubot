@@ -9,7 +9,6 @@ import type {
   Credentials,
   Proved,
 } from '../../connections/types.ts';
-import type { Reader } from '../../engine/rows.ts';
 import type { NotesMac, NotesSaid, OwnerNotes } from '../../gateway/notes.ts';
 import { sameJson } from '../../policy/case.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
@@ -19,7 +18,7 @@ import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { MAC_STEP, NOTES_GUIDE } from './guide.ts';
-import { APPLE_NOTES, signedScope } from './signing.ts';
+import { APPLE_NOTES, accountsOfOthers, signedScope } from './signing.ts';
 import {
   NO_ACCOUNT,
   NO_MAC,
@@ -153,10 +152,11 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
         const missing = await found(a, c);
         return missing === null ? {} : { missing };
       }
-      const isSigned = store().readTx(
-        (r) => signedScope(r, a.id) !== null && p.changes().offered(r, aboutOf(a.id)) === null,
-      );
-      return isSigned ? {} : { missing: SIGN_FIRST };
+      if (store().readTx((r) => p.changes().offered(r, aboutOf(a.id))) !== null)
+        return { missing: SIGN_FIRST };
+      if (signedOf(a) !== null) return {};
+      // Another signature can lapse this sheet. Look again before offering what is still available.
+      return { missing: (await found(a, c)) ?? SIGN_FIRST };
     },
     // Notes tells nobody whose account it is, so two Macs of one person are two connections.
     identity: () => Promise.resolve(null),
@@ -188,13 +188,4 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
 export function forgetNotes(t: Tx, p: Pick<DescriptorParts, 'changes'>, account: string): void {
   dropSettings(t, [notesKey(account)]);
   p.changes().offer(t, aboutOf(account), []);
-}
-
-/** The accounts of that Mac which other connections read, so that no note is in two spaces. */
-function accountsOfOthers(r: Reader, account: string, mac: string): ReadonlySet<string> {
-  const rows = r
-    .prepare("SELECT id FROM accounts WHERE kind = ? AND id <> ? AND state <> 'removing'")
-    .all([APPLE_NOTES, account]);
-  const scopes = rows.flatMap((x) => signedScope(r, String(x['id'])) ?? []);
-  return new Set(scopes.filter((s) => s.mac.id === mac).flatMap((s) => s.accounts.map((x) => x.id)));
 }

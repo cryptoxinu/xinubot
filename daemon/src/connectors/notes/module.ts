@@ -5,6 +5,7 @@ import { registerSystemJob } from '../../engine/registry.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { NOTES_KEYS, notesIn } from '../../policy/notes-items.ts';
+import { itemsInForce } from '../../policy/signed-items.ts';
 import type { Store } from '../../store/index.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
@@ -73,14 +74,10 @@ export function notesModule(): DaemonModule {
       registerSystemJob('notes.tidy', 'daily@04:40', () =>
         Promise.resolve(
           store().tx((t) => {
-            // One that never worked is taken away without a word to anybody.
-            const left = t
-              .prepare(
-                `SELECT DISTINCT key FROM policy_items WHERE kind = 'thing_setting' AND state = 'in_force'
-                   AND substr(key, 1, ?) = ?`,
-              )
-              .all([NOTES_KEYS.length, NOTES_KEYS])
-              .flatMap((x) => notesIn(String(x['key'])) ?? []);
+            // A rule known only to Xinu Host has no date. It was already cleared here.
+            const left = itemsInForce(t, 'thing_setting')
+              .filter((i) => i.since > 0 && i.key.startsWith(NOTES_KEYS))
+              .flatMap((i) => notesIn(i.key) ?? []);
             for (const id of left) if (findRow(t, id) === null) forgetNotes(t, { changes }, id);
           }),
         ),
