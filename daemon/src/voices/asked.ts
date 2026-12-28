@@ -64,7 +64,8 @@ const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
 const MINE = `(?:my ${QUALIFIED}|(?:(?:a|an|the) )?${QUALIFIED} (?:directly )?from me\\b)`;
 const APPROVAL = new RegExp(`\\b${MINE}`, 'iu');
 const REQUIRED = new RegExp(`\\b${MINE} (?:first|(?:is |will be )?(?:needed|required))\\b`, 'iu');
-const EXPECTS = /\b(?:after|once|when|if|until|with|without|upon|pending|need|require|get|obtain|wait for|ask for|must have)\b/iu;
+const EXPECTS =
+  /\b(?:after|once|when|if|until|with|without|upon|pending|need|require|get|obtain|wait for|ask for|must have)\b/iu;
 
 // Split at the request, never at a comma or “and” between objects. An embedded
 // “if” belongs to the question and cannot start a condition on the send.
