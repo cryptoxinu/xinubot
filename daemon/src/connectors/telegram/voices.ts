@@ -8,6 +8,7 @@ import type {
   Recipient,
   ThreadRef,
 } from '../../voices/types.ts';
+import { unanswered } from '../../voices/unanswered.ts';
 import { sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { TelegramMessage } from './backend.ts';
@@ -59,6 +60,7 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       },
       newest: { id: newest.id, own: newest.sender === 'owner', at: newest.at, text: newest.text },
       newestIncomingId: items.find((m) => m.sender !== 'owner')?.id ?? null,
+      unanswered: unanswered(items.toReversed(), (m) => m.sender === 'owner').map((m) => m.text),
     };
   },
   async ownLast(account: VoiceAccount, to: string[]): Promise<string[]> {

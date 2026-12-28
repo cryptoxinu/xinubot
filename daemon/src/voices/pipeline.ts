@@ -8,7 +8,9 @@ import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { ModelChoice } from '../model-control/module.ts';
+import { heldBack } from '../outbound/words.ts';
 import { repliedToRule } from '../policy/registries.ts';
+import { asksWhoWrites } from '../runtime/who-writes.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -420,6 +422,7 @@ export class Pipeline {
       ...{ wrote: q.wrote, missing: w.missing, accepted: ownOf(w.voice).length, modelText: w.text },
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
       ...samplesIn(w, place.old),
+      ...asksWhoIn(excerpt, a),
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
@@ -673,6 +676,17 @@ const reasonOf = (text: string, learnt: Composed['learnt']): string =>
     : `${text}; ${learnt === 'these' ? 'as you changed the last one to them' : 'with what you changed lately'}`;
 const noteOf = (d: Draft, flag: DraftContext['flags'][number]): string | undefined =>
   d.context.notes.find((n) => n.flag === flag)?.text;
+
+/**
+ * They ask outright whether a person or a program writes to them, and the owner has not answered since. A model has written
+ * this draft, so whatever it says to that waits for the owner, with the question on its card (R-547, point 6).
+ */
+function asksWhoIn(excerpt: Excerpt | null, a: DraftArgs): Pick<DraftContext, 'asksWho' | 'notSent'> {
+  const question = excerpt?.unanswered.map(asksWhoWrites).findLast((q) => q !== null);
+  if (question === undefined || question === null) return {};
+  const why = heldBack(`They ask who is writing: “${question}”`);
+  return { asksWho: true, ...(a.intent === 'send_if_allowed' ? { notSent: why } : {}) };
+}
 
 /** What the owner chose for this conversation alone holds for the next draft in it (rule 3). */
 function chosenBefore(r: Reader, account: string, conversation: string | null): Chosen | null {

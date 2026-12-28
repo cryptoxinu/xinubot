@@ -114,6 +114,7 @@ function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
   const why = grantMaySend(d);
   if (why !== null)
     return { code: why === 'lint' || why === 'exemplars' ? 'voice_not_qualified' : 'needs_approval', why };
+  if (d.context.asksWho === true) return { code: 'needs_approval', why: 'who_writes' };
   const { flags, notes } = d.context;
   if (flags.includes('you_replied')) return { code: 'needs_approval', why: 'you_replied' };
   // The note alone stands there when the thread could not be read again.

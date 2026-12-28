@@ -49,6 +49,10 @@ both('thread.excerpt: the newest whole, without secrets, and who wrote it', asyn
   box.sent({ id: 'm-4', thread: 't-1', subject: 'Re: The offer', text: 'Fine.' });
   const after = await inTime(x, threads.excerpt(thread, 500));
   assert.deepEqual([after.newest.own, after.newestIncomingId], [true, 'm-3']);
+  // What nobody has answered yet, which a question about who writes is looked for in.
+  assert.equal(e.unanswered.length, 1);
+  assert.match(e.unanswered[0] ?? '', /^Eleven\./);
+  assert.deepEqual(after.unanswered, []);
   assert.deepEqual(await inTime(x, targets.answersTo(thread)), ['dana@firm-mail.example']);
   // Whichever mail of the thread is named, the newest one says it.
   assert.deepEqual(await inTime(x, targets.answersTo(threadOf(id, 't-1', 'm-1'))), [

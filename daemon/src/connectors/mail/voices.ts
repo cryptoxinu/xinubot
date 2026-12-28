@@ -11,6 +11,7 @@ import type {
   Recipient,
   ThreadRef,
 } from '../../voices/types.ts';
+import { unanswered } from '../../voices/unanswered.ts';
 import { confirmedAudience, parseHandle, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { asSent } from './as-sent.ts';
@@ -81,6 +82,7 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
         ),
       ].filter((h) => !ownOf(a).includes(h)),
       newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
+      unanswered: unanswered(all, isOwn).map(textOf),
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {

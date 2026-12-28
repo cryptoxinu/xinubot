@@ -205,6 +205,29 @@ test('sia.thread: an answer goes by the permission for its conversation', async 
   assert.deepEqual(x.channel.given, ['grant']);
 });
 
+test('sia.who_writes: whoever asks whether a person or a program writes hears from the owner, whatever they permitted', async (t) => {
+  const { x, thread, talk } = await withThread(t);
+  const at = x.clock.now();
+  talk.messages.push(
+    { id: 'm2', from: MIRA, at, text: 'Before that: am I talking to a bot?' },
+    { id: 'm3', from: MIRA, at, text: 'Hello?' },
+  );
+  const d = await answer(x, thread);
+  assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
+  assert.deepEqual(waiting(x, d), ['needs_owner', 'draft_review']);
+  assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why: 'who_writes' } });
+  const card = JSON.stringify(x.card(d).body);
+  assert.match(card, /did not send this by itself\. They ask who is writing: “Before that: am I talking to a bot\?”/);
+  assert.doesNotMatch(card, /asksWho/);
+  // The owner sends it, and has answered. The next answer goes as before.
+  await x.send(d);
+  await rest();
+  assert.equal(x.service.done.length, 1);
+  talk.messages.push({ id: 'm4', from: null, at, text: 'It is me.' }, { id: 'm5', from: MIRA, at, text: 'Good. And the plan?' });
+  const next = await answer(x, thread);
+  assert.equal(x.states(next)[0], 'sent');
+});
+
 const MOVED: [what: string, why: string, does: (x: OutboundTest, talk: FixtureThread) => void][] = [
   [
     'that is asked for at another address',

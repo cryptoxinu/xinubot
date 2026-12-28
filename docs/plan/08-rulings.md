@@ -7849,7 +7849,9 @@ L42e builds and measures it; every lane holds it.
 6. **Asked outright whether a person or a program is writing** (on a phone call it says yes, R-643), the bot never denies
    being a program and makes no claim of its own. The question goes to the owner at once, with a field for an answer that
    is sent as written, and "Take over" beside it. Until then the bot goes on with the matter. If the other side will not
-   go on without an answer, it waits for the owner.
+   go on without an answer, it waits for the owner. A message that would go out under a permission is held for this at the
+   one place that all of them pass (`keptFor`, `sia.who_writes`): while the question is unanswered in the thread, only the
+   owner's Send sends an answer there, and the card quotes the question.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the

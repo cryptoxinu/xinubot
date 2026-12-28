@@ -3,6 +3,7 @@ import type { Account, Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
 import type { Account as VoiceAccount, Excerpt, Recipient, ThreadRef } from '../../voices/types.ts';
+import { unanswered } from '../../voices/unanswered.ts';
 import { objectIn, listIn, textIn } from '../shared/api-reader.ts';
 import { confirmedAudience, sourceRef } from '../shared/handles.ts';
 import { cutText } from '../mail/message.ts';
@@ -94,6 +95,7 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
       newest: { id: newest.ts, own: newest.isOwn, at: newest.at, text: newest.text },
       people: [ref.conversation],
       newestIncomingId: all.findLast((m) => !m.isOwn)?.ts ?? null,
+      unanswered: unanswered(all, (m) => m.isOwn).map((m) => m.text),
     };
   },
   /** What the owner wrote last in this thread, and else in this conversation. */

@@ -6,6 +6,7 @@ import type { DaemonModule } from '../../src/host.ts';
 import { cutTo } from '../../src/voices/exemplars.ts';
 import { type Sender, bytesOf, registerSender } from '../../src/outbound/senders.ts';
 import { registerPeopleSource, registerTargetBuilder, registerThreadSource } from '../../src/voices/ports.ts';
+import { unanswered } from '../../src/voices/unanswered.ts';
 import type { Account, Attachment, Excerpt, Recipient, ThreadRef } from '../../src/voices/types.ts';
 import { Counting } from '../support/counting.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -95,6 +96,7 @@ export class FixtureChannel {
         ...(t.people.length === 0 ? {} : { people: t.people }),
         newest: { id: newest.id, own: newest.from === null, at: newest.at, text: newest.text },
         newestIncomingId: t.messages.findLast((m) => m.from !== null)?.id ?? null,
+        unanswered: unanswered(t.messages, (m) => m.from === null).map((m) => m.text),
       };
     });
   }

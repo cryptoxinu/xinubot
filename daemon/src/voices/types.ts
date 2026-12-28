@@ -210,6 +210,8 @@ export interface Excerpt {
   people?: string[];
   /** Of the whole thread, not of the part that fits. Null: everything there is the owner's own. */
   newestIncomingId: string | null;
+  /** What the others have written since the owner last did, the newest last. */
+  unanswered: string[];
 }
 
 export type DraftState = 'open' | 'prepared' | 'handed_off' | 'sending' | 'sent' | 'discarded' | 'expired';
@@ -299,6 +301,8 @@ export interface DraftContext {
   canSend?: CanSend;
   /** Why the last Send, of the owner or of a bot, did not go, for the card. An edit ends it, and so does the next Send. */
   notSent?: string;
+  /** They ask outright whether a person or a program writes here, so only the owner sends this answer (R-547, point 6). */
+  asksWho?: true;
   /** What stood in its way: the ids of earlier copies that may have gone. It ends with `notSent`. */
   copies?: string[];
   /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
