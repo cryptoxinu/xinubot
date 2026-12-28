@@ -241,13 +241,16 @@ test('x.review: matching replies identify the published reply before the owner m
   check(two, { replyTo: { postId: second.id, author } });
   check(edit, { edits: own.id });
   check(post, { newPost: true });
-  assert.deepEqual(page.posts?.find((p) => p.postId === published.id), {
-    postId: published.id,
-    text: TEXT,
-    url: `https://x.com/${x.me.handle}/status/${published.id}`,
-    at: published.at,
-    replyToPostId: '13',
-  });
+  assert.deepEqual(
+    page.posts?.find((p) => p.postId === published.id),
+    {
+      postId: published.id,
+      text: TEXT,
+      url: `https://x.com/${x.me.handle}/status/${published.id}`,
+      at: published.at,
+      replyToPostId: '13',
+    },
+  );
   assert.deepEqual([x.card(one).state, x.card(two).state], ['open', 'open']);
   const booked = x.booked();
   await review(tablet, x.account, confirm(page, [two]));
