@@ -10515,7 +10515,8 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 6. **An event that does not say for whom its chip was is shown to nobody.** Nothing is concluded from older ones.
 7. **"Always" ends with the key that signed it, and the owner is told once** (`vault_device_gone`). A key that may count
    again, as while Xinu Host is silent, ends nothing. What a device signed that was never the owner's is not offered to
-   them as what they chose before.
+   them as what they chose before. Xinu Host can still open such a thing, so when no device opens the vault and a new key
+   begins it again, that key opens it.
 8. **What a device left that was never the owner's is counted apart** (`notYours`), and the notice says where it came from.
    Throwing it away comes first, unseen and without a signature. Showing it stays possible, by signature. What the owner
    gave as well, on any device of theirs, is theirs and never among these.
