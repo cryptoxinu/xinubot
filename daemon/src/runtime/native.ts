@@ -100,6 +100,8 @@ export interface NativeParts extends CompactionParts {
 const AFTER_REFUSAL = 0.75;
 /** Of the room for a message, what the owner is told, as another may be made of longer characters. */
 const TOLD_ROOM = 0.9;
+/** Characters. With less than this the message is not what is too long. */
+const LEAST_ROOM = 200;
 /** Without the owner's own words in front, notes and the recent end get no more than what is left. */
 const START = ['log', 'owner', 'recent'] as const;
 
@@ -595,6 +597,12 @@ export class NativeRuntime implements AgentRuntime {
     const letters = plainText(blocks).length;
     const room = Math.max(...known.map((r) => this.#measure(turn, this.#info(turn.known, r)).free));
     const maxChars = roundDown((room * TOLD_ROOM * letters) / Math.max(1, own));
+    // The texts that stand before every message fill the window alone, so no shorter message would help.
+    if (maxChars < LEAST_ROOM) {
+      const names = [...new Set(known.map((r) => r.model))].join(' and ');
+      const message = `What this bot is told before every message is too long for ${names}, whatever you write. Choose a model that reads more at once, or shorten the bot's instructions, rules or memory.`;
+      return failed({ code, message, retryable: false, details: { ownText: true } });
+    }
     const message = `This message is too long for the models that are allowed here. It may have at most about ${maxChars.toLocaleString('en-US')} characters.`;
     return failed({ code, message, retryable: false, details: { maxChars } });
   }

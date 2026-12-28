@@ -172,8 +172,9 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
     requireNoValue(redactor(), path, text, inForce);
     return { ok: true };
   });
-  home.addCheck('bots/*/corrections.md', (path, text, inForce) => {
-    requireRoom(path, text, inForce ?? '');
+  home.addCheck('bots/*/corrections.md', (path, text, inForce, verb) => {
+    // What was there before comes back whole, also a list from before there was a limit.
+    if (verb !== 'revert') requireRoom(path, text, inForce ?? '');
     return { ok: true };
   });
   home.addCheck('bots/*/BOT.yaml', readBy(readBot));

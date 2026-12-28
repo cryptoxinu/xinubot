@@ -132,7 +132,10 @@ test('capture.patterns: whatever is left over, asks, denies or lies ahead is no 
   for (const said of ['paid nothing 5 euros', 'paid if the plumber comes 240 euros', 'paid 5 euros'])
     assert.equal(readBy(paid, said, spent), null, said);
   // The place of a name takes what stands there as it is, so nothing else may stand in it (R-689).
-  for (const said of ['paid lunch, call Ana 12 euros', 'paid lunch: call Ana 12 euros'])
+  for (const said of [
+    ...['paid lunch, call Ana 12 euros', 'paid lunch: call Ana 12 euros'],
+    'paid parking cancel the taxi 18 euros',
+  ])
     assert.equal(readBy(paid, said, spent), null, said);
 });
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { requireRoom, rulesText } from '../../src/bots/rules-text.ts';
+import { DEVICE } from '../support/temp-store.ts';
 import { type TeachDay, calls, decidesBy, says, teachDay } from '../support/teach-day.ts';
 
 const RULES = 'bots/primary/corrections.md';
@@ -75,6 +76,30 @@ test('rules.every_way: the list is held to its length however the file is writte
     );
   assert.doesNotThrow(() => put(4));
   assert.throws(() => put(5), { code: 'invalid_argument' });
+});
+
+test('rules.undo: a rule comes back into a list that was over its length before there was one', async (t) => {
+  const d = await day(t);
+  const lines = Array.from(
+    { length: 6 },
+    (_, i) => `- 09:30 [work] Rule ${i}: ${'x'.repeat(900)} {src: msg_1; origin: owner}\n`,
+  );
+  const home = d.host.port('homeRepo');
+  const put = (text: string, verb: 'edit' | 'revert' = 'edit'): string =>
+    d.store.tx(
+      (tx) =>
+        home.commitIn(tx, {
+          ...{ verb, origin: 'owner', actor: { kind: 'system', job: 'test' } },
+          files: [{ path: RULES, text }],
+        }).changeId,
+    );
+  // As a list that an older version has left: the check has never seen it.
+  put(lines.join(''), 'revert');
+  const gone = put(lines.slice(1).join(''));
+  assert.doesNotMatch(rulesOf(d), /Rule 0/);
+  await home.revert(gone, { kind: 'owner', deviceId: DEVICE });
+  assert.equal(rulesOf(d), lines.join(''));
+  assert.throws(() => put(`${lines.join('')}${lines[0]}`), { code: 'invalid_argument' });
 });
 
 test('rules.span: a text for somebody else is not kept with the sentences around it (BO-33)', async (t) => {

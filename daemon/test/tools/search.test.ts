@@ -198,6 +198,15 @@ test('tool_search.ordinary: ordinary requests find their tool among all those th
     return found.includes(wanted) ? [] : [`${said}: ${found.join()}`];
   });
   assert.deepEqual(wrong, []);
+  // These come first, for what stands first is what a model takes.
+  for (const [said, wanted] of [
+    ['ping me in two hours', 'schedule'],
+    ['nudge me in 10 minutes', 'schedule'],
+    ['block out Friday afternoon', 'calendar'],
+    ['block Monday morning', 'calendar'],
+    ['black out the names in this PDF', 'file_job'],
+  ] as const)
+    assert.equal(names(said, all, 1)[0], wanted, said);
   for (const [said] of ORDINARY) {
     const { found, ...answer } = answerOf(said, all, 5);
     const each = found.map(([f]) => f?.name);

@@ -7,7 +7,7 @@ const WORDS = {
   ask_secret: 'password card number code pin login secret credential type enter',
   bot_admin: 'new bot make create change soul personality assistant rename settings',
   calendar:
-    'calendar event meeting appointment agenda free busy slot invite invitation move cancel accept decline day week date',
+    'calendar event meeting appointment agenda free busy slot invite invitation move cancel accept decline day week date block afternoon morning evening monday tuesday wednesday thursday friday saturday sunday',
   web_check: 'verify fact claim quote source number prove',
   connections:
     'connect connected account service link google gmail outlook slack telegram login set up working broken',
@@ -22,7 +22,7 @@ const WORDS = {
   errand:
     'form fill apply application sign up register registration request booking book reserve submit online',
   file_job:
-    'convert export compress merge split combine compare rotate pages pdf recalculate black out redact searchable scan',
+    'convert export compress merge split combine compare rotate pages pdf recalculate blackout redact searchable scan',
   find_file: 'find where file document lease contract pdf drive folder attachment lost',
   finds:
     'noticed bill due unpaid owe promise waiting unanswered renewal parcel package delivery birthday follow up',
@@ -36,7 +36,7 @@ const WORDS = {
   places:
     'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',
   schedule:
-    'remind reminder alarm timer wake every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
+    'remind reminder ping nudge alarm timer wake hour minute every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
   sheet:
     'excel spreadsheet add up numbers table csv workbook sum total average column row cell chart formula google sheet calculate',
   skill: 'how way procedure teach learn recipe steps instruction rule',
