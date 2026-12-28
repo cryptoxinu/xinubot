@@ -145,11 +145,13 @@ final class SurfaceDesk {
   static func needs(_ roster: RosterContent) -> NeedsYou {
     let bots = bots(roster)
     let threads = Dictionary(
-      (roster.threads + roster.away).map { ($0.id, $0.thread.bot) }, uniquingKeysWith: { $1 })
+      (roster.threads + roster.away).map { ($0.id, $0.thread) }, uniquingKeysWith: { $1 })
     var entries: [NeedsYou.Entry] = []
     var hasOthers = false
     for card in roster.waiting {
-      guard let bot = threads[card.threadId].flatMap({ bots[$0] }) else {
+      guard let thread = threads[card.threadId], let bot = bots[thread.bot],
+        bot.spaces.contains(thread.space)
+      else {
         hasOthers = true
         continue
       }
