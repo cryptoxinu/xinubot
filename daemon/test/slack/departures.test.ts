@@ -160,6 +160,41 @@ for (const check of ['canSend', 'open']) {
   }
 }
 
+test('daemon.slack_answer: a DM left while its name loads stays out of the picker', async (t) => {
+  const { d, account, web } = await slackDaemon(t);
+  const { connector } = d.host.port('slack');
+  const a = d.store.readTx((r) => rowOf(r, account));
+  const name = Promise.withResolvers<void>();
+  let naming = false;
+  const channels = [{ id: 'D0DANA', is_im: true, user: DANA }, { id: 'C0TEAM', name: 'team' }];
+  web.set('slack.com/api/users.conversations', {
+    type: 'application/json',
+    body: JSON.stringify({ ok: true, channels }),
+  });
+  web.set('slack.com/api/users.info', async () => {
+    naming = true;
+    await name.promise;
+    return { type: 'application/json', body: JSON.stringify({ ok: true, user: { id: DANA } }) };
+  });
+  web.set('slack.com/api/conversations.info', {
+    type: 'application/json',
+    body: JSON.stringify({ ok: false, error: 'channel_not_found' }),
+  });
+  const list = connector.channelList(a);
+  try {
+    await until('the name lookup', () => naming);
+    assert.deepEqual(await connector.channelList(a, 'D0DANA'), { items: [], isWhole: true });
+  } finally {
+    name.resolve();
+  }
+  const { items, isWhole } = await list;
+  assert.deepEqual(
+    items.map((item) => item.id),
+    ['C0TEAM'],
+  );
+  assert.equal(isWhole, false);
+});
+
 test('daemon.slack_answer: a DM is confirmed before its name arrives', async (t) => {
   const x = await slackDaemon(t);
   const { d, account, web } = x;

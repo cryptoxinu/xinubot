@@ -77,6 +77,7 @@ for (const [reason, page] of [
   ['missing cursor', { channels: [{ id: 'C0PLAN' }], has_more: true }],
   ['contradictory membership', { channels: [{ id: 'C0PLAN', is_member: false }] }],
   ['invalid membership', { channels: [{ id: 'C0PLAN', is_member: 'true' }] }],
+  ['invalid archive flag', { channels: [{ id: 'C0PLAN', is_archived: 'true' }] }],
 ] as const) {
   test(`slack.partial_inventory: ${reason} leaves omitted rooms unresolved`, async (t) => {
     const x = await slackDaemon(t);
