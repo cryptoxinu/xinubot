@@ -1,9 +1,13 @@
 import Foundation
 import Observation
+import Synchronization
 import Testing
+import XinuDemo
 import XinuProtocol
+import XinuStore
 
 @testable import XinuPhone
+@testable import XinuSync
 
 @MainActor @Suite struct FollowDeskTests {
   private let suite = "followDesk.\(UUID().uuidString)"
@@ -68,6 +72,60 @@ import XinuProtocol
         return id
       }
     }
+  }
+
+  @Test func aPendingAddressReturnsAfterASnapshotWhileTheLinkStaysLive() async throws {
+    defer { clean() }
+    let demo = try await Demo(.empty)
+    await demo.client.start()
+    await demo.client.unlock()
+    guard case .open(let workspace) = demo.client.phase else {
+      Issue.record("The paired phone did not open")
+      return
+    }
+    try #require(await workspace.isLive(within: .seconds(5), while: { true }))
+    let phone = Phone()
+    phone.device = workspace.deviceId
+    let desk = FollowDesk(client: demo.client, defaults: try defaults(), screen: phone.screen)
+    let daemon = demo.daemon
+    func registrations() async -> [FakeDaemon.Seen] {
+      await daemon.seen.filter { $0.path == "/push/register" }
+    }
+    await daemon.turn {
+      $0.refusals["/push/register"] = ErrorBody(code: .conflict, message: "", retryable: false)
+    }
+    phone.follow(desk, id: "old", token: "aa")
+    await desk.look().value
+    let first = await registrations()
+    try #require(first.count == 1)
+
+    // No new token, tap, foreground visit or visible change of link to prompt another look.
+    let changed = Mutex(false)
+    let before = withObservationTracking { workspace.link } onChange: {
+      changed.withLock { $0 = true }
+    }
+    let generation = try await workspace.store.link().snapshotGeneration
+    try await workspace.store.askForSnapshot()
+    await daemon.turn {
+      $0.refusals["/push/register"] = nil
+      $0.cut(TransportError.closed(4409))
+    }
+    let limit = ContinuousClock.now + .seconds(5)
+    while await registrations().count == 1, ContinuousClock.now < limit { await Task.yield() }
+    let sent = await registrations()
+    #expect(try await workspace.store.link().snapshotGeneration == generation + 1)
+    #expect(before.isLive && workspace.link == before)
+    let linkChanged = changed.withLock { $0 }
+    #expect(!linkChanged)
+    #expect(sent.map(\.greeting) == [first[0].greeting, first[0].greeting + 1])
+    for request in sent {
+      let body = try JSONDecoder().decode(JSONObject.self, from: request.body)
+      #expect(request.device == workspace.deviceId)
+      #expect(body["kind"] == .string("live_activity"))
+      #expect(body["runId"] == .string("run_1"))
+      #expect(body["token"] == .string("aa"))
+    }
+    await workspace.close()
   }
 
   @Test func aPendingAddressGetsOneTryEachTimeTheSameDeviceGoesLive() async throws {

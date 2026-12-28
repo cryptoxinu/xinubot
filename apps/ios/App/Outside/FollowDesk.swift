@@ -73,8 +73,8 @@ final class FollowDesk {
     addresses = FollowedAddresses(defaults: defaults)
   }
 
-  convenience init(client: Client) {
-    self.init(defaults: .standard, screen: .system) {
+  convenience init(client: Client, defaults: UserDefaults = .standard, screen: Screen = .system) {
+    self.init(defaults: defaults, screen: screen) {
       guard case .open(let workspace) = client.phase, let app = Bundle.main.bundleIdentifier else {
         return nil
       }
