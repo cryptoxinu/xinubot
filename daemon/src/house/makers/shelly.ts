@@ -125,11 +125,15 @@ export const SHELLY: Coded = {
     return outputs.flatMap((k) => outputOf(device, k, objectOf(status[k]), objectOf(config[k])));
   },
   async act(ask, w): Promise<Done> {
-    const [, sort, n] = COMPONENT.exec(w.ref.slice(w.ref.indexOf('/') + 1)) ?? [];
+    const at = w.ref.indexOf('/');
+    const [, sort, n] = COMPONENT.exec(w.ref.slice(at + 1)) ?? [];
     const id = Number(n);
     const does = sort === undefined ? null : actOf(sort as Sort, id, w);
     if (does === null) return refused;
     try {
+      // An address at home may belong to another device since: what is meant for one never moves another.
+      const { id: who } = await call(ask, 'Shelly.GetDeviceInfo', {}, 'question');
+      if (who !== w.ref.slice(0, at)) return refused;
       await call(ask, ...does, 'act');
     } catch (e) {
       if (e instanceof SaidNo) return refused;

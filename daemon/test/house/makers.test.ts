@@ -119,6 +119,10 @@ test('house.makers.shelly: each output is a thing, and what hangs on a relay is 
   ]);
   for (const ref of ['switch:9', 'switch:1/../x', 'script:1'])
     assert.equal(await does(ref, 'power', 'on'), 'refused', ref);
+  const count = box.acts.length;
+  const other = await SHELLY.act(ask, wish('shellypro-7/switch:1', 'power', 'on'));
+  assert.equal(other.result, 'refused', 'another device has that address now');
+  assert.equal(box.acts.length, count);
   box.isShut = true;
   await assert.rejects(SHELLY.list(ask), /expired/);
 });
