@@ -1332,7 +1332,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
             ...{ kind: 'sign_in', threadId: spec.threadId, runId: turn.ctx.run.id, createdBy: 'engine' },
             ...{
               labels: NONE,
-              body: { accountId, reason: this.#signInError ?? 'the sign-in is no longer good' },
+              body: {
+                ...{ accountId, of: 'model_plan' as const },
+                reason: this.#signInError ?? 'the sign-in is no longer good',
+              },
             },
           });
       } else if (mayClearCard) closeSignInCards(t, accountId);

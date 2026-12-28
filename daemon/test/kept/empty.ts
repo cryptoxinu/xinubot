@@ -7,6 +7,7 @@ const PASSING = 'only for a while, and made again when it is needed';
 export const EMPTY: Readonly<Record<string, string>> = {
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
   telegram_messages: 'only once the owner has connected a Telegram bot, which no kept installation has',
+  mac_holds: 'only once a run has held the own Mac of the bots, and until the next look into its folder',
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',

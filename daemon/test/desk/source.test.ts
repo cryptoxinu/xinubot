@@ -145,6 +145,12 @@ test('secure_dark: a field for a secret is seen by the one in control alone', as
   await phone.look();
   await x.paint('typed by the owner');
   assert.ok(phone.bytes.at(-1)?.includes('typed by the owner'));
+  // What nobody has said counts as secret for the owner in control too, who sees it with its mark.
+  guest.secure = undefined;
+  await lab.clock.advance(1000);
+  await x.paint('and nobody can say');
+  assert.ok(phone.bytes.at(-1)?.includes('and nobody can say'));
+  assert.equal(phone.last('frame').meta.sensitive, true);
   assert.equal(second.bytes.length, 1);
   assert.deepEqual(lab.finds('typed by the owner'), []);
 });
@@ -345,10 +351,12 @@ test('first_picture: one that does not come is asked for once more, then the own
   assert.equal(await x.paint('the desktop'), 1);
   const before = captures(x);
   await clock.advance(30 * 60_000);
+  const since = captures(x).slice(before.length);
+  assert.deepEqual(seen(x), ['awake', undefined], 'nothing moves, and nothing is wrong');
   assert.deepEqual(
-    [seen(x), captures(x)],
-    [['awake', undefined], before],
-    'nothing moves, and nothing is wrong',
+    [since.length, new Set(since)],
+    [60, new Set(['want 3'])],
+    'and that is asked now and then',
   );
   assert.equal(await x.paint('it moves again'), 1);
   assert.equal(eye.pictures.length, 2);
@@ -363,6 +371,28 @@ test('first_picture.second: one that comes at the second try is enough, also whe
   assert.equal(await x.paint('dots'), 1);
   await x.lab.clock.advance(60_000);
   assert.deepEqual([seen(x), eye.pictures], [['awake', undefined], []]);
+});
+
+test('stuck: a screen of which no picture can be made any more is no still one, and the owner is told', async (t) => {
+  const x = await guestLab(t);
+  const { guest, lab } = x;
+  await x.wake();
+  const eye = x.watch();
+  await settle();
+  assert.equal(await x.paint('the desktop'), 1);
+  guest.isStuck = true;
+  await lab.clock.advance(60_000);
+  assert.deepEqual([seen(x), eye.pictures.length], [['unavailable', 'timeout'], 1]);
+  guest.isStuck = false;
+  await x.source.start(MAC, 'owner');
+  await settle();
+  assert.equal(await x.paint('there again'), 1);
+  // Nobody looks any more, so nobody is asked.
+  eye.close();
+  await settle();
+  const before = captures(x).length;
+  await lab.clock.advance(5 * 60_000);
+  assert.equal(captures(x).length, before);
 });
 
 test('late: the failure of a capture that is over changes nothing for the one in its place', async (t) => {

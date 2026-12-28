@@ -84,6 +84,9 @@ public final class Workspace {
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false
 
+  /// The stage of a sign-in at a site that still waits for something of this device (`SiteSignIn.swift`).
+  @ObservationIgnored var openSignIn: String?
+
   @ObservationIgnored public let now: @Sendable () -> Date
   /// `VaultSetUp.isOn`, except in tests and the demo.
   @ObservationIgnored public let setsUpVault: Bool
@@ -105,7 +108,7 @@ public final class Workspace {
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
   /// It never opens again. What was on its way to it may still arrive.
-  @ObservationIgnored private var isClosed = false
+  @ObservationIgnored private(set) var isClosed = false
   /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
   public var isOver: Bool { isClosed }
   /// Whether the system lets the app show notices.
@@ -366,9 +369,12 @@ public final class Workspace {
   func close() async {
     isClosed = true
     for task in watching { task.cancel() }
+    // What is shown of the vault goes at once, and waits for no answer.
+    secrets.close()
+    // The page of a site waits for a login that this device will not type any more.
+    if let openSignIn { await dropSignIn(openSignIn) }
     connection.close()
     idling?.cancel()
-    secrets.close()
     earlier?.close()
     registering?.cancel()
     await engine.stop()
@@ -1266,7 +1272,20 @@ public final class Workspace {
   public func signTake(
     _ take: OwnerTakeover, reason: String, ifStill isAsked: StillAsked
   ) async throws -> OwnerSigned {
-    let filled = try fill(.takeover(take), epoch: try await store.link().epoch)
+    try await signOne(.takeover(take), reason: reason, ifStill: isAsked)
+  }
+
+  /// The signature that lets one login into one page. It goes with `fill(_:shown:at:as:)` and nowhere else.
+  public func signFill(
+    _ fill: OwnerSiteFill, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    try await signOne(.siteFill(fill), reason: reason, ifStill: isAsked)
+  }
+
+  private func signOne(
+    _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    let filled = try fill(body, epoch: try await store.link().epoch)
     guard
       let signed = try await signing(
         ifStill: isAsked, { try await $0.sign([filled], reason: reason) }
@@ -1323,6 +1342,7 @@ public final class Workspace {
     case .limit: ("POST /limits/raise", [:])
     case .automation: ("POST /automations/enable", [:])
     case .resume: ("POST /resume", [:])
+    case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
