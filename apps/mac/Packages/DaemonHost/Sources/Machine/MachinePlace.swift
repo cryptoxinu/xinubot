@@ -22,7 +22,7 @@ struct MachinePlace: Equatable {
     spaces.first {
       switch $0.files.state {
       case .complete, .damaged: true
-      case .absent, .unfinished: false
+      case .absent, .unfinished, .unpublished: false
       }
     }
   }
