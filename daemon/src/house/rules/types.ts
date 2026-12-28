@@ -15,6 +15,8 @@ export const WINDOW = 5 * MINUTE;
 export const MOST_WINDOW = 6 * HOUR;
 export const MOST_AFTER = 24 * HOUR;
 export const MOST_FOR = 12 * HOUR;
+/** How far back a proposed rule looks. */
+export const REPLAY_DAYS = 7;
 
 export type Presence = 'i_arrive' | 'i_leave' | 'first_arrives' | 'last_leaves';
 export type Yes = 'motion' | 'contact' | 'leak' | 'smoke' | 'gas';

@@ -1,6 +1,6 @@
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
-import type { Presence } from './types.ts';
+import { type Presence, REPLAY_DAYS } from './types.ts';
 
 /** "Home" and "away" with a time, from a phone that watches one region itself. Where that is stays on the phone (R-485). */
 export type Whereabouts = 'home' | 'away';
@@ -99,14 +99,19 @@ export function writePresence(
 export function keepPresenceSmall(t: Tx, now: number): void {
   const from = now - KEEP_MS;
   t.prepare(`DELETE FROM house_presence AS p WHERE NOT ${THEIRS}`).run([]);
-  const silent = t
-    .prepare('SELECT device_id FROM house_presence GROUP BY device_id HAVING max(at) < ?')
-    .all([from]);
+  // A report during the replay week tells us nothing about the gap before it. Keep one
+  // unknown marker until a retained report already covers the start of that week.
+  const gaps = t
+    .prepare(
+      `SELECT device_id FROM house_presence WHERE at < ?
+       EXCEPT SELECT device_id FROM house_presence WHERE at >= ? AND created_at < ?`,
+    )
+    .all([from, from, now - REPLAY_DAYS * DAY_MS]);
   t.prepare('DELETE FROM house_presence WHERE at < ?').run([from]);
   const put = t.prepare(
     `INSERT INTO house_presence (device_id, state, at, created_at) VALUES (?, 'unknown', ?, ?)`,
   );
-  for (const row of silent) put.run([String(row['device_id']), from, now]);
+  for (const row of gaps) put.run([String(row['device_id']), from, now]);
 }
 /** This device has been sent away. */
 export const forgetPresence = (t: Tx, device: string): void =>
