@@ -69,7 +69,7 @@ test('daemon.speaker_dispatch: a lower limit stops a queued SetVolume', async (t
 });
 
 for (const lowered of [false, true])
-  test(`daemon.speaker_dispatch: a follower limit falls during queued Play, prior reduction ${lowered}`, async (t) => {
+  test(`daemon.speaker_dispatch: follower limit falls during Play, prior cut ${lowered}`, async (t) => {
     const { d, kitchen, hall, gate, tap, id } = await rooms(t);
     if (lowered) kitchen.volume = 80;
     hall.volume = 40;

@@ -186,8 +186,8 @@ export class ByNear implements NearWay {
       const a = await this.#sendTo(one, at);
       if (a !== 'again') return a;
       // If the read itself outlasts a fresh address twice, give up without writing.
-      if (one.q.check !== undefined && retried) {
-        one.q.check.accept(null);
+      if (one.q.checks !== undefined && retried) {
+        one.q.checks[0]?.accept(null);
         throw givenUp();
       }
       retried = true;
@@ -211,14 +211,13 @@ export class ByNear implements NearWay {
       });
     };
     const aim: Aim = { port, home, until, last, signal: q.signal };
-    const check = q.check;
-    if (check !== undefined) {
-      if (hasKey(one) || q.soap === undefined || check.question.soap === undefined)
+    if (q.checks !== undefined) {
+      if (hasKey(one) || q.soap === undefined || q.checks.some((c) => c.question.soap === undefined))
         throw new ConnectionError('not_supported');
-      aim.check = {
+      aim.checks = q.checks.map((check) => ({
         question: request(check.question, 'question', address, on),
         accept: (a) => check.accept('failed' in a ? null : { status: a.status, body: jsonOf(a.body) }),
-      };
+      }));
     }
     const a = await nears.ask(thing, aim, asked);
     // After a removal nothing of the thing is written any more.

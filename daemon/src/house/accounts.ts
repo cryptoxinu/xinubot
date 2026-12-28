@@ -100,8 +100,8 @@ export type NearAsk = 'question' | 'act';
 export interface NearQuestion extends ServiceAsk {
   /** Checked in the daemon immediately before dispatch, including after an address lookup is retried. */
   beforeSend?: () => void;
-  /** One read of the same speaker in the write's turn. Throw unless it still permits the write. */
-  check?: { question: NearQuestion; accept: (answer: ServiceSaid | null) => void };
+  /** Reads of the same speaker in the write's turn. Throw unless each still permits the write. */
+  checks?: readonly { question: NearQuestion; accept: (answer: ServiceSaid | null) => void }[];
   soap?: {
     /** As it stands in the header, with its quotation marks. */
     action: string;
@@ -113,7 +113,12 @@ export interface NearQuestion extends ServiceAsk {
   };
 }
 /** `most`: of a volume, what it may not go above. `isNight`: what plays along is held down by night as well. */
-export type MakerAct = Requests['act']['params'] & { most?: number; isNight?: true; request?: object };
+export type MakerAct = Requests['act']['params'] & {
+  most?: number;
+  isNight?: true;
+  request?: object;
+  requireAlone?: true;
+};
 /** `words`: why it could not be done, where that is known. */
 export type MakerDone = (Done | SonosDone) & { at: number; words?: string };
 export interface NearWay {
@@ -496,15 +501,16 @@ export class Accounts {
     const act = (): Promise<SonosDone> => {
       const home = this.#homeFor(d);
       if (isSpoken(d)) {
-        const { known } = this.#o.store().readTx((r) => this.#o.speakers(r));
+        const speakers = () => this.#o.store().readTx((r) => this.#o.speakers(r).known);
+        const known = speakers();
         // One that plays along and is not in the house has the limit that each has at first.
-        const allowed = (of: string): Allowed => {
-          const { name, loudest } = known.find((k) => k.ref === of) ?? {
+        const allowed = (of: string, rooms = known): Allowed => {
+          const { name, loudest } = rooms.find((k) => k.ref === of) ?? {
             name: ANOTHER_SPEAKER,
             loudest: loudestOf({}),
           };
           const most = m.isNight === true ? byNight(loudest) : loudest;
-          return { name, most: of === ref ? (m.most ?? most) : most };
+          return { name, most: of === ref && m.most !== undefined ? Math.min(m.most, most) : most };
         };
         return connections().use(account, HOME_SPACE, (_c, signal) =>
           within(clock, until - clock.elapsed(), signal, (s) =>
@@ -512,6 +518,11 @@ export class Accounts {
               ref,
               value,
               allowed,
+              withinLimits: (volumes) => {
+                const current = speakers();
+                return [...volumes].every(([room, volume]) => volume <= allowed(room, current).most);
+              },
+              ...(m.requireAlone === undefined ? {} : { requireAlone: m.requireAlone }),
               request: m.request,
             }),
           ),

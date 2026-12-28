@@ -20,6 +20,7 @@ import {
   groupCheck,
   isRadio,
   isRef,
+  sourceCheck,
 } from './player.ts';
 
 /** The key under which the house hears one speaker, in front of its id. */
@@ -75,6 +76,9 @@ export interface SonosWish {
   value: Value;
   /** Of this speaker and of each that plays along with it. */
   allowed: (ref: string) => Allowed;
+  /** Limits can change while the write waits for a channel. */
+  withinLimits?: (volumes: ReadonlyMap<string, number>) => boolean;
+  requireAlone?: true;
 }
 /** `others`: more speakers than this one are something else now. `words`: why it could not be done. */
 export type SonosDone = Omit<Done, 'result'> & { result: Said | 'failed'; others?: true; words?: string };
@@ -88,7 +92,7 @@ interface Changes {
   unsure: Map<string, string>;
   station?: 'selected' | 'uncertain';
 }
-type Attempt = SonosWish & { changes: Changes };
+type Attempt = SonosWish & { changes: Changes; volumes: Map<string, number> };
 type Skip = { said: Promise<Said>; changes: Changes };
 /** A join affects the group being left as well as the one being checked for playback. */
 type CheckedGroup = { refs: string[]; affected: Membership[] };
@@ -267,16 +271,32 @@ export class Sonos {
     return mine;
   }
   async #act(send: AskPlayer, wish: SonosWish): Promise<SonosDone> {
-    const ask: AskPlayer = (ref, q, what, affected) => {
+    const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() }, volumes: new Map() };
+    const ask: AskPlayer = (ref, { volume, ...q }, what, affected) => {
       if (what === 'question') return send(ref, q, what);
-      const refs = affected === undefined ? [ref] : involved(affected);
-      const beforeSend = () => this.#ours(refs);
+      const expected = w.requireAlone ? [{ lead: ref, refs: [ref] }] : affected;
+      const refs = expected === undefined ? [ref] : involved(expected);
+      // A reduction guards its own write. A start guards every room that will sound at its checked volume.
+      const volumes =
+        volume === undefined
+          ? new Map([...w.volumes].filter(([room]) => refs.includes(room)))
+          : new Map([[ref, volume]]);
+      const beforeSend = () => {
+        this.#ours(refs);
+        if (volumes.size > 0 && w.withinLimits?.(volumes) === false)
+          throw new CannotDo('The volume would exceed the current speaker limit.');
+      };
       beforeSend();
-      if (affected === undefined) return send(ref, { ...q, beforeSend }, what);
-      const check = groupCheck((groups) => this.#stillTogether(groups, affected));
-      return send(ref, { ...q, beforeSend, check }, what);
+      if (expected === undefined) return send(ref, { ...q, beforeSend }, what);
+      const checks = [groupCheck((groups) => this.#stillTogether(groups, expected))];
+      if (w.requireAlone)
+        checks.unshift(
+          sourceCheck((own) => {
+            if (!own) throw new CannotDo('I could not confirm the room was still separate.');
+          }),
+        );
+      return send(ref, { ...q, beforeSend, checks }, what);
     };
-    const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() } };
     const p = new Player(w.ref, ask);
     const partial = (words = partialStart(w)): SonosDone => ({
       result: 'failed',
@@ -493,7 +513,10 @@ export class Sonos {
     if (result !== 'confirmed' || n === 0) return result;
     try {
       if (!(await p.isMuted())) return result;
-      const unmuted = await this.#sure(p.unmute, async () => !(await p.isMuted()));
+      const unmuted = await this.#sure(
+        () => p.unmute(n),
+        async () => !(await p.isMuted()),
+      );
       if (unmuted === 'confirmed') return unmuted;
     } catch (e) {
       if (!(e instanceof CannotDo || isItsOwn(e))) throw e;
@@ -610,7 +633,11 @@ export class Sonos {
       const lowerIfNeeded = async (): Promise<boolean> => {
         const before = await p.volume();
         // A read can come back after the deadline. It must not start a write then.
-        if (expired || before <= most) return true;
+        if (expired) return true;
+        if (before <= most) {
+          w.volumes.set(ref, before);
+          return true;
+        }
         const { affected } = await check();
         if (expired) return true;
         const set = async (): Promise<void> => {
@@ -626,6 +653,7 @@ export class Sonos {
           const now = await p.volume();
           checked = true;
           if (!expired && now < before) lower.set(ref, name);
+          if (!expired && now <= most) w.volumes.set(ref, now);
           return now <= most;
         };
         return (await this.#sure(set, isLow)) === 'confirmed';
