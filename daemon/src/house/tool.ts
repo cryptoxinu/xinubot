@@ -1,32 +1,30 @@
-import type { HouseCandidate, HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { HouseCandidate, HousePart, JsonObject, Labels } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
-import { orderRun } from '../engine/again.ts';
 import { type Audience, audienceOfRun } from '../engine/automation-visibility.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { worksByMode } from '../policy/access.ts';
-import { saidIn } from '../runtime/history.ts';
-import { messageParts } from '../runtime/input.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
 import { labelsAround } from '../policy/labels.ts';
+import { OUTSIDE } from '../tools/labels.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
 import { calledIn, hasTitle, labelsOf } from './cards.ts';
 import { classOf, hasChoice, needsItsWord } from './classes.ts';
-import { languageOf } from './commands.ts';
 import { type Describing, descriptionForm } from './describing.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
 import { originOf } from './describe/near.ts';
 import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow, loudestOf } from './model.ts';
-import { asWords, wordsOf } from './grammar.ts';
-import { MAX_ALIAS, Names } from './names.ts';
+import { asWords } from './grammar.ts';
+import { MAX_ALIAS } from './names.ts';
+import { namedIn, orderOf, ownWords } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type Trigger, requireZone } from '../scheduler/automation.ts';
@@ -39,9 +37,9 @@ import {
   NOBODY_THERE,
   NO_PHONE_SAYS,
   ONE_BY_ONE,
-  OUTSIDE_TEXT,
   SAY_WHAT,
   isNeverOpened,
+  notAsked,
   notByProgram,
   refusal,
   saying,
@@ -56,9 +54,6 @@ const LISTEN_MS = 4_000;
 const ANSWER_MS = 25_000;
 const MOST_LOG = 30;
 const AROUND_MS = 30 * 60_000;
-/** Of his words, for finding the names in them. */
-const MOST_WORDS = 200;
-const LONGEST_NAME = 6;
 
 const id = (prefix: string) => ({ type: 'string', pattern: `^${prefix}_[0-9A-Z]{26}$` });
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
@@ -85,6 +80,8 @@ interface ActArgs {
 interface Aim extends JsonObject {
   what: string;
   parts: { id: string; name: string; kind: string; class: string; ability: string; value: Value }[];
+  /** The owner has ordered it in their own words, so nobody asks them once more (R-709). */
+  ordered?: true;
 }
 
 export interface HouseToolParts {
@@ -138,8 +135,8 @@ export function houseTool(p: HouseToolParts): Tool {
   }
 
   /**
-   * What needs the owner's signature (R-478), in the order of rule 106: a run that has read text from outside gets no card
-   * and no approval, whatever the owner has chosen, and so does one that nobody attends.
+   * What needs the owner's signature (R-478). An act that the owner ordered goes its way, whatever else was read beside it;
+   * for one that nothing of theirs asks for there is no card and no approval (R-709), and none in a run that nobody attends.
    */
   function guardOf(
     r: Reader,
@@ -156,14 +153,17 @@ export function houseTool(p: HouseToolParts): Tool {
     if (row === undefined) return 'none';
     const no = (words: string): XinuError => new XinuError('house_refused', words);
     if (row.built === true) throw no(notByProgram(row.name));
-    if (labelsAround(r, p.labels(), ctx.runId).labels.untrusted) throw no(OUTSIDE_TEXT);
     if (!ctx.attended) throw no(NOBODY_THERE);
     if (op !== 'act' || (args as ActArgs).group !== undefined || targets.length > 1) throw no(ONE_BY_ONE);
+    const [target] = targets;
+    const { labels, sources } = labelsAround(r, p.labels(), ctx.runId);
+    const at = { house, runId: ctx.runId, isMarked: labels.untrusted };
+    const order = target === undefined ? 'not' : orderOf(r, at, target);
+    if (order === 'not') throw no(notAsked(taintIn(r, labels, fromOutside(sources)).taintSource));
     if (row.kind === 'thermostat') return 'asks';
     if (!hasChoice(row)) throw no(refusal(row.kind));
     if (row.choice === 'never') throw no(isNeverOpened(row.name));
-    const isNamed = namedIn(house, r, ownWords(r, ctx.runId)).has(row.id);
-    return row.choice === 'always' && row.standing !== undefined && isNamed ? 'runs' : 'asks';
+    return order === 'ordered' && row.choice === 'always' && row.standing !== undefined ? 'runs' : 'asks';
   }
 
   /** Whether the parts are listed first, and done after a tap (rule 24), or after a signature. */
@@ -214,15 +214,20 @@ export function houseTool(p: HouseToolParts): Tool {
   ): { target: Aim; risks: ActionFacts['risks'] } {
     const targets = targetsOf(r, op, args);
     const target = aimOf(r, targets);
-    const isCovered = guardOf(r, op, args, targets, ctx) !== 'none';
+    const guard = guardOf(r, op, args, targets, ctx);
     const isGuarded = target.parts.some((x) => x.class === 'guarded');
-    return { target, risks: isGuarded && !isCovered ? ['house_guarded'] : [] };
+    return {
+      target: guard === 'runs' ? { ...target, ordered: true } : target,
+      risks: isGuarded && guard === 'none' ? ['house_guarded'] : [],
+    };
   }
 
   async function act(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> {
     const { labels, sources } = p.labels().read(ctx.threadId);
     // The same sentence as on the card of an approval: a yes is worth what he knows of the wish.
-    const taint = p.store().readTx((r) => taintIn(r, labels, sources));
+    const taint = p
+      .store()
+      .readTx((r) => (isOfHouse(sources) ? {} : taintIn(r, labels, fromOutside(sources))));
     const at = { threadId: ctx.threadId, runId: ctx.runId, ...taint };
     if (ctx.approved === undefined) {
       return p.store().tx((t) => {
@@ -652,30 +657,9 @@ const SAID: Readonly<Record<string, string>> = {
   ...{ switch: 'a switch, or another app', maker: 'the maker or the device itself' },
 };
 
-/** What the owner typed or spoke himself in this run. */
-export function ownWords(r: Reader, runId: string): string {
-  return r
-    .prepare(
-      `SELECT blocks FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY n`,
-    )
-    .all([runId])
-    .flatMap((m) => saidIn(messageParts(JSON.parse(String(m['blocks'])) as MessageBlock[])))
-    .filter((s) => s.by === 'owner')
-    .map((s) => s.text)
-    .join('\n');
-}
-
-/** The parts that a text of his names: by their name, by a room with a kind, by a group, or as "all the lights". */
-export function namedIn(house: House, r: Reader, said: string): Set<string> {
-  const names = new Names(house.view(r), languageOf('en'));
-  const words = wordsOf(said).slice(0, MOST_WORDS);
-  const found = new Set<string>();
-  for (let from = 0; from < words.length; from++)
-    for (let n = 1; n <= LONGEST_NAME && from + n <= words.length; n++) {
-      const m = names.resolve(words.slice(from, from + n));
-      if (m === null || ('how' in m && m.how === 'room')) continue;
-      // A room by itself names none of the things in it.
-      for (const part of 'ask' in m ? m.ask : m.parts) found.add(part);
-    }
-  return found;
-}
+type Sources = ReturnType<LabelStore['read']>['sources'];
+/** Names and titles of the house are data that a card shows as such. They are no text that led a bot to anything. */
+const fromOutside = (sources: Sources): Sources => sources.filter((s) => s.tool.split('.')[0] !== NAME);
+const isOfHouse = (sources: Sources): boolean =>
+  sources.some((s) => s.label === 'untrusted') && !fromOutside(sources).some((s) => MARKS.has(s.label));
+const MARKS: ReadonlySet<string> = new Set(['untrusted', OUTSIDE]);

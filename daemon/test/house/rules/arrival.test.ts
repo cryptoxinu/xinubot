@@ -84,24 +84,33 @@ test('house.rules.arrival: what the owner takes back holds for the rule that the
   assert.deepEqual([l.opened(), l.is(DOOR, 'lock')], [[], 'locked']);
 });
 
-test('house.rules.arrival: a talk that has read from outside proposes no rule that opens, and one that closes as before', async (t) => {
+test('house.rules.arrival: beside text from outside a rule that opens takes the owner’s own order, and one that closes none', async (t) => {
   const l = await lab(t);
-  const make = (rule: HouseRule) =>
+  const make = (rule: HouseRule, runId?: string) =>
     l.b.tx((x) =>
       l.b.port('houseRules').make(
         x,
         { name: 'Coming home', rule },
         {
           ...{ bot: 'primary', space: 'personal', threadId: l.thread, provenance: 'bot' as const },
+          ...(runId === undefined ? {} : { runId }),
           labels: { ...NO_LABELS, untrusted: true },
         },
       ),
     );
   assert.throws(() => make(UNLOCK), codeIs('house_refused'));
+  // The same rule in a mail that the owner only had read.
+  assert.throws(() => make(UNLOCK, l.b.say(l.thread, 'read my mail')), codeIs('house_refused'));
   assert.deepEqual(l.b.proposals('automation'), []);
   const lock: HouseRule = {
     when: { presence: 'i_leave' },
     do: [{ part: prt(DOOR), ability: 'lock', value: 'locked' }],
   };
   assert.equal('faults' in make(lock), false);
+  // Their own order counts, whatever was read beside it (R-709), and they can take it.
+  const before = l.b.proposals('automation').length;
+  make(UNLOCK, l.b.say(l.thread, 'Unlock the front door when I come home'));
+  const all = l.b.proposals('automation');
+  assert.equal(all.length, before + 1);
+  await l.b.accept(all.at(-1)?.id ?? '');
 });

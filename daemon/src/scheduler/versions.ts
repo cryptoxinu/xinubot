@@ -238,7 +238,7 @@ export class Versions implements Automations, AutomationDigests {
     if (a.job !== undefined) {
       const job = jobOf(a.job.runner);
       job.check?.(a.job.params, { r, bot, space: a.delivery.space, a });
-      job.mayPropose?.(a.job.params, from.labels);
+      job.mayPropose?.(a.job.params, from, r);
     }
     // A reminder may come at any minute (rule 53).
     if (findJob(a.job?.runner ?? '')?.onTime !== true) requireForm(a, formOf(a, bot, this.#p.taskForm()));

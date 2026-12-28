@@ -19,15 +19,16 @@ import { classOf, needsItsWord } from '../classes.ts';
 import type { House } from '../house.ts';
 import { RuleSkips } from '../makers/sonos/index.ts';
 import { type Ability, LIGHT, type Value } from '../model.ts';
+import { orderOf } from '../orders.ts';
 import { readPart } from '../rows.ts';
-import { OUTSIDE_TEXT, isOpenedBy, notSure } from '../words.ts';
+import { isOpenedBy, notAsked, notSure } from '../words.ts';
 import type { HouseTalk } from '../talk.ts';
 import { checkRule } from './check.ts';
 import { textOf } from './pills.ts';
 import { houseOf, momentOf, zoneOfHouse } from './place.ts';
 import { proposedOf } from './proposed.ts';
 import { isArrival } from './presence.ts';
-import { allTargets, openedBy } from './reach.ts';
+import { allTargets, openedBy, openings } from './reach.ts';
 import { sentence } from './sentence.ts';
 import { nextSun } from './sun.ts';
 import { NO_ANSWER } from './still.ts';
@@ -80,11 +81,14 @@ export class Runs {
         .length > 0
         ? 'asks'
         : 'tap',
-    mayPropose: (params, labels) => {
-      const rule = params as unknown as HouseRule;
-      if (!labels.untrusted) return;
-      if (this.#p.store().readTx((r) => openedBy(rule, houseOf(this.#p.house, r))).length > 0)
-        throw new XinuError('house_refused', OUTSIDE_TEXT);
+    // The owner takes and changes what lies before them. A bot puts a rule there that opens something only on their order.
+    mayPropose: (params, { by, labels, runId }, r) => {
+      if (by === 'owner' || !labels.untrusted) return;
+      const { house } = this.#p;
+      const isOrdered = openings(params as unknown as HouseRule, houseOf(house, r)).every(
+        (target) => runId !== undefined && orderOf(r, { house, runId, isMarked: true }, target) !== 'not',
+      );
+      if (!isOrdered) throw new XinuError('house_refused', notAsked());
     },
     check: (params, at) => {
       // Whether a rule fits is a question of what starts it, too, so there is no answer without its automation.

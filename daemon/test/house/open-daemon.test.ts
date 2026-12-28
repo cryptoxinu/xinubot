@@ -59,7 +59,7 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   await assert.rejects(send(one), /approval_mismatch|used|nonce/);
   assert.equal(bolt(), 1);
 
-  // Always: a bot may do it on the words of the owner, and still not once it has read something from outside.
+  // Always: a bot does it on the words of the owner, also beside a text from outside, and never on that text (R-709).
   await d.phone.change('POST', `/house/parts/${id}/choice`, {
     authority: d.phone.own({
       ...{ kind: 'house_choice', part: id, name: 'Front door', choice: 'always' },
@@ -73,18 +73,21 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   d.store.tx((tx) => d.host.port('labels').add(tx, outside, labels, ''));
   const before = house().length;
   turns = [opens, says('I did not do it.')];
-  assert.equal(await d.ask(outside, words), 'succeeded', d.lines.slice(-8).join(''));
-  assert.match(JSON.stringify(d.server.calls().at(-1)), /this run read text from outside/);
+  assert.equal(await d.ask(outside, 'What is new in my mail?'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(
+    JSON.stringify(d.server.calls().at(-1)),
+    /the owner has not asked for this in their own words/,
+  );
   assert.deepEqual([bolt(), house().length], [1, before]);
+  // This bot asks before all that it does outside by itself. What the owner orders it does.
+  for (const at of [outside, thread]) {
+    turns = [opens, says('It is open.')];
+    assert.equal(await d.ask(at, words), 'succeeded', d.lines.slice(-8).join(''));
+    await until('the lock is open', () => bolt() === 2);
+    await until('the house has heard it', () => door().state[0]?.value === 'unlocked');
+    await isShut();
+  }
   assert.deepEqual(d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
-  // Without the signature, but this bot asks before all that it does outside, and it asks here too.
-  turns = [opens, says('It is open.')];
-  assert.equal(await d.ask(thread, words), 'needs_owner', d.lines.slice(-8).join(''));
-  assert.equal(bolt(), 1);
-  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
-  await until('the lock is open', () => bolt() === 2);
-  await until('the house has heard it', () => door().state[0]?.value === 'unlocked');
-  await isShut();
 
   // A rule opens it as the owner arrives, and at no other time.
   await d.host.need('houseRules');
@@ -99,7 +102,8 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   assert.match(JSON.stringify(d.server.calls().at(-1)), /A routine can unlock only when you arrive/);
   assert.deepEqual(waiting(), []);
   turns = [rule({ presence: 'i_arrive' }), says('It is on the card.')];
-  const ended = await d.ask(thread, 'Unlock the front door when I come home.');
+  // The talk that has read something from outside, as nearly every talk about the home has.
+  const ended = await d.ask(outside, 'Unlock the front door when I come home.');
   const [asked] = waiting();
   const results = JSON.stringify(d.server.calls().at(-1)).match(/tool_result.{0,900}/g) ?? [];
   assert.ok(asked !== undefined, `${ended} ${String(turns.length)} ${results.slice(-2).join('\n')}`);

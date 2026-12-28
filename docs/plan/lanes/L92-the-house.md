@@ -450,9 +450,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 55. **The last hop.** `xinud` passes the signed authority with the act, and `xinu-house` checks key, epoch,
     expiry, part, ability and value before it sends anything, with the approval keys the helper gives it. A
     `guarded` act without it is refused in the process whatever `xinud` says.
-56. **A bot, on his own words.** In a run whose whole input is his own words (no label `untrusted` recorded),
-    with the part on "Ask me", the act is one proposal card (rule 108). With "Always" it runs. A run that holds
-    text from outside gets rule 106 whatever the choice.
+56. **A bot, on his own words.** When his own words order it, the act is one proposal card (rule 108) with the part on
+    "Ask me". With "Always" it runs. What else the run has read changes nothing (R-709). Where nothing of his asks
+    for it, rule 106 holds whatever the choice.
 57. **Never.** A part on "Never" refuses bots and rules with the words of R-488.
 58. **The choice.** `ChoiceControl` on the part's sheet. Narrowing is a tap; widening posts `house_choice`.
 59. **Limits.** A target inside the limits is `open`; outside it is `guarded`. The limits are pills in one
@@ -469,9 +469,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 **L92c, added with the ruling on text from outside.**
 
-106. **Text from outside proposes nothing.** Before the policy asks anything, the subject rule of the house
-     reads the labels the daemon recorded for the run (SEC-024: `untrusted` with its sources). With that label
-     and a `guarded` act it answers `refuse` with `house_refused`: no approval, no card, no row in Needs you, no
+106. **Text from outside proposes nothing.** Before the policy asks anything, the house reads the labels the daemon
+     recorded for the run (SEC-024: `untrusted` with its sources). With that label, and with no order in his own words
+     (`orderOf`, R-709), a `guarded` act gets `house_refused`: no approval, no card, no row in Needs you, no
      notice with a button, on "Always", under `run_everything` and with full access too. The same check stands
      in `house.act`, in `house.scene`, in `Automations.propose` for a rule of the house, and in the action of a
      bot-made screen. What the model says about its input is not read.
@@ -480,15 +480,16 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
      sends) and it stays with a summary, a compaction, a child run, a hand-over, a memory row or proposal
      learnt from such text and recalled later, a routine such a run made or changed, and the button of a screen
      such a run composed. A part's name is his word once he set it (`name_by: 'owner'`); a name the device gave
-     is the device's. The refusal tells the model: "Refused: this run read text from outside. Say what it asked
-     and that nothing was done." The run goes on, and the bot's answer is words.
+     is the device's. The refusal tells the model that he has not asked for this, where it was read, and to tell
+     him so in one line. The run goes on, and the bot's answer is words. A label never holds up what he ordered himself
+     (R-709), and a name or a title of the house is on no card as what led a bot to it.
 108. **His own words.** The proposal is one card of kind `approval`: "Unlock [name]?", the main button "Keep
      locked", the quiet button "Unlock once". "Unlock once" asks for his face at once and posts `house_act`;
      "Keep locked" closes the card. The words follow the act: "Keep closed" and "Open once", "Keep armed" and
      "Disarm once".
 109. **The grammar.** From this slice `HouseCommands` reads "unlock", "open" and "disarm" with a part's name in
      his own typed or spoken message, resolves the part by R-470, and code makes the card of rule 108 with 0
-     model requests. A model reaches a `guarded` act only in a run that has read nothing but his words.
+     model requests. A model reaches a `guarded` act only on his own order, whatever its run has read beside it (R-709).
 
 ### L92d, the helped way
 

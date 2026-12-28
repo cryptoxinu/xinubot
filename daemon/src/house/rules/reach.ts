@@ -18,12 +18,14 @@ export const isGuarded = (p: HousePart, ability: Ability, value: Value): boolean
   classOf(p.kind, ability, value, p.limits) === 'guarded';
 
 /** What this rule opens, or lets heat, by naming the thing itself. Nothing else can stand in a rule (R-478, point 4). */
-export function openedBy({ do: first, then }: HouseRule, h: Pick<RuleHouse, 'parts'>): HousePart[] {
+export const openedBy = (rule: HouseRule, h: Pick<RuleHouse, 'parts'>): HousePart[] =>
+  openings(rule, h).flatMap(({ part }) => partIn(h, part) ?? []);
+/** The same, with what it is set to. */
+export function openings({ do: first, then }: HouseRule, h: Pick<RuleHouse, 'parts'>): Target[] {
   return [...first, ...(then?.do ?? [])].flatMap(({ part, ability, value }) => {
-    const p = part === undefined ? undefined : partIn(h, part);
-    const isIt =
-      p !== undefined && ability !== undefined && value !== undefined && isGuarded(p, ability, value);
-    return isIt ? [p] : [];
+    if (part === undefined || ability === undefined || value === undefined) return [];
+    const p = partIn(h, part);
+    return p !== undefined && isGuarded(p, ability, value) ? [{ part, ability, value }] : [];
   });
 }
 

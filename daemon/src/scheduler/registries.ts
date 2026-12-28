@@ -7,6 +7,13 @@ import type { EngineContent, Tx } from '../store/index.ts';
 import type { Automation, AutomationId, Trigger, TriggerKind } from './automation.ts';
 import type { Occurrence, Stored } from './rows.ts';
 
+/** Who wants a version of an automation, and in which run. */
+export interface Proposer {
+  by: 'owner' | 'bot';
+  labels: Labels;
+  runId?: string;
+}
+
 /** What a check, a script and a job are given. */
 export interface GateInput {
   v: 1;
@@ -88,8 +95,8 @@ export interface JobParts {
   ): ProposedRule;
   /** The owner said no to what this job had offered by itself. `about`: as the offer named it. */
   offerRefused?(t: Tx, about: string): void;
-  /** Throws when work with these labels may not propose it, before any card is made. */
-  mayPropose?(params: JsonObject, labels: Labels): void;
+  /** Throws when whoever wants it may not propose it, before any card is made. */
+  mayPropose?(params: JsonObject, from: Proposer, r: Reader): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
   before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
   /** In the transaction that ends the firing, with its card if it has one. */
