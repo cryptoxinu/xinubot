@@ -20,7 +20,8 @@ extension HouseDoor {
         let answer = await client.atHome(OutsideAct(ask))
         let names = answer.house.map { ShownHouse($0, at: Date()) } ?? surfaces.shownHouse
         let said = HouseSaid(answer.end, of: ask, in: names)
-        await surfaces.write(answer.house, trouble: said.end == .done ? nil : said.words)
+        await surfaces.write(
+          answer.house, trouble: said.end == .done ? nil : said.words, of: ask.part)
         return said
       },
       open: { client.destination = $0.part.map(AppLink.part) ?? .rooms })

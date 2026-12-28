@@ -126,11 +126,11 @@ final class SurfaceDesk {
   /// The file as it is, for whoever may not open the store now.
   var shownHouse: ShownHouse? { folder?.read(ShownHouse.self, of: .house)?.content }
 
-  /// What a tap out there has brought about. Without a new word of the house the old one keeps its time.
-  func write(_ house: HouseView?, trouble: String?) async {
+  /// What a tap out there has brought about, and which thing it was for. Without a new word of the house the old one keeps its time.
+  func write(_ house: HouseView?, trouble: String?, of part: String? = nil) async {
     guard await showsHouse(), let folder else { return }
     let until = now().addingTimeInterval(Self.troubleShows)
-    let said = trouble.map { ShownHouse.Trouble($0, until: until) }
+    let said = trouble.map { ShownHouse.Trouble($0, until: until, part: part) }
     if let house { return write(house, said) }
     guard isPaired, let before = folder.read(ShownHouse.self, of: .house) else { return }
     let after = Dated(before.content.with(said), asOf: before.asOf)

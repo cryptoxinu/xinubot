@@ -44,7 +44,7 @@ struct PartControlProvider: AppIntentControlValueProvider {
     let now = house?.parts.first { $0.id == chosen.id }
     return Value(
       part: now.map(SwitchEntity.init) ?? chosen, symbol: now?.symbol ?? "lightbulb",
-      isOn: now?.isOn ?? false, trouble: house?.said(at: .now)?.words)
+      isOn: now?.isOn ?? false, trouble: house?.said(of: chosen.id, at: .now)?.words)
   }
 }
 

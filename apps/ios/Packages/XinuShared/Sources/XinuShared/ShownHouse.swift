@@ -45,7 +45,11 @@ public struct ShownHouse: Codable, Sendable, Equatable {
   public struct Trouble: Codable, Sendable, Equatable {
     public let words: String
     public let until: Date
-    public init(_ words: String, until: Date) { (self.words, self.until) = (words, until) }
+    /// What the tap was for. Without one it was for no single thing, as with a scene.
+    public let part: String?
+    public init(_ words: String, until: Date, part: String? = nil) {
+      (self.words, self.until, self.part) = (words, until, part)
+    }
   }
 
   /// First those that the owner uses most.
@@ -58,6 +62,10 @@ public struct ShownHouse: Codable, Sendable, Equatable {
   }
 
   public func said(at now: Date) -> Trouble? { trouble.flatMap { $0.until > now ? $0 : nil } }
+  /// For what shows one thing alone: only what went wrong with that very thing.
+  public func said(of part: String, at now: Date) -> Trouble? {
+    said(at: now).flatMap { $0.part == part ? $0 : nil }
+  }
   public func with(_ trouble: Trouble?) -> ShownHouse {
     ShownHouse(parts: parts, scenes: scenes, trouble: trouble)
   }

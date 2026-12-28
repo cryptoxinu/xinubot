@@ -117,6 +117,12 @@ import XinuStore
     #expect(desk.shownHouse?.said(at: start)?.words == "No way to the server.")
     #expect(desk.shownHouse?.said(at: start.addingTimeInterval(61)) == nil)
     #expect(desk.shownHouse?.parts == shown.parts)
+    // On a control it stands only when it is about the thing of that control.
+    let lamp = try #require(shown.parts.first { $0.name == "Big lamp" })
+    await desk.write(nil, trouble: "Big lamp did not answer.", of: lamp.id)
+    #expect(desk.shownHouse?.said(of: lamp.id, at: start)?.words == "Big lamp did not answer.")
+    #expect(desk.shownHouse?.said(of: door.id, at: start) == nil)
+    #expect(desk.shownHouse?.said(at: start)?.words == "Big lamp did not answer.")
     home.kinds = []
     await desk.write(from: workspace)
     #expect(files().isEmpty)
