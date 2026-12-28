@@ -214,9 +214,9 @@ export class Sonos {
         .map(({ ref, name }): Thing => {
           const room = shownText(name);
           const [play, sound] = [plays.get(g.lead), sounds.get(ref) ?? null];
-          // An excluded leader was never asked. Its follower still knows its own volume and mute.
+          // A refresh can settle a pending separation too. Conflicting groups tell us only the room's sound.
           const value =
-            play === undefined
+            play === undefined || groupFor(all, ref) === undefined
               ? sound
               : play === null || sound === null
                 ? null
@@ -294,12 +294,14 @@ export class Sonos {
   /** What it is now. That this could not be read says nothing of whether the wish was done. */
   async #after(p: Player, ask: AskPlayer, { value }: SonosWish): Promise<Pick<SonosDone, 'also' | 'others'>> {
     try {
-      const { lead } = await leadOf(p, ask);
-      const [plays, sound] = [await playsOf(lead), await soundOf(p)];
       const isOwn = isObject(value) && !('with' in value);
-      const group = isOwn
-        ? undefined
-        : (await p.groups()).find((g) => g.members.some((m) => m.ref === p.ref));
+      const sound = await soundOf(p);
+      const { follows } = await p.source();
+      const lead = follows === undefined ? p : new Player(follows, ask);
+      // A follower can confirm its own volume and mute without asking an excluded leader what plays.
+      const plays = this.#notMine().includes(lead.ref) ? null : await playsOf(lead).catch(silently);
+      if (isOwn && plays === null) return { also: [{ ability: 'media', value: sound }] };
+      const group = isOwn ? undefined : groupFor(await p.groups(), p.ref);
       const together = group === undefined ? {} : { with: withOf(group, p.ref) };
       const isMoved = value === 'alone' || (isObject(value) && 'with' in value);
       return {
@@ -325,9 +327,9 @@ export class Sonos {
     }
     if (value === 'alone') {
       const isAlone = async (): Promise<boolean> => {
-        const group = (await p.groups()).find((g) => g.members.some((m) => m.ref === p.ref));
-        if (group === undefined) throw new CannotDo('The speaker group changed.');
-        this.#ours(refsOf([group]));
+        const group = groupFor(await p.groups(), p.ref);
+        if (group === undefined) throw new ConnectionError('bad_answer');
+        this.#ours([group.lead, ...refsOf([group])]);
         return group.lead === p.ref && group.members.length === 1;
       };
       return (await isAlone()) ? 'confirmed' : this.#sure(p.standAlone, isAlone);
@@ -615,6 +617,12 @@ async function atOnce<T>(n: number, all: readonly T[], fn: (x: T) => Promise<voi
   await Promise.all(Array.from({ length: Math.min(n, all.length) }, work));
 }
 const refsOf = (groups: readonly Group[]): string[] => groups.flatMap((g) => g.members.map((m) => m.ref));
+/** A room must be listed once, and cannot also lead a different group. */
+function groupFor(groups: readonly Group[], ref: string): Group | undefined {
+  const mine = groups.filter((g) => g.lead === ref || g.members.some((m) => m.ref === ref));
+  const [group] = mine;
+  return mine.length === 1 && group?.members.filter((m) => m.ref === ref).length === 1 ? group : undefined;
+}
 /** The coordinator plays along even when the member list omits it. */
 const withOf = (g: Group, ref: string): string[] =>
   [...new Set([...g.members.map((m) => m.ref), g.lead])].filter((m) => m !== ref);
