@@ -1,5 +1,5 @@
 import type { Day } from '../../memory/dates.ts';
-import { holds, plain } from '../../memory/tombstones.ts';
+import { holds, placesOf, plain, wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
 import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
@@ -13,15 +13,18 @@ function clauses(answer: string, inputs: TaskInput[]) {
   const excluded = new Set<string>();
   const parts = answer.split(/[.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+/iu);
   const remaining = parts.filter((part) => {
-    const named = inputs.filter((i) => holds(plain(part), plain(i.name)));
-    if (named.length === 0) return true;
-    const wanted = named.filter((i) => {
-      const at = part.search(new RegExp(RegExp.escape(i.name), 'iu'));
-      if (at < 0) return false;
-      if (!NOT_THIS.test(part.slice(0, at))) return true;
-      excluded.add(i.name);
-      return false;
-    });
+    const words = ` ${wordsOnly(plain(part))} `;
+    const wanted: TaskInput[] = [];
+    let named = false;
+    for (const input of inputs) {
+      const [at] = placesOf(words, wordsOnly(plain(input.name)));
+      if (at === undefined) continue;
+      named = true;
+      // Read the negation in the same words that matched the label. Keep the original amount intact.
+      if (NOT_THIS.test(words.slice(0, at))) excluded.add(input.name);
+      else wanted.push(input);
+    }
+    if (!named) return true;
     const [only] = wanted;
     if (wanted.length === 1 && only !== undefined) {
       const before = labelled.get(only.name);
