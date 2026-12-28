@@ -129,3 +129,18 @@ test('own_voice.stored: the voice is the one in the store, and a text free of an
   await assert.rejects(again(x, d), /no longer holds the run/);
   assert.deepEqual([x.service.done.length, uses(x)], [0, 0]);
 });
+
+test('own_voice.inherited: a free draft cannot explain a voice label that arrived before it', async (t) => {
+  const x = await start(t);
+  const thread = x.chat({ space: 'work' });
+  const labels = { spaces: ['work'], private: true, untrusted: false, privateSources: [VOICE] };
+  x.tx((tx) => x.port('labels').add(tx, thread, labels, ''));
+  const free = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+  assert.equal(free.context.freeOf, 'work-partner');
+  await x.tap(free, { action: 'discard', rev: free.rev });
+  x.writes(QUOTES);
+  const brief = 'the plan comes tomorrow, leave the side door open';
+  const d = await x.mail({ ...IF_ALLOWED, brief }, { thread, said: 'Answer Mira.' });
+  assert.deepEqual([d.context.freeOf, d.context.quoted], [undefined, true]);
+  await waits(x, d);
+});
