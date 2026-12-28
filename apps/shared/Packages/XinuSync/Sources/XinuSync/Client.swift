@@ -942,6 +942,15 @@ public final class Client {
 
   // MARK: Wipe
 
+  /// How many things in the vault can be seen on this device alone, so that the owner knows it before it goes. Without the
+  /// Mac it is not known, and then the Mac counts them where this device is removed later.
+  public func seenOnlyHere() async -> Int {
+    guard case .open(let workspace) = phase, workspace.link.isLive, let desk = workspace.secrets,
+      let own = desk.ownDevice
+    else { return 0 }
+    return await desk.seenOnly(on: own) ?? 0
+  }
+
   /// "Unpair". The Mac hears it first, so that it forgets this device and where its notices went. Where it cannot be
   /// reached, or does not take it, this device goes all the same: the owner may be about to give it away.
   ///

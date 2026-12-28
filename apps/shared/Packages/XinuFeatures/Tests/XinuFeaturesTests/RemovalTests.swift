@@ -2,6 +2,7 @@ import Foundation
 import Look
 import SwiftUI
 import Testing
+import XinuCompat
 import XinuDemo
 import XinuProtocol
 import XinuSync
@@ -86,6 +87,16 @@ import XinuSync
     #expect(said.hasPrefix(OpenersView.removal(opens: true)))
     #expect(said.contains("One thing in your vault can be seen only on that device. Once"))
     #expect(OpenersView.removal(opens: false, onlyThere: 0) == OpenersView.removal(opens: false))
+  }
+
+  /// The same before this device itself is unpaired: nothing else could say it afterwards.
+  @Test func whatOnlyThisOneSeesIsSaidBeforeItIsUnpaired() {
+    let always = Unpair.message(onlyHere: 0)
+    #expect(always.hasPrefix("What you have not sent yet is lost.") && !always.contains("vault"))
+    let said = Unpair.message(onlyHere: 2)
+    #expect(
+      said.hasPrefix("2 things in your vault can be seen only on this \(Compat.deviceWord). Once"))
+    #expect(said.hasSuffix(always))
   }
 
   @Test func whatItBeganGoesOnWhenTheOwnerLeavesIt() async throws {

@@ -224,10 +224,10 @@ enum VaultWords {
 
   static let savedElsewhere =
     "It belongs to something that only another of your devices can show. You find it in the vault there."
-  static func onlyThere(_ count: Int) -> String {
-    count == 1
-      ? "One thing in your vault can be seen only on that device"
-      : "\(count) things in your vault can be seen only on that device"
+  static func onlyThere(_ count: Int) -> String { only(count, on: "that device") }
+  static func onlyHere(_ count: Int) -> String { only(count, on: "this \(Compat.deviceWord)") }
+  private static func only(_ count: Int, on device: String) -> String {
+    "\(count == 1 ? "One thing" : "\(count) things") in your vault can be seen only on \(device)"
   }
   static func afterRemoval(_ count: Int) -> String {
     let them = count == 1 ? "it" : "them"

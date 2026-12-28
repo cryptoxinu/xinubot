@@ -54,6 +54,17 @@ import XinuProtocol
     #expect(!device.client.wasRevoked)
   }
 
+  /// Before it goes the owner hears how many things in the vault nobody could see after that (R-691).
+  @Test func itCountsWhatOnlyItCanSeeBeforeItGoes() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    #expect(await device.client.seenOnlyHere() == 0, "it is not open yet")
+    _ = try await device.open()
+    #expect(await device.client.seenOnlyHere() == 0)
+    await daemon.set { $0.onlyThere = ["dev_1": 2, "dev_2": 5] }
+    #expect(await device.client.seenOnlyHere() == 2)
+    #expect(await revokes().isEmpty)
+  }
+
   /// The phone may be about to be given away.
   @Test func itGoesAlsoWhenTheMacCannotBeReached() async throws {
     let device = try await Device(daemon, id: "dev_1")
