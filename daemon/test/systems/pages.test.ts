@@ -166,8 +166,8 @@ test('journey.OJ24: a running log with its form and its chart, a new field, thro
   const [newest] = blockOf(await app.view('log'), 'runs', 'list').rows;
   assert.deepEqual(
     [newest?.end, newest?.detail],
-    [9, 'https://example.net is <b>good</b>'],
-    'as it was typed',
+    [9, 'https://example.net is ‹b›good‹/b›'],
+    'all of it, as a text',
   );
 
   // Thrown away: its screens go with it, and Undo brings every entry back.
@@ -274,8 +274,8 @@ test('page.schema, page.no_outside: what is no page of the kit is refused as a w
   const html = await app.view('log');
   assert.equal(
     textOf(html, 'said'),
-    '<img src="https://example.net/a.png">',
-    'an address is a text like any',
+    '‹img src="https://example.net/a.png"›',
+    'a tag is a text like any, and none that loads',
   );
   assert.equal(textOf(html, 'sys_top'), '');
 });

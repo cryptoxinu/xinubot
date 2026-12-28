@@ -61,7 +61,7 @@ function readPage(page: string, raw: string, drawn: Written['pictures'], p: Page
   for (const key of ['sources', 'ready'])
     if (!isEmpty(given[key])) bad(`${page}: a page holds its rows itself and has no "${key}"`);
   // Before a file gets its digest, which is no secret of anybody.
-  const { view, used } = withPictures(p.clean(given) as JsonObject, page, drawn);
+  const { view, used } = withPictures(asText(p.clean(given)) as JsonObject, page, drawn);
   const own = new Set(used.map((x) => x.sha256));
   const { whole, faults, mended } = checkView(
     { title: plan.title, ...view },
@@ -85,6 +85,16 @@ function readPage(page: string, raw: string, drawn: Written['pictures'], p: Page
   checkActions(whole, page, p.system);
   if (p.system.book !== undefined) checkForecast(whole as unknown as Json, page);
   return { page, view: whole, pictures: used };
+}
+
+/**
+ * What looks like a tag is a text like any, such as what the owner typed into a form. The kit would refuse the page for it
+ * or drop a part of it, so it stands there with other signs, and none of it can load anything.
+ */
+function asText(v: Json): Json {
+  if (typeof v === 'string') return /<\/?[a-z]/i.test(v) ? v.replaceAll('<', '‹').replaceAll('>', '›') : v;
+  if (Array.isArray(v)) return v.map(asText);
+  return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asText(x)])) : v;
 }
 
 /** A name of a file that this step drew becomes its digest, wherever a view has a picture. */

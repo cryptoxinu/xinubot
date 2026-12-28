@@ -59,7 +59,8 @@ export function viewsModule(): DaemonModule {
       const kept = new KeptViews({ clock: h.clock, rows: p.rows });
       h.provide('viewCards', {
         put(t, { bot, space, threadId, runId, labels, view, fallback }) {
-          const whole: View = { v: 1, id: p.rows().newId(), rev: 1, ...view };
+          // Its own id last: a view that was drawn before brings one along, and two of them would be the same.
+          const whole: View = { ...view, v: 1, id: p.rows().newId(), rev: 1 };
           const card = cardOf(whole, false);
           const cardId = t.putCard({
             ...{ kind: 'view', threadId, runId, labels, createdBy: 'engine', body: card.body },
