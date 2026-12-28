@@ -182,8 +182,11 @@ for (const [when, before, middle] of [
     await replay(x, before ? 'och:' + removed : tap.id, purged);
     assert.deepEqual(history(x), saved);
     writeFileSync(join(root, path), file(long));
-    await bringAgain(x, { root });
+    const { id } = await x.bring({ root });
+    const offered = (await x.list(id)).conversations;
+    if (offered?.state === 'open') await x.keepChats(id);
     assert.deepEqual(history(x), saved, 'the earlier snapshot must keep its original rows');
+    assert.equal(offered, undefined, 'the list must not offer a deleted answer');
     const other = file(['Dawn.']).replace('"main"', '"other"');
     writeFileSync(join(root, path), other);
     await bringAgain(x, { root });
