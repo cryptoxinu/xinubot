@@ -10,7 +10,7 @@ import { isWithin } from './ordered-sum.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { isFromOwner } from './steps.ts';
-import type { KeptUse, OrderAnswer, OwnOrder, ProposedAction, Which } from './types.ts';
+import type { Installed, KeptUse, OrderAnswer, OwnOrder, ProposedAction, Which } from './types.ts';
 import { Whom, holds } from './whom.ts';
 
 // R-703, R-708: the one place that says whether the owner has ordered an act. They have opened their app with their face, and
@@ -153,7 +153,7 @@ export function answerOf(c: Case): OrderAnswer {
   const words = said.map((m) => m.text).join('\n');
   const which = whichOf(c, own, words);
   if (which !== null) return which === 'other' ? NOT : { answer: 'not', which };
-  if (!installs.every((name) => stands(words, name))) return NOT;
+  if (!installs.every((x) => isNamed(own, words, x))) return NOT;
   if (pays !== undefined && !isPaid(c, own, words)) return NOT;
   const isElsewhere = c.a.typed !== undefined || (c.a.labels.untrusted && goesOut(c));
   if (isElsewhere && !isPlaceNamed(c, words)) return NOT;
@@ -220,6 +220,16 @@ function siteOf({ a }: Case): string | undefined {
   return typeof address === 'string'
     ? /^https?:\/\/(?:www\.)?([^/:]+)\.[^./:]+(?:[/:]|$)/.exec(address)?.[1]
     : undefined;
+}
+
+/** They named this very package, and no other version or manager than what would come. "18" is any 18. */
+function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, manager }: Installed): boolean {
+  const said = packages.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (said === undefined || !stands(words, said.name)) return false;
+  const number = said.version.replace(/^\D+/, '');
+  if (said.version !== '' && !(holds(words, said.version) && `${version}.`.startsWith(`${number}.`)))
+    return false;
+  return said.manager === '' || said.manager.toLowerCase().includes(manager.toLowerCase());
 }
 
 /** Whom or what they pay, and how much, both stand in their own words. The reader alone never settles money. */

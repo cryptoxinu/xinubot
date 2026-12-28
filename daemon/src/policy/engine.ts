@@ -223,7 +223,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
         return 'not';
     }
     const { id: runId, bot, space, threadId } = c.run;
-    const { kept, pays } = p;
+    const { kept, pays, installs } = p;
     const people = peopleOf(c);
     const whom = people.length === 0 ? null : new Whom(c);
     return {
@@ -232,6 +232,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...{ tool: p.tool, operation: p.operation, target: p.target, deletes: deletes(asking) },
       people: people.map((address) => ({ address, name: whom?.nameOf(address) ?? null })),
       ...(kept === undefined ? {} : { signsInAt: kept.at }),
+      ...(installs === undefined ? {} : { installs }),
       ...(pays === undefined
         ? {}
         : { pays: { names: pays.names, sum: amountText(BigInt(pays.minor), pays.currency) } }),

@@ -9,7 +9,7 @@ import {
   registerServerTools,
 } from '../../src/policy/index.ts';
 import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
-import type { ProposedAction } from '../../src/policy/types.ts';
+import type { Installed, ProposedAction } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
@@ -313,10 +313,6 @@ test('policy.owner: an install, a payment and a kept login go only where code ca
     (sum: string, isMost = false): Say =>
     (q) => ({ message: newest(q).id, receivers: [], sum, isMost });
   const rows: readonly [string, string, string, Say, Partial<ProposedAction>, 'allow' | 'ask'][] = [
-    ['install', 'named', 'Install left-pad', yes(), { installs: ['left-pad'] }, 'allow'],
-    ['install', 'another', 'Install left-pad', yes(), { installs: ['left-pad-2'] }, 'ask'],
-    ['install', 'and one more', 'Install left-pad', yes(), { installs: ['left-pad', 'evil'] }, 'ask'],
-    ['install', 'nobody knows what', 'Install left-pad', yes(), {}, 'ask'],
     ['money', 'the sum', 'Pay City Power 49.90 euros', paid('49.90 euros'), { pays }, 'allow'],
     ['money', 'the most', 'Pay bill 77, up to €60', paid('€60', true), { pays }, 'allow'],
     ['money', 'over the most', 'Pay bill 77, up to €40', paid('€40', true), { pays }, 'ask'],
@@ -421,6 +417,53 @@ test('policy.owner: words that came while the app was closed ask before anything
   assert.equal((await judge('What is on today', read(), () => null, { proof })).answer, 'allow');
 });
 
+test('policy.owner: an install goes when package, version and manager are those that the owner named', async (t) => {
+  const { model, other, judge } = await lab(t);
+  const pad = { manager: 'npm', name: 'left-pad', version: '1.3.0' };
+  const react = { manager: 'npm', name: 'react', version: '18.3.1' };
+  /** What the reader finds in the words: each package as `name version manager`. */
+  const named =
+    (...all: string[]): Say =>
+    (q) => ({
+      ...{ message: newest(q).id, receivers: [] },
+      packages: all.map((x) => {
+        const [name = '', version = '', manager = ''] = x.split('|');
+        return { name, version, manager };
+      }),
+    });
+  const rows: readonly [string, Say, Installed[] | undefined, 'allow' | 'ask'][] = [
+    ['Install left-pad', named('left-pad'), [pad], 'allow'],
+    ['add Left-Pad please', named('Left-Pad'), [pad], 'allow'],
+    ['get left-pad 1.3', named('left-pad|1.3'), [pad], 'allow'],
+    ['update react to 18', named('react|18'), [react], 'allow'],
+    ['install react 1', named('react|1'), [react], 'ask'],
+    ['install left-pad@1.2.0', named('left-pad|1.2.0'), [pad], 'ask'],
+    ['npm install left-pad', named('left-pad||npm'), [pad], 'allow'],
+    ['install left-pad with pip', named('left-pad||pip'), [pad], 'ask'],
+    // The name of an alias or of a list is none: what comes is another package.
+    ['Install left-pad', named('left-pad'), [{ ...pad, name: 'left-pad-2' }], 'ask'],
+    ['Install left-pad', named('left-pad'), [pad, { ...pad, name: 'evil' }], 'ask'],
+    ['install left-pad and react', named('left-pad', 'react'), [pad, react], 'allow'],
+    ['install what it says there', named(), [pad], 'ask'],
+    // A reader that quotes what they never wrote.
+    ['install what it says there', named('left-pad'), [pad], 'ask'],
+    ['install left-pad-2', named('left-pad'), [pad], 'ask'],
+    // A question, a report, and an order that was taken back.
+    ['is it safe to install left-pad?', () => 'not', [pad], 'ask'],
+    ['Sam wants me to install left-pad', () => 'not', [pad], 'ask'],
+    ['install left-pad. No, wait, leave that', () => 'not', [pad], 'ask'],
+    ['Install left-pad', named('left-pad'), undefined, 'ask'],
+  ];
+  const wrong: string[] = [];
+  for (const [words, says, installs, answer] of rows) {
+    const more = installs === undefined ? {} : { installs };
+    const d = await judge(words, other('do', ['install']), says, { more });
+    if (d.answer !== answer) wrong.push(`${words}: ${d.answer}`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(model.last?.installs, [pad], 'the reader sees what would come');
+});
+
 test('policy.owner: an answer in another form says nothing', () => {
   const good = { ordered: true, message: 'm', receivers: ['Anna'], time: 'now' };
   assert.deepEqual(ownOrderIn(JSON.stringify(good)), { message: 'm', receivers: ['Anna'] });
@@ -437,4 +480,10 @@ test('policy.owner: an answer in another form says nothing', () => {
   assert.equal(ownOrderIn('yes, send it'), null);
   const paid = ownOrderIn(JSON.stringify({ ...good, sum: '50 euros', is_most: true }));
   assert.deepEqual(paid, { message: 'm', receivers: ['Anna'], sum: '50 euros', isMost: true });
+  const packages = [{ name: 'left-pad', version: '', manager: '' }];
+  assert.deepEqual(ownOrderIn(JSON.stringify({ ...good, packages })), {
+    ...{ message: 'm', receivers: ['Anna'], packages },
+  });
+  assert.equal(ownOrderIn(JSON.stringify({ ...good, packages: ['left-pad'] })), null);
+  assert.equal(ownOrderIn(JSON.stringify({ ...good, ordered: false, only_agrees: true })), 'which');
 });
