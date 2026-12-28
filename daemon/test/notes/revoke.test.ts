@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { PolicyPendingAnswer } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { parseDocument, stringify } from 'yaml';
+import { jobs } from '../../src/engine/registry.ts';
+import { notesKey } from '../../src/policy/notes-items.ts';
+import {
+  CLOUD,
+  type NotesDesk,
+  allow,
+  connectNotes,
+  notes,
+  notesDesk,
+  opened,
+} from '../support/fake-notes.ts';
+import { until } from '../support/scripted-client.ts';
+
+type Pending = PolicyPendingAnswer & { words?: string[]; lines?: { text: string }[] };
+interface Policy {
+  pending: Pending[];
+  items: { key: string; counts: boolean; value: { mac: { id: string } } }[];
+}
+const policy = async (x: NotesDesk) => (await x.d.phone.call('GET', '/policy')) as unknown as Policy;
+const device = async (x: NotesDesk, id: string) => {
+  const items = [{ kind: 'thing_setting', key: notesKey(id), value: null }];
+  return (await x.d.phone.change('POST', '/policy/pending', { items })) as unknown as PolicyPendingAnswer;
+};
+
+test('notes.revoke_upgrade: startup retires only the earlier wording and a fresh request can be signed', async (t) => {
+  const x = await notesDesk(t);
+  const id = await connectNotes(x);
+  const old = await device(x, id);
+  const current = await device(x, id);
+  const before = (await policy(x)).items.find((i) => i.key === notesKey(id));
+  assert.ok(before?.counts);
+  const earlier = "Your bots in Personal read nothing of Apple's Notes any more.";
+  const diff = [old.diff.split('\n')[0], earlier].join('\n');
+  x.d.store.tx((tx) => tx.prepare('UPDATE proposals SET diff = ? WHERE id = ?').run([diff, old.pendingId]));
+
+  await x.d.asProcess();
+  const after = await policy(x);
+  assert.deepEqual(
+    after.pending.map((p) => p.pendingId),
+    [current.pendingId],
+  );
+  assert.equal(after.pending[0]?.diffDigest, current.diffDigest);
+  assert.deepEqual(
+    after.items.find((i) => i.key === notesKey(id)),
+    before,
+  );
+  await assert.rejects(allow(x, { ...old, diffDigest: sha256Hex(diff) }), { code: 'conflict' });
+  const fresh = await device(x, id);
+  assert.notEqual(fresh.pendingId, old.pendingId);
+  assert.equal(fresh.diff, current.diff);
+  await allow(x, fresh);
+  assert.ok(!(await policy(x)).items.some((i) => i.key === notesKey(id)));
+});
+
+function fileEditor(x: NotesDesk) {
+  const path = join(x.d.root, 'home', 'rules', 'rules.yaml');
+  const { items } = parseDocument(readFileSync(path, 'utf8')).toJS() as { items: { key: string }[] };
+  const upkeep = jobs.get('policy.upkeep') ?? assert.fail();
+  return async (id: string): Promise<Pending> => {
+    writeFileSync(path, stringify({ items: items.filter((i) => i.key !== notesKey(id)) }));
+    await upkeep.fn();
+    return (await policy(x)).pending.find((p) => p.lines !== undefined) ?? assert.fail();
+  };
+}
+
+for (const from of ['device', 'file']) {
+  test(`notes.revoke_twins_${from}: identical names have distinct signed words and only one signature ends`, async (t) => {
+    const x = await notesDesk(t);
+    const first = await connectNotes(x);
+    x.mac.device.drop();
+    await until(() => !x.d.host.port('presence').connected(x.mac.device.id), 'the first Mac is closed');
+    const other = await x.another();
+    x.d.store.tx((tx) => tx.prepare("UPDATE devices SET name = 'Desk' WHERE id = ?").run([other.device.id]));
+    const second = await connectNotes(x);
+    await opened(x.d, x.mac.device);
+    const signed = async (id: string) => (await policy(x)).items.find((i) => i.key === notesKey(id));
+    const kept = await signed(second);
+    assert.ok(kept?.counts);
+    assert.equal(kept.value.mac.id, other.device.id);
+    assert.equal((await signed(first))?.value.mac.id, x.mac.device.id);
+
+    const edit = from === 'file' ? fileEditor(x) : undefined;
+    const request = async (id: string) => {
+      if (edit !== undefined) return edit(id);
+      const { pendingId } = await device(x, id);
+      return (await policy(x)).pending.find((p) => p.pendingId === pendingId) ?? assert.fail();
+    };
+    const words = (p: Pending) => {
+      assert.equal(p.diffDigest, sha256Hex(p.diff));
+      const line = p.diff.split('\n').find((s) => s.startsWith('Your bots may no longer')) ?? assert.fail();
+      assert.match(line, /Notes connection "Notes" in Personal/);
+      assert.match(line, /"iCloud" on the Mac "Desk"/);
+      if (from === 'file') assert.equal(p.lines?.[0]?.text.split('\n').at(-1), line);
+      else assert.equal(p.words?.[0], line.slice(0, -1));
+      return line;
+    };
+    const one = words(await request(first));
+    const two = words(await request(second));
+    assert.notEqual(one, two);
+    assert.ok(one.includes(`UTC, ID ending in ${first.slice(-8)}`));
+    assert.ok(two.includes(`UTC, ID ending in ${second.slice(-8)}`));
+    const again = await request(first);
+    assert.equal(words(again), one);
+    await allow(x, again);
+    assert.equal(await signed(first), undefined);
+    assert.deepEqual(await signed(second), kept);
+    x.mac.asked.length = 0;
+    other.asked.length = 0;
+    x.next.push(notes('find', {}));
+    assert.equal(await x.d.ask(await x.d.thread(), 'Find my notes'), 'succeeded');
+    assert.deepEqual(x.mac.asked, []);
+    assert.deepEqual(
+      other.asked.map((q) => q.accounts),
+      [[CLOUD.id]],
+    );
+  });
+}
