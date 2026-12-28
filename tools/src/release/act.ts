@@ -23,9 +23,15 @@ export interface Said {
 /** GitHub names a new run a little later. A second act in between would start another one. */
 const LOOKS = 20;
 
+const retryWithdrawal = (version: string): Said => ({
+  says: [`${version} is marked withdrawn but GitHub still offers it. Run pnpm release withdraw ${version}`],
+  isRefused: true,
+});
+
 /** One step of a release: reads how far it is, does what comes next and says it. */
 export async function go(desk: Desk, o: { isAnew?: boolean; isLook?: boolean } = {}): Promise<Said> {
   const facts = read(desk.repo, desk.remote);
+  if ('withdrawal' in facts) return retryWithdrawal(facts.withdrawal);
   const { step, says } = decide(facts, o.isAnew);
   const isRefused = step.does === 'refuse';
   if (o.isLook === true) return { says: asIfNext(step, says), isRefused };
@@ -106,7 +112,9 @@ async function starts({ pause }: Desk, look: () => unknown, start: () => void): 
 
 /** Begins a repair of what is offered now. From there it goes on like any release. */
 export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
-  const { offered, underWay, unproven, used } = read(repo, remote);
+  const facts = read(repo, remote);
+  if ('withdrawal' in facts) return retryWithdrawal(facts.withdrawal);
+  const { offered, underWay, unproven, used } = facts;
   const no = (...says: string[]): Said => ({ says: ['No repair can begin:', ...says], isRefused: true });
   if (offered === undefined) return no('- No version is offered yet, so there is nothing to repair.');
   const against = [
@@ -125,7 +133,9 @@ export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
 
 /** Makes the version before it the one that is offered. It deletes nothing. */
 export function goBack({ repo, remote }: Desk, version: string): Said {
-  const { offered } = read(repo, remote);
+  const facts = read(repo, remote);
+  const offered = 'withdrawal' in facts ? facts.withdrawal : facts.offered;
+  if (offered !== version && 'withdrawal' in facts) return retryWithdrawal(facts.withdrawal);
   if (offered !== version)
     return {
       says: [`${version} is not offered. ${offered === undefined ? 'Nothing is.' : `${offered} is.`}`],
@@ -134,7 +144,11 @@ export function goBack({ repo, remote }: Desk, version: string): Said {
   const before = previous(repo, remote, version);
   if (before === undefined)
     return {
-      says: [`No earlier proven version remains to offer. Repair ${version}: pnpm release repair`],
+      says: [
+        'withdrawal' in facts
+          ? `No earlier proven version remains to offer. The withdrawal of ${version} is incomplete.`
+          : `No earlier proven version remains to offer. Repair ${version}: pnpm release repair`,
+      ],
       isRefused: true,
     };
   remote.withdraw(version, before);

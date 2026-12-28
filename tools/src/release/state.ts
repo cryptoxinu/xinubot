@@ -64,13 +64,16 @@ export function previous(repo: string, remote: Remote, version: string): string 
 }
 
 /** Asks git and GitHub how far everything is. It changes nothing but what the clone knows of GitHub. */
-export function read(repo: string, remote: Remote): Facts {
+export function read(repo: string, remote: Remote): Facts | { withdrawal: string } {
   // The tags of versions are those of GitHub alone: one that somebody has deleted there is gone here too.
   const same = ['+refs/heads/*:refs/remotes/origin/*', '+refs/tags/mac-v*:refs/tags/mac-v*'];
   git(repo, ['fetch', '--quiet', '--prune', '--no-tags', 'origin', ...same]);
   const main = commitOf(repo, MAIN);
   const releases = remote.releases();
   const offered = remote.offered();
+  // The rename and the switch of latest are separate writes. Only a retry can finish the second one.
+  if (offered !== undefined && releases.some((r) => r.version === offered && r.isWithdrawn))
+    return { withdrawal: offered };
   const tags = tagged(repo);
   return inTree(repo, main, (root) => {
     const kept = releasesIn(root);
