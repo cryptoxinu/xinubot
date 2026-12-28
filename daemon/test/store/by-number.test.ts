@@ -68,6 +68,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
   },
+  'daemon/src/finders/look-back.ts': {
+    'f.createdAt > since': 'what was noticed since the last morning card, which gives the time of it',
+  },
   'daemon/src/gateway/newcomers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
