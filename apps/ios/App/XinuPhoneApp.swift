@@ -46,6 +46,7 @@ struct XinuPhoneApp: App {
 
   private var root: some View {
     AppView(client: phone.client, scanner: scanner)
+      .environment(\.newDevices, PhonePairing.ofThisBuild)
       .modifier(ShareLayer(desk: phone.shares, client: phone.client))
       .onChange(of: phone.isOpen, initial: true) { phone.cameToFront() }
       .environment(\.runFollower, phone.follows.follower)

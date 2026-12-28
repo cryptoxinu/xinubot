@@ -32,6 +32,8 @@ final class AddingModel {
   private let clock: any Clock<Duration>
   /// What is being added, where it was heard.
   private(set) var thing: HouseCandidate?
+  /// The iPhone took it in, and iOS keeps it in a list of its own.
+  private(set) var isByPhone = false
   /// What was there before the adding.
   private var before: Set<PartId> = []
   @ObservationIgnored private var work: Task<Void, Never>?
@@ -128,6 +130,7 @@ final class AddingModel {
     let shows: HomeApp? = if case .code(_, let app) = step { app } else { nil }
     before = Set(rooms?.view?.parts.map(\.id) ?? [])
     self.thing = thing
+    isByPhone = false
     step = .adding
     work = Task {
       do {
@@ -146,6 +149,30 @@ final class AddingModel {
       await rooms?.readAgain()
       if Task.isCancelled { return }
       step = .added
+    }
+  }
+
+  /// The iPhone takes it in with the pages of the system, and the server joins with the code that comes out of them. It
+  /// begins only while the server is at home, for nobody else could join.
+  func takeNew(_ way: any NewDevices) {
+    problem = nil
+    guard let view = rooms?.view, view.place == .here else {
+      problem = rooms?.view?.line ?? HouseWords.notHome
+      return
+    }
+    Task {
+      do {
+        try await way.take { [self] given in
+          guard let code = Self.code(in: given) else { return false }
+          add(nil, code: code)
+          isByPhone = true
+          await work?.value
+          return step == .added
+        }
+      } catch {
+        // Whoever has begun to join says itself how that ends.
+        if step == .list { problem = "The iPhone did not take it in, so nothing was added." }
+      }
     }
   }
 

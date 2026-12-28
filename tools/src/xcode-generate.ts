@@ -5,7 +5,12 @@ import { toolPath } from './fetch-tools.ts';
 import { ROOT } from './lib.ts';
 
 // The parts of `apps/ios/surfaces.yml` are in every build but those that say NO, as they need profiles of their own.
-const env = { ...process.env, XINU_SURFACES: process.env['XINU_SURFACES'] ?? 'YES' };
+// That of `apps/ios/pairing.yml` is in none but those that say YES, until its trial on a real phone was passed.
+const env = {
+  ...process.env,
+  XINU_SURFACES: process.env['XINU_SURFACES'] ?? 'YES',
+  XINU_HOUSE_PAIRING: process.env['XINU_HOUSE_PAIRING'] ?? 'NO',
+};
 const xcodegen = toolPath('xcodegen');
 for (const spec of globSync('apps/*/project.yml', { cwd: ROOT }).sort()) {
   execFileSync(xcodegen, ['generate', '--quiet', '--spec', spec, '--project', dirname(spec)], {

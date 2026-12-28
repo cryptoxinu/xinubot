@@ -211,6 +211,7 @@ private struct HeardList: View {
   let rooms: RoomsModel
   let model: AddingModel
   let button: String
+  @Environment(\.newDevices) private var newDevices
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -264,6 +265,24 @@ private struct HeardList: View {
   }
 
   @ViewBuilder private var share: some View {
+    if let newDevices {
+      GroupLabel("A new device, out of its box")
+      Button {
+        model.takeNew(newDevices)
+      } label: {
+        ListRow(
+          Text("Set it up with this iPhone"),
+          line: Text("It gets your Wi-Fi over Bluetooth, and then your server adds it.")
+        ) {
+          Tile("iphone")
+        } end: {
+          Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
+            .accessibilityHidden(true)
+        }
+      }
+      .buttonStyle(RowStyle())
+      .accessibilityIdentifier("add.new")
+    }
     GroupLabel("Share each from the app it lives in")
     ForEach(HomeApp.allCases, id: \.self) { app in
       Button {
@@ -317,6 +336,11 @@ private struct AddedThings: View {
           }
         }
         .padding(Space.l).ground(.card)
+      }
+      if model.isByPhone {
+        Text("iOS lists it too, in Settings, General, Matter Accessories.").font(Letters.second)
+          .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("add.ios")
       }
       if let words = model.alsoChanged {
         Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)

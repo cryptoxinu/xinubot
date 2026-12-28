@@ -18,10 +18,14 @@ public struct SharedFolder: Sendable {
   /// What was shared from other apps and waits to be sent.
   public var outbox: ShareOutbox { ShareOutbox(folder: root.appending(path: "share-outbox")) }
 
+  /// The code of a new device, for the moment in which the system hands it over.
+  public var pairing: PairingDrop { PairingDrop(folder: root.appending(path: "new-device")) }
+
   /// All of it goes when the pairing ends. What the system keeps in the container itself is not ours.
   public func clear() throws {
     for surface in Surface.allCases { try remove(surface) }
     try outbox.clear()
+    try pairing.clear()
   }
 }
 

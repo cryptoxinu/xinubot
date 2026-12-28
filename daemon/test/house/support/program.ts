@@ -47,11 +47,13 @@ export interface Running {
   ): Promise<Extract<HouseEvent, { event: E }>>;
   /** Ends the program and starts it again with what it had stored. `meanwhile` can spoil that first. */
   restart(meanwhile?: () => void | Promise<void>): Promise<void>;
+  stop(): Promise<void>;
 }
 
 /**
  * The program of the house as it runs, in this process, against a simulated house on the loopback interface. `dialer`
  * makes of the one that it has another, whose network does not do what it should. `plays`: the home it takes itself to be in.
+ * `house`: one that is there already, and whose end is the business of whoever made it.
  */
 export async function runningHouse(
   t: TestContext,
@@ -59,17 +61,23 @@ export async function runningHouse(
     clock = systemClock,
     dialer: made = (d) => d,
     plays,
-  }: { clock?: Clock; dialer?: (d: MatterDialer) => MatterDialer; plays?: Played } = {},
+    house: shared,
+  }: {
+    clock?: Clock;
+    dialer?: (d: MatterDialer) => MatterDialer;
+    plays?: Played;
+    house?: SimulatedHouse;
+  } = {},
 ): Promise<Running> {
   const dir = tempRoot(t);
-  const house = await simulatedHouse();
+  const house = shared ?? (await simulatedHouse());
   let isUp = false;
   // Said before anything can fail: whatever stays open here keeps the file of the test from ending, and nobody says so.
   t.after(async () => {
     try {
-      if (isUp) await program.stop();
+      await stop();
     } finally {
-      await house.close();
+      if (shared === undefined) await house.close();
     }
   });
   const log = lines();
@@ -97,8 +105,14 @@ export async function runningHouse(
     isUp = true;
     await program.start();
   };
+  const stop = async (): Promise<void> => {
+    if (!isUp) return;
+    isUp = false;
+    await program.stop();
+  };
   await start();
   return {
+    stop,
     ...{ house, events, log, secrets: store, dir, authorities },
     ask: (op, params) => client.ask(op, params, 60_000),
     async event(name, is = () => true) {

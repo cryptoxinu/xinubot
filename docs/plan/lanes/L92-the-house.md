@@ -543,8 +543,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 81. Built as E26's result file says, and only what it proved.
 82. The phone takes a new device in over Bluetooth with the system's own flow, gives it the home's Wi-Fi or
     Thread network as the system offers it, and opens a pairing window for the host.
+    The system opens that window itself and hands its code to the extension of our app, which hands it to the app.
 83. The host then joins as one more controller over IP, as rule 10.
 84. No key of the fabric is on the phone. The phone holds nothing of a device after the hand-over.
+    iOS keeps the device in its own list of Matter accessories; the page after the adding says where that is.
+    The code of the window lies in the app group until the app looks, and is gone before it is used.
 85. With the host away from the home the flow says the words of R-487 and does not start.
 
 ### L92g, a house elsewhere

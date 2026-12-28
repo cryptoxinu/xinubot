@@ -4,6 +4,8 @@ name: XinuPhone
 include:
   - path: surfaces.yml
     enable: ${XINU_SURFACES}
+  - path: pairing.yml
+    enable: ${XINU_HOUSE_PAIRING}
 options:
   bundleIdPrefix: dev.example.xinubot
   deploymentTarget:

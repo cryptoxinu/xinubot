@@ -270,6 +270,19 @@ import XinuSync
     }
   }
 
+  private struct NoPages: NewDevices {
+    func take(_ add: @escaping @MainActor (String) async -> Bool) async throws {}
+  }
+
+  @Test(
+    .enabled(if: Size.target == Size.touch, "only a phone takes in what is new"),
+    arguments: Self.sizes)
+  func addingWithTheIPhone(size: DynamicTypeSize) {
+    let rooms = model(SampleHouse.design())
+    let page = step(rooms, AddingModel(rooms: rooms)).environment(\.newDevices, NoPages())
+    check(page, "add-new", size, width: 393)
+  }
+
   /// The server waits for the button of a bridge, and only the owner can press it.
   @Test(arguments: Self.sizes) func button(size: DynamicTypeSize) {
     let rooms = model(SampleHouse.design())
