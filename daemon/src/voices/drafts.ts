@@ -517,7 +517,10 @@ export function flagged(
   };
 }
 /** With what is open of its figures and facts, or with nothing of that. */
-export const claimed = (c: DraftContext, { open, figures }: Pick<ClaimState, 'open' | 'figures'>): DraftContext => ({
+export const claimed = (
+  c: DraftContext,
+  { open, figures }: Pick<ClaimState, 'open' | 'figures'>,
+): DraftContext => ({
   ...flagged(without(c, 'openFigures'), 'claim_open', open.length > 0, open.join('. ')),
   ...(figures.length === 0 ? {} : { openFigures: figures }),
 });
