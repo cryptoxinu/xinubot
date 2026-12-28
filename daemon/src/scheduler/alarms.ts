@@ -9,6 +9,12 @@ import type {
   AlarmView,
   UpcomingFiring,
 } from '@xinu/proto';
+import {
+  audienceOfRun,
+  audienceOfThreads,
+  isSameAudience,
+  mayHear,
+} from '../engine/automation-visibility.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -16,17 +22,19 @@ import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Tx } from '../store/index.ts';
-import { type AlarmRow, alarmsWhere, putAlarm, soundOf } from './alarm-rows.ts';
-import type { AutomationId } from './automation.ts';
+import { type AlarmRow, BARE, alarmsWhere, isAnswered, putAlarm, soundOf } from './alarm-rows.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import type { ReminderRows } from './reminder-form.ts';
-import { REMINDER, firingIdOf, reminderParams } from './reminder-job.ts';
-import { type Stored, announce, automationsWhere, findAutomation } from './rows.ts';
+import { REMINDER, firingIdOf, reminderOf, reminderParams } from './reminder-job.ts';
+import { type Stored, announce, audienceOf, automationsWhere, findAutomation, talkOf } from './rows.ts';
 import { revOf, upcoming } from './upcoming.ts';
 import type { Asked } from './versions.ts';
 
-/** The row of `owner_state`: whether the owner wants real alarms at all, on which phone, and for which kinds. */
+/**
+ * The row of `owner_state`: whether the owner wants real alarms at all, on which phone, and for which kinds. A kind that was
+ * said in a private talk is under the name of that talk behind it, where no other device reads it.
+ */
 export const ALARMS = 'alarms';
 /** The phone does not let the app set alarms, or its system did not take one. */
 export const ALARM_REFUSED = 'alarm_refused';
@@ -38,6 +46,8 @@ const ANSWER_MS = MINUTE;
 /** What the system of the phone did not take is tried again after this, and not more often. */
 const AGAIN_MS = 15 * MINUTE;
 const MOST_TRIES = 3;
+/** An alarm may still sound for so long, and one that was answered elsewhere is worth stopping. */
+const SOUNDS_MS = 60 * MINUTE;
 /** So far ahead and so many at once. The system of a phone has a limit that Apple does not name. */
 const [DAYS, MOST] = [14, 24];
 const ALL = 1000;
@@ -46,11 +56,27 @@ const KIND_CHARS = 40;
 
 type Can = AlarmStateRequest['can'];
 /** What a phone said last. */
-type Said = { n: number; can: Can; isTold?: boolean };
+type Said = {
+  n: number;
+  can: Can;
+  /** That it does not let us was said to all devices, or only to the one that has the private reminders. */
+  isTold?: boolean;
+  isToldAlone?: boolean;
+};
 interface Wish {
   /** Null: the owner has never asked for one, nor said no. */
   on: boolean | null;
   phone?: string;
+  kinds: string[];
+}
+/** The kinds of the owner, and those that count only for what is private to one device. */
+interface Kinds {
+  all: readonly string[];
+  alone: (deviceId: string) => readonly string[];
+}
+/** The kinds of one private talk. */
+interface OwnKinds {
+  threadId: string;
   kinds: string[];
 }
 interface Phone {
@@ -60,12 +86,18 @@ interface Phone {
 /** A firing that is to be an alarm: its words and its time as a digest, and when it is. */
 type Wanted = Pick<UpcomingFiring, 'rev' | 'at'>;
 
+/** A firing with the words and the time with which it comes. */
+export type Firing = { firingId: string; text: string; dueAt: number };
+
 /** What the part that sends asks about the alarms of reminders. */
 export interface Alarms {
   /** The phone that sounds it by itself, so that everything else shows it without a sound. */
-  speaker(r: Reader, firingId: string): string | null;
-  /** Of the phone that was asked for it: the newest number that it was given, and whether it has said that it rang. */
-  of(r: Reader, deviceId: string, firingId: string): { number: number; isOver: boolean } | null;
+  speaker(r: Reader, firing: Firing): string | null;
+  /**
+   * Of the phone that was asked for an alarm with these words at this time: the number of that very command, and whether it has
+   * said that it rang. Null when the phone was not given it, whatever it was given for the same firing before.
+   */
+  of(r: Reader, deviceId: string, firing: Firing): { number: number; isOver: boolean } | null;
   /** Whether that phone has something to do or to say: since when, and until when that is of use. */
   waits(r: Reader, deviceId: string): { since: number; until: number } | null;
 }
@@ -75,10 +107,6 @@ declare module '../host.ts' {
   }
 }
 
-const idOf = (firingId: string): AutomationId | null => {
-  const [, bot, slug] = /^rem:([^/:]+)\/([^/:]+):/.exec(firingId) ?? [];
-  return bot === undefined || slug === undefined ? null : { bot, slug };
-};
 const stemsOf = (text: string): string[] =>
   (
     text
@@ -86,6 +114,8 @@ const stemsOf = (text: string): string[] =>
       .toLowerCase()
       .match(/[\p{L}\p{N}]+/gu) ?? []
   ).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
+const isSameKind = (one: string, other: string): boolean =>
+  stemsOf(one).join(' ') === stemsOf(other).join(' ');
 /** "Flights" is the kind of "Flight to Rome". */
 function isOfKind(text: string, kind: string): boolean {
   const [whole, part] = [stemsOf(text), stemsOf(kind)];
@@ -93,6 +123,8 @@ function isOfKind(text: string, kind: string): boolean {
 }
 const isStanding = (h: AlarmReport | undefined): h is AlarmReport =>
   h?.state === 'setting' || h?.state === 'set';
+/** In these states of its row it can be that the alarm sounds, once its time has come. */
+const MAY_SOUND = "'reserved', 'asked', 'unknown', 'set'";
 const isOver = (state: string): state is 'rang' | 'stopped' => state === 'rang' || state === 'stopped';
 
 /**
@@ -136,6 +168,21 @@ export class AlarmDesk implements Alarms {
   #keep(t: Tx, w: Wish, deviceId: string): void {
     t.putState({ key: ALARMS, deviceId, value: { ...w } });
   }
+  /** What was said in the talks that only this device sees. */
+  readonly #ownKinds = (r: Reader, deviceId: string): OwnKinds[] =>
+    r
+      .prepare('SELECT id FROM threads WHERE private_to = ? ORDER BY id')
+      .all([deviceId])
+      .flatMap(({ id }) => {
+        const threadId = String(id);
+        const [row] = this.#p.store().ownerState({ key: `${ALARMS}:${threadId}` });
+        const kinds = (row?.value as Partial<OwnKinds> | null | undefined)?.kinds ?? [];
+        return kinds.length === 0 ? [] : [{ threadId, kinds }];
+      });
+  #keepOwn(t: Tx, { threadId, kinds }: OwnKinds, deviceId: string): void {
+    const value = kinds.length === 0 ? null : { kinds };
+    t.putState({ key: `${ALARMS}:${threadId}`, deviceId, value });
+  }
 
   /** The owner asked for an alarm. The first time that switches them on, on the phone that they asked from (point 1). */
   asked(t: Tx, from: Pick<Asked, 'deviceId' | 'runId'>): void {
@@ -144,27 +191,40 @@ export class AlarmDesk implements Alarms {
     const by = this.#askedFrom(t, from);
     if (by !== null) this.#keep(t, { ...w, ...this.#ifPhone(t, by), on: true }, by);
   }
-  #askedFrom(r: Reader, { deviceId, runId }: Pick<Asked, 'deviceId' | 'runId'>): string | null {
-    if (deviceId !== undefined) return deviceId;
+  readonly #askedFrom = (r: Reader, { deviceId, runId }: Pick<Asked, 'deviceId' | 'runId'>): string | null =>
+    deviceId ?? this.#saidIn(r, runId ?? '')?.deviceId ?? null;
+  /** Where the owner said what this run answers. */
+  #saidIn(r: Reader, runId: string): { deviceId: string; threadId: string } | null {
     const row = r
-      .prepare("SELECT device_id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n DESC LIMIT 1")
-      .get([runId ?? '']);
-    return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
+      .prepare(
+        "SELECT device_id, thread_id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n DESC LIMIT 1",
+      )
+      .get([runId]);
+    const deviceId = row?.['device_id'];
+    return typeof deviceId === 'string' ? { deviceId, threadId: String(row?.['thread_id']) } : null;
   }
   readonly #ifPhone = (r: Reader, deviceId: string): { phone?: string } =>
     this.#phones(r).some((d) => d.id === deviceId) ? { phone: deviceId } : {};
 
+  /** `kinds`: all that this device sees. */
   change(t: Tx, c: { on?: boolean; phone?: string; kinds?: readonly string[] }, deviceId: string) {
     const w = this.#wish();
     if (c.phone !== undefined && !this.#phones(t).some((d) => d.id === c.phone))
       throw new XinuError('invalid_argument', 'this is no iPhone of yours', { field: 'phone' });
-    const kinds = [...new Set((c.kinds ?? w.kinds).map((k) => k.trim()))].filter(
+    const own = this.#ownKinds(t, deviceId);
+    const ofOwn = own.flatMap((o) => o.kinds).filter((k) => !w.kinds.includes(k));
+    const kinds = [...new Set((c.kinds ?? [...w.kinds, ...ofOwn]).map((k) => k.trim()))].filter(
       (k) => stemsOf(k).length > 0,
     );
     if (kinds.length > MOST_KINDS || kinds.some((k) => k.length > KIND_CHARS))
       throw new XinuError('invalid_argument', `at most ${MOST_KINDS} kinds of ${KIND_CHARS} letters`, {
         field: 'kinds',
       });
+    // What was said in a private talk stays with it, so no other device reads it in the list of all.
+    for (const o of own) {
+      const left = o.kinds.filter((k) => kinds.includes(k));
+      if (left.length < o.kinds.length) this.#keepOwn(t, { ...o, kinds: left }, deviceId);
+    }
     this.#keep(
       t,
       {
@@ -172,36 +232,85 @@ export class AlarmDesk implements Alarms {
         ...(w.on === null && c.on === true ? this.#ifPhone(t, deviceId) : {}),
         ...(c.on === undefined ? {} : { on: c.on }),
         ...(c.phone === undefined ? {} : { phone: c.phone }),
-        kinds,
+        kinds: kinds.filter((k) => !ofOwn.includes(k)),
       },
       deviceId,
     );
     this.look(t);
-    return this.settings();
+    return this.settings(t, deviceId);
   }
-  /** "Flights always with an alarm", and its end. */
-  kind(t: Tx, kind: string, isOne: boolean, from: Pick<Asked, 'deviceId' | 'runId'>): AlarmSettings {
-    const by = this.#askedFrom(t, from);
-    if (by === null) throw new XinuError('conflict', 'nobody asked for it in this chat');
-    if (isOne) this.asked(t, from);
-    const { kinds } = this.#wish();
-    const others = kinds.filter((k) => stemsOf(k).join(' ') !== stemsOf(kind).join(' '));
-    return this.change(t, { kinds: isOne ? [...others, kind] : others }, by);
+  /**
+   * "Flights always with an alarm", and its end. Said in a private talk it counts for what is private to that device, and
+   * only there it is kept and shown. The answer: the kinds of which this very talk may hear.
+   */
+  kind(t: Tx, kind: string, isOne: boolean, { runId }: { runId: string }): string[] {
+    const said = this.#saidIn(t, runId);
+    const its = audienceOfRun(t, runId);
+    if (said === null || !isSameAudience(audienceOfThreads(t, [said.threadId]), its))
+      throw new XinuError('conflict', 'nobody asked for it in this chat');
+    const { deviceId, threadId } = said;
+    const isPrivate = its !== 'space';
+    const all = this.settings(t, deviceId).kinds;
+    const others = all.filter((k) => !isSameKind(k, kind));
+    if (isOne) this.asked(t, { runId });
+    if (!isOne) this.change(t, { kinds: others }, deviceId);
+    else if (isPrivate) {
+      const own = this.#ownKinds(t, deviceId).find((o) => o.threadId === threadId)?.kinds ?? [];
+      if (others.length === all.length)
+        this.#keepOwn(t, { threadId, kinds: [...own, kind.trim()] }, deviceId);
+      this.change(t, { kinds: this.settings(t, deviceId).kinds }, deviceId);
+    } else {
+      // Now it is said to all, so it is private no more.
+      for (const o of this.#ownKinds(t, deviceId))
+        if (o.kinds.some((k) => isSameKind(k, kind)))
+          this.#keepOwn(t, { ...o, kinds: o.kinds.filter((k) => !isSameKind(k, kind)) }, deviceId);
+      this.change(t, { kinds: [...others, kind] }, deviceId);
+    }
+    return isPrivate ? this.settings(t, deviceId).kinds : this.#wish().kinds;
   }
-  settings(): AlarmSettings {
+  /** As this device may see them. */
+  settings(r: Reader, deviceId: string): AlarmSettings {
     const { on, phone, kinds } = this.#wish();
-    return { on: on === true, kinds, ...(phone === undefined ? {} : { phone }) };
+    const own = this.#ownKinds(r, deviceId).flatMap((o) => o.kinds);
+    return {
+      on: on === true,
+      kinds: [...new Set([...kinds, ...own])],
+      ...(phone === undefined ? {} : { phone }),
+    };
   }
 
   /**
    * Whether this reminder is to be an alarm. Of a kind only the owner's own reminders are one: what a bot has put into words
    * while it read something from outside is never an alarm (point 2).
    */
-  isWanted(r: Reader, s: Stored, kinds = this.#wish().kinds): boolean {
+  isWanted(r: Reader, s: Stored, kinds = this.#kinds(r, this.#wish())): boolean {
+    return this.#isNamed(r, s, kinds) && !this.#isChecked(r, s);
+  }
+  /**
+   * It does not come when something is so. Only the Mac can look at that, at the time itself, and an alarm would ring before
+   * anybody knows, or later than the time that is shown. So it stays a usual reminder.
+   */
+  readonly #isChecked = (r: Reader, s: Stored): boolean =>
+    reminderParams(inForce(this.#p, r, s)?.job?.params ?? {}).unless !== undefined;
+  #isNamed(r: Reader, s: Stored, kinds: Kinds): boolean {
     const a = inForce(this.#p, r, s);
     if (a?.job?.runner !== REMINDER) return false;
     const { alarm, text } = reminderParams(a.job.params);
-    return alarm ?? (s.provenance === 'user' && kinds.some((k) => isOfKind(text, k)));
+    if (alarm !== undefined || s.provenance !== 'user') return alarm === true;
+    // No reminder of all devices shows that a private talk has kinds of its own.
+    const its = audienceOf(r, s);
+    const own = typeof its === 'string' ? [] : kinds.alone(its.device);
+    return [...kinds.all, ...own].some((k) => isOfKind(text, k));
+  }
+  /** Read once for each device, however many reminders are looked at. */
+  #kinds(r: Reader, w: Wish): Kinds {
+    const read = new Map<string, readonly string[]>();
+    const alone = (deviceId: string): readonly string[] => {
+      const own = read.get(deviceId) ?? this.#ownKinds(r, deviceId).flatMap((o) => o.kinds);
+      read.set(deviceId, own);
+      return own;
+    };
+    return { all: w.kinds, alone };
   }
 
   // -- What stands, and what is to be asked
@@ -218,8 +327,9 @@ export class AlarmDesk implements Alarms {
     return readMeta<Said | null>(r, `alarms_said:${deviceId}`, null);
   }
   #wanted(r: Reader, w: Wish, phone: Phone): Map<string, Wanted> {
+    const kinds = this.#kinds(r, w);
     const mine = automationsWhere(r, "enabled = 1 AND substr(slug, 1, 2) = 'r-'").filter((s) =>
-      this.isWanted(r, s, w.kinds),
+      this.isWanted(r, s, kinds),
     );
     if (mine.length === 0) return new Map();
     const seen = new Visibility(r, phone.id);
@@ -227,10 +337,9 @@ export class AlarmDesk implements Alarms {
       ...{ limit: ALL, days: DAYS, rows: this.#rows(), sees: (id) => seen.thread(id) },
       of: new Set(mine.map((s) => `${s.bot}/${s.slug}`)),
     });
-    // What only says a firing again is no alarm of its own.
-    return new Map(
-      all.flatMap((f) => (f.nags === undefined ? [[f.firingId, { rev: f.rev, at: f.at }]] : [])),
-    );
+    // What only says a firing again is no alarm of its own. The nearest come first, and only so many have a place.
+    const own = all.filter((f) => f.nags === undefined).slice(0, MOST);
+    return new Map(own.map((f) => [f.firingId, { rev: f.rev, at: f.at }]));
   }
 
   /**
@@ -252,8 +361,12 @@ export class AlarmDesk implements Alarms {
       putAlarm(t, { ...a, at: now }, now);
       changed.push(a.firingId);
     };
+    // It may sound at this moment. Answered on another device, it is to stop.
+    for (const a of alarmsWhere(t, `is_wanted = 1 AND sent > 0 AND due_at <= ? AND state IN (${MAY_SOUND})`, [
+      now,
+    ]))
+      if (isAnswered(t, a.firingId)) put({ ...a, isWanted: false, command: this.#next(t, a.deviceId) });
     const rows = alarmsWhere(t, 'due_at > ?', [now]);
-    let n = 0;
     for (const a of rows) {
       const is = wanted.get(a.firingId);
       const mayStand = a.sent > 0 && a.state !== 'gone' && own.has(a.deviceId);
@@ -268,7 +381,6 @@ export class AlarmDesk implements Alarms {
         else if (!mayStand && a.state !== 'gone') put({ ...a, state: 'gone' });
         continue;
       }
-      n++;
       if (phone !== null && (isElsewhere || a.rev !== is.rev || !a.isWanted || a.state === 'gone'))
         put({
           ...{
@@ -290,9 +402,8 @@ export class AlarmDesk implements Alarms {
     }
     const there = new Set(rows.map((a) => a.firingId));
     for (const [firingId, { rev, at }] of wanted) {
-      if (phone === null || n >= MOST) break;
+      if (phone === null) break;
       if (there.has(firingId)) continue;
-      n++;
       put({
         ...{
           firingId,
@@ -311,7 +422,7 @@ export class AlarmDesk implements Alarms {
   #tell(t: Tx, firingIds: readonly string[]): void {
     const ids = new Map(
       firingIds.flatMap((x) => {
-        const id = idOf(x);
+        const id = reminderOf(x);
         return id === null ? [] : [[`${id.bot}/${id.slug}`, id] as const];
       }),
     );
@@ -353,7 +464,7 @@ export class AlarmDesk implements Alarms {
     const stands = new Map(b.alarms.map((h) => [h.firingId, h]));
     const changed: string[] = [];
     const stale: string[] = [];
-    let isRefused = false;
+    const refused: string[] = [];
     const mine = alarmsWhere(t, "device_id = ? AND state <> 'gone'", [deviceId]).map((a) => {
       const h = stands.get(a.firingId);
       if (h !== undefined && h.command < a.command) stale.push(a.firingId);
@@ -362,7 +473,7 @@ export class AlarmDesk implements Alarms {
       putAlarm(t, { ...next, at: now }, now);
       if (next.state === 'set' || next.state === 'refused' || a.state === 'set') changed.push(a.firingId);
       if (next.state === 'refused' && a.state !== 'refused')
-        isRefused ||= can !== 'allowed' || next.tries >= MOST_TRIES;
+        if (can !== 'allowed' || next.tries >= MOST_TRIES) refused.push(a.firingId);
       return next;
     });
 
@@ -382,14 +493,8 @@ export class AlarmDesk implements Alarms {
       const isNew = a !== undefined && a.command > h.command;
       return [{ firingId, command: isNew ? a.command : this.#next(t, deviceId) }];
     });
-    const isTold = can !== 'allowed' && before?.isTold === true;
-    if (isRefused && !isTold) this.#tellRefused(t, deviceId, can);
-    writeMeta(
-      t,
-      `alarms_said:${deviceId}`,
-      { n: b.n, can, isTold: isTold || (isRefused && can !== 'allowed') },
-      now,
-    );
+    const told = this.#tellRefused(t, { deviceId, can, firingIds: refused, before });
+    writeMeta(t, `alarms_said:${deviceId}`, { n: b.n, can, ...told }, now);
     this.#tell(t, changed);
     return {
       ...{ set, clear, asks: can === 'unasked' && waiting.length > 0 },
@@ -421,7 +526,10 @@ export class AlarmDesk implements Alarms {
       return isThis && isOver(h.state) && a.state !== h.state ? { ...a, state: h.state } : null;
     if (can === 'denied' || can === 'unsupported')
       return a.state === 'refused' && a.reason === can ? null : { ...a, state: 'refused', reason: can };
-    if (isThis && h.state === 'set') return a.state === 'set' ? null : { ...a, state: 'set', reason: null };
+    if (isThis && h.state === 'set') {
+      const reason = h.bare === true ? BARE : null;
+      return a.state === 'set' && a.reason === reason ? null : { ...a, state: 'set', reason };
+    }
     if (a.state === 'refused') {
       if (a.reason === 'denied' || a.reason === 'unsupported') return again(0);
       return a.tries < MOST_TRIES && this.#p.clock.now() - a.at >= AGAIN_MS ? again() : null;
@@ -448,9 +556,43 @@ export class AlarmDesk implements Alarms {
   readonly #failed = (a: AlarmRow): AlarmRow | null =>
     a.tries + 1 >= MOST_TRIES ? { ...a, state: 'refused', reason: 'failed', tries: MOST_TRIES } : null;
 
-  #tellRefused(t: Tx, deviceId: string, can: Can): void {
+  /**
+   * Once until the phone allows them again. Where only private reminders are meant it is said in their own talk, for the other
+   * devices would learn that there are some; all devices hear of it with the first reminder that they see too.
+   */
+  #tellRefused(
+    t: Tx,
+    {
+      deviceId,
+      can,
+      firingIds,
+      before,
+    }: { deviceId: string; can: Can; firingIds: string[]; before: Said | null },
+  ): Pick<Said, 'isTold' | 'isToldAlone'> {
+    const isStill = can !== 'allowed';
+    const told = {
+      isTold: isStill && before?.isTold === true,
+      isToldAlone: isStill && before?.isToldAlone === true,
+    };
+    const meant = firingIds.flatMap((firingId) => {
+      const id = reminderOf(firingId);
+      const s = id === null ? null : findAutomation(t, id);
+      return s === null ? [] : [s];
+    });
+    if (meant.length === 0 || told.isTold) return told;
+    if (meant.some((s) => audienceOf(t, s) === 'space')) {
+      this.#putRefused(t, deviceId, can);
+      return { ...told, isTold: isStill };
+    }
+    const threadId = meant.map((s) => talkOf(t, s)).find((id) => id !== null);
+    if (threadId === undefined || told.isToldAlone) return told;
+    this.#putRefused(t, deviceId, can, threadId);
+    return { ...told, isToldAlone: isStill };
+  }
+  #putRefused(t: Tx, deviceId: string, can: Can, threadId?: string): void {
     const name = this.#nameOf(t, deviceId);
     putNotice(t, {
+      ...(threadId === undefined ? {} : { threadId }),
       code: ALARM_REFUSED,
       text:
         can === 'denied'
@@ -464,21 +606,25 @@ export class AlarmDesk implements Alarms {
 
   // -- For the part that sends
 
-  speaker(r: Reader, firingId: string): string | null {
-    return soundOf(r, firingId)?.deviceId ?? null;
+  speaker(r: Reader, { firingId, text, dueAt }: Firing): string | null {
+    const a = soundOf(r, firingId);
+    return a?.rev === revOf(text, dueAt) ? a.deviceId : null;
   }
-  of(r: Reader, deviceId: string, firingId: string): { number: number; isOver: boolean } | null {
-    const [a] = alarmsWhere(r, 'firing_id = ? AND device_id = ? AND sent > 0', [firingId, deviceId]);
+  of(r: Reader, deviceId: string, f: Firing): { number: number; isOver: boolean } | null {
+    const [a] = alarmsWhere(r, 'firing_id = ? AND device_id = ? AND rev = ? AND sent = command', [
+      ...[f.firingId, deviceId, revOf(f.text, f.dueAt)],
+    ]);
     return a === undefined ? null : { number: a.sent, isOver: isOver(a.state) };
   }
   waits(r: Reader, deviceId: string): { since: number; until: number } | null {
     const can = this.#said(r, deviceId)?.can ?? 'allowed';
     const row = r
       .prepare(
-        `SELECT max(at) AS since, max(due_at) AS until FROM alarms WHERE device_id = ?1 AND due_at > ?2
-           AND iif(is_wanted = 1, state IN ('asked', 'unknown') OR (state = 'reserved' AND ?3), state <> 'gone')`,
+        `SELECT max(at) AS since, max(iif(is_wanted = 1, due_at, due_at + ?4)) AS until FROM alarms WHERE device_id = ?1
+           AND iif(is_wanted = 1, due_at > ?2 AND (state IN ('asked', 'unknown') OR (state = 'reserved' AND ?3)),
+             due_at + ?4 > ?2 AND state <> 'gone')`,
       )
-      .get([deviceId, this.#p.clock.now(), Number(can === 'allowed')]);
+      .get([deviceId, this.#p.clock.now(), Number(can === 'allowed'), SOUNDS_MS]);
     const [since, until] = [row?.['since'], row?.['until']];
     return typeof since === 'number' && typeof until === 'number' ? { since, until } : null;
   }
@@ -487,16 +633,29 @@ export class AlarmDesk implements Alarms {
 
   readonly #nameOf = (r: Reader, deviceId: string): string =>
     `“${String(r.prepare('SELECT name FROM devices WHERE id = ?').get([deviceId])?.['name'] ?? 'Your iPhone')}”`;
-  /** The devices that hold the usual reminder still. Nobody can stop them from here, so they are named (point 3). */
+  /**
+   * The devices that hold the usual reminder still, or were given it and have not spoken since. Nobody can stop them from here,
+   * so they are named (point 3).
+   */
   #mayRing(r: Reader, a: AlarmRow): string[] {
     if (soundOf(r, a.firingId) === null) return [];
     return r
       .prepare(
-        `SELECT d.name FROM held_firings h JOIN devices d ON d.id = h.device_id AND d.state = 'enrolled'
-         WHERE h.firing_id = ? AND h.device_id <> ? ORDER BY d.name, d.id`,
+        `SELECT d.name FROM devices d WHERE d.state = 'enrolled' AND d.id <> ?2 AND (
+           EXISTS (SELECT 1 FROM held_firings h WHERE h.device_id = d.id AND h.firing_id = ?1)
+           OR EXISTS (SELECT 1 FROM meta m, json_each(m.value, '$.firings') f
+             WHERE m.key = 'list_given:' || d.id AND f.key = ?1))
+         ORDER BY d.name, d.id`,
       )
       .all([a.firingId, a.deviceId])
       .map((d) => String(d['name']));
+  }
+  /** A phone that takes no notices has no address at Apple, so nothing here can wake it to take an alarm away. */
+  #unreached(r: Reader, a: AlarmRow, name: string): string {
+    const has = r.prepare("SELECT 1 AS n FROM push_tokens WHERE device_id = ? AND kind = 'alert'");
+    return has.get([a.deviceId]) !== undefined
+      ? ''
+      : ` ${name} takes no notices from here, so after a change open Xinu Bot there, or the alarm rings as it was set.`;
   }
   /** What stands now, the alarm or the usual reminder. "Set" is said only when the phone has said it (point 4). */
   #line(r: Reader, a: AlarmRow): string {
@@ -504,9 +663,11 @@ export class AlarmDesk implements Alarms {
     const usual = 'Until then it comes as a usual reminder.';
     switch (a.state) {
       case 'set': {
+        if (a.reason === BARE)
+          return `It is set as an alarm on ${name}, but no usual notice could be set behind it there, so your other devices ring as well.${this.#unreached(r, a, name)}`;
         const also = this.#mayRing(r, a);
         const more = also.length === 0 ? '' : ` It may also ring on ${also.map((x) => `“${x}”`).join(', ')}.`;
-        return `It is set as an alarm on ${name}.${more}`;
+        return `It is set as an alarm on ${name}.${more}${this.#unreached(r, a, name)}`;
       }
       case 'rang':
       case 'stopped':
@@ -529,11 +690,15 @@ export class AlarmDesk implements Alarms {
   }
   /** What is said with a reminder. Null: it is to be no alarm. `nextAt`: when it comes next. */
   words(r: Reader, s: Stored, nextAt: number): string | null {
-    if (!this.isWanted(r, s)) return null;
     const w = this.#wish();
+    if (!this.#isNamed(r, s, this.#kinds(r, w))) return null;
+    if (this.#isChecked(r, s))
+      return 'It has a condition that is looked at when it comes, so it is a usual reminder and no real alarm.';
     if (w.on !== true) return 'Real alarms are switched off, so it comes as a usual reminder.';
     const phone = this.#phone(r, w);
     if (phone === null) return 'No iPhone of yours can set an alarm for it, so it comes as a usual reminder.';
+    if (!mayHear({ device: phone.id }, audienceOf(r, s)))
+      return `Your alarms are set on “${phone.name}”, and this one is private to another device, so it comes as a usual reminder.`;
     const start = firingIdOf(s, '');
     const [a] = alarmsWhere(r, 'substr(firing_id, 1, ?) = ? AND is_wanted = 1 AND due_at = ?', [
       ...[start.length, start, nextAt],
@@ -555,7 +720,7 @@ export class AlarmDesk implements Alarms {
   views(r: Reader, deviceId: string): AlarmView[] {
     const seen = new Visibility(r, deviceId);
     return alarmsWhere(r, 'is_wanted = 1 AND due_at > ?', [this.#p.clock.now()]).flatMap((a) => {
-      const id = idOf(a.firingId);
+      const id = reminderOf(a.firingId);
       const s = id === null ? null : findAutomation(r, id);
       if (s === null || ![s.threadId, s.originThread].every((x) => x === null || seen.thread(x))) return [];
       const { text } = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {});

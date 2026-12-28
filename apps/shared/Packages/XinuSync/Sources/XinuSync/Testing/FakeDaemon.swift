@@ -1009,6 +1009,7 @@
         if let copyToTry { await tries(on: copyToTry, model: model, version: version) }
         return try json(tryStatus)
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
+      case ("GET", "alarms", 1): return try json(AlarmsAnswer.demo(at: now().millis))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
       case ("GET", "wishes", 1): return try json(WishesAnswer(wishes: wishes))

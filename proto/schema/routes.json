@@ -3866,7 +3866,7 @@
       "properties": { "until": { "type": "string", "maxLength": 10 } }
     },
     "ReminderChange": {
-      "description": "Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
+      "description": "Exactly one of these, a boolean only as true; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -3879,7 +3879,8 @@
         "resume": { "type": "boolean" },
         "end": { "type": "string", "enum": ["occurrence", "all"] },
         "done": { "type": "boolean" },
-        "anyway": { "type": "boolean" }
+        "anyway": { "type": "boolean" },
+        "alarm": { "description": "A real alarm for it.", "type": "boolean" }
       }
     },
     "ReminderStateRequest": {
@@ -4030,7 +4031,11 @@
         "command": { "description": "The number of the command that it comes from.", "type": "integer", "minimum": 0 },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
-        "reason": { "type": "string", "enum": ["limit", "failed"] }
+        "reason": { "type": "string", "enum": ["limit", "failed"] },
+        "bare": {
+          "description": "Of one that is set: no usual notice of this phone stands behind it, so the other devices keep theirs.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmStateRequest": {
@@ -5231,7 +5236,7 @@
           "type": "boolean"
         },
         "alarm": {
-          "description": "The number of the newest command about the alarm of this firing that this phone was given. An older record there keeps no push silent.",
+          "description": "The number of the command for an alarm with these words at this time, when this phone was given that. Only a record there with this very number keeps the push silent; without a number it sounds.",
           "type": "integer",
           "minimum": 1
         }

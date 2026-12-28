@@ -124902,6 +124902,19 @@ var valid0 = _errs19 === errors;
 else {
 var valid0 = true;
 }
+if(valid0){
+if(data.alarm !== undefined){
+const _errs21 = errors;
+if(typeof data.alarm !== "boolean"){
+validate2921.errors = [{instancePath:instancePath+"/alarm",schemaPath:"#/properties/alarm/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs21 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -125587,6 +125600,19 @@ var valid0 = _errs19 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.alarm !== undefined){
+const _errs21 = errors;
+if(typeof data.alarm !== "boolean"){
+validate2935.errors = [{instancePath:instancePath+"/alarm",schemaPath:"#/properties/alarm/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs21 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -126924,6 +126950,19 @@ var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.bare !== undefined){
+const _errs12 = errors;
+if(typeof data.bare !== "boolean"){
+validate2960.errors = [{instancePath:instancePath+"/bare",schemaPath:"#/properties/bare/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

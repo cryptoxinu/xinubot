@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AutomationView, Json, JsonObject, ReminderAnswer } from '@xinu/proto';
+import type { AutomationView, Json, JsonObject, ReminderAnswer, ReminderOther } from '@xinu/proto';
 import { audienceOfRun, audienceOfThreads, mayHear } from '../../engine/automation-visibility.ts';
 import { type Reader, readAction, readRun } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
@@ -170,6 +170,8 @@ interface Plan {
   isUnsure?: true;
   /** It was made without the alarm that the model wanted, as the owner has not asked for one. */
   isPlain?: true;
+  /** The owner gets a button for that alarm. Not where something from outside was read, which may be behind the wish. */
+  mayOffer?: boolean;
 }
 
 /** With what a bot makes work that begins by itself, looks at it, tests it and stops it. */
@@ -266,7 +268,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const zone = ownerZone(r);
     const messages = messagesOf(r, ctx);
     const read = said === undefined ? null : saidTime(r, { ...args, said }, ctx, messages);
-    const isNamed = alarm === true && messages.some(asksAlarm);
+    const isNamed = alarm === true && messages.some((m) => asksAlarm(m, words));
     const m = {
       ...{ bot: ctx.bot, text: words, when: { ...asks, ...read?.asks }, space: ctx.space },
       ...{ slug: reminderSlug(ctx), ...(nag === undefined ? {} : { nag }) },
@@ -290,7 +292,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return {
       ...{ a: isAlarm || alarm === false ? withAlarm(planned.a, isAlarm) : planned.a, asked },
       ...(when.from === undefined ? {} : { from: when.from }),
-      ...(alarm === true && !isAlarm ? { isPlain: true } : {}),
+      ...(alarm === true && !isAlarm ? { isPlain: true, mayOffer: by.labels.untrusted !== true } : {}),
       ...(read?.isUnsure === true ? { isUnsure: true } : {}),
     };
   }
@@ -473,7 +475,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
   async function changeInPlace(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
     const wantsAlarm = op === 'remind' && (args as RemindArgs).alarm === true;
     // One of ours beside theirs, as only that can be an alarm, and only when they say so (R-641, point 7).
-    const isHere = wantsAlarm && read((r) => messagesOf(r, ctx).some((m) => asksAlarm(m) && saysHere(m)));
+    const isHere =
+      wantsAlarm &&
+      read((r) => messagesOf(r, ctx).some((m) => asksAlarm(m, (args as RemindArgs).text) && saysHere(m)));
     const isApple = !isHere && wantsApple(p, op);
     requireOwnStore(p, isApple, wantsAlarm);
     const done = await change(op, args, ctx);
@@ -547,13 +551,13 @@ export function scheduleTool(p: ScheduleParts): Tool {
     });
   }
   const lineOf = (made: ReminderAnswer): JsonObject => ({ status: 'set', slug: made.slug, line: made.line });
-  function remind(ctx: ToolContext, { a, asked, from }: Plan): JsonObject {
+  function remind(ctx: ToolContext, { a, asked, from, mayOffer = false }: Plan): JsonObject {
     return p.store().tx((t) => {
       const id = { bot: ctx.bot, slug: a.slug };
       // The same call again, after a crash.
       if (findAutomation(t, id) !== null) return lineOf(p.reminders.answer(t, id));
       if (!p.versions.free(t, a, asked)) throw asksNow();
-      return lineOf(setNow(t, a, asked, { by: 'free' }, from, ctx));
+      return lineOf(setNow(t, a, asked, { by: 'free' }, from, ctx, mayOffer));
     });
   }
   function setNow(
@@ -563,10 +567,13 @@ export function scheduleTool(p: ScheduleParts): Tool {
     why: Authority,
     from: number | undefined,
     ctx: ToolContext,
+    offersAlarm = false,
   ): ReminderAnswer {
     const put = p.reminders.put(t, a, asked, why, from === undefined ? {} : { from });
     const { source, readAs } = a.job?.params ?? {};
-    const other = typeof readAs === 'string' ? p.words()?.otherHalf(t, put, readAs) : undefined;
+    const half = typeof readAs === 'string' ? p.words()?.otherHalf(t, put, readAs) : undefined;
+    // A "yes" to what a bot proposed is not the owner's own word (rule 50). Their tap is.
+    const other = half ?? (offersAlarm ? USE_ALARM : undefined);
     const made = { ...put, ...(other === undefined ? {} : { other }) };
     const where = { ctx, labels: asked.labels };
     tellMade(t, p.clock, made, typeof source === 'string' ? { ...where, source } : where);
@@ -661,15 +668,16 @@ export function scheduleTool(p: ScheduleParts): Tool {
   function alarmKind({ kind, on }: { kind: string; on: boolean }, ctx: ToolContext): JsonObject {
     return p.store().tx((t) => {
       const isSaid = messagesOf(t, ctx).some(
-        (m) => /\balarms?\b/i.test(m.text) && asksAlarm(m) === on && isOwnText(m, kind),
+        (m) => /\balarms?\b/i.test(m.text) && asksAlarm(m, kind) === on && isOwnText(m, kind),
       );
       if (!isSaid)
         refuse(
           'only the owner says which kinds are alarms: copy their word for it from their message',
           'kind',
         );
-      const { kinds } = p.alarms.kind(t, kind, on, { runId: ctx.runId });
-      return { status: 'kept', kinds };
+      const kinds = p.alarms.kind(t, kind, on, { runId: ctx.runId });
+      const isAlone = on && audienceOfRun(t, ctx.runId) !== 'space';
+      return { status: 'kept', kinds, ...(isAlone ? { only: ALONE } : {}) };
     });
   }
   function runNow({ slug }: { slug: string }, ctx: ToolContext): JsonObject {
@@ -866,7 +874,10 @@ const SUMMARY: Partial<Record<string, string>> = {
 };
 
 const NO_ALARM =
-  'It was set as a usual reminder: only the owner asks for an alarm, in their own words. You may suggest it once.';
+  'It was set as a usual reminder: only the owner asks for an alarm, with that word in their own message or with a button that the app shows. You may suggest it once, and a “yes” to you does not set it.';
+const ALONE =
+  'A kind that is said in this private chat counts for the reminders that are private to this device. For all reminders the owner says it in a chat that every device sees.';
+const USE_ALARM: ReminderOther = { label: 'Use a real alarm', change: { alarm: true } };
 /** Its version with the alarm that was asked for, or with a no that counts more than its kind. */
 const withAlarm = (a: Automation, alarm: boolean): Automation =>
   a.job === undefined ? a : { ...a, job: { ...a.job, params: { ...a.job.params, alarm } } };

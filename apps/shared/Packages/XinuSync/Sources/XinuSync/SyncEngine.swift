@@ -764,7 +764,7 @@ public actor SyncEngine {
   }
 
   private func withdraw(_ ids: [String]) async {
-    if !ids.isEmpty { await notifier.withdraw(ids) }
+    await notifier.withdraw(answered: ids)
   }
 
   /// The notice of an answer stands under its talk, and what was forgotten is a message or a run. Of one that is not

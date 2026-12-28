@@ -20,6 +20,8 @@ export type MetaKey =
   | `alarms_said:${string}`
   /** The newest list of reminders from which a device has said what it holds. */
   | `held_seq:${string}`
+  /** The reminders that a device was given to hold and has not spoken of since. */
+  | `list_given:${string}`
   | 'link'
   | 'successors'
   /** Which phones may say roughly where they are, and how often that has changed (R-589). Never where that is. */

@@ -359,6 +359,26 @@ All: apps/ios/UITests/, one file a screen, on L09a's scripted server; one line e
 | Wi-Fi, then mobile data | foreground, background, force-quit, locked, Low Power Mode, Focus | the alert is delivered unless the system holds it, and its delay is recorded, not gated; a tap opens the exact card after Face ID; no duplicate |
 | No network; host quiet past the expected time (test clock) | locked; background | opening shows "This phone is offline" or "Your Mac has been quiet since [time]" (R-359); one local notice, removed on next contact |
 
+### List D, slice L25d
+
+On the owner's own iPhone, with the signed app, a second device of the same owner beside it, and notices allowed. No test can
+show these: only iOS itself sounds an alarm. Each step has its own reminder a few minutes ahead, made in a talk.
+
+1. **The question.** Say "Remind me to drink water in 5 minutes, with a real alarm". The iPhone asks once whether Xinu Bot may
+   set alarms, and allowing it makes the page "This iPhone" name the alarm as set. A reminder without that word asks nothing.
+2. **Silent mode.** Lock the iPhone, switch silent mode and a Focus on. The alarm sounds at the minute that was shown, over
+   the locked screen. The second device shows the reminder without a sound.
+3. **The buttons.** On one alarm press Stop: the sound ends, and nothing follows a minute later. On another press "In 10
+   minutes": it comes again after ten. On a third press neither and say "Done" on the second device while it sounds: note
+   whether the sound ends by itself and after how long, as Apple promises no time for that push.
+4. **The permission taken back.** Set one, close the app, and switch alarms off for Xinu Bot in the Settings of the iPhone.
+   At the time the usual reminder comes on both devices or, at the latest a minute after, on this one. Never nothing.
+5. **The app gone.** Set one and swipe the app away: the alarm sounds all the same. Set another, swipe the app away, and move
+   the reminder on the second device by ten minutes: note whether the old alarm still sounds, and that the new time does.
+
+A step is passed only when something sounded each time that a reminder was due. What was noted in 3 and 5 decides whether the
+line under an alarm has to say more about opening the app.
+
 ## Security requirements
 | Id | Slice | How |
 |---|---|---|

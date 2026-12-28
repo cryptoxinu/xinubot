@@ -5225,7 +5225,7 @@ export interface ReminderPause {
   until?: string;
 }
 
-/** Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names. */
+/** Exactly one of these, a boolean only as true; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names. */
 export interface ReminderChange {
   when?: ReminderWhen;
   shiftMinutes?: number;
@@ -5237,6 +5237,7 @@ export interface ReminderChange {
   end?: "occurrence" | "all" | "unknown";
   done?: boolean;
   anyway?: boolean;
+  alarm?: boolean;
 }
 
 /** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. change takes change or words, snooze takes until or words. */
@@ -5313,6 +5314,7 @@ export interface AlarmReport {
   rev: string;
   state: "setting" | "set" | "rang" | "stopped" | "gone" | "refused" | "unknown";
   reason?: "limit" | "failed" | "unknown";
+  bare?: boolean;
 }
 
 /** All that a phone knows of its alarms. A firing that is not named does not stand there. n rises with each one, so that an older one that comes late changes nothing. known: the highest number of a command that this phone has ever had, so that a daemon which came back from an older copy goes on above it. */

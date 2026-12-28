@@ -7043,7 +7043,7 @@ public struct ReminderPause: Codable, Sendable, Equatable {
   }
 }
 
-/// Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.
+/// Exactly one of these, a boolean only as true; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.
 public struct ReminderChange: Codable, Sendable, Equatable {
   public var when: ReminderWhen?
   public var shiftMinutes: Int?
@@ -7055,8 +7055,9 @@ public struct ReminderChange: Codable, Sendable, Equatable {
   public var end: End?
   public var done: Bool?
   public var anyway: Bool?
+  public var alarm: Bool?
 
-  public init(when: ReminderWhen? = nil, shiftMinutes: Int? = nil, skip: ReminderSpan? = nil, rule: String? = nil, except: [String]? = nil, pause: ReminderPause? = nil, resume: Bool? = nil, end: End? = nil, done: Bool? = nil, anyway: Bool? = nil) {
+  public init(when: ReminderWhen? = nil, shiftMinutes: Int? = nil, skip: ReminderSpan? = nil, rule: String? = nil, except: [String]? = nil, pause: ReminderPause? = nil, resume: Bool? = nil, end: End? = nil, done: Bool? = nil, anyway: Bool? = nil, alarm: Bool? = nil) {
     self.when = when
     self.shiftMinutes = shiftMinutes
     self.skip = skip
@@ -7067,6 +7068,7 @@ public struct ReminderChange: Codable, Sendable, Equatable {
     self.end = end
     self.done = done
     self.anyway = anyway
+    self.alarm = alarm
   }
 
   public enum End: OpenEnum {
@@ -7298,13 +7300,15 @@ public struct AlarmReport: Codable, Sendable, Equatable {
   public var rev: String
   public var state: State
   public var reason: Reason?
+  public var bare: Bool?
 
-  public init(firingId: String, command: Int, rev: String, state: State, reason: Reason? = nil) {
+  public init(firingId: String, command: Int, rev: String, state: State, reason: Reason? = nil, bare: Bool? = nil) {
     self.firingId = firingId
     self.command = command
     self.rev = rev
     self.state = state
     self.reason = reason
+    self.bare = bare
   }
 
   public enum State: OpenEnum {

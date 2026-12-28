@@ -285,6 +285,7 @@ export function mountScheduler(o: RouteParts): void {
         // Another phone sounds it as an alarm, and has said so.
         but: alarmed(t, c.deviceId),
       });
+      o.held.given(t, c.deviceId, seq, firings);
       return ok({ seq, firings });
     },
   });
@@ -302,7 +303,11 @@ export function mountScheduler(o: RouteParts): void {
 
   mount<RouteInput, AlarmsAnswer>('GET /alarms', {
     handle: (t, _, c) =>
-      ok({ ...alarms.settings(), phones: alarms.phones(t), alarms: alarms.views(t, c.deviceId) }),
+      ok({
+        ...alarms.settings(t, c.deviceId),
+        phones: alarms.phones(t),
+        alarms: alarms.views(t, c.deviceId),
+      }),
   });
 
   mount<RouteInput<AlarmSettingsRequest>, AlarmSettings>('POST /alarms', {
