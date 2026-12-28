@@ -73,6 +73,7 @@ for (const said of [
   'Email Dana only with my approval.',
   'Email Dana only after I have explicitly approved it.',
   'Email Dana only after I give my explicit approval.',
+  'Email Dana only after I give it my explicit approval.',
   'Email Dana once I’ve granted approval.',
 ])
   test(`daemon.conditional: ${said}`, async (t) => {
