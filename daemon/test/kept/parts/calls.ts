@@ -27,7 +27,7 @@ const MADE_ORDER = `Call ${MADE} and ask for a table for two. Their page is http
 const RATES = { minute: 2_000, lookUp: 500, second: 100 };
 
 const never = { business: NEVER, number: '(212) 555-0143', page: `https://${HOST}${NEVER_PATH}` };
-const made = { business: MADE, number: '(212) 555-0144', page: `https://${HOST}${MADE_PATH}` };
+const made = { business: MADE, minutes: 1, number: '(212) 555-0144', page: `https://${HOST}${MADE_PATH}` };
 /** The pages of the businesses. */
 export function openShops(web: FixtureWeb): void {
   web.set(`${HOST}${PATH}`, page());
