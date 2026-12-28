@@ -512,7 +512,9 @@ export class Acts {
     if (pending !== undefined && isFailure(ability, value)) {
       // It has tried. When it gets there after all, that is a late word and counts.
       this.#pending.delete(key(s.part, ability));
-      this.#late.set(key(s.part, ability), { ...pending, over: this.#o.clock.now() });
+      // Acknowledgement can still be in flight. Keep the same act that receives it in #send.
+      pending.over = this.#o.clock.now();
+      this.#late.set(key(s.part, ability), pending);
       this.#write(t, s.part, { ability, value, at, source: s.source });
       const from = (pending.isSafer ? before : pending.before)?.value ?? null;
       writeLog(t, { part: s.part, ability, from, to: value, cause: pending.cause, result: 'told', at });
