@@ -176,9 +176,10 @@ test('digest.quiet_limit: the daemon reports a gap beyond the owner’s replies 
 
 for (const prior of ['first', 'later', 'gate', 'reauthorized']) {
   test(`digest.untold_departure: a ${prior} run without a card retires only the former room`, async (t) => {
-    const { d, there, account, next, gathers, reads, mayPost } = await digestRun(t);
+    const x = await digestRun(t);
+    const { d, there, account, next, gathers, reads } = x;
     if (prior !== 'first') assert.equal(await gathers(), 'gated_out');
-    if (prior === 'reauthorized') await mayPost();
+    if (prior === 'reauthorized') await x.mayPost();
     const room = there.rooms.get('C0TEAM') ?? assert.fail();
     there.say(room.id, DANA, '<@U0SAM> Former room');
     const direct = there.say('D0DANA', DANA, 'Still unread');
