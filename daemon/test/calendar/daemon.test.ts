@@ -670,7 +670,7 @@ function delayFirstLook({ calendars, d }: CalendarDaemon): void {
 }
 
 for (const reply of ['cancelled', 'unchanged'])
-  test(`daemon.calendar_proof: Google echoes a decline on a ${reply} invitation`, async (t) => {
+  test(`daemon.calendar_proof: Google echoes a decline but the invitation is ${reply}`, async (t) => {
     const x = await played(t);
     const { d, calendars, next } = x;
     await x.calendar('google', sam);
@@ -682,7 +682,8 @@ for (const reply of ['cancelled', 'unchanged'])
       () => use('calendar', 'list', { from: DAY, to: DAY }),
       () => {
         const { account = '', eventId = '', version } = x.read();
-        old = String(version);
+        assert.ok(typeof version === 'string' && version.length > 0);
+        old = version;
         return use('calendar', 'respond', { account, eventId, response: 'declined' });
       },
     );
