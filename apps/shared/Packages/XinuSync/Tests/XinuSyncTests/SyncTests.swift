@@ -265,6 +265,28 @@ import XinuVerify
     await workspace.close()
   }
 
+  /// An order that reaches the Mac when it no longer counts as said in the open app is neither refused nor lost (R-703).
+  @Test func aMessageThatNeedsTheOwnersFaceGoesAfterIt() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    let route = "/threads/\(thread)/messages"
+    let closed = ErrorBody(
+      code: .needsApproval, message: "", retryable: false,
+      details: ["reason": .string("app_closed")])
+    await daemon.turn { $0.refusals = [route: closed] }
+    try await workspace.say("send Anna the times")
+    try await eventually("it waits") {
+      try await workspace.store.outbox().map(\.waitsForOwner) == [true]
+    }
+    await daemon.turn { $0.refusals = [:] }
+    try await workspace.store.ownerIsHere()
+    await workspace.engine.flush()
+    try await eventually("it arrives") { try await workspace.texts() == ["send Anna the times"] }
+    #expect(await daemon.messages.count == 1)
+    await workspace.close()
+  }
+
   /// The same for one message that the daemon refuses for now, each time.
   @Test func whatIsRefusedForNowGoesLessAndLessOften() async throws {
     let daemon = FakeDaemon()
