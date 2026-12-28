@@ -36,8 +36,10 @@ export type SourceKind =
   | 'conversation'
   | 'pasted'
   | 'other';
-/** A conversation that a note names: the short form of its key, and its name. A purge of it finds the name by that. */
+/** A conversation that a note names: its short key with any aliases, and the name to remove on purge. */
 export type NamedChat = [chat: string, name: string];
+/** How many files a grouped report names before the summary line. */
+export const MOST_FILE_NAMES = 200;
 export interface ReportItem {
   /** Below the folder that was given, or below the archive. */
   source: string;
@@ -54,7 +56,18 @@ export interface ReportItem {
   files?: number;
   /** The conversations that its notes name. */
   chats?: NamedChat[];
+  /** The conversations of the file. `of`: of each file, including those in the summary, in order. */
+  talks?: Talks;
+  of?: Talks[];
 }
+/**
+ * The conversations that a file holds, each by the short names under which a purge remembers it. Once all of them were
+ * removed the report does not name the file any more. `many`: more than are written down here.
+ * An unresolved branch has no key. Its non-hex entry can never match a purge, even when every
+ * verified conversation in the same file is gone.
+ */
+export type Talks = string[] | 'many';
+export const UNRESOLVED = 'unresolved';
 /** Old conversations (R-518). The first import only counts them, and the second one keeps them. */
 export interface ChatSum {
   /** Those that are there, without the ones that were left out. */
@@ -94,6 +107,10 @@ export interface ImportReport {
   bySkip: Partial<Record<SkipReason, number>>;
   found: FoundCounts;
   chats?: ChatSum;
+  /** For a report predating per-file marks, all conversation keys attributable to the import. */
+  earlierKeys?: string[];
+  /** The card with this report as a file. */
+  card?: string;
   /** Why an import that had asked for something could not go on. */
   error?: string;
   message?: string;
