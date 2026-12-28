@@ -282,3 +282,17 @@ test('owner.reconnect: signing in again during undo keeps a signed message on it
   await x.wait(UNDO_MS);
   assert.deepEqual([...x.states(d, p.actionId), x.service.texts()], ['open', 'superseded', 'open', []]);
 });
+
+test('owner.reconnect: a different sign-in cannot take over between dispatch and the sender', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d);
+  x.sign(p);
+  const [sent, moved] = await race(
+    'after_dispatch_commit',
+    () => x.wait(UNDO_MS),
+    () => signInAgain(x),
+  );
+  assert.deepEqual([sent.status, moved?.status], ['fulfilled', 'fulfilled']);
+  assert.deepEqual([...x.states(d, p.actionId), x.service.texts()], ['open', 'failed', 'open', []]);
+});

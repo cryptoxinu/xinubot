@@ -65,3 +65,11 @@ test('daemon.slack_label: a named channel uses the readers of the actual post', 
   const draft = await x.draft('#team');
   known(x.d, draft.draftId, x.account, 'C0TEAM');
 });
+
+test('daemon.slack_alias: a reply to a named channel uses the thread conversation for prior words', async (t) => {
+  const x = await slackDaemon(t);
+  x.there.say('C0TEAM', OWNER, 'We are meeting tomorrow.');
+  const question = x.there.say('C0TEAM', DANA, 'Where is the key?');
+  const draft = await x.draft('#team', { ts: question.ts });
+  known(x.d, draft.draftId, x.account, 'C0TEAM');
+});

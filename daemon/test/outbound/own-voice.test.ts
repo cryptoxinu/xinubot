@@ -183,3 +183,16 @@ for (const selection of ['changed', 'empty'])
     assert.equal(d.context.freeOf, undefined);
     assert.deepEqual([d.state, x.service.texts(), uses(x)], ['open', [], 0]);
   });
+
+test('own_voice.history: a clean replacement cannot clear an earlier quotation in the same draft', async (t) => {
+  const x = await start(t);
+  const thread = x.chat({ space: 'work' });
+  x.writes(QUOTES);
+  const first = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+  assert.equal(first.context.quoted, true);
+  x.writes(WORDS);
+  const replaces = { draftId: first.id, rev: first.rev };
+  const d = await x.mail({ ...IF_ALLOWED, replaces }, { thread, said: 'Send it.' });
+  assert.equal(d.context.quoted, true);
+  await waits(x, d);
+});
