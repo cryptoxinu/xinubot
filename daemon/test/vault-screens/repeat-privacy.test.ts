@@ -269,7 +269,8 @@ test('daemon.vault_repeat: a shared pending label follows the shared replacement
   assert.equal(saved.payload.chip.title, title);
   const message = (await other.snapshot()).messages.find((m) => m.id === saved.payload.messageId);
   const file = (await other.call('GET', `/threads/${threadId}/file`))['text'];
-  assert.deepEqual([message?.chips?.map((c) => c.item), String(file).includes(title)], [[id], true]);
+  assert.ok(typeof file === 'string' && file.includes(title));
+  assert.deepEqual(message?.chips?.map((c) => c.item), [id]);
 });
 
 test('vault.repeat: a confirmed legacy repeat survives promotion to the original take', async (t) => {
