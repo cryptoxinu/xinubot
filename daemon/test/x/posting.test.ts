@@ -269,7 +269,11 @@ test('x.fallback: reopening an expired not_called reply keeps the edited link by
   assert.ok(back);
   assert.deepEqual([back.canSend, back.byHand, back.x?.priceMicro], ['copy_only', 'x', undefined]);
   await refused(x.prepare(back), 'unsupported');
-  const page = new URL((await x.open(back)).url ?? '');
+  // The week-old question is out of the cache. Finish a lookup before opening the reviewed card.
+  await x.d.host.port('voices').look(back.draftId);
+  const fresh = x.card(back);
+  assert.deepEqual([fresh.canSend, fresh.byHand, fresh.x?.priceMicro], ['copy_only', 'x', undefined]);
+  const page = new URL((await x.open(fresh)).url ?? '');
   assert.equal(page.searchParams.get('text'), text);
   assert.equal(page.searchParams.get('in_reply_to'), question.id);
   assert.equal(postings(x.x), 1);
