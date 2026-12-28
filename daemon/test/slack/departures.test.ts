@@ -8,7 +8,7 @@ import { findSource } from '../../src/scheduler/triggers/port.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
-import { DANA } from '../support/fake-slack/index.ts';
+import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { call, says, slackDaemon } from '../support/slack-daemon.ts';
@@ -16,7 +16,7 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const LOOK = 61_000;
 
-async function watching(t: TestContext, group = false) {
+async function watching(t: TestContext, group?: 'C0TEAM' | 'D0KIM') {
   const x = await slackDaemon(t);
   const { account, d, next } = x;
   await x.sign('starts_work', true);
@@ -25,16 +25,19 @@ async function watching(t: TestContext, group = false) {
     account,
     filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
   };
-  const team: Trigger = {
+  const other: Trigger = {
     kind: 'message',
     account,
-    filter: [{ field: 'channel', op: 'equals', value: 'team' }],
+    filter:
+      group === 'D0KIM'
+        ? [{ field: 'direct', op: 'equals', value: 'true' }]
+        : [{ field: 'channel', op: 'equals', value: 'team' }],
   };
   const app = automationApp(d.phone);
   const made = await app.put(
     automation({
       ...{ slug: 'watch', name: 'When named', prompt: 'Read Slack.', tools: ['slack'] },
-      trigger: group ? { kind: 'group', any: [named, team] } : named,
+      trigger: group ? { kind: 'group', any: [named, other] } : named,
     }),
   );
   if (!made.free) await app.enable(made.ref);
@@ -98,15 +101,19 @@ for (const picker of [true, false]) {
   });
 }
 
-for (const [slow, restart] of [
-  [0, false],
-  [1, false],
-  [1, true],
+for (const [slow, restart, room] of [
+  [0, false, 'C0TEAM'],
+  [1, false, 'C0TEAM'],
+  [1, true, 'C0TEAM'],
+  [1, false, 'D0KIM'],
 ] as const) {
   const when = restart ? 'after restart' : 'after a departure';
-  test(`daemon.slack_left: watch ${slow} returns ${when}`, async (t) => {
-    const { d, there, web, account, next } = await watching(t, true);
-    const old = there.say('C0TEAM', DANA, '<@U0SAM> Old question', { at: d.host.clock.now() + 5000 });
+  test(`daemon.slack_left: watch ${slow} returns ${when} in ${room}`, async (t) => {
+    const { d, there, web, account, next } = await watching(t, room);
+    // Neither watch has a saved position for a newly discovered DM.
+    const author = room === 'D0KIM' ? KIM : DANA;
+    if (room === 'D0KIM') there.room(room, '', [OWNER, KIM]);
+    const old = there.say(room, author, '<@U0SAM> Old question', { at: d.host.clock.now() + 5000 });
     const source = findSource('message:slack') ?? assert.fail();
     const poll = source.poll.bind(source);
     const resume = Promise.withResolvers<void>();
@@ -124,7 +131,11 @@ for (const [slow, restart] of [
       await until('the delayed poll', () => held);
       return {
         type: 'application/json',
-        body: JSON.stringify({ ok: true, channel: { id: 'C0TEAM', is_member: back } }),
+        body: JSON.stringify(
+          back
+            ? { ok: true, channel: { id: room, is_member: true, is_im: room === 'D0KIM' } }
+            : { ok: false, error: 'channel_not_found' },
+        ),
       };
     });
     try {
@@ -135,7 +146,7 @@ for (const [slow, restart] of [
     } finally {
       resume.resolve();
     }
-    const fresh = there.say('C0TEAM', DANA, 'New question', { at: d.host.clock.now() + 1000 });
+    const fresh = there.say(room, author, 'New question', { at: d.host.clock.now() + 1000 });
     let live = d;
     if (restart) {
       live = await wholeDaemon(t, () => next.shift() ?? says('Done.'), {
@@ -164,7 +175,7 @@ for (const [slow, restart] of [
       rows(live)
         .map((r) => r['trigger_key'])
         .sort(),
-      [`m${1 - slow}:slack:${account}:C0TEAM:${old.ts}`, `m1:slack:${account}:C0TEAM:${fresh.ts}`].sort(),
+      [`m${1 - slow}:slack:${account}:${room}:${old.ts}`, `m1:slack:${account}:${room}:${fresh.ts}`].sort(),
     );
     await until('a single answer', () => rows(live).some((r) => r['state'] === 'done'));
     assert.deepEqual(
