@@ -1,5 +1,14 @@
 // The same words reach a direct reply with a reader and a handoff before the reader is known.
 export const waitForApproval = [
+  'Email Dana with body: ‘Thanks’ Wait. Check ‘2 pm’ first.',
+  "Email Dana with body: 'Thanks' Wait. Check '2 pm' first.",
+  'Email Dana with body: ‘Thanks’ Do not send it. Verify ‘noon’ first.',
+  "Email Dana with body: 'Thanks' only after I approve. Check '3 pm' first.",
+  'Email Dana with body: ‘The clients’ 2 pm meeting.’ Cancel it.',
+  "Email Dana with body: 'The clients' 2 pm meeting.' Cancel it.",
+  'Email Dana only after you ask whether she received the itinerary and my written approval for the trip arrives this morning.',
+  'Email Dana once you ask if she got the dates and permission from me for her business trip comes this morning.',
+  'Email Dana only after you ask if she got the tickets and my consent for the visit comes through this morning.',
   'Email Dana with body: ‘The clients’ meeting is at noon.’ Wait.',
   "Email Dana with body: 'The clients' meeting starts' wait.",
   'Email Dana with body: ‘The clients’ notes’ Wait. Check the guests’ schedule.',
@@ -88,6 +97,11 @@ export const waitForApproval = [
 ];
 
 export const askAboutReceipt = [
+  'Email Dana with body: ‘The clients’ 2 pm meeting is pending my approval.’',
+  "Email Dana with body: 'The clients' 2 pm meeting. Do not send it.'",
+  'Email Dana only after you ask whether she received the itinerary and my written approval for the trip this morning.',
+  'Email Dana once you ask if she got the dates and permission from me for her business trip this morning.',
+  'Email Dana after you ask if she received the tickets and my consent for her travel plans yesterday.',
   'Email Dana after you ask whether she received the itinerary and my written approval for her business trip yesterday.',
   'Email Dana once you ask if they got the tickets and permission from me for the school visit last week.',
   'Email Dana with body: ‘The clients’ meeting is at noon. Wait for my consent.’',
