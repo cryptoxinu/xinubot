@@ -61,20 +61,33 @@ test('legs.no_clock: what waited for a tap when its eight hours were over goes o
 });
 
 test('legs.plan_busy: work in legs waits for a sign-in that the owner uses, and is not begun again and again', async (t) => {
-  const x = await legsLab(t);
+  let isQueued = false;
+  const x = await legsLab(t, {}, (h) => h.provide('planBusyQueued', () => isQueued));
   const w = await atWork(x);
   const owner = await atWork(x);
   x.tx((tx) => {
     tx.prepare("UPDATE runs SET plan_account = 'plan' WHERE id = ?").run([owner.run.id]);
     beginPlanWait(tx, w.run.id, 'plan', x.clock.now());
   });
+  const stillWaits = async (why: string): Promise<void> => {
+    for (let i = 0; i < 3; i += 1) {
+      x.e.queue.pulse();
+      await rest();
+    }
+    const { state, waitRef, generation } = x.run(w.run.id);
+    assert.deepEqual([state, waitRef, generation], ['needs_owner', PLAN_BUSY, w.run.generation], why);
+  };
   const until = x.clock.now() + PLAN_BUSY_WAIT_MS;
   await w.end({ state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until });
-  await x.clock.advance(60_000);
-  const { state, waitRef, generation } = x.run(w.run.id);
-  assert.deepEqual([state, waitRef, generation], ['needs_owner', PLAN_BUSY, w.run.generation]);
+  await stillWaits('while the owner is at work on it');
+  isQueued = true;
+  await owner.end();
+  await stillWaits('while a message of the owner is queued for it');
   assert.deepEqual(x.holds(w.run.id), [], 'the owner is asked nothing');
-  const again = await atWork(x, () => owner.end());
+  const again = await atWork(x, () => {
+    isQueued = false;
+    x.e.queue.pulse();
+  });
   assert.deepEqual([again.run.id, again.run.leg], [w.run.id, 1]);
   assert.equal((await again.end()).state, 'succeeded');
 });
