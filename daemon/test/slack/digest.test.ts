@@ -526,3 +526,34 @@ test('digest.mixed_lookup: a refused room waits while a confirmed departure surv
   assert.ok(checked?.items.some((i) => i.source.ref.startsWith(`${account}/C82001/`)));
   assert.ok(!checked?.items.some((i) => i.source.ref.startsWith(`${account}/${room.id}/`)));
 });
+
+test('digest.restart_departure: after a restart a departed room stays out of the retry', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('C0TEAM', DANA, 'Former room');
+  x.there.say('D0DANA', DANA, 'Still here');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  await x.restart();
+  await x.f.host?.need('slack');
+  const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  room.members = [DANA];
+  const read = () => x.soon(x.port('slack').unread.read(run, idOf(state)));
+  assert.deepEqual((await read()).digest.unreadable, [room.id]);
+  room.members.push(OWNER);
+  assert.deepEqual(
+    (await read()).digest.threads.map((th) => th.channelId),
+    ['D0DANA'],
+  );
+});
+
+test('digest.late_lookup: a cached read cannot outlive its pending position', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('C0TEAM', DANA, 'Here');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  x.there.before = (method) => {
+    if (method === 'users.conversations')
+      x.tx((tx) => tx.prepare("DELETE FROM cursors WHERE stream GLOB 'pending:*'").run([]));
+  };
+  await assert.rejects(x.soon(x.slackPort.unread.read(run, idOf(state))), /digest changed/);
+});
