@@ -132,7 +132,7 @@ export class Attempts implements OwnerAttempts {
     const open = t
       .prepare(
         `SELECT created_at FROM cards WHERE kind = 'notice' AND state = 'open'
-           AND json_extract(body, '$.code') = 'who_tried' ORDER BY id DESC LIMIT 1`,
+           AND json_extract(body, '$.code') = 'who_tried' ORDER BY rowid DESC LIMIT 1`,
       )
       .get();
     const since = Number(open?.['created_at'] ?? this.#clock.now());

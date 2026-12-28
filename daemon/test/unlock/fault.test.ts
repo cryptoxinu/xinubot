@@ -68,9 +68,11 @@ test('unlock.off: “xinu lock off” at the Mac works while the daemon is down,
   await p.g.stop();
   writeFileSync(lockOff, '');
   await p.g.restart();
-  assert.equal(existsSync(lockOff), false);
+  // From the first order on, also before the lock's own work has begun.
   await app.say(thread, 'with an old proof');
   assert.deepEqual(proofs(p), [null]);
+  await p.g.clock.advance(60_000);
+  assert.equal(existsSync(lockOff), false);
   const told = p.g.rows("SELECT body FROM cards WHERE json_extract(body, '$.code') = 'lock_off'");
   assert.equal(told.length, 1);
   // The owner takes the lock up again. Then the same at a daemon that runs: the app hears of it as it opens.

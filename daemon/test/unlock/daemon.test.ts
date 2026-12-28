@@ -39,7 +39,6 @@ function model(seen: Seen): Turn {
       is_set: false,
       message: id,
       receivers: [],
-      agrees_to_bot: false,
     }),
   );
 }
