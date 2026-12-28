@@ -381,6 +381,33 @@ test('slack.named_limit: a temporary refusal of a named lookup preserves its unr
   assert.deepEqual(await w.look(), []);
 });
 
+for (const named of [true, false]) {
+  test(`slack.incomplete: a ${named ? 'named' : 'workspace'} watch keeps its unread position`, async (t) => {
+    const filter = named ? [{ field: 'channel', op: 'equals', value: 'C0TEAM' }] : ANY;
+    const { x, account, w } = await ready(t, filter);
+    x.thread();
+    const place = () => (w.state as { places: JsonObject }).places['C0TEAM'];
+    const before = place();
+    assert.equal(typeof before, 'string');
+    const item = x.there.say('C0TEAM', DANA, 'Notice me');
+    const answer = (valid: boolean) => {
+      const channel = valid ? { id: 'C0TEAM', is_member: true } : { id: 'C0TEAM' };
+      const channels = [valid ? channel : { name: 'team' }, { id: 'C0PLAN' }, { id: 'D0DANA', is_im: true }];
+      const method = named ? 'conversations.info' : 'users.conversations';
+      x.web.set(`slack.com/api/${method}`, {
+        type: 'application/json',
+        body: JSON.stringify({ ok: true, ...(named ? { channel } : { channels }) }),
+      });
+    };
+    answer(false);
+    assert.deepEqual(await w.look(), []);
+    assert.equal(place(), before);
+    answer(true);
+    assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${item.ts}`]);
+    assert.deepEqual(await w.look(), []);
+  });
+}
+
 test('slack.slices: older replies on both sides of a burst boundary survive pending looks', async (t) => {
   const { x, account, w } = await ready(t);
   const now = x.clock.now();

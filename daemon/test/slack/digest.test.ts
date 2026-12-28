@@ -618,7 +618,12 @@ for (const failure of ['busy', 'provider']) {
   });
 }
 
-for (const answer of ['missing', 'mismatched']) {
+for (const [answer, body] of Object.entries({
+  missing: { ok: true },
+  mismatched: { ok: true, channel: { id: 'C0PLAN', is_member: true } },
+  incomplete: { ok: true, channel: { id: 'C0TEAM', is_channel: true } },
+  malformed: { ok: true, channel: { id: 'C0TEAM', is_member: 'false' } },
+})) {
   test(`digest.restart_uncertain: a ${answer} channel leaves the message unread for retry`, async (t) => {
     const { x, account } = await ready(t);
     x.there.say('C0TEAM', DANA, '<@U0SAM> Still unread');
@@ -629,8 +634,13 @@ for (const answer of ['missing', 'mismatched']) {
     const read = () => x.soon(x.port('slack').unread.read(run, idOf(state)));
     const reply = (body: JsonObject) =>
       x.web.set('slack.com/api/conversations.info', { type: 'application/json', body: JSON.stringify(body) });
-    reply(answer === 'missing' ? { ok: true } : { ok: true, channel: { id: 'C0PLAN', is_member: true } });
+    const pending = () =>
+      x.read((r) => r.prepare("SELECT position FROM cursors WHERE stream GLOB 'pending:*'").all());
+    const before = pending();
+    assert.equal(before.length, 1);
+    reply(body);
     await assert.rejects(read(), /confirm membership/);
+    assert.deepEqual(pending(), before);
     reply({ ok: true, channel: { id: 'C0TEAM', is_member: true } });
     const { digest } = await read();
     assert.deepEqual(
@@ -640,6 +650,36 @@ for (const answer of ['missing', 'mismatched']) {
     assert.deepEqual(digest.unreadable, []);
   });
 }
+
+test('digest.partial_list: a broken row leaves cached news pending until Slack confirms membership', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('C0TEAM', DANA, '<@U0SAM> Still unread');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  const read = () => x.soon(x.slackPort.unread.read(run, idOf(state)));
+  const pending = () =>
+    x.read((r) => r.prepare("SELECT position FROM cursors WHERE stream GLOB 'pending:*'").all());
+  const before = pending();
+  for (const row of [{}, { id: ' ' }, { id: 123 }]) {
+    x.web.set('slack.com/api/users.conversations', {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, channels: [{ id: 'C0PLAN' }, row] }),
+    });
+    x.there.refuse({ error: 'channel_is_limited_access' }, { when: /conversations\.info/ });
+    await assert.rejects(read(), /confirm membership/);
+    assert.deepEqual(pending(), before);
+    const { digest } = await read();
+    assert.deepEqual(
+      digest.threads.map((th) => th.channelId),
+      ['C0TEAM'],
+    );
+  }
+  const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  room.members = [DANA];
+  assert.deepEqual((await read()).digest.unreadable, ['C0TEAM']);
+  const retired = JSON.parse(String(pending()[0]?.['position'])) as Record<string, JsonObject>;
+  for (const key of ['starts', 'ranges', 'made']) assert.equal(retired[key]?.['C0TEAM'], undefined);
+});
 
 test('digest.interrupted_gate: a failed check keeps unread work except the confirmed departures', async (t) => {
   const { x, account } = await ready(t);

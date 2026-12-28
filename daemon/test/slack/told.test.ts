@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DigestCard } from '@xinu/proto';
+import { slackConversationKey } from '../../src/policy/slack-items.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { DANA, OWNER } from '../support/fake-slack/index.ts';
@@ -247,8 +248,28 @@ async function cancelDuringLookup(d: SlackDaemon['d'], release: () => void): Pro
   assert.equal(await d.settled(id), 'cancelled');
 }
 
+async function reopenTeam({ sign, d, account }: SlackDaemon) {
+  await sign({ in: 'C0TEAM' }, 'none');
+  await sign({ in: 'C0TEAM' }, 'write');
+  const rights = () => ({
+    config: d.rows(
+      `SELECT config -> 'conversations' AS rooms, config ->> '$.reopened.C0TEAM' AS opened
+       FROM accounts WHERE id = ?`,
+      account,
+    ),
+    signed: d.rows('SELECT id FROM policy_items WHERE key = ?', slackConversationKey(account, 'C0TEAM')),
+  });
+  const before = rights();
+  assert.match(String(before.config[0]?.['rooms']), /write/);
+  assert.equal(typeof before.config[0]?.['opened'], 'number');
+  assert.equal(before.signed.length, 1);
+  return () => assert.deepEqual(rights(), before);
+}
+
 test('digest.cancel_lookup: a cancelled run cannot retire a room from a late answer', async (t) => {
-  const { d, there, next, reads, gathers } = await digestRun(t);
+  const x = await digestRun(t);
+  const { d, there, next, reads, gathers } = x;
+  const stillOpen = await reopenTeam(x);
   assert.equal(await gathers(), 'gated_out');
   const saved = () => d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/slack'");
   const before = saved();
@@ -275,12 +296,67 @@ test('digest.cancel_lookup: a cancelled run cannot retire a room from a late ans
     await cancelDuringLookup(d, release.resolve);
     assert.equal(await result, 'skipped');
     assert.deepEqual(saved(), before);
+    stillOpen();
     assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'digest'"), []);
   } finally {
     release.resolve();
     there.mends();
   }
 });
+
+for (const part of ['list', 'lookup']) {
+  test(`digest.incomplete: an incomplete ${part} preserves the opening and the next run reads the message`, async (t) => {
+    const x = await digestRun(t, part === 'lookup' ? ['C0TEAM'] : undefined);
+    const { d, there, web, gathers, reads, next, account } = x;
+    const stillOpen = await reopenTeam(x);
+    assert.equal(await gathers(), 'gated_out');
+    const saved = () =>
+      d.rows(
+        `SELECT position ->> '$.starts.C0TEAM' AS start, position -> '$.ranges.C0TEAM' AS covered
+         FROM cursors WHERE account_id = 'aut:primary/slack' AND stream = 'state'`,
+      );
+    const before = saved();
+    assert.equal(typeof before[0]?.['start'], 'string');
+    await d.waited(1000);
+    const post = there.say('C0TEAM', DANA, '<@U0SAM> Still waiting');
+    await d.waited(1000);
+    const list = (channels: unknown[]) =>
+      web.set('slack.com/api/users.conversations', {
+        type: 'application/json',
+        body: JSON.stringify({ ok: true, channels }),
+      });
+    list(part === 'list' ? [{ name: 'team' }, { id: 'C0PLAN' }, { id: 'D0DANA', is_im: true }] : [null]);
+    web.set('slack.com/api/conversations.info', {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, channel: { id: 'C0TEAM', is_channel: true } }),
+    });
+    const asked = d.script.seen.length;
+    const result = await gathers();
+    assert.deepEqual(saved(), before);
+    stillOpen();
+    assert.equal(result, 'done');
+    assert.equal(d.script.seen.length, asked);
+    list([{ id: 'C0TEAM' }, { id: 'C0PLAN' }, { id: 'D0DANA', is_im: true }]);
+    const ref = `${account}/C0TEAM/${post.ts}`;
+    next.push(
+      reads,
+      call('send_card', {
+        ...{ op: 'digest', title: 'From Slack', range: { from: 1, to: 2 }, leftOut: 0 },
+        items: [
+          {
+            ...{ title: 'Dana asks', summary: 'Still waiting', asksOwner: true },
+            ...{ source: { kind: 'slack', ref }, actions: ['open', 'dismiss'] },
+          },
+        ],
+      }),
+      says('Done.'),
+    );
+    assert.equal(await gathers(), 'done', d.lines.slice(-8).join(''));
+    assert.match(x.given(), /Still waiting/);
+    assert.equal(await gathers(), 'gated_out');
+    stillOpen();
+  });
+}
 
 test('digest.cancel_partial: cancellation keeps both confirmed departures but ignores the late one', async (t) => {
   const channels = ['C82000', 'C82001', 'C82002'];
