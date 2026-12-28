@@ -101,3 +101,25 @@ test('one-question: of two fixed choices none is taken, and what is refused is n
   ] as const)
     assert.deepEqual(readIn(input, words, today), { value, isDoubtful }, words);
 });
+
+for (const [words, money, count, doubtful] of [
+  ['2 or 3 passengers', null, null, true],
+  ['two or three passengers', null, null, true],
+  ['2 or 2 passengers', null, '2', false],
+  ['2 passengers instead of 3 passengers', null, null, true],
+  ['2 instead of 3 passengers', null, null, true],
+  ['Hotel budget: 180 instead of 220 EUR.', null, null, false],
+  ['Hotel budget: not EUR 180.', null, null, false],
+  ['not EUR 180, EUR 200 please', '200 EUR', null, false],
+  ['not 2 passengers, 3 passengers', null, '3', false],
+  ['less than 180 EUR, 2 passengers', '180 EUR', '2', false],
+] as const) {
+  test(`tasks.groups: typed amounts in "${words}"`, () => {
+    const today = '2026-12-24' as Parameters<typeof readIn>[2];
+    assert.equal(readIn(input('hotel budget', 'money'), words, today).value, money);
+    assert.deepEqual(readIn(input('passengers', 'number'), words, today), {
+      value: count,
+      isDoubtful: doubtful,
+    });
+  });
+}

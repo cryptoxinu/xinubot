@@ -537,3 +537,63 @@ for (const model of [false, true]) {
     assert.equal(plan.requests.length, model ? 1 : 0);
   });
 }
+
+for (const [name, type, words] of [
+  ['flight budget', 'money', 'Hotel budget: EUR 180, or USD 220.'],
+  ['flight budget', 'money', 'Hotel budget: 180,\nor 220 EUR.'],
+  ['passengers', 'number', '2 or 3 passengers'],
+  ['passengers', 'number', '2, or 3 passengers'],
+  ['passengers', 'number', 'Hotel budget: not EUR 180.'],
+  ['passengers', 'number', 'not 2 passengers'],
+] as const) {
+  test(`tasks.groups: no assignment from "${words}"`, async (t) => {
+    const plan = await answer(t, name, type, words, '2', false);
+    assert.deepEqual(plan.inputs, []);
+    assert.deepEqual(plan.missing, [name, 'hotel budget']);
+    const { task } = plan.result();
+    assert.deepEqual(task['leftOpen'], plan.missing);
+    assert.deepEqual(task['provenance'], {});
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const [words, proposal, field, accepted] of [
+  ['Hotel budget: 180 instead of 220 EUR.', '180', 'hotel budget', true],
+  ['Hotel budget: 180 instead of 220 EUR.', '220 EUR', 'hotel budget', false],
+  ['Hotel budget: 180 EUR instead of 220 EUR.', '220 EUR', 'hotel budget', false],
+  ['Hotel budget: EUR 180 rather than USD 220.', 'USD 220', 'hotel budget', false],
+  ['2 passengers instead of 3 passengers', '2', 'passengers', true],
+  ['2 passengers instead of 3 passengers', '3', 'passengers', false],
+  ['2 instead of 3 passengers', '2', 'passengers', true],
+  ['12 passengers instead of 2 passengers', '2', 'passengers', false],
+] as const) {
+  test(`tasks.groups: writer offers "${proposal}" for "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, proposal, false);
+    assert.deepEqual(plan.inputs, accepted ? [{ name: field, value: proposal, from: 'answer' }] : []);
+    assert.deepEqual(plan.missing, ['passengers', 'hotel budget'].filter((n) => !accepted || n !== field));
+    const { task } = plan.result();
+    assert.deepEqual(task['leftOpen'], plan.missing);
+    assert.deepEqual(task['provenance'], accepted ? { [field]: { from: 'answer' } } : {});
+    assert.equal(plan.requests.length, 1);
+    assert.ok(plan.requests[0]?.includes(`<names>\n${field}\n</names>`));
+  });
+}
+
+test('tasks.groups: a separate count survives a refusal of the disputed budget', async (t) => {
+  const plan = await answer(t, 'passengers', 'number', 'Hotel budget: not EUR 180. 2 passengers.');
+  assert.deepEqual(plan.inputs, [{ name: 'passengers', value: '2', from: 'answer' }, hotel]);
+  const { task } = plan.result();
+  assert.deepEqual(task['leftOpen'], []);
+  assert.deepEqual(task['provenance'], {
+    passengers: { from: 'answer' },
+    'hotel budget': { from: 'memory', notSettled: true },
+  });
+  assert.deepEqual(plan.requests, []);
+});
+
+test('tasks.groups: a separate amount survives ambiguous passenger counts', async (t) => {
+  const plan = await answer(t, 'passengers', 'number', '2 or 3 passengers, EUR 180.', undefined, false);
+  assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
+  assert.deepEqual(plan.result().task['leftOpen'], ['passengers']);
+  assert.deepEqual(plan.requests, []);
+});
