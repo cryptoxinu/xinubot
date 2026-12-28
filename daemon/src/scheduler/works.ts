@@ -22,7 +22,7 @@ import {
   jobOf,
   recheck,
 } from './registries.ts';
-import type { Occurrence, Stored } from './rows.ts';
+import { type Occurrence, type Stored, findAutomation } from './rows.ts';
 import {
   OWN_STATE_BYTES,
   type ReadPage,
@@ -59,6 +59,8 @@ declare module '../host.ts' {
 
 /** What the code of a firing found. `later`: of these keys nobody can say yet whether they hold, and they wait. */
 export type Found = Answer & { later?: readonly string[] };
+/** A hold during confirmation stopped the work before any gate, script or job ran. */
+export type WorkResult = Found | { is: 'held' };
 /** Without code before it a prompt is always wanted. */
 type Answer =
   // Nothing of what fired it holds any more.
@@ -137,7 +139,7 @@ export async function doWork(
   a: Automation,
   all: readonly Occurrence[],
   signal: AbortSignal,
-): Promise<Found> {
+): Promise<WorkResult> {
   const [o] = all;
   if (o === undefined) throw failed('nothing fired it', 'none');
   const prior = retryOf(o);
@@ -159,11 +161,17 @@ export async function doWork(
       kept.push({ source, event, before: await readJson<JsonObject>(p.blobs(), eventBlob) });
     else kept.push({ source, event });
   }
-  const { still, state, together } = p.store().readTx((r) => ({
-    together: stillTogether(r, all),
-    still: recheck(r, s, a, asked.keys, 'start'),
-    state: stateOf(r, s) as GateInput['state'],
-  }));
+  const checked = p.store().readTx((r) => {
+    const current = findAutomation(r, s);
+    if (current?.enabled === true && current.holds.length > 0) return null;
+    return {
+      together: stillTogether(r, all),
+      still: recheck(r, s, a, asked.keys, 'start'),
+      state: stateOf(r, s) as GateInput['state'],
+    };
+  });
+  if (checked === null) return { is: 'held' };
+  const { still, state, together } = checked;
   if (!together || still.unknown === true) return { is: 'unknown' };
   if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
   signal.throwIfAborted();

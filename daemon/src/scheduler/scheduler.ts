@@ -49,7 +49,7 @@ import type { RunLog } from './run-log.ts';
 import { type Ended, endedRuns, isWithoutTools } from './runs.ts';
 import type { Versions } from './versions.ts';
 import { LIMITS } from './view.ts';
-import { type Found, type WorkParts, doWork } from './works.ts';
+import { type WorkParts, type WorkResult, doWork } from './works.ts';
 
 const MINUTE = 60_000;
 /** The clock of the host may jump, and a sleep stops every timer, so it is looked at this often while anything waits. */
@@ -90,8 +90,8 @@ interface AtWork {
 interface Unknown {
   until: number;
   times: number;
-  /** For so many firings it was asked. One more is asked for at once. */
-  firings: number;
+  /** Retiring a firing can leave the same head row, even with a different key. */
+  keys: readonly string[];
 }
 /** `why`: a whole sentence, for an owner who has just started it by hand. */
 type Verdict =
@@ -458,8 +458,12 @@ export class Scheduler {
       };
     }
     const unknown = this.#unknown.get(o.id);
-    if (unknown !== undefined && now < unknown.until && all.length <= unknown.firings)
-      return { go: false, again: unknown.until, why: 'Its check gave no answer. It is asked again soon.' };
+    if (unknown !== undefined) {
+      if (all.length !== unknown.keys.length || all.some((x, i) => x.key !== unknown.keys[i]))
+        this.#unknown.delete(o.id);
+      else if (now < unknown.until)
+        return { go: false, again: unknown.until, why: 'Its check gave no answer. It is asked again soon.' };
+    }
     const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
@@ -596,11 +600,11 @@ export class Scheduler {
     // Less and less often.
     const { times } = this.#unknown.get(occurrence) ?? { times: 0 };
     const until = this.#p.clock.now() + Math.min(MINUTE * 2 ** times, LONGEST_UNKNOWN_MS);
-    this.#unknown.set(occurrence, { until, times: times + 1, firings: f.all.length });
+    this.#unknown.set(occurrence, { until, times: times + 1, keys: f.all.map((o) => o.key) });
   }
 
   async #do(f: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
-    let found: Found | null = null;
+    let found: WorkResult | null = null;
     let reason = '';
     try {
       found = await doWork(this.#p, f.s, f.a, f.all, signal);
@@ -613,9 +617,11 @@ export class Scheduler {
     const store = this.#p.store();
     // A source may have settled part of the batch while another request was in flight. The old
     // answer cannot settle the survivors, even when a hold or a pause interrupted that request.
-    const changed = !store.readTx((r) => stillTogether(r, f.all));
-    if (changed) this.#unknown.delete(occurrence);
-    if (signal.aborted || changed) return void store.tx((t) => this.#giveBack(t, occurrence));
+    if (found?.is === 'held' || !store.readTx((r) => stillTogether(r, f.all))) {
+      this.#unknown.delete(occurrence);
+      return void store.tx((t) => this.#giveBack(t, occurrence));
+    }
+    if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
     if (found?.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
@@ -627,6 +633,8 @@ export class Scheduler {
         const over = s?.enabled === true ? 'held' : 'disabled';
         if (s !== null && found?.is === 'job' && found.toldIfStopped === true)
           return this.#outcomes.found(t, { ...f, s }, { ...found, over });
+        // A hold after the work began must not replay it. Only the keys it left out still wait.
+        if (over === 'held' && found?.later?.length) splitOff(t, f.all, found.later);
         move(this.#p, t, o.id, 'skipped', { reason: over });
         return null;
       }
