@@ -3,7 +3,8 @@ import { othersFirst } from '../../../clock.ts';
 import type { Reader } from '../../../engine/rows.ts';
 import { digests } from '../../../memory/tombstones.ts';
 import { LIMITS } from '../sorting.ts';
-import { shortOf } from './gone.ts';
+import { isAnyGone, shortOf } from './gone.ts';
+import { Reach } from './reach.ts';
 import type { OldChat, OldMessage } from './recognise.ts';
 
 export function openingOf(c: OldChat, day?: string): string {
@@ -73,6 +74,62 @@ export class IdentityLimit extends Error {
   }
 }
 
+/** A transcript digest proves a prefix, but not its id or path. Only keep looking
+ * past a ledger hit for actual retained prefixes of this file. The same probes
+ * must still verify the full key before assigning it to an opening. */
+class Retained {
+  readonly #byDigest = new Map<string, Set<string>>();
+  readonly #byKey = new Map<string, Set<string>>();
+  readonly #lengths: number[];
+
+  constructor(r: Reader, limit: number) {
+    const lengths = new Set<number>();
+    if (isAnyGone(r)) {
+      const rows = r
+        .prepare(
+          `SELECT key, said_digest, said_count,
+             (SELECT space FROM imported_chats WHERE chat = i.key LIMIT 1) AS space
+           FROM import_items i WHERE said_family IS NULL AND said_digest IS NOT NULL LIMIT ?`,
+        )
+        .all([limit + 1]);
+      for (const row of rows) {
+        const name = String(row['space']) + ':' + String(row['said_digest']);
+        const keys = this.#byDigest.get(name) ?? new Set<string>();
+        const key = String(row['key']);
+        keys.add(key);
+        this.#byDigest.set(name, keys);
+        this.#byKey.set(key, keys);
+        lengths.add(Number(row['said_count']));
+      }
+    }
+    this.#lengths = [...lengths].sort((a, b) => a - b);
+  }
+
+  get size(): number {
+    return this.#byKey.size;
+  }
+
+  prefixes(c: OldChat, space: string, keyed: (text: string) => string): Set<string>[] {
+    const read = new Reach(c.said);
+    const hits: Set<string>[] = [];
+    for (const n of this.#lengths) {
+      if (n > c.said.length) break;
+      const keys = this.#byDigest.get(space + ':' + keyed(read.to(n).plain));
+      if (keys?.size) hits.push(keys);
+    }
+    return hits;
+  }
+
+  found(key: string): boolean {
+    const keys = this.#byKey.get(key);
+    if (!keys) return false;
+    keys.delete(key);
+    return this.#byKey.delete(key);
+  }
+}
+
+type Opening = { base: string; sources: Map<string, string>; last: number; prefixes: Set<string>[] };
+
 /** Recover sparse ledger keys. Keep matches by opening for the rest of the folder,
  * including a second file with the same id. Never run a database query per possible ordinal. */
 export class SparseKeys {
@@ -80,15 +137,18 @@ export class SparseKeys {
   readonly #found = new Map<string, string[]>();
   readonly #checked = new Set<string>();
   readonly #keyed: (text: string) => string;
+  readonly #retained: Retained;
   // Charge the fixed-size digest work, not a long path on every ordinal.
   #room = Math.floor(LIMITS.chatsCounted / 64);
   // One export can have many copies of the same opening in separate files.
-  // Bound the number of database rows examined, independently of legacy probes.
+  // Bound both stored rows and cached candidates, independently of legacy probes.
   #rows = 4 * LIMITS.chatCount;
 
   constructor(r: Reader) {
     this.#missing = ledgerKeys(r);
     this.#keyed = digests(r);
+    this.#retained = new Retained(r, this.#rows);
+    this.#rows -= this.#retained.size;
   }
 
   /** False means the archive exceeded the shared work limit. An unexamined opening is
@@ -100,15 +160,19 @@ export class SparseKeys {
     space: string,
     turn: () => void,
   ): Promise<boolean> {
-    if (!this.#missing.size) return true;
-    const pending = new Map<string, { base: string; sources: Map<string, string>; last: number }>();
+    if (this.#rows < 0) return false;
+    if (!this.#missing.size && !this.#retained.size) return true;
+    const pending = new Map<string, Opening>();
     for (const c of all) {
+      const prefixes = this.#retained.size ? this.#retained.prefixes(c, space, this.#keyed) : [];
+      if (!this.#missing.size && !prefixes.length) continue;
       const opening = openingOf(c, day);
       const last = lastOrdinal(c);
       const add = (source: string, base: string): void => {
         const name = nameOf(source, base);
         if (this.#checked.has(name)) return;
-        const work = pending.get(base) ?? { base, sources: new Map<string, string>(), last };
+        const work: Opening = pending.get(base) ?? { base, sources: new Map(), last, prefixes: [] };
+        for (const keys of prefixes) work.prefixes.push(keys);
         work.sources.set(name, source);
         pending.set(base, work);
       };
@@ -121,7 +185,8 @@ export class SparseKeys {
     // Use the wire form of Keys.of with the common prefix hashed once, outside the read
     // transaction. Visit all openings at each ordinal before going on to the next.
     const suffix = '",' + JSON.stringify('chat:' + space) + ']';
-    const work = [...pending.values()].map(({ base, sources, last }) => ({
+    const work = [...pending.values()].map(({ base, sources, last, prefixes }) => ({
+      prefixes,
       prefix: createHash('sha256').update(base),
       paths: [...sources].map(([name, source]) => {
         const start = '[' + JSON.stringify(source) + ',"';
@@ -135,6 +200,15 @@ export class SparseKeys {
       for (let i = work.length - 1; i >= 0; i--) {
         const item = work[i];
         if (!item) continue;
+        if (!this.#missing.size) {
+          // A hit removes the key from every prefix sharing that digest.
+          while (item.prefixes.at(-1)?.size === 0) item.prefixes.pop();
+          if (!item.prefixes.length) {
+            const last = work.pop();
+            if (last !== undefined && i < work.length) work[i] = last;
+            continue;
+          }
+        }
         const inner = item.prefix
           .copy()
           .update(n ? String(n) : '')
@@ -156,11 +230,12 @@ export class SparseKeys {
           // The first probe is also the opening index entry. Keep it for a
           // restored position that receives its first rows on this tap.
           if (n === 0) source.family = key;
-          if (this.#missing.delete(shortOf(key))) {
+          const retained = this.#retained.size > 0 && this.#retained.found(key);
+          if (this.#missing.delete(shortOf(key)) || retained) {
             const hits = this.#found.get(source.family) ?? [];
             hits.push(key);
             this.#found.set(source.family, hits);
-            if (!this.#missing.size) return true;
+            if (!this.#missing.size && !this.#retained.size) return true;
           }
           if (n === item.last) this.#checked.add(name);
         }
@@ -176,20 +251,28 @@ export class SparseKeys {
   keys(r: Reader, families: string[], count: number): Map<string, string> {
     // Count limits can leave any number of holes. Include retained keys as
     // well as removed ones, so a verified sibling can outrank a blank.
+    const keys = new Map<string, string>();
+    for (const family of families) {
+      const cached = this.#found.get(family);
+      if (!cached) continue;
+      this.#charge(cached.length, count);
+      for (const key of cached) keys.set(key, family);
+    }
     const indexed = r
       .prepare(
         'SELECT key, said_family FROM import_items WHERE said_family IN (SELECT value FROM json_each(?)) LIMIT ?',
       )
       .all([JSON.stringify(families), this.#rows + 1]);
-    if (indexed.length > this.#rows) {
+    this.#charge(indexed.length, count);
+    for (const row of indexed) keys.set(String(row['key']), String(row['said_family']));
+    return keys;
+  }
+
+  #charge(rows: number, count: number): void {
+    if (rows > this.#rows) {
       this.#rows = 0;
       throw new IdentityLimit(count);
     }
-    this.#rows -= indexed.length;
-    const keys = new Map(indexed.map((row) => [String(row['key']), String(row['said_family'])]));
-    for (const family of families) {
-      for (const key of this.#found.get(family) ?? []) keys.set(key, family);
-    }
-    return keys;
+    this.#rows -= rows;
   }
 }
