@@ -349,7 +349,11 @@ test('rekey: when no device opens the vault any more, a new key begins it again,
   await mac.change('POST', `/devices/${x.phone.id}/revoke`);
   const own = vaultOwner(mac, x.mac.vault);
   const list = await mac.call('GET', '/vault/items');
-  assert.deepEqual([list['setUp'], list['opens'], list['host']], [false, false, 'other']);
+  // It is set up, and nobody opens it: neither a vault that never was nor one that another device could open.
+  assert.deepEqual(
+    [list['setUp'], list['closed'], list['opens'], list['host']],
+    [true, true, false, 'other'],
+  );
   const { heard } = await own.keys();
   assert.equal(heard.ownerPub, x.owner.pub);
   // It is no first set-up: Xinu Host would lose a key without anybody saying so.
@@ -363,12 +367,67 @@ test('rekey: when no device opens the vault any more, a new key begins it again,
   };
   await mac.change('POST', '/vault/rekey', { authority: mac.own(body) as unknown as JsonObject });
   await assert.rejects(own.open(cabin), { code: 'vault_unavailable' });
+  assert.equal((await mac.call('GET', '/vault/items'))['closed'], undefined);
   await x.say(threadId, HARBOUR, mac);
   const harbour = x.items().find((i) => i.versions.length === 1 && i.id !== cabin && i.version === 1);
   const newest = versions(x).filter((v) => String(v['envelope']).includes(keyIdOf(next.pub)));
   assert.equal(newest.length, 1);
   assert.ok(harbour !== undefined);
   assert.equal((await own.open(String(newest[0]?.['item_id'])))['password'], 'sparrow-tin-95');
+});
+
+test('rekey.closed: with only a paper key left that was replaced a new key begins the vault again, and with one that may open it none does', async (t) => {
+  const x = await vaultLab(t);
+  const { vault } = x.mac;
+  const state = async (d = x.phone): Promise<unknown[]> => {
+    const { setUp, closed, opens } = await d.call('GET', '/vault/items');
+    return [setUp, closed, opens];
+  };
+  assert.deepEqual(await state(), [false, undefined, false], 'never set up');
+  await twoItems(x);
+  assert.deepEqual(await state(), [true, undefined, true]);
+  vault.recoveryPub = new PairOfKeys().pub;
+  await x.letPaperIn();
+  const mac = await x.add('mac');
+  await isTheirs(x, mac);
+  await mac.change('POST', `/devices/${x.phone.id}/revoke`);
+  const own = vaultOwner(mac, vault);
+  const again = (): Promise<JsonObject> => {
+    const next = new PairOfKeys();
+    const body = {
+      ...{ kind: 'vault_rekey' as const, former: x.owner.pub, ownerPub: next.pub, items: 0 },
+      ...{ digest: sha256Hex(locksText([])), wraps: [next.letIn(mac.id, own.chip.pub)] },
+    };
+    return mac.change('POST', '/vault/rekey', { authority: mac.own(body) as unknown as JsonObject });
+  };
+  assert.deepEqual(await state(mac), [true, undefined, false], 'the paper key opens it');
+  await assert.rejects(again(), { code: 'conflict' });
+  assert.equal(vault.ownerPub, x.owner.pub);
+
+  // Another paper key was made, and no device was left to let it in.
+  vault.recoveryPub = new PairOfKeys().pub;
+  await own.keys();
+  assert.deepEqual(await state(mac), [true, true, false]);
+  await again();
+  assert.deepEqual(await state(mac), [true, undefined, true]);
+});
+
+test('rekey.never_was: a vault that nobody has set up is not started again, and its first set-up goes as ever', async (t) => {
+  const x = await vaultLab(t);
+  await x.say(x.g.thread(), CABIN);
+  const own = vaultOwner(x.phone, x.mac.vault);
+  const next = new PairOfKeys();
+  const body = {
+    ...{ kind: 'vault_rekey' as const, former: '', ownerPub: next.pub, items: 0 },
+    ...{ digest: sha256Hex(locksText([])), wraps: [next.letIn(x.phone.id, own.chip.pub)] },
+  };
+  await assert.rejects(post(x, x.phone.own(body)), { code: 'conflict' });
+  assert.equal(x.mac.vault.ownerPub, null, 'Xinu Host was not asked');
+  assert.deepEqual(x.g.rows('SELECT recipient FROM vault_keys'), []);
+  assert.deepEqual(x.g.rows("SELECT value FROM meta WHERE key = 'vault_rekey'"), []);
+  await own.setUp();
+  const [item] = x.items();
+  assert.equal((await own.open(item?.id ?? ''))['password'], 'quillmast-lake-77');
 });
 
 describe('the started daemon', { concurrency: 2 }, () => {

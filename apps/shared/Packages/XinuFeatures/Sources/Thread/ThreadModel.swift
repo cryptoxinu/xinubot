@@ -378,7 +378,7 @@ public final class ThreadModel {
   /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
   /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
   func askInNewThread(confirming warning: PhotoWarning? = nil) async -> ThreadId? {
-    guard !isAsking, let thread = content.thread,
+    guard !isAsking, !composer.isLocked, let thread = content.thread,
       maySendPhotos(newThread: true, confirming: warning)
     else { return nil }
     isAsking = true

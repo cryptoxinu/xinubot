@@ -71,7 +71,7 @@ public final class LoginDesk: NamespaceHandling {
       login: fields, item: p.item, space: stage.space,
       over: p.known.map {
         VaultKnown(envelope: $0.envelope, hostWrap: $0.hostWrap, newest: $0.newest, named: true)
-      })
+      }, for: p.ownerPub)
     return try stages.kept(p.stageId, p.op, sealed)
   }
 }

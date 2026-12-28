@@ -318,7 +318,8 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     #expect(try b.values(again.envelope!, b.ownerKey(again.envelope!))["password"] == "made-Up-9")
   }
 
-  @Test func anItemOnAlwaysKeepsTheWayInForThisMac() async throws {
+  /// "Always" was signed for the value before, so the new one waits for the owner's word like every other.
+  @Test func aNewValueHasNoWayInForThisMacAlsoOnAlways() async throws {
     let b = try Bench()
     try b.setUp()
     let first = try await b.seal(login)
@@ -330,10 +331,7 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
         b.ownerKey(e), to: b.host.publicKey(), VaultBox.header(e)), newest: 1, named: true)
     let new = [("site", "shop.example"), ("user", "sam"), ("password", "made-Up-10")]
     let second = try await b.seal(new, known: [known])
-    #expect(second.how == .version && second.hostWrap != nil && second.envelope?.owner != nil)
-    // The wrap alone does not say so: it can come from an old copy of the database.
-    try b.state.change { $0.vaultChosen = nil }
-    #expect(try await b.seal(new, known: [known]).hostWrap == nil)
+    #expect(second.how == .version && second.hostWrap == nil && second.envelope?.owner != nil)
   }
 
   @Test func aDamagedItemKeepsNothingFromBeingSaved() async throws {

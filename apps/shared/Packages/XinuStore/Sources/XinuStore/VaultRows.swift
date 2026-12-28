@@ -11,6 +11,8 @@ public struct VaultContent: Sendable, Equatable {
   public var isRead = false
   /// The owner's key exists.
   public var isSetUp = false
+  /// The vault is set up and nothing opens it any more: no device, and no recovery key.
+  public var isClosed = false
   /// This device holds that key, sealed for its own.
   public var opens = false
   /// What the Mac holds of the owner's key, and whether the recovery key opens the vault too.
@@ -18,9 +20,11 @@ public struct VaultContent: Sendable, Equatable {
   public var paper: VaultItemsAnswer.Paper?
   /// The devices that want to be let in.
   public var asks: [DeviceId] = []
-  /// What was on "Always" before a restore and waits for the owner.
+  /// What was on "Always" and waits for the owner to turn it on again.
   public var wereAlways: [ItemId] = []
-  /// Goes up with each event that names an item, so that the list is read again.
+  /// Those of them that have a new value since. The others were on it before a restore.
+  public var renewed: Set<ItemId> = []
+  /// Goes up with each event about an item or about who opens the vault, so that the list is read again.
   public var changes = 0
 
   public init() {}
@@ -65,12 +69,27 @@ extension Store {
 
   // MARK: Without a connection
 
-  /// Keeps the sealed form of an item here. It opens only with the vault key of this device.
-  public func keepOffline(_ sealed: VaultEnvelopeAnswer) async throws {
-    try await db.write { db in
+  /// Keeps the sealed form of an item here. It opens only with the vault key of this device. False: the item was removed
+  /// while this was under way, or this device opens the vault no more. `ifStillKept`: only in the place of an older one,
+  /// which the owner may have given up meanwhile.
+  @discardableResult
+  public func keepOffline(
+    _ sealed: VaultEnvelopeAnswer, ifStillKept: Bool = false
+  ) async throws -> Bool {
+    let id = sealed.envelope.item
+    return try await db.write { db in
+      let mayStay = try Bool.fetchOne(
+        db,
+        sql: """
+          SELECT EXISTS (SELECT 1 FROM vault_items WHERE id = ?)
+            AND EXISTS (SELECT 1 FROM vault_state WHERE opens = 1)
+            AND (? OR EXISTS (SELECT 1 FROM vault_kept WHERE id = ?))
+          """, arguments: [id, !ifStillKept, id])
+      guard mayStay == true else { return false }
       try db.execute(
         sql: "INSERT OR REPLACE INTO vault_kept (id, version, json) VALUES (?, ?, sealed(?))",
-        arguments: [sealed.envelope.item, sealed.envelope.version, try encoded(sealed)])
+        arguments: [id, sealed.envelope.version, try encoded(sealed)])
+      return true
     }
   }
   public func kept(_ item: ItemId) async throws -> VaultEnvelopeAnswer? {
@@ -134,6 +153,7 @@ private func vaultContent(_ db: Database) throws -> VaultContent {
       let answer = try decoded(VaultItemsAnswer.self, said)
       (content.host, content.paper) = (answer.host, answer.paper)
       (content.asks, content.wereAlways) = (answer.asks ?? [], answer.wereAlways ?? [])
+      (content.isClosed, content.renewed) = (answer.closed == true, Set(answer.renewed ?? []))
     }
   }
   return content

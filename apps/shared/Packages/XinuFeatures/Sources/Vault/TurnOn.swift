@@ -6,7 +6,7 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// After a restore: what was on "Always", and one Face ID that turns it on again just as the owner had signed it.
+/// After a restore or a new value: what was on "Always", and one Face ID that turns it on again just as the owner had signed it.
 public enum VaultTurnOn: Surface {
   public static let id = "vault.turn_on"
   public static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View
@@ -29,6 +29,9 @@ private struct TurnOnSheet: View {
     guard let desk else { return [] }
     return desk.content.wereAlways.compactMap(desk.item)
   }
+  private var why: VaultCall.Why {
+    VaultCall.Why(items.map(\.id), renewed: desk?.content.renewed ?? [])
+  }
   private var picked: [VaultItem] {
     items.filter { !unticked.contains($0.id) && !left.contains($0.id) }
   }
@@ -36,7 +39,7 @@ private struct TurnOnSheet: View {
   var body: some View {
     FittedSheet(id: VaultTurnOn.id) {
       TurnOnView(
-        items: items, left: left, unticked: unticked, problem: problem,
+        items: items, left: left, unticked: unticked, why: why, problem: problem,
         name: { slug in bots.first { $0.slug == slug }?.name ?? slug }
       ) { item in unticked.formSymmetricDifference([item]) }
     } foot: { _ in
@@ -70,6 +73,7 @@ struct TurnOnView: View {
   let items: [VaultItem]
   let left: Set<ItemId>
   let unticked: Set<ItemId>
+  var why = VaultCall.Why.restore
   var problem: String?
   let name: (Slug) -> String
   let tick: (ItemId) -> Void
@@ -84,7 +88,12 @@ struct TurnOnView: View {
     }
     let bots = signed.everyBot ? ["Every bot, later ones too"] : signed.bots.map(name)
     let places = signed.places.map(VaultWords.name)
-    let limit = item.kind == .card ? ", \(VaultWords.limit(item.limit))" : ""
+    var limit = item.kind == .card ? ", \(VaultWords.limit(item.limit))" : ""
+    if let shops = item.limit?.shops, Set(shops) != Set(signed.places.compactMap(VaultWords.origin))
+    {
+      let names = shops.map { VaultWords.name(.site(SitePlace(origin: $0))) }
+      limit += ", only at \(names.formatted(.list(type: .and)))"
+    }
     return
       "\(bots.formatted(.list(type: .and))), at \(places.formatted(.list(type: .and)))\(limit)"
   }
@@ -93,9 +102,7 @@ struct TurnOnView: View {
     VStack(alignment: .leading, spacing: Space.l) {
       CardHead(
         Text("Turn on “Always” again?"),
-        line: Text(
-          "Your Mac was restored, so bots ask you each time now. This puts back what you had allowed."
-        ))
+        line: Text(verbatim: "\(why.line(items.count)) This puts back what you had allowed."))
       if let problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("turn_on.problem")

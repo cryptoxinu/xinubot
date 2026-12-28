@@ -157,10 +157,7 @@ public final class VaultSealer: NamespaceHandling {
 
   private func seal(_ p: JSONObject) throws -> VaultSealResult {
     let space = p["space"]?.text ?? ""
-    // For another key than the devices hold nobody could open it, so it stays open for this Mac until one is agreed.
-    let owner = try ownerKey().flatMap { key in
-      p["ownerPub"]?.text == base64url(key.x963Representation) ? key : nil
-    }
+    let owner = try ownerKey(heldAs: p["ownerPub"]?.text)
     let items = try (p["items"]?.items ?? []).map { item in
       try seal(Given(item.fields), space: space, owner: owner)
     }
@@ -169,15 +166,23 @@ public final class VaultSealer: NamespaceHandling {
     return VaultSealResult(items: items)
   }
 
+  /// The key to seal for, `pub` being the one that the devices hold. For another one nobody could open the item, so then
+  /// it stays open for this Mac until one is agreed.
+  private func ownerKey(heldAs pub: String?) throws -> P256.KeyAgreement.PublicKey? {
+    try ownerKey().flatMap { pub == base64url($0.x963Representation) ? $0 : nil }
+  }
+
   /// The login of one stage: a new item, or a new version of the one that its account has, and of no other (L18a).
-  func seal(login: [VaultFieldBytes], item: String, space: String, over known: VaultKnown?) throws
-    -> VaultSealed
-  {
+  func seal(
+    login: [VaultFieldBytes], item: String, space: String, over known: VaultKnown?,
+    for ownerPub: String?
+  ) throws -> VaultSealed {
     guard known.map({ $0.envelope.space == space && $0.envelope.kind == .login }) ?? true else {
       throw HelperFailure(.invalidArgument, "this is no login of the space")
     }
     let sealed = try seal(
-      Given(login: login, item: item, over: known), space: space, owner: try ownerKey())
+      Given(login: login, item: item, over: known), space: space,
+      owner: try ownerKey(heldAs: ownerPub))
     try guesses.keep()
     return sealed
   }
@@ -219,15 +224,15 @@ public final class VaultSealer: NamespaceHandling {
     if let known = given.known.first(where: { $0.hostWrap == nil }) {
       return try write(
         given, item: known.envelope.item, version: known.newest + 1, space: space,
-        title: known.envelope.title, given.fields, how: .pending, owner: owner,
-        forHost: owner == nil)
+        title: known.envelope.title, given.fields, how: .pending, owner: owner)
     }
     return try write(
       given, item: given.item, version: 1, space: space, title: nil, given.fields, how: .new,
-      owner: owner, forHost: owner == nil)
+      owner: owner)
   }
 
-  /// What the new words do not name stays as it was: a new password leaves the code seed alone.
+  /// What the new words do not name stays as it was: a new password leaves the code seed alone. "Always" was signed for
+  /// the version before, with the way in to that one alone, so this Mac does not open the new one until the owner signs.
   private func version(
     _ given: Given, of known: VaultKnown, over old: [VaultFieldBytes],
     owner: P256.KeyAgreement.PublicKey?
@@ -236,18 +241,15 @@ public final class VaultSealer: NamespaceHandling {
     let fields =
       old.map { named[$0.name] ?? $0 }
       + given.fields.filter { one in !old.contains { $0.name == one.name } }
-    let isAlways = state.now.chosen(known.envelope.item).choice == .always
     return try write(
       given, item: known.envelope.item, version: known.newest + 1, space: known.envelope.space,
-      title: known.envelope.title, fields, how: .version, owner: owner,
-      forHost: owner == nil || isAlways)
+      title: known.envelope.title, fields, how: .version, owner: owner)
   }
 
   /// `title`: of the version before. A later one keeps it, as the owner knows the item by that name.
   private func write(
     _ given: Given, item: String, version: Int, space: String, title: String?,
-    _ fields: [VaultFieldBytes], how: VaultSealed.How, owner: P256.KeyAgreement.PublicKey?,
-    forHost: Bool
+    _ fields: [VaultFieldBytes], how: VaultSealed.How, owner: P256.KeyAgreement.PublicKey?
   ) throws -> VaultSealed {
     let title = title ?? given.title
     let key = SymmetricKey(size: .bits256)
@@ -265,7 +267,7 @@ public final class VaultSealer: NamespaceHandling {
       recovery: owner != nil
         ? nil : try recoveryKey().map { try VaultBox.wrap(key, to: $0, header) })
     let hostWrap =
-      forHost || given.held ? try VaultBox.wrap(key, to: try host.publicKey(), header) : nil
+      owner == nil || given.held ? try VaultBox.wrap(key, to: try host.publicKey(), header) : nil
     let said = try VaultBox.sealSaid(given.said, key, header)
     undo.hold(key, item: item, version: version, header)
     return VaultSealed(

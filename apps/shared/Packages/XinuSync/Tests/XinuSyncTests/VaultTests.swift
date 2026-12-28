@@ -326,6 +326,123 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// The Mac has a newer value and this device does not: what is kept here says that it is an earlier one, with its day,
+  /// and it signs for nothing.
+  @Test func anEarlierValueSaysSo() async throws {
+    let (device, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    try await desk.keep("itm_1")
+    let held = try #require(try await workspace.store.kept("itm_1"))
+    // The new value came, and the sealed form of it did not come any more.
+    await daemon.turn { try? $0.room.renew(0, madeUpLogin, at: 9_000) }
+    desk.refresh()
+    try await eventually("the new version") { desk.item("itm_1")?.version == 2 }
+    try await eventually("kept anew") {
+      try await workspace.store.kept("itm_1")?.envelope.version == 2
+    }
+    try await workspace.store.keepOffline(held)
+    await daemon.turn { $0.unreachable = .noInternet }
+    await daemon.cut()
+    try await eventually("no link") { !workspace.link.isLive }
+    let item = try #require(desk.item("itm_1"))
+    try await desk.show(item)
+    #expect(desk.shown?.text("password") == madeUpSecret)
+    #expect(desk.shown?.earlier == ShownItem.Earlier(since: Date(millis: 1)))
+    let asked = prompts(device).count
+    await #expect(throws: VaultProblem.needsLink) {
+      try await desk.export(with: "four made up words", reason: "Export")
+    }
+    #expect(prompts(device).count == asked)
+    // The copy of its own version says nothing of the kind.
+    var own = item
+    own.version = 1
+    try await desk.show(own)
+    #expect(desk.shown != nil && desk.shown?.earlier == nil)
+    await workspace.close()
+  }
+
+  /// The sealed form is on its way here while the item is removed: it does not stay behind.
+  @Test func whatIsRemovedMeanwhileIsNotKept() async throws {
+    let (_, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    await daemon.turn { $0.holdsAnswer = "/vault/items/itm_1/envelope" }
+    let keeping = Task { try await desk.keep("itm_1") }
+    try await eventually("it is on its way") { await daemon.waiting == 1 }
+    try await desk.remove("itm_1")
+    await daemon.letGo()
+    await #expect(throws: VaultProblem.changed) { try await keeping.value }
+    #expect(try await workspace.store.kept("itm_1") == nil)
+    await workspace.close()
+  }
+
+  // MARK: A new value
+
+  private func typed(_ password: String, at site: String = "https://shop.example")
+    -> VaultGivenItem
+  {
+    VaultGivenItem(
+      kind: .login, site: site,
+      fields: [
+        VaultGivenField(name: "user", value: "sam"),
+        VaultGivenField(name: "password", value: password),
+      ], space: "personal")
+  }
+  private func openOnAlways() async throws -> (Device, Workspace, VaultDesk) {
+    let (device, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    var wish = VaultWish(of: try #require(desk.item("itm_1")))
+    (wish.choice, wish.everyBot, wish.bots) = (.always, false, ["mara"])
+    try await desk.choose(wish, for: try #require(desk.item("itm_1")), reason: "Always")
+    try await eventually("in the list") { desk.item("itm_1")?.choice == .always }
+    return (device, workspace, desk)
+  }
+
+  /// Rule 32 of L18: a choice is for the version it was signed for. Typed here by the owner, the new value is signed for in
+  /// the same act, with one face.
+  @Test func aNewValueOfTheOwnersOwnIsSignedForAtOnce() async throws {
+    let (device, workspace, desk) = try await openOnAlways()
+    let chip = try await desk.add(typed("Trout77!x")) { "Keep \($0.title) on Always" }
+    #expect(chip.item == "itm_1")
+    #expect(prompts(device) == ["Always", "Keep Shop on Always"])
+    #expect(await daemon.openToTheMac == ["itm_1"])
+    try await eventually("in the list") {
+      desk.item("itm_1")?.version == 2 && desk.item("itm_1")?.choice == .always
+    }
+    let item = try #require(desk.item("itm_1"))
+    #expect(item.bots == ["mara"] && !item.everyBot)
+    try await eventually("nothing waits") { desk.content.wereAlways.isEmpty }
+    try await desk.show(item)
+    #expect(desk.shown?.text("password") == "Trout77!x")
+    // Something else that is typed asks for no face.
+    let asked = prompts(device).count
+    _ = try await desk.add(typed("Heron#Mast78", at: "https://other.example")) { _ in "No" }
+    #expect(prompts(device).count == asked)
+    await workspace.close()
+  }
+
+  /// Without that signature, and from anywhere else, it asks again, and the list says why.
+  @Test(arguments: [true, false]) func aNewValueWithoutASignatureAsks(declines: Bool) async throws {
+    let (device, workspace, desk) = try await openOnAlways()
+    if declines {
+      device.vault.state.withLock { $0.nextPrompt = .cancel }
+      _ = try await desk.add(typed("Trout77!x")) { _ in "Always" }
+    } else {
+      try await desk.save(typed("Trout77!x"))
+    }
+    try await eventually("it asks") { desk.item("itm_1")?.choice == .ask }
+    #expect(await daemon.openToTheMac.isEmpty)
+    try await eventually("the list says why") {
+      desk.content.wereAlways == ["itm_1"] && desk.content.renewed == ["itm_1"]
+    }
+    // One face turns it on again from there.
+    let left = try await desk.turnOn(
+      [try #require(desk.item("itm_1"))], reason: "Turn on again.")
+    #expect(left.isEmpty)
+    #expect(await daemon.openToTheMac == ["itm_1"])
+    try await eventually("nothing waits") { desk.content.renewed.isEmpty }
+    await workspace.close()
+  }
+
   @Test func aRemovedItemLeavesNothingHere() async throws {
     let (_, workspace) = try await open()
     let desk = try #require(workspace.secrets)
@@ -440,6 +557,18 @@ extension Workspace {
     #expect(wider(nil) && wider(CardLimit(perPurchase: 100, currency: "EUR")))
     #expect(wider(CardLimit(perPurchase: 101, perMonth: 500, currency: "EUR")))
     #expect(wider(CardLimit(perPurchase: 100, perMonth: 500, currency: "KWD")))
+  }
+
+  /// The Mac asks a signature for another shop too, so nobody finds out only after they have chosen.
+  @Test func aShopMoreIsWider() {
+    func limit(_ shops: [String]?) -> CardLimit { CardLimit(currency: "EUR", shops: shops) }
+    func wider(_ new: [String]?, than old: [String]?) -> Bool {
+      wish(.always) { $0.limit = limit(new) }
+        .isWider(than: login("i", .always, limit: limit(old)))
+    }
+    #expect(!wider(["a", "b"], than: ["b", "a"]) && !wider(["a"], than: ["a", "b"]))
+    #expect(!wider(["a"], than: nil) && !wider(nil, than: nil))
+    #expect(wider(["a", "c"], than: ["a", "b"]) && wider(nil, than: ["a"]))
   }
 }
 

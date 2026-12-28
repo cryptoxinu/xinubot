@@ -5,8 +5,8 @@ import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
-import { isOpened } from './asks.ts';
-import { PAPER, addWrap, openers, ownerKeyOf, wrapFor } from './setup.ts';
+import { isClosed, isOpened, wasBegun } from './asks.ts';
+import { PAPER, addWrap, openers, ownerKeyOf, tellOpeners, wrapFor } from './setup.ts';
 
 /*
  * Another key of the owner takes the place of the one in force. A device opens the lock of each version with the old key
@@ -114,11 +114,18 @@ export function noteRekey(t: Tx, body: Rekey, signed: OwnerSigned, o: Parts): 'w
   }
   const now = ownerKeyOf(t);
   if (now?.pub === body.ownerPub) return 'done';
-  if (now !== null && (now.pub !== body.former || wrapFor(t, body.deviceId) === null)) throw changed();
+  // "Start again" is for a vault that nobody opens any more. One that never was is set up, by a signature that says so.
+  if (now === null && !wasBegun(t))
+    throw new XinuError('conflict', 'The vault was never set up, so there is nothing to start again.', {
+      reason: 'never_set_up',
+    });
+  // What nobody opens has no locks to hand over, and whoever is paired by now may begin again.
+  const begins = now === null || isClosed(t);
+  if (!begins && (now.pub !== body.former || wrapFor(t, body.deviceId) === null)) throw changed();
   if (!body.wraps.some((w) => w.deviceId === body.deviceId))
     throw new XinuError('invalid_argument', 'the device that changes the key must be able to open the vault');
   const next = keyIdOf(body.ownerPub);
-  const locks = (now === null ? [] : versionsOf(t, now.pub)).map((x) => {
+  const locks = (begins ? [] : versionsOf(t, now.pub)).map((x) => {
     const owner =
       x['next_owner'] === null ? null : (JSON.parse(String(x['next_owner'])) as VaultNewLock['owner']);
     if (owner?.key !== next) throw changed();
@@ -170,6 +177,7 @@ export function finishRekey(t: Tx, body: Rekey, o: Parts): void {
   ]);
   dropStaged(t, o.clock.now());
   o.audit.append(t, { kind: 'vault', body: { what: 'rekeyed', by: body.deviceId, items } });
+  tellOpeners(t, 'new_key');
 }
 
 /** Xinu Host has said a clear no, so the old key and its locks stay as they were. */

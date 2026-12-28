@@ -10219,14 +10219,16 @@ public struct VaultForgetAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// The backup sets that still hold an item that was removed, and when they go. Without it there are none.
+/// The backup sets that still hold an item that was removed. Without it there are none. They go once a newer set was made and read back that no longer holds it, and not before `goBy`; while the disk with the backups is away they stay. `isAway`: it cannot be reached now.
 public struct VaultInBackups: Codable, Sendable, Equatable {
   public var sets: [Millis]
   public var goBy: Millis
+  public var isAway: Bool?
 
-  public init(sets: [Millis], goBy: Millis) {
+  public init(sets: [Millis], goBy: Millis, isAway: Bool? = nil) {
     self.sets = sets
     self.goBy = goBy
+    self.isAway = isAway
   }
 }
 
@@ -10373,10 +10375,11 @@ public struct FillAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// `setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off "Always".
+/// `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them.
 public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var items: [VaultItem]
   public var setUp: Bool
+  public var closed: Bool?
   public var opens: Bool
   public var key: String?
   public var ownerPub: String?
@@ -10384,10 +10387,12 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var host: Host?
   public var asks: [DeviceId]?
   public var wereAlways: [ItemId]?
+  public var renewed: [ItemId]?
 
-  public init(items: [VaultItem], setUp: Bool, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil) {
+  public init(items: [VaultItem], setUp: Bool, closed: Bool? = nil, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil, renewed: [ItemId]? = nil) {
     self.items = items
     self.setUp = setUp
+    self.closed = closed
     self.opens = opens
     self.key = key
     self.ownerPub = ownerPub
@@ -10395,6 +10400,7 @@ public struct VaultItemsAnswer: Codable, Sendable, Equatable {
     self.host = host
     self.asks = asks
     self.wereAlways = wereAlways
+    self.renewed = renewed
   }
 
   public enum Paper: OpenEnum {
@@ -10622,14 +10628,16 @@ public struct VaultWordsAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer.
+/// `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. `at`: when this version came into the vault.
 public struct VaultEnvelopeAnswer: Codable, Sendable, Equatable {
+  public var at: Millis?
   public var envelope: VaultEnvelope
   public var ownerPub: String
   public var ownerWrap: String
   public var hostPub: String?
 
-  public init(envelope: VaultEnvelope, ownerPub: String, ownerWrap: String, hostPub: String? = nil) {
+  public init(at: Millis? = nil, envelope: VaultEnvelope, ownerPub: String, ownerWrap: String, hostPub: String? = nil) {
+    self.at = at
     self.envelope = envelope
     self.ownerPub = ownerPub
     self.ownerWrap = ownerWrap

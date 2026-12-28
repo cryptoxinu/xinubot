@@ -76,14 +76,15 @@ private struct Bench {
     let fields = try fromJSON(StageReleased.self, answer).fields
     return Dictionary(uniqueKeysWithValues: fields.map { ($0.name.rawValue, $0.value) })
   }
-  func keep(_ id: String, op: String = "op-1", over known: VaultKnown? = nil) async throws
-    -> VaultSealed
-  {
+  func keep(
+    _ id: String, op: String = "op-1", over known: VaultKnown? = nil, for ownerPub: String? = nil
+  ) async throws -> VaultSealed {
     var p: JSONObject = [
       "stageId": .string(id), "op": .string(op),
       "item": .string("itm_01JZ0000000000000000000001"),
     ]
     if let known { p["known"] = try jsonValue(known) }
+    if let ownerPub { p["ownerPub"] = .string(ownerPub) }
     return try fromJSON(VaultSealed.self, try await desk.handle(.credStageKeep, .object(p)))
   }
   func values(_ s: VaultSealed) throws -> [String: String] {
@@ -301,6 +302,45 @@ private struct Bench {
     let next = try await b.keep(second, over: known)
     #expect(next.how == .version && next.version == 2 && next.item == first.item)
     #expect(try b.values(next) == ["user": "ana", "password": "green-horse-8"])
+  }
+
+  /// The vault was never set up, nobody opens it any more, or the devices hold another key than this Mac: a login that was
+  /// closed for the owner's key here would be lost, so this Mac keeps its way in until one key is agreed.
+  @Test func aLoginIsClosedOnlyForAKeyThatTheDevicesHold() async throws {
+    let (here, other) = (OwnerKey().pub, OwnerKey().pub)
+    let states: [(String?, String?)] = [(nil, nil), (nil, other), (here, nil), (here, other)]
+    for (mine, theirs) in states {
+      let b = try Bench()
+      if let mine {
+        try b.host.vault.write(VaultSealer.ownerName, try #require(bytes(ofBase64url: mine)))
+      }
+      let (id, token) = try await b.login()
+      _ = try await b.release(id, try b.sign(token, keep: true))
+      let sealed = try await b.keep(id, for: theirs)
+      #expect(sealed.envelope?.owner == nil)
+      #expect(try b.values(sealed) == ["user": "ana", "password": "blue-horse-7"])
+    }
+  }
+
+  /// Whatever the owner chose for the item, "Never" and "Always" too, only they open a login that is kept now.
+  @Test(arguments: [VaultChoice.never, .ask, .always])
+  func aLoginThatIsKeptOpensForTheOwnerAlone(choice: VaultChoice) async throws {
+    let b = try Bench()
+    let (id, token) = try await b.login()
+    _ = try await b.release(id, try b.sign(token, keep: true))
+    let first = try await b.keep(id)
+    let owner = OwnerKey()
+    try b.host.vault.write(
+      VaultSealer.ownerName, try #require(bytes(ofBase64url: owner.pub)))
+    try b.host.state.change { $0.vaultChosen = [first.item: .init(choice: choice)] }
+    let known = VaultKnown(
+      envelope: try #require(first.envelope), hostWrap: first.hostWrap, newest: 1, named: false)
+    let (second, again) = try await b.login("green-horse-8")
+    _ = try await b.release(second, try b.sign(again, keep: true))
+    let next = try await b.keep(second, over: known, for: owner.pub)
+    #expect(next.how == .version && next.hostWrap == nil)
+    let opened = try owner.open(try #require(next.envelope))
+    #expect(try opened.first { $0.name == "password" }?.value.text() == "green-horse-8")
   }
 
   @Test func theEndOfTheChannelEndsThemAll() async throws {

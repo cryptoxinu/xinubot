@@ -31,7 +31,7 @@ const DIFFERS: ReadonlySet<string> = new Set(['conflict', 'needs_approval']);
 /** Brings the choices in the rows and those that Xinu Host holds together. A release is checked against the latter. */
 export class Choices {
   readonly #o: Parts;
-  /** Signed ones that wait for Xinu Host at this moment. `settle` would take them for left behind. */
+  /** Those that wait for Xinu Host at this moment. `settle` would take them for left behind. */
   readonly #underWay = new Map<string, number>();
 
   constructor(o: Parts) {
@@ -53,11 +53,14 @@ export class Choices {
     });
     FAULT: fault('vault.choice_noted');
     if (want.signed === undefined) {
-      const held = await this.#bring(want).catch((e: unknown) => {
-        this.#o.log().error('vault.choice_waits', e, { item: want.item });
-        later();
-        return null;
-      });
+      this.#count(want.item, 1);
+      const held = await this.#bring(want)
+        .catch((e: unknown) => {
+          this.#o.log().error('vault.choice_waits', e, { item: want.item });
+          later();
+          return null;
+        })
+        .finally(() => this.#count(want.item, -1));
       FAULT: fault('vault.choice_held');
       return { want, held };
     }

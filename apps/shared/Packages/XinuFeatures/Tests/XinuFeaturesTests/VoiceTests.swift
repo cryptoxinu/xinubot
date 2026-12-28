@@ -116,6 +116,20 @@ private final class Booth {
     #expect(booth.model.text == "For Friday: three tickets", "only words of this turn go")
   }
 
+  /// The owner opens the lock while a turn still goes by itself: its words wait in the field for what is secret.
+  @Test func aTurnDoesNotGoByItselfUnderTheLock() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let before = await booth.said().count
+    booth.model.composer.isLocked = true
+    booth.voice.settings.values.sendOnRelease = true
+    try await booth.say("The Wi-Fi is")
+    try await eventually("its wait is over") { !booth.voice.talk.isLeaving }
+    await booth.voice.field?.submit()
+    #expect(booth.model.text == "The Wi-Fi is" && booth.voice.sends == 0)
+    #expect(await booth.said().count == before)
+  }
+
   @Test func whatGoesWhenTheButtonIsLetGoIsOneMessage() async throws {
     let booth = try await Booth()
     defer { booth.leave() }

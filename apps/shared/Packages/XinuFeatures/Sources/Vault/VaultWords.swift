@@ -38,6 +38,9 @@ enum VaultWords {
     + (Compat.isPhone ? "Face ID changes" : "fingerprints change")
     + ", nobody can open them again."
 
+  static let notInTryOut =
+    "A try-out has no vault. This can be filled in only in your real Xinu Bot."
+
   // MARK: An item
 
   static func kind(_ kind: VaultKind) -> String {
@@ -186,9 +189,10 @@ enum VaultWords {
     case .never, .unknown: return [.words("Only you can open this. Bots can’t use it.")]
     case .ask: return [.words("\(who) \(isOne(wish) ? "asks" : "ask") each time.")]
     case .always:
+      let spots = spots(wish)
       let spot = Part.place(
-        all && !wish.places.isEmpty
-          ? wish.places.map(self.name).formatted(.list(type: .and)) : place(wish.places))
+        all && !spots.isEmpty
+          ? spots.map(self.name).formatted(.list(type: .and)) : place(spots))
       let person = wish.places.contains { if case .person = $0 { true } else { false } }
       return
         switch kind
@@ -209,6 +213,13 @@ enum VaultWords {
     }
   }
 
+  /// For the prompt that keeps an item with a new value on "Always".
+  static func again(_ item: VaultItem, name: (Slug) -> String) -> String {
+    let wish = VaultWish(of: item)
+    return "\(item.title) has a new value. "
+      + plain(sentence(item.kind, wish, all: true, name: name))
+  }
+
   static func plain(_ parts: [Part]) -> String { parts.map(\.text).joined(separator: " ") }
 
   static func bots(_ wish: VaultWish, _ name: (Slug) -> String) -> String {
@@ -224,6 +235,17 @@ enum VaultWords {
 
   static func place(_ places: [VaultPlace]) -> String {
     places.first.map { counted(name($0), places.count) } ?? noPlace
+  }
+
+  /// Where bots may use it without asking. Of a card whose limit names shops, only those count.
+  static func spots(_ wish: VaultWish) -> [VaultPlace] {
+    guard let shops = wish.limit?.shops else { return wish.places }
+    return wish.places.filter { origin($0).map(shops.contains) ?? false }
+  }
+
+  /// The address of a site as it is signed.
+  static func origin(_ place: VaultPlace) -> String? {
+    if case .site(let site) = place { site.origin } else { nil }
   }
 
   /// An address without `https://`. What is unusual about it stays: `http://` and another port.
@@ -248,6 +270,8 @@ enum VaultWords {
     }
     let places: [Line]
     let bots: [Line]
+    /// The shops of a card's limit, where they are not just its places.
+    var shops: [Line] = []
   }
 
   /// Nil when the sentence says it all: one place and one name, and nothing new.
@@ -264,8 +288,14 @@ enum VaultWords {
         Signs.Line(
           name: name(bot), isNew: last.map { !$0.everyBot && !$0.bots.contains(bot) } ?? false)
       }
-    let isShort = places.count < 2 && bots.count < 2 && !(places + bots).contains(where: \.isNew)
-    return isShort && !wish.everyBot ? nil : Signs(places: places, bots: bots)
+    let named = wish.limit?.shops ?? []
+    let shops =
+      Set(named) == Set(wish.places.compactMap(origin))
+      ? [] : named.map { Signs.Line(name: address($0), isNew: false) }
+    let isShort =
+      places.count < 2 && bots.count < 2 && shops.isEmpty
+      && !(places + bots).contains(where: \.isNew)
+    return isShort && !wish.everyBot ? nil : Signs(places: places, bots: bots, shops: shops)
   }
 
   private static func counted(_ first: String, _ count: Int) -> String {
@@ -316,6 +346,10 @@ enum VaultWords {
     case (nil, nil): "any amount"
     }
   }
+
+  /// Said once beside the limits of a card (R-323, point 3).
+  static let repeating =
+    "A charge that repeats asks you first. After that the shop takes it by itself, and these limits don’t stop it."
 
   static func money(_ amount: Int, _ currency: String) -> String {
     let value = Decimal(amount) / Decimal(unit(currency))
@@ -381,6 +415,13 @@ enum VaultWords {
     return stride(from: 0, to: digits.count, by: 4).map { start in
       String(digits.dropFirst(start).prefix(4))
     }.joined(separator: " ")
+  }
+
+  /// Over a value that is not the present one.
+  static func earlier(_ earlier: ShownItem.Earlier) -> String {
+    let from = earlier.since.map { ", from \($0.formatted(.dateTime.day().month(.wide).year()))" }
+    return
+      "This is an earlier one\(from ?? ""). The present one needs a connection to your Mac."
   }
 
   static func pictures(_ shown: Set<DeviceFacts.Picture> = DeviceFacts.picturesThatShow) -> String?

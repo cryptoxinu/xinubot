@@ -65,6 +65,17 @@ export function readItem(r: Reader, item: string): VaultItem {
   return record(r, row);
 }
 
+/** When the version in force came into the vault. */
+export const sinceVersion = (r: Reader, item: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT v.created_at FROM vault_items i JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
+         WHERE i.id = ?`,
+      )
+      .get([item])?.['created_at'],
+  );
+
 /** The version in force, as the owner's device opens it. */
 export function envelopeOf(r: Reader, item: string): VaultEnvelope {
   const row = r

@@ -7,10 +7,17 @@ import { stopRekey } from './rekey.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
-/** The card that lists what was on "Always" before a restore. */
+/** The cards that list what is off "Always" without the owner's word: since a restore, and since a new value came. */
 const WERE_ALWAYS = 'vault_were_always';
-const textFor = (n: number): string =>
-  `${n === 1 ? 'This was' : 'These were'} on “Always” before the restore. Now your bots ask you each time. Your Face ID or Touch ID turns ${n === 1 ? 'it' : 'them'} on again.`;
+const RENEWED = 'vault_new_value';
+type Code = typeof WERE_ALWAYS | typeof RENEWED;
+const textFor = (code: Code, n: number): string => {
+  const why =
+    code === WERE_ALWAYS
+      ? `${n === 1 ? 'This was' : 'These were'} on “Always” before the restore.`
+      : `${n === 1 ? 'This was' : 'These were'} on “Always”, and there is a new value since.`;
+  return `${why} Now your bots ask you each time. Your Face ID or Touch ID turns ${n === 1 ? 'it' : 'them'} on again.`;
+};
 
 /** The talk that an item came from, where that is private to one device. */
 const PRIVATE_TALK = `SELECT h.id FROM vault_takes k
@@ -43,42 +50,51 @@ export function restoreVault(t: Tx, kind: 'restore' | 'rollback', now: number): 
     t.prepare(
       "UPDATE vault_versions SET host_wrap = NULL WHERE json_extract(envelope, '$.owner') IS NOT NULL",
     ).run();
-    tell(t, were);
+    tell(t, WERE_ALWAYS, were);
   }
   t.prepare("UPDATE vault_items SET choice_state = 'asked' WHERE choice_state = 'held'").run();
 }
 
 /** A talk that is private to one device has a card of its own, as no other device may know what comes from there. */
-function tell(t: Tx, items: readonly string[]): void {
+function tell(t: Tx, code: Code, items: readonly string[]): void {
   const talk = t.prepare(PRIVATE_TALK);
   const byTalk = Map.groupBy(items, (item) => talk.get([item])?.['id'] as string | undefined);
   for (const [threadId, its] of byTalk)
     putNotice(t, {
-      ...{ code: WERE_ALWAYS, text: textFor(its.length), actions: ['open', 'ack'] },
+      ...{ code, text: textFor(code, its.length), actions: ['open', 'ack'] },
       opens: { place: 'vault_turn_on' },
       ...{ chips: its.flatMap((item) => chip(t, item) ?? []) },
       ...(threadId === undefined ? {} : { threadId }),
     });
 }
 
+/** An item left "Always" because its value is another one now. */
+export function tellRenewed(t: Tx, item: string): void {
+  if (!openCards(t).some((c) => itemsOn(c).includes(item))) tell(t, RENEWED, [item]);
+}
+
 const openCards = (r: Reader): { id: string; threadId: string; body: NoticeCard }[] =>
   r
     .prepare(
       `SELECT id, thread_id, body FROM cards
-       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? ORDER BY rowid`,
+       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') IN (?, ?) ORDER BY rowid`,
     )
-    .all([WERE_ALWAYS])
+    .all([WERE_ALWAYS, RENEWED])
     .map((c) => ({
       ...{ id: String(c['id']), threadId: String(c['thread_id']) },
       body: JSON.parse(String(c['body'])) as NoticeCard,
     }));
 const itemsOn = ({ body }: { body: NoticeCard }): string[] => (body.chips ?? []).map((c) => c.item);
 
-/** What waits for the owner to turn it on again. Whoever closed the card wants to be asked. */
-export const wereAlways = (r: Reader, shows: (threadId: string) => boolean): string[] =>
-  openCards(r)
-    .filter((c) => shows(c.threadId))
-    .flatMap(itemsOn);
+/** What waits for the owner to turn it on again, and which of it has a new value. Whoever closed the card wants to be asked. */
+export function wereAlways(
+  r: Reader,
+  shows: (threadId: string) => boolean,
+): { all: string[]; renewed: string[] } {
+  const cards = openCards(r).filter((c) => shows(c.threadId));
+  const renewed = cards.filter((c) => c.body.code === RENEWED).flatMap(itemsOn);
+  return { all: cards.flatMap(itemsOn), renewed };
+}
 
 /** The owner has chosen for this item since the restore, so it is listed no more. With the last one the card is done. */
 export function chosenSince(t: Tx, item: string, by: string): void {
@@ -87,6 +103,6 @@ export function chosenSince(t: Tx, item: string, by: string): void {
     const chips: VaultChip[] = (c.body.chips ?? []).filter((x) => x.item !== item);
     const body = { ...c.body, chips };
     if (chips.length === 0) t.updateCard(c.id, { body, state: 'resolved', resolvedBy: by });
-    else t.updateCard(c.id, { body: { ...body, text: textFor(chips.length) } });
+    else t.updateCard(c.id, { body: { ...body, text: textFor(c.body.code as Code, chips.length) } });
   }
 }
