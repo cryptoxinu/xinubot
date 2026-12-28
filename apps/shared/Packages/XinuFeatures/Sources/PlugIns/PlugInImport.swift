@@ -1,6 +1,7 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// One import of a plug-in, from the request to its end. A connection that goes away meanwhile stops nothing on the Mac.
