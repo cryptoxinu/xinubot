@@ -6,7 +6,7 @@ import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import type { InputValue, Resolved } from './resolve.ts';
-import { NOT_THIS, continuesRefusal, valueIn } from './values.ts';
+import { NOT_THIS, continuesRefusal, readIn, valueIn } from './values.ts';
 
 /** Budget names are matched word by word. Keep the original text for amounts and for the writer. */
 function labelOf(input: TaskInput): RegExp {
@@ -19,24 +19,47 @@ function labelOf(input: TaskInput): RegExp {
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
 function besideBudget(part: string, named: { input: TaskInput }[]): string {
   let words = part;
+  for (const { start, end } of amountsIn(part).reverse()) {
+    words = words.slice(0, start) + ' ' + words.slice(end);
+  }
   for (const { input } of named) {
     if (input.type !== 'money') return '';
     const label = labelOf(input);
     if (!label.test(words)) return '';
     words = words.replace(label, ' ');
   }
-  for (const { start, end } of amountsIn(words).reverse()) {
-    words = words.slice(0, start) + ' ' + words.slice(end);
-  }
   return words;
+}
+
+/** Keep a wrap inside a budget name or between "Hotel budget:" and its amount. */
+function partsOf(answer: string, inputs: TaskInput[]): string[] {
+  const wrapped = new Set<number>();
+  for (const input of inputs) {
+    if (input.type !== 'money') continue;
+    for (const match of answer.matchAll(labelOf(input))) {
+      for (const line of match[0].matchAll(/\n/gu)) wrapped.add(match.index + line.index);
+      const end = match.index + match[0].length;
+      const after = answer.slice(end);
+      const colon = /^[ \t]*:[ \t]*\r?\n+/u.exec(after)?.[0];
+      if (colon && amountsIn(after.trimStart())[0]?.start === 0) wrapped.add(end + colon.indexOf('\n'));
+    }
+  }
+  // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
+  const parts: string[] = [];
+  let start = 0;
+  for (const m of answer.matchAll(/[.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+/giu)) {
+    if (wrapped.has(m.index)) continue;
+    parts.push(answer.slice(start, m.index), m[0]);
+    start = m.index + m[0].length;
+  }
+  return [...parts, answer.slice(start)];
 }
 
 /** A named amount belongs to that input alone. "Not hotel budget" is not a label for the preceding amount. */
 function clauses(answer: string, inputs: TaskInput[]) {
   const labelled = new Map<string, string>();
   const excluded = new Set<string>();
-  // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
-  const parts = answer.split(/([.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+)/iu);
+  const parts = partsOf(answer, inputs);
   const remaining: string[] = [];
   const rest = [...parts];
   const choices = [...parts];
@@ -87,6 +110,13 @@ function clauses(answer: string, inputs: TaskInput[]) {
   return { labelled, excluded, remaining, rest: rest.join('').trim(), choices: choices.join('') };
 }
 
+/** A correction between two amounts lets the writer read which one replaced the other. */
+function isCorrection(words: string): boolean {
+  const [first, second, third] = amountsIn(words);
+  if (!first || !second || third) return false;
+  return /^\s*(?:instead of|rather than|statt)\s*$/iu.test(words.slice(first.end, second.start));
+}
+
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
 export async function replyInputs(
   writer: WriterParts,
@@ -113,14 +143,16 @@ export async function replyInputs(
     }
     found.set(name, value);
   };
+  const left: TaskInput[] = [];
   for (const i of eligible) {
-    const value = valueIn(i, labelled.get(i.name) ?? (i.type === 'choice' ? choices : rest), today);
+    const words = labelled.get(i.name) ?? (i.type === 'choice' ? choices : rest);
+    const { value, isDoubtful } = readIn(i, words, today);
     if (value !== null) take(i.name, value);
+    // The writer cannot pick between alternatives, reuse a count or settle a fixed choice.
+    else if (i.type === 'money' || i.type === 'number') {
+      if (isDoubtful && isCorrection(words)) left.push(i);
+    } else if (i.type !== 'choice' || !i.choices?.length) left.push(i);
   }
-  // Only the owner's unambiguous choice counts. A writer can copy even a refused option verbatim.
-  const left = eligible.filter(
-    (i) => !found.has(i.name) && (i.type !== 'choice' || (i.choices?.length ?? 0) === 0),
-  );
   const [only] = left;
   const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
   // With one thing to say, the sentence is the answer to it.

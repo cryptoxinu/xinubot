@@ -100,6 +100,27 @@ const isBounded = (words: string, a: Amount): boolean =>
   !COUNTS.test(words.slice(a.end)) &&
   (BOUNDED.test(words.slice(0, a.start)) || BOUNDED_AFTER.test(words.slice(a.end)));
 
+/** A label or currency on one side of "or" applies to the alternatives together. */
+function amountGroups(text: string): Amount[][] {
+  const groups: Amount[][] = [];
+  for (const a of amountsIn(text)) {
+    if (a.currency === undefined && (isPart(text, a) || COUNTS.test(text.slice(a.end)))) continue;
+    const group = groups.at(-1);
+    const last = group?.at(-1);
+    if (group && last && /^\s*,?\s*(?:or|oder)\s+$/iu.test(text.slice(last.end, a.start))) group.push(a);
+    else groups.push([a]);
+  }
+  return groups;
+}
+
+/** Neither a count nor a fixed choice can be taken from the words of a price. */
+function withoutPrices(text: string): string {
+  const prices = amountGroups(text)
+    .filter((group) => group.some((a) => a.currency !== undefined || isBounded(text, a)))
+    .flat();
+  return prices.reduce((w, a) => w.slice(0, a.start) + ' '.repeat(a.end - a.start) + w.slice(a.end), text);
+}
+
 /** What some words give for an input. `isDoubtful`: more than one value could be meant, so nothing is taken. */
 export interface Read {
   value: string | null;
@@ -121,18 +142,15 @@ function onlyOf(values: readonly string[]): Read {
  */
 function moneyIn(words: string, today: Day): Read {
   const text = withoutDays(words, today);
-  const all = amountsIn(text);
-  const withSign = all.filter((a) => a.currency !== undefined);
-  const bare = all.filter(
-    (a) => a.currency === undefined && !isPart(text, a) && !COUNTS.test(text.slice(a.end)),
-  );
+  const all = amountGroups(text);
+  const withSign = all.filter((group) => group.some((a) => a.currency !== undefined));
   // "For 2" and "at 7" are people and an hour.
-  const free = bare.filter(
-    (a) => a.value.length > 2 || !/(?<!\p{L})(?:for|at|für|um) $/iu.test(text.slice(0, a.start)),
+  const free = all.filter((group) =>
+    group.some((a) => a.value.length > 2 || !/(?<!\p{L})(?:for|at|für|um) $/iu.test(text.slice(0, a.start))),
   );
-  const bounded = (of: readonly Amount[]): Amount[] => of.filter((a) => isBounded(text, a));
-  const strongest = [bounded(withSign), withSign, bounded(bare), free].find((x) => x.length > 0) ?? [];
-  return onlyOf(strongest.map((a) => [a.value, a.currency].filter(Boolean).join(' ')));
+  const bounded = (of: Amount[][]) => of.filter((group) => group.some((a) => isBounded(text, a)));
+  const strongest = [bounded(withSign), withSign, bounded(all), free].find((x) => x.length > 0) ?? [];
+  return onlyOf(strongest.flat().map((a) => [a.value, a.currency].filter(Boolean).join(' ')));
 }
 
 const NUMBER = new RegExp(
@@ -142,10 +160,7 @@ const NUMBER = new RegExp(
 const LASTS = /^[ -](?:minutes?|hours?|days?|nights?|weeks?|months?|years?|stars?|km|miles?)(?!\p{L})/iu;
 /** The number that counts what the input is called, else the only one that can. Money and a time are none. */
 function numberIn(name: string, words: string, today: Day): Read {
-  const text = withoutDays(words, today);
-  const rest = amountsIn(text)
-    .filter((a) => a.currency !== undefined || isBounded(text, a))
-    .reduce((w, a) => w.slice(0, a.start) + ' '.repeat(a.end - a.start) + w.slice(a.end), text);
+  const rest = withoutPrices(withoutDays(words, today));
   const wanted = meant(name);
   const found = [...rest.matchAll(NUMBER)].flatMap((m) => {
     const said = (m[1] ?? '').toLowerCase();
@@ -214,7 +229,7 @@ export const valueIn = (input: Wanted, words: string, today: Day): string | null
 export function readIn(input: Wanted, words: string, today: Day): Read {
   if (input.type === 'money') return moneyIn(words, today);
   if (input.type === 'number') return numberIn(input.name, words, today);
-  if (input.type === 'choice') return choiceIn(input.choices ?? [], words);
+  if (input.type === 'choice') return choiceIn(input.choices ?? [], withoutPrices(words));
   return sure(plainlyIn(input, input.type, words, today));
 }
 function plainlyIn(
