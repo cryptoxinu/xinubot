@@ -6,8 +6,7 @@ import { finds, plays, says } from '../kept/talk.ts';
 import { FakeCalendars } from '../support/fake-calendar/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
-import { connectCalendar } from '../support/calendar-daemon.ts';
-import { connectPart, knowsWhose, mayConnect, signInsOf } from '../support/mail-daemon.ts';
+import { connectPart, knowsWhose, mayConnect, signIn, signInsOf } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { type FakeLine, startLine } from './support/fake-line.ts';
@@ -56,9 +55,12 @@ async function desk(t: TestContext): Promise<Desk> {
     assert.fail(`${String(e)}: ${String((await d.phone.call('GET', '/calls'))['problem'])}`);
   });
   await d.phone.change('POST', '/calls/number', { code: line.codes[0]?.code ?? '' });
-  const accountId = await connectCalendar(d, auth, 'google', sam);
-  const book = await connectPart(d, auth.google, 'google_contacts', sam, 'personal');
-  await knowsWhose(d, book.part);
+  const own = await connectPart(d, auth.google, 'google_calendar', sam, 'personal', ['google_contacts']);
+  const accountId = own.part;
+  await knowsWhose(d, accountId);
+  await signIn(d, auth.google, sam, accountId, { use: 'read_write' });
+  const book = d.rows("SELECT id FROM accounts WHERE kind = 'contacts'")[0]?.['id'];
+  await knowsWhose(d, String(book));
   const now = (): CallCard => x.card().body;
   return {
     ...{ ...x, d, line, calendars, accountId, now },
