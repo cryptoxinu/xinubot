@@ -46,9 +46,10 @@ export function readingHealth(r: Reader, now: number): HealthComponent[] {
   });
   return rows.map(({ a, at }) => {
     const isLate = now - at > LATE_MS;
-    const read = unavailable.has(a.id) || incomplete.has(a.id)
-      ? 'Slack could not check some watched conversations. It will try again.'
-      : `Watched conversations were checked within ${within(now - at)}.`;
+    const read =
+      unavailable.has(a.id) || incomplete.has(a.id)
+        ? 'Slack could not check some watched conversations. It will try again.'
+        : `Watched conversations were checked within ${within(now - at)}.`;
     const limits =
       'Replies in older threads can be late, and those in threads over 14 days old do not start work.';
     return {

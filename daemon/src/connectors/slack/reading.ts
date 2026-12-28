@@ -161,12 +161,12 @@ const gapOf = (afterTs: string, untilTs: string, why: GapWhy): News['gaps'] =>
 
 /** Posts and replies advance independently. A reply may predate the oldest post in a burst,
  * or be newer than the whole first page. Neither is a safe position for the other stream. */
-export interface ReplyPlace {
+export type ReplyPlace = {
   since: string;
   /** A thread already read beyond the common position need not be read twice. */
   ahead?: Record<string, string>;
   round?: { before: string; next: string };
-}
+};
 
 export async function watchNews(
   slack: SlackConnector,

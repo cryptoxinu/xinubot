@@ -209,7 +209,9 @@ export class SlackSource implements TriggerSource<ByMessage> {
           looked[id] = known.looked?.[id] ?? since;
           const opened = configOf(a).reopened?.[id];
           const start =
-            known.looked === undefined || of.kind === 'dm' || opened !== undefined ? known.began : tsAt(since);
+            known.looked === undefined || of.kind === 'dm' || opened !== undefined
+              ? known.began
+              : tsAt(since);
           const last = places[id] ?? start;
           places[id] = opened === undefined ? last : newestOf(last, tsAt(opened));
           if (opened !== undefined && atOf(older.get(id)?.since ?? places[id]) < opened) older.delete(id);
@@ -412,7 +414,10 @@ export class SlackSource implements TriggerSource<ByMessage> {
             const of = await slack.open(c, a, n.channel);
             if ((await slack.message(c, a, of, n.ts)) !== null) here.push(key);
           } catch (e) {
-            if (e instanceof SlackRefused && ['channel_is_limited_access', 'access_denied'].includes(e.error)) {
+            if (
+              e instanceof SlackRefused &&
+              ['channel_is_limited_access', 'access_denied'].includes(e.error)
+            ) {
               later.push(key);
               continue;
             }

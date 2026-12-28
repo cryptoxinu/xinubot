@@ -367,7 +367,10 @@ test('digest.first_open: with no baseline the digest begins at reopening', async
   const { state, wake } = await unread(x, account, before.state ?? null);
   assert.equal(wake, true);
   const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, state), idOf(state)));
-  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)), ['After']);
+  assert.deepEqual(
+    digest.threads.flatMap((th) => th.unread.map((m) => m.text)),
+    ['After'],
+  );
 });
 
 test('digest.skew: a later page cannot advance over an intervening post behind the local clock', async (t) => {
@@ -401,7 +404,13 @@ test('digest.departure: a confirmed departure removes cached items and fallback 
   room.members = [DANA, KIM];
   await x.soon(x.slackPort.connector.channels(x.account(account), '', 200));
   const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(state)));
-  assert.deepEqual(digest.threads.map((th) => th.channelId), ['D0DANA']);
+  assert.deepEqual(
+    digest.threads.map((th) => th.channelId),
+    ['D0DANA'],
+  );
   assert.deepEqual(digest.unreadable, ['C0TEAM']);
-  assert.doesNotMatch(JSON.stringify(await x.soon(x.slackPort.unread.checked(run, cardOf([])))), /Former room/);
+  assert.doesNotMatch(
+    JSON.stringify(await x.soon(x.slackPort.unread.checked(run, cardOf([])))),
+    /Former room/,
+  );
 });

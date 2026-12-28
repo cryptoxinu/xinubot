@@ -385,8 +385,7 @@ test('slack.slices: older replies on both sides of a burst boundary survive pend
   const { x, account, w } = await ready(t);
   const now = x.clock.now();
   const root = x.there.say('C0TEAM', DANA, 'Question', { at: now - 3 * DAY });
-  for (let n = 0; n < 700; n += 1)
-    x.there.say('C0TEAM', OWNER, 'Old', { at: now - 2 * DAY + n });
+  for (let n = 0; n < 700; n += 1) x.there.say('C0TEAM', OWNER, 'Old', { at: now - 2 * DAY + n });
   const reply = () => x.there.say('C0TEAM', KIM, 'Answer', { thread: root.ts }).ts;
   const expected = [reply()];
   for (let n = 0; n < 1500; n += 1) x.there.say('C0TEAM', OWNER, 'Update');
