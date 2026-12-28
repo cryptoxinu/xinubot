@@ -5403,7 +5403,7 @@
       }
     },
     "VaultItemsAnswer": {
-      "description": "`setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off \"Always\" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them.",
+      "description": "`setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off \"Always\" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them. `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. Of neither is more said here than the number (R-691).",
       "type": "object",
       "additionalProperties": false,
       "required": ["items", "setUp", "opens"],
@@ -5418,7 +5418,18 @@
         "host": { "type": "string", "enum": ["same", "none", "other"] },
         "asks": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
         "wereAlways": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } },
-        "renewed": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } }
+        "renewed": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } },
+        "elsewhere": { "type": "integer", "minimum": 1 },
+        "unseen": { "$ref": "#/$defs/VaultUnseen" }
+      }
+    },
+    "VaultUnseen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "digest"],
+      "properties": {
+        "items": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 }
       }
     },
     "VaultItemAnswer": {
@@ -5624,10 +5635,10 @@
       }
     },
     "VaultAddAnswer": {
-      "description": "`version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "Without `chip` it is saved, and only another device can show it. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["chip"],
+      "required": [],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
         "version": { "type": "integer", "minimum": 1 },
@@ -5922,10 +5933,14 @@
       }
     },
     "DeviceWorkAnswer": {
+      "description": "`vault`: so many things in the vault can be seen on this device alone. Without it there are none.",
       "type": "object",
       "additionalProperties": false,
       "required": ["work"],
-      "properties": { "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } } }
+      "properties": {
+        "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } },
+        "vault": { "type": "integer", "minimum": 1 }
+      }
     },
     "DeviceWork": {
       "description": "A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.",
@@ -7416,6 +7431,13 @@
       "auth": "device",
       "mutation": true,
       "approvalKey": ["vault_rekey"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /vault/show": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["vault_show"],
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "x-json": true }
     },

@@ -12,6 +12,7 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import { onlyOn } from '../../vault/unseen.ts';
 import type { Tx } from '../../store/index.ts';
 import { keepSecret } from '../continuity.ts';
 import { workOf } from '../device-work.ts';
@@ -120,7 +121,11 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput, DeviceWorkAnswer>('GET /devices/{id}/work', {
     handle(t, { params }, c) {
       const { id } = known(t, params['id'] ?? '');
-      return { status: 200, response: { work: workOf(t, id, c.deviceId) } };
+      const vault = onlyOn(t, id);
+      return {
+        status: 200,
+        response: { work: workOf(t, id, c.deviceId), ...(vault === 0 ? {} : { vault }) },
+      };
     },
   });
 

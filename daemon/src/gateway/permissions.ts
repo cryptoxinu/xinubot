@@ -240,6 +240,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /vault/setup': 'key',
   'POST /vault/device': 'key',
   'POST /vault/rekey': 'key',
+  'POST /vault/show': 'key',
   // Only a device that opens the vault has a use for these, and none is for a command line.
   'GET /vault/items/{id}/words': 'write',
   'GET /vault/keys': 'write',

@@ -501,15 +501,16 @@ public final class VaultDesk {
 
   // MARK: Typing
 
-  /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here.
+  /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here. Nil: it is saved, and
+  /// only another device can show it.
   @discardableResult
-  public func save(_ given: VaultGivenItem) async throws -> VaultChip {
+  public func save(_ given: VaultGivenItem) async throws -> VaultChip? {
     try await saveForm(given).chip
   }
 
   private func saveForm(_ given: VaultGivenItem) async throws -> VaultAddAnswer {
     let answer = try await add(["item": try json(given)])
-    leftOut[answer.chip.item] = answer.leftOut
+    if let item = answer.chip?.item { leftOut[item] = answer.leftOut }
     return answer
   }
 
@@ -519,10 +520,10 @@ public final class VaultDesk {
   @discardableResult
   public func add(
     _ given: VaultGivenItem, reason: (VaultItem) -> String
-  ) async throws -> VaultChip {
+  ) async throws -> VaultChip? {
     let before = content.opens ? content.items.filter { $0.choice == .always } : []
     let saved = try await saveForm(given)
-    if let version = saved.version, let old = before.first(where: { $0.id == saved.chip.item }),
+    if let version = saved.version, let old = before.first(where: { $0.id == saved.chip?.item }),
       version > old.version
     {
       // Saving already succeeded. Without a fresh signature the item stays on “Ask me”.

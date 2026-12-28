@@ -35,6 +35,8 @@ export class Visibility {
   readonly #r: Reader;
   readonly #deviceId: string;
   #all: boolean | null = null;
+  /** Where a version came from. A replay of many saves asks it of the same few again and again. */
+  readonly #talks = new Map<string, string | null>();
 
   constructor(r: Reader, deviceId: string) {
     this.#r = r;
@@ -146,7 +148,13 @@ export class Visibility {
 
   /** The version in force for a snapshot, or the version named by a save. */
   vault(item: string, version?: number): boolean {
-    return showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id));
+    const key = `${item} ${version ?? ''}`;
+    let talk = this.#talks.get(key);
+    if (talk === undefined) {
+      talk = vaultTalk(this.#r, item, version);
+      this.#talks.set(key, talk);
+    }
+    return showsVault(talk, (id) => this.thread(id));
   }
 
   standIn(item: string, source: string): boolean {
@@ -190,8 +198,7 @@ export class Visibility {
       const item = idIn(e.payload['chip'], 'item');
       const version = e.payload['version'];
       if (item === null || typeof version !== 'number' || !this.vault(item, version)) return false;
-      if (!showsVaultEvent(this.#r, e.seq, item, version, e.payload['how'], (id) => this.thread(id)))
-        return false;
+      if (!showsVaultEvent(this.#r, e.seq, (id) => this.thread(id))) return false;
     }
     if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));

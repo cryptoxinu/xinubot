@@ -75,6 +75,8 @@ private struct OpenersSheet: View {
   @State private var isBusy = false
   @State private var problem: String?
   @State private var removing: Opener?
+  /// So many things can be seen on that device alone.
+  @State private var onlyThere = 0
   @State private var isStartingOver = false
   @Environment(VaultDesk.self) private var desk: VaultDesk?
 
@@ -84,7 +86,7 @@ private struct OpenersSheet: View {
         OpenersView(
           openers: Opener.all(desk.devices, desk.content, own: desk.ownDevice, now: desk.now),
           lost: lost, opens: desk.content.opens, isClosed: desk.content.isClosed,
-          mayBegin: desk.mayBegin, problem: problem, act: act, remove: { removing = $0 })
+          mayBegin: desk.mayBegin, problem: problem, act: act, remove: ask)
       }
     } foot: { _ in
       foot.disabled(isBusy).padding(.top, Space.page)
@@ -96,7 +98,7 @@ private struct OpenersSheet: View {
     ) { opener in
       Button("Remove", role: .destructive) { lose(opener) }
     } message: { _ in
-      Text(verbatim: OpenersView.removal(opens: desk?.content.opens == true))
+      Text(verbatim: OpenersView.removal(opens: desk?.content.opens == true, onlyThere: onlyThere))
     }
     .confirmationDialog(
       "Start again with a new key?", isPresented: $isStartingOver, titleVisibility: .visible
@@ -117,7 +119,7 @@ private struct OpenersSheet: View {
     let lostOne = desk?.devices.first { $0.id == lost && $0.state == .enrolled }
     if let lostOne, lostOne.id != desk?.ownDevice {
       Pill("Remove it", size: .large, id: "openers.remove") {
-        removing = Opener(id: lostOne.id, symbol: "", name: lostOne.name, line: "")
+        ask(Opener(id: lostOne.id, symbol: "", name: lostOne.name, line: ""))
       }
     } else if desk?.content.opens == true {
       Pill(
@@ -136,6 +138,17 @@ private struct OpenersSheet: View {
       case .letPaperIn: try await desk.letPaperIn(reason: "Let your recovery key open your vault")
       case nil: break
       }
+    }
+  }
+
+  /// Asks before it goes, with what nobody could see after that. Without that number the question comes all the same.
+  private func ask(_ opener: Opener) {
+    guard let desk, !isBusy else { return }
+    isBusy = true
+    Task {
+      onlyThere = await desk.seenOnly(on: opener.id) ?? 0
+      isBusy = false
+      removing = opener
     }
   }
 
@@ -169,7 +182,12 @@ struct OpenersView: View {
   let act: (Opener) -> Void
   let remove: (Opener) -> Void
 
-  static func removal(opens: Bool) -> String {
+  static func removal(opens: Bool, onlyThere: Int = 0) -> String {
+    let ends = removal(opens)
+    guard onlyThere > 0 else { return ends }
+    return "\(ends) \(VaultWords.onlyThere(onlyThere)). \(VaultWords.afterRemoval(onlyThere))"
+  }
+  private static func removal(_ opens: Bool) -> String {
     opens
       ? "It stops working with Xinu Bot at once. Then your vault gets a new key that it never had, with one \(Compat.isPhone ? "Face ID" : "Touch ID")."
       : "It stops working with Xinu Bot at once."

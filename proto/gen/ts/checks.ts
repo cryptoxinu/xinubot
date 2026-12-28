@@ -234,6 +234,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "GET /vault/locks": { body: null, query: validateVaultLocksQuery, whole: [] },
   "POST /vault/locks": { body: validateVaultLocksRequest, query: null, whole: [] },
   "POST /vault/rekey": { body: validateSignedOperation, query: null, whole: [] },
+  "POST /vault/show": { body: validateSignedOperation, query: null, whole: [] },
   "POST /vault/device": { body: validateSignedOperation, query: null, whole: [] },
   "POST /secrets/vault": { body: validateVaultAddRequest, query: null, whole: [] },
   "POST /secrets/{name}": { body: validateSecretRequest, query: null, whole: [] },

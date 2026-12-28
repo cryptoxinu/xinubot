@@ -46,6 +46,12 @@
     var wereAlways: [ItemId] = []
     /// Those of them that have a new value since.
     var renewed: Set<ItemId> = []
+    /// What only another device can see, and what none can any more.
+    var elsewhere: [VaultItem] = []
+    var unseen: [VaultItem] = []
+    /// An item that is typed in anew belongs to another device.
+    var hidesSaved = false
+    var digest: String { "d\(unseen.map(\.id).joined(separator: ","))" }
     /// New locks that wait for a new key.
     var waiting: [ItemId: VaultWrap] = [:]
     /// Somebody puts something in, just before the locks are handed in.
@@ -467,7 +473,10 @@
           ? nil : room.hostOwner == nil ? VaultItemsAnswer.Host.none : .same,
         asks: room.asks.isEmpty ? nil : room.asks.keys.sorted(),
         wereAlways: room.wereAlways.isEmpty ? nil : room.wereAlways,
-        renewed: room.renewed.isEmpty ? nil : room.renewed.sorted())
+        renewed: room.renewed.isEmpty ? nil : room.renewed.sorted(),
+        elsewhere: room.elsewhere.isEmpty ? nil : room.elsewhere.count,
+        unseen: room.unseen.isEmpty
+          ? nil : VaultUnseen(items: room.unseen.count, digest: room.digest))
     }
 
     /// What was typed under the lock becomes a message with a stand-in where the value was.
@@ -487,8 +496,20 @@
           createdAt: Date().millis))
     }
 
+    func showUnseen(_ signed: OwnerVaultShow) throws {
+      guard signed.items == room.unseen.count, signed.digest == room.digest, signed.items > 0 else {
+        throw refusal(.conflict)
+      }
+      let shown = room.unseen
+      room.unseen = []
+      for item in shown {
+        try keep(item, [(name: "password", secret: true, value: "made up")])
+      }
+    }
+
     /// `POST /secrets/vault`. The title is made from the kind, as the real one does without a better one.
     func add(_ request: VaultAddRequest) throws -> VaultAddAnswer {
+      if room.hidesSaved { return VaultAddAnswer(version: 2) }
       let kind = request.item?.kind ?? .login
       let known = ["user", "expiry", "routing", "network"]
       let values =

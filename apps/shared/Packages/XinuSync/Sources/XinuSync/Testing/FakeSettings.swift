@@ -91,6 +91,8 @@
     public var notByYou: [NotByYou] = []
     /// What each device has at work.
     public var work: [DeviceId: [DeviceWork]] = [:]
+    /// How many things in the vault can be seen on it alone.
+    public var onlyThere: [DeviceId: Int] = [:]
     /// Devices whose approval key is dead or that never had one.
     public var cannotApprove: Set<DeviceId> = []
     /// Devices that no notice reaches.
@@ -242,7 +244,9 @@
             devices: devices.keys.sorted().map(record) + gone, sayFirst: settings.sayFirst,
             notByYou: settings.notByYou.isEmpty ? nil : settings.notByYou))
       case _ where words.first == "devices" && words.last == "work":
-        return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
+        return try json(
+          DeviceWorkAnswer(
+            work: settings.work[words[1]] ?? [], vault: settings.onlyThere[words[1]]))
       case ["policy"]:
         return try plain(rules)
       case ["usage"]: return try plain(usage)

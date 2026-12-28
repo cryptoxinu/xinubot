@@ -22,7 +22,7 @@ import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
 import { type Open, noItem, openVersions, writeSettled } from './items.ts';
 import { sealsFor } from './rekey.ts';
-import { chosenSince } from './restore.ts';
+import { chosenSince, tellRenewed } from './restore.ts';
 import { vaultChanged } from './visibility.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
@@ -52,6 +52,38 @@ export function choiceOf(r: Reader, row: Row): VaultChoice {
     return isIts && signed.choice === 'always' ? 'always' : 'ask';
   } catch {
     return 'ask';
+  }
+}
+
+/**
+ * "Always" that was signed for another version than the one in force counts as "Ask me". A row that still says "Always"
+ * would keep that from the owner, so it says "Ask me" from here on, also to Xinu Host, and they are told once.
+ */
+export function remindOutdated(t: Tx): void {
+  const rows = t
+    .prepare(
+      `SELECT id, version, choice_body FROM vault_items
+       WHERE choice = 'always' AND state <> 'removed' AND choice_body IS NOT NULL ORDER BY title, id`,
+    )
+    .all();
+  for (const row of rows) {
+    const item = String(row['id']);
+    if (!isOutdated(String(row['choice_body']), item, Number(row['version']))) continue;
+    t.prepare(
+      `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
+         choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ?`,
+    ).run([item]);
+    tellRenewed(t, item, true);
+    tell(t, item);
+  }
+}
+function isOutdated(body: string, item: string, version: number): boolean {
+  try {
+    const signed = parseSignedBody(body, ['vault_choice']);
+    return signed.item === item && signed.version !== version;
+  } catch {
+    // Nothing that a device of the owner has signed, so it never was "Always".
+    return false;
   }
 }
 

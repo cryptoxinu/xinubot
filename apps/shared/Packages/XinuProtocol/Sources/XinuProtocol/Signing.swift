@@ -2455,6 +2455,54 @@ public struct OwnerVaultDevice: Codable, Sendable, Equatable {
   }
 }
 
+/// What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said.
+public struct OwnerVaultShow: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var items: Int
+  public var digest: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, items: Int, digest: String) {
+    self.v = 1
+    self.kind = "vault_show"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.items = items
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, items, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "items", "digest"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "vault_show", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.items = try values.decode(Int.self, forKey: .items)
+    try decoder.require((1...9007199254740991).contains(self.items), "items")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+  }
+}
+
 /// Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.
 public struct OwnerVaultRekey: Codable, Sendable, Equatable {
   public let v: Int
@@ -2920,6 +2968,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case vaultChoice(OwnerVaultChoice)
   case vaultDevice(OwnerVaultDevice)
   case vaultRekey(OwnerVaultRekey)
+  case vaultShow(OwnerVaultShow)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -2947,6 +2996,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "vault_choice": self = .vaultChoice(try OwnerVaultChoice(from: decoder))
     case "vault_device": self = .vaultDevice(try OwnerVaultDevice(from: decoder))
     case "vault_rekey": self = .vaultRekey(try OwnerVaultRekey(from: decoder))
+    case "vault_show": self = .vaultShow(try OwnerVaultShow(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -2976,6 +3026,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .vaultChoice(let value): try value.encode(to: encoder)
     case .vaultDevice(let value): try value.encode(to: encoder)
     case .vaultRekey(let value): try value.encode(to: encoder)
+    case .vaultShow(let value): try value.encode(to: encoder)
     }
   }
 }

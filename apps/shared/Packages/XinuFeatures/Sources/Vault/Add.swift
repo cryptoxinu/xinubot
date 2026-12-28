@@ -8,9 +8,10 @@ import XinuSync
 /// Puts something into the vault by hand: first what it is, then its fields.
 struct VaultAdd: View {
   let workspace: Workspace
-  /// With what was made.
-  let done: (ItemId) -> Void
+  /// With what was made, or nil when only another device can show that.
+  let done: (ItemId?) -> Void
   @State private var kind: VaultKind?
+  @State private var isElsewhere = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.botFaces) private var bots
 
@@ -21,9 +22,14 @@ struct VaultAdd: View {
           VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
         }
         workspace.secrets.refresh()
-        done(chip.item)
+        if let chip { done(chip.item) } else { isElsewhere = true }
       }
       .padding(.bottom, Space.xl)
+    }
+    .alert("Saved", isPresented: $isElsewhere) {
+      Button("OK") { done(nil) }
+    } message: {
+      Text(verbatim: VaultWords.savedElsewhere)
     }
     .scrollDismissesKeyboard(.interactively)
     .safeAreaBar(edge: .top, spacing: 0) {

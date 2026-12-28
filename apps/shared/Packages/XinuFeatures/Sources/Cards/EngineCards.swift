@@ -464,6 +464,7 @@ public enum NoticeModule: CardModule {
     // The notice stays open until that page has done its work.
     case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
+    case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
     case .unknown: return nil
     }
   }

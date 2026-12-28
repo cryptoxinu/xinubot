@@ -14,6 +14,8 @@ enum VaultCall: Equatable, Identifiable {
   case waits(byDevice: Bool, byPaper: Bool)
   /// Nothing opens the vault any more.
   case closed
+  /// So many can’t be seen on any device any more.
+  case unseen(Int)
   /// So many were on "Always".
   case turnOn(Int, Why)
   /// The recovery key is there and opens nothing yet.
@@ -46,6 +48,7 @@ enum VaultCall: Equatable, Identifiable {
     case .asks(let device, _): "asks.\(device)"
     case .waits: "waits"
     case .closed: "closed"
+    case .unseen: "unseen"
     case .turnOn: "turn_on"
     case .paper: "paper"
     case .removed: "removed"
@@ -57,7 +60,9 @@ enum VaultCall: Equatable, Identifiable {
     removed: StillInBackups? = nil
   ) -> [VaultCall] {
     let last = removed.map { VaultCall.removed($0.title, $0.backups) }
-    return (last.map { [$0] } ?? []) + waiting(content, devices, canApprove)
+    // Also before the set-up, and on a device that opens nothing: those things are saved all the same.
+    let unseen = content.isRead ? content.unseen.map { VaultCall.unseen($0.items) } : nil
+    return [last, unseen].compactMap { $0 } + waiting(content, devices, canApprove)
   }
 
   private static func waiting(
@@ -97,6 +102,13 @@ enum VaultCall: Equatable, Identifiable {
         "Nothing opens your vault any more",
         "Every device and recovery key that could is gone. What is in it stays closed.", "Look",
         "lock"
+      )
+    case .unseen(let count):
+      (
+        UnseenView.title(count),
+        count == 1
+          ? "It is still saved. You can show it on all of them."
+          : "They are still saved. You can show them on all of them.", "Review", "eye.slash"
       )
     case .turnOn(let count, let why):
       (
@@ -148,6 +160,7 @@ enum VaultCall: Equatable, Identifiable {
   var route: SurfaceRoute? {
     switch self {
     case .asks, .waits, .closed, .paper: SurfaceRoute(surface: VaultOpeners.id)
+    case .unseen: SurfaceRoute(surface: VaultUnseenSheet.id)
     case .turnOn: SurfaceRoute(surface: VaultTurnOn.id)
     case .removed: nil
     }

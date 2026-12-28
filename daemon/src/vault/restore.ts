@@ -54,13 +54,16 @@ export function restoreVault(t: Tx, kind: 'restore' | 'rollback', now: number): 
 function tell(t: Tx, code: Code, items: readonly string[]): void {
   const byTalk = Map.groupBy(items, (item) => vaultTalk(t, item));
   for (const [threadId, its] of byTalk) {
-    if (threadId === null) continue;
-    const card = putNotice(t, {
-      ...{ code, text: textFor(code, its.length), actions: ['open', 'ack'] },
-      opens: { place: 'vault_turn_on' },
-      ...{ chips: its.flatMap((item) => chip(t, item) ?? []) },
-      ...(threadId === '' ? {} : { threadId }),
-    });
+    // Of what no device can see no card says anything. The list of the vault does, once a device sees it.
+    const card =
+      threadId === null
+        ? null
+        : putNotice(t, {
+            ...{ code, text: textFor(code, its.length), actions: ['open', 'ack'] },
+            opens: { place: 'vault_turn_on' },
+            ...{ chips: its.flatMap((item) => chip(t, item) ?? []) },
+            ...(threadId === '' ? {} : { threadId }),
+          });
     // Only the absence of a home for the card needs a second record. Acknowledging a real card is final.
     if (card === null) {
       const keep = t.prepare('UPDATE vault_items SET choice_reminder = ? WHERE id = ?');
@@ -119,7 +122,6 @@ export function reconcileReminders(t: Tx): void {
     const move: string[] = [];
     for (const item of itemsOn(card)) {
       const talk = vaultTalk(t, item);
-      if (talk === null) continue;
       if (talk !== audience) move.push(item);
       else {
         const current = chip(t, item);

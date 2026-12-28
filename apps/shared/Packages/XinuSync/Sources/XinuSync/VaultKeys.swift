@@ -91,6 +91,22 @@ extension VaultDesk {
       as: JSONValue.self)
   }
 
+  /// Whether this device can sign for the owner.
+  public var canApprove: Bool { workspace?.canApprove == true }
+
+  /// Shows on every device what none can see any more: these things, as the list counted them, and no other.
+  public func show(_ unseen: VaultUnseen, reason: String) async throws {
+    guard let workspace else { throw VaultProblem.needsLink }
+    let signed = try await workspace.sign(
+      .vaultShow(
+        OwnerVaultShow(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", items: unseen.items,
+          digest: unseen.digest)), reason: reason)
+    _ = try await post(
+      "/vault/show", ["authority": workspace.json(signed)], as: JSONValue.self)
+    await read()
+  }
+
   // MARK: Another device
 
   /// A device that approves and opens nothing asks by itself: it was paired just now, or the faces on it changed. True:
@@ -154,6 +170,12 @@ extension VaultDesk {
 
   /// Whether this build may begin a vault, for the first time or again.
   public var mayBegin: Bool { workspace?.setsUpVault == true }
+
+  /// How many things in the vault can be seen on this device alone. Nil when the Mac does not say it.
+  public func seenOnly(on device: DeviceId) async -> Int? {
+    let answer: DeviceWorkAnswer? = try? await get("/devices/\(device)/work")
+    return answer.map { $0.vault ?? 0 }
+  }
 
   /// A device is lost: it is removed at once, and then the vault gets a key that it never had. Whoever does not sign the
   /// second has still done the first.

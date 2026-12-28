@@ -220,6 +220,21 @@ enum VaultWords {
       + plain(sentence(item.kind, wish, all: true, name: name))
   }
 
+  // MARK: What only one device sees (R-691)
+
+  static let savedElsewhere =
+    "It belongs to something that only another of your devices can show. You find it in the vault there."
+  static func onlyThere(_ count: Int) -> String {
+    count == 1
+      ? "One thing in your vault can be seen only on that device"
+      : "\(count) things in your vault can be seen only on that device"
+  }
+  static func afterRemoval(_ count: Int) -> String {
+    let them = count == 1 ? "it" : "them"
+    return
+      "Once the device is removed, no other shows \(them). \(count == 1 ? "It stays" : "They stay") saved, and you can show \(them) on your other devices from the vault."
+  }
+
   static func plain(_ parts: [Part]) -> String { parts.map(\.text).joined(separator: " ") }
 
   static func bots(_ wish: VaultWish, _ name: (Slug) -> String) -> String {

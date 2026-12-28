@@ -131,6 +131,7 @@ struct RemoveDeviceContent: View {
     }
     .disabled(model.isBusy)
     left.disabled(model.isBusy)
+    if model.onlyThere > 0 { hidden }
     if let problem = model.problem {
       NoteLine(
         symbol: "exclamationmark.triangle", text: Text(verbatim: problem), tint: Tint.danger
@@ -166,6 +167,16 @@ struct RemoveDeviceContent: View {
         ) { model.toggleWork() }
       }
     }
+  }
+
+  /// Said before it goes: afterwards nobody could know what is missing.
+  private var hidden: some View {
+    card {
+      CardHead(
+        Text(verbatim: VaultWords.onlyThere(model.onlyThere)),
+        line: Text(verbatim: VaultWords.afterRemoval(model.onlyThere)))
+    }
+    .accessibilityElement(children: .combine).accessibilityIdentifier("remove.vault")
   }
 
   private func row(_ one: DeviceWork) -> some View {

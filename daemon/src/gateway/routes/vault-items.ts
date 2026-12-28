@@ -39,6 +39,7 @@ import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
+import { leftUnseen, showUnseen } from '../../vault/unseen.ts';
 import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
@@ -113,6 +114,7 @@ export function mountVaultItems(p: Parts): void {
           ...(asks.length === 0 ? {} : { asks }),
           ...(were.all.length === 0 ? {} : { wereAlways: were.all }),
           ...(were.renewed.length === 0 ? {} : { renewed: were.renewed }),
+          ...leftUnseen(t, c.deviceId),
         },
       };
     },
@@ -193,6 +195,16 @@ export function mountVaultItems(p: Parts): void {
       const signed = signedAs(c, 'vault_device');
       if (signed === undefined) throw new XinuError('needs_approval', 'this needs a signature');
       addDevice(t, signed, { clock: h().clock, audit: h().port('audit') });
+      return { status: 200, response: {} };
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, object>('POST /vault/show', {
+    handle(t, _, c) {
+      const signed = signedAs(c, 'vault_show');
+      if (signed === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      showUnseen(t, signed, { clock: h().clock, audit: h().port('audit') });
+      p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: {} };
     },
   });
@@ -357,11 +369,12 @@ export function mountVaultItems(p: Parts): void {
       if (r.threadId !== undefined) h().port('engine').notify(r.threadId);
     },
     present(t, { item, version, messageId, runId, leftOut }, c) {
-      shown(t, item, c);
       const its = chip(t, item);
       if (its === null) throw new XinuError('not_found', 'This was removed from the vault since.');
+      // It is saved, whether or not this device may know what the item looks like now.
+      const isShown = new Visibility(t, c.deviceId).vault(item);
       return asJson({
-        chip: its,
+        ...(isShown ? { chip: its } : {}),
         ...(version === undefined ? {} : { version }),
         ...(messageId === undefined ? {} : { messageId }),
         ...(runId === undefined ? {} : { runId }),

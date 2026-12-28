@@ -13,6 +13,8 @@ final class DeviceRemoval: Identifiable {
   private(set) var isOver = false
   /// Nil until the Mac has said it.
   private(set) var work: [DeviceWork]?
+  /// So many things in the vault can be seen on it alone.
+  private(set) var onlyThere = 0
   private(set) var why: Why?
   private(set) var stopsWork = false
   private(set) var isBusy = false
@@ -45,7 +47,7 @@ final class DeviceRemoval: Identifiable {
   func load() async {
     // What it leaves is not needed to take its trust: without the answer the page says that it does not know.
     let answer: DeviceWorkAnswer? = try? await workspace.load("/devices/\(device.id)/work")
-    if let answer { work = answer.work }
+    if let answer { (work, onlyThere) = (answer.work, answer.vault ?? 0) }
   }
 
   /// Whoever holds a lost device may have begun it, so then it ends unless the owner says otherwise.

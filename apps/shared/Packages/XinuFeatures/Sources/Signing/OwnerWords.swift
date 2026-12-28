@@ -47,6 +47,7 @@ enum OwnerWords {
     case .vaultChoice: "Choose what bots may use"
     case .vaultDevice: "Let a device open your vault"
     case .vaultRekey: "Change the key of your vault"
+    case .vaultShow: "Show hidden things of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
@@ -82,6 +83,7 @@ enum OwnerWords {
     case .vaultChoice: "Allow"
     case .vaultDevice: "Let it open"
     case .vaultRekey: "Change the key"
+    case .vaultShow: "Show on all devices"
     case .mandate: "Let it do this"
     }
   }
@@ -191,6 +193,7 @@ enum OwnerWords {
         ]
       case .vaultDevice(let device): [("Device", device.forDevice)]
       case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
+      case .vaultShow(let show): [("Items", show.items.formatted())]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
