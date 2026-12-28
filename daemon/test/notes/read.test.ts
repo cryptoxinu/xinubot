@@ -436,6 +436,43 @@ for (const end of ['stopped', 'late'] as const) {
   });
 }
 
+for (const change of ['narrowed', 'revoked'] as const) {
+  test(`notes.read_refused_${change}: a late refusal belongs to the old selection`, async (t) => {
+    const x = await notesDesk(t);
+    const account = await connectNotes(x);
+    const pending = change === 'narrowed' ? await stageOnly(x, account, HOUSE) : null;
+    x.mac.asked.length = 0;
+    x.mac.says = 'silent';
+    const heard = run(x, [notes('find', { account })]);
+    await until(() => x.mac.asked[0]?.what === 'find', 'the search reached the Mac');
+    const { askId } = x.mac.asked[0] ?? assert.fail();
+    if (pending === null) await signs(x, { kind: 'thing_setting', key: notesKey(account), value: null });
+    else await allow(x, pending);
+
+    await x.mac.answer({ askId, reason: 'refused' });
+    await heard;
+    // Observe the connection before a successful check could clear a spurious repair request.
+    const current = await x.phone.view(account);
+    const repairs = x.d.rows(
+      `SELECT id FROM cards WHERE kind = 'sign_in' AND state = 'open'
+       AND body ->> 'accountId' = ? AND body ->> 'reason' = 'host_permission'`,
+      account,
+    );
+    x.mac.says = undefined;
+    if (pending !== null) {
+      await until(() => x.mac.asked[1]?.what === 'look', 'the replacement proof reached the Mac');
+      const next = x.mac.asked[1] ?? assert.fail();
+      assert.deepEqual(next.folders, [HOUSE.id]);
+      await x.mac.answer({ askId: next.askId, accounts: [CLOUD], folders: [HOUSE] });
+      assert.equal(current?.words, 'working');
+    } else await allow(x, await stageOnly(x, account, HOUSE));
+    assert.notEqual(current?.reason, 'host_permission');
+    assert.deepEqual(repairs, []);
+    await works(x, account);
+    await proveHouse(x, account);
+  });
+}
+
 test('notes.changed_while_reading: a folder taken away while the Mac answers stays out', async (t) => {
   const x = await notesDesk(t);
   const account = await connectNotes(x);
