@@ -567,3 +567,35 @@ test('daemon.calendar_suite: beside a mail that works a calendar is added, and a
   const all = d.script.seen.map(textOf).join('\n');
   assert.ok(all.includes('Theatre') && all.includes('drawer'), x.heard());
 });
+
+test('daemon.calendar_ordered: both names in an invitation count as guests', async (t) => {
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  await x.calendar('google', mia);
+  d.store.tx((tx) => {
+    const people = d.host.port('people');
+    people.ensure(tx, { space: 'personal' }, handleFrom('tom@reed.example'), 'Tom Reed', 'owner');
+    people.ensure(tx, { space: 'personal' }, handleFrom('anna@holt.example'), 'Anna Holt', 'owner');
+  });
+  const date = Temporal.PlainDate.from(DAY).add({ days: 2 });
+  const day = date.toLocaleString('en', { weekday: 'long' });
+  next.push(
+    () =>
+      use('calendar', 'create', {
+        title: 'Dinner',
+        start: { at: `${date.toString()}T19:00` },
+        attendees: ['Tom Reed'],
+        notes: 'Anna',
+      }),
+    () => {
+      const message = [...x.heard().matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
+      const quoted = { act: 'Invite', receivers: ['Tom'], content: ['dinner', 'Anna'], time: 'now' };
+      const event = { begins: [`on ${day} at 7`], invites: 'Invite Tom' };
+      return says(JSON.stringify({ ordered: true, message, ...quoted, ...event }));
+    },
+    () => says('Done.'),
+  );
+  assert.equal(await d.ask(await d.thread(), `Invite Tom and Anna to dinner on ${day} at 7.`), 'needs_owner');
+  assert.equal(waiting(x).length, 1);
+  assert.deepEqual([calendars.writes(), calendars.book(mia).mails], [[], []]);
+});

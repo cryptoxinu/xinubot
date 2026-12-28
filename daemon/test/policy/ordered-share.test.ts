@@ -1035,6 +1035,11 @@ test('policy.ordered: a different split of a list cannot use part of it twice', 
 
 test('policy.ordered: the owner names who is visible and who gets a hidden copy', async (t) => {
   const x = await lab(t);
+  x.p.grant({
+    tool: 'fixture_send',
+    operation: 'send',
+    subject: { kind: 'recipients', account: x.p.mail, handles: [ANN, ANNA] },
+  });
   const read = truth({ ...RED, receivers: [ANNA, ANN] });
   const answer = async (where: string, fields: Parameters<typeof mail>[1]) => {
     const words = `Send Red to ${ANN} ${where} ${ANNA}.`;
