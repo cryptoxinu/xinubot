@@ -246,21 +246,29 @@ export class SlackConnector {
     a: Account,
     ids: readonly string[],
     refused?: Set<string>,
+    o: ReadOptions & { onLeft?: (left: readonly string[]) => void } = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
     const left = new Set<string>();
-    for (const id of new Set(ids)) {
-      try {
-        const of = await this.conversation(c, a, id);
-        if (of.isMember && !of.isArchived) found.push(of);
-        else left.add(id);
-      } catch (e) {
-        if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
-        if (e.code === 'policy_blocked') refused?.add(id);
-        else left.add(id);
+    try {
+      for (const id of new Set(ids)) {
+        try {
+          const of = await this.conversation(c, a, id, o);
+          if (of.isMember && !of.isArchived) found.push(of);
+          else left.add(id);
+        } catch (e) {
+          if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
+          if (e.code === 'policy_blocked') refused?.add(id);
+          else left.add(id);
+        }
+      }
+    } finally {
+      // A later lookup can fail without undoing what Slack already confirmed.
+      if (left.size > 0) {
+        this.#endLeft(a, (id) => !left.has(id));
+        o.onLeft?.([...left]);
       }
     }
-    if (left.size > 0) this.#endLeft(a, (id) => !left.has(id));
     return found;
   }
   /** One conversation as it is now, whether or not anybody may read it. */
