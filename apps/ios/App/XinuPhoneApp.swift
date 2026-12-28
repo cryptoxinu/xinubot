@@ -49,10 +49,7 @@ struct XinuPhoneApp: App {
     AppView(client: phone.client, scanner: scanner)
       .modifier(ShareLayer(desk: phone.shares, client: phone.client))
       // SwiftUI can see two open workspaces in a row, without drawing the closed phase between them.
-      .onChange(of: phone.follows.openDevice, initial: true) { phone.cameToFront() }
-      .onChange(of: phone.follows.connection) { old, new in
-        phone.follows.connectionChanged(from: old, to: new)
-      }
+      .onChange(of: phone.follows.connection, initial: true) { phone.cameToFront() }
       .environment(\.runFollower, phone.follows.follower)
       .environment(\.hasWidgets, SharedFolder.standard != nil)
       .environment(\.attachmentSources, .phone)

@@ -9,6 +9,13 @@ import XinuShared
 import XinuStore
 import XinuSync
 
+@MainActor protocol ActivityConnection: AnyObject, Sendable {
+  var deviceId: DeviceId { get }
+  var onActivityConnection: FollowDesk.Change? { get set }
+}
+
+extension Workspace: ActivityConnection {}
+
 /// Shows a run on the lock screen after the owner tapped "Follow", and gives the Mac the address of that activity. The run
 /// itself knows nothing of it.
 @MainActor @Observable
@@ -45,16 +52,16 @@ final class FollowDesk {
       remove: { await FollowDesk.takeAway($0) })
   }
 
-  struct Open {
-    let device: DeviceId
-    let isLive: Bool
+  @MainActor struct Open {
+    let workspace: any ActivityConnection
+    var device: DeviceId { workspace.deviceId }
     let isTryOut: Bool
     let mac: FollowedAddresses.Mac
   }
 
   struct Connection: Equatable {
     let device: DeviceId
-    let isLive: Bool
+    let workspace: ObjectIdentifier
   }
 
   private let screen: Screen
@@ -73,8 +80,8 @@ final class FollowDesk {
     addresses = FollowedAddresses(defaults: defaults)
   }
 
-  convenience init(client: Client) {
-    self.init(defaults: .standard, screen: .system) {
+  convenience init(client: Client, defaults: UserDefaults = .standard, screen: Screen = .system) {
+    self.init(defaults: defaults, screen: screen) {
       guard case .open(let workspace) = client.phase, let app = Bundle.main.bundleIdentifier else {
         return nil
       }
@@ -85,9 +92,7 @@ final class FollowDesk {
             $0, token: $1, environment: environment, topic: "\(app).push-type.liveactivity")
         },
         unfollow: { try await workspace.unfollow(token: $0) })
-      return Open(
-        device: workspace.deviceId, isLive: workspace.link.isLive, isTryOut: client.tryOut != nil,
-        mac: mac)
+      return Open(workspace: workspace, isTryOut: client.tryOut != nil, mac: mac)
     }
   }
 
@@ -97,8 +102,6 @@ final class FollowDesk {
       && ActivityAuthorizationInfo().areActivitiesEnabled
   }
 
-  var openDevice: DeviceId? { open()?.device }
-
   /// A visit to the copy changes which buttons can act, not which activities the system still shows.
   private var controlDevice: DeviceId? {
     guard let current = open(), !current.isTryOut else { return nil }
@@ -106,14 +109,7 @@ final class FollowDesk {
   }
 
   var connection: Connection? {
-    open().map { Connection(device: $0.device, isLive: $0.isLive) }
-  }
-
-  @discardableResult
-  func connectionChanged(from old: Connection?, to new: Connection?) -> Task<Void, Never>? {
-    // The first look can precede the connection. Retry on the way back up, even without a new token.
-    guard let old, let new, old.device == new.device, !old.isLive, new.isLive else { return nil }
-    return look()
+    open().map { Connection(device: $0.device, workspace: ObjectIdentifier($0.workspace)) }
   }
 
   var follower: RunFollower? {
@@ -146,8 +142,13 @@ final class FollowDesk {
   /// The app may have ended before the system dismissed an earlier pairing's activities. Only resume our own taps.
   @discardableResult
   func look() -> Task<Void, Never> {
-    guard let device = openDevice else { return Task {} }
-    let pairing = begin(device)
+    guard let workspace = open()?.workspace else { return Task {} }
+    let pairing = begin(workspace.deviceId)
+    // A snapshot can reconnect without changing the displayed link. Only the original workspace may retry.
+    workspace.onActivityConnection = { [weak self, weak workspace] in
+      guard let self, let workspace, self.open()?.workspace === workspace else { return }
+      await self.send(pairing)
+    }
     let shown = screen.shown()
     let ids = Set(shown.map(\.id))
     let ours = addresses.activities(for: pairing).intersection(ids)
