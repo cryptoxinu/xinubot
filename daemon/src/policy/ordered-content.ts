@@ -111,6 +111,10 @@ const CONDITIONS = words(`
 /** A connective can last several words. "As" or "assim" alone need not introduce a condition. */
 const CONDITIONAL_PHRASE =
   /(?<!\p{L})(?:as\s+(?:soon|long)\s+as|(?:assim|logo)\s+que|(?:una|uma)\s+vez\s+que|en\s+cuanto|une\s+fois\s+que|una\s+volta\s+che)(?!\p{L})/iu;
+/** Approval can qualify the whole order even after a statement or a reported habit.
+ * A mention of approval alone ("I received approval") says nothing about when to send. */
+const ON_APPROVAL =
+  /(?<!\p{L})(?:upon|on|pending|subject\s+to)\s+(?:(?:my|our|your|their|final|prior|written|explicit)\s+)*(?:approval|confirmation|permission|consent|clearance|sign[ -]?off)(?!\p{L})/iu;
 /** "The second half of the game" ends there. In "the second half of the team agrees"
  * a verb follows, so it can still be a condition. */
 const ORDINAL =
@@ -133,6 +137,7 @@ const TOPIC =
 const qualifies = (raw: string): boolean =>
   hasTime(raw) ||
   CONDITIONAL_PHRASE.test(raw) ||
+  ON_APPROVAL.test(raw) ||
   ON_EVENT.test(raw) ||
   SENDER.test(raw.replaceAll(TOPIC, '$1'));
 
@@ -191,7 +196,10 @@ function isStatement(all: readonly string[], after: number): boolean {
  * without a comma. "I will send it" is a statement and "Send flowers" can be a task. */
 export function isDispatch(raw: string, l: Language): boolean {
   if (SENDER_ROLE.test(raw)) return true;
-  return clausesOf(raw).some((clause, index) => {
+  // Like "and", "&" can start a new instruction or join the objects of one.
+  // It cannot end "email Will work" while "travel receipts" still follows.
+  const text = l === ENGLISH ? raw.replaceAll('&', ' and ') : raw;
+  return clausesOf(text).some((clause, index) => {
     const all = wordsIn(clause);
     return all.some((word, i) => {
       const before = all[i - 1] ?? '';

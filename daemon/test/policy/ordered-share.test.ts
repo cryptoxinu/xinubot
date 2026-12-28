@@ -1398,7 +1398,8 @@ for (const body of [
 ]) {
   for (const marked of [false, true]) {
     const text = marked ? `“${body}”` : body;
-    for (const order of [`Send ${ANN} subject: Travel: ${text}`, `Send ${ANN}: ${text} with subject: Travel`]) {
+    const orders = [`Send ${ANN} subject: Travel: ${text}`, `Send ${ANN}: ${text} with subject: Travel`];
+    for (const order of orders) {
       test(`policy.ordered: approval condition in ${order}`, async (t) => {
         await checkMail(t, order, body, marked, 'Travel');
       });
