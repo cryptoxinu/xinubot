@@ -215,10 +215,12 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
-  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ view: some View) {
+  private func expectAlike(
+    _ name: String, _ size: DynamicTypeSize, _ view: some View, hasField: Bool = false
+  ) {
     let problems = LookPicture.check(
       view.padding(Space.page), "vault-\(name)-\(size == .large ? "usual" : "largest")",
-      size: size)
+      size: size, hasField: hasField)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
@@ -255,7 +257,8 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
   @Test(arguments: Self.sizes) func copy(size: DynamicTypeSize) {
     expectAlike(
       "copy", size,
-      CopyView(typed: .constant(Typed()), offer: "lantern orbit pebble cedar violin harbor mango"))
+      CopyView(typed: .constant(Typed()), offer: "lantern orbit pebble cedar violin harbor mango"),
+      hasField: true)
     expectAlike(
       "copy-saved", size,
       CopyView(
