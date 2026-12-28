@@ -9,7 +9,7 @@ import { registerLinks } from '../../web/address-record.ts';
 import { SYSTEM_TOOL, type SystemToolParts, systemTool } from './index.ts';
 import { behind, didOf } from './notices.ts';
 
-export { KEEP, MADE } from './notices.ts';
+export { KEEP, MADE, rememberOffer } from './notices.ts';
 
 const noButton = (): XinuError => new XinuError('unsupported', 'this notice has no such button');
 
@@ -17,7 +17,7 @@ const noButton = (): XinuError => new XinuError('unsupported', 'this notice has 
 export function wireSystemTool(
   h: Host,
   o: Pick<SystemToolParts, 'systems' | 'runner' | 'start' | 'views'>,
-): { onKeep: NoticeAct; onUndo: NoticeAct } {
+): { onKeep: NoticeAct; onUndo: NoticeAct; onGoOn: NoticeAct } {
   const { systems } = o;
   const p: SystemToolParts = {
     ...{ ...o, labels: () => h.port('labels'), policy: () => h.port('policy') },
@@ -45,6 +45,15 @@ export function wireSystemTool(
           reason: 'needs_signature',
         });
       systems.install(t, v, right, { by: 'owner', deviceId: c.deviceId });
+      return 'final';
+    },
+    onGoOn(t, card, action, c) {
+      if (action !== 'other') throw noButton();
+      const id = behind(t, card.id);
+      const s = id === null ? null : findSystem(t, id);
+      if (id === null || s === null || !isHeard(t, { device: c.deviceId }, s))
+        throw new XinuError('conflict', 'this system is not there any more', { reason: 'too_late' });
+      systems.goOn(t, id, id.kept, { by: 'owner', deviceId: c.deviceId });
       return 'final';
     },
     onUndo(t, card, action, c) {

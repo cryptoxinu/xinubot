@@ -16,7 +16,7 @@ import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
-import { KEEP, MADE, wireSystemTool } from '../tools/system/wire.ts';
+import { KEEP, MADE, rememberOffer, wireSystemTool } from '../tools/system/wire.ts';
 import { paperDays } from './book.ts';
 import { healthOf, inMorningCard } from './health.ts';
 import { cleanHistory, oweHistory } from './history.ts';
@@ -29,12 +29,13 @@ import { mountSystems } from './routes.ts';
 import { type SystemId, findSystem, findVersion } from './rows.ts';
 import { StepRunner } from './runner.ts';
 import { SYSTEM_VIEW, ShownPages } from './shown.ts';
-import { Systems } from './systems.ts';
+import { CLEANED, Systems } from './systems.ts';
 
 /** What may have taken something away that a system stands on, or let it go on. */
 const MOVES_IT: ReadonlySet<string> = new Set([
   ...['automation.changed', 'bot.changed'],
-  ...['vault.saved', 'vault.changed'],
+  // A value that was taken out of the space can have stood in the code of a system.
+  ...['vault.saved', 'vault.changed', 'purge.applied'],
 ]);
 
 /** Code that a bot has written and tested, and that the clock starts from then on, on paper alone (L41a). */
@@ -162,6 +163,8 @@ export function systemsModule(o: {
       const tool = wireSystemTool(h, { systems, runner, start, views });
       onNoticeAction(KEEP, tool.onKeep);
       onNoticeAction(MADE, tool.onUndo);
+      onNoticeAction(CLEANED, tool.onGoOn);
+      systems.onOffered = (t, s, card) => rememberOffer(t, h.clock, s, card);
       h.extend('purger', (x) =>
         x.onDone((t) => {
           oweHistory(t, h.clock.now());

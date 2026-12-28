@@ -11,7 +11,7 @@ import type { Tx } from '../store/index.ts';
 import { audienceOf, isHeard, isShared, isVersionHeard, privateTalkOf } from './audience.ts';
 import type { MovedAway } from './failed.ts';
 import { healthOf } from './health.ts';
-import { systemOf } from './history.ts';
+import { oweHistory, systemOf } from './history.ts';
 import { SYSTEM_JOB, paramsOf } from './job.ts';
 import { MANIFEST, automationSlug, folderOf, manifestText } from './manifest.ts';
 import { dropLostPages, dropPages } from './page-rows.ts';
@@ -36,6 +36,8 @@ const KEPT_MS = 30 * 24 * 3_600_000;
 /** Runs are kept so long, for "what was it last year". */
 const RUNS_KEPT_MS = 400 * 24 * 3_600_000;
 export const CHANGED = 'system_changed';
+/** Something in its code is in the vault now, and was taken out. */
+export const CLEANED = 'system_cleaned';
 
 /** Who puts a version in force or changes how it stands. */
 export interface By {
@@ -54,6 +56,8 @@ export class Systems {
   /** Another version is in force than before, or the first one. */
   onVersion: (t: Tx, now: Stored, v: Version, was: Stored | null) => void = () => undefined;
   onRestored: (t: Tx, id: SystemId, removedAt: number) => void = () => undefined;
+  /** The button of this card lets it go on, with this version. */
+  onOffered: (t: Tx, s: Stored, cardId: string) => void = () => undefined;
   constructor(p: SystemParts) {
     this.p = p;
   }
@@ -88,7 +92,8 @@ export class Systems {
         field: 'manifest.slug',
       });
     if (now === null) return;
-    if (now.state === 'removed')
+    // One that the owner cannot bring back without a signature gets it as any other version does.
+    if (now.state === 'removed' && !this.#isUnsigned(r, now))
       throw new XinuError(
         'conflict',
         'a system with this short name was removed. The owner can bring it back for 30 days. For a new one use another name',
@@ -134,6 +139,7 @@ export class Systems {
     keepSystemAudience(t, s, now);
     this.#steps(t, s, v, isOn);
     if (!isSame) this.onVersion(t, s, v, was);
+    if (typeof was?.removedAt === 'number') this.onRestored(t, s, was.removedAt);
     this.announce(t, s);
     return s;
   }
@@ -240,18 +246,21 @@ export class Systems {
       );
     return v;
   }
+  /** By what right it may read again what this version of it reads. Null: the owner has to sign for that. */
+  #rightAgain({ authority }: Pick<Stored, 'authority'>, v: Version): Right | null {
+    const { inputs } = v.draft.system;
+    if (authority.by === 'signed' && inputs.every((x) => authority.inputs.includes(x))) return authority;
+    return inputs.every((x) => v.given.some((g) => g.url === x)) ? { by: 'free' } : null;
+  }
+  #isUnsigned(r: Reader, s: Stored): boolean {
+    const v = findVersion(r, s, s.digest);
+    return v !== null && this.#rightAgain(s, v) === null;
+  }
   /** Back to the version before. The same again takes that back. */
   rollBack(t: Tx, id: SystemId, by: By): Stored {
     const s = this.read(t, id);
     const v = this.#ownVersion(t, s, s.previousDigest, by);
-    const { inputs } = v.draft.system;
-    const right =
-      s.authority.by === 'signed' &&
-      inputs.every((x) => (s.authority as { inputs: string[] }).inputs.includes(x))
-        ? s.authority
-        : inputs.every((x) => v.given.some((g) => g.url === x))
-          ? ({ by: 'free' } as const)
-          : null;
+    const right = this.#rightAgain(s, v);
     if (right === null)
       throw new XinuError('conflict', 'the version before reads addresses that need your signature again', {
         reason: 'needs_signature',
@@ -277,8 +286,15 @@ export class Systems {
     const s = this.read(t, id);
     if (s.state !== 'removed') return s;
     const v = this.#ownVersion(t, s, s.digest, by);
+    const right = this.#rightAgain(s, v);
+    if (right === null)
+      throw new XinuError(
+        'conflict',
+        'it reads addresses that need your signature again: ask your bot to put it to work, and you get them to sign',
+        { reason: 'needs_signature' },
+      );
     this.#move(t, s, 'stopped');
-    const back = this.install(t, v, s.authority, by, { isOn: true });
+    const back = this.install(t, v, right, by, { isOn: true });
     this.onRestored(t, s, s.removedAt ?? 0);
     return back;
   }
@@ -309,16 +325,21 @@ export class Systems {
       { ...s.labels, untrusted: true },
     );
   }
-  #tell(t: Tx, s: Stored, what: string, labels: Labels = s.labels): void {
+  /** `offers`: what the button says that lets it go on. */
+  #tell(t: Tx, s: Stored, what: string, labels: Labels = s.labels, offers?: string): void {
     const name = findVersion(t, s, s.digest)?.draft.system.name ?? s.slug;
     const own = s.threadId !== null && isOpen(t, s.threadId) ? s.threadId : null;
     // The notices that everybody sees are no place for one that is private.
     const threadId = own ?? (isShared(t, s) ? null : this.#talkOfStep(t, s));
     if (threadId === null && !isShared(t, s)) return;
-    putNotice(t, {
-      ...{ code: CHANGED, text: `“${name}” ${what}`, actions: ['open', 'ack'], labels },
+    const card = putNotice(t, {
+      ...{ text: `“${name}” ${what}`, labels },
+      ...(offers === undefined
+        ? { code: CHANGED, actions: ['open', 'ack'] }
+        : { code: CLEANED, actions: ['other', 'ack'], other: { label: offers } }),
       ...(threadId === null ? {} : { threadId }),
     });
+    if (offers !== undefined && card !== null) this.onOffered(t, s, card);
   }
   /** Where a step of it reports. */
   #talkOfStep(t: Tx, s: Stored): string | null {
@@ -349,12 +370,16 @@ export class Systems {
     for (const id of orphans) each((t) => this.p.jobs().drop(t, id));
     for (const id of this.#folders()) each((t) => this.#forget(t, id));
     for (const { bot, slug } of all) {
-      const [s, v] = store.readTx((r) => {
+      const [s, v, cleaned] = store.readTx((r) => {
         const s = findSystem(r, { bot, slug });
-        return [s, s === null ? null : findVersion(r, s, s.digest)];
+        if (s === null) return [null, null, null];
+        const v = findVersion(r, s, s.digest);
+        // `cleanVersion` leaves it its number.
+        return [s, v, v === null ? versionsOf(r, s).find((x) => x.version === s.version) : null];
       });
       if (s === null) continue;
-      if (v === null) each((t) => this.#end(t, s));
+      if (cleaned != null) each((t) => this.#cleaned(t, s, cleaned));
+      else if (v === null) each((t) => this.#endOfVersion(t, s));
       else if (store.readTx((r) => s.threadId !== null && !isThere(r, s.threadId)))
         each((t) => this.#rehouse(t, s, v));
       else if (s.state === 'on' && this.#lacks(s, v))
@@ -364,6 +389,50 @@ export class Systems {
           else this.#steps(t, s, v, false);
         });
     }
+  }
+  /**
+   * Something in its code is in the vault now and was taken out of it. What is left was never tried, so one that ran waits
+   * for one tap of the owner, and nothing of it is lost.
+   */
+  #cleaned(t: Tx, was: Stored, v: Version): void {
+    oweHistory(t, this.p.clock.now());
+    const s: Stored = { ...was, digest: v.digest };
+    putSystem(t, s);
+    dropLostPages(t, this.p.blobs());
+    if (s.state === 'removed') return;
+    this.#files(t, v, { by: 'code' });
+    if (s.state !== 'on') {
+      this.#tell(t, s, 'had something in its code that is in your vault now. It was taken out of the code.');
+      return this.announce(t, s);
+    }
+    const held = this.halt(t, s, 'held', 'secret');
+    this.#tell(
+      t,
+      held,
+      'waits for you: something in its code is in your vault now and was taken out. It can go on without that.',
+      s.labels,
+      'Go on without it',
+    );
+  }
+  /** Without the version in force it cannot run. The owner is told, with the way on from there. */
+  #endOfVersion(t: Tx, was: Stored): void {
+    oweHistory(t, this.p.clock.now());
+    this.#end(t, was);
+    if (was.state === 'removed') return;
+    const why = 'has ended: something that is in your vault now stood in the way it was built.';
+    const s = findSystem(t, was);
+    const v = s === null ? null : findVersion(t, s, s.digest);
+    if (s !== null && v !== null && v.disowned !== true && this.#rightAgain(s, v) !== null)
+      this.#tell(t, s, `${why} The version before does not have it.`, s.labels, 'Use the version before');
+    else this.#tell(t, s ?? was, `${why} Ask your bot to build it again without that.`);
+  }
+  /** The owner has tapped the button of such a line. */
+  goOn(t: Tx, id: SystemId, digest: string, by: By): void {
+    const s = findSystem(t, id);
+    if (s?.digest !== digest || (s.state !== 'removed' && s.state !== 'held'))
+      throw new XinuError('conflict', 'it has changed since', { reason: 'changed_since' });
+    if (s.state === 'removed') this.restore(t, s, by);
+    else this.resume(t, s, by);
   }
   /** Those that a purge has left: it takes the rows and knows nothing of the folder. */
   #folders(): SystemId[] {
@@ -383,7 +452,7 @@ export class Systems {
    * The version in force went with its talk. One before it, of another talk, is not taken with it: it counts as removed, and
    * the owner can bring it back.
    */
-  #leave(t: Tx, id: SystemId): void {
+  #leave(t: Tx, id: SystemId, was?: Right): void {
     const [v] = versionsOf(t, id)
       .filter((x) => x.version !== null)
       .sort((a, b) => Number(b.version) - Number(a.version));
@@ -392,8 +461,8 @@ export class Systems {
     const isGiven = v.draft.system.inputs.every((x) => v.given.some((g) => g.url === x));
     const s: Stored = {
       ...{ bot: v.bot, slug: v.slug, space: v.space, version: Number(v.version), digest: v.digest },
-      // It ran under a signature, and the sheet of that signature is gone.
-      authority: isGiven ? { by: 'free' } : { by: 'signed', inputs: [] },
+      // Else it ran under a signature, and the sheet of that signature is gone.
+      authority: isGiven ? { by: 'free' } : was?.by === 'signed' ? was : { by: 'signed', inputs: [] },
       ...{ previousDigest: null, state: 'removed', reason: null, labels: v.labels, threadId: v.threadId },
       ...{ since: now, removedAt: now, createdAt: v.createdAt },
     };
@@ -427,7 +496,7 @@ export class Systems {
     this.#clear(t, s, { by: 'code' });
     if (findVersion(t, s, s.digest) === null && s.state !== 'removed') {
       t.prepare('DELETE FROM systems WHERE bot = ? AND slug = ?').run([s.bot, s.slug]);
-      this.#leave(t, s);
+      this.#leave(t, s, s.authority);
     } else this.#dropAll(t, s);
   }
   /** What is kept for a time only: a removed system, a draft that nobody kept, and very old runs. */

@@ -70,6 +70,10 @@ export function offerKeep(t: Tx, clock: Clock, o: About & { digest: string; text
   if (card !== null) remember(t, clock, o.id, card, o.digest);
 }
 
+/** What the button that lets a system go on needs: with which version. */
+export const rememberOffer = (t: Tx, clock: Clock, s: SystemId & { digest: string }, cardId: string): void =>
+  remember(t, clock, s, cardId, s.digest);
+
 export type Did = 'installed' | 'paused' | 'rolled_back' | 'removed';
 const WORDS: Readonly<Record<Did, string>> = {
   installed: 'runs now',

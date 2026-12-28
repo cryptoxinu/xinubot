@@ -69,6 +69,8 @@ function stepOf(p: HealthParts, r: Reader, s: Stored, step: Step): StepHealth {
 }
 const HELD: Readonly<Record<string, string>> = {
   changed: 'Its files are not the ones that were checked.',
+  secret:
+    'Something in its code is in your vault now and was taken out. Let it go on without that, or ask your bot to look at it.',
   device: 'A device that was never yours had a part in it. Let it go on only if you want it.',
 };
 /** How it stands, from what is kept and not from what anybody says. */
