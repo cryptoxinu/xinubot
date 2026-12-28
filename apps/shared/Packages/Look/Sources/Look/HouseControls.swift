@@ -246,9 +246,14 @@ extension View {
 /// How much, from nothing to all of it: one tall bar that is dark as far as it goes. The finger moves it from anywhere
 /// on it, and what it says goes out when the finger leaves.
 public struct LevelBar: View {
+  private enum Caption {
+    case foot(zero: String)
+    case volume
+  }
+
   private let level: Int
   private let name: Text
-  private let zero: String
+  private let caption: Caption
   private let id: String
   private let pick: (Int) -> Void
   /// Where the finger is. It ends with the touch, also when the system takes that away: then nothing was picked.
@@ -261,23 +266,58 @@ public struct LevelBar: View {
   ) {
     self.level = level
     self.name = name
-    self.zero = zero
+    self.caption = .foot(zero: zero)
+    self.id = id
+    self.pick = pick
+  }
+
+  /// A speaker can be playing at zero percent. Keep the number clear of the moving handle.
+  public init(volume: Int, id: String, pick: @escaping (Int) -> Void) {
+    self.level = volume
+    self.name = Text("Volume")
+    self.caption = .volume
     self.id = id
     self.pick = pick
   }
 
   public var body: some View {
     let shown = min(100, max(0, moved ?? level))
+    switch caption {
+    case .foot(let zero):
+      bar(shown, value: shown == 0 ? Text(verbatim: zero) : Text("\(shown) percent"))
+    case .volume:
+      VStack(spacing: Space.s) {
+        Sentence(line: 0, alignment: .center) {
+          name.font(Letters.note.medium).foregroundStyle(Tint.text2)
+          Text(verbatim: Percent.words(shown)).font(Letters.heading).monospacedDigit()
+            .foregroundStyle(Tint.ink)
+        }
+        .accessibilityHidden(true)
+        bar(shown, value: Text("\(shown) percent"))
+      }
+    }
+  }
+
+  private func bar(_ shown: Int, value: Text) -> some View {
     let size = Size.House.level
     let filled = size.height * CGFloat(shown) / 100
-    Rectangle().fill(Tint.fill)
+    return Rectangle().fill(Tint.fill)
       .overlay(alignment: .bottom) { Rectangle().fill(Tint.ink).frame(height: filled) }
       .overlay(alignment: .bottom) {
-        Text(verbatim: shown == 0 ? zero : Percent.words(shown)).font(Letters.heading)
-          .monospacedDigit()
-          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-          .foregroundStyle(filled > Self.foot ? Tint.onInk : Tint.ink)
-          .padding(.bottom, filled > Self.foot ? Space.l : filled + Space.l)
+        switch caption {
+        case .foot(let zero):
+          Text(verbatim: shown == 0 ? zero : Percent.words(shown)).font(Letters.heading)
+            .monospacedDigit()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .foregroundStyle(filled > Self.foot ? Tint.onInk : Tint.ink)
+            .padding(.bottom, filled > Self.foot ? Space.l : filled + Space.l)
+        case .volume:
+          Capsule().fill(Tint.ink)
+            .overlay { Capsule().strokeBorder(Tint.onInk, lineWidth: Space.hair) }
+            .frame(width: size.width / 3, height: Space.ten)
+            .position(x: size.width / 2, y: handleY(for: shown))
+            .allowsHitTesting(false)
+        }
       }
       .frame(width: size.width, height: size.height)
       .clipShape(.rect(cornerRadius: Self.corner))
@@ -285,18 +325,32 @@ public struct LevelBar: View {
       .animation(Motion.unless(reduceMotion || moved != nil), value: shown)
       .highPriorityGesture(
         DragGesture(minimumDistance: 0)
-          .updating($moved) { touch, moved, _ in moved = Self.level(at: touch.location.y) }
-          .onEnded { pick(Self.level(at: $0.location.y)) }
+          .updating($moved) { touch, moved, _ in moved = pickedLevel(at: touch.location.y) }
+          .onEnded { pick(pickedLevel(at: $0.location.y)) }
       )
       .sensoryFeedback(.selection, trigger: shown) { $1 == 0 || $1 == 100 }
-      .goesUpAndDown(
-        name, shown == 0 ? Text(verbatim: zero) : Text("\(shown) percent"), at: shown, pick: pick
-      )
+      .goesUpAndDown(name, value, at: shown, pick: pick)
       .accessibilityIdentifier(id)
   }
 
-  static func level(at y: CGFloat) -> Int {
-    Int((100 * (1 - min(1, max(0, y / Size.House.level.height)))).rounded())
+  /// A speaker's handle stays inside the bar. Touches follow the same path as its centre.
+  private var track: (top: CGFloat, height: CGFloat) {
+    let height = Size.House.level.height
+    switch caption {
+    case .foot: return (0, height)
+    case .volume: return (Space.m, height - 2 * Space.m)
+    }
+  }
+
+  func handleY(for level: Int) -> CGFloat {
+    let (top, height) = track
+    return top + height * CGFloat(100 - level) / 100
+  }
+
+  func pickedLevel(at y: CGFloat) -> Int {
+    let (top, height) = track
+    let fraction = min(1, max(0, (y - top) / height))
+    return Int((100 * (1 - fraction)).rounded())
   }
 
   /// So much has to be dark before the number stands on it.

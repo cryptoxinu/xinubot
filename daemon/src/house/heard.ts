@@ -19,6 +19,15 @@ const HUBS: ReadonlySet<string> = new Set(['hue', 'home_assistant', 'lutron']);
 
 const isSpeaker = (c: Candidate): boolean => c.key.startsWith(HEARD_AS);
 
+export const isNotMine = (r: Reader, key: string): boolean =>
+  r.prepare('SELECT 1 AS n FROM house_seen WHERE key = ? AND not_mine = 1').get([key]) !== undefined;
+
+export const excludedSpeakers = (r: Reader): string[] =>
+  r
+    .prepare('SELECT key FROM house_seen WHERE not_mine = 1')
+    .all([])
+    .flatMap(({ key }) => (String(key).startsWith(HEARD_AS) ? [String(key).slice(HEARD_AS.length)] : []));
+
 /** What is at home and not ours: held in memory, as it was heard. Only what must outlast a start has a row. */
 export class HeardThings {
   readonly #clock: Clock;
@@ -72,8 +81,7 @@ export class HeardThings {
     const c = this.#things.get(key);
     if (c?.way !== 'none')
       return 'nothing at home that waits for a way says this of itself now: take the key from the list of what is heard';
-    if (r.prepare('SELECT 1 AS n FROM house_seen WHERE key = ? AND not_mine = 1').get([key]) !== undefined)
-      return 'the owner has said that this thing is not theirs';
+    if (isNotMine(r, key)) return 'the owner has said that this thing is not theirs';
     if (c.isBridge === true || HUBS.has(c.driver))
       return 'this is a hub: it passes on what it is told to other things, and a connector is for one thing alone';
     if (c.kind !== undefined && !KINDS.includes(c.kind))
@@ -89,9 +97,13 @@ export class HeardThings {
     return had;
   }
 
-  /** The ids of the speakers that are heard now. */
-  get speakers(): string[] {
-    return [...this.#things.values()].filter(isSpeaker).map((c) => c.key.slice(HEARD_AS.length));
+  /** The ids of the speakers that are heard now, and of those that are not the owner's, heard or not. */
+  speakers(r: Reader): { heard: string[]; notMine: string[] } {
+    const refOf = (key: string): string => key.slice(HEARD_AS.length);
+    return {
+      heard: [...this.#things.values()].filter(isSpeaker).map((c) => refOf(c.key)),
+      notMine: excludedSpeakers(r),
+    };
   }
 
   /** `hasSpeakers`: the speakers of the home came by themselves with the first of them. */

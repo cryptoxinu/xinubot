@@ -12,10 +12,12 @@ struct SpeakerControls: View {
   var body: some View {
     VStack(spacing: Space.page) {
       if part.isPlaying, let title = HouseWords.title(of: part) { playing(title) }
+      if part.sound["muted"]?.isTrue == true {
+        Text("Muted").font(Letters.second).foregroundStyle(Tint.text2)
+      }
       if let volume = part.volume {
         LevelBar(
-          model.doing(part.id)?.value.fields["volume"]?.whole ?? volume, name: Text("Volume"),
-          zero: "Silent", id: "part.level"
+          volume: model.doing(part.id)?.value.fields["volume"]?.whole ?? volume, id: "part.level"
         ) { model.setVolume(part, $0) }
       } else {
         let look = model.look(of: part)

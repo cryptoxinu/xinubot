@@ -214,6 +214,7 @@ export class ByNear implements NearWay {
     // Another request may have gone out since this one was judged, and its program may have taken its time to start.
     const last = (): Last => {
       if (clock.elapsed() - at > FRESH_MS) return 'again';
+      q.beforeSend?.();
       if (!hasKey(one)) return 'go';
       return tx((t) => {
         if (needsYes(t, of, place)) return 'again';
