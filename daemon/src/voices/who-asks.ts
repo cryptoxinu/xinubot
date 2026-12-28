@@ -157,7 +157,7 @@ export function onWhoAnswer(o: WhoAsksParts): void {
     const isTheirs = t.prepare(`SELECT 1 AS n FROM devices WHERE ${IN_HAND} AND id = ?`).get([c.deviceId]);
     if (isTheirs === undefined)
       throw new XinuError('policy_blocked', 'only the owner answers this, in the app on a device of theirs');
-    const d = drafts.read(t, String(kept['draftId']));
+    const d = drafts.read(t, kept['draftId'] as string);
     if (answer === TAKE_OVER) return takeOver(t, d);
     const people = answeredTo(d.context);
     // The card has named them, so nobody else gets it.

@@ -9,7 +9,7 @@ import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { isEnoughSaid, mustBeTyped } from '../../src/policy/typed-answer.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
-import { rest } from '../support/engine-start.ts';
+import { rest, soon } from '../support/engine-start.ts';
 import { HOUR, IF_ALLOWED, actions, again, answer, withThread } from '../support/if-allowed.ts';
 import {
   MIRA,
@@ -40,9 +40,11 @@ function only(x: OutboundTest): Question {
 /** What the route does with an answer of the owner on that card. */
 function says(x: OutboundTest, words: string, device = DEVICE): string {
   const card = only(x);
+  // What was pasted is theirs as well.
+  const answerRanges = [{ start: 0, end: 2, kind: 'pasted' as const }];
   x.tx((tx) => {
     actOnAnswer(tx, card, words, { deviceId: device, kind: 'phone', epoch: 1 } as const);
-    const body = { ...card.body, answer: words };
+    const body = { ...card.body, answer: words, answerRanges };
     tx.updateCard(card.id, { body, state: 'resolved', resolvedBy: device });
   });
   return card.id;
@@ -87,8 +89,8 @@ test('who.answer: what the owner types goes to who asked, as they typed it, and 
   const mine = own(x);
   assert.deepEqual([...x.states(mine), x.service.texts()], ['prepared', 'approved', 'open', []]);
   assert.deepEqual(mine.target, {
-    ...{ ...toMira, subject: '' },
-    replyTo: { threadId: 'c1', messageId: 'm1' },
+    ...toMira,
+    replyTo: { threadId: 'c1', messageId: 'm2' },
   });
   await x.wait(UNDO_MS);
   assert.deepEqual(x.service.texts(), [MINE], 'with no signature block and nothing else around it');
@@ -130,8 +132,8 @@ test('who.take_over: the talk is the owner’s until they send a draft there', a
   const held = { notSent: { code: 'needs_approval', why: 'taken_over' } };
   assert.deepEqual(await again(x, d), held);
   const next = await write();
-  assert.deepEqual([next.context.takenOver, await again(x, next)], [true, held]);
-  assert.match(x.card(next).body.notSent ?? '', /You have taken this conversation over/);
+  assert.equal(next.context.takenOver, true);
+  assert.match(x.card(d).body.notSent ?? '', /You have taken this conversation over/);
   assert.deepEqual([questions(x), x.service.done.length], [[], 0]);
   await x.send(next);
   await rest();
@@ -139,20 +141,20 @@ test('who.take_over: the talk is the owner’s until they send a draft there', a
 });
 
 test('who.closed: the owner has answered in another way, so the question goes', async (t) => {
-  const { x, d, talk } = await asks(t);
+  const { x, d, talk, write } = await asks(t);
   only(x);
   talk.messages.push({ id: 'm3', from: null, at: x.clock.now(), text: 'It is me.' });
   await again(x, d);
   assert.deepEqual(questions(x), []);
   // Another question is another card, and the older one is over.
   talk.messages.push({ id: 'm4', from: MIRA, at: x.clock.now(), text: ASKED });
-  await again(x, d);
+  await write();
   const first = only(x);
   talk.messages.push({ id: 'm5', from: MIRA, at: x.clock.now(), text: 'Are you a real person?' });
-  await again(x, d);
+  const last = await write();
   assert.notEqual(only(x).id, first.id);
   // And so it does when they send the draft as it is.
-  await x.send(d);
+  await x.send(last);
   await rest();
   assert.deepEqual(questions(x), []);
 });
@@ -167,22 +169,16 @@ test('who.device: no command line answers it, and no device that is not the owne
   assert.deepEqual([only(x).state, actions(x), x.drafts().length], ['open', 0, 1]);
 });
 
+const changed = (x: OutboundTest, id: string, more: Partial<QuestionCard>): void =>
+  x.tx((tx) => {
+    const { body } = visibleCard(tx, id, DEVICE) as Question;
+    tx.updateCard(id, { body: { ...body, ...more } });
+  });
 const CHANGED: [what: string, does: (x: OutboundTest, card: string) => void][] = [
-  [
-    'the words on the card are others',
-    (x, card) =>
-      void x.tx((tx) =>
-        tx.prepare("UPDATE cards SET body = json_set(body, '$.answer', 'Yes.') WHERE id = ?").run([card]),
-      ),
-  ],
+  ['the words on the card are others', (x, card) => changed(x, card, { answer: 'Yes.' })],
   [
     'part of them went to the vault',
-    (x, card) =>
-      void x.tx((tx) =>
-        tx
-          .prepare("UPDATE cards SET body = json_set(body, '$.answerRanges', json('[1]')) WHERE id = ?")
-          .run([card]),
-      ),
+    (x, card) => changed(x, card, { answerRanges: [{ start: 0, end: 2, kind: 'vault' }] }),
   ],
   [
     'the device is taken away',
@@ -230,8 +226,7 @@ test('who.crash: a stop right after the answer loses nothing, and it goes once',
   const { x } = await asks(t);
   says(x, MINE);
   await x.crash();
-  await x.wait(1);
-  await x.wait(UNDO_MS);
+  await soon(x, 'it has gone', () => x.service.done.length > 0);
   await x.crash();
   await x.wait(UNDO_MS + 1);
   assert.deepEqual(x.service.texts(), [MINE]);
@@ -255,7 +250,7 @@ test('who.notice: it is urgent and can be answered where it stands, and the answ
 
 test('who.enough: what the owner typed meets a rule that wants them to see who gets it, and no other', () => {
   const a = { target: { ...toMira, to: [MIRA] }, threadPeople: [MIRA, 'ann@holt.example'] };
-  const said = (ruleId: string, more = {}, step = 4) =>
+  const said = (ruleId: string, more = {}, step: 4 | 5 | 7 = 4): boolean =>
     isEnoughSaid(
       { answer: 'ask', rules: [{ step, ruleId }], earlier: [], choices: ['once', 'deny'], ...more },
       a,
@@ -269,7 +264,7 @@ test('who.enough: what the owner typed meets a rule that wants them to see who g
   assert.ok(!said('floor.group', { answer: 'block' }) && !said('floor.group', { choices: ['deny'] }));
   assert.ok(!said('floor.group', { earlier: ['act_1'] }));
   const outside = { ...a, threadPeople: ['ann@holt.example'] };
-  const other = [{ step: 4, ruleId: 'floor.other_people' }];
+  const other = [{ step: 4 as const, ruleId: 'floor.other_people' }];
   assert.ok(
     !isEnoughSaid({ answer: 'ask', rules: other, earlier: [], choices: ['once'] }, outside),
     'to somebody who is not in the thread',

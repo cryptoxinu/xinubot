@@ -1,4 +1,3 @@
-import type { JsonObject } from '@xinu/proto';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
@@ -32,7 +31,7 @@ export function isEnoughSaid(
 /** An answer to one of several in a thread goes to nobody outside it. */
 function isInThread(a: Pick<ProposedAction, 'target' | 'recipients' | 'threadPeople'>): boolean {
   const inIt = new Set((a.threadPeople ?? []).map(handleOf));
-  const to = recipientsOf(sendTargetOf(a.target as JsonObject), a.recipients ?? []);
+  const to = recipientsOf(sendTargetOf(a.target), a.recipients ?? []);
   return to.length > 0 && to.every((p) => inIt.has(p.handle));
 }
 
@@ -43,7 +42,9 @@ const refused = (why: string): never => {
 export function mustBeTyped(t: Tx, a: Action, card: string, payload: Uint8Array): void {
   const row = t
     .prepare(
-      `SELECT body ->> 'answer' AS answer, body ->> 'answerRanges' AS ranges, resolved_by FROM cards
+      `SELECT body ->> 'answer' AS answer, resolved_by,
+         EXISTS (SELECT 1 FROM json_each(body, '$.answerRanges') WHERE value ->> 'kind' = 'vault') AS kept
+       FROM cards
        WHERE id = ? AND kind = 'question' AND created_by = 'engine' AND state = 'resolved'`,
     )
     .get([card]);
@@ -54,7 +55,7 @@ export function mustBeTyped(t: Tx, a: Action, card: string, payload: Uint8Array)
   if (by === undefined)
     throw new XinuError('device_revoked', 'the device on which it was typed is not the owner’s any more');
   // Something of it went to the vault, so it is not what they typed.
-  if (row['ranges'] !== null || row['answer'].trim() !== new TextDecoder().decode(payload))
+  if (row['kept'] !== 0 || row['answer'].trim() !== new TextDecoder().decode(payload))
     return refused('this is not what the owner has typed');
   const draft = t
     .prepare("SELECT 1 AS n FROM drafts WHERE action_id = ? AND context ->> '$.ownAnswer.card' = ?")
