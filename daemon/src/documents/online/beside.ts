@@ -325,7 +325,7 @@ interface Likeness {
 function comparison(what: Compared, isSame: boolean): string {
   if (what === 'kind') return 'the file types differ. No cells were compared and no text was checked';
   if (what === 'sheets') return 'the sheet names, order or visibility differ. No cells were compared';
-  if (what === 'length') return 'the number of paragraphs, pages or slides differs. No text was compared';
+  if (what === 'length') return 'the files have different numbers of readable parts. No text was compared';
   const scope =
     what === 'cells'
       ? 'its cells alone were compared with what was sent'
