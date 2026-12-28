@@ -143,19 +143,25 @@ function sourceIn(lab: DealsLab, trigger: OfTracker, bot = 'primary') {
 }
 
 for (const kind of ['alone', 'group']) {
-  test(`tracker.survivors: only the second creation still holds at start (${kind})`, async (t) => {
+  const grouped = kind === 'group';
+  async function watchingCreations(t: TestContext) {
     const slack = new Feed();
     const lab = await dealsLab(t, slack);
-    const { b } = lab;
-    const grouped = kind === 'group';
     const created = on('created');
     await lab.make(watches('new', grouped ? { kind: 'group', any: [bySlack, created] } : created));
     if (grouped) {
       slack.add('opens');
       await lab.tell('message:slack');
     }
+    return { lab, slack };
+  }
+
+  test(`tracker.survivors: only the second creation still holds at start (${kind})`, async (t) => {
+    const { lab } = await watchingCreations(t);
+    const { b } = lab;
 
     // One look sees both creations. The first row is gone before the script can start.
+    lab.scripts.answer = () => ({ result: 'report', text: 'Birch arrived.' });
     const changeId = b.port('trackers').newChange();
     const [ash, birch] = b.tx((x) => [lab.put(x, 'Ash'), lab.put(x, 'Birch', {}, { changeId })] as const);
     lab.remove(ash.id);
@@ -170,12 +176,65 @@ for (const kind of ['alone', 'group']) {
     const rows = [{ id: birch.id, rev: birch.rev, data: { name: 'Birch' }, changed: true }];
     assert.deepEqual(input?.events, [{ tracker: 'deals', op: 'created', count: 1, rows }]);
     assert.partialDeepStrictEqual(input, { key, missed: 0 });
+    assert.deepEqual(lab.told('text'), ['Birch arrived.']);
 
     await b.crash();
     await lab.pass(5 * MINUTE, MINUTE);
     assert.equal(lab.scripts.seen.length, grouped ? 2 : 1, 'the folded creations never run again');
   });
+
+  test(`tracker.report: a contributing change disappears during the script (${kind})`, async (t) => {
+    const { lab, slack } = await watchingCreations(t);
+    if (grouped) {
+      slack.confirm = (_, keys) => Promise.resolve({ keys: [], later: keys });
+      slack.add('waiting');
+      await lab.tell('message:slack');
+    }
+
+    const changeId = lab.b.port('trackers').newChange();
+    const [ash] = lab.b.tx((x) => [lab.put(x, 'Ash', {}, { changeId }), lab.put(x, 'Birch')] as const);
+    lab.scripts.answer = () => {
+      lab.remove(ash.id);
+      slack.confirm = (_, keys) => Promise.resolve({ keys });
+      lab.scripts.answer = () => ({ result: 'nothing' });
+      return { result: 'report', text: 'Ash and Birch arrived.', state: 'reported' };
+    };
+    await rest();
+    if (grouped) await lab.pass(MINUTE);
+
+    const at = grouped ? 1 : 0;
+    assert.deepEqual(namesIn(lab.handed('new')[at]?.[0], true).sort(), ['Ash', 'Birch']);
+    const key = `${grouped ? 'm1:' : ''}r:personal/deals/${changeId}/`;
+    assert.partialDeepStrictEqual(lab.scripts.seen[at]?.input, { key, missed: 1 });
+    assert.deepEqual(lab.told('text'), []);
+    const head = lab.all('new').find((o) => o.key === key);
+    assert.deepEqual([head?.state, head?.reason], ['gated_out', 'changed']);
+    assert.equal(lab.scripts.seen.length, grouped ? 3 : 1);
+    if (grouped) {
+      const next = lab.scripts.seen[2]?.input;
+      assert.partialDeepStrictEqual(next, { key: 'm0:waiting', missed: 0, state: null });
+    }
+  });
 }
+
+test('tracker.report: one import still counts while one of its rows matches', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.make(watches('new', on('created')));
+  const changeId = lab.b.port('trackers').newChange();
+  const ash = lab.b.tx((x) => {
+    const first = lab.put(x, 'Ash', {}, { changeId });
+    lab.put(x, 'Birch', {}, { changeId });
+    return first;
+  });
+  lab.scripts.answer = () => {
+    lab.remove(ash.id);
+    return { result: 'report', text: 'A new import arrived.' };
+  };
+  await rest();
+  assert.deepEqual(namesIn(lab.handed('new')[0]?.[0], true).sort(), ['Ash', 'Birch']);
+  assert.deepEqual(lab.ends('new'), [['done']]);
+  assert.deepEqual(lab.told('text'), ['A new import arrived.']);
+});
 
 for (const end of ['returns', 'throws']) {
   test(`tracker.fold: the script ${end} after a room excluded at start retires`, async (t) => {

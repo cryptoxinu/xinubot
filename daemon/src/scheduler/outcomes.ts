@@ -22,6 +22,7 @@ import {
   move,
   putOff,
   retryBooking,
+  retryOf,
   saveState,
   splitOff,
   stateAccount,
@@ -139,12 +140,16 @@ export class Outcomes {
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
-      const still = atDelivery(t, f);
+      // A static report cannot drop just the part about a lost input. A rebuilt card can.
+      // Booking retries have their own key, separate from the firings checked at delivery.
+      const inputs = cards.length > 0 && retryOf(o) === undefined ? found.worked : undefined;
+      const still = atDelivery(t, f, inputs);
       if (still.unknown === true) {
         this.#keptBack(t, f);
         return null;
       }
-      const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
+      const lost = inputs?.some((key) => !still.keys.includes(key) && !still.eventKeys?.includes(key));
+      const made = still.isGone || lost ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
         return null;
@@ -530,7 +535,8 @@ const unansweredCard = (t: Tx, f: Fired, state: RunState | null): EngineContent 
   asText(
     `“${f.a.name}” has nothing to say about what started it: ${(state === null ? undefined : WHY_NOT[state]) ?? 'the model could not finish'}.${namesIn(t, f, '\n\nLook for yourself: ')}`,
   );
-const atDelivery = (t: Tx, { s, a, all }: Fired) => recheck(t, s, a, triggerKeys(t, a, all), 'delivery');
+const atDelivery = (t: Tx, { s, a, all }: Fired, inputs?: readonly string[]) =>
+  recheck(t, s, a, inputs ?? triggerKeys(t, a, all), 'delivery');
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),
