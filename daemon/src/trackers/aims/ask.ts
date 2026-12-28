@@ -204,7 +204,13 @@ export function changedWhat(
     };
     let since: string | undefined;
     if (every !== undefined && every !== was.every) since = periodOf(every, today).from;
-    else if (every === undefined && time?.within !== undefined) since = time.since;
+    // A deadline before a future period (next month changed to Friday) starts a new course today.
+    else if (
+      every === undefined &&
+      time?.until !== undefined &&
+      (time.within !== undefined || time.until < was.from)
+    )
+      since = time.since;
     if (since !== undefined && since !== was.since)
       next = {
         ...{ ...next, since, from: every === undefined ? (time?.from ?? today) : today },

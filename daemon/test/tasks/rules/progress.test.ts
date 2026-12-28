@@ -138,6 +138,27 @@ test('progress: an act of which nobody knows closes its step as unknown, is aske
   assert.equal(says(TASK, never ?? NONE, press('Book now')), 'ok');
 });
 
+test('progress: consecutive sends need distinct receipts even when a result comes twice or late', () => {
+  const task = taskOf(step(1, 'Send the summary'), step(2, 'Send the details'));
+  const send = press('Send');
+  const one = after(task, [send, DONE, 'act_1']);
+  assert.equal(states(task, one), 'done, open');
+  assert.equal(reachedAfter(task, one, send, DONE, 'act_1'), null);
+  assert.equal(reachedAfter(task, one, send, DONE), null);
+  const both = reachedAfter(task, one, send, DONE, 'act_2');
+  assert.ok(both);
+  assert.equal(states(task, both), 'done, done');
+  assert.deepEqual(
+    both.steps.map((s) => s.action),
+    ['act_1', 'act_2'],
+  );
+  assert.equal(reachedAfter(task, both, send, DONE, 'act_1'), null);
+  const late = after(task, [send, { is: 'unknown' }, 'act_1'], [send, DONE, 'act_2']);
+  assert.equal(states(task, late), 'unknown, done');
+  const found = reachedAfter(task, late, send, DONE, 'act_1');
+  assert.deepEqual(found?.steps, both.steps);
+});
+
 test('progress: a step is known by its words, so one that comes in the middle of a run moves none of the others', () => {
   const now = after(TASK, [look(KESTREL), DONE], [look(WAYLINE), DONE]);
   const [first, second, third] = TASK.steps;
