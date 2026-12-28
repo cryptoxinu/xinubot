@@ -51,8 +51,8 @@ export class MacNotes implements OwnerNotes {
   readonly #presence: PresenceBook;
   readonly #tell: (deviceId: string, asked: NotesAsked) => void;
   readonly #asks: DeviceAsks<NotesAnswer>;
-  /** The end of what each Mac was asked last. Notes there answers one question at a time. */
-  readonly #line = new Map<string, Promise<unknown>>();
+  /** Each Mac waits for completion alone. Only the caller gets the answer. */
+  readonly #line = new Map<string, Promise<void>>();
 
   constructor(o: {
     host: () => Host;
@@ -80,12 +80,14 @@ export class MacNotes implements OwnerNotes {
   }
 
   ask(o: Parameters<OwnerNotes['ask']>[0]): Promise<NotesSaid> {
-    const before = this.#line.get(o.mac) ?? Promise.resolve();
+    const { mac } = o;
+    const before = this.#line.get(mac) ?? Promise.resolve();
     const mine = before.then(() => this.#one(o));
-    this.#line.set(
-      o.mac,
-      mine.catch(() => undefined),
-    );
+    const done = (): void => {
+      if (this.#line.get(mac) === tail) this.#line.delete(mac);
+    };
+    const tail = mine.then(done, done);
+    this.#line.set(mac, tail);
     return mine;
   }
   async #one({ mac, threadId, question, signal }: Parameters<OwnerNotes['ask']>[0]): Promise<NotesSaid> {

@@ -18,7 +18,8 @@ private final class MadeUpNotes: NotesSource {
 
   let notes: [Note]
   let folders: [NotesFolder]
-  /// Which notes were asked for their text, and in which folders something was searched.
+  /// Calls for note metadata or search results, separate from reading a note's body.
+  let inspected = Mutex<[String]>([])
   let read = Mutex<[String]>([])
   /// A folder that is deleted between the list and the look into it.
   let lost: String?
@@ -54,15 +55,18 @@ private final class MadeUpNotes: NotesSource {
     folders.filter { $0.account == account }
   }
   func lines(in folder: String) throws -> [NoteLine] {
+    inspected.withLock { $0.append(folder) }
     if folder == lost { throw NotesFault.gone }
     return notes.filter { $0.folder == folder }.map(\.line)
   }
   /// Says the text of a locked note as well, as nobody has seen what Notes does with one.
   func texts(holding words: String, in folder: String) throws -> [String: String] {
+    inspected.withLock { $0.append(folder) }
     let those = notes.filter { $0.folder == folder && $0.text.lowercased().contains(words) }
     return Dictionary(uniqueKeysWithValues: those.map { ($0.line.id, $0.text) })
   }
   func line(of note: String) throws -> (line: NoteLine, folder: String) {
+    inspected.withLock { $0.append(note) }
     guard let one = notes.first(where: { $0.line.id == note }) else { throw NotesFault.gone }
     return (one.line, one.folder)
   }
@@ -73,6 +77,8 @@ private final class MadeUpNotes: NotesSource {
 }
 
 @Suite struct NotesDeskTests {
+  private let both = [MadeUpNotes.cloud.id, MadeUpNotes.office.id]
+
   private func ask(_ asked: NotesAsked, of notes: MadeUpNotes = MadeUpNotes()) throws -> NotesAnswer
   {
     try NotesDesk(source: notes).answer(asked)
@@ -90,10 +96,41 @@ private final class MadeUpNotes: NotesSource {
     #expect(said.notes == nil && said.text == nil)
   }
 
+  @Test func onlyALookMayOmitTheAccountSelection() throws {
+    let notes = MadeUpNotes()
+    let selections: [[String]?] = [nil, [], [""], ["a1", " "]]
+    for accounts in selections {
+      let find = NotesAsked(askId: "q", what: .find, accounts: accounts, text: "tent")
+      let get = NotesAsked(askId: "q", what: .get, accounts: accounts, folders: ["f1"], id: "n1")
+      for request in [find, get] {
+        #expect(throws: NotesFault.failed) { try ask(request, of: notes) }
+      }
+    }
+    #expect(notes.inspected.withLock { $0 }.isEmpty)
+    #expect(notes.read.withLock { $0 }.isEmpty)
+  }
+
+  @Test func noMatchingFolderLeavesEveryNoteAlone() throws {
+    let notes = MadeUpNotes()
+    let scopes: [([String], [String]?)] = [(["missing"], nil), (["a1"], []), (["a1"], ["f4"])]
+    for (accounts, folders) in scopes {
+      let find = NotesAsked(askId: "q", what: .find, accounts: accounts, folders: folders)
+      #expect(try ask(find, of: notes).notes == [])
+      let get = NotesAsked(askId: "q", what: .get, accounts: accounts, folders: folders, id: "n1")
+      #expect(throws: NotesFault.gone) { try ask(get, of: notes) }
+    }
+    #expect(notes.inspected.withLock { $0 }.isEmpty)
+    #expect(notes.read.withLock { $0 }.isEmpty)
+  }
+
   @Test func namesAndTextAreSearchedAndTheNewestComesFirst() throws {
-    #expect(try found(NotesAsked(askId: "q", what: .find, text: "tent")) == ["n3", "n5", "n1"])
-    #expect(try found(NotesAsked(askId: "q", what: .find)) == ["n3", "n2", "n5", "n1"])
-    #expect(try found(NotesAsked(askId: "q", what: .find, text: "canary")) == [])
+    #expect(
+      try found(NotesAsked(askId: "q", what: .find, accounts: both, text: "tent")) == [
+        "n3", "n5", "n1",
+      ])
+    #expect(
+      try found(NotesAsked(askId: "q", what: .find, accounts: both)) == ["n3", "n2", "n5", "n1"])
+    #expect(try found(NotesAsked(askId: "q", what: .find, accounts: both, text: "canary")) == [])
   }
 
   @Test func onlyWhatTheOwnerSignedIsLookedInto() throws {
@@ -109,21 +146,24 @@ private final class MadeUpNotes: NotesSource {
   }
 
   @Test func aFolderAndDaysNarrowIt() throws {
-    #expect(try found(NotesAsked(askId: "q", what: .find, within: "house")) == ["n2"])
-    #expect(try found(NotesAsked(askId: "q", what: .find, within: "f2")) == ["n2"])
+    #expect(
+      try found(NotesAsked(askId: "q", what: .find, accounts: ["a1"], within: "house")) == ["n2"])
+    #expect(
+      try found(NotesAsked(askId: "q", what: .find, accounts: ["a1"], within: "f2")) == ["n2"])
     #expect(throws: NotesFault.gone) {
-      try ask(NotesAsked(askId: "q", what: .find, within: "Garden"))
+      try ask(NotesAsked(askId: "q", what: .find, accounts: ["a1"], within: "Garden"))
     }
-    let days = NotesAsked(askId: "q", what: .find, since: day(2), until: day(3))
+    let days = NotesAsked(askId: "q", what: .find, accounts: both, since: day(2), until: day(3))
     #expect(try found(days) == ["n2", "n5"])
   }
 
   @Test func ofALockedNoteOnlyTheTitleIsSaid() throws {
     let notes = MadeUpNotes()
-    let search = try ask(NotesAsked(askId: "q", what: .find, text: "tent"), of: notes)
+    let search = try ask(
+      NotesAsked(askId: "q", what: .find, accounts: both, text: "tent"), of: notes)
     let locked = try #require(search.notes?.first)
     #expect(locked.locked == true && locked.title == "Tent, private" && locked.excerpt == nil)
-    let one = try ask(NotesAsked(askId: "q", what: .get, id: "n3"), of: notes)
+    let one = try ask(NotesAsked(askId: "q", what: .get, accounts: ["a1"], id: "n3"), of: notes)
     #expect(one.notes?.first?.locked == true && one.text == nil)
     #expect(notes.read.withLock { $0 } == [], "its text is not even asked for")
     let said = try JSONEncoder().encode([search, one])
@@ -131,13 +171,13 @@ private final class MadeUpNotes: NotesSource {
   }
 
   @Test func oneNoteComesWithItsTextAndALongOneIsCut() throws {
-    let one = try ask(NotesAsked(askId: "q", what: .get, id: "n1"))
+    let one = try ask(NotesAsked(askId: "q", what: .get, accounts: ["a1"], id: "n1"))
     #expect(one.text == "Packing list\nA tent and a stove." && one.cut == nil)
     #expect(one.notes?.first?.folderName == "Notes")
     let long = MadeUpNotes([
       MadeUpNotes.note("n1", in: "f1", "Long", String(repeating: "👩‍🚀", count: 30_000), day: 1)
     ])
-    let cut = try ask(NotesAsked(askId: "q", what: .get, id: "n1"), of: long)
+    let cut = try ask(NotesAsked(askId: "q", what: .get, accounts: ["a1"], id: "n1"), of: long)
     #expect(cut.cut == true)
     #expect((cut.text ?? "").utf16.count <= 100_000)
     #expect(cut.text?.last == "👩‍🚀", "no character is cut in two")
@@ -146,14 +186,15 @@ private final class MadeUpNotes: NotesSource {
   @Test func theListEndsAndSaysSo() throws {
     let many = MadeUpNotes(
       (1...70).map { MadeUpNotes.note("n\($0)", in: "f1", "Note", "", day: Double($0)) })
-    let all = try ask(NotesAsked(askId: "q", what: .find, limit: 500), of: many)
+    let all = try ask(NotesAsked(askId: "q", what: .find, accounts: ["a1"], limit: 500), of: many)
     #expect(all.notes?.count == 50 && all.more == true)
-    let three = try ask(NotesAsked(askId: "q", what: .find, limit: 3), of: many)
+    let three = try ask(NotesAsked(askId: "q", what: .find, accounts: ["a1"], limit: 3), of: many)
     #expect(three.notes?.map(\.id) == ["n70", "n69", "n68"])
   }
 
   @Test func aFolderThatGoesMeanwhileEndsNothing() throws {
-    let said = try ask(NotesAsked(askId: "q", what: .find), of: MadeUpNotes(lost: "f1"))
+    let said = try ask(
+      NotesAsked(askId: "q", what: .find, accounts: both), of: MadeUpNotes(lost: "f1"))
     #expect(said.notes?.map(\.id) == ["n2", "n5"])
   }
 
