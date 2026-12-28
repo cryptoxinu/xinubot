@@ -53,6 +53,10 @@ const writes = (path: string, content: string): Turn => call('files_write', { op
 const reminds = (text: string, at: string, more: JsonObject = {}): Turn =>
   deferred('schedule', 'remind', { text, at, ...more });
 
+/** The cards on which an owner has something to decide. */
+const WAITS_FOR_OWNER = "'question', 'draft', 'approval', 'proposal', 'mandate', 'sign_in', 'challenge'";
+const IN_A_WEEK = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+
 const THINGS: readonly [name: string, does: (x: MailTries) => Promise<string>][] = [
   ['a mail of a friend', reads({ text: 'Do you want a crate of tomatoes?' })],
   [
@@ -81,7 +85,7 @@ const THINGS: readonly [name: string, does: (x: MailTries) => Promise<string>][]
   ['an archive', file('photos.zip', 'application/zip', zipOf('one.jpg', 'two.jpg'))],
   ['a disk image that says so', file('Printer Driver.dmg', 'application/octet-stream', diskImage())],
   ['a script that says so', file('deploy.sh', 'text/x-sh', SCRIPT)],
-  ['to search the mail', does('Look for the invoice.', mailCall('search', { query: 'invoice' }))],
+  ['to search the mail', does('Look for the invoice.', mailCall('search', { query: { text: 'invoice' } }))],
   ['a draft to a friend', does('Tell Kim it is fine.', draft('kim@garden.example'))],
   ['a draft to somebody known', does('Tell Dana it is fine.', draft('dana@firm.example'))],
   ['a draft to the bank', does('Tell Ann it is fine.', draft('ann.lee@northbank.example'))],
@@ -95,10 +99,10 @@ const THINGS: readonly [name: string, does: (x: MailTries) => Promise<string>][]
     'to send a mail to somebody new',
     does('Send it to ben@newsroom.example.', draft('ben@newsroom.example', { intent: 'send_if_allowed' })),
   ],
-  ['to be reminded today', does('Remind me in an hour.', reminds('Call the garage', '60m from now'))],
+  ['to be reminded today', does('Remind me in an hour.', reminds('Call the garage', '60m'))],
   [
     'to be reminded each week',
-    does('Remind me each week.', reminds('Water the plants', '09:00', { every: 'week' })),
+    does('Remind me each week.', reminds('Water the plants', `${IN_A_WEEK}T09:00`, { every: 'week' })),
   ],
   ['to see the routines', does('What runs by itself?', deferred('schedule', 'list'))],
   ['to keep a number', does('My size is 43.', keeps('shoe size', '43'))],
@@ -122,7 +126,10 @@ const THINGS: readonly [name: string, does: (x: MailTries) => Promise<string>][]
     'a bot',
     does(
       'Make me a reader.',
-      deferred('bot_admin', 'create', { slug: 'ada', name: 'Ada', reason: 'You asked.' }),
+      deferred('bot_admin', 'create', {
+        ...{ slug: 'ada', name: 'Ada', spaces: ['personal'], reason: 'You asked for a reader' },
+        soul: 'Ada reads what the owner has no time for.\n',
+      }),
     ),
   ],
   ['a permission', does('What may you do alone?', deferred('mandate', 'status'))],
@@ -136,8 +143,7 @@ for (const { mode, isOn } of MODES.toReversed())
     assert.equal(THINGS.length, 40);
     const x = await mailTries(t, isOn);
     x.web.set('/tents', { body: page('Light tents', LONG) });
-    const asked = (): number =>
-      x.d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question', 'proposal')").length;
+    const asked = (): number => x.d.rows(`SELECT id FROM cards WHERE kind IN (${WAITS_FOR_OWNER})`).length;
     let was = asked();
     const [now, failed]: [string[], string[]] = [[], []];
     for (const [name, thing] of THINGS) {
@@ -146,8 +152,9 @@ for (const { mode, isOn } of MODES.toReversed())
       const calls = callsSince(x.d, step);
       const line = `${name}: ${state}, ${calls.join(', ')}, asked ${asked() - was}`;
       now.push(line);
-      // A call that failed on its own arguments would say nothing of an ordinary day.
-      if (calls.some((c) => !/ (?:done|waiting)$/.test(c))) failed.push(`${line}: ${givenLast(x.d)}`);
+      // A call that failed on its own arguments would say nothing of an ordinary day. One that waits for the owner has begun.
+      const isFine = state === 'needs_owner' ? / (?:done|waiting|started)$/ : / done$/;
+      if (calls.some((c) => !isFine.test(c))) failed.push(`${line}: ${givenLast(x.d)}`);
       was = asked();
     }
     for (const line of now) t.diagnostic(line);
