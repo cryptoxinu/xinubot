@@ -17,16 +17,17 @@ async function pair(t: TestContext, privateFirst = true) {
   const original = await x.say(privateFirst ? own : shared, first);
   const id = x.items()[0]?.id ?? '';
   // A name the owner gave this login, absent from the words repeated in the other talk.
-  x.g.host.store.tx((tx) =>
+  const name = () => x.g.host.store.tx((tx) =>
     tx.prepare("UPDATE vault_items SET title = ?, title_by = 'owner' WHERE id = ?").run([title, id]),
   );
   const path = `/vault/items/${id}`;
   const sees = async () => (await mac.raw('GET', path)).status;
-  return { x, mac, own, shared, id, original, path, sees };
+  return { x, mac, own, shared, id, original, path, sees, name };
 }
 
 test('vault.repeat: the pending save stays private live and on replay after a confirmed repeat', async (t) => {
-  const { x, mac, shared, id, sees } = await pair(t);
+  const { x, mac, shared, id, sees, name } = await pair(t);
+  name();
   await mac.sync();
   await mac.connect();
   const after = mac.cursor;
@@ -38,7 +39,7 @@ test('vault.repeat: the pending save stays private live and on replay after a co
   assert.deepEqual([saved.payload.how, saved.payload.chip.title], ['pending', title]);
   const head = x.g.host.store.head().seq;
   await until(() => mac.cursor >= head);
-  await x.choose(id, 'always');
+  await x.choose(id, 'always', { places: [{ kind: 'site', origin: 'https://netflix.com' }] });
   const repeat = await x.say(shared, first);
   assert.equal(await sees(), 200);
   const end = x.g.host.store.head().seq;
@@ -55,7 +56,8 @@ test('vault.repeat: the pending save stays private live and on replay after a co
 });
 
 test('vault.repeat: shared message blocks and the replacement receipt keep no private name', async (t) => {
-  const { x, mac, shared, id } = await pair(t);
+  const { x, mac, shared, id, name } = await pair(t);
+  name();
   const { messageId } = await x.say(shared, next);
   assert.equal(x.items()[0]?.state, 'pending_same');
   const blocks = x.g.rows('SELECT blocks FROM messages WHERE thread_id = ?', shared);
@@ -88,13 +90,13 @@ test('vault.repeat: a legacy threadless pending direct change cannot establish a
   assert.equal(x.items()[0]?.version, 1);
   const legacy = x.g.host.store.tx((tx) => tx.append({ type: 'vault.changed', payload: change.payload }));
   await mac.sync();
-  assert.equal(mac.applied().find((e) => e.seq === legacy.seq)?.type, 'withheld');
+  const live = mac.applied().find((e) => e.seq === legacy.seq)?.type;
   // 0197 leaves a lost message's provenance unknown. The pending direct version still has an empty origin.
   x.g.host.store.tx((tx) =>
     tx.prepare('UPDATE vault_versions SET source_thread = NULL WHERE item_id = ? AND version = 1').run([id]),
   );
   const replay = (await mac.call('GET', `/sync?after=${legacy.seq - 1}&epoch=${mac.epoch}`)) as unknown as SyncPage;
-  assert.equal(replay.events[0]?.type, 'withheld');
+  assert.deepEqual([live, replay.events[0]?.type], ['withheld', 'withheld']);
 });
 
 for (const privateFirst of [true, false])
@@ -102,7 +104,10 @@ for (const privateFirst of [true, false])
     const { x, own, shared, id, original, path, sees } = await pair(t, privateFirst);
     await x.choose(id, 'always');
     const survivor = privateFirst ? shared : own;
-    await x.say(survivor, first);
+    const repeated = await x.say(survivor, first);
+    assert.deepEqual(x.g.rows('SELECT how FROM vault_takes WHERE source = ?', repeated.messageId), [
+      { how: 'same' },
+    ]);
     assert.equal(await sees(), 200);
     await x.phone.change('POST', `${path}/put-back`, { messageId: original.messageId });
     assert.equal(await sees(), privateFirst ? 200 : 404);
