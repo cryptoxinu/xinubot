@@ -12,7 +12,7 @@ import type {
 import { noticeOfFiring } from '../../src/gateway/push/words.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { FakePush, PUSH_SECRET, PhoneBox, type Pushed } from '../support/fake-push.ts';
-import { until } from '../support/model-lab.ts';
+import { until, untilTold } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { itIsMine, letIn } from '../support/strangers.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
