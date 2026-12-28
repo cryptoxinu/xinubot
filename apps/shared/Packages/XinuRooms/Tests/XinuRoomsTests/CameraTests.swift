@@ -49,7 +49,9 @@ import XinuSync
     #expect(look.picture != nil)
     host.show(HouseFrame(look: id, n: 2, sound: "AAAB"))
     try await eventually("it is heard") { speaker.played.count == 1 }
-    try await eventually("it waits to say that it is open") { clock.waits.contains(CameraLook.beat) }
+    try await eventually("it waits to say that it is open") {
+      clock.waits.contains(CameraLook.beat)
+    }
     clock.pass(CameraLook.beat)
     try await eventually("it has said it") { host.kepts == [id] }
     look.end()

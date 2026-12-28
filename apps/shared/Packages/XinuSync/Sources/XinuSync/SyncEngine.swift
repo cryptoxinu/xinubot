@@ -634,6 +634,9 @@ public actor SyncEngine {
     switch type {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
+      if presence == .active, case .string(let screen)? = fields["lookScreen"] {
+        await house.foreground(screen)
+      }
       try await store.noteContact(at: daemon.now().millis)
     case "message.delta", "state.changed", "house.now", "house.frame", "place.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
@@ -801,7 +804,7 @@ public actor SyncEngine {
     self.presence = presence
     if let socket { watchForSilence(socket) }
     if loop != nil { wakeOrRest() }
-    if presence == .active { await house.say(.doubtful) }
+    if presence == .active { await house.say(.doubtful) } else { await house.endLooks() }
     try? await tellPresence()
   }
 

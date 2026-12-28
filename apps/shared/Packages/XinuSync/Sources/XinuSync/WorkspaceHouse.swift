@@ -98,9 +98,17 @@ extension Workspace {
   public func look(
     _ part: PartId, rev: Int, view: String, id: String
   ) async throws -> HouseLookAnswer {
+    guard let screen = house.lookScreen else { throw HouseError.notSent }
+    return try await look(part, rev: rev, view: view, id: id, screen: screen)
+  }
+
+  public func look(
+    _ part: PartId, rev: Int, view: String, id: String, screen: String
+  ) async throws -> HouseLookAnswer {
+    guard screen == house.lookScreen else { throw HouseError.notSent }
     let body: JSONObject = [
       "requestId": .string(id), "part": .string(part), "partRev": .integer(Int64(rev)),
-      "view": .string(view),
+      "view": .string(view), "lookScreen": .string(screen),
     ]
     return try JSONDecoder().decode(
       HouseLookAnswer.self, from: await once("POST /house/look", body, tapped: .now))

@@ -34,7 +34,9 @@
     @ObservationIgnored public var checked: Result<HousePart, HouseError> = .failure(.noWord)
     @ObservationIgnored public var checkedAt = SampleHouse.evening + 2000
     /// The looks at cameras that were asked for, those that were said to be open still, and those that were closed.
-    @ObservationIgnored public private(set) var looks: [(part: PartId, rev: Int, id: String)] = []
+    @ObservationIgnored public var lookScreen: String? = "foreground"
+    @ObservationIgnored public private(set) var looks:
+      [(part: PartId, rev: Int, id: String, screen: String)] = []
     @ObservationIgnored public private(set) var kepts: [String] = []
     @ObservationIgnored public private(set) var closed: [String] = []
     @ObservationIgnored public var looking: Result<HouseLookAnswer.Refused?, HouseError> =
@@ -107,15 +109,15 @@
     }
     public func putAway(candidate key: String) async throws { putAway.append(key) }
     public func frames(
-      of look: String, onLoss: @escaping @MainActor () -> Void
+      of look: String, onEnd: @escaping @MainActor (HouseFrame.Over?) -> Void
     ) -> AsyncStream<HouseFrame> {
-      feed.frames(of: look, onLoss: onLoss)
+      feed.frames(of: look, onEnd: onEnd)
     }
     public func show(_ frame: HouseFrame) { feed.show(frame) }
     public func look(
-      _ part: PartId, rev: Int, view: String, id: String
+      _ part: PartId, rev: Int, view: String, id: String, screen: String
     ) async throws -> HouseLookAnswer {
-      looks.append((part, rev, id))
+      looks.append((part, rev, id, screen))
       if let refused = try looking.get() { return HouseLookAnswer(refused: refused) }
       return HouseLookAnswer(id: id, until: lookUntil)
     }

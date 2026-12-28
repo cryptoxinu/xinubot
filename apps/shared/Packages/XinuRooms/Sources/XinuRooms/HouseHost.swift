@@ -20,9 +20,15 @@ public protocol HouseHost: AnyObject, Sendable {
   func pair(candidate: String?, code: String?, as op: UUID) async throws -> HousePairAnswer
   func putAway(candidate key: String) async throws
   func removeDevice(_ id: String) async throws -> HouseRemoveAnswer
+  /// The foreground session at the tap, before the request can wait.
+  var lookScreen: String? { get }
   /// What the look with this id shows. Listened to before the look is asked for.
-  func frames(of look: String, onLoss: @escaping @MainActor () -> Void) -> AsyncStream<HouseFrame>
-  func look(_ part: PartId, rev: Int, view: String, id: String) async throws -> HouseLookAnswer
+  func frames(
+    of look: String, onEnd: @escaping @MainActor (HouseFrame.Over?) -> Void
+  ) -> AsyncStream<HouseFrame>
+  func look(
+    _ part: PartId, rev: Int, view: String, id: String, screen: String
+  ) async throws -> HouseLookAnswer
   func lookTime() async -> Millis?
   func keepLooking(_ id: String) async throws
   func endLook(_ id: String) async
@@ -30,10 +36,11 @@ public protocol HouseHost: AnyObject, Sendable {
 
 extension Workspace: HouseHost {
   public var houseNews: AsyncStream<HouseNews> { house.news }
+  public var lookScreen: String? { house.lookScreen }
   public func frames(
-    of look: String, onLoss: @escaping @MainActor () -> Void
+    of look: String, onEnd: @escaping @MainActor (HouseFrame.Over?) -> Void
   ) -> AsyncStream<HouseFrame> {
-    house.frames(of: look, onLoss: onLoss)
+    house.frames(of: look, onEnd: onEnd)
   }
   public func keptHouse() async -> HouseView? { try? await store.house() }
   /// When it cannot be kept, the next start begins without tiles, and nothing else is lost.

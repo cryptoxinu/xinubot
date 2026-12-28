@@ -43,14 +43,20 @@ final class CameraLook {
   func begin(_ part: HousePart) {
     guard let camera = part.look, camera.picture else { return }
     end()
+    guard let screen = host.lookScreen else {
+      state = .over("The live connection isn’t ready. Tap once more.")
+      return
+    }
     let id = UUID().uuidString.lowercased()
     // It listens before it asks: a picture can come before the answer.
-    let frames = host.frames(of: id) { [weak self] in self?.close(id, .over(Self.lost)) }
+    let frames = host.frames(of: id) { [weak self] over in
+      self?.close(id, Self.state(after: over ?? .unseen))
+    }
     state = .opening
     now = (
       id,
       [
-        Task { await ask(id, part.id, camera.rev) },
+        Task { await ask(id, part.id, camera.rev, screen) },
         Task { await show(id, frames) },
       ]
     )
@@ -63,9 +69,10 @@ final class CameraLook {
     Task { [host] in await host.endLook(id) }
   }
 
-  private func ask(_ id: String, _ part: PartId, _ rev: Int) async {
+  private func ask(_ id: String, _ part: PartId, _ rev: Int, _ screen: String) async {
+    guard now?.id == id else { return }
     do {
-      let answer = try await host.look(part, rev: rev, view: view, id: id)
+      let answer = try await host.look(part, rev: rev, view: view, id: id, screen: screen)
       if let refused = answer.refused { return close(id, .over(Self.words(refused))) }
       guard answer.id == id, let until = answer.until, let at = await host.lookTime(), at >= 0
       else { return close(id, .over(Self.lost)) }

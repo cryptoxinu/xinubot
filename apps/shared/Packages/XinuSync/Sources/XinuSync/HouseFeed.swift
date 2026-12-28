@@ -20,9 +20,10 @@ public final class HouseFeed {
   private var listeners: [UUID: AsyncStream<HouseNews>.Continuation] = [:]
   private struct Look {
     let frames: AsyncStream<HouseFrame>.Continuation
-    let lost: @MainActor () -> Void
+    let ended: @MainActor (HouseFrame.Over?) -> Void
   }
   private var looks: [String: Look] = [:]
+  public private(set) var lookScreen: String?
 
   public init() {}
 
@@ -45,9 +46,18 @@ public final class HouseFeed {
   public func frames(
     of look: String, onLoss: @escaping @MainActor () -> Void = {}
   ) -> AsyncStream<HouseFrame> {
+    frames(of: look) { reason in
+      if reason == nil { onLoss() }
+    }
+  }
+
+  /// Playback must stop before a reader can drain buffered media. A lost stream has no end frame.
+  public func frames(
+    of look: String, onEnd: @escaping @MainActor (HouseFrame.Over?) -> Void
+  ) -> AsyncStream<HouseFrame> {
     let (stream, continuation) = AsyncStream.makeStream(
       of: HouseFrame.self, bufferingPolicy: .bufferingNewest(16))
-    looks[look] = Look(frames: continuation, lost: onLoss)
+    looks[look] = Look(frames: continuation, ended: onEnd)
     continuation.onTermination = { [weak self] _ in
       Task { @MainActor in self?.looks[look] = nil }
     }
@@ -56,17 +66,30 @@ public final class HouseFeed {
 
   /// A piece of a look that nobody listens to goes nowhere.
   public func show(_ frame: HouseFrame) {
-    looks[frame.look]?.frames.yield(frame)
-    if frame.over != nil { looks[frame.look]?.frames.finish() }
+    guard let over = frame.over else {
+      looks[frame.look]?.frames.yield(frame)
+      return
+    }
+    guard let look = looks.removeValue(forKey: frame.look) else { return }
+    look.ended(over)
+    look.frames.yield(frame)
+    look.frames.finish()
+  }
+
+  func foreground(_ screen: String) {
+    guard screen != lookScreen else { return }
+    endLooks()
+    lookScreen = screen
   }
 
   /// A new stream needs new taps, even when the device reconnects at once.
   public func endLooks() {
+    lookScreen = nil
     let ended = looks.values
     looks.removeAll()
     for look in ended {
       // Stop playback before a consumer can drain any buffered media.
-      look.lost()
+      look.ended(nil)
       look.frames.finish()
     }
   }

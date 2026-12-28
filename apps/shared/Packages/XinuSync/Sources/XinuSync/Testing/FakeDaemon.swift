@@ -2045,7 +2045,13 @@
 
     private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
       guard let hello = try? read(StreamHello.self, Data(text.utf8)) else {
-        if let frame = try? read(StreamPresence.self, Data(text.utf8)) { presence.append(frame) }
+        if let frame = try? read(StreamPresence.self, Data(text.utf8)) {
+          presence.append(frame)
+          if frame.presence == .active {
+            let screen = UUID().uuidString.lowercased()
+            socket.push(#"{"type":"ping","at":\#(now().millis),"lookScreen":"\#(screen)"}"#)
+          }
+        }
         // A client says this as soon as it is live.
         switch broken {
         case .closes: socket.end(TransportError.closed(4409))
