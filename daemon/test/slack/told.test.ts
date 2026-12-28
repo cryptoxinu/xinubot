@@ -174,10 +174,11 @@ test('digest.quiet_limit: the daemon reports a gap beyond the owner’s replies 
   assert.deepEqual(there.writes(), []);
 });
 
-for (const prior of ['first', 'later', 'gate']) {
+for (const prior of ['first', 'later', 'gate', 'reauthorized']) {
   test(`digest.untold_departure: a ${prior} run without a card retires only the former room`, async (t) => {
-    const { d, there, account, next, gathers, reads } = await digestRun(t);
+    const { d, there, account, next, gathers, reads, mayPost } = await digestRun(t);
     if (prior !== 'first') assert.equal(await gathers(), 'gated_out');
+    if (prior === 'reauthorized') await mayPost();
     const room = there.rooms.get('C0TEAM') ?? assert.fail();
     there.say(room.id, DANA, '<@U0SAM> Former room');
     const direct = there.say('D0DANA', DANA, 'Still unread');
@@ -220,3 +221,47 @@ for (const prior of ['first', 'later', 'gate']) {
     assert.equal(await gathers(), 'gated_out');
   });
 }
+
+test('digest.cancel_lookup: a cancelled run cannot retire a room from a late answer', async (t) => {
+  const { d, there, next, reads, gathers } = await digestRun(t);
+  assert.equal(await gathers(), 'gated_out');
+  const saved = () => d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/slack'");
+  const before = saved();
+  assert.equal(before.length, 1);
+  const room = there.rooms.get('C0TEAM') ?? assert.fail();
+  there.say(room.id, DANA, 'Still unread');
+  const release = Promise.withResolvers<void>();
+  let waiting = false;
+  next.push({
+    get events() {
+      there.before = async (method) => {
+        if (method !== 'users.conversations') return;
+        waiting = true;
+        await release.promise;
+      };
+      return reads.events;
+    },
+  });
+  const result = gathers();
+  try {
+    await until('membership lookup in the run', () => waiting);
+    assert.equal(saved().length, 2);
+    const run = d.rows("SELECT run_id FROM occurrences WHERE state = 'running' AND automation = 'slack'");
+    const id = String(run[0]?.['run_id']);
+    room.members = [DANA];
+    const stop = d.phone.change('POST', `/runs/${id}/cancel`);
+    await until('the cancellation to commit', () =>
+      d.rows("SELECT id FROM runs WHERE id = ? AND (state = 'cancelled' OR state_reason GLOB 'cancelling:*')", id)
+        .length === 1,
+    );
+    release.resolve();
+    await stop;
+    assert.equal(await result, 'skipped');
+    assert.equal(await d.settled(id), 'cancelled');
+    assert.deepEqual(saved(), before);
+    assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'digest'"), []);
+  } finally {
+    release.resolve();
+    there.mends();
+  }
+});
