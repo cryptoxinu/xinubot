@@ -111,10 +111,33 @@ const CONDITIONS = words(`
 /** A connective can last several words. "As" or "assim" alone need not introduce a condition. */
 const CONDITIONAL_PHRASE =
   /(?<!\p{L})(?:as\s+(?:soon|long)\s+as|(?:assim|logo)\s+que|(?:una|uma)\s+vez\s+que|en\s+cuanto|une\s+fois\s+que|una\s+volta\s+che)(?!\p{L})/iu;
-/** Approval can qualify the whole order even after a statement or a reported habit.
- * A mention of approval alone ("I received approval") says nothing about when to send. */
-const ON_APPROVAL =
-  /(?<!\p{L})(?:upon|on|pending|subject\s+to)\s+(?:(?:my|our|your|their|final|prior|written|explicit)\s+)*(?:approval|confirmation|permission|consent|clearance|sign[ -]?off)(?!\p{L})/iu;
+const APPROVAL = words('approval confirmation permission consent clearance signoff');
+const CONDITIONAL = words('upon pending awaiting');
+const SUBJECT = words('i we they he she you it');
+const ABOUT = words('agreed decided worked focused');
+const TOPIC_HEAD = words('criteria process procedures rules policy policies requirements guidelines standards');
+/** In "approval criteria", approval modifies a noun of its own. */
+const isTopic = (all: readonly string[], i: number): boolean =>
+  APPROVAL.has(all[i] ?? '') && TOPIC_HEAD.has(all[i + 1] ?? '');
+/** Read through the modifiers of an approval, whatever their number or wording.
+ * "We agreed on" introduces a topic. It cannot cancel a separate condition. */
+function hasApprovalCondition(raw: string): boolean {
+  return clausesOf(raw.replaceAll('&', ' and ')).some((clause) => {
+    const all = wordsIn(clause.replaceAll(/[-']/gu, ' '));
+    let link: 'condition' | 'topic' | undefined;
+    for (const [i, word] of all.entries()) {
+      const before = all[i - 1] ?? '';
+      if (CONDITIONAL.has(word) || (word === 'to' && before === 'subject')) link = 'condition';
+      if (word === 'on' && link !== 'condition') {
+        link = ABOUT.has(before) && SUBJECT.has(all[i - 2] ?? '') ? 'topic' : 'condition';
+      }
+      if (link === undefined || !(APPROVAL.has(word) || (word === 'off' && before === 'sign'))) continue;
+      if (link === 'condition' || !isTopic(all, i)) return true;
+      link = undefined;
+    }
+    return false;
+  });
+}
 /** "The second half of the game" ends there. In "the second half of the team agrees"
  * a verb follows, so it can still be a condition. */
 const ORDINAL =
@@ -137,7 +160,7 @@ const TOPIC =
 const qualifies = (raw: string): boolean =>
   hasTime(raw) ||
   CONDITIONAL_PHRASE.test(raw) ||
-  ON_APPROVAL.test(raw) ||
+  hasApprovalCondition(raw) ||
   ON_EVENT.test(raw) ||
   SENDER.test(raw.replaceAll(TOPIC, '$1'));
 
@@ -145,7 +168,8 @@ const qualifies = (raw: string): boolean =>
 function isAside(clause: string, l: Language): boolean {
   return isReserved(clause) || wordsIn(clause).some((w) => isTurn(w, l));
 }
-const clausesOf = (raw: string): string[] => raw.split(/[,;:–—()&]|\s-\s/u);
+// Keep a comma with the preceding clause. It may separate objects of the same verb.
+const clausesOf = (raw: string): string[] => raw.split(/(?<=,)|[;:–—()&]|\s-\s/u);
 const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
 
 /** An explicit role still chooses the sender in "help with my account as sender". */
@@ -186,10 +210,15 @@ const MODAL = words('will can could would should may might must');
 const VERB = words('work resume start stop arrive come go');
 
 /** The verb must finish the clause. In "email Will work notes" Will can still be a recipient. */
-function isStatement(all: readonly string[], after: number): boolean {
+function isStatement(all: readonly string[], after: number, following: string | undefined): boolean {
   const at = MAIL_NOUN.has(all[after] ?? '') ? after + 1 : after;
   const word = all[at] ?? '';
-  return PREDICATE.has(word) || (at + 2 === all.length && MODAL.has(word) && VERB.has(all[at + 1] ?? ''));
+  if (PREDICATE.has(word)) return true;
+  if (at + 2 !== all.length || !MODAL.has(word) || !VERB.has(all[at + 1] ?? '')) return false;
+  // "I got approval" starts its own clause. A bare noun after a comma can continue a list.
+  if (following === undefined) return true;
+  const [subject = '', verb = ''] = wordsIn(following);
+  return SUBJECT.has(subject) && (PREDICATE.has(verb) || verb === 'got' || verb.endsWith('ed'));
 }
 
 /** A second instruction can specify any time or condition. Recognise the act itself, even
@@ -199,8 +228,9 @@ export function isDispatch(raw: string, l: Language): boolean {
   // Like "and", "&" can start a new instruction or join the objects of one.
   // It cannot end "email Will work" while "travel receipts" still follows.
   const text = l === ENGLISH ? raw.replaceAll('&', ' and ') : raw;
-  return clausesOf(text).some((clause, index) => {
+  return clausesOf(text).some((clause, index, clauses) => {
     const all = wordsIn(clause);
+    const following = clause.endsWith(',') ? clauses[index + 1] : undefined;
     return all.some((word, i) => {
       const before = all[i - 1] ?? '';
       const chooses = word === 'use' && USE_SENDER.test(all.slice(i, i + 4).join(' '));
@@ -215,7 +245,7 @@ export function isDispatch(raw: string, l: Language): boolean {
       if (REFERENCE.has(next) || (l.its.has(next) && l.things.has(all[i + 2] ?? ''))) return true;
       const starts = l.joins.has(before) || (index > 0 && i === 0);
       if (!l.things.has(word)) return before === 'to' || starts;
-      return l === ENGLISH && starts && next !== '' && !isStatement(all, i + 1);
+      return l === ENGLISH && starts && next !== '' && !isStatement(all, i + 1, following);
     });
   });
 }
@@ -267,7 +297,11 @@ function isPhrase(
     !holdsBack(raw, receivers) &&
     !qualifies(raw) &&
     (isReminder || !isTurn(first, l) || (l.stops.has(first) && rest.length > 0)) &&
-    !rest.some((w, i) => isTurn(w, l) && !(habit && i === rest.length - 1)) &&
+    !rest.some((w, i) => {
+      // In "the revised approval process" the adjective belongs to the noun, not the act.
+      if (w === 'revised' && isTopic(rest, i + 1)) return false;
+      return isTurn(w, l) && !(habit && i === rest.length - 1);
+    }) &&
     // At the end of a dictated phrase ("Count me in"), a preposition has no detail to introduce.
     !rest.some((w, i) => l.detail.has(w) && !(isLed && i === rest.length - 1 && l.to.has(w)))
   );
