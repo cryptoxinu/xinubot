@@ -47,7 +47,7 @@ const SCHEMA = {
     attachments: {
       type: 'array',
       items: { type: 'object' },
-      description: 'Files in this chat by name and sha256. For X include a public description per picture.',
+      description: 'Chat file name, sha256 and public description for X.',
     },
     replaces: {
       type: 'object',
@@ -55,7 +55,7 @@ const SCHEMA = {
       required: ['draftId', 'rev'],
     },
     intent: { enum: ['review', 'send_if_allowed'] },
-    desk: { type: 'string', description: 'Trips tracker value; intent: review.' },
+    desk: { type: 'string', description: 'Trips value, review only' },
   },
   required: ['channel', 'recipients', 'brief'],
   additionalProperties: false,
@@ -236,7 +236,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Write to, tell or answer someone by mail, Slack or text, or post on X, in the owner's voice. Give only goal and facts. `conversation`: what to answer here.",
+      "Mail, Slack, text or X in the owner's voice. Goal and facts only. `conversation` reads this thread.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {

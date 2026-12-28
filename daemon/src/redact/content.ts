@@ -47,7 +47,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['variant', 'what'],
   ...['tested', 'changes', 'overlaps'],
   // Of a post on X: whom it answers or names, where its links lead, and what the card says of it.
-  ...['author', 'cashtags', 'follow', 'host', 'says'],
+  ...['author', 'cashtags', 'description', 'follow', 'host', 'says'],
   // Behind a result: where a task stands, with the name that it has from the owner's words.
   'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
