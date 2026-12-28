@@ -57,8 +57,8 @@ export interface Source {
 }
 export type Transport = 'playing' | 'paused' | 'changing';
 export interface Track {
-  /** Another one after "next". */
-  mark: string;
+  /** A follower reports its leader's URI and a placeholder track number. */
+  position: number | null;
   title?: string;
   by?: string;
 }
@@ -218,11 +218,12 @@ export class Player {
   async track(): Promise<Track> {
     const read = await this.#transport('GetPositionInfo');
     const [uri = '', n = ''] = [textOf(read, 'TrackURI'), textOf(read, 'Track')];
+    const position = /^\d+$/.test(n) && !uri.trim().startsWith(FOLLOWS) ? Number(n) : 0;
     const about = metaIn(textOf(read, 'TrackMetaData'));
     const [title, by] = [about && textOf(about, 'title'), about && textOf(about, 'creator')];
     const live = about && textOf(about, 'streamContent');
     return {
-      mark: `${n} ${uri}`,
+      position: Number.isSafeInteger(position) && position > 0 ? position : null,
       ...(live !== undefined && live.trim() !== ''
         ? { title: live }
         : title === undefined || title === '' || isAddress(title)

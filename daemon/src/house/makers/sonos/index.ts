@@ -111,6 +111,7 @@ class AlreadySkipped extends Error {
 
 /** Only a rule can resume the same request in another daemon. */
 export class RuleSkips {
+  /** Carry an existing reservation over to every member of the checked group. */
   readonly previous: (target: string, refs: readonly string[]) => SkipResult | undefined;
   /** Undefined only for the caller that reserved every member before its first write. */
   readonly claim: RuleSkips['previous'];
@@ -430,8 +431,8 @@ export class Sonos {
       };
       return (await isAlone()) ? 'confirmed' : this.#sure(() => p.standAlone(affected), isAlone);
     }
+    if (value === 'next') return this.#nextFor(p, ask, w);
     const { lead, source } = await this.#playbackGroup(p, ask);
-    if (value === 'next') return this.#nextFor(p, lead, ask, w);
     return this.#inTurn(`${lead.ref} plays`, () => this.#plays(p, lead, source, ask, w));
   }
   async #plays(p: Player, lead: Player, source: Source, ask: AskPlayer, w: Attempt): Promise<Said> {
@@ -477,9 +478,12 @@ export class Sonos {
     );
   }
 
-  #nextFor(p: Player, lead: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
+  async #nextFor(p: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
     const request = w.request ?? {};
     const rule = request instanceof RuleSkips ? request : undefined;
+    const { lead, refs: initial } = await this.#playbackGroup(p, ask, rule !== undefined);
+    // Even on a cache hit, a new member may carry this queue into the next retry.
+    const previous = rule?.previous(p.ref, initial);
     const skips = this.#skips.get(request) ?? new Map<string, Skip>();
     const last = skips.get(lead.ref);
     if (last !== undefined) {
@@ -489,8 +493,9 @@ export class Sonos {
         for (const [ref, name] of last.changes.unsure) w.changes.unsure.set(ref, name);
       });
       // Wait for an in-flight confirmation, but keep this room's own answer if two groups merged.
-      return rule === undefined ? shared : shared.then((result) => rule.previous(p.ref, [p.ref]) ?? result);
+      return rule === undefined ? shared : shared.then((result) => rule.previous(p.ref, initial) ?? result);
     }
+    if (previous !== undefined) return previous;
     let writing = false;
     let taken: SkipResult | undefined;
     const beforeWrite = (refs: readonly string[]): void => {
@@ -501,26 +506,25 @@ export class Sonos {
       writing = true;
     };
     const said = this.#inTurn<Said>(`${lead.ref} plays`, async () => {
-      const previous = rule?.previous(p.ref, [p.ref, lead.ref]);
-      if (previous !== undefined) {
-        // A former follower can inherit the queue. Check its claim to lead before sharing the result.
-        if (p.ref === lead.ref) await this.#group(p, lead);
-        return previous;
-      }
       // Some begin to play with it.
       const playing = (await lead.transport()) === 'playing';
       const refs = playing ? undefined : (await this.#group(p, lead)).refs;
       const check = () => this.#group(p, lead, refs);
       if (refs !== undefined) {
+        const found = rule?.previous(p.ref, refs);
+        if (found !== undefined) return found;
         const guarded: AskPlayer = (ref, q, what, affected) => {
           if (what === 'act') beforeWrite(refs);
           return ask(ref, q, what, affected);
         };
         await this.#allWithin(refs, guarded, w, check);
       }
-      const { mark } = await lead.track();
+      const before = await lead.track();
       const { affected, refs: members } = await check();
-      const isOther = async (): Promise<boolean> => (await lead.track()).mark !== mark;
+      const isOther = async (): Promise<boolean> => {
+        const after = await lead.track();
+        return before.position !== null && after.position !== null && after.position !== before.position;
+      };
       beforeWrite(members);
       const result = await this.#sure(
         () => lead.next(affected),
@@ -592,11 +596,12 @@ export class Sonos {
       throw new ConnectionError('bad_answer');
     return group;
   }
-  async #playbackGroup(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
+  async #playbackGroup(p: Player, ask: AskPlayer, checkLeader = false) {
     const playing = await leadOf(p, ask);
     // A follower can still name its former leader. Check before sharing even a completed Next.
-    if (playing.lead.ref !== p.ref || this.#notMine().length > 0) await this.#group(p, playing.lead);
-    return playing;
+    const check = checkLeader || playing.lead.ref !== p.ref || this.#notMine().length > 0;
+    const refs = check ? (await this.#group(p, playing.lead)).refs : [];
+    return { ...playing, refs };
   }
   #ours(refs: readonly string[]): void {
     const excluded = this.#notMine();

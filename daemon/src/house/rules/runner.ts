@@ -283,26 +283,29 @@ export class Runs {
 /** Any member can inherit the playing queue. Remember the whole checked group together before a write. */
 function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkips {
   const key = `house_next:${occurrence}`;
-  // A follower can keep the queue under a leader that joined later. Its own answer takes precedence.
-  const previous = (r: Reader, target: string, refs: readonly string[]) => {
-    const row = r
-      .prepare(
-        `SELECT room.value AS result FROM meta, json_each(meta.value) AS room
-         WHERE meta.key = ? AND room.key IN (SELECT value FROM json_each(?))
-         ORDER BY room.key = ? DESC, room.value = 'no_answer' DESC LIMIT 1`,
-      )
-      .get([key, JSON.stringify(refs), target]);
-    const result = row?.['result'];
-    return result === 'confirmed' || result === 'no_answer' ? result : undefined;
-  };
   const record = (t: Tx, refs: readonly string[], result: 'confirmed' | 'no_answer'): void => {
     t.prepare(
       `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
        ON CONFLICT (key) DO UPDATE SET value = json_patch(meta.value, excluded.value)`,
     ).run([key, JSON.stringify(Object.fromEntries(refs.map((ref) => [ref, result]))), clock.now()]);
   };
+  // An overlap can pass the queue on again. It carries the reservation, but proves nothing about
+  // a new room's own skip. Preserve each original answer, including one still awaiting readback.
+  const previous = (t: Tx, target: string, refs: readonly string[]) => {
+    const rows = t
+      .prepare(
+        `SELECT room.key AS ref, room.value AS result FROM meta, json_each(meta.value) AS room
+         WHERE meta.key = ? AND room.key IN (SELECT value FROM json_each(?))`,
+      )
+      .all([key, JSON.stringify(refs)]);
+    if (rows.length === 0) return undefined;
+    const known = new Map(rows.map((row) => [row['ref'], row['result']]));
+    const missing = refs.filter((ref) => !known.has(ref));
+    if (missing.length > 0) record(t, missing, 'no_answer');
+    return known.get(target) === 'confirmed' ? 'confirmed' : 'no_answer';
+  };
   return new RuleSkips(
-    (target, refs) => store().readTx((r) => previous(r, target, refs)),
+    (target, refs) => store().tx((t) => previous(t, target, refs)),
     (target, refs) =>
       store().tx((t) => {
         // Leaders have separate queues of commands. Check and reserve the whole group in one transaction.
