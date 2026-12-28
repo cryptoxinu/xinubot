@@ -4,17 +4,34 @@ import { type TestContext, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import type { HouseActAnswer, HouseCard, HousePairAnswer, HousePart, Json } from '@xinu/proto';
 import { FakeHousehold, type FakeSpeaker } from '../../../fakes/house/index.ts';
+import { insertRow } from '../../src/connections/rows.ts';
+import type { Connections } from '../../src/connections/service.ts';
+import type { XinuError } from '../../src/errors.ts';
+import { driverOf } from '../../src/house/accounts.ts';
+import { adoptFrom } from '../../src/house/adopting.ts';
+import { SONOS } from '../../src/house/makers/sonos/index.ts';
+import { ByNear } from '../../src/house/near-way.ts';
+import { givenUp } from '../../src/house/nears.ts';
+import type { NearSide } from '../../src/house/ports.ts';
 import { simulatedNear } from '../../src/house/simulated-host.ts';
+import { idMaker } from '../../src/ids.ts';
 import { app } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import { fakeHouse } from './support/fake-house.ts';
+import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
+
+/** What finds the speakers may have to start anew first, and on a busy machine that takes its time. */
+const HEALS_MS = 60_000;
 
 type Media = { play?: string; volume?: number; title?: string; radio?: boolean; with?: string[] };
 
-/** The daemon as it ships, at home with speakers that a test plays. */
-async function speakersAtHome(t: TestContext, ...names: string[]) {
-  const { d, home, leaves, comes } = await withHouse(t);
+/**
+ * The daemon at home with speakers that a test plays. `near`: what speaks to each of them. The first test has the program
+ * that ships, in a process for each speaker.
+ */
+async function speakersAtHome(t: TestContext, names: readonly string[], near: NearSide = nearHere()) {
+  const { d, home, leaves, comes } = await withHouse(t, [], near);
   const sonos = new FakeHousehold();
   t.after(sonos.close);
   const all = names.map((name) => sonos.speaker(name));
@@ -26,8 +43,8 @@ async function speakersAtHome(t: TestContext, ...names: string[]) {
   );
   const [first] = all as [FakeSpeaker];
   /** The owner taps one of them in the list of what is heard. */
-  const adds = async (): Promise<HousePairAnswer> => {
-    const body = { clientOpId: randomUUID(), proof: {}, candidate: keyOf(first) };
+  const adds = async (s = first): Promise<HousePairAnswer> => {
+    const body = { clientOpId: randomUUID(), proof: {}, candidate: keyOf(s) };
     for (;;) {
       const said = (await d.phone.call('POST', '/house/pair', body)) as unknown as HousePairAnswer;
       if (said.state !== 'pairing') return said;
@@ -43,7 +60,7 @@ async function speakersAtHome(t: TestContext, ...names: string[]) {
       .rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id")
       .map((c) => (JSON.parse(String(c['body'])) as HouseCard).line);
   return {
-    ...{ d, home, leaves, comes, sonos, all, adds, part, media, lines },
+    ...{ d, home, leaves, comes, sonos, all, keyOf, adds, part, media, lines },
     /** A tap on the tile. */
     async taps(s: FakeSpeaker, value: Json) {
       const said = await act<HouseActAnswer>(d, {
@@ -60,7 +77,7 @@ async function speakersAtHome(t: TestContext, ...names: string[]) {
 }
 
 test('daemon.house_speakers: one tap adds every room, and the four sentences move the music with no request to a model', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Living room');
+  const h = await speakersAtHome(t, ['Kitchen', 'Living room'], simulatedNear());
   const { d } = h;
   const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
   const heard = now(d).candidates.find((c) => c.key === `sonos:${kitchen.ref}`);
@@ -105,7 +122,7 @@ test('daemon.house_speakers: one tap adds every room, and the four sentences mov
 });
 
 test('daemon.house_speakers: a tile plays, skips, parts a room and is no louder than the owner allows', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Living room');
+  const h = await speakersAtHome(t, ['Kitchen', 'Living room']);
   const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
   h.sonos.joins(living, kitchen);
   await h.adds();
@@ -133,8 +150,69 @@ test('daemon.house_speakers: a tile plays, skips, parts a room and is no louder 
   await until('the later one counts', () => kitchen.volume === 22 && h.media(kitchen).volume === 22);
 });
 
+test('daemon.house_speakers: what plays along keeps to its own limit, each tap counts, and one on mute comes back no louder than it may', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Bath']);
+  const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.keepsGroup = true;
+  await h.adds();
+  await h.d.phone.change('PATCH', `/house/parts/${h.part(bath).id}`, { loudest: 20 });
+  h.sonos.joins(bath, kitchen);
+  for (const value of ['playing', 'radio']) {
+    Object.assign(kitchen, { play: 'STOPPED', volume: 80 });
+    bath.volume = 90;
+    assert.equal((await h.taps(kitchen, value))?.result, 'confirmed', value);
+    assert.deepEqual([kitchen.play, kitchen.volume, bath.volume], ['PLAYING', 50, 20], value);
+  }
+  Object.assign(kitchen, { play: 'STOPPED' });
+  Object.assign(bath, { volume: 90, lies: true });
+  const refused = await h.taps(kitchen, 'playing');
+  assert.deepEqual([refused?.result, kitchen.play], ['refused', 'STOPPED']);
+  assert.match(refused?.words ?? '', /^Bath speaker is too loud .* I started nothing\.$/);
+
+  h.sonos.parts(bath);
+  h.sonos.parts(kitchen);
+  const tracks = ['One', 'Two', 'Three', 'Four'].map((title) => ({ title }));
+  Object.assign(kitchen, { play: 'PLAYING', tracks, at: 0 });
+  const both = await Promise.all([h.taps(kitchen, 'next'), h.taps(kitchen, 'next')]);
+  assert.deepEqual([both.map((o) => o?.result), kitchen.at], [['confirmed', 'confirmed'], 2]);
+
+  Object.assign(bath, { volume: 90, muted: true, lies: false });
+  assert.equal((await h.taps(bath, { step: 1 }))?.result, 'confirmed');
+  assert.deepEqual([bath.volume, bath.muted], [20, false]);
+});
+
+test('daemon.house_speakers: two taps at once add them once, and one that is not theirs stays out with its household', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Living room']);
+  const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
+  const next = new FakeHousehold(2);
+  t.after(next.close);
+  const theirs = next.speaker('Next door');
+  next.speaker('Their hall');
+  for (const s of next.speakers) h.home.others.add(await next.on(s));
+  await h.d.host.port('house').find();
+  await until('they are heard as well', () =>
+    next.speakers.every((s) => now(h.d).candidates.some((c) => c.key === h.keyOf(s))),
+  );
+  const key = encodeURIComponent(h.keyOf(theirs));
+  await h.d.phone.change('PATCH', `/house/candidates/${key}`, { notMine: true });
+  const ends = await Promise.all([h.adds(kitchen), h.adds(living)]);
+  assert.deepEqual(
+    ends.map((e) => e.state),
+    ['added', 'added'],
+  );
+  const names = (): string[] =>
+    now(h.d)
+      .parts.map((p) => p.name)
+      .toSorted();
+  assert.deepEqual(names(), ['Kitchen speaker', 'Living room speaker']);
+  assert.equal((await app(h.d.phone).list()).accounts.length, 1);
+  await h.looks(kitchen);
+  assert.deepEqual(names(), ['Kitchen speaker', 'Living room speaker']);
+  assert.deepEqual(theirs.asked, [], 'it was asked nothing');
+});
+
 test('daemon.house_speakers: what others change in the app of the maker, a new name, a pulled plug and another network heal by themselves', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Bath');
+  const h = await speakersAtHome(t, ['Kitchen', 'Bath']);
   const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
   await h.adds();
   const { id } = h.part(kitchen);
@@ -156,7 +234,7 @@ test('daemon.house_speakers: what others change in the app of the maker, a new n
 
   // It has power again, at another port. Nobody taps anything.
   h.home.others.add(await h.sonos.on(kitchen));
-  await until('its tile is right again', () => h.part(kitchen).reach === 'ok');
+  await until('its tile is right again', () => h.part(kitchen).reach === 'ok', HEALS_MS);
   assert.equal((await h.taps(kitchen, 'playing'))?.result, 'confirmed');
 
   // Away from home nothing is sent to anything, and back at home it goes on.
@@ -170,11 +248,11 @@ test('daemon.house_speakers: what others change in the app of the maker, a new n
   assert.equal(kitchen.asked.length, length);
   h.comes();
   await until('the server is at home', () => now(h.d).place === 'here');
-  await until('the tile is right', () => h.part(kitchen).reach === 'ok');
+  await until('the tile is right', () => h.part(kitchen).reach === 'ok', HEALS_MS);
 });
 
 test('daemon.house_speakers: silence of all of them adds nothing, and taking them away in Connections leaves no part and no question', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen');
+  const h = await speakersAtHome(t, ['Kitchen']);
   const [kitchen] = h.all as [FakeSpeaker];
   kitchen.isShut = true;
   const none = await h.adds();
@@ -190,6 +268,62 @@ test('daemon.house_speakers: silence of all of them adds nothing, and taking the
   await until('it can be added again', () =>
     now(h.d).candidates.some((c) => c.key === `sonos:${kitchen.ref}`),
   );
+});
+
+test('house.sonos.left: whoever leaves home while the speakers are asked has heard silence, and no account has failed', async (t) => {
+  const asked: PromiseWithResolvers<never>[] = [];
+  t.mock.method(ByNear.prototype, 'ask', () => {
+    const one = Promise.withResolvers<never>();
+    asked.push(one);
+    return one.promise;
+  });
+  const failures: string[] = [];
+  const connections = {
+    use: (_: string, __: string, fn: (c: unknown, s: AbortSignal) => Promise<unknown>) =>
+      fn({}, new AbortController().signal),
+    noteSync: () => undefined,
+    reportFailure: (_: string, reason: string) => void failures.push(reason),
+  } as unknown as Connections;
+  const h = await fakeHouse(t, { near: simulatedNear(), connections: () => connections });
+  const newId = idMaker(h.clock);
+  const account = newId('acc');
+  h.store.tx((x) => {
+    const now = h.clock.now();
+    insertRow(x, h.clock, {
+      ...{ id: account, space: 'personal', kind: 'house_maker', label: 'Sonos', state: 'ok', config: {} },
+      connection: { service: 'house_maker.sonos', inForce: 1, since: now, deadlines: [] },
+    });
+    adoptFrom(
+      x,
+      { account, driver: driverOf(SONOS), maker: 'Sonos', limits: {}, kind: 'speaker', isNear: true },
+      [
+        {
+          ...{ ref: 'RINCON_00000000010101400', name: 'Kitchen speaker', abilities: ['media'] },
+          ...{ answers: true, states: [] },
+        },
+      ],
+      { now, newId },
+    );
+  });
+  const accounts = h.house.accounts ?? assert.fail('no maker accounts');
+  const ask = async (): Promise<{ said: Promise<string> }> => {
+    const { length } = asked;
+    const said = accounts.read(account).then(
+      () => 'an answer',
+      (e: unknown) => (e as XinuError).code as string,
+    );
+    await until('it is asked', () => asked.length > length);
+    return { said };
+  };
+  // The same silence at home is one of the account.
+  const here = await ask();
+  asked.at(-1)?.reject(givenUp());
+  assert.deepEqual([await here.said, failures], ['house_no_answer', ['server_unreachable']]);
+  const left = await ask();
+  h.host.moves('cafe');
+  asked.at(-1)?.reject(givenUp());
+  assert.match(await left.said, /^house_(?:away|not_home)$/);
+  assert.deepEqual(failures, ['server_unreachable'], 'nothing more is said of the account');
 });
 
 for (const isOpen of [false, true])

@@ -36926,7 +36926,7 @@ return errors === 0;
 }
 
 const checkHousePart = validate795;
-const schema318 = {"type":"object","additionalProperties":false,"required":["id","device","name","nameBy","kind","icon","abilities","state","reach","since","class","choice","limits","leaveAlone","order"],"properties":{"id":{"$ref":"#/$defs/PartId"},"device":{"$ref":"#/$defs/DeviceId"},"name":{"type":"string","maxLength":64},"nameBy":{"type":"string","enum":["device","owner"]},"kind":{"$ref":"#/$defs/HouseKind"},"icon":{"type":"string","maxLength":40},"abilities":{"type":"array","items":{"$ref":"#/$defs/HouseAbility"},"maxItems":13},"state":{"type":"array","items":{"$ref":"#/$defs/HouseState"},"maxItems":13},"reach":{"$ref":"#/$defs/HouseReach"},"since":{"$ref":"#/$defs/Millis"},"class":{"$ref":"#/$defs/HouseClass"},"choice":{"type":"string","enum":["always","ask","never"]},"limits":{"$ref":"#/$defs/HouseLimits"},"leaveAlone":{"type":"boolean"},"order":{"type":"integer","minimum":0,"maximum":9007199254740991},"room":{"$ref":"#/$defs/RoomId"},"link":{"$ref":"#/$defs/HouseLinkId"},"runs":{"type":"string","maxLength":40},"asked":{"$ref":"#/$defs/HouseSetting"},"untried":{"type":"boolean"}}};
+const schema318 = {"type":"object","additionalProperties":false,"required":["id","device","name","nameBy","kind","icon","abilities","state","reach","since","class","choice","limits","leaveAlone","order"],"properties":{"id":{"$ref":"#/$defs/PartId"},"device":{"$ref":"#/$defs/DeviceId"},"name":{"type":"string","maxLength":64},"nameBy":{"type":"string","enum":["device","owner"]},"kind":{"$ref":"#/$defs/HouseKind"},"icon":{"type":"string","maxLength":40},"abilities":{"type":"array","items":{"$ref":"#/$defs/HouseAbility"},"maxItems":13},"state":{"type":"array","items":{"$ref":"#/$defs/HouseState"},"maxItems":13},"reach":{"$ref":"#/$defs/HouseReach"},"since":{"$ref":"#/$defs/Millis"},"class":{"$ref":"#/$defs/HouseClass"},"choice":{"type":"string","enum":["always","ask","never"]},"limits":{"$ref":"#/$defs/HouseLimits"},"leaveAlone":{"type":"boolean"},"order":{"type":"integer","minimum":0,"maximum":9007199254740991},"room":{"$ref":"#/$defs/RoomId"},"link":{"$ref":"#/$defs/HouseLinkId"},"runs":{"type":"string","maxLength":40},"asked":{"$ref":"#/$defs/HouseSetting"},"untried":{"type":"boolean"},"ofAccount":{"type":"boolean"}}};
 const schema319 = {"type":"object","additionalProperties":false,"required":["ability","value"],"properties":{"ability":{"$ref":"#/$defs/HouseAbility"},"value":{"maxSize":500}}};
 
 function validate807(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -37344,6 +37344,19 @@ var valid0 = _errs32 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.ofAccount !== undefined){
+const _errs34 = errors;
+if(typeof data.ofAccount !== "boolean"){
+validate795.errors = [{instancePath:instancePath+"/ofAccount",schemaPath:"#/properties/ofAccount/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs34 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

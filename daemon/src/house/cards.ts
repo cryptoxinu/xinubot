@@ -43,10 +43,16 @@ export const labelsOf = (
 };
 
 /** What plays has a title that a station or a service wrote. */
-const namesTitle = ({ state = [] }: Partial<Pick<PartRow, 'state'>>): boolean => {
-  const told = stateOf(state, 'media')?.value;
-  return typeof told === 'object' && told !== null && ('title' in told || 'by' in told);
-};
+const namesTitle = ({ state = [] }: Partial<Pick<PartRow, 'state'>>): boolean =>
+  hasTitle(stateOf(state, 'media')?.value);
+/** The same of one value, as the log and a card keep it from before. */
+export const hasTitle = (told: Value | undefined): boolean =>
+  typeof told === 'object' && told !== null && ('title' in told || 'by' in told);
+/** Those that a sentence of ours calls by name. What they are does not stand in it, so of that nothing counts here. */
+export const calledIn = (text: string, parts: readonly PartRow[]): Pick<PartRow, 'nameBy' | 'via'>[] =>
+  parts
+    .filter((p) => p.name !== '' && text.includes(p.name))
+    .map(({ nameBy, via }) => ({ nameBy, ...(via === undefined ? {} : { via }) }));
 
 /** What a part is, in one word or two. */
 const SHOWN: readonly Ability[] = [
@@ -92,10 +98,12 @@ export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: L
   const rooms = readRoomRows(r);
   const undo = c.undo === undefined || c.undo.before.length === 0 ? undefined : c.undo;
   const line = c.line.slice(0, LONGEST);
+  const isTainted = c.taintSource !== undefined || undo?.before.some((b) => hasTitle(b.value)) === true;
   return {
     // For an app that does not know the kind yet.
     fallback: line,
-    labels: labelsOf(parts, c.taintSource !== undefined, {
+    // What plays along is named in its line and has no tile on it.
+    labels: labelsOf([...parts, ...calledIn(line, all)], isTainted, {
       space: c.space,
       rooms: rooms.filter((x) => line.includes(x.name) || parts.some((p) => p.room === x.id)),
     }),

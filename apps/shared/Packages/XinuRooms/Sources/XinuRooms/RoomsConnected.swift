@@ -109,8 +109,8 @@ extension RoomsModel {
         let room = roomName(of: part) ?? "No room yet"
         return Connected(
           id: part.device, name: part.name,
-          line: part.isSpeaker ? "\(room) · remove it in Connections" : room,
-          symbol: HouseIcon.symbol(part), warning: Self.leaves, isOfAccount: part.isSpeaker)
+          line: part.ofAccount == true ? "\(room) · remove it in Connections" : room,
+          symbol: HouseIcon.symbol(part), warning: Self.leaves, isOfAccount: part.ofAccount == true)
       }
       // They have not said what they are, so they have no tile.
       + bare.map { device in

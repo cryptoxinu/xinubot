@@ -233,6 +233,16 @@ export const NO_STATION =
 export const NOTHING_LINED_UP =
   'Nothing is lined up there. Start something in the Sonos app, or ask me for the radio.';
 
+/** One that plays along and that the house has no name for. */
+export const ANOTHER_SPEAKER = 'Another speaker';
+/** Speakers that play along and may be too loud for what was asked. It says what was not done, and why. */
+export function notTurnedDown(tooLoud: readonly string[], unheard: readonly string[]): string {
+  const loud = `${listed(tooLoud)} ${tooLoud.length === 1 ? 'is' : 'are'} too loud and did not get quieter`;
+  const silent = `${listed(unheard)} ${unheard.length === 1 ? 'plays' : 'play'} along and did not say how loud ${unheard.length === 1 ? 'it is' : 'they are'}`;
+  const why = [...(tooLoud.length === 0 ? [] : [loud]), ...(unheard.length === 0 ? [] : [silent])];
+  return `${why.join(', and ')}. So I started nothing.`;
+}
+
 export const noAnswer = (what: string): string => `${what} did not answer.`;
 export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
 

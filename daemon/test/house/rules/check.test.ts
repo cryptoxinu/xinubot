@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Json } from '@xinu/proto';
 import { NO_PLACE, ONLY_ON_ARRIVAL, checkRule, plainRule } from '../../../src/house/rules/check.ts';
 import { overlaps, touchWords } from '../../../src/house/rules/overlap.ts';
 import { allTargets } from '../../../src/house/rules/reach.ts';
@@ -49,6 +50,23 @@ test('house.rules.check: what is wrong is told of the member that was meant, wit
     assert.equal(fault?.field, field, JSON.stringify(rule));
     assert.match(fault.what, what);
   }
+});
+
+test('house.rules.check: nobody waits for what a speaker never stands at, and it may still be asked of it', () => {
+  const plays = ['next', 'radio', 'together', 'step'] as const;
+  const house = {
+    ...h,
+    parts: h.parts.map((p) => (p.id === ID.RADIO ? { ...p, limits: { plays: [...plays] } } : p)),
+  };
+  const faultOf = (is: Json): string | undefined =>
+    checkRule({ when: { state: ID.RADIO, ability: 'media', is }, do: [ON] }, house)[0]?.field;
+  for (const is of ['next', { step: 1 }]) {
+    assert.equal(faultOf(is), 'when.is', JSON.stringify(is));
+    const asks = { when: SET, do: [{ part: ID.RADIO, ability: 'media', value: is }] };
+    assert.deepEqual(checkRule(asks, house), [], JSON.stringify(is));
+  }
+  for (const is of ['playing', 'paused', 'radio', 'alone', { volume: 20 }])
+    assert.equal(faultOf(is), undefined, JSON.stringify(is));
 });
 
 test('house.rules.check: nothing that needs a signature is taken, whatever holds it', () => {
