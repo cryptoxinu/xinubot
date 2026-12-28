@@ -95,6 +95,8 @@ async function rooms(t: TestContext, together = true) {
     lost.clear();
     const again = await start(false);
     await again.host.need('houseRules');
+    // The mocked speakers can answer before the simulated house process has finished starting.
+    await again.host.port('house').keeper.settle();
     // At startup the scheduler can be ahead of the house. Let its retries finish before counting writes.
     await until(
       'the restarted occurrence finishes',
