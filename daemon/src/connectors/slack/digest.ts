@@ -87,7 +87,7 @@ interface Made {
 
 export class SlackUnread {
   readonly #p: DigestParts;
-  readonly #kept = new Map<string, { account: string; looked: Looked[]; names: Map<string, string> }>();
+  readonly #kept = new Map<string, { account: string; made: Made }>();
 
   constructor(p: DigestParts) {
     this.#p = p;
@@ -227,7 +227,7 @@ export class SlackUnread {
       };
     }
     state.isNews = true;
-    this.#keep(state, looked, names);
+    this.#keep(state, built);
     const labels: Labels = {
       ...{ spaces: [space], private: true, untrusted: true },
       privateSources: [...new Set(looked.map(({ of }) => sourceRef(a.id, of.id)))],
@@ -304,8 +304,23 @@ export class SlackUnread {
       return {a, closed};
     });
     const {a, closed} = current();
-    const there = this.#kept.get(state.id);
-    const looked = there?.looked ?? await slack.at(a, async (c) => {
+    const there = this.#kept.get(state.id)?.made;
+    if (there !== undefined) {
+      if (closed.size === 0) return there;
+      const visible = (thread: Ranked) => !closed.has(thread.channelId);
+      const omittedBy = Object.fromEntries(Object.entries(there.cut.omittedBy).filter(([id]) => !closed.has(id)));
+      const cut = {
+        given: there.cut.given.filter(visible),
+        written: there.cut.written.filter(visible),
+        omittedBy,
+        omitted: Object.values(omittedBy).reduce((sum, n) => sum + n, 0),
+      };
+      const names = new Map([...there.names].filter(([id]) => !closed.has(id)));
+      const made = fromCut({...state, unreadable: [...new Set([...state.unreadable, ...closed])]}, cut, names);
+      this.#keep(state, made);
+      return made;
+    }
+    const looked = await slack.at(a, async (c) => {
       const all: Looked[] = [];
       for (const [id, ranges] of Object.entries(state.made)) {
         if (closed.has(id)) continue;
@@ -323,15 +338,15 @@ export class SlackUnread {
     });
     const blocked = current().closed;
     const visible = looked.filter(({of}) => !blocked.has(of.id));
-    const names = there?.names ?? new Map(visible.map(({of}) => [of.id, of.name]));
-    for (const id of blocked) names.delete(id);
-    this.#keep(state, visible, names);
-    return build({...state, unreadable: [...state.unreadable, ...blocked]}, visible, names);
+    const names = new Map(visible.map(({of}) => [of.id, of.name]));
+    const made = build({...state, unreadable: [...new Set([...state.unreadable, ...blocked])]}, visible, names);
+    this.#keep(state, made);
+    return made;
   }
-  #keep(state: State, looked: Looked[], names: Map<string, string>): void {
+  #keep(state: State, made: Made): void {
     for (const old of [...this.#kept.keys()].slice(0, Math.max(0, this.#kept.size - MOST_KEPT + 1)))
       this.#kept.delete(old);
-    this.#kept.set(state.id, { account: state.account, looked, names });
+    this.#kept.set(state.id, { account: state.account, made });
   }
 
   /** What the model said of these messages, held against what code knows of them (rule 14). */
@@ -366,7 +381,9 @@ export class SlackUnread {
 
 function build(state: State, looked: readonly Looked[], names: Map<string, string>): Made {
   const all: Ranked[] = looked.flatMap(({ of, news }) => threadsOf(of, state.account, news));
-  const cut = capped(all);
+  return fromCut(state, capped(all), names);
+}
+function fromCut(state: State, cut: Cut, names: Map<string, string>): Made {
   const input: DigestInput = { id: state.id, omitted: cut.omitted, items: itemsOf(state.account, cut) };
   return {
     ...{ cut, input, names },
