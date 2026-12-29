@@ -91,6 +91,72 @@ test('redaction.migration: every job and every card survives with its place, its
   });
 });
 
+test('redaction.migration_0302: every kind of card through 0301 keeps its rowid, columns, indexes and trigger', (t) => {
+  const shipped = shippedMigrations();
+  const change = shipped.find((m) => m.name === '0302_cards_of_files_and_documents.sql');
+  assert.ok(change);
+  const earlier = shipped.filter((m) => m.version <= 301);
+  // On a branch without 0238 yet, give the table of 0110 the one extra kind that 0238 adds.
+  const hasFinds = earlier.some((m) => m.name === '0238_finds.sql');
+  const prior = earlier.map((m) =>
+    !hasFinds && m.name === '0110_calls.sql'
+      ? { ...m, sql: m.sql.replace("'secret_form', 'call'", "'secret_form', 'call', 'find'") }
+      : m,
+  );
+  const kinds = [
+    'text',
+    'question',
+    'draft',
+    'approval',
+    'file',
+    'progress',
+    'table',
+    'trip',
+    'digest',
+    'challenge',
+    'sign_in',
+    'proposal',
+    'grant_renewal',
+    'notice',
+    'model_picker',
+    'view',
+    'house',
+    'mandate',
+    'reminder',
+    'files',
+    'errand',
+    'screen_help',
+    'secret_form',
+    'call',
+    'find',
+  ];
+  // A second home gets the document and folder changes late. Neither depends on a kind of card.
+  for (const late of [false, true]) {
+    const migrations = prior.filter((m) => !late || (m.version !== 226 && m.version !== 286));
+    const old = tempStore(t, { migrations });
+    const thread = old.thread();
+    const before = old.raw((db) => {
+      putCard(db, 1, thread, 'text');
+      for (const [i, kind] of kinds.entries()) putCard(db, 100 - i, thread, kind);
+      db.exec('DELETE FROM cards WHERE created_at = 1');
+      for (const kind of MINE) assert.throws(() => putCard(db, 2, thread, kind), /CHECK/);
+      return tableOf(db, 'cards');
+    });
+    tempStore(t, { dir: old.dir, migrations: [...migrations, change] }).raw((db) => {
+      assert.deepEqual(tableOf(db, 'cards'), before);
+      for (const [i, kind] of MINE.entries()) putCard(db, 200 + i, thread, kind);
+      assert.deepEqual(rows(db, 'PRAGMA foreign_key_check'), []);
+    });
+    tempStore(t, { dir: old.dir, migrations: [...prior, change] }).raw((db) => {
+      assert.deepEqual(
+        rows(db, 'SELECT kind FROM cards ORDER BY rowid'),
+        [...kinds, ...MINE].map((kind) => ({ kind })),
+      );
+      assert.deepEqual(rows(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    });
+  }
+});
+
 test('redaction.migration_late: a home that has had every other migration takes them, with its cards', (t) => {
   const shipped = shippedMigrations();
   const isMine = ({ name }: { name: string }): boolean =>
