@@ -121,8 +121,6 @@ struct TextOrdersList: View {
   let workspace: Workspace
   let stage: Stage
   let orders: TextOrders
-  @State private var busy = false
-  @State private var problem: String?
 
   /// Show the renewal on the existing order until it ends, then on its own.
   private var shown: [TextWorkCard] {
@@ -130,15 +128,18 @@ struct TextOrdersList: View {
       orders.cards.compactMap { workspace.renewal(of: $0, among: orders.cards)?.order.orderId })
     return orders.cards.filter {
       $0.state == .active || $0.state == .ending
-        || (orders.needsReview($0) && !paired.contains($0.order.orderId))
+        || ($0.state == .pending && !paired.contains($0.order.orderId))
     }
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       let cards = shown
-      if !cards.isEmpty || problem != nil || orders.couldNotRead {
+      if !cards.isEmpty || orders.couldNotRead || orders.unlistedStop != nil {
         GroupLabel("Texts while the app is closed")
+      }
+      if let stop = orders.unlistedStop {
+        status(stop).padding(.horizontal, Space.page)
       }
       if orders.couldNotRead {
         NoteLine(
@@ -146,10 +147,9 @@ struct TextOrdersList: View {
           text: Text("Your Mac couldn’t show the latest text orders."), tint: Tint.danger
         )
         .padding(.horizontal, Space.page)
+      }
+      if orders.couldNotRead || orders.unlistedStop == .retry {
         WordButton("Check again", .ink, id: "text_order.refresh") { Task { await read() } }
-          .padding(.horizontal, Space.page)
-      } else if let problem {
-        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
           .padding(.horizontal, Space.page)
       }
       ForEach(cards, id: \.order.orderId) { card in row(card) }
@@ -158,34 +158,45 @@ struct TextOrdersList: View {
   }
 
   private func row(_ card: TextWorkCard) -> some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      if card.state == .pending {
-        Text(verbatim: orders.explanation(card)).font(Letters.message.medium)
+    let stop = orders.stopState(card)
+    return VStack(alignment: .leading, spacing: Space.xs) {
+      SignedFact("Signing device", card.order.deviceId)
+      if card.state == .pending, stop == nil {
+        Text(
+          verbatim: orders.needsReview(card) ? orders.explanation(card) : "Waiting for a signature."
+        )
+        .font(Letters.message.medium)
       }
       if let terms = TextWorkTerms(card.order) {
         TextOrderDetails(terms: terms)
-        if card.state == .pending {
+        if orders.needsReview(card) {
           TextOrderReview(card: card, stage: stage)
-        } else if let next = workspace.renewal(of: card, among: orders.cards) {
+        } else if let next = workspace.renewal(of: card, among: orders.cards),
+          orders.needsReview(next)
+        {
           Text(verbatim: orders.explanation(next)).font(Letters.second)
           TextOrderReview(card: next, stage: stage)
         }
       } else {
         Text("The words or recipients could not be verified.").foregroundStyle(Tint.danger)
       }
-      if card.state == .ending {
-        Text("Waiting for your Mac to confirm it has stopped.").font(Letters.second)
-      }
-      if card.state != .pending {
-        WordButton(
-          card.state == .ending ? "Try again" : "Take back", .danger, id: "text_order.revoke"
-        ) {
-          takeBack(card)
-        }
+      if let stop { status(stop) }
+      WordButton(stop == .retry ? "Try again" : "Take back", .danger, id: "text_order.revoke") {
+        takeBack(card)
       }
     }
-    .disabled(busy || !workspace.link.isLive || orders.busy.contains(card.order.messageId))
+    .disabled(stop == .sending || !workspace.link.isLive)
     .padding(.horizontal, Space.page).padding(.top, Space.m)
+  }
+
+  @ViewBuilder private func status(_ stop: TextOrders.StopState) -> some View {
+    switch stop {
+    case .sending:
+      Text("Stopping… Waiting for your Mac to confirm.").font(Letters.second)
+    case .retry:
+      Text("Your Mac hasn’t confirmed that the texts have stopped.")
+        .font(Letters.second).foregroundStyle(Tint.danger)
+    }
   }
 
   private func read() async {
@@ -195,16 +206,12 @@ struct TextOrdersList: View {
   }
 
   private func takeBack(_ card: TextWorkCard) {
-    guard !busy else { return }
-    busy = true
     Task {
-      defer { busy = false }
       do {
         try await workspace.takeBackText(card)
-        problem = nil
         await read()
       } catch {
-        problem = "Your Mac hasn’t confirmed that the texts have stopped. \(Words.problem(error))"
+        if orders.stopState(card) == nil { stage.problem = Words.problem(error) }
       }
     }
   }

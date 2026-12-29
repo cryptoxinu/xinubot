@@ -91,8 +91,9 @@ public final class Workspace {
   @ObservationIgnored var isAskingOwner = false
   /// Nil in a try-out, where nobody signs and nothing is done.
   public let lock: AppLock?
-  /// R-734 stays off until the app, daemon and Host have been reviewed together.
-  public internal(set) var textOrders: TextOrders? = TextOrders.enabled ? TextOrders() : nil
+  /// An owner can always inspect and stop an existing order. Signing waits for the joint review.
+  public let textOrders: TextOrders
+  public var textSigning: TextOrders? { textOrders.signingEnabled && !isTryOut ? textOrders : nil }
 
   /// The stage of a sign-in at a site that still waits for something of this device (`SiteSignIn.swift`).
   @ObservationIgnored var openSignIn: String?
@@ -211,6 +212,7 @@ public final class Workspace {
     alarms = platform.alarms
     self.clock = clock
     deviceId = identity.deviceId
+    textOrders = TextOrders(device: identity.deviceId)
     self.hasHost = hasHost
     approving =
       isTryOut ? .tryOut : Approving(platform.keys, identity.keys, isBarred: hasHost())
@@ -1396,7 +1398,7 @@ public final class Workspace {
           }
         }
         if case .automation(let routine) = asked, allCount {
-          textOrders?.approved(routine.items)
+          textSigning?.approved(routine.items)
         }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }

@@ -49,11 +49,9 @@ struct LockPage: View {
         if let lock {
           if lock.isOn { settings(lock) }
           pages(lock)
-          if let orders = workspace.textOrders {
-            TextOrdersList(workspace: workspace, stage: stage, orders: orders)
-          }
-          if lock.isOn { closed(lock) }
         }
+        TextOrdersList(workspace: workspace, stage: stage, orders: workspace.textOrders)
+        if let lock, lock.isOn { closed(lock) }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     } buttons: {

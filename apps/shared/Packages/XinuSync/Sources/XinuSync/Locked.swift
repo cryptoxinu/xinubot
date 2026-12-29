@@ -226,7 +226,7 @@ extension Workspace {
     guard let lock else { return }
     switch word {
     case .proved(let item, let taken):
-      textOrders?.accepted(item, as: taken, at: now().millis)
+      textSigning?.accepted(item, as: taken, at: now().millis)
     case .wantsTheOwner(let session):
       lock.forget(session: session)
       // It may be news to this app that there is a lock, or that there is none any more.

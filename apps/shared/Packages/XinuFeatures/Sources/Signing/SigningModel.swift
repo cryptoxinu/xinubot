@@ -559,7 +559,10 @@ final class SigningModel {
     await readLimits()
     switch item.request {
     case .textOrder(let card):
-      guard card.state == .pending, let terms = TextWorkTerms(card.order) else {
+      guard workspace.textSigning?.canSign(card) == true else {
+        return refuse("This order can’t be signed here.")
+      }
+      guard let terms = TextWorkTerms(card.order) else {
         return refuse("The words or recipients could not be verified. Open the order again.")
       }
       let order = Content.textOrder(card, terms)
@@ -982,7 +985,9 @@ final class SigningModel {
     case .mandate(let sheets, _): return !sheets.isEmpty
     case .errand(let errand): return errand.record.limit.until > workspace.now().millis
     case .call(let call): return call.sheet.until > workspace.now().millis
-    case .textOrder(let card, _): return card.order.expiresAt > workspace.now().millis
+    case .textOrder(let card, _):
+      return workspace.textSigning?.canSign(card) == true
+        && card.order.expiresAt > workspace.now().millis
     case .limits(let limits): return !limits.isEmpty
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.

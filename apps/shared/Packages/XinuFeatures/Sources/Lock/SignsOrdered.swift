@@ -37,7 +37,7 @@ final class OrderedSigner {
   /// Share the signing queue with ordinary cards. A missed answer or a cancelled look leaves
   /// the normal draft for the owner. Neither a timer nor a background task tries again.
   func takeTexts() {
-    guard let orders = workspace.textOrders, workspace.link.isLive else { return }
+    guard let orders = workspace.textSigning, workspace.link.isLive else { return }
     let before = work
     work = Task { [weak self] in
       await before?.value
@@ -51,8 +51,7 @@ final class OrderedSigner {
         }
         return
       }
-      for card in orders.cards where card.ordered && card.state == .pending && card.renewal != true
-      {
+      for card in orders.cards where card.ordered && orders.canSign(card) && card.renewal != true {
         guard self.isOpen() else { return }
         guard let terms = TextWorkTerms(card.order),
           StrangeAddress.all(in: terms.destinations.flatMap(\.participants).joined(separator: "\n"))
@@ -121,14 +120,14 @@ struct SignsOrdered: ViewModifier {
         guard isReady else { return }
         for await cards in workspace.store.observeOrdered() { signer.take(cards) }
       }
-      .onChange(of: workspace.textOrders?.changes) { if canReadTexts { signer.takeTexts() } }
-      .onChange(of: workspace.textOrders == nil ? 0 : workspace.news.textOrders) {
+      .onChange(of: workspace.textSigning?.changes) { if canReadTexts { signer.takeTexts() } }
+      .onChange(of: workspace.textSigning == nil ? 0 : workspace.news.textOrders) {
         if canReadTexts { signer.takeTexts() }
       }
   }
 
   private var canReadTexts: Bool {
-    workspace.textOrders != nil && isFront && scenePhase == .active && stage.signing == nil
+    workspace.textSigning != nil && isFront && scenePhase == .active && stage.signing == nil
       && workspace.isAttended && workspace.link.isLive
   }
 

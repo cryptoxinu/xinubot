@@ -367,8 +367,8 @@ import XinuVerify
   func aPendingOrderAfterRestartUsesOneSheetForAllRecipientsAndTimes(changed: Bool) async throws {
     let it = try await scene()
     await openApp(it)
-    let orders = TextOrders()
-    it.workspace.textOrders = orders
+    let orders = it.workspace.textOrders
+    orders.signingEnabled = true
     let time = it.workspace.now().millis
     let destinations = ["studio", "east"].map {
       TextWorkDestination(
@@ -395,6 +395,16 @@ import XinuVerify
       }
     }
     let before = it.faces()
+    var other = card
+    other.order.deviceId = "another-device"
+    let foreign = SigningModel(
+      SigningItem(request: .textOrder(other), card: nil), workspace: it.workspace
+    ) {}
+    await foreign.load()
+    guard case .refused = foreign.content else {
+      Issue.record("The app offered to sign an order from another device.")
+      return
+    }
     let reader = signer(it)
     reader.takeTexts()
     await reader.settled()

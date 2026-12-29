@@ -110,7 +110,7 @@ public struct ThreadScreen: View {
       .safeAreaInset(edge: .bottom, spacing: 0) {
         VStack(spacing: Space.s) {
           if let line = stage.done { DoneBanner(stage: stage, line: line) }
-          if let orders = workspace.textOrders, !isBlocked {
+          if let orders = workspace.textSigning, !isBlocked {
             TextOrderReminder(orders: orders, stage: stage, thread: model.id, workspace: workspace)
           }
           if isBlocked {

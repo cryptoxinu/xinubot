@@ -70,7 +70,7 @@ import XinuVerify
   @Test(arguments: LookSizes.all) func textsWhileClosed(size: DynamicTypeSize) async throws {
     try await at {
       let it = try await opened()
-      it.workspace.textOrders = TextOrders()
+      it.workspace.textOrders.signingEnabled = true
       let time = it.workspace.now().millis
       let words = "The studio opens at ten. See you there!"
       let old = TextWorkOrder(
@@ -95,9 +95,14 @@ import XinuVerify
       next.issuedAt = time
       next.expiresAt = time + 180 * 86_400_000
       let renewal = TextWorkCard(ordered: false, order: next, state: .pending, renewal: true)
+      var other = old
+      other.deviceId = "dev_2"
+      other.orderId = "other"
+      other.messageId = "msg_2"
       let list = TextWorkList(orders: [
         TextWorkCard(ordered: true, order: old, state: .active),
         renewal,
+        TextWorkCard(ordered: false, order: other, state: .pending),
       ])
       await it.demo.daemon.turn {
         $0.beside = { _, path, _ in
@@ -106,7 +111,7 @@ import XinuVerify
         }
       }
       await expectAlike(
-        "texts", size, height: 2250, LockPage(workspace: it.workspace, stage: it.stage))
+        "texts", size, height: 3500, LockPage(workspace: it.workspace, stage: it.stage))
       await expectAlike(
         "text-sheet", size, height: 1300,
         SigningSheet(

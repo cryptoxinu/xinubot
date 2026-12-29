@@ -739,9 +739,9 @@ private let route = "/threads/\(thread)/messages"
   func aTextOrderNeedsTheSameProvedMessageAndWork(_ test: String) async throws {
     let device = try await phone()
     let workspace = try await device.open()
-    #expect(workspace.textOrders == nil, "off pending audit")
-    let orders = TextOrders()
-    workspace.textOrders = orders
+    #expect(workspace.textSigning == nil, "off pending audit")
+    let orders = workspace.textOrders
+    orders.signingEnabled = true
     let words = "Text the time to the studio"
     try await order(words, workspace)
     try await arrives([words], workspace)
@@ -815,7 +815,7 @@ private let route = "/threads/\(thread)/messages"
   {
     let device = try await phone()
     let workspace = try await device.open()
-    workspace.textOrders = TextOrders()
+    workspace.textOrders.signingEnabled = true
     let time = slept.date.millis
     let old = TextWorkOrder(
       orderId: "first", workId: "weekly", revision: 2, messageId: "msg_1",
@@ -868,29 +868,124 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
+  @Test(arguments: [true, false]) func anotherDeviceCanStopButNeverSign(pending: Bool) async throws
+  {
+    let device = try await phone()
+    await daemon.turn { $0.settings.isPaused = true }
+    let workspace = try await device.open()
+    #expect(workspace.link == .paused)
+    let orders = workspace.textOrders
+    let time = slept.date.millis
+    let work = TextWorkOrder(
+      orderId: "other", workId: "weekly", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("plan"), scope: .routine, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: time,
+      expiresAt: time + 60_000, epoch: 1, deviceId: "dev_2")
+    let foreign = TextWorkCard(ordered: true, order: work, state: pending ? .pending : .active)
+    var local = foreign
+    local.order.orderId = "local"
+    local.order.deviceId = workspace.deviceId
+    local.state = .pending
+    var renewal = foreign
+    renewal.order.orderId = "next"
+    renewal.state = .pending
+    renewal.ordered = false
+    renewal.renewal = true
+    renewal.order.issuedAt += 1
+    renewal.order.expiresAt += 60_000
+    let list = TextWorkList(orders: pending ? [foreign, local] : [foreign, renewal, local])
+    await daemon.turn {
+      $0.beside = { _, path, _ in
+        switch path {
+        case "/text-orders": return try JSONEncoder().encode(list)
+        case "/text-orders/other/revoke":
+          return try JSONEncoder().encode(TextWorkResult(active: false))
+        default: return nil
+        }
+      }
+    }
+    try await workspace.refreshTextOrders()
+    #expect(orders.cards == list.orders && !orders.needsReview(local))
+    let before = faces(device).count
+    orders.signingEnabled = true
+    #expect(!orders.needsReview(foreign) && orders.needsReview(local))
+    #expect(!orders.needsReview(renewal))
+    #expect(workspace.renewal(of: foreign, among: list.orders) == nil)
+    try await workspace.signTextOrder(foreign) { true }
+    await #expect(throws: WorkspaceError.askedNoLonger) {
+      try await workspace.finishTextOrder(foreign)
+    }
+    orders.signingEnabled = false
+    try await workspace.takeBackText(foreign)
+    #expect(orders.cards == [local])
+    #expect(faces(device).count == before)
+    let posts = await daemon.seen.filter {
+      $0.method == "POST" && $0.path.hasPrefix("/text-orders/")
+    }
+    #expect(posts.map(\.path) == ["/text-orders/other/revoke"])
+    await workspace.close()
+  }
+
   @Test(arguments: [true, false]) func takeBackWaitsForTheHost(confirmed: Bool) async throws {
     let device = try await phone()
     let workspace = try await device.open()
-    workspace.textOrders = TextOrders()
+    let orders = workspace.textOrders
     let work = TextWorkOrder(
       orderId: "one", workId: "run_1", revision: 1, messageId: "msg_1",
       workDigest: sha256Hex("Send the time"), scope: .once, bot: "sage", space: "personal",
       account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
       group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: slept.date.millis,
       expiresAt: slept.date.millis + 60_000, epoch: 1, deviceId: "dev_1")
-    let card = TextWorkCard(ordered: true, order: work, state: .active)
+    let card = TextWorkCard(ordered: true, order: work, state: confirmed ? .active : .pending)
     await daemon.turn {
+      $0.holds = "/text-orders/one/revoke"
       $0.beside = { method, path, _ in
+        if path == "/text-orders" { return try JSONEncoder().encode(TextWorkList(orders: [card])) }
         guard method == "POST", path == "/text-orders/one/revoke" else { return nil }
         return try JSONEncoder().encode(TextWorkResult(active: !confirmed))
       }
     }
-    if confirmed {
-      try await workspace.takeBackText(card)
-    } else {
-      await #expect(throws: DaemonError.unreadable) { try await workspace.takeBackText(card) }
+    try await workspace.refreshTextOrders()
+    let stopping = Task { try await workspace.takeBackText(card) }
+    do {
+      try await eventually("the stop is on its way") {
+        await daemon.seen.contains { $0.path == "/text-orders/one/revoke" }
+      }
+      try await workspace.refreshTextOrders()
+      #expect(orders.stopState(card) == .sending && orders.cards == [card])
+      if confirmed {
+        await daemon.turn {
+          $0.beside = { _, path, _ in
+            guard path == "/text-orders/one/revoke" else { return nil }
+            return try JSONEncoder().encode(TextWorkResult(active: false))
+          }
+        }
+        try await workspace.refreshTextOrders()
+        #expect(orders.cards.isEmpty && orders.unlistedStop == .sending)
+      }
+    } catch {
+      await daemon.letGo()
+      throw error
     }
-    #expect(await daemon.seen.count { $0.path.hasSuffix("/revoke") } == 1)
+    await daemon.letGo()
+    if confirmed {
+      try await stopping.value
+    } else {
+      await #expect(throws: DaemonError.unreadable) { try await stopping.value }
+      try await workspace.refreshTextOrders()
+      orders.signingEnabled = true
+      #expect(orders.stopState(card) == .retry && !orders.needsReview(card))
+      await daemon.turn {
+        $0.beside = { _, path, _ in
+          guard path == "/text-orders/one/revoke" else { return nil }
+          return try JSONEncoder().encode(TextWorkResult(active: false))
+        }
+      }
+      try await workspace.takeBackText(card)
+    }
+    #expect(orders.cards.isEmpty && orders.stopState(card) == nil && orders.unlistedStop == nil)
+    #expect(await daemon.seen.count { $0.path.hasSuffix("/revoke") } == (confirmed ? 1 : 2))
     await workspace.close()
   }
 

@@ -108,7 +108,12 @@ struct SigningPage: View {
       SheetQuestion(question: card.renewal == true ? "Renew these texts?" : "Allow these texts?")
       StrangeWarnings(strange: model.strange)
       TextOrderDetails(terms: terms)
-      Text("You can take this order back in Lock.").font(Letters.second).foregroundStyle(Tint.text2)
+      Text(
+        workspace.lock?.known == nil
+          ? "You can take this order back in Without asking."
+          : "You can take this order back in Lock."
+      )
+      .font(Letters.second).foregroundStyle(Tint.text2)
       TechnicalDetails(id: "signing.exact") { ExactText(text: terms.canonical) }
     case .loading:
       SheetQuestion(question: "One moment")
