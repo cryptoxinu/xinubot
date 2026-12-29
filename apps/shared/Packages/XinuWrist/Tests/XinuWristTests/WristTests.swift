@@ -179,6 +179,40 @@ private struct QuickClock: Clock {
     #expect(model.waiting.map(\.place) == [.onPhone])
   }
 
+  @Test func coveredWithAFullDiskChecksTheWristAndTriesToDeliver() async throws {
+    let model = await opened()
+    shelf.isFull.withLock { $0 = true }
+    phone.state.withLock {
+      $0.isNear = false
+      $0.isLinked = false
+    }
+    model.covered()
+    await model.say("Buy milk", to: "ada")
+    #expect(model.trouble == WristModel.notKept)
+    #expect(model.phase == .covered)
+    let first = try #require(phone.said.first)
+    await model.appeared()
+    #expect(model.trouble == WristModel.notKept)
+    #expect(phone.said.map(\.id) == [first.id, first.id])
+    phone.state.withLock {
+      $0.isNear = true
+      $0.answers = [.keeps]
+    }
+    await model.connected()
+    #expect(model.waiting.first?.place == .onPhone)
+    #expect(model.trouble == nil)
+  }
+
+  @Test func aFullDiskDoesNotTakeThePlaceOfWristDetection() async {
+    let model = await opened()
+    model.covered()
+    shelf.isFull.withLock { $0 = true }
+    wrist.worn.withLock { $0 = false }
+    await model.say("Buy milk", to: "ada")
+    #expect(model.trouble == WristModel.notKept)
+    #expect(phone.said.isEmpty)
+  }
+
   @Test func wordsFromTheFieldAreGoneWhenTheWatchIsNotWornAnyMore() async {
     let model = await opened()
     model.covered()

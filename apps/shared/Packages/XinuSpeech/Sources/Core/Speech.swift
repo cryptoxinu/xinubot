@@ -39,8 +39,11 @@ public struct TranscriptUpdate: Sendable, Equatable {
   public let stable: String
   public let tentative: String
 
-  public init(stable: String, tentative: String) {
-    (self.stable, self.tentative) = (stable, tentative)
+  /// Time on the recognizer's input, in milliseconds, of the result being revised or made final.
+  public let span: Range<Int>?
+
+  public init(stable: String, tentative: String, span: Range<Int>? = nil) {
+    (self.stable, self.tentative, self.span) = (stable, tentative, span)
   }
 
   public static let nothing = TranscriptUpdate(stable: "", tentative: "")

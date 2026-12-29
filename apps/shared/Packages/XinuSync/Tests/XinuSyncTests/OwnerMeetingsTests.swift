@@ -66,6 +66,29 @@ private final class Taking: OwnerMeetings {
     #expect(try #require(taking.seen.withLock { $0 }) < head.seq)
   }
 
+  @Test func aSnapshotForgetsSoundBeforeItMovesTheCursor() async throws {
+    let (daemon, taking) = (FakeDaemon(), Taking())
+    let device = try await Device(daemon, id: mac, meetings: taking)
+    let workspace = try await device.open()
+    await workspace.pauseSync()
+    let store = workspace.store
+    let before = try await store.link().lastSeq
+    taking.looks.withLock { $0 = { try? await store.link().lastSeq } }
+    await daemon.turn {
+      $0.missed.append(
+        MissedEntry(
+          kind: .purge, id: "tmb_1", refs: ["msg_1", "mtg_1"], proof: Proof(keyId: "k", sig: "s"),
+          n: 1))
+      $0.append(.systemResumed(PausedOrResumed(by: "dev_2")), in: nil)
+      $0.oldest = $0.log.last!.seq + 1
+    }
+    await workspace.resumeSync()
+    try await eventually("the snapshot arrived") { try await store.link().lastSeq > before }
+    #expect(taking.gone.withLock { $0 } == ["mtg_1"])
+    #expect(taking.seen.withLock { $0 } == before)
+    await workspace.close()
+  }
+
   @Test func aMeetingGoesUpAndComesBack() async throws {
     let daemon = FakeDaemon()
     await daemon.turn { daemon in

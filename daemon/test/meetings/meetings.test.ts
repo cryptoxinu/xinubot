@@ -340,6 +340,27 @@ test('meetings.stop: an end that the Mac did not hear is said to it again for th
   assert.deepEqual(d.rows('SELECT id FROM meetings WHERE stop_asked_at IS NOT NULL'), []);
 });
 
+test('meetings.assigned: an id can choose only a meeting entrusted to this run', async (t) => {
+  const x = await desk(t);
+  const first = await x.start();
+  await x.heard(first.id, LINES);
+  x.next.push(meeting('write_up', NOTES), says('Written.'));
+  await x.end(first.id);
+  await x.rested(first.threadId);
+  const second = await x.start({ threadId: first.threadId });
+  await x.heard(second.id, LINES);
+  const other = { ...NOTES, summary: 'The cellar is painted red.' };
+  x.next.push(
+    meeting('write_up', { ...other, id: first.id }),
+    meeting('write_up', { ...other, id: second.id }),
+    says('Written.'),
+  );
+  await x.end(second.id);
+  await x.rested(second.threadId);
+  assert.equal((await x.page(first.id)).meeting.notes?.summary, NOTES.summary);
+  assert.equal((await x.page(second.id)).meeting.notes?.summary, other.summary);
+});
+
 test('meetings.which: notes that are written after the next meeting has begun in the same talk are those of the first', async (t) => {
   const x = await desk(t);
   const first = await x.start({ title: 'The hall' });

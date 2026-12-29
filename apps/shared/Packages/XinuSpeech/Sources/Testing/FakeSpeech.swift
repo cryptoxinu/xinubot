@@ -47,11 +47,11 @@
     /// Said already, and in no update until the analyser is asked for the last words.
     public func hearsLate(_ words: String) { state.withLock { $0.late = words } }
 
-    public func hears(_ stable: String, _ tentative: String = "") {
+    public func hears(_ stable: String, _ tentative: String = "", span: Range<Int>? = nil) {
       state.withLock {
         $0.words = stable + tentative
-        $0.last = TranscriptUpdate(stable: stable, tentative: tentative)
-        _ = $0.updates?.yield(TranscriptUpdate(stable: stable, tentative: tentative))
+        $0.last = TranscriptUpdate(stable: stable, tentative: tentative, span: span)
+        _ = $0.updates?.yield($0.last)
       }
     }
     /// Somebody begins to speak, or is quiet again.

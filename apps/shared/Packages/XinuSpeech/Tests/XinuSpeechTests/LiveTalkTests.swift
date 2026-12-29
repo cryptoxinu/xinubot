@@ -180,6 +180,36 @@ struct LiveBench {
     try await eventually("it speaks on") { bench.output.stops == 1 && !bench.live.isSpeaking }
   }
 
+  @Test func aStopInTheRoomSilencesOnlyTheVoice() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    bench.audio.headphones(false)
+    try await bench.listens()
+    bench.field.work = .atWork
+    bench.output.holds()
+    bench.live.read([LiveBench.own("The boat leaves at noon.")])
+    try await eventually("it speaks") { bench.live.isSpeaking }
+    bench.hears("Cancel.")
+    try await eventually("silent") { bench.output.stops == 1 && !bench.live.said.isEmpty }
+    try await bench.passes(LiveTalk.pause)
+    try await eventually("the turn ends") { bench.live.said.isEmpty }
+    #expect(bench.field.stopped.isEmpty && bench.field.sent.isEmpty)
+  }
+
+  @Test(arguments: [FakeSpeechInput.End.fails, .never])
+  func interruptionBeforeTheFirstUpdateKeepsTheWords(_ end: FakeSpeechInput.End) async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    bench.input.hearsLate("Book a seat")
+    bench.input.finishes(with: end)
+    bench.audio.call(true)
+    if case .never = end { try await bench.passes(LiveTalk.shortSettle) }
+    try await bench.isQuiet()
+    #expect(bench.field.text == "Book a seat")
+    #expect(bench.field.sent.isEmpty)
+  }
+
   @Test func stopEndsTheWorkAndIsNoMessage() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }
@@ -206,6 +236,26 @@ struct LiveBench {
   }
 
   /// The analyser took too long over the last words, and is certain of them only when they have long gone.
+  @Test func aCorrectionInTheSameSoundIsNotAnotherTurn() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    bench.input.neverSettles()
+    bench.input.hears("", "send", span: 0..<900)
+    try await eventually("a first guess") { bench.live.said == "send" }
+    try await bench.passes(LiveTalk.pause)
+    try await bench.passes(LiveTalk.longestSettle)
+    try await eventually("it went") { bench.field.sent == ["send"] }
+    bench.input.hears("", "yes please send", span: 0..<950)
+    bench.input.hears("yes please send", span: 0..<960)
+    bench.input.hears("yes please send another", span: 1300..<1900)
+    try await eventually("a new turn") { bench.live.said.contains("another") }
+    #expect(bench.live.said.trimmingCharacters(in: .whitespaces) == "another")
+    bench.live.end()
+    try await eventually("it ended") { bench.live.state == .off }
+    #expect(bench.field.sent == ["send", "another"])
+  }
+
   @Test func wordsThatWentEarlyGoOnlyOnce() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }

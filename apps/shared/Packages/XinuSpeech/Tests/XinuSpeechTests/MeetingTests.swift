@@ -292,6 +292,24 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     try await eventually("both are there") { after.texts == ["word 1", "word 2"] }
   }
 
+  @Test func anEndWithNoRoomSurvivesAnotherProcess() async throws {
+    let (folder, disk) = (Folder(), Tight())
+    let before = Mac(MeetingSpool(folder: folder.url, seal: disk))
+    let meeting = TakenMeeting(startedAt: start)
+    try await before.taker.begin(meeting)
+    before.hears(1, until: 2)
+    try await eventually("the first line") { before.texts == ["word 1"] }
+    disk.refuses(.everything)
+    await before.taker.end()
+    let after = Mac(MeetingSpool(folder: folder.url, seal: Turned()), at: 4)
+    await after.taker.resume()
+    #expect(!after.source.isOn && after.source.starts.isEmpty)
+    #expect(await after.taker.current == nil)
+    try await eventually("the end is written") { after.last?.meeting.isWritten == true }
+    #expect(after.texts == ["word 1"])
+    await before.taker.forget(meeting.id)
+  }
+
   @Test func whatAFullDiskDoesNotTakeIsHeldAndLiesThereLater() async throws {
     let (folder, disk) = (Folder(), Tight())
     let mac = Mac(MeetingSpool(folder: folder.url, seal: disk))
