@@ -74,6 +74,11 @@ enum OwnerWords {
       retire.choice == .copy
         ? "Leave this computer with your copy" : "Leave this computer without a copy"
     case .call(let call): "Call \(call.sheet.business) once"
+    case .unlock: "Open Xinu Bot"
+    case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
+    case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
+    case .letBack: "Let a locked device open Xinu Bot again"
+    case .unlockKey: "Let the passcode of this device open Xinu Bot"
     }
   }
 
@@ -118,6 +123,11 @@ enum OwnerWords {
     case .hostedNotice: "I know this"
     case .retire: "Leave for good"
     case .call: CallWords.act
+    case .unlock: "Open"
+    case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
+    case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
+    case .letBack: "Let it open"
+    case .unlockKey: "Use the passcode"
     }
   }
 
@@ -281,6 +291,13 @@ enum OwnerWords {
           ("Undo", "Not possible"),
         ]
       case .vaultShow(let show): [("Items", show.items.formatted())]
+      case .unlock, .pin, .letBack, .unlockKey: []
+      case .lock(let lock):
+        lock.isOn
+          ? [
+            ("Closes by itself", "After \(lock.idleMinutes) min without use"),
+            ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
+          ] : [("From then on", "Each act asks for a signature of its own")]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
