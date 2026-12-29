@@ -27,6 +27,17 @@ public protocol OwnerGesture: VaultKeyHolder, Sendable {
   func sign(_ bodies: [SignedBody]) throws -> [String]
 }
 
+/// One look at the face or one touch, kept for as long as the app is open (R-703). It signs without asking again. Whether
+/// the system lets it do so for long is the system's to say: when it no longer does, `sign` throws, and it never asks
+/// anything by itself.
+public protocol KeptLook: Sendable {
+  /// The id of the approval key.
+  var keyId: String { get }
+  func sign(_ bodies: [SignedBody]) throws -> [String]
+  /// Nothing can be signed with it from here on.
+  func end()
+}
+
 /// What a gesture is wanted for.
 public enum GestureUse: Sendable { case open, openAndSign }
 
@@ -44,6 +55,8 @@ public enum KeyVaultError: Error, Equatable {
   case approvalKeyDead
   /// The owner closed the Face ID prompt.
   case cancelled
+  /// It was not the face or the finger of the owner, however often they tried.
+  case notRecognised
   case noBiometry
   /// The lid is closed, or it rests after too many tries. The key is still good.
   case sensorResting
@@ -110,6 +123,8 @@ public protocol KeyVault: Sendable {
   func vaultKey(_ ref: KeyRef) throws -> String
   /// Asks for the face or the finger once, with no way around it by a code.
   func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture
+  /// Asks for the face or the finger once, to sign with the approval key now and as long as the look is kept.
+  func look(_ ref: KeyRef, reason: String) async throws -> any KeptLook
   /// Read anew each time: a lid closes and a finger is added without a word to the app.
   func approvalState(_ ref: KeyRef) throws -> ApprovalKeyState
   /// The name of that key at the daemon, also of one that no longer signs. Nil when there is none.

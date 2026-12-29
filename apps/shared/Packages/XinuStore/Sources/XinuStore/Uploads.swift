@@ -156,6 +156,7 @@ extension Store {
       arguments: [sha, now - Self.uploadAge]) ?? false
   }
 
+  /// An order waits as long as it takes, even when its files must go up again or its proof changes.
   /// What is too old, and a decision past its approval, goes no more. A permission that was taken back never grows too old:
   /// the owner relies on it, and late is better than not at all. That a device goes is never too old either: after new keys
   /// nobody would say it again, and the old one would stay on the list.
@@ -163,10 +164,11 @@ extension Store {
     try db.execute(
       sql: """
         UPDATE outbox SET state = 'expired'
-        WHERE state IN ('queued', 'sending') AND (expires_at <= ?2
+        WHERE state IN ('queued', 'sending') AND keeps_order = 0 AND (expires_at <= ?2
           OR (created_at < ?1 AND kind != 'revoke'
             AND opened(route) NOT GLOB 'POST /devices/*/revoke'))
         """, arguments: [now - OutboxLimits.age, now])
+    try db.execute(sql: "DELETE FROM outbox WHERE kind = 'opening' AND state = 'expired'")
     try db.execute(sql: "DELETE FROM uploads WHERE at <= ?", arguments: [now - Self.uploadAge])
   }
 }
