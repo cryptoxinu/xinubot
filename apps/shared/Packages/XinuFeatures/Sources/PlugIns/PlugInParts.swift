@@ -24,7 +24,7 @@ struct PlugInParts: View {
 
   var body: some View {
     if !skills.isEmpty {
-      GroupLabel("Skills")
+      GroupLabel("Your bots can")
       ForEach(skills, id: \.id) { skill in
         SkillRow(
           skill: skill, hasSwitch: hasSwitches, runsScripts: runsScripts,

@@ -26,7 +26,7 @@ final class PlugInUITests: DemoCase {
     one.switches.firstMatch.exists ? one.switches.firstMatch.tap() : one.tap()
     see("signing.sheet")
     approve()
-    seeText("1 of 3 skills on")
+    seeText("1 of 3 on")
     picture("plug-in-on")
   }
 
