@@ -2,6 +2,7 @@ import { join, normalize } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { reachable } from '../connections/probe.ts';
 import type { Begun } from '../connections/types.ts';
+import { admitFolder } from '../desk/work-rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
@@ -173,6 +174,7 @@ export async function begin(
       label,
       config: row as unknown as JsonObject,
       made(t, a) {
+        if (isPlugIn) admitFolder(t, 'account');
         // Its own row has the id by now, and nobody else may.
         const all = t
           .prepare(

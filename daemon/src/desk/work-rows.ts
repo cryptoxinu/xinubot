@@ -8,14 +8,25 @@ import { unionLabels } from '../store/tx.ts';
 
 /** How long a project and what ran in it are known after its last job. */
 const KEPT_MS = 30 * 24 * 60 * 60_000;
+/** Event number of the last order to shut down, until somebody needs the Mac again. */
+export const SHUTDOWN_KEY = 'own_mac_shutdown';
 /** So many projects keep their folder in the guest. */
 const MOST_PROJECTS = 500;
 export function checkRoom(count: number): void {
   if (count > MOST_PROJECTS)
     throw new XinuError(
       'too_large',
-      "The bot's Mac has room for 500 projects and servers. Finish an old project before adding another.",
+      "The bot's Mac is full. It holds 500 projects and plug-in servers together. Would you like to remove unused projects or disconnect unused servers in Connections first?",
     );
+}
+/** Both callers are in the transaction that admits a folder. The account has already been inserted. */
+export function admitFolder(t: Tx, kind: 'project' | 'account'): void {
+  const row = t
+    .prepare(
+      `SELECT (SELECT count(*) FROM desk_projects) + (SELECT count(*) FROM accounts WHERE kind = 'mcp' AND json_extract(config, '$.definition.plugIn') IS NOT NULL) AS folders`,
+    )
+    .get();
+  checkRoom(Number(row?.['folders']) + (kind === 'project' ? 1 : 0));
 }
 
 /** A folder in the account for work, with the hosts that the owner's word was for. */
@@ -110,7 +121,10 @@ export const findJob = (r: Reader, id: string): WorkJob | null => {
 };
 /** The guest in which work goes on, so that the end of this daemon does not end it and the next one finds it again. */
 export function goesOnIn(r: Reader): { attempt: number; space: string } | null {
-  const [job] = openJobs(r).sort((a, b) => b.attempt - a.attempt);
+  if (r.prepare('SELECT 1 FROM meta WHERE key = ?').get([SHUTDOWN_KEY]) !== undefined) return null;
+  const [job] = openJobs(r)
+    .filter((j) => j.endedBy !== 'shutdown')
+    .sort((a, b) => b.attempt - a.attempt);
   return job === undefined ? null : { attempt: job.attempt, space: job.space };
 }
 
@@ -129,12 +143,7 @@ export class WorkRows {
 
   open(p: Project): void {
     this.#store().tx((t) => {
-      const row = t
-        .prepare(
-          `SELECT (SELECT count(*) FROM desk_projects) + (SELECT count(*) FROM accounts WHERE kind = 'mcp' AND json_extract(config, '$.definition.plugIn') IS NOT NULL) AS folders`,
-        )
-        .get();
-      checkRoom(Number(row?.['folders']) + 1);
+      admitFolder(t, 'project');
       const clean = (text: string): string => t.clean(text, p.threadId);
       t.prepare(
         `INSERT INTO desk_projects (id, thread_id, run_id, bot, space, name, repository, hosts, labels, created_at)

@@ -61,6 +61,9 @@ export interface MacParts {
   onBroken(): void;
   /** The guest in which work goes on that outlives a daemon (L60c). Null, or not given: there is none. */
   goesOn?: () => { attempt: number; space: string } | null;
+  /** Persist Shut Down before talking to the guest, including when the guest is already gone. */
+  onShutdown?(): void;
+  onDemand?(runId?: string): void;
 }
 
 export interface Refusal {
@@ -128,6 +131,14 @@ const isUnknown = (e: unknown): boolean =>
  * Nothing here ever turns to another machine: who asked for the bot's Mac gets it or the reason why not.
  */
 export class MacLife {
+  #copyNext = false;
+  #shutdowns = 0;
+  get shutdowns(): number {
+    return this.#shutdowns;
+  }
+  wanted(runId?: string): void {
+    this.#p.onDemand?.(runId);
+  }
   readonly #p: MacParts;
   #now: Attempt | null = null;
   #asking: { space: string; answer: Promise<StartAnswer> } | null = null;
@@ -318,6 +329,7 @@ export class MacLife {
     }
     if (this.#asking !== null) {
       const { space: other, answer } = this.#asking;
+      if (other === space && now === null && copyFirst) this.#copyNext = true;
       return other === space ? answer : answer.then(() => this.start(space, copyFirst));
     }
     const answer = (now === null ? this.#ask(space, copyFirst) : this.#wake(now, space)).finally(
@@ -348,7 +360,12 @@ export class MacLife {
     return answer;
   }
 
-  async stop(o: { force?: boolean } = {}): Promise<void> {
+  async stop(o: { force?: boolean; owner?: boolean } = {}): Promise<void> {
+    if (o.owner) {
+      this.#p.onShutdown?.();
+      this.#shutdowns++;
+    }
+    this.#copyNext = false;
     this.#cut(refuse('superseded', 'it was stopped'));
     if (this.#now !== null) await this.#shutDown(this.#now, o.force ?? false);
   }
@@ -420,7 +437,9 @@ export class MacLife {
   }
 
   /** It is shut down in order, and whoever keeps it ready starts it again. */
-  async restart(): Promise<void> {
+  async restart(copyFirst = false): Promise<void> {
+    // Always Ready can be the first caller of start after this guest ends.
+    if (copyFirst) this.#copyNext = true;
     this.#cut(GOING);
     if (this.#now !== null) await this.#shutDown(this.#now, false);
   }
@@ -622,6 +641,8 @@ export class MacLife {
       return this.#cutBy;
     }
     const made = this.#open(this.#newId(), space, 'starting', size.memoryMb);
+    copyFirst = copyFirst || this.#copyNext;
+    this.#copyNext = false;
     made.credential = credential;
     made.place = place;
     made.hasCopy = copyFirst;

@@ -596,6 +596,32 @@ test('alone.key: a key that was pressed counts as typed, and one that was let go
   assert.deepEqual(await x.source.lookCheck(MAC), { ok: false, why: ['filled_field'] });
 });
 
+test('work.final: hand-back retries a failed thaw on the awake guest with increasing delays', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const phone = x.device();
+  await phone.look();
+  await x.take(phone);
+  const held = x.guest.hold('vm.freeze');
+  const back = phone.back();
+  await settle();
+  held.fail(new XinuError('timeout', 'no reply'));
+  await back;
+  await settle();
+  assert.equal(phone.last('status').reason, 'owner_in_control');
+  assert.equal(x.guest.isFrozen, true);
+  await x.lab.clock.advance(1000);
+  assert.equal(held.waiting, 1);
+  held.fail(new XinuError('timeout', 'no reply'));
+  await settle();
+  held.off();
+  await x.lab.clock.advance(1000);
+  assert.equal(x.guest.isFrozen, true);
+  await x.lab.clock.advance(1000);
+  assert.equal(x.guest.isFrozen, false);
+  assert.equal(phone.last('status').reason, undefined);
+});
+
 test('alone.thaw: a hand-back of an older take changes nothing', async (t) => {
   const x = await guestLab(t);
   await x.wake();

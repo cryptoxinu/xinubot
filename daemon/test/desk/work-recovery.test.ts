@@ -4,20 +4,23 @@ import { askGuest } from '../../src/desk/guest-node.ts';
 import { FakeWork } from '../support/fake-work.ts';
 import { says } from '../kept/talk.ts';
 import { until } from '../support/model-lab.ts';
+import { set } from '../support/vm-host.ts';
 import { answersIn, does, jobIn, workLab } from '../support/work-lab.ts';
 
 const g = { signal: new AbortController().signal, progress: () => undefined };
 async function opened(t: TestContext) {
+  let last = '';
   const x = await workLab(t, {
     Clock: [does('open', { project: 'clock' }), says('Ready.')],
     'something that you had left at work': [says('Finished.')],
+    'Read the job': [() => does('look', { job: last, from: 0 }), says('Done.')],
   });
   const thread = await x.d.thread();
   assert.equal(await x.d.ask(thread, 'Clock'), 'succeeded');
   const mac = x.d.host.port('ownMacWork');
   const project = mac.rows.named(thread, 'clock') ?? assert.fail();
-  const start = (command = 'sleep 9000') =>
-    mac.start(
+  const start = async (command = 'sleep 9000') => {
+    const job = await mac.start(
       {
         runId: project.runId,
         project,
@@ -27,8 +30,102 @@ async function opened(t: TestContext) {
       },
       g,
     );
+    last = job.id;
+    return job;
+  };
   return { ...x, mac, project, start, thread };
 }
+
+test('work.final: Shut Down interrupts a repeatable job even across a daemon restart', async (t) => {
+  const x = await opened(t);
+  await set(x.d, 'mac:personal:always_ready', { memoryMb: 4096, quietHour: 4 });
+  await until(
+    'ready',
+    () => x.d.host.port('ownMac').state === 'awake' && x.vm.starts.at(-1)?.size.memoryMb === 4096,
+    60000,
+  );
+  const job = await x.start('swift test');
+  await x.d.mac.call('daemon.mac_stop', { force: true });
+  assert.equal(x.jobs()[0]?.['can_retry'], 0);
+  const starts = x.vm.starts.length;
+  await x.d.stop();
+  const next = await workLab(
+    t,
+    { 'something that you had left at work': [says('Interrupted.')] },
+    { left: { vm: x.vm, work: x.work, root: x.d.root } },
+  );
+  await until('shutdown was recorded', () => next.jobs()[0]?.['state'] === 'lost', 60000);
+  assert.equal(next.jobs()[0]?.['ended_by'], 'shutdown');
+  const [card] = next.d.rows("SELECT body FROM cards WHERE json_extract(body,'$.other.about')=?", job.id);
+  assert.match(String(card?.['body']), /shut down/i);
+  assert.match(String(card?.['body']), /Start again/);
+  assert.equal(next.vm.starts.length, starts);
+  await assert.rejects(
+    next.d.host.port('ownMacWork').ready(x.project.space, { ...g, runId: x.project.runId }),
+    { code: 'conflict' },
+  );
+  await next.d.mac.call('daemon.mac_start', { space: 'personal' });
+  await until('the owner can start again', () => next.vm.starts.length === starts + 1);
+});
+
+test('work.final: Always Ready starts the replacement guest with the requested copy', async (t) => {
+  const x = await opened(t);
+  await set(x.d, 'mac:personal:always_ready', { memoryMb: 4096, quietHour: 4 });
+  await until(
+    'the requested size is awake',
+    () => x.d.host.port('ownMac').state === 'awake' && x.vm.starts.at(-1)?.size.memoryMb === 4096,
+    60000,
+  );
+  const next = await x.mac.ready(x.project.space, g, true);
+  assert.equal(next.hasCopy, true);
+  assert.equal(x.vm.starts.at(-1)?.copyFirst, true);
+});
+
+test('work.final: a server stays until the guest confirms a retried stop', async (t) => {
+  const x = await opened(t);
+  const server = await x.mac.serve(
+    {
+      space: x.project.space,
+      folder: 'dpr_' + '0'.repeat(26),
+      hosts: [],
+      argv: ['node'],
+      first: new Uint8Array([10]),
+      isNew: false,
+      brings: () => Promise.resolve(),
+      refused: () => undefined,
+      onLost: () => undefined,
+    },
+    g.signal,
+  );
+  const job = x.work.last;
+  x.work.fails.set('vm.job_end', { code: 'timeout' });
+  const ending = server.end();
+  await until('first attempt', () => x.work.calls.includes('vm.job_end'));
+  await x.start();
+  assert.ok(x.work.begins.at(-1)?.jobs.includes(job.asked.job));
+  await ending;
+  assert.equal(job.state, 'over');
+  assert.equal(x.work.calls.filter((m) => m === 'vm.job_end').length, 2);
+});
+
+test('work.final: looking at lost work gives the same direction as its notice', async (t) => {
+  const x = await opened(t);
+  await x.start();
+  x.vm.run = null;
+  await until(
+    'the notice was read',
+    () => x.d.rows("SELECT id FROM runs WHERE thread_id=? AND state='succeeded'", x.thread).length === 2,
+    60000,
+  );
+  const notice =
+    x.d.script.seen
+      .at(-1)
+      ?.blocks.map((b) => b.body)
+      .join(' ') ?? '';
+  assert.equal(await x.d.ask(x.thread, 'Read the job'), 'succeeded');
+  const answer = answersIn(x.d.script.seen.at(-1) ?? assert.fail());
+  for (const words of [notice, answer]) assert.match(words, /wait for Start again before resuming/);
+});
 
 test('work.order: a job alone identifies its project for a look and a stop', async (t) => {
   const x = await workLab(

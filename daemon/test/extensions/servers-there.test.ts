@@ -88,6 +88,25 @@ function asks(d: WholeDaemon, j: FakeJob, place: string): Promise<number | undef
   return promise;
 }
 
+test('work.final: a plug-in account cannot take the 501st folder from an existing project', async (t) => {
+  const { d, owner, report } = await garden(t);
+  const thread = await d.thread();
+  d.store.tx((t) =>
+    t
+      .prepare(
+        `WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<500)
+    INSERT INTO desk_projects SELECT 'dpr_' || printf('%026d',n),?, 'run_1','primary','personal',printf('%d',n),NULL,'[]','{"spaces":[],"private":false,"untrusted":false,"privateSources":[]}',? FROM numbers`,
+      )
+      .run([thread, d.host.clock.now()]),
+  );
+  const plugIn = { id: report.id, server: 'beans' };
+  await assert.rejects(owner.add({ plugIn }), /too_large|500 projects|413/);
+  assert.equal(d.rows("SELECT id FROM accounts WHERE kind='mcp'").length, 0);
+  assert.equal(d.host.port('ownMacWork').rows.projects().length, 500);
+  d.host.port('ownMacWork').rows.close('dpr_' + '1'.padStart(26, '0'));
+  assert.equal((await owner.add({ plugIn })).next, 'signature');
+});
+
 test('shell.guest_servers: a server that came with a plug-in gives its tools to a bot out of the bot’s own Mac, and never runs on this one', async (t) => {
   const tool = 'mcp:garden-helper-beans:kinds';
   const x = await garden(t, [use(tool), says('Runner beans.')]);

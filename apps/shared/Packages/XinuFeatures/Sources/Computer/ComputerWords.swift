@@ -65,6 +65,7 @@ enum ComputerWords {
   static func state(_ info: ComputerInfo, bot: String?) -> String {
     if info.control.holder == .owner { return "You have taken over" }
     if info.control.waits == true { return "Waits for you to give it back" }
+    if info.state == .awake && info.reason == .ownerInControl { return "Giving the Mac back…" }
     switch info.state {
     case .asleep: return refused(info.reason).map { "Asleep. \($0)" } ?? "Asleep"
     case .starting: return "Starting"

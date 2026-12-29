@@ -8,6 +8,16 @@ import { findJob } from './work-rows.ts';
 /** As much of a command as says which one it was. */
 const MOST = 2000;
 
+export function interrupted(endedBy: string | null, restart = false): string {
+  const why = endedBy === 'shutdown' ? "The owner shut down the bot's Mac." : "The bot's Mac restarted.";
+  return (
+    why +
+    (restart
+      ? ' The owner chose Start again. Check what already finished, then resume the original request through own_mac with the usual permissions. Do not repeat any completed side effect.'
+      : ' Tell the owner what was interrupted and wait for Start again before resuming.')
+  );
+}
+
 /**
  * What a bot is told when something ends that it had left at work in its own Mac. How it ended is said by code. The command
  * is what a bot once wrote after it had read that project, so it stands behind it with its labels.
@@ -23,18 +33,16 @@ export function endedWords(r: Reader, input: StoredInput): Part[] | null {
     ...(j.exitCode === null ? {} : { exitCode: j.exitCode }),
   };
   const how =
-    input.restart === true && j.state === 'lost'
-      ? 'stopped when the Mac restarted. The owner chose Start again. Check what already finished, then resume the original request through own_mac with the usual permissions. Do not repeat any completed side effect'
-      : j.state === 'lost'
-        ? 'stopped when the Mac restarted. Tell the owner what was interrupted and wait for Start again before resuming'
-        : j.endedBy === 'input_failed'
-          ? 'did not confirm receiving its task. It has stopped. Check what it did and tell the owner before starting it again'
-          : 'is over. Call `own_mac.look` with the job for what it has written, go on with what the owner asked for, and tell them what came of it';
+    j.state === 'lost'
+      ? 'was interrupted. ' + interrupted(j.endedBy, input.restart)
+      : j.endedBy === 'input_failed'
+        ? 'did not confirm receiving its task. It has stopped. Check what it did and tell the owner before starting it again.'
+        : 'is over. Call `own_mac.look` with the job for what it has written, go on with what the owner asked for, and tell them what came of it.';
   const labels: Labels = { ...j.labels, untrusted: true };
   return [
     noted(
       'told',
-      `: something that you had left at work in the bot's Mac ${how}. ${JSON.stringify(about)}`,
+      `: something that you had left at work in the bot's Mac ${how} ${JSON.stringify(about)}`,
       NONE,
     ),
     textPart(

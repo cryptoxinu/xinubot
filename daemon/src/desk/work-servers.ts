@@ -142,6 +142,7 @@ class Pipes implements ServerChild {
     this.#end ??= (async () => {
       this.#wake();
       this.stdin.destroy();
+      // Keep the exit pending while the guest retries an unconfirmed stop.
       await this.#job.end();
       this.stdout.push(null);
       const used = { memoryBytes: 0, cpuMs: 0 };

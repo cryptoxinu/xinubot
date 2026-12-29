@@ -18,7 +18,7 @@ import { endedWords } from './work-words.ts';
 import { LOST_NOTICE, MacWork } from './work.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import { XinuError } from '../errors.ts';
-import { findJob } from './work-rows.ts';
+import { findJob, SHUTDOWN_KEY } from './work-rows.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -122,6 +122,8 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
           job.runId !== card.runId
         )
           throw new XinuError('conflict', 'This job is no longer available. Open the project again.');
+        // Start again is the owner's new order even though it follows the earlier run.
+        t.prepare('DELETE FROM meta WHERE key = ?').run([SHUTDOWN_KEY]);
         h.port('linkedRuns').tell(t, job.runId, { kind: 'mac_job', jobId: job.id, restart: true });
         return 'final';
       });

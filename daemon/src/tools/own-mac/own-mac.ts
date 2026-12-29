@@ -7,6 +7,7 @@ import { type AgentName, SIGN_IN_MINUTES, type WorkAgent, nameOfAgent } from '..
 import { type WorkHands, outOf } from '../../desk/work-hands.ts';
 import { FETCH, USUAL_HOSTS, AGENT_HOSTS, exact, repositoryOf } from '../../desk/work-hosts.ts';
 import type { Project, WorkJob } from '../../desk/work-rows.ts';
+import { interrupted } from '../../desk/work-words.ts';
 import { MOST_MINUTES, type MacWork } from '../../desk/work.ts';
 import { docFile } from '../../documents/files.ts';
 import { XinuError } from '../../errors.ts';
@@ -208,7 +209,7 @@ export function ownMacTool(p: OwnMacParts): Tool {
           : j.endedAt === null
             ? { note: GOES_ON }
             : j.state === 'lost'
-              ? { note: IS_LOST }
+              ? { note: interrupted(j.endedBy) }
               : {}),
     };
     try {
@@ -567,8 +568,6 @@ const LAY_OUT =
   'set -eu; rm -rf -- "$1"; mkdir -p -- "$1"; tar -xf "$2" -C "$1"; chmod -R u+x "$1"; ls -R "$1"';
 const GOES_ON =
   'It goes on. Call `look` with the job to wait for it, or end your turn: you are told when it ends.';
-const IS_LOST =
-  "The bot's Mac went away under it, so nobody knows how far it came. Look at the project before you begin it again.";
 const SIGN_IN =
   'Codex signs in by itself in that Mac. Give the owner this page and this code, and say that they enter the code there. When they say that it is done, call `agent` again.';
 const SIGNED_IN =
