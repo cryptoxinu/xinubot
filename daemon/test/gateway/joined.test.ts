@@ -56,6 +56,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'calendar-contacts',
       'github-notices',
       'slack',
+      'x',
       'lookups',
       'policy',
       'access',

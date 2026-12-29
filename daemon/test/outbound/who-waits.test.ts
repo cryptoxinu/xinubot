@@ -202,9 +202,27 @@ test('who.waits: after a day without an answer it does not go any more, and they
   await x.away(25 * HOUR);
   await x.wait(LOOK);
   assert.match(told(x, 'draft_not_sent').join(), /It has waited for your answer for a day\./);
+  // They can still answer, and nothing waits for it any more.
+  assert.match(only(x).body.prompt, /is sent to Mira Holt as written\.$/);
   answers();
   await x.wait(2 * LOOK);
   assert.deepEqual([x.now(d).state, x.service.done.length, told(x, 'draft_not_sent').length], ['open', 0, 1]);
+});
+
+test('who.waits: the question says that a message waits for as long as one does', async (t) => {
+  const { x } = await scene(t);
+  const [first, second] = [await x.mail(IF_ALLOWED), await x.mail(IF_ALLOWED)];
+  const card = only(x);
+  const WAITS = /A message to them waits until you have answered\.$/;
+  await x.tap(first, { action: 'discard', rev: x.now(first).rev });
+  assert.match(only(x).body.prompt, WAITS, 'the other one waits still');
+  // What the owner has changed is theirs to send.
+  await x.tap(second, { action: 'edit', rev: x.now(second).rev, text: 'The plan comes on Monday.' });
+  assert.doesNotMatch(only(x).body.prompt, WAITS);
+  x.writes('On Tuesday we can look at the budget together, if that suits you.');
+  await x.mail({ ...IF_ALLOWED, brief: 'the budget on Tuesday' });
+  assert.match(only(x).body.prompt, WAITS);
+  assert.equal(only(x).id, card.id, 'the same question all along');
 });
 
 test('who.waits: a stop after the answer has gone keeps the message, and it goes later, once', async (t) => {
