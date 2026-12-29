@@ -173,6 +173,8 @@ const ORDINARY = [
   ['what is in this photo', 'look'],
   ['is my gmail connected', 'connections'],
   ['make a new bot', 'bot_admin'],
+  ['search my SMS history', 'messages'],
+  ['read my iMessages', 'messages'],
   ['read my slack messages', 'slack'],
   ['search my telegram chats', 'telegram'],
   ['show my Twitter mentions', 'x'],
