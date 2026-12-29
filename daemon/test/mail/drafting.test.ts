@@ -45,10 +45,13 @@ both('thread.excerpt: the newest whole, without secrets, and who wrote it', asyn
     ['untrusted', 't-1', 'm-3', false, 'm-3', true],
   );
   assert.deepEqual(e.labels.privateSources, [`${id}/t-1`]);
+  // An answer goes to whoever wrote the newest one and to all it went to, and never to the owner.
+  assert.deepEqual(e.answer, { ref: threadOf(id, 't-1', 'm-3'), people: [{ handle: DANA, kind: 'to' }] });
   // Where the owner wrote last, the newest that came in is another one.
   box.sent({ id: 'm-4', thread: 't-1', subject: 'Re: The offer', text: 'Fine.' });
   const after = await inTime(x, threads.excerpt(thread, 500));
   assert.deepEqual([after.newest.own, after.newestIncomingId], [true, 'm-3']);
+  assert.deepEqual(after.answer, e.answer);
   // What nobody has answered yet, which a question about who writes is looked for in.
   assert.equal(e.unanswered.length, 1);
   assert.match(e.unanswered[0]?.text ?? '', /^Eleven\./);
@@ -226,6 +229,28 @@ both(
     assert.doesNotMatch(e.text, /Are you a bot/);
   },
 );
+
+both('thread.answer_pages: an older question reaches only the readers it was sent to', async (x, p, id) => {
+  const box = x.box(sam);
+  const thread = 'long';
+  const headers = proofLines(p, 'firm.example');
+  const shared = { thread, headers, cc: ['Kim <kim@other.example>'] };
+  box.put({ ...shared, id: 'settled', text: 'What day?' });
+  box.sent({ thread, text: 'Tuesday.' });
+  box.put({ ...shared, id: 'waiting', text: 'What time?' });
+  box.put({ thread, headers, id: 'private', text: 'Where is the key?' });
+  box.put({ ...shared, headers: [], id: 'unknown', text: 'Who has a copy?' });
+  // Fifty more messages. A change of readers here must not end the search on this page.
+  box.put({ thread, headers, id: 'aside', text: 'Is the door locked?' });
+  for (let n = 0; n < 49; n += 1) box.put({ ...shared, id: 'more-' + n, text: 'Note ' + n });
+  const ref = threadOf(id, thread, 'more-48');
+  const e = await inTime(x, x.mailPort.threads.excerpt(ref, 100, undefined, true));
+  assert.deepEqual(
+    e.unanswered.map((w) => w.id),
+    ['waiting', ...Array.from({ length: 49 }, (_, n) => 'more-' + n)],
+  );
+  assert.doesNotMatch(JSON.stringify(e), /Where is the key|Who has a copy|Is the door locked/);
+});
 
 both('mail.signature_block: as plain text where the service keeps one', async (x, p, id) => {
   const box = x.box(sam);

@@ -117,6 +117,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
     for (id, window) in windows where listed[id] == nil {
       window.delegate = nil
       window.contentView = nil
+      desk?.leftFront(kept: id)
       window.close()
       windows[id] = nil
     }
@@ -191,11 +192,25 @@ final class KeptWindows: NSObject, NSWindowDelegate {
     return window
   }
 
+  /// The keys of a talk have nothing to do there.
+  func windowDidBecomeKey(_ notification: Notification) {
+    if let id = view(of: notification) { desk?.cameToFront(kept: id) }
+  }
+  func windowDidResignKey(_ notification: Notification) {
+    if let id = view(of: notification) { desk?.leftFront(kept: id) }
+  }
+
+  private func view(of notification: Notification) -> ViewId? {
+    let window = notification.object as? NSWindow
+    return windows.first { $0.value === window }?.key
+  }
+
   func windowWillClose(_ notification: Notification) {
     guard let window = notification.object as? NSWindow,
       let id = windows.first(where: { $0.value === window })?.key
     else { return }
     window.contentView = nil
+    desk?.leftFront(kept: id)
     windows[id] = nil
     frames[id] = nil
     save()

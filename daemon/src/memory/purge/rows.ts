@@ -5,6 +5,7 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
+import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
@@ -458,6 +459,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...callRows,
   ...fileJobRows,
   ...deskWorkRows,
+  ...composeRows,
   ...systemRows,
   ...foundRows,
   ...pictureRows,

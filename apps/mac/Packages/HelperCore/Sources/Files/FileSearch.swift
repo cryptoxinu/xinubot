@@ -41,8 +41,14 @@ public struct FileSearch: Sendable {
 
   typealias Done = @Sendable (Result<FileFindResult, any Error>) -> Void
 
-  /// The folders that lie in one, by their paths.
-  typealias Below = @Sendable (_ folder: String) -> [String]
+  struct Listed: Sendable {
+    /// By their paths.
+    var folders: [String] = []
+    /// It holds more than were looked at, or the time was over.
+    var isCut = false
+  }
+  /// The folders that lie in one.
+  typealias Below = @Sendable (_ folder: String, _ until: ContinuousClock.Instant) -> Listed
 
   let ask: Index
   private let later: Later
@@ -56,7 +62,9 @@ public struct FileSearch: Sendable {
       })
   }
   /// A test says itself when the time is over.
-  init(ask: @escaping Index, below: @escaping Below = Self.folders, later: @escaping Later) {
+  init(
+    ask: @escaping Index, below: @escaping Below = Self.folders(in:until:), later: @escaping Later
+  ) {
     (self.ask, self.below, self.later) = (ask, below, later)
   }
 
@@ -147,6 +155,8 @@ public struct FileSearch: Sendable {
   /// So many folders are held against the index, and so many of those that it does not know are named.
   static let mostFolders = 2000
   static let mostGaps = 50
+  /// So many things of one folder are looked at.
+  static let mostThings = 20_000
   /// What programs keep for themselves. The daemon tells of nothing in there.
   private static let quiet: Set<String> = ["node_modules", "__pycache__"]
 
@@ -155,10 +165,18 @@ public struct FileSearch: Sendable {
   private func gaps(in folder: String, _ until: ContinuousClock.Instant) throws -> Gaps {
     guard ContinuousClock.now < until else { return Gaps(isUnsure: true) }
     let known = try ask(Questions.folders, folder, Self.mostFolders, until)
-    guard !known.isLate, !known.isCut else { return Gaps(isUnsure: true) }
+    guard !known.isLate else { return Gaps(isUnsure: true) }
     // Two texts are equal in Swift however their accents are written, as names on a disk are.
     let paths = Set(known.rows.map(\.path))
     var gaps = Gaps()
+    // The index has told of the newest folders alone when there are too many. It is asked by itself for each of the others.
+    func isKnown(_ path: String) throws -> Bool {
+      if paths.contains(path) { return true }
+      guard known.isCut else { return false }
+      let any = try ask(Questions.anything, path, 1, until)
+      if any.isLate { gaps.isUnsure = true }
+      return any.isLate || !any.rows.isEmpty
+    }
     var line = [folder]
     var next = 0
     while next < line.count {
@@ -166,9 +184,16 @@ public struct FileSearch: Sendable {
         gaps.isUnsure = true
         break
       }
-      for path in below(line[next]) {
-        if paths.contains(path) {
-          line.append(path)
+      let listed = below(line[next], until)
+      gaps.isUnsure = gaps.isUnsure || listed.isCut
+      for path in listed.folders {
+        guard ContinuousClock.now < until else {
+          gaps.isUnsure = true
+          break
+        }
+        if try isKnown(path) {
+          // More than are looked at need no place in the line.
+          if line.count <= Self.mostFolders { line.append(path) } else { gaps.isUnsure = true }
         } else if gaps.folders.count < Self.mostGaps {
           gaps.folders.append(path)
         } else {
@@ -179,19 +204,35 @@ public struct FileSearch: Sendable {
     }
     return gaps
   }
-  /// The folders that lie in this one: no link, no package, nothing hidden. None when the system keeps it from us.
-  @Sendable static func folders(in folder: String) -> [String] {
+  /// The folders that lie in this one: no link, no package, nothing hidden. None when the system keeps it from us. Its things
+  /// are read one after the other, so a wide folder takes no more room than a small one.
+  @Sendable static func folders(in folder: String, until: ContinuousClock.Instant) -> Listed {
     let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
-    let all = try? FileManager.default.contentsOfDirectory(
+    let all = FileManager.default.enumerator(
       at: URL(filePath: folder, directoryHint: .isDirectory), includingPropertiesForKeys: keys,
-      options: [.skipsHiddenFiles])
-    return (all ?? []).compactMap { url in
-      let name = url.lastPathComponent
-      guard !quiet.contains(name), let facts = try? url.resourceValues(forKeys: Set(keys)),
-        facts.isDirectory == true, facts.isSymbolicLink != true, facts.isPackage != true
-      else { return nil }
-      return folder == "/" ? "/\(name)" : "\(folder)/\(name)"
+      options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
+    var listed = Listed()
+    var seen = 0
+    var isOver = all == nil
+    while !isOver {
+      autoreleasepool {
+        guard let url = all?.nextObject() as? URL else {
+          isOver = true
+          return
+        }
+        seen += 1
+        guard seen <= mostThings, ContinuousClock.now < until else {
+          (listed.isCut, isOver) = (true, true)
+          return
+        }
+        let name = url.lastPathComponent
+        guard !quiet.contains(name), let facts = try? url.resourceValues(forKeys: Set(keys)),
+          facts.isDirectory == true, facts.isSymbolicLink != true, facts.isPackage != true
+        else { return }
+        listed.folders.append(folder == "/" ? "/\(name)" : "\(folder)/\(name)")
+      }
     }
+    return listed
   }
 
   /// The answer of a search whose time was over before the index had said all. That it found nothing yet is no answer.

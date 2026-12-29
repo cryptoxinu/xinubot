@@ -28,7 +28,14 @@ import { isOfMac, isOfWork } from './downloads.ts';
 export { unlock };
 
 /** What is known of one file in a workspace. `relPath` begins with `files/` or `tmp/`. */
-export type FileRecord = { relPath: string; sha256: string; origin: Origin; labels: Labels };
+export type FileRecord = {
+  relPath: string;
+  sha256: string;
+  origin: Origin;
+  labels: Labels;
+  /** Digest of the mark copied from an owner's folder, valid only at this path for these bytes. */
+  copiedMark?: string;
+};
 
 /** Where a file comes from that code puts into a workspace. A stored one is what this conversation knows it as. */
 export type PlacedFrom =

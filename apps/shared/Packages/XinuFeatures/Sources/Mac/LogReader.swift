@@ -10,6 +10,8 @@ import XinuSync
 @MainActor @Observable
 final class LogReader {
   /// Newest first.
+  private(set) var sent: [SentItem] = []
+  var isEmpty: Bool { entries.isEmpty && sent.isEmpty }
   private(set) var entries: [AuditEntry] = []
   /// The bot of each task, and the card that asked for each act, as far as this device has them.
   private(set) var bots: [RunId: Slug] = [:]
@@ -39,11 +41,37 @@ final class LogReader {
     question += 1
     let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
     self.kind = kind
+    sent = []
     // The kind stands before the content, so with no words the Mac finds it by itself.
-    query = words.isEmpty ? kind.map { "\($0) {" } : words
+    query =
+      kind == "sent"
+      ? (words.isEmpty ? nil : String(words.prefix(255)))
+      : words.isEmpty ? kind.map { "\($0) {" } : words
     (entries, bots, cards, low, isAtTheStart, problem) = ([], [:], [:], nil, false, nil)
     (isBusy, hasLooked) = (false, false)
     await more()
+  }
+
+  var nextSend: Millis? { sent.compactMap(\.undoUntil).min() }
+
+  /// Re-read the pages on screen without clearing the list when a receipt arrives.
+  func refreshSent() async {
+    guard kind == "sent" else { return }
+    let mine = question
+    let replacement = LogReader(workspace: workspace)
+    await replacement.look(for: query ?? "", kind: "sent")
+    while replacement.problem == nil, !replacement.isAtTheStart,
+      replacement.sent.count < sent.count, !Task.isCancelled
+    {
+      let before = replacement.sent.count
+      await replacement.more()
+      if replacement.sent.count == before { break }
+    }
+    guard !Task.isCancelled, question == mine else { return }
+    problem = replacement.problem
+    guard problem == nil else { return }
+    sent = replacement.sent
+    isAtTheStart = replacement.isAtTheStart
   }
 
   func more() async {
@@ -52,6 +80,21 @@ final class LogReader {
     let mine = question
     defer { if mine == question { isBusy = false } }
     do {
+      if kind == "sent" {
+        let page: ErrandsAnswer = try await workspace.load(
+          ReadPath.path(
+            "/errands",
+            [
+              "sent": "all", "q": query, "before": sent.last.map { String($0.at) },
+              "cursor": sent.last?.id,
+            ]))
+        guard mine == question else { return }
+        guard let rows = page.sent else { throw DaemonError.unreadable }
+        let seen = Set(sent.map(\.id))
+        sent += rows.filter { !seen.contains($0.id) }
+        (isAtTheStart, problem, hasLooked) = (!page.more, nil, true)
+        return
+      }
       var below = low
       if below == nil { below = (try await workspace.load("/audit/head") as AuditHead).n }
       var (from, size, tries) = (below ?? 0, Self.step.first, 0)

@@ -72,6 +72,25 @@ test('purge.whose: somebody has said of every kind of row for whom it is', () =>
   );
 });
 
+test('purge.whose: a document and its versions are shown only where its talk is visible', async (t) => {
+  const x = await memoryStart(t);
+  const refs = [x.chat({ privateTo: PHONE }), x.chat()].flatMap((thread, n) => {
+    const doc = id('doc', n);
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO documents (id, thread_id, run_id, bot, space, kind, title, style_digest, current, state, created_at)
+         VALUES (?, ?, 'run', 'main', 'work', 'letter', 'A letter', 'd', 1, 'draft', 0)`,
+      ).run([doc, thread]);
+      tx.prepare(
+        `INSERT INTO doc_versions (doc_id, n, made_by, format, finished, labels, tree, fields, findings, created_at)
+         VALUES (?, 1, 'owner', 'pdf', 0, '{}', '[]', '[]', '[]', 0)`,
+      ).run([doc]);
+    });
+    return [doc, `dvr:${doc}:1`];
+  });
+  assert.deepEqual(both(x, refs), [refs, refs.slice(2)]);
+});
+
 test('purge.whose: a kind that nobody knows is named to no device, whether a talk is private or not', async (t) => {
   const x = await memoryStart(t);
   const refs = ['zzz_1', 'zzz:1', 'nothing', '', 'constructor:x', id('msg', 1)];

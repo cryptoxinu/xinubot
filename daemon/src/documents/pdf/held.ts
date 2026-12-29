@@ -52,8 +52,13 @@ const isShare = (value: Decimal): boolean => compare(magnitude(value), ONE) < 0;
 const without = (text: string, look: Look | null | undefined): string =>
   [look?.before, look?.after].reduce<string>((t, s) => t.replace(s?.trim() ?? '', ''), text).trim();
 
-/** What a text that somebody has typed counts as: nothing in it is none. Null: nobody can say it. */
-export function typedIn(text: string, look: Look | null | undefined): Decimal | null {
+/** `4,500`: with a comma before just three digits it is thousands, as the owner writes it. */
+const THOUSANDS = /^\D*\d{1,3},\d{3}\D*$/;
+/**
+ * What a text that somebody has typed counts as: nothing in it is none. Null: nobody can say it. `isGiven`: it comes from the
+ * owner now. What stood in the file is read by the signs that its field shows.
+ */
+export function typedIn(text: string, look: Look | null | undefined, isGiven = false): Decimal | null {
   const t = without(text, look);
   if (t === '') return text.trim() === '' ? ZERO : null;
   const n = UNSURE.test(t) ? null : numberText(t);
@@ -62,11 +67,13 @@ export function typedIn(text: string, look: Look | null | undefined): Decimal | 
   const digits =
     point === null || comma === null || point === comma
       ? (point ?? comma)
-      : look == null
-        ? null
-        : look.signs[1] === '.'
-          ? point
-          : comma;
+      : (isGiven || look == null) && THOUSANDS.test(t)
+        ? point
+        : look == null
+          ? null
+          : look.signs[1] === '.'
+            ? point
+            : comma;
   const value = digits === null ? null : parse(digits);
   // 19 in a field for a share is 1900 % to a program for forms, and 19 % to whoever has typed it.
   return value !== null && look?.isPercent === true && n.percent !== true && !isShare(value) ? null : value;
@@ -88,9 +95,9 @@ export function givenTo(text: string, look: Look): { value: Decimal } | { why: s
   const { point, comma } = n;
   if (look.signs[1] === ',' && HELD.test(t) && point !== null && comma !== null && point !== comma)
     return {
-      why: `shows a comma before the fraction, so "${t}" can be ${comma} or ${point.replace('.', ',')}. Give it as one of these`,
+      why: `shows a comma before the fraction, so "${t}" can be ${comma} or ${point.replace('.', ',')}0. Give it as one of these`,
     };
-  const value = typedIn(text, look);
+  const value = typedIn(text, look, true);
   if (value === null && look.isPercent && n.percent !== true)
     return { why: 'shows a share. Give it with its sign, as 19%, or as a part of one, as 0.19' };
   return value === null ? null : { value };

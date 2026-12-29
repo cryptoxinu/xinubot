@@ -191,6 +191,7 @@ const SIGNED: Record<Own, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  plan_leave: { account: 'acc_01JZ0000000000000000000000', work: { kind: 'all' }, turnsPerDay: 20 },
   house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
   house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
   house_camera: { part: 'prt_1', name: 'Porch', on: true },

@@ -48,6 +48,9 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // One that is still open would be ended at the start.
   file_jobs: { state: 'done', ended_at: 8e15 },
   desk_jobs: { state: 'over', ended_at: 8e15 },
+  // The confirmed template that it was made of goes with its name and its digest, and a file of the owner with its own.
+  documents: { template: 'lease', template_digest: 'as-it-was', form_sha: 'f'.repeat(64) },
+  doc_versions: { n: 1, finished: 0 },
   made_pictures: { op: 'make', shape: 'wide', state: 'made' },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },

@@ -10,8 +10,20 @@ import { oneDisk } from './mac-disk.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
 
 /** What the owner does in the app: names a folder, reads what was found and signs that bots may write in it. */
-export async function openFolder(d: WholeDaemon, path: string, signs: JsonObject = {}): Promise<void> {
-  const item = { kind: 'folder', path, access: 'write', space: 'personal', label: 'Papers' };
+export async function openFolder(
+  d: WholeDaemon,
+  path: string,
+  signs: JsonObject = {},
+  hostChoice?: string,
+): Promise<void> {
+  const item = {
+    kind: 'folder',
+    path,
+    access: 'write',
+    space: 'personal',
+    label: 'Papers',
+    ...(hostChoice && { hostChoice }),
+  };
   const said = await d.phone.change('POST', '/policy/pending', { items: [item] });
   const { pending } = await d.phone.call('GET', '/policy');
   const waiting = (pending as unknown as { pendingId: string; folder?: JsonObject }[]).find(

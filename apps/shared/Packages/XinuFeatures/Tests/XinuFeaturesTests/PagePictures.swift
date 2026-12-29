@@ -116,6 +116,14 @@ import XinuSync
     }
   }
 
+  @Test(arguments: LookSizes.all) func theModels(size: DynamicTypeSize) async throws {
+    try await at {
+      let scene = try await Scene(.scene("mac.work"))
+      defer { scene.end() }
+      await expectAlike("models", size, height: 1800, scene.page(.models))
+    }
+  }
+
   @Test(arguments: LookSizes.all) func whatNeedsYou(size: DynamicTypeSize) async throws {
     try await at {
       let scene = try await Scene(.scene("mac.work"))

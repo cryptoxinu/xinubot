@@ -66,7 +66,7 @@ test('online.excel: values go into the workbook as they are meant, once, and und
     await x.edit(
       ...([x.w, x.source] as const),
       set(
-        ['A2', '=1+1'],
+        ['A2', "'=1+1"],
         ['A3', 'March 4'],
         ['A4', "'x"],
         ['B2', { date: '2026-12-24' }],

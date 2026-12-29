@@ -57,6 +57,8 @@ export const CAME: Readonly<Record<string, string>> = {
   // What a bot had run in its own Mac.
   ...{ desk_projects: NAMES, desk_jobs: NAMES },
   ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
+  // A document goes as a whole, with the version that says where it came from.
+  ...{ doc_versions: NAMES, documents: `x.id IN (SELECT x.doc_id FROM doc_versions x WHERE ${NAMES})` },
   // The code of a system can hold what its bot had read, and so can what its steps kept.
   ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES, system_pages: NAMES },
   // An answer that described a picture can say what the same run has read there.

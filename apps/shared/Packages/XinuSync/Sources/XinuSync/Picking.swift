@@ -18,6 +18,9 @@ extension Workspace {
   /// The sign-ins at the companies of the models, and the ways to a new one.
   public func modelDoors() async throws -> ModelDoorsAnswer { try await answer("/models/doors") }
 
+  /// Which work in the background may use a plan of the owner's (R-718).
+  public func modelLeaves() async throws -> ModelLeavesAnswer { try await answer("/models/leaves") }
+
   private func answer<Answer: Decodable>(_ path: String) async throws -> Answer {
     let data = try await engine.read(path)
     guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else {

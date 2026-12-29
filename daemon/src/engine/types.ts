@@ -563,7 +563,15 @@ export interface RunContext {
   /** Of a run that works in legs. */
   legs?: Legs;
   beginStep(s: { kind: 'model' | 'tool'; tool?: string; operation?: string; argsDigest?: string }): Step;
-  endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
+  endStep(
+    id: string,
+    r: {
+      status: 'done' | 'failed';
+      resultBlob?: string;
+      settlement?: { ticket: string; usage: NewUsage | null };
+    },
+    also?: (t: Tx) => void,
+  ): void;
   /** Throws LeaseLost when the run went on without this worker. */
   commit(fn: (t: Tx) => void): void;
   /**

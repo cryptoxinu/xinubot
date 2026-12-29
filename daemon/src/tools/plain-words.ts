@@ -34,6 +34,7 @@ const WORDS = {
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
+  messages: 'apple messages imessage sms text chat group conversation history search read',
   notes: 'note notes apple write down jot save idea',
   own_mac:
     'github repository clone install build compile run program app package npm homebrew python code project try out test codex claude coding agent own mac computer',
@@ -45,6 +46,8 @@ const WORDS = {
     'remind reminder ping nudge alarm timer wake hour minute every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
   sheet:
     'excel spreadsheet add up numbers table csv workbook sum total average column row cell chart formula google sheet calculate',
+  keep_answering:
+    'answer reply respond for me on my behalf landlord garage conversation thread keep going handle until done stop answering',
   skill: 'how way procedure teach learn recipe steps instruction rule',
   skill_admin: 'skill skills list unused improve new change teach',
   slack: 'slack channel dm direct message thread conversation colleague reaction emoji unread',

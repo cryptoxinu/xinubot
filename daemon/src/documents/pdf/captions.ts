@@ -176,7 +176,7 @@ function stateOf(a: Annotation, part: OwnersPart | undefined): string {
   if (part !== undefined) {
     const typed = typeof a.fieldValue === 'string' ? a.fieldValue : '';
     const is = value == null || isInvitation(typed) ? '' : 'filled in, ';
-    return `${part === 'date' ? 'day of the signature' : 'signature'}: ${is}only the owner fills it in`;
+    return `${part === 'date' ? 'day of the signature' : 'signature'}: ${is}goes in when the owner tells you to sign`;
   }
   const said =
     value === undefined

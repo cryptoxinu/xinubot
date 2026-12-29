@@ -74,6 +74,10 @@ const NOTICED: Readonly<Record<NoticedKind, string>> = {
   expiry: 'Something runs out soon',
   conflict: 'Two things are at the same time',
   meeting: 'A meeting begins soon',
+  change: 'Your calendar changed',
+  repeat: 'A routine you can set up',
+  travel: 'Time to leave soon',
+  prepare: 'Ready for you to review',
 };
 
 function ofCard(
@@ -101,6 +105,11 @@ function ofCard(
       return named(`${name} needs you to sign in again`, 'An account is no longer signed in.');
     case 'screen_help':
       return named(`${name} needs you at its computer`, card.body.question);
+    // The name of the file may be what has to go, so it is read in the app alone.
+    case 'redact_review':
+      return named(`${name} asks what to black out`, 'Look at the places. Nothing is made before your yes.');
+    case 'file_handoff':
+      return named(`${name} has a file for you`, 'Work on it in your own app and give it back.');
     case 'notice':
       return { title: APP, body: card.body.text };
     case 'files':

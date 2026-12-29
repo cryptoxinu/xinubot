@@ -53,6 +53,7 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['reminders.create', { item: 'reminder' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
+  ['files_write.move', { item: 'file', holds: (a) => Array.isArray(a.target['pairs']) && keepsInFolder(a) }],
   ...['sheet.create', 'doc.create', 'doc.pdf'].map((operation): [string, Item] => [
     operation,
     { item: 'file', holds: keepsInFolder },

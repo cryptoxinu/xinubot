@@ -1,6 +1,9 @@
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
-import { sourceRef } from '../connections/registry.ts';
+import { isBusyRef, sourceRef } from '../connections/registry.ts';
+import { findSource } from '../scheduler/triggers/port.ts';
+import { answeringOf } from '../voices/answering.ts';
 import { type Case, handleOf } from './case.ts';
+import { subjectFits, termsFor } from './mandates/match.ts';
 import { neededFacts, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { Sink } from './types.ts';
@@ -79,7 +82,8 @@ export const freeOfVoice = (voice: string): string => `voice:${voice}:free`;
  * record of its reader, the everyday facts of this space and the voice that a drafted message is written in. Private content
  * of which nobody said where it came from is.
  */
-function isFromElsewhere({ a, recipients }: Case): boolean {
+function isFromElsewhere(c: Case): boolean {
+  const { a, recipients } = c;
   const known = new Set([...(a.ownRecords ?? []), `memory:${a.run.space}`]);
   if (typeof a.destination === 'string') known.add(a.destination);
   if (typeof a.account === 'string' && recipients.length > 0)
@@ -92,7 +96,19 @@ function isFromElsewhere({ a, recipients }: Case): boolean {
   if (a.ownVoice !== undefined && a.tool === 'draft_message' && a.operation === 'send')
     for (const source of [`voice:${a.ownVoice}`, freeOfVoice(a.ownVoice)]) known.add(source);
   const { privateSources } = a.labels;
-  return privateSources.some((s) => /^memory:.*:sensitive$/.test(s) || !known.has(s));
+  // Whoever is answered in their own conversation may hear when the owner is free (R-164, point 3), and nothing more of it.
+  const isAnswer =
+    a.tool === 'draft_message' &&
+    a.operation === 'send' &&
+    privateSources.some(isBusyRef) &&
+    findSource('registered:conversation') !== null &&
+    answeringOf(c.t, a.runId) !== null &&
+    termsFor(c, a.tool, a.operation).some(
+      (g) => g.body.subject.kind === 'conversation' && subjectFits(c, g.id, g.body.subject),
+    );
+  return privateSources.some(
+    (s) => /^memory:.*:sensitive$/.test(s) || !(known.has(s) || (isAnswer && isBusyRef(s))),
+  );
 }
 
 /** Whether all that is private here came from this server and this account of it, so that it hears nothing new (R-539). */

@@ -106,6 +106,8 @@ test('kept.given: an address of a page is free in a document, and with a private
     ['b.txt', `See ${SHOP}?q=secret`],
     ['b.csv', `Shop,${SHOP}?q=secret,12`],
   ] as const) {
+    // A new file goes again with Undo. This one stands there already.
+    x.put(`papers/${name}`, 'old');
     const asks = await chat();
     const c = await x.write(asks, name, text);
     assert.equal(c.wait?.needs, 'approval', `${name}: ${words(c)}`);
@@ -116,6 +118,7 @@ test('kept.given: an address of a page is free in a document, and with a private
   const v = await chat();
   await x.call(v, 'files_write', { op: 'write', path: 'mine.md', content: `${SHOP}?q=secret` });
   assert.equal(below(await x.call(v, 'files', { op: 'read', path: 'mine.md' })), `${SHOP}?q=secret`);
+  x.put('papers/c.md', 'old');
   assert.equal((await x.write(v, 'c.md', `${SHOP}?q=secret`)).wait?.needs, 'approval');
   const facts = await new StoredAddresses(store).facts(v.run.threadId, SHOP);
   assert.equal(facts.siteGiven, false, 'and an address in a file opens no page');
