@@ -34,11 +34,13 @@ struct ShownValues: View {
   let now: Date
   /// Brings the file of the item. Nil in a picture.
   var open: ((VaultFile) async throws -> Data)?
+  var speaks = ReadAloud.isOn
   @State private var showsSeed = false
   @State private var copied: String?
   @AppStorage("vault.pictures.said") private var saidPictures = false
   @State private var saysPictures = false
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.talkGear) private var gear
 
   private struct Value: Identifiable {
     let id: String
@@ -144,6 +146,9 @@ struct ShownValues: View {
             WordButton(copied == value.id ? "Copied" : "Copy", .ink, id: "show.copy.\(value.id)") {
               copy(value)
             }
+          }
+          if speaks, let output = gear?.output {
+            ReadAloudButton(field: value.id, text: value.text, output: output)
           }
           if value.id == "seed", !showsSeed {
             WordButton("Show its seed", id: "show.seed") { showsSeed = true }

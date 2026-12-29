@@ -5,6 +5,7 @@ import Testing
 import XinuCompat
 import XinuDemo
 import XinuProtocol
+import XinuSpeechTesting
 import XinuStore
 import XinuVaultBox
 
@@ -152,6 +153,14 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(ShownValues.copyTime == .seconds(60) && Typed.patience == .seconds(120))
     #expect(VaultDesk.usualTime == 60 && VaultDesk.times == [15, 30, 60, 120])
     #expect(ShowTime.seconds(100_000) == 60 && ShowTime.seconds(15) == 15)
+  }
+
+  /// `read.aloud`: a password letter by letter, and a note as it stands.
+  @Test func aValueIsReadSoThatItCanBeWrittenDown() {
+    #expect(ReadAloud.words("password", "aB-4") == "a, capital B, dash, 4")
+    #expect(ReadAloud.words("number", "L8 9") == "capital L, 8, space, 9")
+    #expect(ReadAloud.words("text", "Alarm 4711") == "Alarm 4711")
+    #expect(!ReadAloud.isOn)
   }
 
   /// What is kept here can be older than what the Mac has, and nobody may take it for the present one.
@@ -694,6 +703,29 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
       "shown", size,
       ShownValues(shown: shown, item: item, now: Self.now).frame(height: Size.emptyLift * 3)
         .defaultAppStorage(store))
+  }
+
+  @Test(arguments: Self.sizes) func valueThatIsReadAloud(size: DynamicTypeSize) throws {
+    let item = try #require(items.first { $0.kind == .login })
+    let shown = ShownItem(
+      id: item.id,
+      fields: [
+        VaultFieldBytes(
+          name: "password", secret: true, value: SecretBytes(copying: "made-Up-4711".utf8))
+      ], until: Self.now + 41, seconds: 60)
+    let suite = "vault-read-\(UUID().uuidString)"
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    store.set(true, forKey: "vault.pictures.said")
+    let audio = FakeAudio()
+    let voices = FakeSpeechOutput()
+    let gear = TalkGear(
+      input: FakeSpeechInput(), output: voices, voices: voices, audio: audio, microphone: audio,
+      openSettings: {})
+    expectAlike(
+      "read-aloud", size,
+      ShownValues(shown: shown, item: item, now: Self.now, speaks: true)
+        .frame(height: Size.emptyLift * 3).environment(\.talkGear, gear).defaultAppStorage(store))
   }
 
   /// Five hundred items are found at once and drawn as they come into sight.

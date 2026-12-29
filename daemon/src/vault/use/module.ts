@@ -25,6 +25,7 @@ import { useOf } from './items.ts';
 import { type Offered, Offers } from './offers.ts';
 import { loginFor } from './plan.ts';
 import type { WantedBy } from './port.ts';
+import { Reads } from './read-now.ts';
 import { endLeftUses, usesSince } from './rows.ts';
 import { type UseParts, VaultSignIn } from './sign-in.ts';
 import { VAULT_USE } from './switch.ts';
@@ -64,13 +65,14 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
     requires: ['audit', 'policy', 'spaceContext'],
     wants: [
       ...['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands', 'addressRecord'],
-      ...['documentWork', 'vaultFiles', 'blobs'],
+      ...['documentWork', 'vaultFiles', 'blobs', 'redactor'],
     ],
     wire(h) {
       begun = h.clock.now();
       const helper = () => h.optional('helper');
       const offers = new Offers({ clock: () => h.clock, helper });
       const values = (held = new HeldValues({ clock: h.clock, log: h.log, store: () => h.store, helper }));
+      const reads = new Reads(() => h.port('redactor'));
       const made = (): VaultSignIn => (signIn ??= signInOn(h, { offers, held: values }, o.fill));
 
       const giver = (): Giver =>
@@ -95,6 +97,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
             contextOf: (runId) => h.port('spaceContext').of(runId),
             documents: { work: () => h.port('documentWork'), keeps: () => h.port('vaultFiles') },
             blobs: () => h.port('blobs'),
+            reads,
             // Without Xinu Host there is no vault.
             isOpen,
           }),
@@ -102,6 +105,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       });
       registerFacts(VAULT_TOOL, '*', []);
       registerHelperGated(VAULT_TOOL, 'use', null);
+      registerHelperGated(VAULT_TOOL, 'read', null);
 
       registerSignInTier({
         tier: 1,
@@ -129,6 +133,8 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
         allowed(a, wrap) {
           if (useIn(a) !== null) offers.take(a.id, wrap);
         },
+        fill: (text, by) => reads.fill(text, by),
+        isRead: (thread) => reads.isRead(thread),
         holds: values.holds,
         scrub(run, content) {
           dropPictures(h, content);
@@ -138,6 +144,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
 
       onWorkOver((t, root) => {
         values.over(t, root);
+        reads.over(t, root);
       });
     },
     work(h) {

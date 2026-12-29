@@ -234,6 +234,23 @@ export function planSignIn(
   return account;
 }
 
+/** The lane of a plan in a daemon of any test: the program is the probe, and the model of the harness is one of the plan. */
+export const onPlan =
+  (probe: PlanProbe, base: string) =>
+  (m: DaemonModule): DaemonModule =>
+    m.name === 'claude-plan'
+      ? claudePlanModule({
+          transport: probe,
+          subscriptionProvider: 'fake',
+          billing: () => ({ planOnly: true, overageEnabled: false }),
+          trains: () => 'no',
+          loginRoot: join(base, 'login'),
+          workDir: (thread) => join(base, 'work', thread),
+        })
+      : m.name === 'agent-loop'
+        ? forceLane(m)
+        : m;
+
 export interface PlanDaemon extends WholeDaemon {
   probe: PlanProbe;
   /** The temp root holding the login and work folders; pass it to a second {@link planDaemon} with `again` so a

@@ -53,9 +53,9 @@ enum UseWords {
     case .document:
       "Xinu Bot writes it into a copy of this file. The copy stays in your vault, and no bot and no model sees it."
     case .reader(let reader) where reader.provider == "local":
-      "The AI model on your Mac gets it for this one answer, so that it can say it to you. It does not leave your Mac."
+      "The AI model on your Mac gets it for this one answer. It does not leave your Mac, and the chat shows only its name."
     case .reader:
-      "The AI model of \(VaultWords.name(place)) gets it for this one answer, so that it can say it to you. It leaves your Mac, and \(VaultWords.name(place)) sees it."
+      "The AI model of \(VaultWords.name(place)) gets it for this one answer. It leaves your Mac, and \(VaultWords.name(place)) sees it. The chat shows only its name."
     }
   }
 

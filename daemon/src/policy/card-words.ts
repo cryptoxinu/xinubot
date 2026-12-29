@@ -273,6 +273,10 @@ function keptThing(r: Reader, { tool, target }: Action, bot: string): string | n
     return `Let ${bot} send something out of your vault to ${nameOf(handle)}, in one message? The bot never sees it. Whoever gets it can read it from then on.${more}`;
   if (place['kind'] === 'document')
     return `Let ${bot} write something out of your vault into a copy of ${nameOf(String(place['name']))}? The copy is kept in your vault, and the bot sees neither.${more}`;
+  if (place['kind'] === 'reader') {
+    const by = nameOf(String(place['name']));
+    return `Let ${bot} read something out of your vault? ${by} gets it for this one answer. In the chat it stays closed, and it is not kept.${more}`;
+  }
   if (typeof origin !== 'string') return null;
   const at = nameOf(URL.parse(origin)?.host ?? origin);
   if (tool === 'buy')

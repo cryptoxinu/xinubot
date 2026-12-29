@@ -12,6 +12,7 @@ import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { ToolContext, ToolResult } from '../../tools/types.ts';
 import { type Refused, type Wish, askHostToText } from './ask-host.ts';
+import { operationAt } from './elsewhere.ts';
 import type { HeldValues } from './held.ts';
 import { type ItemUse, useOf } from './items.ts';
 import type { Offers } from './offers.ts';
@@ -206,8 +207,8 @@ export class Giver {
     const content: ActionContent =
       ctx.key === undefined
         ? {
-            ...{ v: 1, tool: 'vault', operation: 'use', bot: run.bot, space: run.space, machine: 'host' },
-            ...{ binding: 0, target: targetOf(use), payloadSha256: sha256Hex(payload) },
+            ...{ v: 1, tool: 'vault', operation: operationAt(use.place), bot: run.bot, space: run.space },
+            ...{ machine: 'host', binding: 0, target: targetOf(use), payloadSha256: sha256Hex(payload) },
           }
         : actionContent(readAction(r, ctx.key));
     return { run, root, authority, content };

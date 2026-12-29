@@ -192,6 +192,10 @@ export async function useLab(
     documents?: true;
     /** A shop that the test plays. */
     checkout?: CheckoutOptions;
+    /** More models than the one of `fake`. */
+    signIns?: NonNullable<Parameters<typeof wholeDaemon>[2]>['signIns'];
+    /** Puts another module in the place of one that this lab leaves alone. */
+    swap?: (m: DaemonModule) => DaemonModule;
   } = {},
 ): Promise<UseLab> {
   openSites(t);
@@ -225,6 +229,7 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
+    ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
     ...(o.messages === undefined
       ? {}
@@ -245,7 +250,7 @@ export async function useLab(
                   : m.name === 'credentials_codes' && o.texts !== undefined
                     ? withTexts(m, o.texts)
                     : o.channel === undefined
-                      ? m
+                      ? (o.swap?.(m) ?? m)
                       : withInvented(m, o.channel),
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),

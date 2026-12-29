@@ -1,4 +1,4 @@
-import type { JsonObject, VaultPlace } from '@xinu/proto';
+import type { JsonObject, ReaderPlace, VaultPlace } from '@xinu/proto';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
@@ -28,9 +28,19 @@ import {
   readyDocument,
 } from '../sinks/document.ts';
 import { putItemNotice } from '../keep-file.ts';
+import { VAULT_READ } from '../read-switch.ts';
 import { fileKeyOf, fileSizeOf, openFile } from '../sealed-file.ts';
 import { type ByHost, type Giver, type Sink, stillFor, targetOf } from './give.ts';
-import { type ItemUse, type KeptItem, cardsFor, hiddenFrom, itemsFor, useOf } from './items.ts';
+import {
+  type ItemUse,
+  type KeptItem,
+  cardsFor,
+  hiddenFrom,
+  isOwnersAlone,
+  itemsFor,
+  useOf,
+} from './items.ts';
+import { type Reads, readerOf } from './read-now.ts';
 
 export const VAULT_TOOL = 'vault';
 const MOST_FOUND = 40;
@@ -39,6 +49,14 @@ const TIMEOUT_MS = 11 * 60_000;
 const MAX_CHARS = 60_000;
 const NOT_SHOWN =
   'So many more are kept, and this chat may not show them. They can be used in the chat that they were given in. If what you look for is not here, say this and not that it is not kept.';
+
+const NOT_READABLE =
+  'not_readable: something that somebody else wrote was read in this chat, so no value is read here. The owner can ask in a new chat, or read it themselves with `show`.';
+const SUMMARIES: Readonly<Record<string, string>> = {
+  find: 'Looking in your vault',
+  show: 'Opening something in your vault for you',
+  read: 'Reading something from your vault',
+};
 
 export interface VaultToolParts {
   store: () => Store;
@@ -52,6 +70,7 @@ export interface VaultToolParts {
   contextOf: (runId: string) => SpaceContext;
   documents: Parameters<typeof readyDocument>[0];
   blobs: () => Pick<BlobStore, 'open'>;
+  reads: Reads;
 }
 interface UseArgs {
   item: string;
@@ -184,6 +203,51 @@ export function vaultTool(p: VaultToolParts): Tool {
     };
   }
 
+  /** One field, for the provider whose model asks for it: no other one gets it, and it is kept nowhere (L84, rule 23). */
+  function reading(given: unknown, runId: string): { use: ItemUse; name: string; place: ReaderPlace } {
+    if (!VAULT_READ.open)
+      throw new XinuError(
+        'unsupported',
+        'no model reads the vault in this build yet: `show` opens it for the owner',
+      );
+    const { item, field: named } = given as UseArgs;
+    const place = readerOf(p.store, runId);
+    return p.store().readTx((r) => {
+      const run = readRun(r, runId);
+      if (!isOwnersAlone(r, run)) throw new XinuError('policy_blocked', NOT_READABLE);
+      const kept = itemsFor(r, run).find((x) => x.item === item);
+      if (kept === undefined)
+        throw new XinuError('not_found', 'there is no such item for you to read: look with `find`');
+      const field = named ?? KINDS[kept.kind].secret.find((f) => kept.fields.includes(f)) ?? '';
+      const use = useOf(r, run, { item, fields: [field], place });
+      if (use === null)
+        throw new XinuError('invalid_argument', `it has these fields: ${kept.fields.join(', ')}`);
+      return { use, name: standIn(kept.kind, kept.title, kept.hint), place };
+    });
+  }
+  const readText = ({ use, name, place }: ReturnType<typeof reading>): Uint8Array =>
+    bytes(`${place.name} reads: ${use.fields.join(', ')} of ${name}`);
+  function read(args: unknown, ctx: ToolContext): Promise<ToolResult> {
+    const its = reading(args, ctx.runId);
+    const { use, name, place } = its;
+    const payload = readText(its);
+    requireSame(ctx, use, payload);
+    const sink: Sink = (value, sending) => {
+      sending();
+      const text = p.reads.add({
+        ...{ id: ctx.key ?? ctx.stepId, thread: ctx.threadId, place, item: use.item, name },
+        root: p.store().readTx((r) => readRun(r, ctx.runId).rootId),
+        value: new TextDecoder().decode(value),
+      });
+      return Promise.resolve({
+        content: [{ type: 'text', text }],
+        ...{ origin: 'system', labels: { ...NONE, private: true, privateSources: ['vault'] } },
+        receipt: { level: 'read_back', ref: { stepId: ctx.stepId }, at: ctx.clock.now() },
+      });
+    };
+    return p.giver().give({ use, payload, sink }, ctx);
+  }
+
   /** Opens it on the owner's own device. Nothing of it comes here, so there is nothing to ask. */
   function show({ item }: { item: string }, { runId, threadId }: ToolContext): ToolResult {
     const name = p.store().tx((t) => {
@@ -202,7 +266,7 @@ export function vaultTool(p: VaultToolParts): Tool {
   return {
     name: VAULT_TOOL,
     description:
-      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service, into one `message` to a person, gives it to one plain `command` on its standard input, or writes it into a copy of a `document` that stays in the vault; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. `show` opens an item for the owner on their own device, when they want to read it. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
+      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service, into one `message` to a person, gives it to one plain `command` on its standard input, or writes it into a copy of a `document` that stays in the vault; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. `show` opens an item for the owner on their own device, when they want to read it. `read` gives you one field for this one answer, when the owner wants something of you that you cannot do without it, and it asks them. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
     load: 'always',
     isOffered: p.isOpen,
     operations: {
@@ -221,6 +285,16 @@ export function vaultTool(p: VaultToolParts): Tool {
         schema: {
           type: 'object',
           properties: { item: { type: 'string', maxLength: 128 } },
+          required: ['item'],
+          additionalProperties: false,
+        },
+      },
+      read: {
+        effect: (args, ctx) => (reading(args, ctx.runId).use.isAlways ? 'internal_write' : 'external_effect'),
+        labels: { readsPrivate: true, returnsUntrusted: false },
+        schema: {
+          type: 'object',
+          properties: { item: { type: 'string', maxLength: 128 }, field: { type: 'string', maxLength: 64 } },
           required: ['item'],
           additionalProperties: false,
         },
@@ -309,13 +383,22 @@ export function vaultTool(p: VaultToolParts): Tool {
         },
       },
     },
-    summary: (op) =>
-      op === 'find'
-        ? 'Looking in your vault'
-        : op === 'show'
-          ? 'Opening something in your vault for you'
-          : 'Using something from your vault',
+    summary: (op) => SUMMARIES[op] ?? 'Using something from your vault',
     async facts(op, args, ctx): Promise<ActionFacts> {
+      if (op === 'read') {
+        const its = reading(args, ctx.runId);
+        return {
+          ...{
+            subject: null,
+            account: null,
+            machine: 'host',
+            payload: readText(its),
+            target: targetOf(its.use),
+          },
+          sink: { kind: 'other', names: its.place.name },
+          risks: its.use.isAlways ? [] : ['credential_release'],
+        };
+      }
       if (op !== 'use') return wordsOnly(args);
       await isReady(args);
       const { use, url, ready } = plan(args, ctx.runId);
@@ -342,6 +425,7 @@ export function vaultTool(p: VaultToolParts): Tool {
       if (!p.isOpen()) throw new XinuError('unsupported', 'bots cannot use the vault in this build yet');
       if (op === 'find') return find(args as { query?: string }, ctx);
       if (op === 'show') return show(args as unknown as { item: string }, ctx);
+      if (op === 'read') return provably(ctx, () => read(args, ctx));
       return provably(ctx, async () => {
         await isReady(args);
         const { use, ready } = plan(args, ctx.runId);

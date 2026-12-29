@@ -82,6 +82,10 @@ const itemOf = (r: Reader, row: Row): KeptItem => ({
 
 export const itemsFor = (r: Reader, run: Run): KeptItem[] => rowsFor(r, run).map((row) => itemOf(r, row));
 
+/** Nobody but the owner has a word in this work, so a model may ask to read what they keep (L84, rule 28). */
+export const isOwnersAlone = (r: Reader, run: Run): boolean =>
+  doubtOf(r, run) === null && !hasOutsideText(r, run);
+
 /** Whether this run has read anything that somebody else wrote. That is never an order (R-700), so the owner is asked. */
 function hasOutsideText(r: Reader, { threadId }: Run): boolean {
   const row = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId]);

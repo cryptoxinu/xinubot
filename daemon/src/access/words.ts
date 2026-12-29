@@ -255,6 +255,7 @@ const NEVER: Readonly<Record<string, string>> = {
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
   'vault.use':
     'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
+  'vault.read': 'Letting an AI model read something in your vault. Each item has its own choice',
   'buy.checkout': 'Paying with a card in your vault. Each card has its own choice and its own limits',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',

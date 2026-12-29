@@ -65,6 +65,7 @@ export interface WorkerParts extends OpeningParts {
   /** The code of what switched it off. */
   codeOff: (module: string) => ErrorBody['code'] | undefined;
   deltas: () => DeltaSink | null;
+  isClosed?: (threadId: string) => boolean;
   pickModels: PickModels;
   /** Tells the owner when another model answers than theirs. */
   choice: () => ModelChoice | null;

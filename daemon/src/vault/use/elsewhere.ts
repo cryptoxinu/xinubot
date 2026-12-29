@@ -9,6 +9,9 @@ const spotOf = (p: VaultPlace): string =>
 export const elsewhere = (places: readonly VaultPlace[], place: VaultPlace): VaultPlace[] =>
   places.some((p) => spotOf(p) === spotOf(place)) ? [] : [...places];
 
+/** What the vault tool does there. A model that reads is told apart from every other place, by Xinu Host as well. */
+export const operationAt = (p: VaultPlace): 'read' | 'use' => (p.kind === 'reader' ? 'read' : 'use');
+
 /** A place in the words of a card. */
 export function placeWords(p: VaultPlace): string {
   switch (p.kind) {

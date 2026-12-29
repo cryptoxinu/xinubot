@@ -25,6 +25,7 @@ import {
   noteFound,
   noteLost,
 } from './rows.ts';
+import { operationAt } from './elsewhere.ts';
 import { LOST, heldBack, isUnknown, scrubbed } from './scrub.ts';
 
 type Content = ToolResult['content'];
@@ -224,7 +225,7 @@ function wishFor(r: Reader, root: string, lost: LostUse): Wish | null {
   const fields = (JSON.parse(String(row?.['fields'])) as { name: string }[])
     .map((f) => f.name)
     .filter((name) => name !== 'seed');
-  const [tool, operation] = place.kind === 'site' ? ['sign_in', 'sign_in'] : ['vault', 'use'];
+  const [tool, operation] = place.kind === 'site' ? ['sign_in', 'sign_in'] : ['vault', operationAt(place)];
   const content: ActionContent = {
     ...{ v: 1, tool, operation, bot, space: run.space, machine: 'host', binding: 0 },
     ...{ target: { item, version, fields, place: { ...place } }, payloadSha256: sha256Hex(PAYLOAD) },

@@ -4,6 +4,7 @@ import type { Action, Run } from '../../engine/types.ts';
 import type { ToolResult } from '../../tools/types.ts';
 import type { Giver } from './give.ts';
 import type { Offered } from './offers.ts';
+import type { ReadBy } from './read-now.ts';
 
 /** What an action uses as it is now, by the part that has the tool. Null: it may not be used any more. */
 export type WantedBy = (r: Reader, a: Action, target: VaultUseTarget) => Offered | null;
@@ -22,6 +23,10 @@ export interface VaultUsePort {
   shown(r: Reader, a: Pick<Action, 'id' | 'tool' | 'target'>): VaultUseShown | null;
   /** The owner has said yes, and their device sent the key. Throws when the use could not happen with it. */
   allowed(a: Pick<Action, 'id' | 'tool' | 'target'>, wrap: VaultWrap | undefined): void;
+  /** A text right before it leaves for a model, with the value that this one was chosen to read (R-728). */
+  fill(text: string, by: ReadBy): string;
+  /** Whether a model has something of the vault in its memory in this chat, that it may read. */
+  isRead(thread: string): boolean;
   /** Whether the work of this run may have been given a value, and still goes on. */
   holds(run: Pick<Run, 'id' | 'rootId'>): boolean;
   /** The same content without any value that this work was given. What cannot be looked at is held back. */
