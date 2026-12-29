@@ -144,7 +144,7 @@ This part is for L92b to L92h. Their rules are right as they stand but for the t
 | A second card in a run for a guarded act that the owner did not name, or any where no message of theirs is there | nobody (rule 106) |
 | A screen of settings for a device; a form | nobody (R-474) |
 | A bot's view with a tile that acts | nobody; a view reads the source `house` |
-| A camera's picture or sound | L92k, for the owner's own look alone (R-639); a clip: nobody |
+| A camera's picture or sound | L92k, for the owner's own look (R-639) and one still for a bot (R-726); a clip: nobody |
 | Bluetooth, Zigbee, Z-Wave or Thread radios at the host | not built (R-465) |
 | Installing or running Home Assistant; a HomeKit helper | not built (R-461); E27 on his word |
 | A port scan or any request to a device that did not announce itself | nobody (SEC-432) |
@@ -692,7 +692,7 @@ devices and three rules: 0 model requests.
 - SEC-434: rules 10, 11 and 67. SEC-435: rule 16. SEC-436: rules 54 and 55. SEC-437: rules 26, 53, 56 and 106
   to 109.
 - SEC-438: rule 60. SEC-439: rule 38. SEC-440: rule 44 and the limits of R-478. SEC-441: rules 69 and 70.
-- SEC-442: rule 72 and 94. SEC-443: rule 15 drops a camera's stream. SEC-444: rules 49 and 50.
+- SEC-442: rule 72 and 94. SEC-443: rule 15 drops a camera's stream; `mayLook` for a bot's still (R-726). SEC-444: rules 49 and 50.
 - SEC-445: rule 4. SEC-446: rules 17 and 34. SEC-447: rules 76 and 80.
 
 ## Audit notes

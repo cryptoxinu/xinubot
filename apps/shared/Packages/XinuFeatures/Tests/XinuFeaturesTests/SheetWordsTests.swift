@@ -122,6 +122,11 @@ import XinuProtocol
     #expect(
       OwnerWords.fields(picture(true)).first { $0.name == "Sound" }?.value.hasPrefix("Stays off")
         == true)
+    // One signature lets a bot take a picture too, so the sheet says so before it is signed.
+    let bots = OwnerWords.fields(picture(true)).first { $0.name == "Your bots" }?.value
+    #expect(
+      bots?.contains("A model sees it") == true && bots?.contains("kept only if you say so") == true
+    )
     for sheet in [picture(true), sound(true)] {
       let words = OwnerWords.fields(sheet).first { $0.name == "Other people" }?.value
       #expect(words?.hasPrefix("Other people may be seen and heard here.") == true)

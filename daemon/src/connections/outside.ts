@@ -8,7 +8,7 @@ const MOST_BYTES = 512 * 1024;
 
 /** Requests of Connections, through the guarded way out that everything else takes. */
 export function serviceAsker(http: Http): AskService {
-  return async ({ url, method, headers = {}, form, json, signal, maxBytes = MOST_BYTES }) => {
+  return async ({ url, method, headers = {}, form, json, signal, maxBytes = MOST_BYTES, isPicture }) => {
     const at = URL.parse(url);
     if (at === null) throw new XinuError('invalid_argument', 'this is no address');
     const body =
@@ -20,7 +20,7 @@ export function serviceAsker(http: Http): AskService {
     const got = await http.ask({
       ...{ url: at, method: method ?? (body === undefined ? 'GET' : 'POST') },
       headers: {
-        accept: 'application/json',
+        accept: isPicture === true ? 'image/jpeg' : 'application/json',
         ...(form === undefined ? {} : { 'content-type': 'application/x-www-form-urlencoded' }),
         ...(json === undefined ? {} : { 'content-type': 'application/json' }),
         ...headers,
@@ -29,6 +29,7 @@ export function serviceAsker(http: Http): AskService {
       ...{ signal: signal ?? new AbortController().signal, asker: { credentialId: 'connections' } },
       ...{ totalMs: ANSWER_MS, maxBytes: Math.min(maxBytes, MOST_BYTES) },
     });
+    if (isPicture === true) return { status: got.status, body: null, bytes: got.body };
     return { status: got.status, body: jsonOf(got.body) };
   };
 }

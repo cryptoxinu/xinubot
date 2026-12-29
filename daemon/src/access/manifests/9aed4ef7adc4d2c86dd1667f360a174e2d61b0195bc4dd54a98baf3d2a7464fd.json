@@ -1118,6 +1118,15 @@
       "lane": "L92a"
     },
     {
+      "rowId": "house.look",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "look",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L92k"
+    },
+    {
       "rowId": "house.name",
       "kind": "operation",
       "tool": "house",

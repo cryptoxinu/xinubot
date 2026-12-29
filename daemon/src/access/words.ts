@@ -44,6 +44,8 @@ const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for ea
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const HOME_LOOK =
+  'Look through a camera whose picture you have switched on, when you ask for it or a routine of yours names it';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
 const HOME_PLACE =
@@ -208,6 +210,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,
+  'house.look': HOME_LOOK,
   'house.name': HOME,
   'house.room': HOME,
   'house.group': HOME,

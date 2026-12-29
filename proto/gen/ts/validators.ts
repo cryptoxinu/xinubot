@@ -39373,7 +39373,7 @@ validate832.errors = vErrors;
 return errors === 0;
 }
 
-const schema333 = {"type":"object","additionalProperties":false,"required":["rev","picture","sound"],"properties":{"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"picture":{"type":"boolean"},"sound":{"type":"boolean"}}};
+const schema333 = {"type":"object","additionalProperties":false,"required":["rev","picture","sound"],"properties":{"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"picture":{"type":"boolean"},"sound":{"type":"boolean"},"silent":{"type":"boolean"}}};
 
 function validate835(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -39388,7 +39388,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "rev") || (key0 === "picture")) || (key0 === "sound"))){
+if(!((((key0 === "rev") || (key0 === "picture")) || (key0 === "sound")) || (key0 === "silent"))){
 validate835.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -39444,6 +39444,19 @@ var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.silent !== undefined){
+const _errs8 = errors;
+if(typeof data.silent !== "boolean"){
+validate835.errors = [{instancePath:instancePath+"/silent",schemaPath:"#/properties/silent/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -39904,7 +39917,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "rev") || (key0 === "picture")) || (key0 === "sound"))){
+if(!((((key0 === "rev") || (key0 === "picture")) || (key0 === "sound")) || (key0 === "silent"))){
 validate837.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -39960,6 +39973,19 @@ var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.silent !== undefined){
+const _errs8 = errors;
+if(typeof data.silent !== "boolean"){
+validate837.errors = [{instancePath:instancePath+"/silent",schemaPath:"#/properties/silent/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

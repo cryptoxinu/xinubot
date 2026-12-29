@@ -17,6 +17,7 @@ import type { Reader } from '../engine/rows.ts';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
+import { bareJpeg } from '../pictures/bare-jpeg.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { type Description, MOST_ANSWER } from './describe/check.ts';
 import { type CodeRunner, type CodedOwn, type Hands, doneBy, isCodedOwn, thingsBy } from './describe/code.ts';
@@ -48,7 +49,7 @@ import type { AskPlayer } from './makers/sonos/player.ts';
 import { forgetPlace } from './near-places.ts';
 import type { Home } from './nears.ts';
 import { loudestOf } from './model.ts';
-import type { PartRow } from './rows.ts';
+import type { PartRow, Via } from './rows.ts';
 import { byNight } from './volume.ts';
 import {
   ADD_BY_TAP,
@@ -498,7 +499,7 @@ export class Accounts {
     seen: (seal: string) => void = () => undefined,
   ): AskMaker {
     const name = (nearOf(d) ?? '').replace(/^[^:]*:/, '').toLowerCase();
-    return async ({ method, path, json }, what) => {
+    return async ({ method, path, json, isPicture }, what) => {
       const url = new URL(path, o.base);
       // As it was signed for, to the letter: an address that reads another way than it is written leads elsewhere.
       if (url.origin !== o.base || (isCodedOwn(d) && url.pathname + url.search !== path))
@@ -511,6 +512,7 @@ export class Accounts {
         ...{ url: url.href, method, headers: o.headers, signal: o.signal },
         ...(isOwn ? { maxBytes: MOST_ANSWER } : {}),
         ...(json === undefined ? {} : { json }),
+        ...(isPicture === undefined ? {} : { isPicture }),
       }).catch((e: unknown) => {
         // One that is too large says nothing of the key, which would be forgotten without a reason.
         throw e instanceof XinuError && e.code === 'unsupported' ? new ConnectionError('bad_answer') : e;
@@ -644,7 +646,7 @@ export class Accounts {
   }
 
   /** What the owner has saved by a name in the app of a speaker's maker. Nothing for what has no such list. */
-  async favourites({ account, ref }: NonNullable<PartRow['via']>): Promise<string[]> {
+  async favourites({ account, ref }: Via): Promise<string[]> {
     const { clock, connections, store } = this.#o;
     const d = this.#needed(account);
     if (!isSpoken(d)) return [];
@@ -658,7 +660,42 @@ export class Accounts {
     );
   }
 
-  async act({ account, ref }: NonNullable<PartRow['via']>, m: MakerAct): Promise<MakerDone> {
+  /** Throws where nothing of this account can be asked now: it stands at home, and the server does not. */
+  needsReach({ account }: Via): void {
+    this.#homeFor(this.#needed(account));
+  }
+  /** What a camera shows now. It goes to whoever asked and is kept nowhere (R-639, R-726). */
+  async still({ account, ref }: Via, ms: number, signal: AbortSignal): Promise<Uint8Array> {
+    const { clock, connections } = this.#o;
+    const until = clock.elapsed() + ms;
+    const d = this.#needed(account);
+    const coded = codedNamed(d.slug);
+    if (coded?.still === undefined)
+      throw new XinuError('house_refused', 'this maker hands out no picture of its cameras');
+    const home = this.#homeFor(d);
+    try {
+      const got = await connections().use(
+        account,
+        HOME_SPACE,
+        (c, own) =>
+          within(clock, until - clock.elapsed(), own, async (s) =>
+            coded.still?.(this.#asker(d, { c, signal: s }, until, home), ref),
+          ),
+        signal,
+      );
+      const picture = got === undefined ? null : bareJpeg(got);
+      if (picture === null) throw new XinuError('house_no_answer', 'what came is no picture');
+      return picture;
+    } catch (e) {
+      const reason = reasonOf(e);
+      // Its key says something of the account. One camera that is silent does not.
+      if (reason === 'expired') return this.#met(account, () => Promise.reject(e));
+      if (reason === null) throw e;
+      throw new XinuError('house_no_answer', 'the camera gave no picture');
+    }
+  }
+
+  async act({ account, ref }: Via, m: MakerAct): Promise<MakerDone> {
     const { clock, connections } = this.#o;
     const d = this.#needed(account);
     const { ability, value, quiet = false } = m;

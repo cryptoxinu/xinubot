@@ -58,6 +58,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   const tool = houseTool({
     ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },
+    eyes: () => null,
   });
   let n = 0;
   const opens = (id: string, space: string): void =>
@@ -88,14 +89,14 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     });
   }
   /** The run has read what somebody else wrote, with this tool. */
-  const readsWith = (runId: string, name: string): void =>
+  const readsWith = (runId: string, name: string, operation = 'fetch'): void =>
     h.store.tx((x) => {
       const stepId = `stp_${pad(100 + n)}`;
       const labels = { ...NO_LABELS, untrusted: true };
       x.prepare(
         `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, started_at, created_at)
-         VALUES (?, ?, 1, 'tool', ?, 'fetch', ?, 'succeeded', 1, 1)`,
-      ).run([stepId, runId, name, JSON.stringify(labels)]);
+         VALUES (?, ?, 1, 'tool', ?, ?, ?, 'succeeded', 1, 1)`,
+      ).run([stepId, runId, name, operation, JSON.stringify(labels)]);
       read = { labels, sources: ['untrusted', 'outside'].map((label) => ({ label, tool: name, stepId })) };
     });
   const cards = (): Shown[] =>
@@ -126,7 +127,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   return {
     ...h,
-    ...{ talk, tool, rules, opens, fresh, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
+    ...{ talk, tool, rules, opens, fresh, wrote, readsWith, cards, last, ctxOf, effectOf, thread: THREAD },
     /** The owner writes. True: code has answered, and no model is asked. */
     says(words: string, o: { at?: ReturnType<typeof wrote>; space?: string } = {}): boolean {
       const { at = wrote(words) } = o;

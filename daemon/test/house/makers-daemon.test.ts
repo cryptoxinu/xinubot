@@ -182,7 +182,8 @@ test('daemon.house_makers: a Home Assistant at home waits for the token that the
 const answers =
   (of: { answer: (q: Request) => Told }): Behaviour =>
   (_, q) => {
-    const { status, body } = of.answer({ ...q, text: q.body });
+    const { status, body, bytes } = of.answer({ ...q, text: q.body });
+    if (bytes !== undefined) return { status, type: 'image/jpeg', body: bytes };
     const text = typeof body === 'string' ? body : JSON.stringify(body);
     return { status, type: 'application/json', body: text };
   };

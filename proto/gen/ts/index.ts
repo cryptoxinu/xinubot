@@ -2413,11 +2413,12 @@ export interface HousePart {
   look?: HouseLookable;
 }
 
-/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. */
+/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on. */
 export interface HouseLookable {
   rev: number;
   picture: boolean;
   sound: boolean;
+  silent?: boolean;
 }
 
 export interface HouseRoom {

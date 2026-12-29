@@ -1220,8 +1220,9 @@ meant to hurt somebody or is plainly a crime against somebody. It says so in one
 - A hub of our own with radios: no Zigbee, Z-Wave or Thread radio at the host, and no Bluetooth there. A device on
   one of these is reached through its maker's bridge or a border router that is already in the house (R-461).
 - Scanning the home network, or any other network, for devices. The host listens for what announces itself (R-465).
-- A camera that a bot, a rule or a model can open, and pictures or sound of one that are kept. The owner looks with a tap
-  (R-639).
+- A camera that a rule or a view can open, a stream for a bot, and clips. The owner looks with a tap (R-639), and a bot takes
+  one still of a camera that they have switched on, when they ask or their routine names it; it is kept only if they say so
+  (R-726).
 - Accessories that only Apple Home reaches, for bots and rules, while that needs his Apple Account at the server (question
   62). The open phone app may show and switch them (R-639).
 - A place of anyone but the phones he named, a history of where they were, and a house shared between two

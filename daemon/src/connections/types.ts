@@ -419,9 +419,12 @@ export interface ServiceAsk {
   signal?: AbortSignal;
   /** Less than what is read of an answer anyway. */
   maxBytes?: number;
+  /** The answer is a picture, so `bytes` of what is said holds it and `body` is null. */
+  isPicture?: true;
 }
 export interface ServiceSaid {
   status: number;
   body: Json;
+  bytes?: Uint8Array;
 }
 export type AskService = (q: ServiceAsk) => Promise<ServiceSaid>;

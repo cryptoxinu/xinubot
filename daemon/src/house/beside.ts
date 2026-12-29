@@ -7,7 +7,10 @@ import type { LabelStore } from '../tools/types.ts';
 export type Sources = ReturnType<LabelStore['read']>['sources'];
 
 const MARKS: ReadonlySet<string> = new Set(['untrusted', OUTSIDE]);
-/** Names and titles of the house are data that a card shows as such. They are no text that led a bot to anything. */
+/**
+ * Names and titles of the house are data that a card shows as such. They are no text that led a bot to anything. What was
+ * seen through a camera is, and the steps of the talk say whether that was so (`hasOtherInTalk`).
+ */
 export const fromOutside = (sources: Sources): Sources =>
   sources.filter((s) => s.tool.split('.')[0] !== 'house');
 export const isOfHouse = (sources: Sources): boolean =>

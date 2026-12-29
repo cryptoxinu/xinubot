@@ -93,6 +93,8 @@ const FORGET_MS = 30_000;
 const WHERE_MS = 5_000;
 /** Speakers announce themselves one after the other. They are asked together. */
 const SPEAKERS_MS = 2_000;
+/** One still of a camera, for a bot. */
+const STILL_MS = 12_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
 
@@ -224,6 +226,10 @@ export class House {
     this.looks = new Looks({
       ...{ clock, log, store, keeper: () => this.keeper },
       screen: o.screen ?? (() => undefined),
+      stills: {
+        needsReach: (via) => this.#ofMakers.needsReach(via),
+        still: (via, ms, signal) => this.#ofMakers.still(via, ms, signal),
+      },
     });
     this.keeper = new Keeper({
       ...{ host: o.host, clock, log },
@@ -752,6 +758,24 @@ export class House {
       if (e instanceof XinuError || e instanceof ConnectionError) return [];
       throw e;
     }
+  }
+
+  /**
+   * What a camera shows now, for one look of a bot (R-726). The owner has switched its picture on, and that still holds when
+   * the picture is there.
+   */
+  async still(part: string, signal: AbortSignal): Promise<Uint8Array> {
+    const row = this.#o.store().readTx((r) => readPart(r, part));
+    if (row?.look === undefined) throw new XinuError('house_refused', 'this thing has no picture to show');
+    if (!row.look.picture) throw new XinuError('house_refused', words.isDark(row.name));
+    if (row.via === undefined) throw new XinuError('house_refused', words.ONLY_THEIRS);
+    const why = whyStopped(row);
+    if (why !== null) throw new XinuError('house_no_answer', why);
+    const picture = await this.#ofMakers.still(row.via, STILL_MS, signal);
+    const now = this.#o.store().readTx((r) => readPart(r, part))?.look;
+    if (now?.picture !== true || now.rev !== row.look.rev)
+      throw new XinuError('house_refused', 'this camera was changed meanwhile');
+    return picture;
   }
 
   // What is done.

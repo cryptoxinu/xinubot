@@ -126,7 +126,9 @@ export class ByNear implements NearWay {
     let a = await this.#send(one, spot);
     // It may have another address since. Only a question is asked a second time: an act may have arrived, whatever its
     // method is.
-    if ('failed' in a && a.failed === 'no_answer' && one.what === 'question') {
+    // A picture that did not come is followed by the next one.
+    const isAgain = one.what === 'question' && one.q.isPicture !== true;
+    if ('failed' in a && a.failed === 'no_answer' && isAgain) {
       spot = await this.#find(one);
       a = await this.#send(one, spot);
     }
@@ -135,7 +137,11 @@ export class ByNear implements NearWay {
       throw this.#fault(one, a.failed);
     }
     const { status, seal } = a;
-    return { status, body: jsonOf(a.body), ...(seal === undefined ? {} : { seal }) };
+    const said =
+      one.q.isPicture === true
+        ? { body: null, bytes: Buffer.from(a.body, 'base64') }
+        : { body: jsonOf(a.body) };
+    return { status, ...said, ...(seal === undefined ? {} : { seal }) };
   }
   /** Not looked for again while what was heard is still fresh. For a connector of a bot each request looks for itself. */
   #justHeard({ thing, q, home }: One): Spot | null {

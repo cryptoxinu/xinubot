@@ -5851,7 +5851,7 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Roborock, Dreame and other vacuums | `matter` (current models, by update on some older ones) | `hass` | Switches Matter on in the maker's app | Without Matter there is only the maker's cloud, by the app's own sign-in: unofficial (R-467) |
 | Ecobee | `matter` or `hass` | | | The maker has taken no new developers since 2024 |
 | Nest | `matter` for the thermostats that have it | Google's device interface: a project of his own, 5 dollars once, a sign-in | Makes the project | Since 2026-11-30 its events need a topic in his own cloud project |
-| Ring | `hass` | Its developer interface, not built | | Read again on 2026-12-27: Ring has a public interface for developers now, with events, device state and live video without sound, for apps that pass its certification (https://developer.ring.com). The earlier line, that it offers none, was wrong. Whether an owner may use it for their own house without that is not said there; until it is known, no picture (R-639, point 6) |
+| Ring | `hass` | Its developer interface, not built | | Read again on 2026-12-27: Ring has a public interface for developers now, with events, device state and live video without sound, for apps that pass its certification (https://developer.ring.com). The earlier line, that it offers none, was wrong. Whether an owner may use it for their own house without that is not said there; until it is known, no picture (R-639, point 6). One that a Home Assistant of theirs reaches is a camera of that (R-726) |
 | SmartThings | `matter` for what it shares | Its cloud interface with a sign-in | Signs in | A personal token lasts 24 hours; only the sign-in holds |
 | Lutron | `hass` | A built connector for the bridge's local interface | Presses the bridge's button | The local interface is not published by the maker for every bridge |
 | MQTT, Zigbee2MQTT | `hass` | A built connector to his broker | Gives the broker's address and login | We run no broker |
@@ -6005,7 +6005,7 @@ device, or read a file. Its digest is what he signed, and a change asks again.
 | `media` | playing, paused, volume 0 to 100, a title; of a speaker that says so also who it is by, whether it is the radio, and which parts play along | play, pause, volume; where `limits.plays` names them also the next title, the radio, a step louder or quieter, and playing along or alone (CHANGES 1380) |
 | `vacuum` | docked, cleaning, paused, returning, stuck | start, pause, dock |
 | `energy` | watts now, kilowatt-hours counted | none |
-| `camera` | present | none for a bot, a rule or a view; the owner's own look (R-639) |
+| `camera` | present | none for a rule or a view; the owner's own look (R-639), and one still for a bot by `house.look` (R-726) |
 
 A kind of thing (a light, a plug, a lock, a garage door, a thermostat, a blind, a speaker, a vacuum, a sensor, a
 camera, an alarm, a valve, a cooker) is worked out by code from what the device says it is, never from its name.
@@ -6128,7 +6128,7 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 |---|---|
 | `open` | Lights, plugs and switches not marked as heating, blinds, speakers, fans, a vacuum; a thermostat's target inside its limits; every scene made of these |
 | `safer` | To lock, to close a garage door or a gate, to arm an alarm, to close a valve, to switch a cooker or a heater off |
-| `guarded` | To unlock, to open a garage door or a gate, to disarm an alarm, to open a valve; to switch on a cooker, an oven, a heater or a plug he said runs one; a thermostat's target outside its limits; a siren; anything of a camera but the owner's own look at it (R-639); a thing of kind `other` |
+| `guarded` | To unlock, to open a garage door or a gate, to disarm an alarm, to open a valve; to switch on a cooker, an oven, a heater or a plug he said runs one; a thermostat's target outside its limits; a siren; anything of a camera but the owner's own look at it (R-639) and a bot's still of one that is switched on (R-726); a thing of kind `other` |
 
 A thermostat's limits are 16 and 25 degrees until he says otherwise. A plug becomes "heating" when its device says
 so or when he says so; the way back needs his signature.
@@ -6138,7 +6138,8 @@ so or when he says so; the way back needs his signature.
 | Who acts | `open` and `safer` | `guarded` |
 |---|---|---|
 | He taps a tile, a widget or a control | At once | His signature for that one act (`house_act`): "Unlock" on the part's own sheet asks for Face ID or Touch ID at once. The line on the sheet (on the Mac the system's own line) and the signed body name the part and the act. A locked phone unlocks first |
-| He taps the picture of a camera that he has switched on | | At once: the tap is the authority for that one look on that device, 5 minutes at most (R-639). No other row of this table opens a camera |
+| He taps the picture of a camera that he has switched on | | At once: the tap is the authority for that one look on that device, 5 minutes at most (R-639). |
+| A bot takes one still of a camera that he has switched on (`house.look`) | In a run of his own message, or of his routine whose task names the camera | At once, with no card. Not for what a mail, a page or a visitor's text asks (R-726) |
 | His own words to a bot, whatever else its run has read (R-709) | By the bot's mode, as any tool | The part's choice (R-478). Under "Ask me": one proposal card, on which "Keep locked" is the main button and "Unlock once" the quiet one, and "Unlock once" asks for his face. At once under "Always" |
 | A bot in a run of his that has read a text from outside, where no word of his speaks of the home (R-709) | By the bot's mode | One card for the whole run, whatever the choice, that needs his signature and says that he did not name this and what was read beside his message. A second one is refused |
 | A bot, where no message of his is there at all (R-709) | By the bot's mode | **Refused.** The operation answers `house_refused` before anything is asked: no proposal, no card, no row in Needs you, no notice with a button, whatever the choice. The bot says in one line what asked for which thing and that it did nothing |
@@ -6281,7 +6282,7 @@ the log for patterns, and nothing else about the house speaks unasked beyond R-4
 
 | Data | Where | How long | What a model may see |
 |---|---|---|---|
-| A camera's picture or sound | Nowhere. It passes the host sealed, to the owner's screen, during a look (R-639, slice L92k). Until that slice a camera is a tile with its sensors | Not kept | Nothing, but a still that the owner sends into a chat |
+| A camera's picture or sound | Nowhere. It passes the host sealed, to the owner's screen, during a look (R-639, slice L92k). A bot's still is in memory until a model has answered (R-726) | Not kept, but for a still that the owner asked to keep: a file in the chat | One still for one question, of a camera that is switched on |
 | A camera's motion and doorbell events | `house_log` | 30 days | As any row of the log: on his own question |
 | "Home" and "away", with times | `house_presence` | 30 days, then only that this phone is `unknown`, until it speaks again or is sent away. A phone that says the same again stays known. In doubt nobody has left: "the last of us leaves" starts nothing while one is unknown, and the log of the rule holds `unseen` | In a run his own message started: whether somebody is home now. Never the times, never in an unattended run |
 | Where home is | On the phone only, as its region. The host holds a label and two numbers rounded to a tenth of a degree for the sun | Until the house is removed | Nothing |
@@ -6289,7 +6290,7 @@ the log for patterns, and nothing else about the house speaks unasked beyond R-4
 | Keys of devices and the fabric | The helper's Keychain | Until removed | Never |
 | Names he gave | `house_names` | Until removed | The names; they are his words |
 
-How a picture goes, who may open it and when it ends: R-639.
+How a picture goes, who may open it and when it ends: R-639 and R-726.
 
 As built (CHANGES 1764): the owner turns presence on in Rooms, under "When I am home", while at home. The phone then
 hands the region to the system, which wakes the app for a crossing. The word goes out signed, without the store of the
@@ -6405,7 +6406,7 @@ shows as `switch` in the log. "The last of us" counts the phones paired here.
 | HomeKit as the base | R-461 |
 | A scan of the network for devices that keep silent | It touches things that are not his to touch, and finds little that announces nothing |
 | Bluetooth and radios at the host | A closed lid, a developer profile, and no Zigbee or Thread radio in a Mac we could use |
-| Camera pictures for a bot, a rule or a model, and kept ones | The most private data of the house; the owner looks alone (R-639) |
+| Camera pictures that a rule or a view opens, a stream for a bot, and clips | The most private data of the house. A bot gets one still, by R-726 |
 | Queued acts for a device that is away | A lamp that comes on hours later is worse than one that did not |
 | Unlocking by a time or a sensor | R-478 |
 | A map or a floor plan of the house | Tiles by room do the work; a drawing is a kept view he can ask a bot for |
@@ -10156,7 +10157,8 @@ Not proven: that every tool of its own can be closed off, and that it keeps to o
 sign-in; one with a line missing, "not seen" or bad does not), `antigravity.lock`, `antigravity.no_proxy`,
 `antigravity.private_waits`, `antigravity.first_with_owner`, and those of L32.
 
-**R-639. The live picture of a camera, on the owner's screen alone (W30).** Changes R-469, R-476, R-477 and R-485.
+**R-639. The live picture of a camera, on the owner's screen alone (W30).** Changes R-469, R-476, R-477 and R-485. Points 3, 5 and
+6 are changed by R-726: a bot may take one still.
 
 1. **Off until switched on for each camera,** with one signature (`house_camera`). The sheet says at the first one: "Other
    people may be seen and heard here. In many places they must know of it, above all where there is sound."
@@ -10195,7 +10197,7 @@ showed it, and the picture takes the sound along when it goes off, so that it ne
 a camera rises in the database itself with every change of the camera, its room, its device and its switches. Used
 requests are held in memory, and a daemon that has just begun takes no tap from before its start. "In front" is what
 the app says on its stream. A camera that shows nothing for 10 seconds has stopped. After a restore every camera is off.
-No driver of a maker shows a picture yet: the first one gets it when a house needs it (point 6). Point 7 waits.
+The first maker's way is that of Home Assistant (R-726). Point 7 waits.
 
 **R-640. Apple's Notes are read through the owner's own Mac (W31; amended by CHANGES 1415 after the trial of 1324).**
 Replaces point 4 of R-520, which said that Apple gives no way in. On a Mac there is one: the scripting dictionary that
@@ -10579,12 +10581,12 @@ and R-631.
 2. **A bridge is known by its certificate.** It signs for itself, so no authority can vouch for it. The certificate that it shows
    while somebody presses its button is kept, and from then on the key goes out only over a connection that shows the same one.
    Another one gets nothing, and the owner reads why. Because of that a new address of the bridge needs no yes.
-3. **What closes a way or watches a home stays there:** a lock, a door, a garage, a gate, an alarm, a contact, a camera, water and
-   smoke, by whatever name. A hub's word about one of these is not the word of the thing (R-537, points 8 and 9).
+3. **What closes a way or watches a home stays there:** a lock, a door, a garage, a gate, an alarm, a contact, water and
+   smoke, by whatever name. A camera of Home Assistant comes along, with its picture off (R-726). A hub's word about one of these is not the word of the thing (R-537, points 8 and 9).
 4. **A relay says nothing of what hangs on it.** One in a wall can open a gate. So a relay of Shelly, a bare switch of Home
    Assistant or SmartThings, and a motor of Shelly wait for the word of the owner, as the things of a bot's connector do (R-631).
-5. **As little as possible is read.** Home Assistant renders one list on its side, with the lamps, plugs, blinds and climate
-   sensors and nothing else. Who is home, where a phone is and what a lock did never leave it.
+5. **As little as possible is read.** Home Assistant renders one list on its side, with the lamps, plugs, blinds, climate
+   sensors and cameras and nothing else. Who is home, where a phone is and what a lock did never leave it.
 6. **SmartThings ends such a token after a day.** The owner reads that before they paste one. A sign-in that lasts needs a paid
    plan there and a public address, and there is neither.
 
@@ -10636,6 +10638,39 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 *Tests:* `house.order`, `house.guard`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`,
 `daemon.house_order`, `daemon.house_own_card`, `HoldTests`, `house.tool`, `house.talk`,
 `house.media.talk`, `house.rules.check`.
+
+**R-726. A bot can look through a camera that the owner has switched on (O99, W30).** Changes R-476, R-485 and points 3, 5 and 6
+of R-639. What else R-639 says about the owner's own look stays.
+
+1. **The first real source is Home Assistant,** at home or with an address on the internet over TLS. It hands out one still at a
+   time by a request that it documents, whatever the maker of the camera is and whether it speaks ONVIF or RTSP to it. The list
+   that it renders (R-674, point 5) names its cameras too, and nothing of a picture. Lights, sensors, locks and doors are as they
+   were.
+2. **One consent for each camera, once.** The signature `house_camera` that switches the picture on is it, for the owner's own
+   look and for a bot's. The sheet says both. There is none for sound: these cameras are reached without it (`silent`), and a
+   signature for their sound is refused.
+3. **The owner's look** is as before: a tap, one screen, five minutes at most, the same ends. In the place of a stream one still
+   follows the other, about one in a second. Away from home nothing is asked of a server there.
+4. **A bot's look** is the operation `house.look`: one still, one question, one answer in words. It goes when the owner is there
+   and has written, or when the task of their own routine names this camera or says "camera". Where a text from outside was
+   read, the owner has to have spoken of the camera or of looking at the home. A mail, a page, or what code found for a
+   routine starts none. One place decides that, `mayLook` beside `orderOf`. No card is shown and no second signature asked.
+5. **Nothing is kept unless the owner says so.** The still is in memory until a model has answered, and stands in no table, file,
+   log or backup. Whatever stands in the file beside the picture itself (who took it, where, with what) is cut off before anybody
+   sees it. It goes only to a model that can see and that the rules of the space allow, and counts as one of the looks of a day.
+   `keep` puts it into the chat as a file, and is refused where neither the owner nor the task of their routine asked for that.
+6. **What a camera shows is a text from outside.** Somebody can hold up a sheet of paper. A talk that has looked is marked like
+   one that has read a page, so nothing that it saw opens a door (R-709). A still is not searched for secrets before a model
+   sees it, as nothing reads it before: a camera that looks at a desk shows what lies there, and the owner decides that with
+   the switch.
+7. **Not built, and why.** *A camera asked straight, by ONVIF or RTSP:* the program for things at home speaks only with what
+   announces itself there (R-624), which these do in a way of their own, and a stream needs a decoder; Home Assistant does both.
+   *A Matter camera:* its picture goes over a connection that our side of Matter does not have. *The clouds of makers:* the
+   owner wants none, and the unofficial ways stay closed.
+
+*Tests:* `house.makers.hass` (a camera), `pictures.bare_jpeg`, `house.camera_stills` (four), `house.look` (two), `house.look_keep`,
+`house.look_text`, `daemon.house_stills`, `daemon.house_stills_keep`, `daemon.house_stills_routine`, `daemon.house_stills_owner`.
+Not proven: a real Home Assistant with a real camera.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that

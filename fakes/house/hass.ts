@@ -17,6 +17,10 @@ export class FakeHass {
   unit = '°C';
   /** What it was asked to do: the action and what stood beside it. */
   readonly acts: string[] = [];
+  /** What a camera shows, by its entity. One that has nothing is on and gives no picture. */
+  readonly stills = new Map<string, Uint8Array>();
+  /** The cameras that were asked for a still, in their order. */
+  readonly looks: string[] = [];
   readonly #served = new Served();
 
   has(entity_id: string, state: string, attributes: JsonObject, room: string | null = null): FakeEntity {
@@ -39,9 +43,21 @@ export class FakeHass {
         ? { status: 404, body: { message: 'Entity not found.' } }
         : { status: 200, body: { ...e } };
     }
+    const camera = /^\/api\/camera_proxy\/([a-z0-9_.]+)(?:\?width=\d+&height=\d+)?$/.exec(path)?.[1];
+    if (method === 'GET' && camera !== undefined) return this.#shows(camera);
     const [, domain, name] = /^\/api\/services\/(\w+)\/(\w+)$/.exec(path) ?? [];
     if (method !== 'POST' || domain === undefined || name === undefined) return { status: 404, body: null };
     return this.#does(domain, name, JSON.parse(text) as JsonObject);
+  }
+  #shows(camera: string): Told {
+    this.looks.push(camera);
+    const e = this.entities.get(camera);
+    if (e === undefined) return { status: 404, body: '404: Not Found' };
+    if (e.state === 'off') return { status: 503, body: '503: Service Unavailable' };
+    const bytes = this.stills.get(camera);
+    return bytes === undefined
+      ? { status: 500, body: '500 Internal Server Error' }
+      : { status: 200, body: null, bytes };
   }
   #does(domain: string, name: string, data: JsonObject): Told {
     const { entity_id, ...more } = data;

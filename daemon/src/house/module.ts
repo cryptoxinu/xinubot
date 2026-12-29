@@ -180,6 +180,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     r.register(
       houseTool({
         ...{ house, talk, store, describing, labels: () => h.port('labels') },
+        eyes: () => h.optional('pictures'),
         rules: () => h.optional('houseRules'),
       }),
     ),

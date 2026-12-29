@@ -2748,16 +2748,18 @@ public struct HousePart: Codable, Sendable, Equatable {
   }
 }
 
-/// Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.
+/// Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on.
 public struct HouseLookable: Codable, Sendable, Equatable {
   public var rev: Int
   public var picture: Bool
   public var sound: Bool
+  public var silent: Bool?
 
-  public init(rev: Int, picture: Bool, sound: Bool) {
+  public init(rev: Int, picture: Bool, sound: Bool, silent: Bool? = nil) {
     self.rev = rev
     self.picture = picture
     self.sound = sound
+    self.silent = silent
   }
 }
 

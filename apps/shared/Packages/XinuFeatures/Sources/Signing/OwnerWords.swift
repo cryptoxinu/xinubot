@@ -179,8 +179,12 @@ enum OwnerWords {
         camera.on
           ? [
             ("Camera", camera.name),
-            ("Who can look", "You, with a tap, for 5 minutes at most. None of your bots"),
-            ("Sound", "Stays off. It has a signature of its own"), ("Other people", others),
+            ("You", "Look with a tap, for 5 minutes at most"),
+            (
+              "Your bots",
+              "Take one picture when you ask, or when a routine of yours names this camera. A model sees it, and it is kept only if you say so"
+            ),
+            ("Sound", "Stays off"), ("Other people", others),
           ] : [("Camera", camera.name), ("Sound", "Goes off too")]
       case .houseCameraSound(let camera):
         camera.on
