@@ -277,12 +277,18 @@ struct LockScreen: View {
         .frame(minHeight: Size.touch)
       }
     }
-    .sheet(item: $question) { PinSheet(question: $0).sheetLook() }
+    .asksForPin($question)
     .accessibilityElement(children: .contain).accessibilityIdentifier("lock")
   }
 
   private func ask() {
     question = PinQuestion(check: byPin) { _, _ in question = nil }
+  }
+}
+
+extension View {
+  func asksForPin(_ question: Binding<PinQuestion?>) -> some View {
+    self.sheet(item: question) { PinSheet(question: $0).sheetLook() }
   }
 }
 
