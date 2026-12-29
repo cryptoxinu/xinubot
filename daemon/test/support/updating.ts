@@ -117,7 +117,10 @@ export async function updating(
     more: Parameters<typeof wholeDaemon>[2] = {},
   ): Promise<WholeDaemon> => {
     await d.stop();
-    runs = await wholeDaemon(t, turns, {
+    // The model has already played the first requests, including a tool call awaiting approval.
+    const script = runs.script.script.turns;
+    const remaining = script.slice(script.length - runs.script.left);
+    runs = await wholeDaemon(t, remaining, {
       ...{ ...o, ...more, web, update: { ...update, version } },
       // The same Mac, with the test provider now listening at the restarted fixture's port.
       again: { root: d.root, mac: d.mac, secrets: Object.fromEntries(d.mac.secrets) },

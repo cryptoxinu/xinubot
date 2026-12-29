@@ -330,7 +330,7 @@ test('tonight: a proof outage after copying resumes the parked run and due remin
   watchFaults(async (at) => {
     if (at === 'before_update_paused') {
       await app.remind({ text: 'Water the plants', at: '2m' });
-      run = (await d.phone.send(thread, 'Say it.')).runId as string;
+      run = (await d.phone.send(thread, 'Say it.'))['runId'] as string;
       await until('the first half', () => d.script.seen.length === 1);
     }
     if (at === 'after_update_copied') {

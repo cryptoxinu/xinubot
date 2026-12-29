@@ -63,7 +63,7 @@ test('an update lets the run that is at work say its last word, and then it paus
 });
 
 test('a long run parks across installation and the same run finishes once', async (t) => {
-  const turns = [inTwoHalves('The first ', 'and the last word.')];
+  const turns = [inTwoHalves('The first ', 'and the last word.'), says('I finished the job.')];
   const u = await updating(t, turns, {
     modelClock: new FakeClock(),
   });
@@ -80,7 +80,6 @@ test('a long run parks across installation and the same run finishes once', asyn
       .map((r) => [r['state'], r['lease_owner']]),
     [['running', 'parked']],
   );
-  turns.splice(0, turns.length, says('I finished the job.'));
   const n = await u.asNew();
   await isGood(n);
   assert.equal(metaOf(n, 'paused'), '0');
@@ -112,7 +111,6 @@ test('a signature that comes before a paused start has seen to what was left is 
 
 test('R-542: what waits for the yes of the owner waits over the update, and goes on with it on the new build', async (t) => {
   const post = postTool();
-  // The account of the model leads to the same place on both builds.
   const u = await updating(t, [POST, says('It is sent.')], { tools: [post] });
   const { d } = u;
   const { runId } = await d.phone.send(await d.thread(), 'Tell them.');
@@ -128,6 +126,8 @@ test('R-542: what waits for the yes of the owner waits over the update, and goes
   assert.equal(await n.approve(), runId);
   assert.equal(await n.settled(runId as string, 'needs_owner'), 'succeeded');
   assert.equal(post.ran.length, 1);
+  assert.deepEqual([d.script.seen.length, n.script.seen.length], [1, 1]);
+  n.script.check();
 });
 
 test('R-542: the bots go on during the backup, and stand still only for the copy and the change', async (t) => {
