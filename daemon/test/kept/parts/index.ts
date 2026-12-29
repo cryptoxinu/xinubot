@@ -22,6 +22,7 @@ import { madePictures } from './made-pictures.ts';
 import { mail } from './mail.ts';
 import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
+import { people } from './people.ts';
 import { pictures } from './pictures.ts';
 import { reminders } from './reminders.ts';
 import { rules } from './rules.ts';
@@ -49,6 +50,7 @@ export const PARTS: readonly Part[] = [
     choices,
     memory,
     rivals,
+    people,
     told,
     tasks,
     files,

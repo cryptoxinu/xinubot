@@ -15,6 +15,7 @@ import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, EngineControl, Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { GIVEN_BACK } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { Gate, type Change } from './gate.ts';
 import { proves } from './proof.ts';
@@ -180,7 +181,7 @@ export class Computer {
       privateSources: [`computer:${this.id}`],
     };
     const step = t.prepare('SELECT id FROM steps WHERE run_id = ? ORDER BY n DESC LIMIT 1').get([runId]);
-    this.#p.labels().add(t, threadId, labels, String(step?.['id'] ?? ''));
+    this.#p.labels().add(t, threadId, labels, String(step?.['id'] ?? ''), GIVEN_BACK);
     const line = back.line?.trim().slice(0, LINE) ?? '';
     const said = line === '' ? '' : this.#p.redactor().redact(line, 'store', { thread: threadId }).text;
     this.#p.signals().handedBack(t, runId, {
