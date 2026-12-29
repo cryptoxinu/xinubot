@@ -18,9 +18,9 @@ import Testing
       credentials: credentials)
   }
 
-  /// `transfer.yml` of both apps names it so. With another name the system would not open the app.
-  @Test func theActivityIsTheOneThatTheAppDeclares() {
-    #expect(PasswordsTransfer.activity == "ASCredentialExchangeActivityType")
+  /// Both apps must register this value in NSUserActivityTypes to receive the transfer.
+  @Test func theActivityForCredentialExchange() {
+    #expect(PasswordsTransfer.activity == "ASCredentialExchangeActivity")
   }
 
   @Test func onlyLoginsWithAPasswordAreTaken() {

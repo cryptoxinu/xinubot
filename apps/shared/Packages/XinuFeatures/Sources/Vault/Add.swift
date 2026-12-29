@@ -30,26 +30,28 @@ struct VaultAdd: View {
 
   var body: some View {
     ScrollView {
-      if let photo {
-        ScanPage(photo: photo.item) { scan, original in
-          try await workspace.secrets.add(scan, original: original)
-        } close: {
-          self.photo = nil
-        }
-        .id(photo.id)
-      } else {
-        VaultAddView(
-          kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil,
-          bringsFile: LoginsFile.isOn && !workspace.isTryOut
-        ) { given in
-          let saved = try await workspace.secrets.add(given) { item in
-            VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+      Group {
+        if let photo {
+          ScanPage(photo: photo.item) { scan, original in
+            try await workspace.secrets.add(scan, original: original)
+          } close: {
+            self.photo = nil
           }
-          workspace.secrets.refresh()
-          if let chip = saved.chip {
-            done(chip.item)
-          } else {
-            (isElsewhere, isUnseen) = (!saved.isUnseen, saved.isUnseen)
+          .id(photo.id)
+        } else {
+          VaultAddView(
+            kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil,
+            bringsFile: LoginsFile.isOn && !workspace.isTryOut
+          ) { given in
+            let saved = try await workspace.secrets.add(given) { item in
+              VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
+            }
+            workspace.secrets.refresh()
+            if let chip = saved.chip {
+              done(chip.item)
+            } else {
+              (isElsewhere, isUnseen) = (!saved.isUnseen, saved.isUnseen)
+            }
           }
         }
       }
