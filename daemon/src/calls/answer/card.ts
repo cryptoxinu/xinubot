@@ -5,15 +5,16 @@ import type { Tx } from '../../store/index.ts';
 import { inWriting } from '../numbers.ts';
 import type { CallParts } from '../parts.ts';
 import { talkOnCard } from '../talk/face.ts';
-import { promiseWords } from './keeper.ts';
 import { type InCall, type InState, moveIn, promisesOf } from './store.ts';
+import { promiseWords } from './times.ts';
 
 const OUTCOME: Readonly<Partial<Record<InState, CallOutcome>>> = {
   ...{ done: 'done', failed: 'failed', unknown: 'unknown' },
 };
 export const UNKNOWN_CALLER = 'Unknown caller';
-/** What they call themselves, else what the address book has under a number that anybody can show. */
-export const nameOf = (c: InCall): string => c.caller.name ?? c.caller.maybe ?? UNKNOWN_CALLER;
+/** What they call themselves. The address book has only a guess, by a number that anybody can show, and it says so. */
+export const nameOf = ({ caller }: Pick<InCall, 'caller'>): string =>
+  caller.name ?? (caller.maybe === undefined ? UNKNOWN_CALLER : `Possibly ${caller.maybe}`);
 
 function bodyOf(r: Reader, c: InCall): CallCard {
   const outcome = c.isCut ? 'cut' : OUTCOME[c.state];

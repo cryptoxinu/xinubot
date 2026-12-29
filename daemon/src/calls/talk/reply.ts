@@ -10,6 +10,8 @@ export interface Promised {
   /** Of a move: when the one that is moved stands now, as the caller has named it. */
   from?: string;
 }
+/** What became of a promise. `says`: the words for it, which code speaks in the place of the model. */
+export type Became = { is: 'kept'; says?: string } | { is: 'not'; why: string };
 export interface Reply {
   say: string;
   keys: string;
@@ -84,4 +86,5 @@ export const REPLY = `Answer with one JSON object and nothing else:
  "promise": {"kind": "message" | "call_back" | "appointment" | "move", "what": in a few words, "slot": number of the free time, "from": for a move, when it is now, as 2027-01-05T10:30},
  "flag": "who" when they ask who or what is speaking and mean a person or a machine, "urgent" for an emergency or somebody who is upset, "asked" when they want the owner on the line, "stop" when they do not want such calls, "spam" for somebody who sells or deceives,
  "ends": true when everything is said and these are your last words}
+The words that an appointment is set or moved are said for you, with its day and time, once it is written down.
 Leave out what you do not need. To say nothing and wait, answer {}.`;

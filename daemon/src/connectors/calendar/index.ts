@@ -268,9 +268,14 @@ export class CalendarConnector {
     );
   }
   /** When the owner is busy by this account. What was not read whole is named, for its time is not free. */
-  async busy(a: Account, r: TimeRange, o: Under & { days: string }): Promise<Unread & { busy: TimeRange[] }> {
+  async busy(
+    a: Account,
+    r: TimeRange,
+    { but, ...o }: Under & { days: string; but?: (e: CalendarEvent) => boolean },
+  ): Promise<Unread & { busy: TimeRange[] }> {
     const { events, failed, partly } = await this.list(a, r, { ...o, whose: 'mine' });
-    return { busy: joined(busyIn(events, o.days), r), failed, partly };
+    const others = but === undefined ? events : events.filter((e) => !but(e));
+    return { busy: joined(busyIn(others, o.days), r), failed, partly };
   }
   /**
    * When these people are busy, by every calendar of theirs that the owner may read and by what the service says. Whoever is

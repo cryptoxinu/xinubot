@@ -147,10 +147,28 @@ export const unsettled = (r: Reader): Promised[] =>
     .prepare("SELECT * FROM call_promises WHERE state IN ('making', 'undoing') ORDER BY rowid")
     .all([])
     .map(promisedOf);
+/** Whether a promise of ours stands in this time, which the calendar may not show yet. `but`: an event that gives way itself. */
+export const isReserved = (
+  r: Reader,
+  accountId: string,
+  time: { start: number; end: number },
+  o: { since: number; but?: string },
+): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM call_promises
+       WHERE account_id = ? AND json_extract(event, '$.start') < ? AND json_extract(event, '$.end') > ?
+         AND (state IN ('making', 'unsure') OR (state = 'made' AND created_at > ?))
+         AND coalesce(json_extract(event, '$.eventId'), '') <> ?`,
+    )
+    .get([accountId, time.end, time.start, o.since, o.but ?? '-']) !== undefined;
 export function findPromise(r: Reader, id: string): Promised | null {
   const row = r.prepare('SELECT * FROM call_promises WHERE id = ?').get([id]);
   return row === undefined ? null : promisedOf(row);
 }
+/** Something that code has noted for a caller, and that is settled before it was needed. */
+export const dropPromise = (t: Tx, id: string): void =>
+  void t.prepare("DELETE FROM call_promises WHERE id = ? AND state = 'open'").run([id]);
 export function putPromise(t: Tx, p: Promised): void {
   t.prepare(
     `INSERT INTO call_promises (id, call_id, kind, what, state, account_id, event, created_at)

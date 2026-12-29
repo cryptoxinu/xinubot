@@ -12,6 +12,7 @@ import type { TimeRange } from '../../connectors/calendar/time.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
 import { type Reader, epochOf, isPaused } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { sameJson } from '../../policy/case.ts';
 import type { CallContext } from '../../ports.ts';
 import { type Tx, openOf } from '../../store/index.ts';
 import { provedCallback } from '../callback.ts';
@@ -39,7 +40,7 @@ import { type CallParts, NotCallable } from '../parts.ts';
 import { plainNumber } from '../numbers.ts';
 import { type AnsweredCalls, inTalk } from '../service.ts';
 import { settleCall, stepIdOf } from '../settle.ts';
-import { answeringOn, lineOn, offer, signSheet } from '../sheets.ts';
+import { answeringOn, isReached, lineOn, offer, signSheet } from '../sheets.ts';
 import { spentOn } from '../spent.ts';
 import { briefIn } from '../talk/brief.ts';
 import { beginTalk, endTalk, findTalk, quietRun, setTalk } from '../talk/lines.ts';
@@ -49,7 +50,7 @@ import { Talk, type TalkEnd } from '../talk/talk.ts';
 import { greetingFor } from '../talk/words.ts';
 import { ANSWERED, endWanted } from '../wanted.ts';
 import { drawIn, nameOf } from './card.ts';
-import { type Keeper, promiseWords } from './keeper.ts';
+import type { Keeper } from './keeper.ts';
 import {
   type InCall,
   type InState,
@@ -61,7 +62,7 @@ import {
   moveIn,
   promisesOf,
 } from './store.ts';
-import { spoken } from './times.ts';
+import { promiseWords, spoken } from './times.ts';
 
 const ASK_MS = 10_000;
 const RING_ASK_MS = 40_000;
@@ -140,6 +141,7 @@ export class Answers implements AnsweredCalls {
     const line = lineOn(t);
     if (line === null || line.service.accountId !== signed.sheet.service.accountId)
       return late('the phone service is another one since this sheet');
+    if (!isReached(signed.sheet, t)) return late('you are reached at another number since this sheet');
     signSheet(t, 'answering', { signed: signed.sheet, authority, now: this.#p.clock.now() });
     openOf(t).afterCommit.push(() => this.look());
   }
@@ -236,12 +238,15 @@ export class Answers implements AnsweredCalls {
       return;
     }
     const { phone, rates } = conn;
+    // Everything above took a while: a switch, a pause or another number of the owner counts up to the last moment.
+    const isWanted = (): boolean => !this.#isLeaving && sameJson(this.#sheet(), sheet);
+    if (!isWanted()) return;
     const c = this.#begin(ring, sheet, rates);
     if (c === null) return;
     this.#live.set(c.id, live);
     const order = {
       ...{ actionId: c.id, greeting: sheet.greeting, mostSeconds: sheet.mostSeconds },
-      ...{ mostMicro: rates.line(sheet.mostSeconds), recording: 'off' as const },
+      ...{ mostMicro: rates.line(sheet.mostSeconds), recording: 'off' as const, isWanted },
     };
     const taken = await this.#ask(() => phone.line.take(ring.id, order)).catch((e: unknown) => {
       if (e instanceof LineClosed) closed(p, e);
@@ -335,7 +340,10 @@ export class Answers implements AnsweredCalls {
       given: () => [sheet.name, ...free()],
       keep: (wish: NonNullable<Reply['promise']>) =>
         this.#o.keeper.keep(now(), wish, { times, slots: slots.now, signal: this.#stop.signal }),
-      heeds: (reply: Reply) => this.#heeds(c.id, reply),
+      owes: (what: Parameters<Keeper['owe']>[1]) => this.#o.keeper.owe(now(), what),
+      letGo: (id: string) => this.#o.keeper.letGo(c.id, id),
+      rings: () => p.store().readTx((r) => provedCallback(r)?.number ?? null),
+      heeds: (said: Pick<Reply, 'caller' | 'flag'>) => this.#heeds(c.id, said),
       calls: (need: CallNeed) => this.#o.wanted(c.id, need),
       changed: () => this.redraw(c.id),
       hangUp: () => {
@@ -345,7 +353,7 @@ export class Answers implements AnsweredCalls {
     return new Talk(p, { order, phone, live: this.#o.lines });
   }
   /** Who they say they are, in their own words. */
-  #heeds(id: string, { caller, flag }: Reply): void {
+  #heeds(id: string, { caller, flag }: Pick<Reply, 'caller' | 'flag'>): void {
     if (caller === undefined && flag !== 'urgent') return;
     const p = this.#p;
     p.store().tx((t) => {
@@ -442,6 +450,7 @@ export class Answers implements AnsweredCalls {
     const heard = came.isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
     if (this.#stop.signal.aborted) return;
     await lastWords(p, { phone, id: c.serviceId, callId: c.id }, this.#stop.signal);
+    live.talk?.closes();
     if (this.#stop.signal.aborted) return;
     settleCall(p, c, spent);
     this.#over(c, came.isTalk ? 'done' : 'failed', {
@@ -551,9 +560,12 @@ function tellAnswered(t: Tx, c: InCall): void {
   );
   const wants = c.caller.wants === undefined ? '' : ` ${ended(c.caller.wants)}`;
   const promised = kept.length === 0 ? '' : ` Promised: ${kept.map(promiseWords).join('; ')}.`;
+  const urgent = c.caller.kind === 'urgent' ? 'Urgent. ' : '';
+  const left = findTalk(t, c.id)?.left ?? [];
+  const open = left.length === 0 ? '' : ` Still open: ${left.join(' ')}`;
   putNotice(t, {
     ...{ code: ANSWERED, threadId: c.threadId, actions: ['open', 'ack'], labels: c.labels },
-    text: `${nameOf(c)} called.${wants}${promised}`.slice(0, 1000),
+    text: `${urgent}${nameOf(c)} called.${wants}${promised}${open}`.slice(0, 1000),
     opens: { place: 'call', id: c.id },
   });
 }

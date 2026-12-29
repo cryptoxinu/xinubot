@@ -1,13 +1,14 @@
 import type { CallAgreed, CallNeed } from '@xinu/proto';
 import { pause } from '../../clock.ts';
+import type { Reader } from '../../engine/rows.ts';
 import { asked } from '../look.ts';
 import { FIRST, type LineNews, type LineSound, type Phone, type Thought, UNHEARD } from '../line.ts';
 import type { CallParts } from '../parts.ts';
 import * as hears from './hears.ts';
 import { type TalkRow, findTalk, linesAfter, putLine, setTalk } from './lines.ts';
 import type { Live } from './live.ts';
-import { type Promised, type Reply, readReply } from './reply.ts';
-import { type Signed, agreedIn, forbids } from './says.ts';
+import { type Became, type Promised, type Reply, readReply } from './reply.ts';
+import { type Signed, agreedIn, forbids, owedIn } from './says.ts';
 import * as words from './words.ts';
 
 /** So long the other side is asked to wait for the owner (R-697). */
@@ -21,6 +22,8 @@ const FILLER_MS = 1500;
 const SILENCE_MS = 8000;
 const PATIENCE_MS = 90_000;
 const TONE_MS = 10_000;
+/** So long the end of a call waits for a promise that is just being written down. */
+const KEEPING_MS = 20_000;
 /** Longer than any sentence takes that may be said. */
 const SPOKEN_MS = 40_000;
 /** So long before its end the bot comes to one by itself. */
@@ -31,9 +34,11 @@ export interface TalkOrder {
   callId: string;
   serviceId: string;
   way: 'out' | 'in';
-  /** Whom the bot speaks for, and where they are rung. */
+  /** Whom the bot speaks for, and the number that may be told. */
   name: string;
   callback: string;
+  /** Where they are rung now, which can be another number since the sheet. Null: nowhere. */
+  rings: () => string | null;
   signed: Signed | null;
   /** The first sentences, which the line has spoken by itself. A machine that takes messages hears them once more. */
   opening: string;
@@ -41,10 +46,13 @@ export interface TalkOrder {
   brief: () => string;
   /** What code has given it to say, as the free times. */
   given: () => readonly string[];
-  /** Does what was promised to a caller, before a word of it is said. Else why not, for the one who thinks. */
-  keep?: (p: Promised) => Promise<string | null>;
+  /** Does what was promised to a caller, before a word of it is said. */
+  keep?: (p: Promised) => Promise<Became>;
+  /** Notes at once what code owes a caller by itself, and lets go of it when the owner has come. */
+  owes?: (what: { kind: 'message' | 'call_back'; what: string }) => string | null;
+  letGo?: (id: string) => void;
   /** Who they say they are and what they want. */
-  heeds?: (r: Reply) => void;
+  heeds?: (r: Pick<Reply, 'caller' | 'flag'>) => void;
   /** It is about to be said on the line that the owner comes. */
   calls: (need: CallNeed) => void;
   /** The card has to be drawn again. */
@@ -66,6 +74,20 @@ export interface TalkEnd {
 
 type Timer = 'filler' | 'silence' | 'needs' | 'tone' | 'spoken' | 'last' | 'app';
 type Mode = 'bot' | 'owner';
+/** What holds only once these words were heard: an agreement, or that something was written down. */
+interface Sets {
+  agreed: readonly CallAgreed[];
+  /** Until then it says so to the owner. */
+  doubts: readonly string[];
+  /** Said once more when it was not heard to its end. */
+  again?: string;
+}
+const unheard = (what: string): string => `Nobody can say whether they heard it: ${what}`;
+const ASKED: Readonly<Record<CallNeed, string | null>> = {
+  who: 'They asked who or what was speaking. Nobody told them.',
+  asked: 'They wanted to speak with you.',
+  urgent: null,
+};
 
 /**
  * One call that is talked through, from the first word to the last. Everything that happens comes through one queue, one
@@ -94,6 +116,23 @@ export class Talk {
   #turn = 0;
   #whispers: string[] = [];
   #heard: string[] = [];
+  /** The last thing that they have said whole. */
+  #last = '';
+  /** What was said in an emergency, from the first word on. */
+  #urgent: string[] = [];
+  /** By the line that says it. */
+  readonly #sets = new Map<string, Sets>();
+  /** Doubts that an agreement of the same line of the sheet has settled later. */
+  #open: { signed: string; doubt: string }[] = [];
+  /** Written down, and not heard yet: it comes with the next words. */
+  #untold: { says: string; sets: Sets } | null = null;
+  /** An appointment of this call stands, so it may be spoken of. */
+  #hasSet = false;
+  #keeping: Promise<void> = Promise.resolve();
+  /** What code has noted for them while they wait for the owner. */
+  #owed: string | null = null;
+  /** What the owner reads of that as long as they have not come. */
+  #asked: string | null = null;
   #heardMenu = false;
   #waits = false;
   #patience = false;
@@ -150,7 +189,22 @@ export class Talk {
     }
     await news;
     await this.#sends;
+    // What stands in a calendar by now is told to the owner, also when nobody was left to hear it.
+    await asked(this.#p.clock, () => this.#keeping, { ms: KEEPING_MS }).catch(() => undefined);
     return this.result();
+  }
+  /** After the last news of the line: words that were heard to their end count, however late that was told. */
+  closes(): void {
+    const talk = this.#row();
+    if (talk === null || this.#sets.size === 0) return;
+    const said = this.#p.store().readTx((r) => this.#keysOf(r).filter(({ state }) => state === 'said'));
+    for (const { key } of said) this.#wasHeard(key, false);
+  }
+  #keysOf(r: Reader): { key: string; state: string }[] {
+    return r
+      .prepare("SELECT line_key, state FROM call_lines_now WHERE call_id = ? AND who = 'bot'")
+      .all([this.#o.callId])
+      .map((x) => ({ key: String(x['line_key']), state: String(x['state']) }));
   }
   /** Somebody has answered. The time that was signed counts from here. */
   begun(): void {
@@ -203,7 +257,9 @@ export class Talk {
       this.#set({ owner: 'called', by: 'phone' });
       this.#rings += 1;
       const ring = async (): Promise<void> => {
-        await this.#phone.line.ringOwner(this.#o.serviceId, this.#o.callback);
+        const number = this.#o.rings();
+        if (number === null) throw new Error('there is no number of the owner');
+        await this.#phone.line.ringOwner(this.#o.serviceId, number);
         this.#rings -= 1;
       };
       this.#send(ring, () => {
@@ -336,6 +392,7 @@ export class Talk {
         return;
       case 'spoken':
         this.#isBegun = true;
+        this.#wasHeard(x.key, x.cut);
         if (this.#speaking?.key === x.key) this.#spoken(x.key, x.cut);
         return;
       case 'music':
@@ -366,6 +423,10 @@ export class Talk {
     }
     if (isWhole && hears.wantsNoCalls(text)) this.#end.wantsNoCalls = true;
     if (this.#mode === 'owner') return;
+    if (isWhole && text !== UNHEARD) {
+      this.#last = text;
+      if (this.#needs === 'urgent') this.#isUrgent(text);
+    }
     if (this.#o.way === 'out' && isWhole && hears.isFull(text)) return this.#isFull();
     if (this.#isEnding) return;
     if (this.#o.way === 'out' && isWhole && !this.#end.wantsNoCalls && this.#isElsewhere(text)) return;
@@ -415,12 +476,18 @@ export class Talk {
     this.#unheard += 1;
     if (this.#unheard < 3) return this.#say(words.NOT_HEARD);
     this.#settle([], ['What they said could not be understood any more.']);
-    this.#say(words.PASSES, { ends: true });
+    this.#passes();
   }
   #hush(): void {
     const { key } = this.#speaking ?? { key: '' };
     this.#isBegun = true;
     if (key === FIRST) this.#owesNotes = true;
+    const sets = this.#sets.get(key);
+    if (sets?.again !== undefined) {
+      this.#untold = { says: sets.again, sets };
+      // The line may still say that it was heard to its end.
+      this.#sets.set(key, { agreed: sets.agreed, doubts: sets.doubts });
+    }
     this.#speaking = null;
     this.#clear('spoken');
     this.#send(() => this.#phone.line.hush(this.#o.serviceId));
@@ -527,7 +594,9 @@ export class Talk {
           if (this.#thinking !== own) return;
           this.#thinking = null;
           this.#clear('filler');
-          void this.#answer(reply, not !== undefined);
+          this.#keeping = this.#answer(reply, not !== undefined).catch((e: unknown) =>
+            this.#p.log().error('calls.talk', e),
+          );
         });
       });
   }
@@ -569,49 +638,104 @@ export class Talk {
       return this.#need(reply.flag);
     const why = forbids(reply, {
       ...{ way: this.#o.way, name: this.#o.name, callback: this.#o.callback, signed: this.#o.signed },
-      ...{ given: this.#o.given(), heard: this.#heard.join(' . ') },
+      ...{ given: this.#o.given(), heard: this.#heard.join(' . '), isSet: this.#hasSet },
     });
     if (why !== null) {
       this.#p.log().info('calls.not_said', { callId: this.#o.callId });
       return isSecond ? this.#giveUp(reply) : this.#think(why);
     }
     if (reply.promise !== undefined && this.#o.keep !== undefined) {
+      const { what } = reply.promise;
       const [n, turn] = [this.#n, this.#turn];
-      const not = await this.#o
-        .keep(reply.promise)
-        .catch(() => 'It could not be done. Say that you will get back to them.');
-      // They have said something meanwhile, or the owner has come: these words are out of date.
+      const became = await this.#o.keep(reply.promise).catch((): Became => ({
+        is: 'not',
+        why: 'It could not be done. Say that you will get back to them.',
+      }));
+      const says = became.is === 'kept' ? became.says : undefined;
+      if (says !== undefined) {
+        this.#hasSet = true;
+        const sets = { agreed: [], doubts: [unheard(what)], again: says };
+        this.#untold = { says, sets };
+        this.#settle([], sets.doubts);
+      }
       if (this.#stop.signal.aborted) return;
+      // They have said something meanwhile, or the owner has come: these words are out of date.
       if (n !== this.#n || turn !== this.#turn) {
         // What was done stays done, and whoever thinks next has to know it.
-        if (not === null)
-          this.#whispers.push(`Done already, and they have not heard it yet: ${reply.promise.what}`);
+        if (says !== undefined)
+          this.#whispers.push(`Done already, and it is said for you with your next words: ${what}`);
         return;
       }
-      if (not !== null) return isSecond ? this.#giveUp(reply) : this.#think(not);
-    }
-    this.#settle(agreedIn(reply, this.#o.signed), reply.left);
+      if (became.is === 'not') return isSecond ? this.#giveUp(reply) : this.#think(became.why);
+      if (says !== undefined) {
+        this.#settle([], reply.left);
+        return this.#say(reply.ends ? words.GOODBYE : words.ANYTHING, { ends: reply.ends });
+      }
+    } else this.#owes(owedIn(reply.say));
+    const agreed = agreedIn(reply, this.#o.signed);
+    const doubts = agreed.map((a) => unheard(a.what));
+    this.#settle([], [...reply.left, ...doubts]);
+    this.#open.push(...agreed.map((a, i) => ({ signed: a.signed, doubt: doubts[i] ?? '' })));
     if (reply.keys !== '') this.#press(reply.keys);
-    if (reply.say !== '') this.#say(reply.say, { ends: reply.ends });
+    if (reply.say !== '')
+      this.#say(reply.say, {
+        ends: reply.ends,
+        ...(agreed.length === 0 ? {} : { sets: { agreed, doubts } }),
+      });
     else if (reply.ends) this.#say(words.GOODBYE, { ends: true });
     else this.#quiet();
   }
   #giveUp(reply?: Reply): void {
     const topic = this.#heard.at(-1);
     this.#settle([], [...(reply?.left ?? []), ...(topic === undefined ? [] : [`They said: ${topic}`])]);
+    this.#passes();
+  }
+  /** Nothing better may be said. A caller is owed what these words promise. */
+  #passes(): void {
+    this.#owes('call_back');
     this.#say(words.PASSES, { ends: true });
   }
-  #settle(agreed: readonly CallAgreed[], left: readonly string[]): void {
-    if (agreed.length === 0 && left.length === 0) return;
+  /** Written down before anybody waits for it, and once for each call. */
+  #owes(kind: 'message' | 'call_back' | null, text = this.#last): string | null {
+    if (kind === null || this.#o.way !== 'in') return null;
+    const said = text === '' ? '' : ` They said: ${text}`;
+    const what = kind === 'message' ? text : `Get back to them.${said}`;
+    return what === '' ? null : (this.#o.owes?.({ kind, what: what.slice(0, 300) }) ?? null);
+  }
+  /** The words of an emergency are with the owner whatever becomes of the call. */
+  #isUrgent(text: string): void {
+    if (text !== '' && this.#urgent.at(-1) !== text) this.#urgent.push(text);
+    const wants = this.#urgent.join(' ').slice(0, 400);
+    this.#o.heeds?.({ flag: 'urgent', ...(wants === '' ? {} : { caller: { wants } }) });
+  }
+  /** The line has told of a sentence that something hangs on. Only one that was heard to its end counts. */
+  #wasHeard(key: string, isCut: boolean): void {
+    const sets = this.#sets.get(key);
+    if (sets === undefined) return;
+    this.#sets.delete(key);
+    if (isCut) {
+      if (sets.again !== undefined) this.#untold = { says: sets.again, sets };
+      return;
+    }
+    if (this.#untold?.sets.doubts === sets.doubts) this.#untold = null;
+    const same = this.#open.filter((x) => sets.agreed.some((a) => a.signed === x.signed));
+    this.#open = this.#open.filter((x) => !same.includes(x));
+    this.#settle(sets.agreed, [], [...sets.doubts, ...same.map((x) => x.doubt)]);
+  }
+  /** `over`: what was open and is not any more. */
+  #settle(agreed: readonly CallAgreed[], left: readonly string[], over: readonly string[] = []): void {
+    if (agreed.length === 0 && left.length === 0 && over.length === 0) return;
     const row = this.#row();
     if (row === null) return;
     this.#p.store().tx((t) => {
       const clean = (x: string): string => t.clean(x, row.threadId);
       const more = agreed.filter((a) => !row.agreed.some((b) => b.what === a.what));
-      const open = left.map((l) => clean(l).slice(0, 300)).filter((l) => !row.left.includes(l));
+      const isOver = over.map((l) => clean(l).slice(0, 300));
+      const still = row.left.filter((l) => !isOver.includes(l));
+      const open = left.map((l) => clean(l).slice(0, 300)).filter((l) => !still.includes(l));
       setTalk(t, this.#o.callId, {
         agreed: [...row.agreed, ...more.map((a) => ({ ...a, what: clean(a.what) }))].slice(-10),
-        left: [...row.left, ...open].slice(-10),
+        left: [...still, ...open].slice(-10),
       });
     });
     this.#o.changed();
@@ -631,11 +755,20 @@ export class Talk {
     this.#n += 1;
     return `b${String(this.#p.clock.now())}-${String(this.#n)}`;
   }
-  #say(text: string, o: { ends?: boolean; goesOn?: boolean } = {}): void {
+  #say(text: string, o: { ends?: boolean; goesOn?: boolean; sets?: Sets } = {}): void {
     if (this.#isEnding) return;
     const key = this.#key();
-    const said = this.#owesNotes && o.goesOn !== true ? `${words.NOTES_SAID} ${text}` : text;
-    if (said !== text) this.#owesNotes = false;
+    const isNotes = this.#owesNotes && o.goesOn !== true;
+    if (isNotes) this.#owesNotes = false;
+    const untold = o.goesOn === true ? null : this.#untold;
+    if (untold !== null) this.#untold = null;
+    const said = [isNotes ? words.NOTES_SAID : '', untold?.says ?? '', text].filter(Boolean).join(' ');
+    if (o.sets !== undefined || untold !== null)
+      this.#sets.set(key, {
+        agreed: o.sets?.agreed ?? [],
+        doubts: [...(untold?.sets.doubts ?? []), ...(o.sets?.doubts ?? [])],
+        ...(untold === null ? {} : { again: untold.says }),
+      });
     this.#clear('silence');
     this.#speaking = { key, ends: o.ends === true };
     this.#isEnding = o.ends === true;
@@ -647,7 +780,11 @@ export class Talk {
     this.#write(key, 'bot', said, 'hearing');
     this.#send(
       () => this.#phone.line.say(this.#o.serviceId, { key, text: said }),
-      () => this.#do(() => this.#speaking?.key === key && this.#spoken(key, true)),
+      () =>
+        this.#do(() => {
+          this.#wasHeard(key, true);
+          if (this.#speaking?.key === key) this.#spoken(key, true);
+        }),
     );
     // The word that it was spoken can get lost. Nobody waits for that, and nobody says that it was heard.
     this.#timer('spoken', SPOKEN_MS, () => this.#speaking?.key === key && this.#spoken(key, false, false));
@@ -657,10 +794,18 @@ export class Talk {
 
   /** They are wanted now: they are told, and the other side is asked to wait. */
   #need(need: CallNeed): void {
+    // Whoever hangs up while they wait has said it all the same.
+    if (need === 'urgent' && this.#o.way === 'in') this.#isUrgent(this.#last);
     if (this.#needs !== null) {
       this.#say(words.HOLD);
       return;
     }
+    const asks = ASKED[need];
+    if (asks !== null) {
+      this.#asked = asks;
+      this.#settle([], [asks]);
+    }
+    this.#owed = this.#owes(need === 'urgent' ? 'message' : 'call_back') ?? this.#owed;
     this.#needs = need;
     this.#set({ needs: need, needsUntil: this.#p.clock.now() + OWNER_MS });
     this.#say(words.HOLD);
@@ -673,14 +818,7 @@ export class Talk {
     const isRung = this.#row()?.owner === 'called';
     this.#set({ needs: null, needsUntil: null, ...(isRung ? { owner: null, by: null } : {}) });
     if (isRung) this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
-    if (need === 'who') {
-      this.#settle([], ['They asked who or what was speaking. Nobody told them.']);
-      return this.#say(words.PASSES, { ends: true });
-    }
-    if (this.#o.way === 'out') {
-      this.#settle([], ['They wanted to speak with you.']);
-      return this.#say(words.PASSES, { ends: true });
-    }
+    if (need === 'who' || this.#o.way === 'out') return this.#passes();
     this.#whispers.push('Nobody could come to the telephone. Take the message now, and end the call kindly.');
     this.#say(need === 'urgent' ? words.URGENT_PASSES : words.NOT_THERE);
   }
@@ -704,6 +842,7 @@ export class Talk {
     const isNew = this.#mode !== 'owner';
     this.#mode = 'owner';
     this.#n += 1;
+    if (isNew) this.#hasCome();
     this.#needs = null;
     this.#isEnding = false;
     this.#thinking?.abort();
@@ -713,6 +852,12 @@ export class Talk {
     if (by === 'phone') this.#ownerFrom ??= this.#p.clock.now();
     this.#set({ owner: 'on', by, needs: null, needsUntil: null });
     if (isNew) this.#write(this.#key(), 'note', 'You took over', 'said');
+  }
+  /** Nothing that was noted for them while they waited is open any more: they can say it themselves now. */
+  #hasCome(): void {
+    if (this.#asked !== null) this.#settle([], [], [this.#asked]);
+    if (this.#owed !== null) this.#o.letGo?.(this.#owed);
+    [this.#asked, this.#owed] = [null, null];
   }
   /** From here on the second line costs nothing any more. */
   #phoneLeft(): void {
@@ -750,7 +895,7 @@ export class Talk {
     if (this.#isEnding) return;
     if (this.#mode === 'owner')
       return this.#write(this.#key(), 'note', 'The call ends in half a minute', 'said');
-    if (this.#needs !== null || this.#waits) return this.#say(words.PASSES, { ends: true });
+    if (this.#needs !== null || this.#waits) return this.#passes();
     this.#whispers.push('The time is nearly over. End the call now with one short sentence, and set "ends".');
     if (this.#speaking === null) this.#think();
   }

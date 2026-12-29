@@ -13,6 +13,8 @@ export interface FakeVoices {
   /** All that it was asked, but for what it had to read out. */
   asked: string[];
   read: string[];
+  /** Runs before words are read out. */
+  onRead: () => void;
   /** It reads other words than those that it was given. */
   misreads: number;
   /** The keys that came, and to which service. */
@@ -32,6 +34,7 @@ const sub = (m: unknown, ...names: string[]): unknown =>
 export function fakeVoices(web: FixtureWeb): FakeVoices {
   const x: FakeVoices = {
     ...{ hears: [], answers: () => ({ say: 'All right.' }), asked: [], read: [], misreads: 0 },
+    onRead: () => undefined,
     ...{ keys: new Set(), sessions: 0, heardBytes: 0 },
   };
   const saysTo = (text: string): Says => {
@@ -41,6 +44,7 @@ export function fakeVoices(web: FixtureWeb): FakeVoices {
     }
     const words = text.slice(text.indexOf('\n\n') + 2);
     x.read.push(words);
+    x.onRead();
     if (x.misreads === 0) return { say: words };
     x.misreads -= 1;
     return { say: `Sure. ${words}` };

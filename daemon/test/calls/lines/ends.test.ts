@@ -33,6 +33,19 @@ test('lines.answer_lost: the word that a caller was answered is lost, and their 
   await until('its card is over', () => x.body()['step'] === 'over');
 });
 
+test('lines.not_wanted: answering is switched off while the greeting is made, so nobody picks up', async (t) => {
+  const x = await real(t);
+  const { telnyx, voices, d } = x;
+  await answers(d);
+  voices.onRead = () => {
+    d.store.tx((tx) => tx.prepare("UPDATE call_sheets SET state = 'off' WHERE kind = 'answering'").run([]));
+  };
+  const c = await telnyx.rings(CALLER);
+  await until('it is given up', () => d.rows("SELECT 1 FROM call_ins WHERE state = 'failed'").length === 1);
+  assert.ok(voices.read.some((w) => /how can I help/.test(w)));
+  assert.ok(!c.actions.includes('answer'), c.actions.join());
+});
+
 test('lines.take_again: a telephone that nobody answers can be rung once more, and it ends with the call', async (t) => {
   const x = await real(t);
   const { telnyx, d } = x;

@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import { putNotice } from '../engine/health.ts';
 import { sameJson } from '../policy/case.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { provedCallback } from './callback.ts';
 
 /* The two sheets that hold until the owner ends them: the phone service itself (R-697), and answering (R-698). */
 
@@ -42,10 +43,16 @@ export const lineOn = (r: Reader): PhoneLineSheet | null => {
   const last = lastSheet(r, 'line');
   return last?.state === 'on' ? last.sheet : null;
 };
-/** Nobody is answered after a restore before the owner signs again. */
+/** Nobody is answered before the owner signs again: after a restore, and once they are reached at another number. */
 export const answeringOn = (r: Reader): AnsweringSheet | null => {
   const last = lastSheet(r, 'answering');
-  return last?.state === 'on' && last.epoch === epochOf(r) ? last.sheet : null;
+  if (last?.state !== 'on' || last.epoch !== epochOf(r)) return null;
+  return isReached(last.sheet, r) ? last.sheet : null;
+};
+/** Whether the owner is still reached where this sheet says, by the same proof. */
+export const isReached = ({ name, callback }: AnsweringSheet, r: Reader): boolean => {
+  const me = provedCallback(r);
+  return me?.name === name && me.number === callback.number && me.at === callback.provedAt;
 };
 
 export function offer<K extends SheetKind>(t: Tx, kind: K, sheet: SheetOf[K], now: number): void {

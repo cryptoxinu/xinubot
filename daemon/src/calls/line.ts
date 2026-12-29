@@ -112,6 +112,8 @@ export interface TakeOrder {
   mostSeconds: number;
   mostMicro: number;
   recording: 'off';
+  /** Asked once more right before it is picked up: the owner can have changed their mind since. */
+  isWanted: () => boolean;
 }
 /** In the place of words that nobody could write down. */
 export const UNHEARD = '…';

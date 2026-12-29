@@ -10614,16 +10614,19 @@ that come in, and the row of R-159. It has a switch and a sheet of its own (`ans
    and nothing about the owner is told.
 3. **What it can do:** take a message, promise a call back, offer free times that code has looked up, and make or move
    an appointment inside what the sheet allows. The caller never hears when an appointment is; they have to name it
-   themselves to have it moved.
+   themselves to have it moved. All of the time that is written has to be free and inside the hours of the sheet, and two
+   callers never get the same one. That it is set is said by code, after it is written, with that very day and time.
+   Words that were cut off count as not heard: they are said again, or the owner reads that nobody can say.
 4. **The owner on the line:** asked for them, asked outright who is speaking, or for an emergency or somebody who is
-   upset, the owner is rung at once.
+   upset, the owner is rung at once, at the number where they are reached now. What was said, and that a call back is
+   owed, is written down before anybody waits.
 5. **Afterwards the owner has a short note** with everything that was promised, each with one tap that undoes it.
    Somebody who sells or deceives is sent off politely, and that is one line.
 6. **What one call and one month may cost stands on the sheet,** and beyond it nobody is answered. Of a call that is
    answered the longest time is kept here and not by the phone service, as Telnyx takes no such limit with an answer.
    It is hung up at that time, and again at the next start if the Mac was gone meanwhile.
 
-*Tests:* `answer.*`, `lines.answered`, `lines.answering_closed`, `lines.stop`.
+*Tests:* `answer.*`, `caller.*`, `lines.not_wanted`, `lines.answered`, `lines.answering_closed`, `lines.stop`.
 
 **R-703. The owner opens the app once, and what they then order in their own words asks for no signature again.** The build
 switch `LOCK.open` stays off until all of this is proven with the real models. While it is off, or the owner has turned the

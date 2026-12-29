@@ -13,20 +13,26 @@ import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { inWriting } from '../numbers.ts';
 import type { CallParts } from '../parts.ts';
-import type { Promised as Wish } from '../talk/reply.ts';
+import type { Became, Promised as Wish } from '../talk/reply.ts';
+import { movedTo, setFor } from '../talk/words.ts';
+import { nameOf } from './card.ts';
 import {
   type InCall,
   type Kept,
   type Promised,
+  dropPromise,
   findPromise,
+  isReserved,
   promisesOf,
   putPromise,
   setPromise,
   unsettled,
 } from './store.ts';
-import { overlaps, rangeFor, slotsIn, spoken } from './times.ts';
+import { fits, rangeFor, slotsIn, spoken } from './times.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
+/** So long a calendar may take to show what was written into it. */
+const SHOWS_MS = 10 * 60_000;
 /** More of it makes no call better, and a caller who promises for others is none. */
 const MOST = 5;
 /** The same words whatever the reason is: which appointments there are is nobody's business on a telephone. */
@@ -36,6 +42,8 @@ const NOT_MADE =
   'That time is not free any more. Offer another one from the list, or say that you will get back to them.';
 const FAILED =
   'It could not be written down now. Say that you will get back to them about it, and put it under "left".';
+const NO_SLOT = 'Name the number of a free time on the list as "slot".';
+const not = (why: string): Became => ({ is: 'not', why });
 
 type Calendar = Pick<
   CalendarConnector,
@@ -48,6 +56,8 @@ export class Keeper {
   readonly #calendar: () => Calendar | null;
   /** The card of this call is another now. */
   readonly #changed: (callId: string) => void;
+  /** Of each account, the last one who looks at its times and writes. Two callers never see the same time free. */
+  readonly #turns = new Map<string, Promise<unknown>>();
 
   constructor(p: CallParts, o: { calendar: () => Calendar | null; changed: (callId: string) => void }) {
     this.#p = p;
@@ -58,14 +68,24 @@ export class Keeper {
   /** The times that may be offered in this call. Null: the calendar cannot be read, so none is. */
   async slots(times: AnsweringTimes, signal: AbortSignal): Promise<TimeRange[] | null> {
     const range = rangeFor(this.#p.clock.now());
-    const busy = await this.#busy(times, range, signal);
+    const busy = await this.#busy(times, range, { signal });
     return busy === null ? null : slotsIn(range, busy, times);
   }
-  async #busy(times: AnsweringTimes, r: TimeRange, signal: AbortSignal): Promise<TimeRange[] | null> {
+  /** `but`: an event that gives way itself. */
+  async #busy(
+    times: AnsweringTimes,
+    r: TimeRange,
+    { signal, but }: { signal: AbortSignal; but?: CalendarEvent },
+  ): Promise<TimeRange[] | null> {
     const at = this.#account(times.accountId);
     if (at === null) return null;
     try {
-      const { busy, failed, partly } = await at.calendar.busy(at.account, r, { days: times.zone, signal });
+      const { busy, failed, partly } = await at.calendar.busy(at.account, r, {
+        ...{ days: times.zone, signal },
+        ...(but === undefined
+          ? {}
+          : { but: (e) => e.calendarId === but.calendarId && ownId(e) === ownId(but) }),
+      });
       // What could not be read is not free.
       return failed.length > 0 || partly.length > 0 ? null : busy;
     } catch (e) {
@@ -79,24 +99,68 @@ export class Keeper {
     return calendar === null || account === null || account.state !== 'ok' ? null : { calendar, account };
   }
 
-  /** Does it before a word of it is said. Null: it is done. Else what the one who talks has to know. */
+  #inTurn<T>(accountId: string, work: () => Promise<T>): Promise<T> {
+    const mine = (this.#turns.get(accountId) ?? Promise.resolve()).then(work);
+    const end = mine.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#turns.set(accountId, end);
+    void end.then(() => {
+      if (this.#turns.get(accountId) === end) this.#turns.delete(accountId);
+    });
+    return mine;
+  }
+  /** All of the time that would be written, by the calendar and by what other callers were promised. Null: nobody knows. */
+  async #isFree(
+    times: AnsweringTimes,
+    time: TimeRange,
+    o: { signal: AbortSignal; but?: CalendarEvent },
+  ): Promise<boolean | null> {
+    const busy = await this.#busy(times, time, o);
+    if (busy === null) return null;
+    const known = {
+      since: this.#p.clock.now() - SHOWS_MS,
+      ...(o.but === undefined ? {} : { but: ownId(o.but) }),
+    };
+    return (
+      fits(time, busy, times) && !this.#p.store().readTx((r) => isReserved(r, times.accountId, time, known))
+    );
+  }
+
+  /** What code owes a caller by itself. Null: the same was noted before. */
+  owe(call: InCall, wish: Pick<Wish, 'what'> & { kind: 'message' | 'call_back' }): string | null {
+    const isThere = this.#p
+      .store()
+      .readTx((r) => promisesOf(r, call.id))
+      .some((x) => x.kind === wish.kind && x.state === 'open');
+    return isThere ? null : this.#put(call, wish, { state: 'open', accountId: null, event: null });
+  }
+  /** The owner has come, so nothing of it is owed any more. */
+  letGo(callId: string, id: string): void {
+    this.#p.store().tx((t) => dropPromise(t, id));
+    this.#changed(callId);
+  }
+
+  /** Does it before a word of it is said. */
   async keep(
     call: InCall,
     wish: Wish,
     o: { times: AnsweringTimes | null; slots: readonly TimeRange[]; signal: AbortSignal },
-  ): Promise<string | null> {
+  ): Promise<Became> {
     if (this.#p.store().readTx((r) => promisesOf(r, call.id)).length >= MOST)
-      return 'You have promised enough in this call. Say that you will pass it on.';
+      return not('You have promised enough in this call. Say that you will pass it on.');
     if (wish.kind === 'message' || wish.kind === 'call_back') {
       this.#put(call, wish, { state: 'open', accountId: null, event: null });
-      return null;
+      return { is: 'kept' };
     }
     const { times, slots, signal } = o;
     const slot = slots[(wish.slot ?? 0) - 1];
-    if (times === null) return FAILED;
-    if (wish.kind === 'move') return this.#move(call, wish, { times, slot, signal });
-    if (slot === undefined) return 'Name the number of a free time on the list as "slot".';
-    return this.#appoint(call, wish, { times, slot, signal });
+    if (times === null) return not(FAILED);
+    if (wish.kind === 'move')
+      return this.#inTurn(times.accountId, () => this.#move(call, wish, { times, slot, signal }));
+    if (slot === undefined) return not(NO_SLOT);
+    return this.#inTurn(times.accountId, () => this.#appoint(call, wish, { times, slot, signal }));
   }
 
   #put(call: InCall, wish: Wish, o: Pick<Promised, 'state' | 'accountId' | 'event'>): string {
@@ -115,19 +179,19 @@ export class Keeper {
     call: InCall,
     wish: Wish,
     { times, slot, signal }: { times: AnsweringTimes; slot: TimeRange; signal: AbortSignal },
-  ): Promise<string | null> {
+  ): Promise<Became> {
     const at = this.#account(times.accountId);
-    if (at === null) return FAILED;
+    if (at === null) return not(FAILED);
     // Somebody may have taken it since the call began.
-    const busy = await this.#busy(times, slot, signal);
-    if (busy === null) return FAILED;
-    if (busy.some((b) => overlaps(b, slot))) return NOT_MADE;
+    const isFree = await this.#isFree(times, slot, { signal });
+    if (isFree === null) return not(FAILED);
+    if (!isFree) return not(NOT_MADE);
     const { calendar, account } = at;
     const place = await calendar
       .at(account, (b, c) => calendar.placeIn(account, b, c), { signal })
       .catch(() => null);
-    if (place === null) return FAILED;
-    const who = call.caller.name ?? call.caller.maybe ?? 'Somebody who called';
+    if (place === null) return not(FAILED);
+    const who = nameOf(call);
     const event: Kept = {
       ...{ calendarId: place.id, title: `${who}: ${wish.what}`.slice(0, 200), zone: times.zone },
       ...{ start: slot.start, end: slot.end },
@@ -136,12 +200,12 @@ export class Keeper {
     try {
       const made = await calendar.create(account, place.id, draftOf(event, call), id);
       this.#made(call.id, id, { ...event, eventId: ownId(made.event), version: made.event.version });
-      return null;
+      return { is: 'kept', says: setFor(spoken(slot.start, times.zone)) };
     } catch (e) {
       this.#p.log().info('calls.appointment', { why: e instanceof Error ? e.name : 'failed' });
       // Whether it stands there nobody knows yet: it is looked up, and the caller is not told that it does.
       this.#later(call.id, id);
-      return FAILED;
+      return not(FAILED);
     }
   }
 
@@ -150,28 +214,29 @@ export class Keeper {
     call: InCall,
     wish: Wish,
     { times, slot, signal }: { times: AnsweringTimes; slot: TimeRange | undefined; signal: AbortSignal },
-  ): Promise<string | null> {
+  ): Promise<Became> {
     const at = this.#account(times.accountId);
-    if (!times.mayMove || at === null) return NOT_MOVED;
+    if (!times.mayMove || at === null) return not(NOT_MOVED);
     const from = startOf(wish.from ?? '', times.zone);
     const who = call.caller.name ?? '';
-    if (from === null || from < this.#p.clock.now()) return NOT_MOVED;
+    if (from === null || from < this.#p.clock.now()) return not(NOT_MOVED);
     const { calendar, account } = at;
     const found = await calendar
       .list(account, { start: from, end: from + 60_000 }, { whose: 'own', signal })
       .catch(() => null);
     const mine = (found?.events ?? []).filter((e) => e.startUtc === from && isTheirs(e, who));
     const [event] = mine;
-    if (event === undefined || mine.length > 1 || !isAlone(event)) return NOT_MOVED;
-    if (slot === undefined) return 'Name the number of a free time on the list as "slot".';
-    const busy = await this.#busy(times, slot, signal);
-    if (busy === null) return NOT_MOVED;
-    // The appointment itself is in its own way only where the new time touches the old one.
+    if (event === undefined || mine.length > 1 || !isAlone(event)) return not(NOT_MOVED);
+    if (slot === undefined) return not(NO_SLOT);
     const own = { start: event.startUtc, end: event.endUtc };
-    if (busy.some((b) => overlaps(b, slot) && !(b.start >= own.start && b.end <= own.end))) return NOT_MADE;
+    // It stays as long as it was, which can be longer than the time that was offered.
+    const time = { start: slot.start, end: slot.start + (own.end - own.start) };
+    const isFree = await this.#isFree(times, time, { signal, but: event });
+    if (isFree === null) return not(NOT_MOVED);
+    if (!isFree) return not(NOT_MADE);
     const kept: Kept = {
       ...{ calendarId: event.calendarId, title: event.title, zone: times.zone },
-      ...{ start: slot.start, end: slot.start + (own.end - own.start), before: own },
+      ...{ ...time, before: own },
       ...{ eventId: ownId(event), version: event.version },
     };
     const id = this.#put(call, wish, { state: 'making', accountId: account.id, event: kept });
@@ -185,10 +250,10 @@ export class Keeper {
         ] as const),
       );
       this.#made(call.id, id, { ...kept, version: made.event.version });
-      return null;
+      return { is: 'kept', says: movedTo(spoken(time.start, times.zone)) };
     } catch {
       this.#later(call.id, id);
-      return NOT_MOVED;
+      return not(NOT_MOVED);
     }
   }
   #made(callId: string, id: string, event: Kept): void {
@@ -317,7 +382,3 @@ function isTheirs(e: Pick<CalendarEvent, 'title'>, name: string): boolean {
   const [title, theirs] = [words(e.title), words(name)];
   return theirs.length >= 2 && theirs.every((w) => title.includes(w));
 }
-
-/** Of a promise, in words for the note to the owner. */
-export const promiseWords = (p: Promised): string =>
-  p.event === null ? p.what : `${p.what} (${spoken(p.event.start, p.event.zone)})`;

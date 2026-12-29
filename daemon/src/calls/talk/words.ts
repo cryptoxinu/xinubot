@@ -23,6 +23,11 @@ export const STILL_THERE = 'Hello? Are you still there?';
 /** The Mac of the bot stops in the middle of a call. */
 export const HAS_TO_GO = 'Sorry, I have to go now. Goodbye.';
 export const GOODBYE = 'Thank you, goodbye.';
+/** After something was written down. */
+export const ANYTHING = 'Is there anything else?';
+/** Said by code alone, so that the day and the time are those that were written down. */
+export const setFor = (time: string): string => `All right, ${time}. That's set.`;
+export const movedTo = (time: string): string => `All right, it's moved to ${time}.`;
 /** Only where thinking takes long. */
 export const FILLER = 'Let me see.';
 

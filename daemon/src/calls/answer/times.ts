@@ -1,5 +1,6 @@
 import type { AnsweringTimes } from '@xinu/proto';
 import { type TimeRange, dayIn, freeIn } from '../../connectors/calendar/time.ts';
+import type { Promised } from './store.ts';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -39,6 +40,17 @@ export function slotsIn(range: TimeRange, busy: readonly TimeRange[], a: Answeri
     .flatMap(([, all]) => spread(all.sort((x, y) => x.start - y.start)))
     .slice(0, MOST);
 }
+/** Whether all of this time is free, and inside the hours that the owner has signed. */
+export function fits(time: TimeRange, busy: readonly TimeRange[], a: AnsweringTimes): boolean {
+  const minMinutes = (time.end - time.start) / MINUTE_MS;
+  return a.open.some(
+    (o) =>
+      o.days.includes(weekday(time.start, a.zone)) &&
+      freeIn(time, busy, { dayStart: o.from, dayEnd: o.to, zone: a.zone, minMinutes }).some(
+        (free) => free.start === time.start && free.end === time.end,
+      ),
+  );
+}
 /** The first, one from the middle and the last. */
 const spread = (all: readonly TimeRange[]): TimeRange[] => {
   if (all.length <= MOST_A_DAY) return [...all];
@@ -51,5 +63,6 @@ export const spoken = (at: number, zone: string): string =>
   new Intl.DateTimeFormat('en-US', {
     ...{ weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone },
   }).format(at);
-
-export const overlaps = (x: TimeRange, y: TimeRange): boolean => x.start < y.end && y.start < x.end;
+/** Of a promise, in words for the note to the owner. */
+export const promiseWords = (p: Promised): string =>
+  p.event === null ? p.what : `${p.what} (${spoken(p.event.start, p.event.zone)})`;

@@ -90,6 +90,60 @@ test('talk.unsigned: what is not on the sheet is not said, and after a second tr
   assert.deepEqual([body.agreed, body.left], [undefined, ['They said: We only have nine.']]);
 });
 
+test('talk.yes_cut: a yes that they did not hear to its end is not agreed, and the owner reads that nobody can say', async (t) => {
+  const x = await talking(t, { slow: true });
+  x.line.spoken();
+  x.line.thinks = () => ({
+    say: 'Seven is perfect, thank you.',
+    agrees: [{ line: 1, what: 'A table for two at seven.' }],
+  });
+  x.line.they('We have a table at seven.');
+  await x.says(/Seven is perfect/);
+  const doubt = 'Nobody can say whether they heard it: A table for two at seven.';
+  await until('it is open', () => (x.card().body.left ?? []).includes(doubt));
+  assert.equal(x.card().body.agreed, undefined, 'it is still being said');
+  x.line.thinks = () => ({});
+  x.line.they('Sorry, how many are you?');
+  await until('it is silent', () => x.line.now().hushed === 1);
+  await until('it thinks again', () => x.line.thoughts.length === 2);
+  assert.deepEqual([x.card().body.agreed, x.card().body.left], [undefined, [doubt]]);
+
+  x.line.thinks = () => ({
+    say: 'Two of us. So seven it is, thank you.',
+    agrees: [{ line: 1, what: 'Two at seven.' }],
+    ends: true,
+  });
+  x.line.they('For how many?');
+  await x.says(/So seven it is/);
+  x.line.spoken();
+  const { body } = await x.over();
+  assert.deepEqual(body.agreed, [{ what: 'Two at seven.', signed: 'Any time from six to eight.' }]);
+  assert.equal(body.left, undefined, 'the doubt is over with the second yes');
+});
+
+test('talk.yes_late: they hang up as soon as they have heard the yes, and it counts', async (t) => {
+  const x = await talking(t, { slow: true });
+  x.line.spoken();
+  x.line.thinks = () => ({
+    say: 'Seven is perfect, thank you.',
+    agrees: [{ line: 1, what: 'A table for two at seven.' }],
+  });
+  x.line.they('We have a table at seven.');
+  await x.says(/Seven is perfect/);
+  const c = x.line.now();
+  x.line.before = (q) => {
+    // The word that it was heard comes with the last news, after the line is over.
+    if (q === 'note') x.line.spoken();
+  };
+  c.isOver = true;
+  const { body } = await x.over();
+  assert.deepEqual(
+    body.agreed?.map((a) => a.what),
+    ['A table for two at seven.'],
+  );
+  assert.equal(body.left, undefined);
+});
+
 test('talk.asked_outright: the owner is told at once, nothing false is said, and after twenty seconds it ends politely', async (t) => {
   const x = await talking(t);
   x.line.thinks = () => assert.fail('no model is asked for this answer');

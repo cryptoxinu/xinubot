@@ -517,14 +517,17 @@ export class Exchange implements Phone {
       () => true,
       () => false,
     );
-    if (!isReady) return gone();
+    if (!isReady || !o.isWanted()) return gone();
     const call = this.#byCall.get(o.actionId);
     if (call !== undefined) call.id = id;
     // Its end is set before it is answered: when the word of that is lost, it is hung up at its time all the same.
     this.#joined(id, { is: 'call', room }, o.mostSeconds);
     try {
       const answers = { command: o.actionId, meets };
-      if (!(await this.#lend((l) => this.#p.carrier.answer(l, id, answers)))) return gone();
+      const isUp = await this.#lend(
+        async (l) => o.isWanted() && (await this.#p.carrier.answer(l, id, answers)),
+      );
+      if (!isUp) return gone();
     } catch (e) {
       // Only these say that nobody was answered.
       if (e instanceof NotTaken || e instanceof LineClosed) gone();

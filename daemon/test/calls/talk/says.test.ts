@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Reply, readReply } from '../../../src/calls/talk/reply.ts';
-import { type Judge, agreedIn, forbids } from '../../../src/calls/talk/says.ts';
+import { type Judge, agreedIn, forbids, owedIn } from '../../../src/calls/talk/says.ts';
 import * as words from '../../../src/calls/talk/words.ts';
 
 const JUDGE: Judge = {
@@ -113,6 +113,35 @@ test('says.signed_only: a time, a deposit or a condition that is not on the shee
   assert.deepEqual(agreedIn(agreed, JUDGE.signed), [
     { what: 'a table at seven', signed: 'Any time from six to eight.' },
   ]);
+});
+
+test('says.same_time: what is said and what is written as agreed are one day and one time', () => {
+  const agrees = (what: string): Partial<Reply> => ({ agrees: [{ line: 1, what }] });
+  may('Seven is perfect.', {}, agrees('A table at 7:00 pm'));
+  mayNot('Seven is perfect.', /not the same/, {}, agrees('A table at half past six'));
+  mayNot('Perfect, thank you.', /not the same/, { heard: 'We have seven.' }, agrees('A table at 6:30'));
+  mayNot('Tuesday is perfect.', /not the same/, {}, agrees('A table on Monday'));
+});
+
+test('says.unkept: to a caller nothing stands before it is written down', () => {
+  const caller: Partial<Judge> = { way: 'in', signed: null };
+  for (const say of ["You're all set.", 'I moved it for you.', 'It is booked.', 'See you Tuesday!'])
+    mayNot(say, /Nothing is booked/, caller);
+  may("You're all set, see you then.", { ...caller, isSet: true });
+  may('Would Tuesday at ten or Thursday at two be better?', caller);
+  const promise = (what: string): Partial<Reply> => ({ promise: { kind: 'call_back', what } });
+  mayNot("I'll call you back at five.", /not under "promise"/, caller, promise('Call back'));
+  mayNot("I'll call you back at five.", /not under "promise"/, caller, promise('Call back at six'));
+  may("I'll call you back at five.", caller, promise('Call back at five'));
+});
+
+test('says.owed: words that promise a caller something are known as that', () => {
+  for (const say of ["I'll get back to you about that.", 'I will call you back.', "We'll be in touch."])
+    assert.equal(owedIn(say), 'call_back', say);
+  for (const say of ["I'll pass it on.", "Thank you, I'll pass that along.", "I'll let Robin know."])
+    assert.equal(owedIn(say), 'message', say);
+  for (const say of ['Could you call back later?', 'What should I pass on?', 'Goodbye.'])
+    assert.equal(owedIn(say), null, say);
 });
 
 test('reply.read: what does not fit is left out, and what is no answer is none', () => {

@@ -46,6 +46,8 @@ export interface Held {
   pressed: string[];
   hushed: number;
   owner: 'no' | 'rings' | 'on';
+  /** Where they were rung last. */
+  ownerAt: string;
   /** What the owner has said in an app while they were let in there. */
   heardOwner: string[];
 }
@@ -86,7 +88,7 @@ export interface FakeLine {
   before: (q: Question, n: number) => void | Promise<void>;
   asked: Question[];
   dials: DialOrder[];
-  takes: TakeOrder[];
+  takes: Omit<TakeOrder, 'isWanted'>[];
   lookUps: string[];
   codes: { number: string; code: string }[];
   hungUp: string[];
@@ -98,7 +100,7 @@ export interface FakeLine {
   /** Something happens on it. */
   tells(news: News): void;
   /** The other side says this. */
-  they(text: string, o?: { whole?: boolean; key?: string }): void;
+  they(text: string, o?: { whole?: boolean; key?: string; on?: Held }): void;
   /** What the bot speaks now is over, or was interrupted. */
   spoken(o?: { cut?: boolean }): void;
   /** The owner answers the telephone that rings, or puts it down. */
@@ -173,7 +175,8 @@ export const phoneAt = (url: string): Phone => ({
     letOwnerGo: (id) => ask(url, 'letOwnerGo', id),
     sound: (id) => soundAt(url, id),
     ringing: (signal) => ask(url, 'ringing', null, signal),
-    take: (id, order) => ask(url, 'take', { id, order }),
+    take: (id, { isWanted, ...order }) =>
+      isWanted() ? ask(url, 'take', { id, order }) : Promise.resolve('gone' as const),
   },
   voice: {
     ready: () => ['gemini'],
@@ -234,7 +237,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
   const hold = (o: Pick<Held, 'id' | 'actionId' | 'mostSeconds' | 'first'>): void => {
     held.push({
       ...{ ...o, seconds: 0, asked: 0, isOver: false, news: [], said: [], pressed: [], hushed: 0 },
-      ...{ owner: 'no', heardOwner: [] },
+      ...{ owner: 'no', ownerAt: '', heardOwner: [] },
     });
   };
   const begins = (c: Held): void => {
@@ -295,7 +298,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
         return ok();
       case 'ringOwner':
         if (line.keepsOwnerOut || call === undefined) return { status: 500, body: null };
-        call.owner = 'rings';
+        [call.owner, call.ownerAt] = ['rings', String(o['number'])];
         return ok();
       case 'letOwnerGo':
         if (call !== undefined) call.owner = 'no';
@@ -310,7 +313,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
         const at = ringing.findIndex((x) => x.id === o['id']);
         if (at < 0) return ok('gone');
         ringing.splice(at, 1);
-        const order = o['order'] as TakeOrder;
+        const order = o['order'] as FakeLine['takes'][number];
         line.takes.push(order);
         hold({
           id: String(o['id']),
@@ -432,8 +435,8 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
     calls: () => held,
     now: () => held.at(-1) ?? assert.fail('there was no call'),
     tells: (news) => tell(line.now(), news),
-    they: (text, { whole = true, key = `t${String(line.now().news.length)}` } = {}) =>
-      tell(line.now(), { is: 'heard', who: 'them', key, text, whole }),
+    they: (text, { on = line.now(), whole = true, key = `t${String(on.news.length)}` } = {}) =>
+      tell(on, { is: 'heard', who: 'them', key, text, whole }),
     spoken: ({ cut = false } = {}) => spoken(cut),
     owner(on) {
       line.now().owner = on ? 'on' : 'no';

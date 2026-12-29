@@ -199,6 +199,7 @@ export class Dialler {
       ...{ callId: c.id, serviceId: id, way: 'out' as const, name, callback: callback.number, opening },
       ...{ signed: { asks, tells, mayAgree }, mostSeconds, brief: () => briefOut(sheet, name) },
       given: () => [name],
+      rings: () => this.#p.store().readTx((r) => provedCallback(r)?.number ?? null),
       calls: (need: Parameters<Wanted>[1]) => this.#wanted(c.id, need),
       changed: () => this.#redraw(c.id),
       hangUp: () => {
@@ -450,6 +451,7 @@ export class Dialler {
     const heard = came.isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
     if (!this.#stop.signal.aborted)
       await lastWords(p, { phone, id: c.serviceId ?? null, callId: c.id }, this.#stop.signal);
+    live.talk?.closes();
     FAULT: await faultAt('before_call_end');
     if (this.#stop.signal.aborted) return;
     settleCall(p, c, spent);
