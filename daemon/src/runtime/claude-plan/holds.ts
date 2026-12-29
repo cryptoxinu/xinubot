@@ -9,6 +9,7 @@ import type { PlanProfile } from '../../models/profiles.ts';
 import type { PlanRuntime } from '../../models/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
+import { noteSignIn } from '../../installation/payer.ts';
 import { lapseBilling } from './billing.ts';
 
 export interface PlanSignInKey {
@@ -33,6 +34,8 @@ export interface PlanHolds {
    * plan would be back, and nothing else that draws on the same limit is held.
    */
   billingLapsed(p: PlanSignInKey): void;
+  /** Another account answers than the one before: its bill lapses, and on another person's computer who pays is asked anew. */
+  accountChanged(p: PlanSignInKey): void;
   /** The vendor has refused this model to the plan. The others of the plan stay as they are. */
   modelRefused(profile: string, model: string): void;
   /** Everything that holds a sign-in back, once its login is gone. */
@@ -65,6 +68,11 @@ export function planHolds(o: {
       return heard === undefined || heard === now;
     },
     billingLapsed: (p) => store().tx((t) => lapseBilling(t, p.profile, clock.now())),
+    accountChanged: (p) =>
+      store().tx((t) => {
+        lapseBilling(t, p.profile, clock.now());
+        noteSignIn(t, p.profile, clock.now());
+      }),
     modelRefused: (profile, model) =>
       store().tx((t) => refuseInPlan(t, { profile, model, now: clock.now() })),
     forget: (profile) => {

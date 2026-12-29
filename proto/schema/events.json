@@ -344,6 +344,17 @@
       "required": ["link"],
       "properties": { "link": { "$ref": "common.json#/$defs/LinkView" } }
     },
+    "InstallationChanged": {
+      "description": "Something of a hosted installation is another: ask for it anew.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notice", "push"],
+      "properties": {
+        "notice": { "$ref": "common.json#/$defs/NoticeState" },
+        "level": { "$ref": "helper.json#/$defs/HostLevel" },
+        "push": { "type": "string", "enum": ["on", "off"] }
+      }
+    },
     "DeviceChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -711,6 +722,7 @@
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
     "link.changed": { "payload": { "$ref": "#/$defs/LinkChanged" } },
+    "installation.changed": { "payload": { "$ref": "#/$defs/InstallationChanged" } },
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },

@@ -71,8 +71,12 @@ public struct BackupWindow: View {
 
   private var start: some View {
     Page(
-      title: "Keep a copy off this Mac",
-      line: "Every night, sealed with a key that only you have. An external disk is best.",
+      title: model.waitsForKey ? "Waiting for their recovery key" : "Keep a copy off this Mac",
+      line: model.waitsForKey
+        ? "The folder is chosen. The first backup is made once the person has made their key on their own device."
+        : model.isHosted
+          ? "Every night, sealed with a key that only the person has. They make it on their own device."
+          : "Every night, sealed with a key that only you have. An external disk is best.",
       fault: fault
     ) {
       ForEach(model.kept) { aside($0) }
@@ -83,11 +87,13 @@ public struct BackupWindow: View {
     .disabled(model.restore.isReading)
   }
 
+  private func showsKey(_ choice: BackupModel.Choice) -> Bool { choice.isNewKey && !model.isHosted }
+
   /// What the choice means, before anything is signed.
   private func confirm(_ choice: BackupModel.Choice) -> some View {
     Page(
-      title: choice.isNewKey ? "Get paper and a pen" : "Back up to \(choice.name)?",
-      line: choice.isNewKey
+      title: showsKey(choice) ? "Get paper and a pen" : "Back up to \(choice.name)?",
+      line: showsKey(choice)
         ? "Your recovery key comes next: 14 groups to write down. Close screen sharing and recordings first."
         : nil,
       fault: model.fault
@@ -103,7 +109,7 @@ public struct BackupWindow: View {
         )
       }
     } actions: {
-      Button(choice.isNewKey ? "Show the Key…" : "Use This Folder…") {
+      Button(showsKey(choice) ? "Show the Key…" : "Use This Folder…") {
         Task { await model.confirmChoice() }
       }
       .buttonStyle(PillStyle())

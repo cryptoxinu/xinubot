@@ -24,6 +24,8 @@ import type {
   OwnerSigned,
   PairingOffer,
   Proof,
+  RecoveryProofAnswer,
+  RecoveryProofRequest,
   RouteId,
   SetupRow,
   SignedAuthority,
@@ -172,6 +174,11 @@ export interface PairingService {
    * It counts by the signature of the offered key alone. A claim of a code does not come in this way.
    */
   answer(signed: SignedPairing): void;
+  /**
+   * Of a new device that nobody but the owner could let in (R-252): without a proof it hears the challenge, and with the
+   * right one the host is asked. Nothing is asked there before.
+   */
+  prove(o: RecoveryProofRequest): Promise<RecoveryProofAnswer>;
   /** Null: the owner declined. */
   confirmOffer(pairingId: string, hostTag: string | null): Promise<'active' | 'declined'>;
 }
@@ -440,9 +447,14 @@ export type Acknowledged = (t: Tx, card: CardRecord) => void;
 
 /**
  * Looked at before every request, upload and stream, after its device is known and before a body is read; `device` is
- * null on a route that is open to strangers. It throws what the caller is told (R-245).
+ * null on a route that is open to strangers, and `params` are those of its address. It throws what the caller is told
+ * (R-245).
  */
-export type RequestCheck = (id: RouteId, device: Device | null) => void;
+export type RequestCheck = (
+  id: RouteId,
+  device: Device | null,
+  params: Readonly<Record<string, string>>,
+) => void;
 
 export const transients = new Registry<string, TransientHandler<unknown>>('transient route');
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');

@@ -1,11 +1,9 @@
 import CryptoKit
 import Foundation
-import HelperCore
-import XinuSigning
 
-/// The key on the owner's paper: 32 random bytes. It is made and typed here, is in memory for as long as a window needs
-/// it, and lies in no file, log, clipboard or Keychain. The same code stands in the daemon, and
-/// `proto/vectors/backup-v1.json` keeps the two alike.
+/// The key on the owner's paper: 32 random bytes. Xinu Host makes it, or in an installation on the computer of another
+/// person the app (R-252). It is in memory for as long as a page needs it, and lies in no file, log, clipboard or Keychain.
+/// The same code stands in the daemon, and `proto/vectors/backup-v1.json` keeps the two alike.
 public struct RecoveryKey: Sendable, Equatable {
   public enum Fault: Error, Equatable {
     case length, letters
@@ -13,11 +11,11 @@ public struct RecoveryKey: Sendable, Equatable {
     case other
   }
 
-  static let groupCount = PaperForm.groupCount
+  public static let groupCount = PaperForm.groupCount
 
   let bytes: [UInt8]
 
-  init?(bytes: [UInt8]) {
+  public init?(bytes: [UInt8]) {
     guard bytes.count == PaperForm.size else { return nil }
     self.bytes = bytes
   }
@@ -37,13 +35,13 @@ public struct RecoveryKey: Sendable, Equatable {
     }
   }
 
-  static func plain(_ typed: String) -> String { PaperForm.plain(typed) }
+  public static func plain(_ typed: String) -> String { PaperForm.plain(typed) }
 
   /// 14 groups of four. The last one shows a typing error.
   public var groups: [String] { PaperForm.groups(bytes, .recovery) }
   public var text: String { groups.joined(separator: "-") }
   /// For the picture. The camera of a phone offers to search the web for a plain text, and does not for this.
-  var code: String { PaperForm.recoveryPrefix + text }
+  public var code: String { PaperForm.recoveryPrefix + text }
 
   /// What the host keeps of it.
   public func derive() throws -> KeyBundle {

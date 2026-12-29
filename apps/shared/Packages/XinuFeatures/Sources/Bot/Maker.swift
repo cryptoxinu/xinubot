@@ -38,7 +38,6 @@ public struct Maker: View {
   private let isLive: Bool
   private let workspace: Workspace?
   @State private var choice = BotPictureChoice()
-  @State private var missing = false
   private let startsWithName: Bool
   private let close: () -> Void
   private let make: (Wish) -> Void
@@ -101,20 +100,22 @@ public struct Maker: View {
     GeometryReader { room in
       ScrollView {
         VStack(spacing: Space.xl) {
-          Avatar(
-            wish.look, state: state, size: Size.Avatar.maker, pictureMissing: $missing,
-            preview: choice.preview
-          )
-          .padding(.top, Space.xxl + Space.l)
-          if let workspace {
-            BotPicturePicker(
-              workspace: workspace, picture: $wish.picture, choice: choice, missing: missing
-            )
-            .padding(.horizontal, Space.page)
+          Group {
+            if let workspace {
+              BotPicturePicker(
+                workspace: workspace, face: wish.look, state: state, size: Size.Avatar.maker,
+                picture: $wish.picture, choice: choice)
+            } else {
+              Avatar(wish.look, state: state, size: Size.Avatar.maker)
+            }
           }
+          .padding(.top, Space.xxl + Space.l).padding(.horizontal, Space.page)
           Spacer(minLength: 0)
-          ShapePicker($wish.shape, colour: wish.colour)
-          if wish.picture == nil { ColourPicker($wish.colour) }
+          // A picture has neither. They are there again with the drawn face.
+          if wish.picture == nil {
+            ShapePicker($wish.shape, colour: wish.colour)
+            ColourPicker($wish.colour)
+          }
         }
         .frame(minHeight: room.size.height)
       }

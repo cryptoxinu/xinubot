@@ -16,6 +16,7 @@ import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
+import { removePeople } from '../people.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import type { RefStart } from './starts.ts';
@@ -421,10 +422,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.at', remove: (t, keys, id) => o.audit(t, keys.map(Number), id) },
   },
   {
-    ...{ name: 'entities.name entities.handles entities.card_names' },
+    ...{ name: 'entities.name entities.handles entities.card_names entities.own_record' },
     ...{ table: 'entities', kind: 'person', ids: 'ent_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE entities SET name = '', handles = '[]', card_names = '{}' WHERE id = :key",
+    // The one at hand of several who are one shows all of them, so they go with it.
+    goes: `SELECT id AS ref FROM entities WHERE merged_into IN ${REFS}`,
+    remove: (t, keys) => removePeople(t, keys),
   },
   {
     ...{ name: 'contacts_sent.handle', table: 'contacts_sent', kind: 'person', ids: 'sent:' },

@@ -171,12 +171,10 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
 
   /// The widgets of the house show how it was when the app was left. The system gives the app a moment for it.
   func leavesHouse() {
-    let application = UIApplication.shared
-    var turn = UIBackgroundTaskIdentifier.invalid
-    turn = application.beginBackgroundTask { application.endBackgroundTask(turn) }
+    let time = AwakeTime("widgets")
     Task {
       await surfaces.writeHouse()
-      application.endBackgroundTask(turn)
+      time.end()
     }
   }
 

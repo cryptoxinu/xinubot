@@ -44,6 +44,7 @@ import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { hostModule } from './host/module.ts';
+import { installationModule } from './installation/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { houseRulesModule } from './house/rules/module.ts';
@@ -161,6 +162,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
+    // Whose computer this is, before any part begins that would do too much on one of another person (L70).
+    { module: installationModule(o), whenPaused: true },
     // The Mac itself (L85b): right behind its helper, so that the first news after a restart is how long it was away.
     ...(o.waits === undefined ? [{ module: hostModule(o), whenPaused: true as const }] : []),
     { module: modelsModule(o.models) },
@@ -423,6 +426,7 @@ export const rescueModules = (o: {
 }): ModuleEntry[] => [
   { module: storeModule(o), whenPaused: true },
   { module: helperModule({ ...o, rescues: true }), whenPaused: true },
+  { module: installationModule({ ...o, rescues: true }), whenPaused: true },
   { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   { module: noTryModule({ root: o.root }), whenPaused: true },
   {

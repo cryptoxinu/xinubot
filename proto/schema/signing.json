@@ -843,6 +843,51 @@
         "tonight": { "type": "boolean" }
       }
     },
+    "OwnerHostedNotice": {
+      "description": "The person has read what the one who runs the computer could do (R-247). textDigest: of the words that the app showed; host: how the one who runs the computer calls themselves, as the words said it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "version",
+        "textDigest",
+        "daemonKeyHash",
+        "host"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "hosted_notice" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "textDigest": { "type": "string", "maxLength": 64 },
+        "daemonKeyHash": { "type": "string", "maxLength": 64 },
+        "host": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerRetire": {
+      "description": "The person leaves this computer (R-249). set: the copy that they carry; without it they give up what is there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "choice"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "retire" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "choice": { "type": "string", "enum": ["copy", "discard"] },
+        "set": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerRollback": {
       "description": "Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.",
       "type": "object",
@@ -1403,6 +1448,8 @@
         { "$ref": "#/$defs/OwnerResolve" },
         { "$ref": "#/$defs/OwnerRelease" },
         { "$ref": "#/$defs/OwnerRollback" },
+        { "$ref": "#/$defs/OwnerHostedNotice" },
+        { "$ref": "#/$defs/OwnerRetire" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },

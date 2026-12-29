@@ -11,6 +11,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 
 /** What stands where an item was that is there no more. */
 export const REMOVED = '[vault: removed]';
+/** What a device reads in the place of an item that is kept from it. */
+export const PRIVATE = '[vault: private]';
 const LONGEST = 80;
 
 /** A name as it may stand in a stand-in: on one line, without its brackets, and nothing that reads as a secret. */
@@ -142,7 +144,6 @@ export function visibleBlocks(
   blocks: MessageBlock[],
   shows: (item: string, source?: string) => boolean,
 ): MessageBlock[] {
-  const marker = '[vault: private]';
   const hiddenReceipt = (b: MessageBlock | undefined): boolean =>
     b?.type === 'receipt' &&
     (b.change === 'replaced' || b.change === 'offered') &&
@@ -152,7 +153,7 @@ export function visibleBlocks(
     if (block.type === 'receipt' && hiddenReceipt(block))
       return { type: 'receipt', change: block.change, lines: [] };
     if (block.type !== 'text') return block;
-    if (hiddenReceipt(blocks[i + 1])) return { type: 'text', text: marker };
+    if (hiddenReceipt(blocks[i + 1])) return { type: 'text', text: PRIVATE };
     if (block.ranges === undefined) return block;
     const hidden = new Set(
       block.ranges.filter((r) => r.kind === 'vault' && r.item !== undefined && !shows(r.item)),
@@ -160,7 +161,7 @@ export function visibleBlocks(
     if (hidden.size === 0) return block;
     const done = put(
       block.text,
-      [...hidden].map(({ start, end }) => ({ start, end, text: marker })),
+      [...hidden].map(({ start, end }) => ({ start, end, text: PRIVATE })),
       block.ranges.filter((r) => !hidden.has(r)),
     );
     const own = done.places.map((p): TextRange => ({ ...p, kind: 'vault' }));

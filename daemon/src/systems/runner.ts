@@ -182,10 +182,11 @@ export class StepRunner {
         'sandbox_unavailable',
         'systems do not run, because the sandbox does not hold here',
       );
-    const folder = join(this.#o.folder, 'jobs', w.id);
+    mkdirSync(this.#o.folder, { recursive: true, mode: 0o700 });
+    // The sandbox knows a folder by its real name only, and the data folder can lie behind a link.
+    const folder = join(realpathSync.native(this.#o.folder), 'jobs', w.id);
+    const work = join(folder, 'work');
     try {
-      mkdirSync(join(folder, 'work'), { recursive: true, mode: 0o700 });
-      const work = realpathSync.native(join(folder, 'work'));
       for (const d of ['src', 'tests', 'in/pages', 'out/pages', 'tmp'])
         mkdirSync(join(work, d), { recursive: true, mode: 0o700 });
       const pin = pinText({ now: w.now, seed: Number.parseInt(w.seed.slice(0, 8), 16) });

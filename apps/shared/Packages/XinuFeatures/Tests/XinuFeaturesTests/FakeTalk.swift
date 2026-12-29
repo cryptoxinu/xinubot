@@ -27,6 +27,8 @@ import CoreGraphics
   /// The rows that say where they lie although the list lays them out no more.
   var lingers = false
   var isHeld = true
+  /// So far the reader goes on after the page was given to the list and before the list lays it out.
+  var late: CGFloat = 0
   private var length: CGFloat = 0
   /// What the talk said last. Like the system, it says nothing while nothing has changed.
   private var told: (y: CGFloat, length: CGFloat)?
@@ -93,16 +95,37 @@ import CoreGraphics
 
   /// The reader goes down by so much, and the list lays itself out until nothing changes.
   func frame(by way: CGFloat = 0) {
-    inView.line.isMoved = way != 0
+    inView.line.isMoved = way != 0 || late != 0
     y = min(max(0, y + way), max(0, tall - Self.room))
     // The page is given to the list where the talk lies then, and no step of the reader falls into its layout.
-    if laid != pages { inView.line.comes(pages) }
+    if laid != pages {
+      inView.line.comes(pages)
+      if late != 0 { goOn() }
+    }
     for _ in 0..<12 {
       let before = (y, length)
       draw()
       tell()
       if before == (y, length) { return }
     }
+  }
+
+  /// A step in the layout of before. No row lies elsewhere in the talk, and the talk is as long as it was.
+  private func goOn() {
+    guard let laid else { return }
+    y = min(max(0, y + late), max(0, length - Self.room))
+    func tellRows() {
+      for (id, span) in said.sorted(by: { $0.key < $1.key }) {
+        said[id] = span.with(laid, at: span.at, y: y)
+        inView.moved(id, to: span.with(laid, at: span.at, y: y))
+      }
+    }
+    if tellsRowsFirst { tellRows() }
+    told = (y, length)
+    _ = inView.line.looked(page: laid, grew: 0, room: Self.room, inset: 0, isHeld: isHeld) {
+      inView.inView(room: Self.room)
+    }
+    if !tellsRowsFirst { tellRows() }
   }
 
   @discardableResult private func draw() -> [Int] {

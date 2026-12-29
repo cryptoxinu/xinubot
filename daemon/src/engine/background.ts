@@ -4,9 +4,10 @@ import { type Reader, isHeldBy, isPaused } from './rows.ts';
 /**
  * What closes the gate for work that begins by itself, and for which nobody waits (CHANGES 1366). `mac`: this Mac is on a
  * battery that runs low, or is about to be restarted, so that nothing begins that is not over in a moment. `pause`: the
- * owner or an update has paused Xinu Bot.
+ * owner or an update has paused Xinu Bot. `notice`: this computer is another person's, and the owner has not signed what
+ * that person could do (R-247), so nothing at all begins. A host that is short counts as `mac`: this one gives way (R-246).
  */
-export type Closed = 'mac' | 'pause';
+export type Closed = 'mac' | 'pause' | 'notice';
 
 /**
  * The few jobs that go on all the same, and why. Whatever does not stand here waits, and runs once when the gate opens.
@@ -32,15 +33,18 @@ export const GOES_ON: Readonly<Record<string, { why: string; light?: true }>> = 
 };
 
 export function closedBy(h: Host, r: Reader): Closed | null {
+  const hosted = h.optional('installation')?.closes(r) ?? null;
+  if (hosted === 'notice') return 'notice';
   const ofTheMac =
     h.optional('hostPower')?.allowsBackground() === false || isHeldBy(r, 'restart') || isHeldBy(r, 'power');
   // The pause of an owner that the disk did not take stands in memory alone.
   const isStopped = isPaused(r) || h.optional('pauseSwitch')?.isHeld === true;
-  return ofTheMac ? 'mac' : isStopped ? 'pause' : null;
+  return ofTheMac || hosted === 'level' ? 'mac' : isStopped ? 'pause' : null;
 }
 
 export function goesOn(name: string, closed: Closed | null): boolean {
   if (closed === null) return true;
+  if (closed === 'notice') return false;
   const own = GOES_ON[name];
   return own !== undefined && (closed === 'pause' || own.light === true);
 }

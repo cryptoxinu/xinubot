@@ -1,4 +1,4 @@
-/** How the refs of a purge begin: one for each kind of thing. Who may hear of each stands in `shown.ts`. */
+/** How the refs of a purge begin: one for each kind of thing. Who may hear of each stands in `whose.ts`. */
 export type RefStart =
   | 'msg_'
   | 'act_'

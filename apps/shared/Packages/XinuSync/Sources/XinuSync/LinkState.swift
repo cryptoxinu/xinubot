@@ -23,6 +23,9 @@ public enum LinkState: Sendable, Equatable {
   /// A new build of Xinu Bot changed the data and did not come up. The one before answers two questions, and one of them
   /// takes the owner's word for the way back (R-334). Everything else waits.
   case updateWaits
+  /// Somebody else runs the computer, and the person has not signed yet that they know what that means (R-247). It
+  /// answers nothing before.
+  case noticeWaits
   /// This device's clock is off by so many seconds.
   case clock(Int)
 

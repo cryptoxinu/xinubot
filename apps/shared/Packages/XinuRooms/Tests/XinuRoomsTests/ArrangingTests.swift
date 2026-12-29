@@ -175,10 +175,10 @@ import XinuSync
   @Test(arguments: Self.sizes) func roomsAndScenes(size: DynamicTypeSize) {
     let width: CGFloat = Size.target == Size.touch ? 393 : Size.Mac.connected.width
     let model = model()
-    let open = [nil, "Evening", "Downstairs"].map { name in
-      model.arranging.scenes.first { $0.name == name }?.id
-        ?? model.arranging.groups.first { $0.name == name }?.id
-    }
+    let (scenes, groups) = (model.arranging.scenes, model.arranging.groups)
+    let open: [String?] = [
+      nil, scenes.first { $0.name == "Evening" }?.id, groups.first { $0.name == "Downstairs" }?.id,
+    ]
     for (name, id) in zip(["arrange", "arrange-scene", "arrange-group"], open) {
       check(
         RoomsArrange(model: model, opened: id).content.padding(.bottom, Space.xl), name, size,

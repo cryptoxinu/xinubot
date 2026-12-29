@@ -24,6 +24,11 @@ result nobody wrote down. Nothing on this page has been done yet just because it
 4. Agree on what may be sent. Send only to an address of your own.
 5. If something happens that is not in the drill, choose **Stop Everything…** and write down what you saw.
 
+`scripts/drill.sh <1 to 4> --version <version> --commit <commit> --out <folder>` leads through drills 1 to 4, one step after
+the other, and keeps the record. It says "NOT PROVEN" until you have answered every step. It does nothing by itself: you do
+each step and type `passed` for what you saw. `scripts/drill.sh quiet` says whether anything of Xinu Host still runs in your
+account, for drill 2.
+
 ## 1. Restore
 
 Follow `restore-drill.md`, the full one. It has the steps and the table of what has to be true. For a release these have to

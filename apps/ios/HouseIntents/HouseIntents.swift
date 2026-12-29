@@ -8,7 +8,7 @@ import XinuShared
 extension AppIntent {
   /// Does it, and says how it ended. What only the owner may do goes on in the app, behind its lock.
   @MainActor
-  fileprivate func ask(_ ask: HouseAsk, of door: HouseDoor) async throws -> String {
+  fileprivate func ask(_ ask: HouseWish, of door: HouseDoor) async throws -> String {
     let said = await door.act(ask)
     switch said.end {
     case .done: return said.words

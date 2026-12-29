@@ -15,7 +15,12 @@ import type { RouteInput } from '../routes.ts';
 export type Way = 'back' | 'own' | 'named' | 'refused' | 'kept';
 
 /** These come before a device is known, or from a service. */
-type Unpaired = 'POST /pair/complete' | 'POST /hello' | 'POST /pair/successor' | 'POST /hooks/{hook}';
+type Unpaired =
+  | 'POST /pair/complete'
+  | 'POST /hello'
+  | 'POST /pair/successor'
+  | 'POST /recovery/proof'
+  | 'POST /hooks/{hook}';
 /** What only reads is a GET. */
 export type Changing = Exclude<RouteId, `GET ${string}` | Unpaired>;
 
@@ -198,6 +203,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /exports': 'refused',
   'POST /exports/{id}/saved': 'refused',
   'DELETE /exports/{id}': 'refused',
+  // On whose computer all of this runs, and whether the owner leaves it.
+  'POST /installation/notice': 'refused',
+  'POST /installation/ready': 'refused',
+  'POST /installation/retire': 'refused',
+  'POST /backup/relay/carried': 'refused',
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
@@ -245,6 +255,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
 const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>([
   'GET /restore',
   ...(['GET /exports', 'GET /exports/preview', 'GET /exports/{id}', 'GET /exports/{id}/file'] as const),
+  // All of the owner's data, sealed as it is.
+  ...(['GET /backup/relay', 'GET /backup/relay/{name}'] as const),
 ]);
 
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */

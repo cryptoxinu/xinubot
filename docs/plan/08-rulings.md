@@ -4026,11 +4026,28 @@ that failed". Nothing is promised that is not in the plan.
 **R-340. A bot made in conversation, with a face.** "Make me a bot that ..." in any chat starts the designer of
 scenario S9 in that chat; the screen is a second door to the same thing. The sheet the owner signs holds the name,
 the voice, the tools, the model, what it remembers and its face. A face is a shape and a colour, by the names of
-`docs/design/DESIGN.md` section 7, that code picks from the slug, or a picture the owner sends, which the helper
-scales, strips and stores in the bot's folder. The picture is cut to the bot's shape, and the
-state is then said by the pose of the frame and the word; it is part of the first version (R-589). A drawn
-picture is offered only when the owner has connected a service that draws; it is stored the same way and loads
-nothing from outside (R-270). `BOT.yaml` holds it in `look`. The roster, the thread and a push show it on both apps.
+`docs/design/DESIGN.md` section 7, that code picks from the slug, or a picture the owner sends; it is part of the first
+version (R-589). A drawn picture is offered only when the owner has connected a service that draws; it is stored the
+same way and loads nothing from outside (R-270). `BOT.yaml` holds it in `look`. The roster, the thread and a push show it on both apps.
+The owner's own picture (W48, CHANGES 1368), decided on 2026-12-27:
+
+1. **It is round,** whatever the shape of the drawn face: photos of people are made for a circle, and a star cuts a face
+   apart. A ring around it says the state, which the eyes say of the drawn face (`docs/design/DESIGN.md`, section 7).
+2. **The helper on the Mac cuts it,** once and for every way in: around the faces it finds, else around what is seen
+   first, else the middle. It finds them with the system's own frameworks, on its own redrawn copy; nothing leaves the
+   Mac. Two copies are made, 828 and 256 pixels a side, without place, day or camera. The small one is `look.small` and
+   comes and goes with the large one. It is in no file.
+3. **On the bot's page** the face is tapped like the photo of a contact: Camera, Photos, Files, or a picture dropped on
+   it. It stands at once, with nothing to save, and the drawn face is one tap away.
+4. **By a sentence, in whatever words,** the bot calls `bot_admin.set_picture`: with the picture that the owner sent in
+   that chat within a day, the newest one that a bot made there, the look that stood before, or none. Code reads no words.
+   It asks only whether the work has read a message of the owner from a device in their hand (`ownersRun`), itself or
+   through a bot that passed it on. Who began it does not count, so a word to an automation at work is an order too. An
+   automation that the owner signed for just this names `bot_admin.set_picture`. In all other work the picture stays,
+   without a refusal and without a question. On the command line the bot says that it is done in the app. One line says
+   what changed and has Undo for a day. (Amended by CHANGES 1788 and 1791: until 1788 lists of words decided.)
+5. **The drawn face stands** wherever the picture is missing, still loading or cannot be read.
+6. **It travels only with the owner:** in a backup and in an export of the bot's space, never in a recipe.
 
 **R-341. The order of building.** What the owner asked for most, bots that build and bots made by talking, sat in
 Phase 5 behind polish. Nothing they need is built later than Phase 3. So:
@@ -8154,8 +8171,21 @@ the telephone of a household, and joining by it would give one person the messag
 9. When an address book is forgotten, the names and the addresses that only it had go with it, and those in the notes of
    each join. Whom the owner or another address book knows without it stays, with what those have of them. Whoever has no
    address left goes whole, also when the owner had said who may see what.
+10. A name that the owner gave somebody themself always stands, also when it has an "@" in it (CHANGES 1368). Only the very
+    address that somebody has is no name, whoever wrote it down. Otherwise the name of the better source stands. Where the
+    owner gave each of the two a name of its own, and only there, they are asked which one stands: on the page before the
+    merge, and by a bot with the same tap that says "Yes". Code joins no two such people. A request of `/merge` that has
+    `seen` and does not say it is refused.
+11. What a person was stays (CHANGES 1370). Each record that is joined keeps its own id, addresses, cards, name with where
+    it comes from, relationship and voice, and a join only says who belongs together. What holds of all of them, what a
+    split makes, and the `state` that the owner has seen, are worked out from these records by one function, however many
+    were joined and in however many steps they are parted. What the owner says after a join holds for each field by itself,
+    and in a split it stays with the record that was at hand when they said it. A removal takes what its source has told
+    out of every record. It never takes the identity or the join of somebody whom another source or the owner knows. A record of
+    which nothing else knows goes whole. Whoever was joined before this is converted once, at the start of the daemon, as
+    far as the notes go. Where a note is missing the page says before the split that it cannot be given back.
 
-Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
+Tests: `people.states`, `people.older`, `people.names`, `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
 `purge.people`, `voice.known`, `voice.retired`.
 
 **R-630. A permission for a group reaches whom the owner knows to be in it.** The subject `contacts_group` of a mandate
@@ -10493,6 +10523,42 @@ step 8 alone.
    confirms by chance is not to be feared, and with one company alone the row would never say anything. Until then the row
    says what it waits for.
 
+**R-677. The bot's own Mac makes room for the hosted one, and the host sees only from outside whether that one is in use.** Adds
+to R-246 and to L60, rules 10 and 11.
+
+1. **What counts as in use** is processor time: a program of the hosted account that takes more than a twentieth of a core, and
+   the 10 minutes after it. The warden asks no daemon and reads nothing that an installation wrote, so it does not know of a
+   run or a stream. A Xinu Host that rests is no use, however often the system starts it again. A word of the host that is missing,
+   damaged or old counts as "nobody else here": no fault of a hosted part may refuse or slow what is the operator's own.
+2. **To begin,** the guest of the operator needs more: nobody uses the hosted one, and beside the reserve of the host the whole
+   memory of the guest is free.
+3. **To stay,** only the first of the two counts. Memory that the guest has itself taken must not end it.
+4. **When the hosted one comes into use,** the guest is asked to end in order, as for any other lack of room. One that is just
+   being made goes on to its end, since a half one would be made again from the beginning.
+5. An installation of the operator without a hosted one beside it knows nothing of all this.
+
+*Tests:* `level.steps`, `warden.leaves_others`, `warden.rests_alone`, `notice.nobody`, `heavy.own_never_held_up`, and `lifecycle` in `daemon/test/desk/lifecycle.test.ts`.
+
+**R-678. The data of a hosted installation lies on a volume as in R-561, and only a person who types its name removes it.** Adds to
+R-242, R-249 and R-260.
+
+1. **One way to open it.** The job of root of R-561 opens it at the start of the Mac, before anybody signs in, and its line in the
+   list of root says that it is hosted. There is no second program for it.
+2. **A limit and no reserve.** The limit is what the operator agreed to. macOS cannot change it later, so `limits` refuses another
+   one and says that a new installation is the way. The account gets no Secure Token: it could open the start disk with it.
+3. **`stop` ends the programs of Xinu Bot in that account** and leaves its login session, which nobody could open again from afar.
+4. **`place` takes the disk image whose digest the person signed,** and no other of the same version.
+5. **What removes asks.** `remove` names the account, the volume and the number, and wants all three typed. It works only on a
+   record of the registry. The operator's own installation has none, so it cannot be named, and a volume that the record does not
+   name is refused.
+6. **Nothing is left without a name.** `add` writes down what it is about to make before it makes it. After a power cut the next
+   `add` finishes that, or asks and takes away exactly that, and never an account or a volume that it did not make.
+7. **Root runs only what root alone can change.** The warden starts from an app that no other account can write to, or not at all.
+8. **Going back starts again** what ran before, when it was the failed update that had stopped it, and nothing that somebody stopped.
+
+*Tests:* `remove.asks`, `stop.one_account`, `limits.admission`, `place.needs_ready`, `place.back_from_unhealthy`, `add.undo_whole`,
+`add.power_cut`, `add.never_theirs`, `add.roots_app`, `registry.own_untouched`.
+
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.
 
@@ -10503,7 +10569,7 @@ on or signs.
 | W38, leaving a mailing list | None | R-632, built |
 | W42, a real alarm | R-459, "Open to his word" | R-641 |
 | W46, health numbers | R-459, "later, on his word" | R-642 |
-| W48, a picture of one's own for a bot | R-340, "not in the first version" | That exclusion is gone; the picture is part of the first version, as R-340 describes it |
+| W48, a picture of one's own for a bot | R-340, "not in the first version" | That exclusion is gone; the picture is part of the first version, as R-340 describes it, round and with a small copy (CHANGES 1368) |
 | W51, Apple Watch | L91, "not built" | **Waits.** No ruling yet: it lacks what the watch can do, how it is paired and with which key, what it may show on a wrist, and what it may approve. Until those four are written nothing is built |
 | W53, calls to businesses | R-159, "Out" | R-643 |
 | A bank sign-in in an unattended run | R-159, last row, "Out" | R-316: the owner's signed choice for that one item, which starts at "Ask me" |

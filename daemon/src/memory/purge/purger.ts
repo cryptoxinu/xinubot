@@ -84,7 +84,7 @@ import {
   type Narrow,
   searchRows,
 } from './rows.ts';
-import { askedAbout, keptInHome, pathShownTo, shownTo } from './shown.ts';
+import { askedAbout, keptInHome, pathShownTo, shownTo, wordsShownTo } from './shown.ts';
 import { finderOf, isOwnText, isShown, preview, soughtIn } from './texts.ts';
 import { PURGE, filesUndone, undoneBy } from './undo.ts';
 
@@ -632,9 +632,11 @@ export class DataPurger implements Purger {
     const { store } = this.#p;
     const shown = await this.#shownTo(deviceId);
     const g = await this.gather(shown(refs.map((ref) => ({ ref }))).map((i) => i.ref));
+    const words = store().readTx((r) => wordsShownTo(r, { deviceId }));
     const named = <T extends PlaceItem>(i: T): T & { title: string } => ({
       ...i,
-      title: i.title ?? nameOf(i.kind),
+      title: i.title === undefined ? nameOf(i.kind) : words(i.title),
+      preview: words(i.preview),
     });
     return {
       items: [...shown(g.named), ...shown(g.going).map((i) => ({ ...i, goesWith: true as const }))].map(

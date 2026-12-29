@@ -29,7 +29,7 @@ extension HouseDoor {
 }
 
 extension OutsideAct {
-  init(_ ask: HouseAsk) {
+  init(_ ask: HouseWish) {
     self =
       switch ask {
       case .power(let id, let isOn): .power(id, on: isOn)
@@ -41,7 +41,7 @@ extension OutsideAct {
 
 extension HouseSaid {
   /// Nothing is called done that the thing itself has not said.
-  init(_ end: OutsideEnd, of ask: HouseAsk, in house: ShownHouse?) {
+  init(_ end: OutsideEnd, of ask: HouseWish, in house: ShownHouse?) {
     let part = { (id: String) in house?.parts.first { $0.id == id }?.name ?? "It" }
     switch end {
     case .done:
@@ -77,6 +77,7 @@ extension HouseSaid {
 }
 
 extension ShownHouse {
+  @MainActor
   init(_ house: HouseView, at now: Date, trouble: Trouble? = nil) {
     let rooms = Dictionary(house.rooms.map { ($0.id, $0.name) }, uniquingKeysWith: { $1 })
     let places = Dictionary(house.parts.map { ($0.id, $0.room) }, uniquingKeysWith: { $1 })

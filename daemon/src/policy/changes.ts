@@ -11,6 +11,7 @@ import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
 import { noticeThread } from '../engine/health.ts';
 import { itemWords } from './item-words.ts';
+import { hasSpokenSince } from './owners-run.ts';
 import { settleCards } from './proposal-cards.ts';
 import {
   ASK_FIRST,
@@ -158,10 +159,12 @@ export class PolicyChanges {
     if (open !== undefined) return open.id;
     const declined = t
       .prepare(
-        `SELECT source FROM proposals WHERE kind = 'rule' AND state = 'rejected' AND json_extract(source, '$.runId') = ?`,
+        `SELECT id, source FROM proposals WHERE kind = 'rule' AND state = 'rejected' AND json_extract(source, '$.runId') = ?
+         ORDER BY id DESC`,
       )
       .all([asked.runId]);
-    if (declined.some((x) => isSame(JSON.parse(String(x['source'])) as Waiting)))
+    const last = declined.find((x) => isSame(JSON.parse(String(x['source'])) as Waiting));
+    if (last !== undefined && !hasSpokenSince(t, asked.runId, String(last['id'])))
       throw new XinuError('conflict', 'the owner did not want this', { reason: 'rejected_before' });
     const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t), ...asked };
     const { pendingId, diff } = this.#keep(t, waiting, itemsText(t, waiting));
