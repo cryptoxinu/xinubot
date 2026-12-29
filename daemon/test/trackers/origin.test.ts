@@ -179,6 +179,28 @@ test('origin.removed: a row of the owner goes at once also after something from 
   assert.equal(x.row(id).data['next_step'], 'Wait');
 });
 
+test('origin.removed: a row that a bot wrote is told in the same way once something from outside was read (R-709)', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  const thread = x.chat({ labels: FROM_OUTSIDE });
+  await x.tell(thread, 'Note the firm of the page.');
+  const put = await x.use(thread, 'upsert', upsert({ firm: 'Larch' }, { next_step: 'Write' }));
+  const id = put.value.records?.[0]?.id ?? assert.fail(put.text);
+  assert.notEqual(x.row(id).origin, 'owner');
+  const lines = (): string[] =>
+    x
+      .openCards('notice')
+      .map((c) => JSON.stringify(c.body))
+      .filter((c) => c.includes('was taken out of'));
+  assert.deepEqual(lines(), []);
+  await x.use(thread, 'remove', { collection: 'pipeline', recordId: id, reason: 'It is over' });
+  assert.notEqual(x.row(id).deletedAt, null);
+  assert.equal(lines().length, 1);
+  assert.match(lines()[0] ?? '', /“Larch” was taken out of Pipeline while something from outside/);
+  await x.tapNotice('tracker_filled');
+  assert.equal(x.row(id).deletedAt, null);
+});
+
 test('origin.removed: a sheet in which others write takes no row of the owner away', async (t) => {
   const x = await trackerLab(t);
   x.tracker('pipeline');

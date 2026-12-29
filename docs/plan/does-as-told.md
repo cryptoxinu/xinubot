@@ -82,7 +82,7 @@ told, with an Undo. What brings something in or gives a right comes as one sheet
 | The choice of a model | Refused | The picker, which the owner taps |
 | Cancelling an alarm or a timer | Refused | Done, told, with Undo |
 | An alarm whose words a page wrote | Refused | Set, and the line says where its words were read |
-| Removing a row that the owner wrote | Refused | Done, told, with Undo. In a list that others can change it stays a proposal |
+| Removing a row after text from outside | Refused where the owner had written in it | Done, told, with Undo. In a list that others can change it stays a proposal |
 
 Right as they are, because each is one sheet or one question about who said it: a mandate, a system, an automation, a
 change to a file or an online sheet, a protected field of a tracker, and a fact against one of the owner's.
