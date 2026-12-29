@@ -10,7 +10,7 @@ struct TrackerQuestion: View {
   let model: TrackerModel
   let copy: TrackerCopy
   let cancel: () -> Void
-  let done: (TrackerModel.Saved) -> Void
+  let done: (TrackerModel.Saved, TrackerSpot) -> Void
   @FocusState private var typing: Bool
   @Environment(\.locale) private var locale
 
@@ -62,7 +62,8 @@ struct TrackerQuestion: View {
   }
 
   private func save(_ value: JSONValue) {
-    Task { done(await model.save(value, in: asked.field, of: asked.row)) }
+    let (field, row, spot) = (asked.field, asked.row, asked.spot)
+    Task { done(await model.save(value, in: field, of: row), spot) }
   }
 
   private func note(_ words: String, _ tint: Color) -> some View {
