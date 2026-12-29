@@ -121,6 +121,7 @@ struct Assembly {
         table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
         keepLogin: { try secrets.keepGuestLogin(of: $0, $1) }))
     let handlers: [String: any NamespaceHandling] = [
+      "files": ChosenFolders(state: state),
       "house": house, "near": near,
       "backup": BackupNamespace(memory: outside.place, data: data),
       "vm": machine,
