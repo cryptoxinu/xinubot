@@ -98,12 +98,16 @@ public protocol HostSystem {
   /// Asks each of them to end, or ends it. By its number, and only while it still belongs to this account.
   func end(_ pids: [Int32], of uid: UInt32, force: Bool)
   func startSession(_ account: HostAccount, job: String) throws
+  /// Ends the app and takes its job out of the session, so that launchd does not start it again. `startSession` brings it back.
+  func endSessionJob(_ account: HostAccount) throws
   func room() throws -> HostRoom
   func homeMB(_ account: HostAccount) throws -> Int
 
   /// The version and the digest of a build that is signed as this program itself is, notarised and whole (SEC-144).
   func check(build app: String) throws -> InstallationStatus.Ready
   func copy(build app: String, to place: String) throws
+  /// Whether nobody but root can change this app or put another in its place. What root starts has to lie in one like that.
+  func isRootsAlone(app: String) throws -> Bool
   /// Root's own, and to be read by this account too.
   func letRead(_ account: String, _ path: String) throws
   /// A folder outside of the volume that this account may write.

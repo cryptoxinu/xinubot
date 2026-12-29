@@ -41,6 +41,7 @@ export class InstallationService implements Installation {
     this.#h = h;
     this.#heavy = new HeavyTurns({
       ...{ helper: () => h.port('helper'), clock: h.clock, level: () => this.level() },
+      isOwn: () => !this.hosted(),
     });
   }
 

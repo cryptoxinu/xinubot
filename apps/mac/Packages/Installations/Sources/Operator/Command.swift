@@ -418,7 +418,13 @@ public final class Command {
       }
       count += 1
     }
-    if count == 0 { talk.say("no hosted bot on this Mac") }
+    if let begun = try Begun.read(paths) {
+      talk.say(
+        "number \(begun.generation) was begun and is not finished. `add` finishes it or takes it away"
+      )
+    } else if count == 0 {
+      talk.say("no hosted bot on this Mac")
+    }
     if let warden {
       talk.say("this Mac: \(now - warden.at > 120_000 ? "?" : warden.level.rawValue)")
     }

@@ -27,6 +27,17 @@ final class FakeHost: HostSystem {
   var builds: [String: InstallationStatus.Ready] = [:]
   /// The first call of this name fails.
   var fails: String?
+  /// The first call of this name does its work, and fails then.
+  var failsAfter: String?
+  /// The power goes at this call, right after its work where it makes something. Nothing answers from then on.
+  var cutAt: String?
+  var isCut = false
+  /// Whose app has its job in a session: launchd starts it again each time that it was ended by somebody.
+  private var jobs: Set<UInt32> = []
+  /// The version of each app that was started, by launchd too.
+  private(set) var launched: [String] = []
+  private var lastPid: Int32 = 1000
+  var rootsApp = true
   private(set) var did: [String] = []
   /// Runs when an app is started for an account.
   var onStart: (HostAccount) -> Void = { _ in }
@@ -50,17 +61,72 @@ final class FakeHost: HostSystem {
   func clean() { try? FileManager.default.removeItem(at: base) }
 
   let ownApp = "/Applications/Xinu Host.app"
+  private func answers() throws { if isCut { throw Broken() } }
   private func doing(_ name: String, _ what: String) throws {
+    try answers()
+    if cutAt == name, !["makeAccount", "makeVolume"].contains(name) {
+      isCut = true
+      throw Broken()
+    }
     if fails == name {
       fails = nil
       throw ActFault("macOS said no to \(name)")
     }
     did.append("\(name) \(what)")
   }
+  private func made(_ name: String) throws {
+    if cutAt == name {
+      isCut = true
+      throw Broken()
+    }
+    if failsAfter == name {
+      failsAfter = nil
+      throw ActFault("\(name) was not as it should be")
+    }
+  }
+
+  // What launchd and the app do by themselves.
+
+  private func rests(_ uid: UInt32) -> Bool {
+    let mine = ((try? Registry(paths).entries()) ?? []).compactMap { entry -> HostedRecord? in
+      if case .hosted(let one) = entry, one.uid == uid { one } else { nil }
+    }
+    guard let record = mine.first else { return true }
+    let reader = LevelReader(paths, generation: record.generation)
+    return record.off != nil || reader.restsUntil(now: clock) != nil
+  }
+  private func launch(_ uid: UInt32) {
+    let to = try? FileManager.default.destinationOfSymbolicLink(
+      atPath: "\(paths.releases(1))/current")
+    launched.append(to ?? "?")
+    lastPid += 1
+    running[uid, default: []].append(
+      .init(pid: lastPid, memoryMB: 60, cpuMs: 900, isOfInstallation: true, isHelper: true))
+    wake(uid)
+  }
+  /// The app looks again and again whether it still rests, and starts its daemon when it does not.
+  private func wake(_ uid: UInt32) {
+    let all = running[uid] ?? []
+    guard jobs.contains(uid), all.contains(where: \.isHelper), !rests(uid),
+      !all.contains(where: { $0.isOfInstallation && !$0.isHelper })
+    else { return }
+    lastPid += 1
+    running[uid]?.append(.init(pid: lastPid, memoryMB: 120, cpuMs: 0, isOfInstallation: true))
+  }
+  func signsIn(_ uid: UInt32) {
+    signedIn.insert(uid)
+    jobs.insert(uid)
+  }
 
   func now() -> Int { clock }
-  func account(named name: String) throws -> HostAccount? { all.first { $0.name == name } }
-  func accounts() throws -> [HostAccount] { all }
+  func account(named name: String) throws -> HostAccount? {
+    try answers()
+    return all.first { $0.name == name }
+  }
+  func accounts() throws -> [HostAccount] {
+    try answers()
+    return all
+  }
   func account(uid: UInt32) throws -> HostAccount? { all.first { $0.uid == uid } }
   func isOpen(_ volumeUUID: String, at place: String) -> Bool {
     disks.contains { $0.uuid == volumeUUID && $0.openAt == place }
@@ -71,6 +137,7 @@ final class FakeHost: HostSystem {
       name: name, uid: 30_000 + UInt32(all.count), uuid: UUID().uuidString,
       home: "\(paths.homes)/\(name)", isAdmin: false)
     all.append(one)
+    try made("makeAccount")
     return one
   }
   func deleteAccount(_ account: HostAccount) throws {
@@ -78,13 +145,18 @@ final class FakeHost: HostSystem {
     all.removeAll { $0.uid == account.uid }
     running[account.uid] = nil
     signedIn.remove(account.uid)
+    jobs.remove(account.uid)
   }
-  func volumes() throws -> [HostVolume] { disks }
+  func volumes() throws -> [HostVolume] {
+    try answers()
+    return disks
+  }
   func makeVolume(named name: String, limitGB: Int, keyFile: String) throws -> HostVolume {
     try doing("makeVolume", "\(name) \(limitGB)")
     guard FileManager.default.fileExists(atPath: keyFile) else { throw Broken() }
     let one = HostVolume(name: name, uuid: UUID().uuidString, usedGB: 0, openAt: nil)
     disks.append(one)
+    try made("makeVolume")
     return one
   }
   func makeKey(at path: String) throws {
@@ -106,18 +178,33 @@ final class FakeHost: HostSystem {
   func startJob(_ path: String, label: String) throws { try doing("startJob", label) }
   func isSignedIn(_ uid: UInt32) throws -> Bool { signedIn.contains(uid) }
   func processes(of uid: UInt32, releases: String, data: String) throws -> [HostProcess] {
-    running[uid] ?? []
+    wake(uid)
+    return running[uid] ?? []
   }
   func end(_ pids: [Int32], of uid: UInt32, force: Bool) {
     did.append(
       "end \(uid) \(pids.map(String.init).joined(separator: ",")) \(force ? "by force" : "asked")")
-    if force || !isStubborn { running[uid]?.removeAll { pids.contains($0.pid) } }
-    if running[uid]?.contains(where: \.isSession) != true { signedIn.remove(uid) }
+    guard force || !isStubborn else { return }
+    let hadApp = running[uid]?.contains { $0.isHelper && pids.contains($0.pid) } == true
+    running[uid]?.removeAll { pids.contains($0.pid) }
+    if running[uid]?.contains(where: \.isSession) != true {
+      signedIn.remove(uid)
+      jobs.remove(uid)
+    }
+    if hadApp, jobs.contains(uid) { launch(uid) }
   }
   func startSession(_ account: HostAccount, job: String) throws {
     try doing("startSession", account.name)
+    jobs.insert(account.uid)
+    if running[account.uid]?.contains(where: \.isHelper) != true { launch(account.uid) }
     onStart(account)
   }
+  func endSessionJob(_ account: HostAccount) throws {
+    try doing("endSessionJob", account.name)
+    jobs.remove(account.uid)
+    running[account.uid]?.removeAll(where: \.isHelper)
+  }
+  func isRootsAlone(app: String) throws -> Bool { rootsApp }
   func room() throws -> HostRoom { nowRoom }
   func homeMB(_ account: HostAccount) throws -> Int { homes[account.uid] ?? 100 }
   func check(build app: String) throws -> InstallationStatus.Ready {
@@ -203,7 +290,7 @@ extension FakeHost {
     guard one.run("add", "--name", "Sam") == 0, let record = record(1) else {
       throw ActFault("not added: \(one.text)")
     }
-    signedIn.insert(record.uid)
+    signsIn(record.uid)
     running[record.uid] = [
       .init(pid: 100, memoryMB: 50, cpuMs: 0, isSession: true),
       .init(pid: 101, memoryMB: 60, cpuMs: 0, isOfInstallation: true, isHelper: true),

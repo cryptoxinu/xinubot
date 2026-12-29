@@ -48,16 +48,13 @@ public struct HostNotice: Codable, Sendable, Equatable {
   public var inUse: Bool
   static let freshMs = 2 * 60 * 1000
 
-  /// Nil on a host that never carried anybody else's: then nothing here holds anything up.
+  /// Nil where nobody else is, and where nothing of now says that somebody is: no fault on the side of the other one may hold
+  /// up the operator's own. So a file that is missing, old or damaged counts as "nobody else here".
   public static func read(_ paths: HostPaths = .standard, now: Int) -> HostNotice? {
     guard let bytes = FileManager.default.contents(atPath: paths.host), bytes.count <= 16 * 1024,
-      var file = try? JSONDecoder().decode(HostNotice.self, from: bytes)
-    else { return FileManager.default.fileExists(atPath: paths.host) ? .unknown : nil }
-    if now - file.at > freshMs || file.at > now + 60_000 {
-      (file.guestMayRun, file.inUse) = (false, true)
-    }
+      let file = try? JSONDecoder().decode(HostNotice.self, from: bytes),
+      now - file.at <= freshMs, file.at <= now + 60_000
+    else { return nil }
     return file
   }
-  static let unknown = HostNotice(
-    at: 0, level: .red, shortDays: [], guestMayRun: false, inUse: true)
 }

@@ -32,6 +32,8 @@ public struct HostPaths: Sendable, Equatable {
   public var warden: String { "\(root)/warden.json" }
   public var host: String { "\(root)/host.json" }
   public var heavyLock: String { "\(root)/heavy.lock" }
+  /// What `add` is about to make, from before its first step to after its last.
+  public var adding: String { "\(root)/adding.json" }
   public var hostLock: String { "\(root)/acts.lock" }
   public func releases(_ generation: Int) -> String { "\(root)/releases/\(generation)" }
   public func receipt(_ generation: Int) -> String { "\(root)/receipts/\(generation).txt" }

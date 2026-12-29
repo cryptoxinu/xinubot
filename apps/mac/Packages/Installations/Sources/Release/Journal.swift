@@ -12,6 +12,9 @@ public struct Journal: Codable, Sendable, Equatable {
   public var ranBefore: Bool
   /// When this step was written.
   public var at: Int
+  /// The `off` that `place` itself has set, as the build did not say that it runs. The way back takes that one away, and no
+  /// other: whoever was stopped by the operator or the warden stays stopped.
+  public var offAt: Int?
 
   static func path(_ paths: HostPaths, _ generation: Int) -> String {
     "\(paths.releases(generation))/journal.json"

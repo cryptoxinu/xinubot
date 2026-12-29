@@ -21,7 +21,10 @@ class HostLock {
 }
 function twoAt(lock: HostLock, clock: FakeClock, level: HostLevel = 'amber') {
   const turnsOf = (name: string): HeavyTurns =>
-    new HeavyTurns({ helper: () => lock.helperOf(name), clock, level: () => level });
+    new HeavyTurns({
+      ...{ helper: () => lock.helperOf(name), clock, level: () => level },
+      isOwn: () => name === 'own',
+    });
   return { own: turnsOf('own'), hosted: turnsOf('hosted') };
 }
 /** What it came to, or that it still waits. */
@@ -58,14 +61,24 @@ test('heavy.waiter_goes_on: who waits gets the lock at the end of a slice, and g
   more?.();
 
   lock.holder = 'a build of the operator';
-  const late = watched(twoAt(lock, clock).own.take());
+  const late = watched(twoAt(lock, clock).hosted.take());
   await clock.advance(9 * MINUTE);
   assert.equal(late.now, 'waits');
   await clock.advance(2 * MINUTE);
   assert.equal(late.now, null, 'it is put off');
-  const calm = watched(twoAt(lock, clock, 'green').own.take());
+  const calm = watched(twoAt(lock, clock, 'green').hosted.take());
   await clock.advance(11 * MINUTE);
   assert.equal(typeof calm.now, 'function', 'a calm host has room for both');
+});
+
+test('heavy.own_never_held_up: a hosted one that never lets go of the lock costs the own one a slice, and no more', async () => {
+  const [lock, clock] = [new HostLock(), new FakeClock()];
+  lock.holder = 'hosted';
+  const own = watched(twoAt(lock, clock).own.take());
+  await clock.advance(MINUTE);
+  assert.equal(own.now, 'waits');
+  await clock.advance(1.5 * MINUTE);
+  assert.equal(typeof own.now, 'function');
 });
 
 test('level.unreadable_is_red: a Xinu Host that says no level counts as the worst', async () => {

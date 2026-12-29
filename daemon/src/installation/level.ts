@@ -29,6 +29,8 @@ const PATIENCE_MS = 10 * 60_000;
 const AGAIN_MS = 5000;
 /** Between two slices, so that whoever waits gets the lock. */
 const PAUSE_MS = AGAIN_MS + 1000;
+/** The operator's own waits for one slice. Whoever holds it longer has a fault, and that holds up nothing here. */
+const OWN_PATIENCE_MS = SLICE_MS + 2 * AGAIN_MS;
 
 /**
  * The one lock of a host for work that keeps it busy (R-246, point 6), held in slices. Work that is under way is not cut in
@@ -38,15 +40,17 @@ export class HeavyTurns {
   readonly #helper: () => Helper;
   readonly #clock: Clock;
   readonly #level: () => HostLevel;
+  readonly #isOwn: () => boolean;
   /** How many here work under the one hold. */
   #users = 0;
   #slice: { cancel(): void } | null = null;
   #work: Promise<unknown> = Promise.resolve();
 
-  constructor(o: { helper: () => Helper; clock: Clock; level: () => HostLevel }) {
+  constructor(o: { helper: () => Helper; clock: Clock; level: () => HostLevel; isOwn: () => boolean }) {
     this.#helper = o.helper;
     this.#clock = o.clock;
     this.#level = o.level;
+    this.#isOwn = o.isOwn;
   }
 
   /** Null: put it off. */
@@ -74,14 +78,15 @@ export class HeavyTurns {
 
   async #wait(): Promise<boolean> {
     if (this.#slice !== null) return true;
-    const until = this.#clock.elapsed() + PATIENCE_MS;
+    const isOwn = this.#isOwn();
+    const until = this.#clock.elapsed() + (isOwn ? OWN_PATIENCE_MS : PATIENCE_MS);
     for (;;) {
       const state = await this.#ask(true);
       if (state !== 'taken') {
         if (state === 'held') this.#slice = this.#clock.setTimer(SLICE_MS, () => this.#next());
         return true;
       }
-      if (this.#clock.elapsed() >= until) return this.#level() === 'green';
+      if (this.#clock.elapsed() >= until) return isOwn || this.#level() === 'green';
       await new Promise<void>((resolve) => void this.#clock.setTimer(AGAIN_MS, resolve));
     }
   }

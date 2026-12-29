@@ -175,11 +175,12 @@ public struct Registry: Sendable {
       return one.uid == uid || same(one.accountUUID, uuid) || one.account == account ? one : nil
     }
     let isHosted = bound != nil || marked
-    // A file that names nobody any more, and that this account was allowed to read: it was ours.
     let damaged = entries.contains { if case .damaged = $0 { true } else { false } }
     if ours.isEmpty {
-      if damaged { return .refused(.unreadable) }
-      return isHosted ? .refused(.missing) : .own
+      // The operator's own starts whatever has become of the record of another one.
+      guard isHosted else { return .own }
+      // A file that names nobody any more, and that this account was allowed to read: it was ours.
+      return .refused(damaged ? .unreadable : .missing)
     }
     guard ours.count == 1, let one = ours.first else { return .refused(.doubled) }
     if damaged { return .refused(.doubled) }

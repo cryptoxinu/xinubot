@@ -27,6 +27,8 @@ func ownUntouched() throws {
   #expect(own() == .own)
   _ = try host.hosted()
   #expect(own() == .own)
+  try RootFile.write(Data("{".utf8), to: host.paths.record(1), mode: 0o444)
+  #expect(own() == .own)
   try FileManager.default.removeItem(atPath: host.paths.registry)
   #expect(own() == .own)
 }

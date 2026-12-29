@@ -34,7 +34,8 @@ private struct Clock {
         WardenLook.Account(
           record: one, signedIn: true, volumeMounted: true,
           processes: [
-            .init(pid: 5, memoryMB: memoryMB, cpuMs: cpuMs, isOfInstallation: true, isHelper: true)
+            .init(pid: 5, memoryMB: 0, cpuMs: 0, isOfInstallation: true, isHelper: true),
+            .init(pid: 6, memoryMB: memoryMB, cpuMs: cpuMs, isOfInstallation: true),
           ], homeMB: homeMB)
       ]
     }
@@ -129,7 +130,9 @@ func leavesOthers() throws {
     host.clock += 5000
     try round.step { host.clock += $0 }
   }
-  #expect(host.running[record.uid]?.map(\.pid) == [100])
+  // Its session, and the app that launchd brought back.
+  #expect(host.running[record.uid]?.map(\.isHelper) == [false, true])
+  #expect(host.running[record.uid]?.first?.pid == 100)
   #expect(host.own == own && host.touchedOwn == [])
   let reader = LevelReader(host.paths, generation: 1)
   #expect(reader.read(now: host.clock) == .green && reader.restsUntil(now: host.clock) != nil)
@@ -143,6 +146,63 @@ func leavesOthers() throws {
     try round.step { host.clock += $0 }
   }
   #expect(host.running[record.uid]?.count == 1)
+}
+
+@Test(
+  "warden.rests_alone: what was stopped stays down, its app is not ended again, and it does not count as in use",
+  arguments: [HostedRecord.Off.Why?.none, .operator, .warden])
+func restsAlone(_ off: HostedRecord.Off.Why?) throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  var record = try host.hosted()
+  host.nowRoom.freeMB = 20_000
+  var round = WardenRound(host, host.paths)
+  func looks(_ times: Int) throws {
+    for _ in 0..<times {
+      host.clock += 5000
+      try round.step { host.clock += $0 }
+    }
+  }
+  let ends = { host.did.filter { $0.hasPrefix("end \(record.uid) ") }.count }
+  let parts = { host.running[record.uid]?.filter(\.isOfInstallation).map(\.isHelper) }
+  if let off {
+    record.off = .init(at: host.clock, why: off)
+    try Registry(host.paths).write(record, host)
+  } else {
+    host.running[record.uid]?.append(
+      .init(pid: 104, memoryMB: 4000, cpuMs: 0, isOfInstallation: true))
+  }
+  // It is stopped, and launchd has its app back at once.
+  try looks(10)
+  #expect(parts() == [true])
+  let before = ends()
+  #expect((1...2).contains(before))
+  // Nine minutes on, nobody has ended it again, and nothing of it stands in the way of the operator's own.
+  for _ in 0..<90 {
+    try looks(1)
+    let notice = try #require(HostNotice.read(host.paths, now: host.clock))
+    #expect(!notice.inUse && notice.guestMayRun)
+  }
+  #expect(ends() == before && parts() == [true])
+  // Over its budget it comes back by itself, and otherwise not.
+  try looks(30)
+  #expect(parts() == (off == nil ? [true, false] : [true]))
+}
+
+@Test("notice.nobody: a word about the other one that is missing, old or damaged holds nothing up")
+func noticeNobody() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let read = { HostNotice.read(host.paths, now: host.clock) }
+  #expect(read() == nil)
+  let busy = HostNotice(
+    at: host.clock, level: .red, shortDays: [], guestMayRun: false, inUse: true)
+  try RootFile.write(json(busy), to: host.paths.host, mode: 0o644)
+  #expect(read() == busy)
+  host.clock += HostNotice.freshMs + 1
+  #expect(read() == nil)
+  try RootFile.write(Data("{}".utf8), to: host.paths.host, mode: 0o644)
+  #expect(read() == nil)
 }
 
 @Test("level.unreadable_is_red: no file, an old one and a damaged one")
@@ -180,6 +240,7 @@ func heavy() throws {
 func profile() {
   for name in [
     "desktop.click", "apple.messages.send", "files.read", "vm.start", "system.file_find",
+    "house.start", "near.look", "system.network_mark",
   ] {
     #expect(HostedProfile.refuses(name), "\(name)")
   }

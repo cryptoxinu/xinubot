@@ -55,6 +55,8 @@ func placeAndBack() throws {
     Journal.atStart(journal, version: "1.0.0")
       == .putSnapshotBack(from: "1.1.0", at: try #require(journal).at))
   #expect(Journal.atStart(journal, version: "1.1.0") == .nothing)
+  // Neither way has launchd started the build of before once more.
+  #expect(host.launched == ["1.1.0", "1.0.0"])
   // Once is enough: there is nothing before the one that it went back to.
   #expect(one.run("place", "--back", "1") == 1)
   #expect(host.own == own && host.touchedOwn == [])
@@ -76,6 +78,33 @@ func unhealthy() throws {
   #expect(
     try FileManager.default.destinationOfSymbolicLink(atPath: "\(host.paths.releases(1))/current")
       == "1.1.0")
+}
+
+@Test(
+  "place.back_from_unhealthy: the way back starts what `place` had stopped, and nothing that others stopped"
+)
+func backFromUnhealthy() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try withOwner(host)
+  try host.says(1) { $0.ready = next }
+  let one = Operator(host)
+  one.run("place", "1", "/next/Xinu Host.app")
+  #expect(host.record(1)?.off != nil)
+  #expect(one.run("place", "--back", "1") == 0 && one.text == "back", "\(one.text)")
+  #expect(host.record(1)?.off == nil && host.launched.last == "1.0.0")
+  let works = { host.running[record.uid]?.contains { $0.isOfInstallation && !$0.isHelper } }
+  #expect(works() == true)
+
+  // Stopped by the operator after a build that ran well: it goes back, and stays down.
+  host.onStart = { _ in
+    try? host.says(1) { $0.appVersion = "1.1.0" }
+  }
+  try host.says(1) { $0.ready = next }
+  #expect(one.run("place", "1", "/next/Xinu Host.app") == 0 && one.text == "healthy")
+  one.run("stop", "1")
+  #expect(one.run("place", "--back", "1") == 0 && one.text.contains("start 1"), "\(one.text)")
+  #expect(host.record(1)?.off?.why == .operator && works() == false)
 }
 
 @Test("place.stopped_before: one that did not run before is put in place and stays down")

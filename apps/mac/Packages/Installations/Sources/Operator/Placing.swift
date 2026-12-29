@@ -81,12 +81,22 @@ extension Command {
       var journal = Journal(
         op: UUID().uuidString.lowercased(), from: last.to, to: before, step: .ready,
         ranBefore: last.ranBefore, at: system.now())
+      var record = bound.record
+      let isOffByPlace = last.offAt != nil && record.off?.at == last.offAt
       try turn(bound, &journal, to: before, step: .back)
-      if journal.ranBefore {
+      if journal.ranBefore, isOffByPlace {
+        record.off = nil
+        try registry.write(record, system)
+      }
+      if record.off != nil {
+        talk.say("back. It is stopped, and `xinu-install start \(generation)` starts it")
+      } else if try !system.isSignedIn(bound.account.uid) {
+        talk.say("back. It starts when you sign in to \(bound.account.name) at this Mac")
+      } else {
         try system.startSession(bound.account, job: Self.signInJob(bound.account))
+        talk.say("back")
       }
     }
-    talk.say("back")
   }
 
   private func turn(
@@ -95,6 +105,8 @@ extension Command {
     throws
   {
     let generation = bound.record.generation
+    // Its job first: launchd would start the build of before once more.
+    try system.endSessionJob(bound.account)
     try WardenRound.stop(bound.record, system, talk.wait)
     journal.step = .stopped
     journal.at = system.now()
@@ -124,7 +136,10 @@ extension Command {
       talk.wait(2000)
     }
     var record = bound.record
-    record.off = .init(at: system.now(), why: .operator)
+    let at = system.now()
+    journal.offAt = at
+    try journal.write(paths, generation)
+    record.off = .init(at: at, why: .operator)
     try registry.write(record, system)
     try WardenRound.stop(record, system, talk.wait)
     return

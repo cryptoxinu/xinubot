@@ -20,13 +20,19 @@ func addRemove() throws {
   let opener = try #require(FileManager.default.contents(atPath: host.paths.opener(record.account)))
   #expect(!String(decoding: opener, as: UTF8.self).contains("secret"))
 
+  var round = WardenRound(host, host.paths)
+  try round.step { host.clock += $0 }
+  #expect(FileManager.default.fileExists(atPath: host.paths.host))
   let one = Operator(host)
   one.answers = confirmed(record) + [Command.discardWords, "yes"]
   #expect(one.run("remove", "--discard", "1") == 0, "\(one.text)")
   #expect(host.all.count == 2 && host.disks.count == 1)
+  // The last one takes with it what watched over it, and the word that somebody else is here.
+  #expect(host.did.contains("endJob \(HostPaths.wardenLabel)"))
   let left = [
     host.paths.home(ofVolume: record.account), host.paths.openerJob(record.account),
     host.paths.releases(1), host.paths.drop(1), host.paths.statusFolder(1),
+    host.paths.wardenJob, host.paths.host, host.paths.heavyLock, host.paths.adding,
   ].filter { FileManager.default.fileExists(atPath: $0) }
   #expect(left == [])
   #expect(host.own == own)
@@ -126,6 +132,109 @@ func addUndo() throws {
   }
 }
 
+private func nothingOf(_ n: Int, _ host: FakeHost) -> Bool {
+  let name = HostedRecord.accountName(n)
+  return !host.all.contains { $0.name == name }
+    && !host.disks.contains { $0.name == HostedRecord.volumeName(n) } && host.record(n) == nil
+    && [
+      host.paths.home(ofVolume: name), host.paths.releases(n), host.paths.drop(n),
+      host.paths.statusFolder(n), host.paths.openerJob(name), host.paths.adding,
+    ].allSatisfy { !FileManager.default.fileExists(atPath: $0) }
+}
+
+@Test(
+  "add.undo_whole: what was made and failed only then is taken away too, and what stays is said")
+func addUndoWhole() throws {
+  for step in ["makeAccount", "makeVolume"] {
+    let host = try FakeHost()
+    defer { host.clean() }
+    try host.measured()
+    let one = Operator(host)
+    host.failsAfter = step
+    #expect(one.run("add", "--name", "Sam") == 1 && one.text.hasSuffix("was taken away again"))
+    #expect(nothingOf(1, host), "\(step)")
+  }
+  let host = try FakeHost()
+  defer { host.clean() }
+  try host.measured()
+  let one = Operator(host)
+  (host.failsAfter, host.fails) = ("makeVolume", "deleteVolume")
+  #expect(one.run("add", "--name", "Sam") == 1)
+  #expect(one.text.contains("could not be taken away whole: macOS said no to deleteVolume"))
+  // The key stays as long as the volume does.
+  #expect(FileManager.default.fileExists(atPath: host.paths.key("xinuhosted1")))
+  one.run("list")
+  #expect(one.text.contains("number 1 was begun and is not finished"))
+  one.answers = ["yes"]
+  #expect(one.run("add", "--name", "Sam") == 0, "\(one.text)")
+  #expect(nothingOf(1, host) && host.record(2) != nil)
+}
+
+@Test(
+  "add.power_cut: cut at each step, the next one finishes it or clears it, and is refused by nothing"
+)
+func addPowerCut() throws {
+  for step in [
+    "makeAccount", "makeKey", "makeVolume", "openVolume", "copy", "give", "letRead",
+    "startAtSignIn",
+  ] {
+    let host = try FakeHost()
+    defer { host.clean() }
+    try host.measured()
+    let own = host.own
+    let one = Operator(host)
+    host.cutAt = step
+    #expect(one.run("add", "--name", "Sam") == 1, "\(step)")
+    (host.cutAt, host.isCut) = (nil, false)
+    if step == "startAtSignIn" {
+      #expect(one.run("add", "--name", "Kim") == 0, "\(one.text)")
+      #expect(host.record(1)?.operatorName == "Sam" && host.did.last == "startAtSignIn xinuhosted1")
+      #expect(!FileManager.default.fileExists(atPath: host.paths.adding))
+    } else {
+      // It names what it takes, and nothing goes without a yes.
+      let before = host.did
+      #expect(one.run("add", "--name", "Kim") == 1 && one.text.contains("the account xinuhosted1"))
+      #expect(host.did == before, "\(step)")
+      one.answers = ["yes"]
+      #expect(one.run("add", "--name", "Kim") == 0, "\(step): \(one.text)")
+      #expect(nothingOf(1, host) && host.record(2)?.operatorName == "Kim", "\(step)")
+    }
+    #expect(host.all.count == 3 && host.disks.count == 2, "\(step)")
+    #expect(host.own == own && host.touchedOwn == [], "\(step)")
+  }
+}
+
+@Test("add.never_theirs: an account that took the name since is left alone")
+func addNeverTheirs() throws {
+  for change in [
+    { (one: inout HostAccount) in one.isAdmin = true },
+    { (one: inout HostAccount) in one.uid = 501 },
+    { (one: inout HostAccount) in one.uuid = UUID().uuidString },
+  ] {
+    let host = try FakeHost()
+    defer { host.clean() }
+    try host.measured()
+    let one = Operator(host)
+    host.cutAt = "makeKey"
+    one.run("add", "--name", "Sam")
+    (host.cutAt, host.isCut) = (nil, false)
+    change(&host.all[2])
+    one.answers = ["yes"]
+    #expect(one.run("add", "--name", "Sam") == 1 && one.text.contains("left alone"))
+    #expect(host.all.count == 3 && !host.did.contains("deleteAccount xinuhosted1"))
+  }
+}
+
+@Test("add.roots_app: root starts nothing from an app that others can change")
+func addRootsApp() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  host.rootsApp = false
+  let one = Operator(host)
+  #expect(one.run("add", "--name", "Sam") == 1 && one.text.contains("install-mac.sh"))
+  #expect(host.did == [] && !FileManager.default.fileExists(atPath: host.paths.wardenJob))
+}
+
 @Test("add.refuses_second, add.waits_for_measurement, and a host without the room")
 func admission() throws {
   let host = try FakeHost()
@@ -168,7 +277,9 @@ func stopOne() throws {
   host.isStubborn = true
   let one = Operator(host)
   #expect(one.run("stop", "1") == 0, "\(one.text)")
-  #expect(host.running[record.uid]?.map(\.pid) == [100])
+  // Its session, and the app that launchd brought back: it rests.
+  #expect(host.running[record.uid]?.map(\.isHelper) == [false, true])
+  #expect(host.running[record.uid]?.first?.pid == 100)
   #expect(host.record(1)?.off?.why == .operator)
   #expect(host.signedIn.contains(record.uid))
   #expect(

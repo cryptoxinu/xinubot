@@ -140,7 +140,9 @@ extension Command {
       try registry.write(stopped, system)
       if account != nil { try WardenRound.stop(record, system, andSession: true, talk.wait) }
     case .deleted: try delete(&removal, account)
-    case .marked: try registry.retire(n, at: system.now())
+    case .marked:
+      try registry.retire(n, at: system.now())
+      try leaveHost()
     case .relay:
       let answer = talk.ask(
         "Is that key out of HOST_KEYS at the relay? Type yes, or press Return if not yet")
@@ -153,6 +155,17 @@ extension Command {
     }
   }
   static let servicesMs = 15 * 60 * 1000
+
+  /// With the last record goes all that watched over it, so that nothing of it is left to say anything to the operator's own.
+  private func leaveHost() throws {
+    let isLast = try registry.entries().allSatisfy { if case .removed = $0 { true } else { false } }
+    guard isLast else { return }
+    try system.endJob(HostPaths.wardenLabel)
+    for path in [paths.wardenJob, paths.host, paths.heavyLock]
+    where FileManager.default.fileExists(atPath: path) {
+      try FileManager.default.removeItem(atPath: path)
+    }
+  }
 
   private func delete(_ removal: inout Removal, _ account: HostAccount?) throws {
     let record = removal.record

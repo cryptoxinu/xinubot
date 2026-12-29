@@ -179,6 +179,9 @@ test('hosted.unsupported: what a computer of another person does not give is not
     await assert.rejects(helper.call(m, {} as never), { code: 'unsupported' }, m);
   }
   assert.ok(refusedInHosted('system.file_find') && !refusedInHosted('system.file_place'));
+  // The house and the network of whoever runs the computer.
+  for (const m of ['house.start', 'house.stop', 'system.network_mark'] as const)
+    assert.ok(refusedInHosted(m), m);
   assert.equal(d.mac.calls.length, before);
   const place = d.host.port('installation');
   for (const what of [
@@ -190,6 +193,7 @@ test('hosted.unsupported: what a computer of another person does not give is not
     'container',
     'guest',
     'local_model',
+    'house',
   ] as const)
     assert.equal(place.offered(what), false, what);
 });

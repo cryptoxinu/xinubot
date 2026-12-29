@@ -251,8 +251,8 @@ private func session(_ host: TestHost) async throws -> HelperSession {
       ], at: shared.paths.host)
     let host = try #require(own.host(now: now))
     #expect(host.guestMayRun && !host.inUse)
-    let old = try #require(own.host(now: now + 600_000))
-    #expect(!old.guestMayRun && old.inUse)
+    // An old word about the other one holds up nothing here.
+    #expect(own.host(now: now + 600_000) == nil)
     #expect(ThisInstallation(shared.record, paths: shared.paths).host(now: now) == nil)
     var inputs = HealthInputs()
     inputs.host = host

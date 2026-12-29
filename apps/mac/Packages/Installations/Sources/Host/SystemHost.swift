@@ -306,13 +306,29 @@
       try processes(of: uid, releases: "/nowhere", data: "/nowhere").contains(where: \.isSession)
     }
 
-    public func startSession(_ account: HostAccount, job: String) throws {
-      // The name of the job comes from root's own copy, which the account cannot change.
+    /// The name of its job comes from root's own copy, which the account cannot change.
+    private func appJob(_ account: HostAccount) throws -> String? {
       let ready = "\(paths.volumes)/\(account.name)/start.plist"
-      guard let bytes = FileManager.default.contents(atPath: ready),
-        let words = try PropertyListSerialization.propertyList(from: bytes, format: nil)
-          as? [String: Any], let label = words["Label"] as? String
-      else { throw ActFault("the job that starts it is gone") }
+      guard let bytes = FileManager.default.contents(atPath: ready) else { return nil }
+      let words = try PropertyListSerialization.propertyList(from: bytes, format: nil)
+      return (words as? [String: Any])?["Label"] as? String
+    }
+    public func endSessionJob(_ account: HostAccount) throws {
+      guard let label = try appJob(account) else { return }
+      let job = "gui/\(account.uid)/\(label)"
+      guard run.status("/bin/launchctl", "print", job) == 0 else { return }
+      // It answers before the app has ended, and with an error where the end takes long.
+      _ = run.status("/bin/launchctl", "bootout", job)
+      for _ in 0..<60 {
+        if run.status("/bin/launchctl", "print", job) != 0 { return }
+        usleep(500_000)
+      }
+      throw ActFault("the app of \(account.name) does not end")
+    }
+    public func startSession(_ account: HostAccount, job: String) throws {
+      guard let label = try appJob(account) else {
+        throw ActFault("the job that starts it is gone")
+      }
       let session = "gui/\(account.uid)"
       if run.status("/bin/launchctl", "print", "\(session)/\(label)") != 0 {
         try run.quiet("/bin/launchctl", "bootstrap", session, job)
@@ -467,6 +483,41 @@
         try run.quiet("/bin/chmod", "-R", "go-w", place)
       }
       if build.hasSuffix(".dmg") { try inside(build, copy) } else { try copy(build) }
+    }
+
+    public func isRootsAlone(app: String) throws -> Bool {
+      let gap = ActFault("who can change \(app) could not be read")
+      func facts(_ path: String) throws -> stat {
+        var one = stat()
+        guard lstat(path, &one) == 0 else { throw gap }
+        return one
+      }
+      // The folders above it: an administrator may put apps into the folder of apps, and may use sudo as well.
+      var above = (app as NSString).deletingLastPathComponent
+      while true {
+        let one = try facts(above)
+        let isClosed =
+          one.st_mode & S_IWOTH == 0
+          && (one.st_mode & S_IWGRP == 0 || one.st_gid == 0 || one.st_gid == 80)
+        guard one.st_uid == 0, one.st_mode & S_IFMT == S_IFDIR, isClosed else { return false }
+        if above == "/" { break }
+        above = (above as NSString).deletingLastPathComponent
+      }
+      guard try facts(app).st_mode & S_IFMT == S_IFDIR else { return false }
+      let inside = try FileManager.default.subpathsOfDirectory(atPath: app)
+      for path in [app] + inside.map({ "\(app)/\($0)" }) {
+        let one = try facts(path)
+        let isLink = one.st_mode & S_IFMT == S_IFLNK
+        guard one.st_uid == 0, isLink || one.st_mode & (S_IWGRP | S_IWOTH) == 0 else {
+          return false
+        }
+        // A list beside the mode can let others write all the same.
+        if let list = acl_get_link_np(path, ACL_TYPE_EXTENDED) {
+          acl_free(UnsafeMutableRawPointer(list))
+          return false
+        }
+      }
+      return true
     }
 
     // MARK: What the account may read and write
