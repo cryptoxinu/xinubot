@@ -90,6 +90,8 @@ export class MacWork {
   /** The guest that was told to stay when this daemon ends. */
   #staysIn: number | null = null;
   #isClosed = false;
+  /** One begins after the other, so that each names those before it: the guest ends what it is not told of. */
+  #line: Promise<unknown> = Promise.resolve();
 
   constructor(p: WorkParts) {
     this.#p = p;
@@ -138,31 +140,36 @@ export class MacWork {
 
   /** It runs when this answers. */
   async start(a: WorkAsk, g: Going): Promise<WorkJob> {
-    const { project } = a;
     const letGo = this.#p.life().hold();
     try {
-      const { attempt } = await this.ready(project.space, g);
-      const going = this.rows.going();
-      if (going.length >= MOST_JOBS)
-        throw new XinuError(
-          'host_busy',
-          `${MOST_JOBS} things run in the bot's Mac already. Stop one, or wait for one`,
-        );
-      const { closed } = await askGuest(this.#p.helper(), 'vm.work_begin', {
-        attempt,
-        jobs: going.map((j) => j.id),
-        projects: [...new Set([project.id, ...this.rows.projects()])].slice(0, 500),
-      });
-      if (!closed)
-        throw new XinuError(
-          'sandbox_unavailable',
-          "the place for work in the bot's Mac is not closed as it should be, so nothing runs there",
-        );
-      g.signal.throwIfAborted();
-      return await this.#begin(a, attempt);
+      const { attempt } = await this.ready(a.project.space, g);
+      const mine = this.#line.then(() => this.#next(a, attempt, g));
+      this.#line = mine.catch(() => undefined);
+      return await mine;
     } finally {
       letGo();
     }
+  }
+  async #next(a: WorkAsk, attempt: number, g: Going): Promise<WorkJob> {
+    g.signal.throwIfAborted();
+    const going = this.rows.going();
+    if (going.length >= MOST_JOBS)
+      throw new XinuError(
+        'host_busy',
+        `${MOST_JOBS} things run in the bot's Mac already. Stop one, or wait for one`,
+      );
+    const { closed } = await askGuest(this.#p.helper(), 'vm.work_begin', {
+      attempt,
+      jobs: going.map((j) => j.id),
+      projects: [...new Set([a.project.id, ...this.rows.projects()])].slice(0, 500),
+    });
+    if (!closed)
+      throw new XinuError(
+        'sandbox_unavailable',
+        "the place for work in the bot's Mac is not closed as it should be, so nothing runs there",
+      );
+    g.signal.throwIfAborted();
+    return this.#begin(a, attempt);
   }
 
   async #begin(a: WorkAsk, attempt: number): Promise<WorkJob> {

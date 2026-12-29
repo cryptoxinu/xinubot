@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { WORK } from '../../src/desk/work-open.ts';
+import { XinuError } from '../../src/errors.ts';
 import { CannotDo } from '../../src/tools/outcome.ts';
 import { type OwnMacParts, ownMacTool } from '../../src/tools/own-mac/own-mac.ts';
 import type { ToolContext } from '../../src/tools/types.ts';
@@ -255,6 +256,29 @@ test('shell.guest_once: when the answer to a start is lost the same job is asked
   assert.equal(await x.d.ask(await x.d.thread(), BUILD), 'succeeded');
   assert.equal(x.work.calls.filter((c) => c === 'vm.job_start').length, 2);
   assert.deepEqual([begun, x.jobs().length, x.jobs()[0]?.['state']], [1, 1, 'over']);
+});
+
+test('shell.guest_together: what begins at the same moment knows of each other, and there are never more than four', async (t) => {
+  const x = await workLab(t, { [BUILD]: [does('open', { project: 'clock' }), says('It is open.')] });
+  const thread = await x.d.thread();
+  assert.equal(await x.d.ask(thread, BUILD), 'succeeded');
+  const mac = x.d.host.port('ownMacWork');
+  const project = mac.rows.named(thread, 'clock') ?? assert.fail('it is not open');
+  const start = (command: string) =>
+    mac.start(
+      { runId: project.runId, project, kind: 'command', command, argv: ['/bin/sleep', '9000'] },
+      { signal: new AbortController().signal, progress: () => undefined },
+    );
+  const all = await Promise.allSettled(['one', 'two', 'three', 'four', 'five'].map(start));
+  const ids = all.flatMap((r) => (r.status === 'fulfilled' ? [r.value.id] : []));
+  assert.equal(ids.length, 4);
+  const [refused] = all.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
+  assert.ok(refused instanceof XinuError && refused.code === 'host_busy');
+  assert.deepEqual(
+    x.work.begins.map((b) => b.jobs),
+    [0, 1, 2, 3].map((n) => ids.slice(0, n)),
+  );
+  assert.ok([...x.work.jobs.values()].every((j) => j.state === 'running'));
 });
 
 const AGENT = 'Let Codex build the clock.';
