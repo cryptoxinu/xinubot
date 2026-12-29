@@ -34,7 +34,7 @@ import {
 } from './support.ts';
 
 const SOWING = 'skill:garden-helper:sowing';
-const notBuilt = { kind: 'not_built', lane: 'L31' };
+const notBuilt = { kind: 'not_built', lane: 'L60c' };
 
 test('install.signed: the device key alone installs nothing, and what is installed does nothing yet', async (t) => {
   const x = await lab(t);

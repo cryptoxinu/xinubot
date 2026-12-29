@@ -97,6 +97,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
   made_pictures: out('working_copies', 'its picture and the words for it stand on its card'),
+  ...all(['desk_projects', 'desk_jobs'], out('working_copies', "work in the bot's own Mac")),
   import_parts: out('working_copies', 'what an import has said until its report is written'),
   noted_tries: out('log', 'which messages stand on “Who tried” already'),
   extensions: out('permissions', 'which plug-ins are installed here'),
@@ -190,6 +191,7 @@ export const PATHS: Readonly<Record<string, Use>> = {
     [
       'run/',
       'run/mac-files/',
+      'run/mac-work/',
       'previous/',
       'update/',
       'try/',

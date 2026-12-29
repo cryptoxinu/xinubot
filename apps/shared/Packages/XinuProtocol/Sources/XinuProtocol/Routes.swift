@@ -5011,6 +5011,7 @@ public struct ExtensionNotBuilt: Codable, Sendable, Equatable {
   }
 }
 
+/// A program of a skill. Without `unsupported` it runs in the bot's own Mac once its skill is on, and nowhere else (L28b).
 public struct ExtensionScript: Codable, Sendable, Equatable {
   public let kind: String
   public var id: String
@@ -5018,9 +5019,9 @@ public struct ExtensionScript: Codable, Sendable, Equatable {
   public let state: String
   public var path: String
   public var sha256: Sha256
-  public var unsupported: ExtensionNotBuilt
+  public var unsupported: ExtensionNotBuilt?
 
-  public init(id: String, text: String, path: String, sha256: Sha256, unsupported: ExtensionNotBuilt) {
+  public init(id: String, text: String, path: String, sha256: Sha256, unsupported: ExtensionNotBuilt? = nil) {
     self.kind = "script"
     self.id = id
     self.text = text
@@ -5044,11 +5045,11 @@ public struct ExtensionScript: Codable, Sendable, Equatable {
     try decoder.require(self.state == "needs_container", "state")
     self.path = try values.decode(String.self, forKey: .path)
     self.sha256 = try values.decode(Sha256.self, forKey: .sha256)
-    self.unsupported = try values.decode(ExtensionNotBuilt.self, forKey: .unsupported)
+    self.unsupported = try values.decodeIfPresent(ExtensionNotBuilt.self, forKey: .unsupported)
   }
 }
 
-/// A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads.
+/// A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has.
 public struct ExtensionLocalServer: Codable, Sendable, Equatable {
   public let kind: String
   public var id: String
@@ -5061,9 +5062,11 @@ public struct ExtensionLocalServer: Codable, Sendable, Equatable {
   public var writePaths: [String]
   public var secrets: [String]
   public var more: [String]
-  public var unsupported: ExtensionNotBuilt
+  public var unsupported: ExtensionNotBuilt?
+  public var cannot: String?
+  public var added: ExtensionServerAdded?
 
-  public init(id: String, text: String, name: String, commandLine: [String], hosts: [String], readPaths: [String], writePaths: [String], secrets: [String], more: [String], unsupported: ExtensionNotBuilt) {
+  public init(id: String, text: String, name: String, commandLine: [String], hosts: [String], readPaths: [String], writePaths: [String], secrets: [String], more: [String], unsupported: ExtensionNotBuilt? = nil, cannot: String? = nil, added: ExtensionServerAdded? = nil) {
     self.kind = "local_server"
     self.id = id
     self.text = text
@@ -5076,10 +5079,12 @@ public struct ExtensionLocalServer: Codable, Sendable, Equatable {
     self.secrets = secrets
     self.more = more
     self.unsupported = unsupported
+    self.cannot = cannot
+    self.added = added
   }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, id, text, state, name, commandLine, hosts, readPaths, writePaths, secrets, more, unsupported
+    case kind, id, text, state, name, commandLine, hosts, readPaths, writePaths, secrets, more, unsupported, cannot, added
   }
 
   public init(from decoder: any Decoder) throws {
@@ -5097,7 +5102,26 @@ public struct ExtensionLocalServer: Codable, Sendable, Equatable {
     self.writePaths = try values.decode([String].self, forKey: .writePaths)
     self.secrets = try values.decode([String].self, forKey: .secrets)
     self.more = try values.decode([String].self, forKey: .more)
-    self.unsupported = try values.decode(ExtensionNotBuilt.self, forKey: .unsupported)
+    self.unsupported = try values.decodeIfPresent(ExtensionNotBuilt.self, forKey: .unsupported)
+    self.cannot = try values.decodeIfPresent(String.self, forKey: .cannot)
+    self.added = try values.decodeIfPresent(ExtensionServerAdded.self, forKey: .added)
+  }
+}
+
+/// `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not.
+public struct ExtensionServerAdded: Codable, Sendable, Equatable {
+  public var accountId: AccountId
+  public var space: Slug
+  public var older: Bool
+  public var hosts: [String]
+  public var refused: [String]
+
+  public init(accountId: AccountId, space: Slug, older: Bool, hosts: [String], refused: [String]) {
+    self.accountId = accountId
+    self.space = space
+    self.older = older
+    self.hosts = hosts
+    self.refused = refused
   }
 }
 
@@ -13227,6 +13251,26 @@ public struct SecretRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it.
+public struct SecretOnceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var value: String
+
+  public init(clientOpId: ClientOpId, value: String) {
+    self.clientOpId = clientOpId
+    self.value = value
+  }
+}
+
+/// Where the owner signs in, as the program that waits names it now. Always a page of the company that the card names.
+public struct SecretOnceAnswer: Codable, Sendable, Equatable {
+  public var page: String
+
+  public init(page: String) {
+    self.page = page
+  }
+}
+
 public struct DevicesAnswer: Codable, Sendable, Equatable {
   public var devices: [DeviceRecord]
   public var sayFirst: String?
@@ -14588,6 +14632,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/vault/show", auth: .device, approvalKey: ["vault_show"], mutation: true, transient: false),
     Route(method: "POST", path: "/vault/device", auth: .device, approvalKey: ["vault_device"], mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/vault", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/secrets/once/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/secrets/once/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),

@@ -85,8 +85,8 @@ export interface ComputerSource {
   subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: Sink): Subscription;
   /** Every other observer and mutator stops. Resolves once none is under way. */
   freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;
-  /** The bot may look and act again. */
-  thaw(id: ComputerId, gen: number): Promise<void>;
+  /** The bot may look and act again. A guest that retries tells the gate when it has confirmed. */
+  thaw(id: ComputerId, gen: number, confirmed?: () => void): Promise<void>;
   /** Asked before every event of the owner's in a narrow scope. */
   allowed(
     id: ComputerId,
