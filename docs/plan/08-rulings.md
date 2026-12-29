@@ -10741,10 +10741,10 @@ found no number of the card anywhere.
    currency, where it goes, the words on the button and each box that is left without a tick. A sum that the eye may see
    otherwise than code, two totals, or a page that is longer than was read is not paid. What is only not plain (a sign that
    several currencies share, lines that do not add up) is said on the card, and always asks.
-3. **"Always" pays only the owner's own purchase.** The run is theirs, the card lists the shop, the sum is within what they
-   signed, and code finds nothing in the whole task that somebody else wrote but the pages of this very shop. A mail, a
-   search, another site or another bot in it asks. So does a charge that comes again, more that is due later, and the same
-   cart within a day. No sum on the limit means any amount, as the app says it, at the listed shops alone.
+3. **"Always" pays only the owner's own purchase.** The owner orders the items at this shop for this sum or up to a
+   stated amount. The same judge checks the order even after a mail or another site was read. The card must be in date,
+   list the shop and cover the sum. An unlimited card still needs the owner's order. A charge that comes again, more due
+   later or the same cart within a day asks.
 4. **The limit is offered on the sheet.** This sum rounded up to the next ten for one purchase, three times that for a month,
    and this shop. It is not offered where rule 3 would ask in any case for a reason that has nothing to do with the card.
 5. **Xinu Host holds it once more.** It gives a number or a code of a card to this act alone, for the shop and the sum that are
@@ -10752,7 +10752,7 @@ found no number of the card anywhere.
 6. **Written down first.** The row is `reserved` before anything is typed and `sent` before the press. Nothing that is `sent`
    is pressed again, by nobody. After a new start it is `unknown`, and counts for the month until it is settled.
 7. **Who may say that it was paid.** The shop's own page with a plain sentence that was not there before the press; or a mail
-   of the shop's domain that the mail service vouches for, with the number of the order and this very sum. Else the card says
+   of the shop's domain that the mail service vouches for, with one order number and a matching final total within the time of the purchase. Else the card says
    that nobody knows, and the owner closes it.
 8. **The bank asks the owner.** Its question comes as the card for a check in the browser. The bot neither sees that page nor
    presses anything on it, and what the card typed is gone from the page before the bot gets the tab back.
@@ -10777,7 +10777,7 @@ is off with `CHECKOUT.open`.
    opened more often than every four minutes. After ten minutes the owner is told, with "Look again", and code goes on
    looking by itself, more and more seldom.
 3. **Only one thing there proves a payment:** an order with a number that no other purchase has, this very sum and currency,
-   and the day of the purchase or the day beside it. One that says cancelled, refused, refunded or not paid proves nothing.
+   and the day of the purchase unless its number was known. Cancelled, refused, refunded or unpaid orders prove nothing.
    When two could be it, or another purchase of the same sum was made there in those days, nobody is chosen.
 4. **That it is not there proves nothing.** A shop can be slow, or keep its orders elsewhere. The purchase stays unknown, the
    card tells the owner what was looked at and what was seen, and nothing is bought again until the owner has said.

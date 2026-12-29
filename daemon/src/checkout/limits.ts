@@ -1,5 +1,6 @@
 import type { CardLimit } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { endOf } from '../vault/expiry.ts';
 import type { KeptCard } from '../vault/use/items.ts';
 import type { Cart } from './cart.ts';
 import { spentInMonth } from './purchases.ts';
@@ -11,16 +12,13 @@ export const shopsOf = ({ limit, places }: Pick<KeptCard, 'limit' | 'places'>): 
 export interface ToPay {
   card: KeptCard;
   cart: Cart;
-  /** Something of this work was read at another place than this shop. */
-  hasOutsideText: boolean;
   /** The same was bought there lately. */
   isAgain: boolean;
 }
 
 /** Why no "Always" ever covers this purchase, in the words of the card. Null: one can. */
-export function whyOnce({ card, cart, hasOutsideText, isAgain }: ToPay): string | null {
+export function whyOnce({ card, cart, isAgain }: ToPay): string | null {
   if (!card.isOwners) return 'You did not start this work yourself.';
-  if (hasOutsideText) return 'Something from outside this shop was read in this work.';
   if (cart.repeats.length > 0) return 'It may be charged again.';
   if (cart.later.length > 0) return 'More may be due later.';
   if (cart.doubts.length > 0) return 'Something on the page could not be read for certain.';
@@ -34,6 +32,12 @@ export function whyAsked(r: Reader, pay: ToPay, now: number, own = 0): string | 
   const { card, cart } = pay;
   if (card.choice !== 'always') return 'This card asks each time.';
   if (card.hostWrap === null) return 'Your Mac does not have what you signed for this card.';
+  const expiry = r
+    .prepare("SELECT json_extract(plain, '$.expiry') AS expiry FROM vault_items WHERE id = ?")
+    .get([card.item])?.['expiry'];
+  const end = typeof expiry === 'string' ? endOf(expiry) : null;
+  if (end === null || end <= now)
+    return 'This card has expired or its expiry is unclear. Check the date in your vault.';
   const once = whyOnce(pay);
   if (once !== null) return once;
   if (!shopsOf(card).includes(cart.shop)) return 'This shop is not on the list of the card.';

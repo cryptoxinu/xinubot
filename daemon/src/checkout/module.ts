@@ -35,7 +35,7 @@ export function checkoutModule(o: CheckoutOptions = {}): DaemonModule {
   return {
     name: 'checkout',
     core: false,
-    requires: ['toolRegistry', 'blobs'],
+    requires: ['toolRegistry'],
     wants: ['signInBrowser', 'vaultUse', 'addressRecord', 'mail'],
     wire(h) {
       const { clock } = h;
@@ -44,7 +44,8 @@ export function checkoutModule(o: CheckoutOptions = {}): DaemonModule {
       h.extend('toolRegistry', (r) => {
         r.register(
           buyTool({
-            ...{ clock, till, isOpen, store: () => h.store, blobs: () => h.port('blobs'), log: () => h.log },
+            ...{ clock, till, store: () => h.store, log: () => h.log },
+            isOpen: () => isOpen() && h.optional('vaultUse')?.isOpen() === true,
             giver: () => h.port('vaultUse').giver(),
             addresses: () => h.port('addressRecord'),
             mail: () => h.optional('mail')?.connector ?? null,
@@ -69,7 +70,7 @@ export function checkoutModule(o: CheckoutOptions = {}): DaemonModule {
         if (a.state === 'unconfirmed' && purchaseOf(t, a.id)?.state === 'sent')
           move(t, a.id, 'unknown', clock.now());
         if (a.state === 'failed' && !move(t, a.id, 'released', clock.now()))
-          move(t, a.id, 'failed', clock.now());
+          move(t, a.id, 'unknown', clock.now());
       });
     },
     work(h) {

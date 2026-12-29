@@ -5,7 +5,7 @@ import { isFirstContact } from './correspondents.ts';
 import { type Copy, earlierCopies, reachesTooMany } from './duplicates.ts';
 import type { AccessAnswer } from './kinds.ts';
 import { speaksOfItself } from './own-voice.ts';
-import { floorRules, nameOfOwner } from './registries.ts';
+import { floorRules, isPurchase, nameOfOwner } from './registries.ts';
 import { mcpServer, settingOf } from './settings.ts';
 import type { Fired } from './steps.ts';
 import type { Risk } from './types.ts';
@@ -48,6 +48,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
 
   if (settingOf(t, { bot: run.bot, space: run.space, tool: a.tool, operation: a.operation }) === 'always_ask')
     add('always_ask');
+  if (isPurchase(c.where)) add('money');
   for (const risk of a.risks) if (!ELSEWHERE.has(risk)) add(risk);
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
   if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');

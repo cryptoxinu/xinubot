@@ -115,6 +115,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       });
 
       h.provide('vaultUse', {
+        isOpen,
         uses(tool, by) {
           others.add(tool, by);
         },

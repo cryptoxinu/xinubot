@@ -10,7 +10,6 @@ import type { Purchase } from './purchases.ts';
  */
 export type OnOrders = { state: 'order'; ref: string } | { state: 'absent' } | { state: 'unclear' };
 
-const DAY_MS = 24 * 60 * 60_000;
 const WHOSE = '(?:(?:view|see|go to|all|my|your|recent|past|previous) )*(?:the )?';
 /** The whole name of a link, so that none that does something with an order is followed. */
 const ORDERS = new RegExp(
@@ -38,7 +37,7 @@ export const accountLink = (lines: readonly PageLine[], at: string): string | nu
 const NUMBER =
   /\border\s*(?:number|no|nr|id|code)?\s*[:#.]*\s*#?\s*((?=[A-Z-]*\d)[A-Z0-9][A-Z0-9-]{3,39})\b/giu;
 const DAY_OR_YEAR = /^(?:(?:19|20)\d\d|\d{4}-\d\d?-\d\d?|\d\d?-\d\d?-\d{2,4})$/;
-const numbersIn = (text: string): Set<string> =>
+export const numbersIn = (text: string): Set<string> =>
   new Set(
     [...text.matchAll(NUMBER)].flatMap(([, code = '']) =>
       (code.match(/\d/g)?.length ?? 0) >= 3 && !DAY_OR_YEAR.test(code) ? [code] : [],
@@ -49,6 +48,20 @@ const EMPTY =
 /** The order stands there, and nothing was paid for it, or not for long. */
 const NOT_PAID =
   /\b(?:cancell?ed|cancellation|refused|declined|refunded|unpaid|not paid|(?:awaiting|pending) payment|payment (?:failed|pending|due|required|declined))\b/i;
+
+// A matching line item or subtotal is not the price the shop charged.
+export function matchesTotal(text: string, bought: Pick<Purchase, 'total' | 'currency' | 'shop'>): boolean {
+  if (NOT_PAID.test(text)) return false;
+  const totals = [
+    ...text.matchAll(
+      /^[ \t]*(?:\d{4}-\d{2}-\d{2}[ \t]+)?(?:(?:order|grand|final) total|total(?: paid)?|amount paid)\b[ \t]*:?[ \t]*(?:\r?\n[ \t]*)?([^\r\n]*)/gim,
+    ),
+  ];
+  const total = totals[0]?.[1]?.trim();
+  if (totals.length !== 1 || !total) return false;
+  const amount = moneyOf(total, signsOf([text], bought.shop));
+  return amount?.minor === bought.total && amount.currency === bought.currency;
+}
 
 const MONTHS = [
   ...['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october'],
@@ -122,21 +135,22 @@ export function orderAmong(
       const m = moneyOf(s, signs);
       return m?.minor === bought.total && m.currency === bought.currency;
     });
-  // The clock of the shop can stand in another zone.
-  const days = [-1, 0, 1].map((n) => spelled(dayOf(bought.createdAt + n * DAY_MS, o.zone).name));
+  if (o.isCut) return { state: 'unclear' };
+  const day = spelled(dayOf(bought.createdAt, o.zone).name);
   const parts = partsOf(lines).map((part) => {
     const text = textOf(part);
-    return { text, ref: [...numbersIn(text)][0] ?? '', isSum: isItsSum(text) };
+    const refs = numbersIn(text);
+    return { text, ref: refs.size === 1 ? [...refs][0] : undefined, isSum: isItsSum(text) };
   });
-  const its = parts.filter((p) => p.isSum && !o.others.has(p.ref));
+  const its = parts.filter((p) => p.isSum && p.ref !== undefined && !o.others.has(p.ref));
   const fits = its.filter(
     ({ text, ref }) =>
-      !NOT_PAID.test(text) && (ref === bought.ref || (!o.hasTwin && days.some((d) => d.test(text)))),
+      matchesTotal(text, bought) && (bought.ref === null ? !o.hasTwin && day.test(text) : ref === bought.ref),
   );
   const [one, ...more] = fits;
-  if (one !== undefined && more.length === 0) return { state: 'order', ref: one.ref };
+  if (one?.ref !== undefined && more.length === 0) return { state: 'order', ref: one.ref };
   // A sum that stands in no part, or in a new order of another day, could still be it.
   const rest = parts.reduce((text, p) => text.replace(p.text, ''), whole);
   const isList = parts.length > 0 || EMPTY.test(whole);
-  return { state: !isList || o.isCut || its.length > 0 || isItsSum(rest) ? 'unclear' : 'absent' };
+  return { state: !isList || its.length > 0 || isItsSum(rest) ? 'unclear' : 'absent' };
 }

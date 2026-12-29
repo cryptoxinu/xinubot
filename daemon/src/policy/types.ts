@@ -162,7 +162,7 @@ export type Reached = 'named by the owner' | 'used before' | 'new';
 
 /** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
 export interface Payment {
-  /** The names of whoever is paid and of what is bought: one of them has to stand in the owner's words. */
+  /** For checkout, every item ordered at the saved site. For other payments, either the payee or what is paid for. */
   names: string[];
   /** Everything together, in the smallest unit of the currency. */
   minor: number;

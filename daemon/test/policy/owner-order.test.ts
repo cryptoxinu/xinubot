@@ -9,6 +9,7 @@ import {
   registerFloor,
   registerHelperGated,
   registerNames,
+  registerPurchase,
   registerServerTools,
 } from '../../src/policy/index.ts';
 import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
@@ -64,6 +65,9 @@ async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
     },
     wire() {
       if (gated !== undefined) registerHelperGated(gated, 'call', null);
+      registerFacts('buy', '*', []);
+      registerPurchase('buy', 'checkout');
+      registerHelperGated('buy', 'checkout', null);
       registerFacts('calendar', '*', []);
       registerFacts('picture', '*', []);
       registerFacts('files_write', '*', []);
@@ -1061,4 +1065,40 @@ test('policy.owner: a message that goes on their order waits for the undo time, 
   assert.equal(p.action(two.id).state, 'superseded');
   await p.clock.advance(undo + 1);
   assert.equal(p.service.done.length, 1);
+});
+
+test('policy.checkout: one owner order binds shop, items and sum even after outside text', async (t) => {
+  const { judge, other } = await lab(t);
+  const site = 'https://shop.example.com';
+  const call: Call = {
+    ...other('checkout'),
+    tool: 'buy',
+    operation: 'checkout',
+    reach: 'money',
+    account: null,
+    subject: null,
+    sink: { kind: 'other', names: 'shop.example.com' },
+    target: { place: { kind: 'site', origin: site } },
+    kept: { at: site, savedFor: site, isOnly: true, isFilled: true },
+    risks: ['purchase'],
+    pays: { names: ['Blue mug'], minor: 8000, currency: 'USD' },
+  };
+  const says =
+    (sum: string): Say =>
+    (q) => ({ message: newest(q).id, receivers: [], sum, isMost: true });
+  const words = 'Buy a blue mug at shop.example.com for up to $80';
+  for (const [what, sum] of [
+    [words.replace('$80', '$60'), '$60'],
+    [words.replace('blue', 'red'), '$80'],
+    [words.replace('shop.example.com', 'another.example.org'), '$80'],
+    [words.replace('$80', 'whatever it costs'), '$80'],
+  ] as const)
+    assert.equal((await judge(what, call, says(sum))).answer, 'ask', what);
+  assert.equal((await judge(words, call, says('$80'), { proof: null })).answer, 'ask');
+  const ordered = await judge(words, call, says('$80'), { more: { labels: TAINTED } });
+  assert.equal(ordered.answer, 'allow', JSON.stringify(ordered.rules));
+  assert.equal(
+    (await judge(words, call, says('$80'), { more: { risks: ['purchase', 'credential_release'] } })).answer,
+    'ask',
+  );
 });

@@ -13,6 +13,8 @@ export interface CartLine {
 export interface Cart {
   /** Its origin. */
   shop: string;
+  /** Digest of the selected option. The page's internal identifiers stay out of storage. */
+  method?: string;
   title: string;
   items: CartLine[];
   /** Shipping, taxes, fees and what is taken off. */
@@ -119,6 +121,7 @@ export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unre
   ].includes(total.minor);
   const seen = sums.filter((s) => s.odd !== null);
   return {
+    ...(page.method === undefined ? {} : { method: sha256Hex(page.method) }),
     ...{ shop: page.origin, title: clean(page.title), items: lines },
     extras: dedup(extras.map(({ name, minor }) => ({ name, minor }))),
     ...{ total: total.minor, currency: total.currency },

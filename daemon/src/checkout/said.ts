@@ -20,7 +20,7 @@ const PLACED =
   /\border (?:is |has been |was |now )?(?:confirmed|placed|received|complete)\b|\bthank(?:s| you) for (?:your )?(?:order|purchase|payment|buying)\b|\bpayment (?:was |is |has been )?(?:successful|received|complete|accepted|approved)\b|\bpurchase (?:is |was )?(?:complete|confirmed|successful)\b|\bwe(?:['’]ve| have) (?:received|got) your (?:order|payment)\b|\bsuccessfully (?:paid|purchased|ordered)\b/i;
 /** Only a clear no. "Something went wrong" says nothing of whether the bank has paid. */
 const DECLINED =
-  /\bdeclined\b|\binsufficient funds\b|\bpayment (?:was |has been |is )?(?:refused|rejected|failed|not accepted)\b|\b(?:card|security code|cvc|cvv|expir\w+(?: date)?)(?: number)? (?:is|was|has) (?:incorrect|invalid|incomplete|expired|not (?:accepted|supported|valid))\b|\b(?:invalid|incorrect|incomplete|expired) (?:card|security code|cvc|cvv|expir\w+)\b/i;
+  /^(?:(?:your|the|this) )?(?:card|payment|transaction) (?:was |has been |is )?(?:declined|refused|rejected|not accepted|failed)[.!]?$/i;
 const NOT = /\b(?:not|once|when|if|after|until|to complete|cannot|could)\b/i;
 const OF_BANK = /3-?d-?s(?:ecure)?\b|three-ds|3ds|\bacs\b|challenge|authenticat/i;
 
@@ -41,7 +41,7 @@ export async function saidOf(page: PageView, shop: string): Promise<Said> {
   return {
     // Another site can say so of something else.
     placed: isAtShop ? all.filter(isPlacedLine) : [],
-    declined: all.filter((s) => DECLINED.test(s)),
+    declined: isAtShop ? all.filter((s) => DECLINED.test(s)) : [],
     ref: isAtShop ? referenceIn(text) : null,
     isBank: !isAtShop || (await asksInFrame(page)),
     buttons: ordersOf(page).map((b) => b.name),
@@ -65,5 +65,11 @@ const isNew = (now: readonly string[], before: readonly string[]): boolean =>
 export const isPlaced = (now: Said, before: Said): boolean =>
   isNew(now.placed, before.placed) && !isNew(now.declined, before.declined);
 export const isDeclined = (now: Said, before: Said): boolean =>
-  isNew(now.declined, before.declined) && !isNew(now.placed, before.placed);
+  !now.isBank &&
+  now.ref === null &&
+  now.placed.length === 0 &&
+  isNew(
+    now.declined.filter((line) => DECLINED.test(line)),
+    before.declined,
+  );
 export const ordersStill = (now: Said, button: string): boolean => now.buttons.includes(button);

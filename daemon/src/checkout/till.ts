@@ -94,7 +94,7 @@ export class ChromeTill implements Till {
     const found = await cardFields(page, this.#listed);
     return {
       page: bill,
-      buttons: [...new Set(ordersOf(page).map((b) => b.name))],
+      buttons: [...new Set(ordersOf(page, true).map((b) => b.name))],
       fields:
         'why' in found
           ? found
@@ -156,6 +156,7 @@ class Payment {
   readonly #look: (page: PageView) => Promise<Reading>;
   readonly #listed: readonly string[] | undefined;
   #secrets: string[] = [];
+  #destinations: string[] = [];
   #isPressed = false;
   #isDark = true;
   #last: Reading | null = null;
@@ -226,6 +227,10 @@ class Payment {
       await page.form();
       const fields = await cardFields(page, this.#listed);
       if ('why' in fields) throw changed();
+      // Only the shop and the listed service frames where this card is actually entered.
+      this.#destinations = [
+        ...new Set([page.origin, ...fields.flatMap((f) => (f.is === 'name' ? [] : (f.origin ?? [])))]),
+      ];
       for (const f of fields) if (f.is !== 'name') await this.#type(page, f, card);
     });
     this.#o.filled();
@@ -309,7 +314,11 @@ class Payment {
         this.#isPressed = true;
       };
       try {
-        await page.act(snapshotId, { kind: 'click', ref: button.ref }, [], again, { sends: true });
+        await page.act(snapshotId, { kind: 'click', ref: button.ref }, [], again, {
+          to: this.#destinations,
+          sends: true,
+          signal: this.#o.signal,
+        });
       } catch (e) {
         if (!this.#isPressed) throw e;
         if (isProvedUndone(e)) return false;

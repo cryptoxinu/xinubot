@@ -72,7 +72,14 @@ test(
   async (t) => {
     const web = await startFixtureWeb(t);
     const paid: URLSearchParams[] = [];
-    web.set('/checkout', { body: shopPage() });
+    web.set('/checkout', {
+      body: shopPage()
+        .replace('<button>', '<button disabled>')
+        .replace(
+          '<form method',
+          '<form oninput="this.querySelector(\'button\').disabled = !this.elements.cvc.value" method',
+        ),
+    });
     web.set('/pay', (_n, r) => {
       paid.push(new URLSearchParams(r.body));
       return { body: THANKS };
@@ -108,6 +115,40 @@ test(
     assert.deepEqual([...finds(NUMBER, everywhere(lab)), ...finds(BARE, everywhere(lab))], []);
     await d.stop();
     assert.deepEqual(finds(BARE, filesIn(d.root)), [], 'when all has ended');
+  },
+);
+
+test(
+  'cart.method: a changed payment option stops a grouped total before submission',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    const bill = BILL.replace('€14.50', '1\u202f230.60 EUR').replace('€18.40', '1\u00a0234.50 EUR');
+    const controls =
+      '<label><input type=radio name=method value=card checked>Card</label><label><input type=radio name=method value=other>Account</label>';
+    web.set('/checkout', {
+      body: shopPage(
+        bill,
+        controls + FIELDS,
+        '<script>document.forms[0].elements.cvc.oninput=()=>{document.forms[0].elements.method.value="other"}</script>',
+      ),
+    });
+    web.set('/pay', { body: THANKS });
+    const lab = await start(t, web, (x) => [
+      browser({ op: 'open', url: SHOP + '/checkout' }),
+      paysIn(x),
+      says('Please check the selection.'),
+    ]);
+    const { d } = lab;
+    const run = (await d.phone.send(await d.thread(), 'Buy the mug at ' + SHOP + '/checkout.'))[
+      'runId'
+    ] as string;
+    assert.equal(await d.settled(run), 'needs_owner');
+    assert.match(lab.card().payload, /^Pay 1,234\.50 EUR/);
+    await lab.allow();
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded');
+    assert.equal(web.hits('/pay'), 0);
+    assert.match(lab.heard(), /Nothing was paid/);
   },
 );
 

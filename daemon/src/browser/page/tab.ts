@@ -118,6 +118,7 @@ interface Strayed {
 export interface Holding {
   to?: readonly string[];
   sends?: true;
+  signal?: AbortSignal;
 }
 interface Known {
   line: Line;
@@ -703,7 +704,7 @@ export class Tab {
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
-    { to, sends }: Holding = {},
+    { to, sends, signal }: Holding = {},
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -727,7 +728,8 @@ export class Tab {
       if (to !== undefined) {
         this.#to = to;
         await this.#guard.hold((r) => this.#mayGo(r, isFilling));
-        await (isFilling ? this.#holdForms() : this.#freeForms());
+        if (isFilling) await this.#holdForms();
+        else if (signal === undefined) await this.#freeForms();
       }
     } catch (e) {
       throw notGiven(e, this.page.isClosed());
@@ -756,6 +758,12 @@ export class Tab {
         return this.#do(a, target, look, files, left);
       }
       const at = await this.#placeOf(target);
+      // A checkout keeps the hold through the last check of the bill and the button.
+      if (signal !== undefined && to !== undefined) {
+        if (signal.aborted) throw new EffectNotApplied();
+        await this.#freeForms();
+      }
+      if (signal?.aborted) throw new EffectNotApplied();
       this.#isPressing = true;
       // What the press leads to is waited for below.
       const late = (): Error => new Error('Timeout: the page did not answer the press');

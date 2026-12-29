@@ -12,7 +12,7 @@ import { WHILE_CLOSED } from './closed-app.ts';
 import { isOwn, startsByItself } from './kinds.ts';
 import { isWithin } from './ordered-sum.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
-import { isHelperGated, serverToolsRule } from './registries.ts';
+import { isHelperGated, isPurchase, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { BACK_MS, MOST_SAID, type Said, botSaidBefore, isOfRoutine, ownerSaid } from './owner-said.ts';
 import type {
@@ -128,7 +128,17 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
  * Xinu Host checks some acts once more by the owner's signature on them, which a session is not. The app in front of the
  * owner signs one that they ordered by itself, with the face that opened it.
  */
-export const isSignedAgain = (c: Case): boolean => isHelperGated(c.where);
+export const isSignedAgain = (c: Case): boolean =>
+  isHelperGated(c.where) &&
+  !(
+    isPurchase(c.where) &&
+    c.run.attended &&
+    !c.isLeftBehind &&
+    c.a.risks.includes('purchase') &&
+    c.a.pays !== undefined &&
+    !c.a.risks.includes('credential_release') &&
+    c.run.mandate === undefined
+  );
 
 /** A term of its mandate lets it go. What the owner orders themself goes by their word, so that no use of the term is spent. */
 export const isByMandate = (c: Case, { grantId }: Pick<Decision, 'grantId'>): boolean =>
@@ -233,7 +243,11 @@ export function answerOf(c: Case): OrderAnswer {
   const which = whichOf(c, own, words, `${words}\n${agreed}`);
   if (which !== null) return which === 'other' ? NOT : { answer: 'not', which };
   if (!installs.every((x) => isNamed(own, words, x))) return NOT;
-  if (pays !== undefined && !isPaid(c, own, words)) return NOT;
+  // A shop, its cart and the price belong to this order, never to a different turn of the talk.
+  if (pays !== undefined) {
+    const order = isPurchase(c.where) ? (said.find((m) => m.id === own.message)?.text ?? '') : words;
+    if (!isPaid(c, own, order)) return NOT;
+  }
   const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)), agreed);
   if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
   if (hasRefused(c, own.message) || wasDone(c, own.message)) return NOT;
@@ -385,10 +399,22 @@ function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, ma
 }
 
 /** Whom or what they pay, and how much, both stand in their own words. The reader alone never settles money. */
-function isPaid({ a }: Case, own: OwnOrder, words: string): boolean {
-  const { pays } = a;
+function isPaid(c: Case, own: OwnOrder, words: string): boolean {
+  const { pays, kept } = c.a;
   if (pays === undefined || own.sum === undefined || !holds(words, own.sum)) return false;
-  return pays.names.some((name) => holds(words, name)) && isWithin(pays, own.sum, own.isMost === true);
+  if (!isWithin(pays, own.sum, own.isMost === true)) return false;
+  if (!isPurchase(c.where)) return pays.names.some((name) => holds(words, name));
+  const host = URL.parse(kept?.at ?? '')?.host.replace(/^www\./, '');
+  return (
+    host !== undefined &&
+    kept?.at === kept?.savedFor &&
+    (stands(words, host) ||
+      stands(words, 'www.' + host) ||
+      words.split(/\s+/u).some((w) => URL.parse(w)?.origin === kept?.at)) &&
+    stands(words, own.sum) &&
+    pays.names.length > 0 &&
+    pays.names.every((name) => name !== '' && stands(words, name))
+  );
 }
 
 /** This work, and every other one of the talk in which this message stands: what is read again begins anew. */

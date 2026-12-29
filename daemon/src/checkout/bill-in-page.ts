@@ -31,6 +31,8 @@ export interface RawBill {
   path: string;
   title: string;
   sums: RawSum[];
+  /** Selected payment controls, compared in memory only. */
+  method?: string;
   /** Where it goes to, as the page says it. */
   delivery: string | null;
   text: string;
@@ -96,8 +98,40 @@ export function readBill({ codes }: BillAsk): RawBill {
   };
   if (body === null) return page;
 
+  // Only choice controls. Never inspect typed values or the options of a card expiry field.
+  const choices = own(
+    'querySelectorAll',
+    'input[type=radio], [role=radio], [role=tab], [aria-pressed], select, input[type=hidden]',
+  ) as ArrayLike<{
+    tagName: string;
+    name?: string;
+    id: string;
+    type?: string;
+    checked?: boolean;
+    selectedIndex?: number;
+    getAttribute(name: string): string | null;
+    textContent: string | null;
+    options?: ArrayLike<{ text: string; value: string }>;
+  }>;
+  const selected = Array.from(choices).flatMap((e, index) => {
+    const label = e.getAttribute('aria-label') ?? '';
+    const key = [e.name ?? '', e.id, label].join(' ');
+    if (e.tagName === 'SELECT' || e.type === 'hidden') {
+      if (!/pay(?:ment)?[ _-]?(?:method|option|type|source)|billing[ _-]?method|wallet/i.test(key)) return [];
+      const option = e.options?.[e.selectedIndex ?? -1];
+      return [[index, key, option?.text, option?.value ?? e.getAttribute('value')]];
+    }
+    if (
+      !e.checked &&
+      !['aria-checked', 'aria-selected', 'aria-pressed'].some((a) => e.getAttribute(a) === 'true')
+    )
+      return [];
+    return [[index, key, e.getAttribute('value'), e.textContent]];
+  });
+  if (selected.length > 0) page.method = JSON.stringify(selected);
+
   const unit = `(?:(?:US|CA|AU|NZ|HK|SG|MX|S|C|A|R)?\\$|[€£¥₹₩₪₫₱฿₺₴₦]|\\b(?:${codes.join('|')})\\b|zł|Kč|\\bkr\\b\\.?|\\bCHF\\b|\\bFr\\.)`;
-  const digits = `[-−–]?\\s?\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?`;
+  const digits = `[-−–]?\\s?\\d(?:[\\d.,'’ \\u00a0\\u2009\\u202f]*\\d)?`;
   const money = new RegExp(
     `[-−–]?\\s?${unit}\\s?${digits}(?:\\s?\\b(?:${codes.join('|')})\\b)?|${digits}\\s?${unit}`,
     'gu',
@@ -267,7 +301,7 @@ export function readBill({ codes }: BillAsk): RawBill {
       const from = at === 0 ? 0 : (all[at - 1]?.index ?? 0) + (all[at - 1]?.[0].length ?? 0);
       const to = here?.index ?? whole.length;
       const label = all.length === 1 ? whole.replace(text, ' ') : whole.slice(from, to);
-      let odd = here?.[0] === text || all.length === 1 ? oddOf(e, text) : 'in parts';
+      let odd = here?.[0].trim() === text.trim() ? oddOf(e, text) : 'in parts';
       const unseen = odd !== null && UNSEEN.has(odd);
       if (odd === null && !struck && /total|due|pay/i.test(label) && isCovered(e)) odd = 'covered';
       page.sums.push({

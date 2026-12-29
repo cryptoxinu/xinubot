@@ -59,7 +59,7 @@ export function signsOf(texts: readonly string[], origin: string): Signs {
   };
 }
 
-const NUMBER = /\d(?:[\d.,'’\u00a0\u202f]*\d)?/u;
+const NUMBER = /\d(?:[\d.,'’ \u00a0\u2009\u202f]*\d)?/u;
 /** The signs and codes that stand at a sum, each once. */
 const unitsIn = (text: string): string[] => [
   ...new Set(
@@ -104,7 +104,9 @@ export function moneyOf(text: string, signs: Signs): Money | null {
  * "1.200", so a currency with three digits behind its point needs both signs.
  */
 function minorOf(number: string, digits: number): number | null {
-  const plain = number.replaceAll(/['’\u00a0\u202f]/gu, '');
+  const grouped = number.replaceAll(/[\u00a0\u2009\u202f]/gu, ' ');
+  if (/['’ ]/.test(grouped) && !/^\d{1,3}(['’ ])\d{3}(?:\1\d{3})*(?:[.,]\d+)?$/.test(grouped)) return null;
+  const plain = grouped.replaceAll(/['’ ]/g, '');
   const last = Math.max(plain.lastIndexOf('.'), plain.lastIndexOf(','));
   const tail = last < 0 ? '' : plain.slice(last + 1);
   const mark = last < 0 ? '' : (plain[last] ?? '');
@@ -132,7 +134,7 @@ export function moneyText({ minor, currency }: Money): string {
 }
 
 const UNIT = `(?:(?:US|CA|AU|NZ|HK|SG|MX|S|C|A|R)?\\$|[€£¥₹₩₪₫₱฿₺₴₦]|\\b(?:${CODES.join('|')})\\b|zł|Kč)`;
-const DIGITS = `\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?`;
+const DIGITS = `\\d(?:[\\d.,'’ \\u00a0\\u2009\\u202f]*\\d)?`;
 const SUM = new RegExp(
   `${UNIT}\\s?${DIGITS}(?:\\s?\\b(?:${CODES.join('|')})\\b)?|${DIGITS}\\s?${UNIT}`,
   'gu',

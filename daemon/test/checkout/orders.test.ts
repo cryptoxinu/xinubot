@@ -58,6 +58,10 @@ test('orders.not_it: another sum, day or purchase, an order without its money an
   assert.equal(state(LIST.replace('December 28, 2026', 'December 28, 2025')), 'unclear');
   assert.equal(state(LIST, { others: new Set(['A-10294']) }), 'unclear');
   assert.equal(state(LIST, { hasTwin: true }), 'unclear');
+  assert.equal(state(LIST, { isCut: true }), 'unclear');
+  assert.equal(state(LIST.replace('December 28', 'December 27')), 'unclear');
+  assert.equal(state(LIST.replace('Total €18.40', 'Subtotal €18.40\n  text: Total €90.00')), 'unclear');
+  assert.equal(among(LIST, {}, { ...BOUGHT, ref: 'A-11110' }).state, 'unclear');
   for (const s of ['Cancelled', 'Payment pending', 'Refunded'])
     assert.equal(
       state(LIST.replace('Total €18.40\n  link', `Total €18.40\n  text: ${s}\n  link`)),
