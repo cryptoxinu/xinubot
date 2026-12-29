@@ -156,6 +156,9 @@ struct EndingKeys: KeyVault {
   func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture {
     try await inner.ask(ref, for: use, reason: reason)
   }
+  func look(_ ref: KeyRef, reason: String) async throws -> any KeptLook {
+    try await inner.look(ref, reason: reason)
+  }
   func approvalState(_ ref: KeyRef) -> ApprovalKeyState { inner.approvalState(ref) }
   func approvalKeyId(_ ref: KeyRef) -> String? { inner.approvalKeyId(ref) }
   func destroyApproval(_ ref: KeyRef) throws {

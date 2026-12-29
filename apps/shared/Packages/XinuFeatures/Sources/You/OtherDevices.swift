@@ -50,7 +50,9 @@ struct OtherDevices: View {
     }
     .rereads(workspace, stage, on: workspace.news.devices) { await read() }
     .sheet(item: $removal) { removal in
-      RemoveDevicePage(model: removal, roster: roster) { self.removal = nil }.sheetLook()
+      RemoveDevicePage(model: removal, face: { roster.entry($0)?.face }) {
+        self.removal = nil
+      }.sheetLook()
     }
   }
 
@@ -88,12 +90,12 @@ struct OtherDevices: View {
 /// Asks why a device goes, and says what it leaves at work.
 struct RemoveDevicePage: View {
   let model: DeviceRemoval
-  let roster: RosterModel
+  let face: (Slug) -> BotFace?
   let close: () -> Void
 
   var body: some View {
     Steps {
-      RemoveDeviceContent(model: model) { roster.entry($0)?.face }
+      RemoveDeviceContent(model: model, face: face)
     } buttons: {
       Pill("Remove", .danger, size: .large, id: "remove.do") {
         Task { await model.remove() }
