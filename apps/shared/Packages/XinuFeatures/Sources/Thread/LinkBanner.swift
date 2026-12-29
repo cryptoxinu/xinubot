@@ -94,8 +94,14 @@ struct LinkBanner: View {
 
   private var short: String {
     if isRestarting { return "The Mac is restarting" }
+    let isOwn = workspace.hostedBy == nil
     if LinkWords.emptied(workspace.link, by: workspace.news.emptied) != nil {
       let isPaused = workspace.link == .paused
+      if !isOwn {
+        return isPaused
+          ? "Your bot’s computer is nearly out of power"
+          : "Your bot’s computer is probably out of power"
+      }
       if workspace.news.emptied?.source == .ups {
         return isPaused
           ? "The UPS of your Mac is nearly empty" : "The UPS of your Mac is probably empty"
@@ -107,15 +113,16 @@ struct LinkBanner: View {
     case .hostSilent, .unreachable, .daemonDown:
       guard let date = workspace.lastContact else { return "Not connected" }
       return "Not connected · last seen \(Words.moment(date, now: workspace.now()))"
-    case .notVerified: return "This is not your Mac"
+    case .notVerified: return isOwn ? "This is not your Mac" : "This is not your bot"
     case .noInternet: return "No internet"
     case .signInPage: return "This network wants you to sign in"
     case .notListed: return "Pair this \(Compat.deviceWord) again"
     case .connecting: return "Connecting"
-    case .paused: return "Paused on your Mac"
+    case .paused: return isOwn ? "Paused on your Mac" : "Paused"
     case .tooOld(.app, _): return "This app needs an update"
     case .tooOld(.daemon, _): return "Xinu Host needs an update"
-    case .updateWaits: return "Your Mac waits for your word"
+    case .updateWaits:
+      return isOwn ? "Your Mac waits for your word" : "Your bot waits for your word"
     case .noticeWaits: return "Read who runs this computer"
     case .clock: return "The clocks do not match"
     case .live, .revoked: return ""

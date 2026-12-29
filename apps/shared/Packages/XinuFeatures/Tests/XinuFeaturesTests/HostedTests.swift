@@ -106,6 +106,30 @@ import XinuSigning
     #expect(!HostedWords.leaving("Robin", hasCopy: true).contains("Take a copy first"))
   }
 
+  @Test("hosted.words: nobody is sent to a Mac that is not theirs, and who can help is named")
+  func nobodyIsSentToAMac() throws {
+    let links: [LinkState] = [
+      .connecting, .unreachable, .notListed, .hostSilent(.now), .daemonDown, .notVerified,
+      .tooOld(.app), .tooOld(.daemon), .updateWaits, .clock(90),
+    ]
+    var said = try links.flatMap {
+      let words = try #require(LinkWords.hosted($0, by: "Robin"))
+      return ["\(words.title)", "\(words.words)"]
+    }
+    let down = try #require(LinkWords.hosted(.daemonDown, by: "Robin"))
+    #expect("\(down.words)".contains("Robin"))
+    for name in SetupRow.Name.known {
+      for state in [SetupRow.State.next, .done] {
+        said.append(SetUpWords(SetupRow(name: name, state: state), host: "Robin").title)
+      }
+    }
+    for name in ["host", "disk", "volume", "posture.sip", "permission.mail", "core-shell"] {
+      let line = HealthLine(HealthComponent(component: name, state: "degraded"), host: "Robin")
+      said += [line.title, line.line ?? ""]
+    }
+    for one in said { #expect(!one.contains("your Mac") && !one.contains("Your Mac"), "\(one)") }
+  }
+
   @Test(
     "ready.after_signature: the person agrees, the other one installs, and there is no way back here"
   )

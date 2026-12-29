@@ -35,7 +35,8 @@ struct YouPage: View {
           }
           if let next = roster.setUp.next, roster.setUp.isUnfinished {
             PageCard(
-              "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
+              "checklist", "Set up", line: SetUpWords(next, host: workspace.hostedBy).title,
+              id: "you.setup"
             ) { go(.setUp) }
           }
           PageCard(

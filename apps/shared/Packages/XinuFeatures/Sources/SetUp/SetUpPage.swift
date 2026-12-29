@@ -22,7 +22,7 @@ struct SetUpPage: View {
         VStack(alignment: .leading, spacing: Space.l) {
           ForEach(Array(model.rows.enumerated()), id: \.offset) { _, row in
             if row.name == model.next?.name {
-              NextStep(row: row, unconfirmed: model.unconfirmed)
+              NextStep(row: row, unconfirmed: model.unconfirmed, host: workspace.hostedBy)
             } else {
               other(row)
             }
@@ -58,7 +58,10 @@ struct SetUpPage: View {
   }
 
   private var line: LocalizedStringKey {
-    if model.rows.isEmpty { return "Your Mac says what is left to do." }
+    if model.rows.isEmpty {
+      return workspace.hostedBy == nil
+        ? "Your Mac says what is left to do." : "Your bot says what is left to do."
+    }
     guard model.isUnfinished else {
       return model.next == nil ? "Nothing is left to do." : "There is more they could do."
     }
@@ -68,7 +71,7 @@ struct SetUpPage: View {
 
   /// Done, or not possible yet. Only its name and a mark.
   private func other(_ row: SetupRow) -> some View {
-    let words = SetUpWords(row)
+    let words = SetUpWords(row, host: workspace.hostedBy)
     let note = row.state == .done ? nil : row.reason ?? "Comes later"
     return StepRow(
       Text(verbatim: words.title), row.state == .done ? .done : .toCome,
@@ -125,9 +128,10 @@ struct SetUpPage: View {
 private struct NextStep: View {
   let row: SetupRow
   let unconfirmed: ModelSignIn?
+  let host: String?
 
   var body: some View {
-    let words = SetUpWords(row)
+    let words = SetUpWords(row, host: host)
     TileRow(words.symbol, title: Text(verbatim: words.title), line: line)
       .padding(Space.l).ground(.card)
       .accessibilityIdentifier("setup.\(row.name.rawValue)")
