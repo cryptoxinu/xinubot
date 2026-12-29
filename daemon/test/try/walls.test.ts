@@ -187,7 +187,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ],
       ...['house', 'houseRules'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
-      ...['calls', 'call-stops'],
+      ...['calls', 'call-stops', 'answering'],
       // They read the mailboxes and the calendars, and a try-out has neither.
       'finders',
       ...['telegram', 'apple-messages', 'apple-notes', 'slack', 'github-notices', 'meetings', 'x'],

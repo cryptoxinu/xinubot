@@ -97,6 +97,7 @@ export const NOT_YET: Readonly<Record<string, Unsupported>> = {
   [ONCE_UNLOCKED]: {
     kind: 'needs_you',
     what: 'The Mac that Xinu Bot runs on is locked. The work goes on by itself once it is unlocked, and what comes of it is shown here. Nobody has to ask again.',
+    nearest: 'Unlock that Mac when you can.',
   },
 };
 
