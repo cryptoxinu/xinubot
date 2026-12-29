@@ -182,6 +182,20 @@ export class Pipeline {
       ...{ brief: a.brief, points: a.points ?? [], verbatim: a.verbatim ?? [] },
       ...(a.subject === undefined ? {} : { subject: a.subject }),
     };
+    if (
+      builder.resolved !== undefined &&
+      a.intent === 'send_if_allowed' &&
+      place.old === null &&
+      place.same === null &&
+      place.files.length === 0 &&
+      !store().readTx(
+        (r) =>
+          isSeenFirst(r, by.threadId) || isTakenOver(r, account.id, place.recipients, this.#p.clock.now()),
+      )
+    ) {
+      const early = await builder.build(account, place.recipients, a.subject, thread, place.files);
+      await builder.resolved(early, by, ask.brief, ask.verbatim);
+    }
     const written = await this.#written(
       compose(
         this.#p,

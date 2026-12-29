@@ -84,6 +84,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   calls: ['request', 'sheet', 'authority', 'looked', 'note'],
   call_callbacks: ['name', 'number'],
   owner_attempts: ['who', 'address', 'asked'],
+  text_orders: ['body'],
   standing_orders: ['people', 'only_this'],
 };
 

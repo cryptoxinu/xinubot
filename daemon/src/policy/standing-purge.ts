@@ -36,6 +36,14 @@ export function forgetInOrders(t: Tx, refs: readonly string[]): void {
   const gone = new Set(both(people.flatMap((e) => entriesIn(e['handles'])).map((h) => handleOf(h.value))));
   const names = new Set(both(people.map((e) => String(e['name']))).map((x) => x.toLowerCase()));
   if (people.length === 0) return;
+  // Even one removed participant ends the whole signature. A smaller chat is a different destination.
+  for (const row of t.prepare('SELECT id, body FROM text_orders WHERE body IS NOT NULL').all()) {
+    const order = JSON.parse(String(row['body'])) as { participants: string[] };
+    if (order.participants.some((h) => gone.has(handleOf(h))))
+      t.prepare("UPDATE text_orders SET state='ending', body=NULL, signature=NULL WHERE id=?").run([
+        String(row['id']),
+      ]);
+  }
   const rows = t
     .prepare('SELECT rowid AS row_no, people, only_this, revoked_at FROM standing_orders')
     .all()
@@ -67,6 +75,16 @@ export const orderKey = (row: Row, digest: Digest): string =>
 
 /** Named by itself, or by the account that it acts with. */
 export const orderRows: readonly RowPlace[] = [
+  {
+    ...{ name: 'text_orders.body', table: 'text_orders', kind: 'permission', ids: 'txo:' },
+    ...{ key: 'x.id', at: 'x.created_at', title: "'A signed text order'" },
+    remove(t, keys) {
+      for (const id of keys)
+        t.prepare(
+          "UPDATE text_orders SET state = 'ending', body = NULL, signature = NULL WHERE id = ? AND state <> 'ended'",
+        ).run([id]);
+    },
+  },
   {
     ...{ name: 'standing_orders.people standing_orders.only_this', table: 'standing_orders' },
     ...{ kind: 'permission', ids: 'sto:' },

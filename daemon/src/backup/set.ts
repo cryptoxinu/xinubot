@@ -120,6 +120,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
 export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
   // An open app does not survive a restore: the owner opens it again with their face or finger.
+  text_orders: { why: 'a signed text order does not survive a restore' },
+  text_work_runs: { why: 'the runs of text orders before a restore' },
   unlock_sessions: { why: 'which apps are open now' },
   owner_pin: {
     why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',

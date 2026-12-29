@@ -60,6 +60,7 @@ export const CAME: Readonly<Record<string, string>> = {
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   // The order that a routine acts by. Without the account it can do nothing.
+  text_orders: of('account'),
   standing_orders: of('account'),
   house_devices: of('account_id'),
   // As the maker calls it, also when a thing of another one stands in it by now.

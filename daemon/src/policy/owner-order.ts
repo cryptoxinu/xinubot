@@ -275,6 +275,15 @@ function whichOf(c: Case, own: OwnOrder, words: string, named: string): Which | 
       const found = whom.meantBy(said);
       return { said, people: found, near: found.length === 0 ? whom.nearTo(said) : [] };
     });
+  if (group !== null) {
+    // A group can be renamed by anyone in it. Only names backed by the owner's own history are registered.
+    if (group.name === null) return 'other';
+    const match = meant.find(
+      (m) => holds(words, m.said) && m.people.some((p) => p.handles.includes(group.id)),
+    );
+    if (match === undefined) return 'other';
+    if (match.people.length !== 1) return whichIs(match.said, match.people);
+  }
   const reaches = (all: readonly Meant[], who: string): boolean =>
     all.some((p) => p.handles.some((h) => idsOf(who).includes(h)));
   const isReached = meant.some((m) => m.people.length === 1 && people.some((who) => reaches(m.people, who)));

@@ -136,6 +136,8 @@ export interface OwnOrder {
   figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
+  /** The installed signature for this message and work is checked again at dispatch and by Host. */
+  signedText?: true;
   /** The ordered act actually took something private to its site. */
   tookPrivate?: true;
 }
@@ -209,6 +211,8 @@ export interface StoredFacts extends EffectFacts {
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
+  /** A chat in Messages can still be a group after all but one person left it. */
+  textGroup?: boolean;
   /** Who is there already, in the conversation that a send answers or in the event that is changed. */
   threadPeople?: string[];
   destination?: string | null;
@@ -403,6 +407,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.tellsPlace === undefined ? {} : { tellsPlace: p.tellsPlace }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
+    ...(p.textGroup === undefined ? {} : { textGroup: p.textGroup }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
     ...(p.threadPeople === undefined ? {} : { threadPeople: p.threadPeople }),
     ...(p.destination === undefined ? {} : { destination: p.destination }),

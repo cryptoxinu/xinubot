@@ -11106,3 +11106,25 @@ look. Issue titles are outside data. No tools go into those runs. Each route has
 
 *Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
 [connecting one Mac](../../apps/connect/README.md).
+
+**R-734. A text that the owner ordered can go while the app is closed (L23, R-707, R-708).** Switched off in
+the daemon, app and Xinu Host until review. An ordinary draft still waits for the owner's signature.
+
+1. The app that sent the proved message may sign as soon as the shared reader knows who gets the text. It signs
+   the order id, root run or approved routine version and digest, message id, bot, space, account and binding,
+   chat and every handle, exact words by digest or words for this purpose, limits, times, epoch and device.
+   The purpose is the complete proved message. A group needs its own name in that order and a prior outgoing
+   message in that chat. A group set up by somebody else called like a contact gives no such evidence.
+2. A single order is for one text within 24 hours of the message. A routine can be signed for up to 180 days.
+   Its last day remains available while the owner considers renewal. A new plan needs another signature.
+   The first version offers one text per run and per UTC day. Unknown group identity or a missing signature
+   leaves the usual card.
+3. Host verifies the enrolled key, exact signed bytes, current chat and handles and any exact wording.
+   It commits the used action and counts before handing over to Messages. An uncertain result uses its place.
+   An edit, take-back, end, brake or loss of the signing device stops use. The daemon retries an unconfirmed end.
+   A signature does not prove what composed words mean or that a clock actually fired.
+4. The ordering device reads `GET /text-orders` on `thread.updated` and on reconnect. It posts the signed
+   envelope to `/text-orders/{id}/sign` or takes it back at `/text-orders/{id}/revoke`. The latter reports
+   completion only after Host answers. No general permission, session in Host or backup of an order.
+
+*Tests:* `texts.work` in HelperCore and the daemon, `texts.groups`, `policy.owner`.

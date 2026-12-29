@@ -48,6 +48,7 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'cli' && id.includes(' /exports')) return false;
   // Nor is it told a number from Apple Health (R-642).
   if (kind === 'cli' && id === 'GET /health-days') return false;
+  if (kind === 'cli' && id === 'GET /text-orders') return false;
   // A whole copy goes to a device that keeps it for its owner.
   if (kind === 'cli' && id.includes(' /backup/relay')) return false;
   // Reading, but only a device with a key of its own opens it.

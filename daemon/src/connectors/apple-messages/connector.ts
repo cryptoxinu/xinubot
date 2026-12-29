@@ -88,8 +88,8 @@ export class TextConnector {
     this.#groups = undefined;
     const chats = await this.chats(a);
     if (chats.length >= MOST_CHATS) return;
-    const names = chats.flatMap(({ chat, name, group }) =>
-      group && name?.trim() ? [{ handle: chat, name }] : [],
+    const names = chats.flatMap(({ chat, name, group, ownerWrote, members }) =>
+      group && members.length > 1 && ownerWrote === true && name?.trim() ? [{ handle: chat, name }] : [],
     );
     this.#groups = { account: a.id, names };
   }

@@ -28,6 +28,7 @@ import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { takesPrivate } from './disclosure.ts';
 import { answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
+import { installedText, TEXT_WORK } from './text-work.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -78,8 +79,27 @@ export function judge(
   if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
   const isAgain = isSignedAgain(c);
-  if (own !== undefined && answerOf(c).answer === 'ordered')
-    return isAgain ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
+  const present = own !== undefined && answerOf(c).answer === 'ordered' ? own : null;
+  if (
+    isAgain &&
+    TEXT_WORK.open &&
+    !isLimited &&
+    c.send?.channel === 'text' &&
+    c.account?.kind === 'apple_messages' &&
+    c.a.tool === 'draft_message' &&
+    c.a.operation === 'send' &&
+    judged.decision.earlier.length === 0
+  ) {
+    const order = present ?? standingOrderOf(c, asking);
+    if (order !== null && installedText(c.t, c.run.id, c.send, order.message, c.a.payload, c.now) !== null)
+      return asOrdered(
+        c,
+        judged,
+        { ...order, signedText: true },
+        present === null ? 'order.routine' : 'order.session',
+      );
+  }
+  if (present !== null) return isAgain ? signedByApp(c, alone, present) : asOrdered(c, judged, present);
   if (isAgain) return alone;
   const standing = isLimited ? null : standingOrderOf(c, asking);
   return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');

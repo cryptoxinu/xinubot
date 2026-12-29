@@ -175,8 +175,8 @@ export function heldToDraft(
   effect: EffectSpec,
   o: Pick<SendIfParts, 'store' | 'clock' | 'drafts' | 'voices'>,
 ): EffectSpec {
-  const mustBeFree = (d: Draft): void => {
-    const kept = keptFor(d);
+  const mustBeFree = (d: Draft, a: Action): void => {
+    const kept = keptFor(d, d.channel === 'text' && a.facts.own?.signedText === true);
     if (kept !== null) throw new XinuError(kept.code, `only the owner may send this: ${kept.why}`);
   };
   return {
@@ -187,11 +187,11 @@ export function heldToDraft(
       const { id } = o.store().readTx((r) => draftOfAction(r, o.drafts(), a.id));
       const look = (): Promise<void> => o.voices().look(id);
       await inTime(o.clock, look, () => new Unread());
-      o.store().readTx((r) => mustBeFree(draftOfAction(r, o.drafts(), a.id)));
+      o.store().readTx((r) => mustBeFree(draftOfAction(r, o.drafts(), a.id), a));
     },
     still(r, a) {
       effect.still?.(r, a);
-      if (!byOwner(a)) mustBeFree(draftOfAction(r, o.drafts(), a.id));
+      if (!byOwner(a)) mustBeFree(draftOfAction(r, o.drafts(), a.id), a);
     },
   };
 }
@@ -460,7 +460,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
 
     const made = change(noted, (t, d): { id: string } | Came => {
       // Another draft for the same conversation, or a message in it, can have come since.
-      const kept = keptFor(d);
+      const kept = keptFor(d, d.channel === 'text' && decision.own?.signedText === true);
       if (kept !== null) return { came: not(kept.code, kept.why) };
       // What the card cannot show whole is not sent for anybody.
       if (!o.drafts().shows(t, d, text))

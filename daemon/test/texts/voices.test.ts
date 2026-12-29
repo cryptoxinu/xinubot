@@ -21,9 +21,12 @@ const threadOf = (x: TextParts, chat: string): ThreadRef => ({ channel: 'text', 
 test('texts.groups: a name belongs to its chat, and both count after a rename', async (t) => {
   const { texts, connector, account } = await textParts(t);
   const a = connector.row(account);
-  const choir = texts.chat([NORA, KIM], { name: 'Choir' });
-  const chess = texts.chat([NORA, LEE], { name: 'Chess' });
+  const choir = texts.chat([NORA, KIM], { name: 'Choir', ownerWrote: true });
+  const chess = texts.chat([NORA, LEE], { name: 'Chess', ownerWrote: true });
   texts.chat([KIM], { name: 'Choir' });
+  texts.chat([NORA], { name: 'Nora' });
+  const planted = texts.chat([KIM, LEE], { name: 'Nora', ownerWrote: false });
+  texts.says(planted, 'Hello', { sender: KIM });
   await connector.readGroupNames(a);
   assert.deepEqual(connector.groupNames(account), [
     { handle: choir.chat, name: 'Choir' },

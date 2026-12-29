@@ -68,7 +68,7 @@ const channelsOf = (c: Case): Known[] =>
 
 /** The group of texts that an act writes into, and its name. Slack and mail say in the act itself who gets it. */
 export function groupOf(c: Case): { id: string; name: string | null; members: string[] } | null {
-  if (c.send?.channel !== 'text' || c.send.participants.length < 2) return null;
+  if (c.send?.channel !== 'text' || (c.send.participants.length < 2 && c.a.textGroup !== true)) return null;
   const { account, chat, participants } = c.send;
   const id = handleOf(chat);
   const all = namesRule(findAccount(c.t, account)?.kind ?? '')?.(c.t, account) ?? [];

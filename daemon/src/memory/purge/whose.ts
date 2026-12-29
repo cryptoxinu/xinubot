@@ -210,6 +210,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     /** `<errand>:<rev>:<field>` */
     'erl:': ofThread("SELECT thread_id FROM errands WHERE id = substr(?1, 1, instr(?1, ':') - 1)", 'key'),
     'aut:': automation,
+    'txo:': (x, key) =>
+      isIn(x, 'messageId', x.row('SELECT message_id FROM text_orders WHERE id = ?', key)?.['message_id']),
     'sto:': (x, key) => {
       const order = x.order(key);
       return (

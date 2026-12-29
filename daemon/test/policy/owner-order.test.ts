@@ -1006,6 +1006,11 @@ test('policy.owner: a group of texts is known by its name, and one that was rena
     const d = await judge(words, into(chat), yes(...who));
     return `${d.answer} ${d.rules[0]?.ruleId ?? ''}`;
   };
+  assert.match(
+    await go('Text +12125550101 and +12125550102 that we start at six', 'planted', ...members),
+    /^ask/,
+    'a chat named by somebody else cannot stand in for its two members',
+  );
   groups.push({ handle: 'chat-1', name: 'Choir' }, { handle: 'chat-2', name: 'Chess' });
   assert.equal(await go('Tell the choir that we start at six', 'chat-1', 'the choir'), 'allow order.session');
   assert.equal(model.last?.group, 'Choir');

@@ -39,6 +39,13 @@ export interface ThreadSource {
 /** Makes the target of a send. With none for a channel nothing can be drafted for it. */
 export interface TargetBuilder {
   channel: Channel;
+  /** Offer a signature for resolved recipients before composition, without letting the draft go. */
+  resolved?(
+    target: SendTarget,
+    by: { runId: string; stepId: string },
+    brief: string,
+    verbatim: string[],
+  ): Promise<void>;
   build(
     account: Account,
     to: Recipient[],

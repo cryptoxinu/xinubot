@@ -24,6 +24,9 @@ import { TextCodes } from './codes.ts';
 import { TextConnector } from './connector.ts';
 import { textDescriptor } from './descriptor.ts';
 import { APPLE_MESSAGES, membersDigest, people } from './members.ts';
+import { TEXT_WORK } from '../../policy/text-work.ts';
+import { mountOrders, orderJobs } from './order-routes.ts';
+import { resolved } from './orders.ts';
 import { lookForHandoffs } from './seen.ts';
 import { TextSender, textFacts, textSubjects } from './send.ts';
 import { TextSource } from './source.ts';
@@ -48,10 +51,12 @@ export function registerTextSignature(): void {
  * on, and a text opens in the owner's own Messages instead. Each text is signed by itself.
  */
 export function appleMessagesModule(): DaemonModule {
+  let start: (() => () => void) | undefined;
+  let stop: (() => void) | undefined;
   return {
     name: 'apple-messages',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'helper', 'handoffs'],
+    requires: ['policy', 'ownerOrder', 'toolRegistry', 'redactor', 'helper', 'handoffs'],
     wants: ['connections', 'refusedSearches', 'people'],
     wire(h) {
       const { clock } = h;
@@ -73,14 +78,28 @@ export function appleMessagesModule(): DaemonModule {
       registerAccountTool(APPLE_MESSAGES, TEXTS_TOOL);
       registerTriggerSource('message:apple_messages', new TextSource({ clock, store, texts, mask }));
 
-      registerSender(APPLE_MESSAGES, new TextSender({ store, helper, texts }));
+      registerSender(APPLE_MESSAGES, new TextSender({ store, helper, texts, clock }));
       registerNames(APPLE_MESSAGES, (_, account) => texts.groupNames(account));
       registerSendFacts(APPLE_MESSAGES, textFacts({ store, texts }));
       registerSubjectRule('draft_message', 'send', APPLE_MESSAGES, textSubjects);
       registerTextSignature();
       const voices = { clock, store, texts, mask };
       registerThreadSource(APPLE_MESSAGES, textThreads(voices));
-      registerTargetBuilder(APPLE_MESSAGES, textTargets(voices));
+      const targets = textTargets(voices);
+      mountOrders(h);
+      if (TEXT_WORK.open) {
+        const jobs = orderJobs(h, texts);
+        start = jobs.start;
+        registerSystemJob('texts.orders', 'every@1m', jobs.update);
+        targets.resolved = async (target, by, brief, verbatim) => {
+          try {
+            await resolved(h, texts, target, by, brief, verbatim);
+          } catch (e) {
+            h.log.error('texts.offer', e, { run: by.runId });
+          }
+        };
+      }
+      registerTargetBuilder(APPLE_MESSAGES, targets);
       registerSampleSource(APPLE_MESSAGES, textSamples(voices));
       registerDesktopTarget(APPLE_MESSAGES, async ({ id }, to): Promise<SendTarget | null> => {
         const [chat, ...more] = await texts.with(texts.row(id), to);
@@ -95,6 +114,15 @@ export function appleMessagesModule(): DaemonModule {
       registerSystemJob('texts.handoffs', 'every@1m', () =>
         lookForHandoffs({ store, texts, handoffs: () => h.port('handoffs'), log }),
       );
+    },
+    work() {
+      stop ??= start?.();
+      return Promise.resolve();
+    },
+    stop() {
+      stop?.();
+      stop = undefined;
+      return Promise.resolve();
     },
   };
 }
