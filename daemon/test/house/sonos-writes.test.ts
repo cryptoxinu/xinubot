@@ -18,11 +18,14 @@ function rooms() {
   const sonos = new Sonos(clock, () => [...excluded]);
   const writes: string[] = [];
   const on: { ask?: (action: string, ref: string) => void } = {};
-  const ask: AskPlayer = (ref, { soap }, what) => {
+  const ask: AskPlayer = async (ref, { soap, checks = [], beforeSend }, what) => {
     const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
+    // The way to a speaker reads these in the turn of the write.
+    for (const { question, accept } of checks) await accept(await ask(ref, question, 'question'));
+    beforeSend?.();
     if (what === 'act') writes.push(action);
     on.ask?.(action, ref);
-    return Promise.resolve(home.answer(ref, action, soap?.body ?? ''));
+    return home.answer(ref, action, soap?.body ?? '');
   };
   const act = async (value: Value, ref = kitchen.ref, request = {}) => {
     const done = sonos.act(ask, {

@@ -37,6 +37,7 @@ import { mailModule } from './connectors/mail/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
+import { xModule } from './connectors/x/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
 import { mcpModule } from './mcp/module.ts';
@@ -92,6 +93,7 @@ import { vaultUseModule } from './vault/use/module.ts';
 import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
 import { voicesModule } from './voices/module.ts';
+import { waysModule } from './ways/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -299,6 +301,8 @@ export const modules = (o: {
           },
           // The owner's Slack workspaces (L22). Nothing of it is asked before the owner has signed in there.
           { module: slackModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's own account at X (L44). It is off until the owner signs in there.
+          { module: xModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]
@@ -348,6 +352,8 @@ export const modules = (o: {
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
+          // How the owner decides, read from what they do (L98), above memory and the parts that hold those acts.
+          { module: waysModule() },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

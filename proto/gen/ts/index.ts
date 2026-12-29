@@ -150,7 +150,7 @@ export type Effect = "read" | "internal_write" | "external_effect";
 
 export type Mode = "read_only" | "ask" | "run_everything";
 
-export type Channel = "mail" | "slack" | "text";
+export type Channel = "mail" | "slack" | "text" | "x";
 
 export type InputKind = "typed" | "spoken" | "pasted" | "quoted" | "attached";
 
@@ -340,10 +340,16 @@ export interface GrantErrand {
   submits: number;
 }
 
+export interface XPicture {
+  description: string;
+  madeWithAi: boolean;
+}
+
 export interface SignedAttachment {
   name: string;
   sha256: string;
   size?: number;
+  xPicture?: XPicture;
 }
 
 export interface MailReplyTo {
@@ -387,7 +393,30 @@ export interface TextTarget {
   attachments: SignedAttachment[];
 }
 
-export type SendTarget = MailTarget | SlackTarget | TextTarget;
+/** The post on X that is answered, and who wrote it, without the "@". */
+export interface XReplyTo {
+  postId: string;
+  author: string;
+}
+
+/** What only the owner does on X, with their own hand on X's own page: `follow` names a person without the "@", `like` a post. */
+export interface XByHand {
+  follow?: string;
+  like?: string;
+}
+
+/** One post on the owner's own account at X. `edits` is the version of an own post that is corrected. `follows` is the action of the post before it in a series: the id of that post does not exist yet when the owner signs. */
+export interface XTarget {
+  channel: "x";
+  account: string;
+  replyTo?: XReplyTo;
+  edits?: string;
+  follows?: string;
+  byHand?: XByHand;
+  attachments: SignedAttachment[];
+}
+
+export type SendTarget = MailTarget | SlackTarget | TextTarget | XTarget;
 
 export interface ActionContent {
   v: 1;
@@ -420,6 +449,27 @@ export interface ApprovalBody {
   deviceId: string;
   nonce: string;
   despite?: string[];
+}
+
+/** One send of a series: its action, and the digest of that action's `ActionContent`. */
+export interface SeriesMember {
+  actionId: string;
+  digest: string;
+}
+
+/** One yes to several sends, each once and in this order. A member that is changed, moved, added or taken out ends it for all that have not gone. Any other approval is of one action. */
+export interface SeriesApprovalBody {
+  v: 1;
+  kind: "approval_series";
+  seriesId: string;
+  members: SeriesMember[];
+  decision: "once";
+  expiresAt: number;
+  epoch: number;
+  policyVersion: number;
+  despite?: string[];
+  deviceId: string;
+  nonce: string;
 }
 
 /** A term of a mandate has mandateId. The fields that came with it are optional, so an older body keeps its bytes. */
@@ -1804,6 +1854,7 @@ export interface Action {
   id: ViewActionId;
   label: string;
   role?: "main" | "soft" | "quiet";
+  confirm?: boolean;
   does: Does;
 }
 
@@ -1876,6 +1927,8 @@ export interface VaultHint {
   brand?: string;
   ending?: string;
   doubtful?: boolean;
+  edge?: "sign" | "words";
+  reads?: "shorter" | "longer";
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -2438,7 +2491,7 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed";
 }
 
-/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is. */
 export interface HouseLimits {
   min?: number;
   max?: number;
@@ -3040,10 +3093,49 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone" | "public";
 
-/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
-export type ByHand = "messages" | "copy";
+/** `waits` has not gone, `going` is on its way, `unknown`: nobody knows whether it stands there. */
+export type XPostState = "waits" | "going" | "stands" | "unknown" | "refused";
+
+/** A link of the text, as it is written there and where it really leads. */
+export interface XLink {
+  text: string;
+  host: string;
+}
+
+/** One post exactly as it will stand. `length` counts as X counts. */
+export interface XPostView {
+  text: string;
+  length: number;
+  limit: number;
+  links: XLink[];
+  names: string[];
+  cashtags: string[];
+  state: XPostState;
+  url?: string;
+}
+
+/** The post that is answered or corrected, as X gave it: text from outside. */
+export interface XAnswered {
+  postId: string;
+  author: string;
+  text: string;
+}
+
+/** What a draft for X shows beside its text. `was` is the text that a correction replaces. `says`: what X would refuse or may refuse, and what holds it, in words for the owner. `priceMicro` is there from ten cents on. `mustLook`: the data are older than a restore or a way back, so nothing goes out on X until the owner has looked at the newest posts once (`POST /accounts/{id}/x-looked`). */
+export interface DraftOnX {
+  handle?: string;
+  posts: XPostView[];
+  answers?: XAnswered;
+  was?: XAnswered;
+  says: string[];
+  priceMicro?: number;
+  mustLook?: boolean;
+}
+
+/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `x` opens X's own page, filled in, the same way, `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
+export type ByHand = "messages" | "copy" | "x";
 
 /** One line for the owner about a flag, with the time, the bot or the figure it is about. */
 export interface DraftNote {
@@ -3106,6 +3198,7 @@ export interface DraftCard {
   warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
+  x?: DraftOnX;
   noGrant?: NoGrant;
   notes?: DraftNote[];
   facts?: DraftFact[];
@@ -4836,12 +4929,13 @@ export interface ViewActRequest {
   digest?: Sha256;
 }
 
-/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+/** Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits. */
 export interface ViewActAnswer {
   messageId?: MessageId;
   runId?: RunId;
   seq?: number;
   held?: ViewHeld;
+  fired?: string;
 }
 
 export interface ViewHeld {
@@ -4895,11 +4989,54 @@ export interface CardNotifyAnswer {
   sent: DeviceTime[];
 }
 
-/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name. */
+/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this, or, with `url`, X's own page at that address. `id` is the hand-off that `reported_sent` and `not_sent` name. */
 export interface HandoffAnswer {
   id: string;
   participants: string[];
   text: string;
+  url?: string;
+}
+
+/** Without `right` it only brings what is to be looked at. `right` is the owner's one word for the epoch that they saw; `there` names the drafts of it that stand on X already. */
+export interface XLookedRequest {
+  clientOpId: ClientOpId;
+  right?: XLookedRight;
+}
+
+export interface XLookedRight {
+  epoch: number;
+  there: DraftId[];
+  revs?: number[];
+  reviewId?: string;
+}
+
+export interface XNewestPost {
+  postId: string;
+  text: string;
+  at?: Millis;
+  url: string;
+  replyToPostId?: string;
+}
+
+export interface XOpenDraft {
+  draftId: DraftId;
+  rev?: number;
+  text: string;
+  at: Millis;
+  replyTo?: XReplyTo;
+  edits?: string;
+  newPost?: boolean;
+}
+
+/** `posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`. */
+export interface XLookedAnswer {
+  epoch: number;
+  looked: boolean;
+  posts?: XNewestPost[];
+  why?: string;
+  drafts: XOpenDraft[];
+  url: string;
+  reviewId?: string;
 }
 
 export interface PrepareRequest {
@@ -4929,6 +5066,20 @@ export interface PrepareAnswer {
   warnings?: string[];
   facts?: DraftFact[];
   grant?: GrantBody;
+  series?: PreparedSeries;
+}
+
+export interface PreparedPart {
+  actionId: ActionId;
+  content: ActionContent;
+  text: string;
+  digest: string;
+}
+
+/** Of a draft that goes out as several sends: all of them in their order, the first being `actionId` itself. The owner signs a `SeriesApprovalBody` of exactly these, and the decision goes to the first. */
+export interface PreparedSeries {
+  seriesId: string;
+  members: PreparedPart[];
 }
 
 /** deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card. */
@@ -6126,6 +6277,25 @@ export interface SystemBook {
   note: string;
 }
 
+/** A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back. */
+export interface SystemPagePlace {
+  name: string;
+  title: string;
+  step: string;
+  viewId?: ViewId;
+  removed?: boolean;
+  writtenAt?: Millis;
+}
+
+/** One page as the version in force has drawn it last. */
+export interface SystemPage {
+  name: string;
+  title: string;
+  digest: Sha256;
+  writtenAt?: Millis;
+  view?: View;
+}
+
 /** A system that a bot has built (L41). */
 export interface SystemView {
   bot: Slug;
@@ -6143,6 +6313,8 @@ export interface SystemView {
   inputs: string[];
   steps: SystemStep[];
   book?: SystemBook;
+  pages?: SystemPagePlace[];
+  closedBooks?: SystemBook[];
   canRollBack: boolean;
   threadId?: ThreadId;
   removedAt?: Millis;
@@ -6170,6 +6342,7 @@ export interface SystemAnswer {
 export interface SystemStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore";
+  evenSo?: boolean;
 }
 
 export interface SystemStateAnswer {
@@ -6696,6 +6869,58 @@ export interface AttentionLessRequest {
   clientOpId: ClientOpId;
   itemId: string;
   word: AttentionWord;
+}
+
+/** What the owner decides about, as the page "How I do things" shows it (R-695). */
+export type WayArea = "scheduling" | "spending" | "priorities" | "tone" | "asking";
+
+/** One way in which the owner decides. sure: they said it themselves, or how much stands behind it. */
+export interface WayRow {
+  key: string;
+  area: WayArea;
+  text: string;
+  evidence: string;
+  sure: "said" | "sure" | "likely";
+  lastAt: Millis;
+  removed: boolean;
+  hint?: string;
+}
+
+/** The week that begins at from, counted by code. */
+export interface WayWeek {
+  from: Millis;
+  sent: number;
+  unchanged: number;
+  suggested: number;
+  accepted: number;
+  asked: number;
+  askedTwice: number;
+}
+
+export interface WaysAnswer {
+  space: string;
+  off: WayArea[];
+  ways: WayRow[];
+  weeks: WayWeek[];
+  talk: "new" | "open" | "done";
+  past: "none" | "new" | "running" | "done";
+  threadId?: ThreadId;
+}
+
+export interface WaysQuery {
+  space: string;
+}
+
+/** key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches. */
+export interface WaysRequest {
+  clientOpId: ClientOpId;
+  space: string;
+  act: "correct" | "remove" | "restore" | "clear" | "area" | "talk" | "past";
+  key?: string;
+  text?: string;
+  area?: WayArea;
+  on?: boolean;
+  threadId?: ThreadId;
 }
 
 export interface AttentionLessAnswer {
@@ -7305,6 +7530,14 @@ export interface VaultUseRequest {
   cardId?: CardId;
 }
 
+/** Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way. */
+export interface VaultEdgeRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  reads: "shorter" | "longer";
+}
+
 export interface VaultPutBackAnswer {
   runId?: RunId;
 }
@@ -7710,11 +7943,12 @@ export interface UsageQuery {
   mandate?: string;
 }
 
-/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. */
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. `lost`: the owner has lost it, or somebody has it. What was done on it teaches nothing any more. */
 export interface RevokeRequest {
   clientOpId: ClientOpId;
   about?: WhoseDevice[];
   stop?: boolean;
+  lost?: boolean;
 }
 
 /** `vault`: so many things in the vault can be seen on this device alone. Without it the device that asks is not told: it is a command line, or the owner is still asked about it. */
@@ -9717,7 +9951,7 @@ export const EVENT_TYPES = ["thread.created","thread.updated","message.created",
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","notice_pending","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
-export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
+export type SignedBody = ApprovalBody | SeriesApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
 
 export type RouteId = keyof typeof ROUTES;
@@ -9861,6 +10095,7 @@ export const ROUTES = {
   "GET /systems/{bot}/{slug}": {"method":"GET","path":"/systems/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /systems/{bot}/{slug}/state": {"method":"POST","path":"/systems/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /systems/{bot}/{slug}/steps/{step}/run": {"method":"POST","path":"/systems/{bot}/{slug}/steps/{step}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /systems/{bot}/{slug}/pages/{page}": {"method":"GET","path":"/systems/{bot}/{slug}/pages/{page}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations/ready": {"method":"GET","path":"/automations/ready","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /automations/ready/{id}": {"method":"POST","path":"/automations/ready/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -9880,6 +10115,8 @@ export const ROUTES = {
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /ways": {"method":"GET","path":"/ways","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /ways": {"method":"POST","path":"/ways","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -9887,6 +10124,7 @@ export const ROUTES = {
   "POST /accounts/{id}/oauth/finish": {"method":"POST","path":"/accounts/{id}/oauth/finish","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /accounts/{id}/reauth": {"method":"POST","path":"/accounts/{id}/reauth","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /accounts/{id}/pause": {"method":"POST","path":"/accounts/{id}/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/x-looked": {"method":"POST","path":"/accounts/{id}/x-looked","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "GET /usage": {"method":"GET","path":"/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /models": {"method":"GET","path":"/models","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /prices": {"method":"GET","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -9952,6 +10190,7 @@ export const ROUTES = {
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/items/{id}/edge": {"method":"POST","path":"/vault/items/{id}/edge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /vault/items": {"method":"GET","path":"/vault/items","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

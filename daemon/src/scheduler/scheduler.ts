@@ -9,7 +9,7 @@ import { noteWrongClock } from '../engine/wrong-clock.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { Contexts } from '../runtime/context.ts';
-import type { EventRow, OwnerStateRow, Tx } from '../store/index.ts';
+import { type EventRow, type OwnerStateRow, type Tx, openOf } from '../store/index.ts';
 import { type Automation, type AutomationId, isTimed, nameOf } from './automation.ts';
 import { WAIT_MS, askSections, isGathering } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
@@ -155,6 +155,16 @@ export class Scheduler {
     this.#stopWork();
     await Promise.all([...this.#work.values()].map((w) => w.ended.promise));
     await this.#p.runLog.close();
+  }
+  /** Of these nothing waits or works any more: a script ends with this commit, and what it finds is not looked at. */
+  drop(t: Tx, those: readonly AutomationId[], reason: string): void {
+    const open = those.flatMap(({ bot, slug }) =>
+      occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'due'", [bot, slug]),
+    );
+    for (const o of open) move(this.#p, t, o.id, 'skipped', { reason });
+    openOf(t).afterCommit.push(() => {
+      for (const o of open) this.#work.get(o.id)?.abort.abort();
+    });
   }
   /** What is at work here ends without a word, and begins again later. */
   #stopWork(): void {

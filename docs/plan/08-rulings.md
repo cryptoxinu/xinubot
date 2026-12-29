@@ -1300,19 +1300,30 @@ The rest of the same rule (CHANGES 1391):
 1. **Answers of the weather and of places** are kept for each audience, as pages and searches are. A usual town that is
    named in a private talk is used there and becomes nobody's usual town.
 2. **A mandate has the audience of the talk that asked for it:** its purpose, its terms, its use, its end and every
-   question about it. It covers only work of that audience. A sheet that a private talk changes is of that talk from then
-   on, and "From now on" in a private talk makes a sheet of its own.
+   question about it. It covers only work of that audience. A private talk that changes a shared sheet makes a mandate of
+   its own, for its own work; the shared terms stay with the shared work (CHANGES 1412). "From now on" in a private talk
+   makes a sheet of its own. A card offers sheets of one audience alone.
 3. **Counts and files.** What a device counts of a bot is what it may open. A file under `home/` that belongs to private
    work, its history and its Undo are for the device of that work, also after the work was opened to all.
 4. **The brief is shared, so private work is never in it.** Private work that is set to `brief` reports in its own talk.
-5. **A device that is removed or paired anew.** Its private work pauses, and does not start again by itself. The devices
-   that are left get one card in all, which says only that private work of a removed device is paused, and offers to end
-   it. Ending it takes away that work and the mandates of it. Nothing of it is opened to another device.
+5. **A device that is removed or paired anew.** Its private work ends at once where it is at work or waits: runs, scripts,
+   errands, and acts that nobody has let go yet. An act that has gone out keeps its honest end. The rest pauses, and does
+   not start again by itself. The devices that are left get one card in all, which says only that private work of a removed
+   device is paused, or that something is still allowed there, and offers to end it. Ending it takes away that work and the
+   mandates of it, and never a mandate that shared work stands on. Nothing of it is opened to another device.
 6. **A short name that is taken** by work that the asking device may not see is no refusal and is not spoken of: the new
-   work takes another free name, the same one each time.
+   work takes another free name, the same one each time. Nothing that a talk may not know of is written over from there.
+7. **What is allowed there** (CHANGES 1412). Another device is told of a private mandate only that there is one, and can
+   end all of it: not how much it allows, how often it was used, until when, or why it rests. What was refused in a private
+   talk is not on its list. What a private talk uses of a shared "From now on" counts for all, and nothing says where.
+8. **Bots, rules and a purge** (CHANGES 1412). A bot in a shared talk neither lists, reads nor exports a file of private
+   work. A change of a bot's rights names to a device only the work that it may see; private work that the change touches
+   pauses, and asks in its own talk. A purge shows and takes nothing that is kept from the asking device, and every kind of
+   thing that it can name has a rule for that.
 
 Tests: `desk.audience`, `lookups.private`, `private.*`, `mandate.private`, `mandate.daemon_private`,
-`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`.
+`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`, `apart.*`, `removed.*`,
+`house.rules.apart`, `purge.private`.
 
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
@@ -7890,18 +7901,21 @@ L42e builds and measures it; every lane holds it.
    owner's Send sends an answer there, and the card quotes the question. The question is a card of its own, one for each
    conversation, and an urgent notice that can be answered on a locked phone once it is unlocked. What the owner types
    there is sent to who asked, in the conversation where they asked, word for word and with no signature block, after the
-   usual time to undo. That answer needs no signature, because a notice cannot sign: the action is authorised by
-   `answer:<card>`, and in the last moment before it leaves, the policy checks that the words are those on the card,
-   that a phone or Mac of the owner gave them, that they go to that conversation, and that the card has sent nothing yet.
-   It passes only the rules that want the owner to see who gets a message; every other rule keeps it on its card, and the
-   owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in the time to undo keeps it as well, and they are told at once.
-   "Take over" keeps every draft of a bot in that conversation back for 7 days or until the owner sends one there.
-   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits; each
-   further message, and one whose asker gets nothing from it, tells it by its own card, at any hour. Once the owner has
-   answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its conversation is read again,
-   and it goes once (`release`): at once after an answer through Xinu Bot, else within 5 minutes. One that a rule keeps, that
-   says nothing new to what was written since, or that has waited for 24 hours stays on its card, and the owner is told once
-   (`draft_not_sent`). One that waits holds no other draft. The question is read in English alone.
+   usual time to undo. Of several people in a mail thread it goes to the writer of that mail alone, also when they got
+   only a copy or the draft goes to somebody else, and the card names them. That answer needs no signature, because a
+   notice cannot sign: the action is authorised by `answer:<card>`, and in the last moment before it leaves, the policy
+   checks that the words are those on the card, that a phone or Mac of the owner gave them, that they go to that
+   conversation, and that the card has sent nothing yet. It passes only the rules that want the owner to see who gets a
+   message; every other rule keeps it on its card, and the owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in
+   the time to undo keeps it as well, and they are told at once. "Take over" keeps every draft of a bot in that
+   conversation back for 7 days or until the owner sends one there.
+   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits, for as
+   long as one does; each further message, and one whose asker gets nothing from it, tells it by its own card, at any
+   hour. Once the owner has answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its
+   conversation is read again, and it goes once (`release`): at once after an answer through Xinu Bot, else within 5
+   minutes. One that a rule keeps, that says nothing new to what was written since, or that has waited for 24 hours stays
+   on its card, and the owner is told once (`draft_not_sent`). One that waits holds no other draft. The question is read
+   in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -8312,7 +8326,8 @@ Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
 
-1. A run that the device began goes on, so that work is not lost. It goes on without "run everything": what would have
+1. A run that the device began goes on, so that work is not lost, unless it is of a talk that is private to that device,
+   where nobody could read, answer or stop it (R-127, point 5). It goes on without "run everything": what would have
    passed by that choice asks, and the question goes to the owner's other devices. The same holds for full access, and for
    every run below that one, whoever signed the choice.
 2. The page that removes a device offers "Also stop what it began". The box is ticked beforehand when the reason is a lost
@@ -10806,6 +10821,38 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
+
+1. **Only their own acts teach**: an answer on a card, a signature, a press on Undo, a send, from a device in their hand. No
+   text by others does, no act of a bot alone, and nothing in a chat that is private to a device. No model reads anything
+   for it. What they did on an old phone holds when it is put away, and ends when it is removed as lost.
+2. **A way is worked out, not stored.** Code reads the rows that hold the acts of the last 180 days each time. So a purge, a
+   forgetting, a device that was not theirs and a restore need no second place to reach, and new acts change or end a way
+   by themselves. Only what no row holds is kept beside: that Undo was pressed, what the owner said of a way or an area,
+   what a run was given, how fast a past mail was answered, whether an answer is everyday. Those are ids, codes and
+   numbers.
+3. **What they say of it is a fact of theirs** in memory, under the key of the way, and wins over what the acts show.
+4. **The keys are a fixed list in code**: times, lengths, days, prices, answers to a person, the length of messages, what is
+   said yes or no to. Nothing can be concluded about health, beliefs or the like, as there is no key for it.
+5. **Thin evidence says nothing.** Evidence that goes two ways leads to one question, once for each key.
+
+**R-696. A learned way never gives a right (L98).**
+
+1. What is sent, paid, deleted, signed or shown to others stays with the policy engine and the owner's signatures. Nothing in
+   `policy/` reads a way, and no card is left out for one.
+2. A way can say that the owner always says yes. It then names "From now on", which they sign themselves.
+3. A way stays in its space, and one about a person comes up only in a task that names that person.
+4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area. What is
+   removed or off reaches no run on any road: not as a way, not as an answer of before, not by a search of memory.
+5. An order stands above every way. A way fills in what the order leaves open; it never holds back what they ask for, and
+   nobody is sent to ask because nothing is known.
+6. **An answer goes to another bot only for a reason.** It is an option of its card and says nothing sensitive, or the
+   reading that a message gets anyway says in a field of its own that the owner's words are everyday and about the task. No
+   list of words decides that. In doubt, or without a reading, it stays with the bot that asked. "Only you" (R-291) and
+   what memory keeps for some bots win over everything. No standing order covers that such words go to somebody else.
+
+*Tests:* `ways.*`, `capture.on_cards`, `policy.owner_words`, `daemon.ways`, `daemon.ways_everyday`.
 
 **R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
 record of the sweep is in `does-as-told.md`.
