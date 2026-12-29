@@ -114,8 +114,8 @@ export function keptByOwner(r: Reader, d: Draft, runId: string, order: OrderAnsw
   if (order.answer !== NOBODY.answer) return order.answer === 'ordered' ? null : 'not_ordered';
   // It was written to be looked at. The bot may say that they want it sent only when they have spoken since, and when no
   // text of somebody else came with it that could have said so in their place (R-700).
-  const { shown, afterOwn } = d.context;
-  if (shown !== undefined && !spokeAlone(r, runId, shown, 'talk')) return 'shown';
+  const { shownAtEvent, afterOwn } = d.context;
+  if (shownAtEvent !== undefined && !spokeAlone(r, runId, shownAtEvent, 'talk')) return 'shown';
   // Without a word of the owner nobody has asked for a second one.
   return afterOwn === true && ownerWords(r, runId) === '' ? 'after_own' : null;
 }

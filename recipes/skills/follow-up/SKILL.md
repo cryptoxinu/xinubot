@@ -1,6 +1,6 @@
 ---
 name: follow-up
-description: Who has not answered, and a short reminder to each.
+description: Who has not answered, and a reminder.
 metadata:
   xinu-when: 'who still owes me an answer; I never heard back from them; chase them up about my mail; nudge the people who did not reply; which of my requests are still unanswered'
   xinu-not-for: 'remind me at six; answer this mail; reply with yes; did somebody write; what do I still have to do; send it now'

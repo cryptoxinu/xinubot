@@ -60,6 +60,7 @@ export const FILES = [
   ['.', 'recipes/skills'],
   ['.', 'recipes/trackers'],
   ['.', 'recipes/voices'],
+  ['.', 'recipes/wiki'],
 ] as const;
 
 /** What each release told the owner. The page of the updates shows it, also of one that they have skipped. */

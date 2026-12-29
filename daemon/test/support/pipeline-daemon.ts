@@ -133,6 +133,10 @@ export async function pipelineDaemon(
       await d.waited(AFTER_MEETING);
       await until('the calendar was looked at', () => calendarAt() > before, 60_000);
       await d.waited(CAUGHT_UP);
+      // The scheduler can arm its next minute check after waited has taken its timer snapshot.
+      // Let that pass finish, then reach the check on the daemon clock before waiting for real I/O.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await d.waited(MINUTE + 1000);
       await base.quiet();
     },
     async row(contact) {
