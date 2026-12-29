@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  symlinkSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
@@ -280,4 +288,79 @@ test('files.rename: forty scans in one move and one Undo, conflicting names stay
   assert.equal(notices(d, 'files_changed').length, 1);
   await undoes(d);
   for (const [i, pair] of pairs.entries()) assert.equal(readFileSync(pair.from, 'utf8'), String(i));
+});
+
+test('folder mentions need the signed space, the same file version and a current grant', async (t) => {
+  const { folder, path } = plan(t);
+  const d = await wholeDaemon(t, [], { swap: onOneDisk });
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const other = join(folder, 'other.txt');
+  writeFileSync(other, 'two');
+  linkSync(other, join(folder, 'twin'));
+  symlinkSync(path, join(folder, 'alias'));
+  const list = async (space: string) =>
+    (await d.phone.call('GET', '/folders?space=' + space))['files'] as JsonObject[];
+  assert.deepEqual(await list('work'), []);
+  const names = await list('personal');
+  assert.deepEqual(
+    names.map((n) => n['file']),
+    ['plan.md'],
+  );
+  const id = String(names[0]?.['folderId']);
+  const q = '/folders?space=personal&folderId=' + id + '&version=' + String(names[0]?.['version']) + '&file=';
+  const get = () => d.phone.call('GET', q + 'plan.md');
+  assert.equal((await get())['chunk'], Buffer.from('old\n').toString('base64'));
+  await assert.rejects(d.phone.call('GET', q + 'alias'));
+  writeFileSync(path, 'new bytes');
+  await assert.rejects(get());
+  await d.phone.change('POST', '/folders/' + id + '/close', {});
+  assert.deepEqual(await list('personal'), []);
+});
+
+test('folder choice and signature both count, including for edits and Undo', async (t) => {
+  const { folder, path, change, text } = plan(t);
+  const { hostOfFiles, oneDisk } = await import('../support/mac-disk.ts');
+  const { coreToolsModule } = await import('../../src/tools/core-tools.ts');
+  const { trashIn } = await import('../support/open-folder.ts');
+  const folderId = 'fld_0123456789ABCDEFGHJKMNPQRS';
+  let live = true;
+  let writesMade = 0;
+  const helper = hostOfFiles({
+    'files.list': ({ place }) =>
+      place
+        ? { entries: [{ path: 'plan.md', size: 4, modifiedAt: 1, kind: 'file' }] }
+        : { folders: live ? [{ path: folder, folderId, access: 'write' }] : [] },
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1 }),
+    'files.read': ({ place }) => {
+      assert.deepEqual(place, { folderId, relPath: 'plan.md' });
+      const data = readFileSync(path);
+      return { data: data.toString('base64'), size: data.length, sha256: sha256(data) };
+    },
+    'files.write': ({ place, data, expectedSha256 }) => {
+      assert.deepEqual(place, { folderId, relPath: 'plan.md' });
+      assert.equal(expectedSha256, sha256(readFileSync(path)));
+      writeFileSync(path, Buffer.from(data, 'base64'));
+      writesMade++;
+      return { created: false, sha256: sha256(readFileSync(path)) };
+    },
+  });
+  const d = await wholeDaemon(t, [writes(change), says('Done.')], {
+    swap: (m, root) =>
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, volumes: oneDisk(), helper, toTrash: trashIn(root) })
+        : m,
+  });
+  await d.host.need('core-tools');
+  const list = async () => (await d.phone.call('GET', '/folders?space=personal'))['files'] as JsonObject[];
+  assert.deepEqual(await list(), []);
+  await openFolder(d, folder);
+  assert.equal((await list()).length, 1);
+  assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'succeeded');
+  assert.equal(text(), 'new\n');
+  await undoes(d);
+  assert.equal(text(), 'old\n');
+  assert.equal(writesMade, 2);
+  live = false;
+  assert.deepEqual(await list(), []);
 });

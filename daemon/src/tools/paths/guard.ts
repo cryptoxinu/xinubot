@@ -12,6 +12,8 @@ export interface Resolved {
   real: string;
   zone: PathZone;
   folderId?: string;
+  hostChoice?: string;
+  relPath?: string;
   /** In the workspace: the path from its root, as `files/notes.txt`. */
   inWorkspace?: string;
 }
@@ -50,7 +52,16 @@ export class FileGuard implements PathGuard {
   }
 
   resolve(input: string, runId: string): Resolved {
-    return this.zoneOf(realPath(this.#whole(input, runId), input), runId);
+    const raw = this.#whole(input, runId);
+    const real = realPath(raw, input);
+    if (
+      (real !== withoutEnd(raw) || raw.split('/').includes('..')) &&
+      this.#layers(this.#spaceOf(runId)).some(
+        (l) => l.folder?.hostChoice && (isIn(raw, l.path) || isIn(real, l.path)),
+      )
+    )
+      throw new XinuError('permission_missing', 'Use the file itself in the chosen folder.');
+    return this.zoneOf(real, runId);
   }
 
   isLink(input: string, runId: string): boolean {
@@ -82,7 +93,17 @@ export class FileGuard implements PathGuard {
         'policy_blocked',
         `the folder ${label} belongs to another space, or the owner has to open it again`,
       );
-    return { real, zone: folder.access === 'write' ? 'folder_write' : 'folder_read', folderId: folder.id };
+    if (folder.hostChoice) {
+      const s = lstatSync(real, { throwIfNoEntry: false });
+      if (s && (s.isSymbolicLink() || (s.isFile() && s.nlink !== 1)))
+        throw new XinuError('permission_missing', 'Use a file with one name in the chosen folder.');
+    }
+    return {
+      ...(folder.hostChoice && { hostChoice: folder.hostChoice, relPath: relative(folder.path, real) }),
+      real,
+      zone: folder.access === 'write' ? 'folder_write' : 'folder_read',
+      folderId: folder.id,
+    };
   }
 
   holdsClosed(real: string, runId: string): boolean {

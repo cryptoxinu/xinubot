@@ -90,7 +90,7 @@ export const foldersAt = (r: Reader, path: string, space: string): { id: string;
   r
     .prepare(
       `SELECT id, access FROM folders
-       WHERE path = ? AND space = ? AND revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id`,
+       WHERE path = ? AND space = ? AND revoked_at IS NULL ORDER BY id`,
     )
     .all([path, space])
     .map((row) => ({ id: String(row['id']), access: String(row['access']) }));

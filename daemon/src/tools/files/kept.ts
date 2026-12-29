@@ -15,6 +15,7 @@ import { type PathGuard, isIn } from '../paths/guard.ts';
 import { pathError } from '../paths/open.ts';
 import { folded } from '../paths/sensitive.ts';
 import { removeTree } from './copy-tree.ts';
+import { type FileHost, placeOf } from './host-folder.ts';
 import { sha256 } from './hash.ts';
 import {
   KEPT_DAYS,
@@ -119,11 +120,12 @@ const rowOf = (r: Record<string, unknown>): Row => ({
 const canGoBack = (r: Row): boolean => r.state === 'written' || r.state === 'crossed' || r.state === 'undo';
 
 export interface KeeperParts {
+  host?: FileHost;
   store: () => Store;
   blobs: () => BlobStore;
   clock: Clock;
   log: Logger;
-  folders: Pick<Folders, 'list' | 'isAway'>;
+  folders: Pick<Folders, 'list' | 'isAway' | 'refresh'>;
   guard: Pick<PathGuard, 'resolve'>;
   toTrash: ToTrash;
   publish: Publish;
@@ -226,7 +228,20 @@ export class KeptFiles {
       (r) => r.movedTo === path && isThing(path, r.thingId),
     );
     try {
-      await replaceOwn(path, next, { ...o, publish: this.#p.publish });
+      if (o.row.folderId.startsWith('fld_H')) {
+        const at = this.#p.guard.resolve(path, o.row.runId);
+        if (!this.#p.host || at.folderId !== o.row.folderId || at.zone !== 'folder_write')
+          throw new XinuError('permission_missing', 'This folder is closed.');
+        o.mayGo?.();
+        await this.#p
+          .host()
+          .call('files.write', {
+            place: placeOf(at),
+            data: Buffer.from(next).toString('base64'),
+            expectedSha256: o.old,
+          });
+        o.isOut(true);
+      } else await replaceOwn(path, next, { ...o, publish: this.#p.publish });
     } catch (e) {
       const savedAs = e instanceof XinuError ? e.details?.['savedAs'] : undefined;
       if (typeof savedAs === 'string') this.#p.store().tx((t) => void sayBoth(t, o.row, savedAs));
@@ -534,6 +549,7 @@ export class KeptFiles {
    * reached now stays asked for.
    */
   async #putBack(askedAt: number): Promise<void> {
+    await this.#p.folders.refresh?.();
     for (const row of this.#where('asked_at IS NOT NULL')
       .filter((r) => r.askedAt === askedAt)
       .toReversed()) {

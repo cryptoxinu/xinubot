@@ -25,6 +25,7 @@ export async function lookAt(
   path: string,
   ctx: InRun & Pick<ToolContext, 'approved'>,
 ): Promise<Resolved> {
+  await p.folders.refresh?.();
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
   if (!isFree(at) && ctx.approved?.target['path'] !== at.real)
@@ -40,10 +41,13 @@ export async function readFacts(
 ): Promise<ActionFacts> {
   const none = { subject: null, risks: [], account: null, machine: 'host' };
   if (isDigest(path)) return { ...none, target: { file: path }, payload: bytes('') };
+  await p.folders.refresh?.();
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
   try {
-    statSync(at.real);
+    if (at.hostChoice && p.host)
+      await p.host().call('files.stat', { place: { folderId: at.hostChoice, relPath: at.relPath ?? '' } });
+    else statSync(at.real);
   } catch (e) {
     throw pathError(e, path);
   }

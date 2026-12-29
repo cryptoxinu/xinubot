@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { fromHost, placeOf } from './host-folder.ts';
+import { existsSync, lstatSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
@@ -68,7 +69,12 @@ export async function planChange(
   const at = writable(p, args.path, ctx.runId);
   if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp')
     throw new XinuError('invalid_argument', `${args.path} is a folder; name a file in it`);
-  const now = await present(at.real);
+  const now =
+    at.hostChoice && p.host
+      ? existsSync(at.real)
+        ? { ...(await fromHost(p.host, placeOf(at))), mode: lstatSync(at.real).mode }
+        : null
+      : await present(at.real);
   if ('edits' in args && now === null) throw new XinuError('not_found', `there is nothing at ${args.path}`);
   requireUnchanged(now, args.expectedSha256, args.path);
   const before = now === null ? null : textOf(now.data);
@@ -183,6 +189,8 @@ export async function makeChange(
   const replaced = isChanged && c.at.inWorkspace === undefined ? c.before : null;
   const keeps =
     isChanged && (saysKept(allowed) || (replaced !== null && p.kept.hasRoomFor(replaced.data.length)));
+  if (c.at.hostChoice && (!c.isKept || c.next.length > 1048576 || (c.before?.data.length ?? 0) > 1048576))
+    throw new XinuError('conflict', 'This change cannot be kept for Undo.');
   const hold = holdOf(p, [c.at], ctx);
   const mayGo = (): void => {
     requireGoing(ctx);
@@ -193,7 +201,7 @@ export async function makeChange(
     mayGo();
     if (c.at.inWorkspace !== undefined || folderId === undefined)
       await replaceFile(path, c.next, { old: c.old, folders: true });
-    else if (keeps) await p.kept.replace({ ...own, folderId });
+    else if (keeps || c.at.hostChoice) await p.kept.replace({ ...own, folderId });
     else await p.kept.write({ ...own, folderId });
   } finally {
     hold.release();

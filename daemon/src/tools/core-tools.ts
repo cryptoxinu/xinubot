@@ -24,6 +24,7 @@ import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import type { StoreAccess } from '../policy/facts.ts';
 import { type RouteInput, mount } from '../routes.ts';
+import { mountFolderFiles } from './files/choices.ts';
 import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.ts';
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
@@ -77,6 +78,7 @@ export function coreToolsModule(o: {
     wire(h) {
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
       const folders = new StoredFolders({
+        ask: async () => (await host().call('files.list', {})).folders ?? [],
         ...{ read, clock: h.clock, dataRoot: o.folder },
         tell: () => h.optional('hostRules')?.tell(),
       });
@@ -93,7 +95,7 @@ export function coreToolsModule(o: {
       const host = (): Pick<Helper, 'call'> => o.helper ?? h.port('helper');
       const keeper = new KeptFiles({
         ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
-        ...{ folders, guard, toTrash, folder: join(o.folder, 'kept') },
+        ...{ host, folders, guard, toTrash, folder: join(o.folder, 'kept') },
         async publish(p) {
           try {
             await host().call('system.file_publish', { ...p });
@@ -113,6 +115,7 @@ export function coreToolsModule(o: {
       const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
       const placeOf = placeFinder({ diskOf, ask });
       const parts: FileParts = {
+        host,
         ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, placeOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
         addresses: (threadId) =>
@@ -125,6 +128,7 @@ export function coreToolsModule(o: {
       h.provide('workspace', workspaces);
       h.provide('downloads', new Downloads(join(o.folder, 'quarantine')));
       h.provide('pathGuard', guard);
+      mountFolderFiles(folders, host, o.folder);
       h.provide('folders', folders);
       given = folders;
       h.provide('fileParts', parts);
@@ -177,10 +181,17 @@ export function coreToolsModule(o: {
         if (first === undefined) throw new XinuError('invalid_argument', 'it names no file');
         return found.find((x) => x.access !== 'only_owner') ?? first;
       });
-      registerFolderPlace(async (path) => {
+      registerFolderPlace(async (path, choice) => {
+        const picked = (await folders.choices()).find(
+          (c) => c.path === path && (choice === undefined || c.folderId === choice),
+        );
         // The folder itself counts, too: what it is called, and what a service left in it.
         const place = await placeOf(join(path, 'a file'));
-        return { place: place.state, ...(place.state === 'copied' ? { copiedBy: place.by } : {}) };
+        return {
+          ...(picked && { hostChoice: picked.folderId }),
+          place: place.state,
+          ...(place.state === 'copied' ? { copiedBy: place.by } : {}),
+        };
       });
       onNoticeAction(
         CHANGED,
@@ -209,7 +220,8 @@ export function coreToolsModule(o: {
         }),
       );
     },
-    work(h) {
+    async work(h) {
+      await given?.refresh?.();
       // The end of a device or of its key takes its signature from the folders that it opened.
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'device.changed')) given?.changed();

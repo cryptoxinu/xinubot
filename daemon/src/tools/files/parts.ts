@@ -1,5 +1,6 @@
 import { isAbsolute, normalize } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Helper } from '../../helper/client.ts';
 import { XinuError } from '../../errors.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import type { KnownFile } from '../../store/file-records.ts';
@@ -18,6 +19,7 @@ import type { ToTrash } from './trash.ts';
 
 /** What the file tools, the cards and the shell share. */
 export interface FileParts {
+  host?: () => Pick<Helper, 'call'>;
   guard: PathGuard;
   folders: Folders;
   workspaces: Workspace;

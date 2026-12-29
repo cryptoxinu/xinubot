@@ -86,6 +86,19 @@ function mountsOf(p: FileParts, ids: readonly string[], space: string): Folder[]
   const own = p.folders.list(space);
   return [...new Set(ids)].map((id) => {
     const folder = own.find((f) => f.id === id);
+    if (
+      folder &&
+      p.folders
+        .layers(space)
+        .some(
+          (l) =>
+            l.folder?.hostChoice &&
+            (l.path === folder.path ||
+              l.path.startsWith(folder.path + '/') ||
+              folder.path.startsWith(l.path + '/')),
+        )
+    )
+      throw new XinuError('permission_missing', 'Use the file tools for this folder.');
     if (folder !== undefined) return folder;
     const known = own.map((f) => `${f.id} (${f.label}, ${f.path})`).join('; ');
     throw new XinuError(

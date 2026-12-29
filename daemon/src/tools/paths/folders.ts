@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
-import type { Json } from '@xinu/proto';
+import type { FolderInfo, Json } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
 import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -14,6 +14,7 @@ import { folded, isSensitive } from './sensitive.ts';
 import { Whereabouts, leadsTo, numberOf } from './whereabouts.ts';
 
 export interface Folder {
+  hostChoice?: string;
   id: string;
   space: string;
   label: string;
@@ -80,6 +81,7 @@ export function layered(
  * comes here through `confirm` once the owner has signed it, and there is no other way in.
  */
 export interface Folders {
+  refresh?(): Promise<void>;
   /** Those of one space, or of all, whose signature counts now and whose path still leads where it was signed. */
   list(space?: string): Folder[];
   /** Those that the owner opened to this space and that are not where they were, as on a disk that is not connected. */
@@ -114,10 +116,36 @@ export class StoredFolders implements Folders {
   readonly #dataRoot: string;
   readonly #tell: () => void;
   readonly #where: Whereabouts;
+  readonly #ask: (() => Promise<FolderInfo[]>) | undefined;
+  #choices: FolderInfo[] = [];
+  async choices(): Promise<FolderInfo[]> {
+    try {
+      this.#choices = (await this.#ask?.()) ?? [];
+    } catch {
+      this.#choices = [];
+    } // The host may be off. No saved answer opens a folder.
+    this.changed();
+    return this.#choices;
+  }
+  async refresh(): Promise<void> {
+    if (
+      this.#read((r) =>
+        r.prepare("SELECT 1 FROM folders WHERE opened_by='helper' AND revoked_at IS NULL LIMIT 1").get(),
+      )
+    )
+      await this.choices();
+  }
   readonly #held = new Set<Held>();
 
   /** `tell`: something was taken away, and Xinu Host has to hear of it when the transaction is over. */
-  constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string; tell: () => void }) {
+  constructor(o: {
+    ask?: () => Promise<FolderInfo[]>;
+    read: <T>(fn: (r: Reader) => T) => T;
+    clock: Clock;
+    dataRoot: string;
+    tell: () => void;
+  }) {
+    this.#ask = o.ask;
     this.#read = o.read;
     this.#clock = o.clock;
     this.#dataRoot = o.dataRoot;
@@ -126,19 +154,21 @@ export class StoredFolders implements Folders {
   }
 
   list(space?: string): Folder[] {
-    return this.#read(folderRows).flatMap(({ folder: f, counts }) =>
+    return this.#read((r) => folderRows(r, this.#choices)).flatMap(({ folder: f, counts }) =>
       counts && (space === undefined || f.space === space) && leadsTo(f.path) === f.path ? [f] : [],
     );
   }
 
   away(space: string): Folder[] {
-    return this.#read(folderRows).flatMap(({ folder: f, counts }) =>
+    return this.#read((r) => folderRows(r, this.#choices)).flatMap(({ folder: f, counts }) =>
       counts && f.space === space && leadsTo(f.path) !== f.path ? [f] : [],
     );
   }
 
   layers(space: string): Layer[] {
-    const [signed, taken, latest] = this.#read((r) => [folderRows(r), takenBack(r), latestOf(r)] as const);
+    const [signed, taken, latest] = this.#read(
+      (r) => [folderRows(r, this.#choices), takenBack(r), latestOf(r)] as const,
+    );
     const rows = signed.map(({ folder, counts, number }) => ({
       ...{ folder, number, isSigned: counts },
       counts: counts && leadsTo(folder.path) === folder.path,
@@ -173,7 +203,7 @@ export class StoredFolders implements Folders {
   }
 
   confirm(t: Tx, item: Json): void {
-    const { folderId, space, label, path, access, authority } = item as Partial<Confirmed>;
+    const { folderId, space, label, path, access, authority, hostChoice } = item as Partial<Confirmed>;
     const wrong = (why: string): never => {
       throw new XinuError('invalid_argument', why);
     };
@@ -182,6 +212,10 @@ export class StoredFolders implements Folders {
       return wrong(`a folder has a label of at most ${MAX_LABEL} characters`);
     if (folderId === undefined || path === undefined || access === undefined || authority === undefined)
       return wrong('the folder is not whole');
+    if (
+      !permits(this.#choices, { id: folderId, path, access, ...(hostChoice !== undefined && { hostChoice }) })
+    )
+      return wrong('Choose this folder and its access in Xinu Host.');
     const root = realpathSync.native(this.#dataRoot);
     if (leadsTo(path) !== path) return wrong('the path is no folder, or a link; give the folder itself');
     if (path === '/' || isSensitive(path) || isIn(folded(path), folded(root)))
@@ -192,18 +226,25 @@ export class StoredFolders implements Folders {
     for (const { id } of foldersAt(t, path, space)) this.revoke(t, id);
     t.prepare(
       `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at,
-         file_no)
-       VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?, ?)`,
+         file_no,host_choice)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
-      ...[folderId, space, t.clean(label, null), path, access, deviceId],
-      ...[authority.body, authority.keyId, authority.signature, this.#clock.now(), numberOf(path)],
+      ...[folderId, space, t.clean(label, null), path, hostChoice ? 'helper' : 'daemon', access, deviceId],
+      ...[
+        authority.body,
+        authority.keyId,
+        authority.signature,
+        this.#clock.now(),
+        numberOf(path),
+        hostChoice ?? null,
+      ],
     ]);
     // It can lie in one that somebody has, and give less than that one.
     openOf(t).afterCommit.push(() => this.changed());
   }
 
   isAway(folderId: string): boolean {
-    return this.#read(folderRows).some(
+    return this.#read((r) => folderRows(r, this.#choices)).some(
       ({ folder: f, counts }) => counts && f.id === folderId && leadsTo(f.path) !== f.path,
     );
   }
@@ -264,7 +305,7 @@ export class StoredFolders implements Folders {
       `SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open'
          AND json_extract(body, '$.code') = ? AND json_extract(body, '$.text') = ?`,
     );
-    for (const { folder: f, counts } of folderRows(t)) {
+    for (const { folder: f, counts } of folderRows(t, this.#choices)) {
       if (!counts || leadsTo(f.path) === f.path) continue;
       const text = `The folder "${f.label}" is not where it was. Bots cannot use it until you choose it again.`;
       if (open.get([MOVED, text]) === undefined) putNotice(t, { code: MOVED, text });
@@ -277,7 +318,7 @@ export class StoredFolders implements Folders {
    */
   #noteNumbers(t: Tx): void {
     const roots = (): string[] =>
-      folderRows(t).flatMap(({ folder, counts }) => (counts ? [folder.path] : []));
+      folderRows(t, this.#choices).flatMap(({ folder, counts }) => (counts ? [folder.path] : []));
     const rows = t
       .prepare("SELECT id, path, file_no FROM folders WHERE opened_by = 'daemon' AND path <> '' ORDER BY id")
       .all();
@@ -333,7 +374,7 @@ const textOrNull = (value: unknown): string | null => (typeof value === 'string'
 const takenBack = (r: Reader): Known[] =>
   r
     .prepare(
-      `SELECT id, path, label, file_no FROM folders WHERE opened_by = 'daemon' AND revoked_at IS NOT NULL
+      `SELECT id, path, label, file_no FROM folders WHERE revoked_at IS NOT NULL
        UNION ALL SELECT key, value ->> '$.path', NULL, NULL FROM host_closed
          WHERE kind = 'folder' AND value IS NOT NULL
        ORDER BY label`,
@@ -350,7 +391,7 @@ const latestOf = (r: Reader): Map<string, string> =>
   new Map(
     r
       .prepare(
-        `SELECT file_no, id FROM folders WHERE opened_by = 'daemon' AND file_no IS NOT NULL
+        `SELECT file_no, id FROM folders WHERE file_no IS NOT NULL
          ORDER BY created_at, rowid`,
       )
       .all()
@@ -358,12 +399,31 @@ const latestOf = (r: Reader): Map<string, string> =>
   );
 
 /** `counts`: the owner's signature vouches for the row at this moment. One that somebody wrote or changed opens nothing. */
-function folderRows(r: Reader): { folder: Folder; counts: boolean; number: string | null }[] {
-  const rows = r
-    .prepare("SELECT * FROM folders WHERE revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id")
-    .all();
+function permits(
+  choices: readonly FolderInfo[],
+  f: Pick<Folder, 'id' | 'hostChoice' | 'path' | 'access'>,
+): boolean {
+  if (f.hostChoice === undefined)
+    return (
+      !f.id.startsWith('fld_H') &&
+      !/^\/users\/[^/]+\/(desktop|documents|downloads)(\/|$)/.test(folded(f.path))
+    );
+  return (
+    f.id.startsWith('fld_H' + f.hostChoice.slice(4, 19)) &&
+    choices.some(
+      (c) =>
+        c.folderId === f.hostChoice && c.path === f.path && (f.access === 'read' || c.access === 'write'),
+    )
+  );
+}
+function folderRows(
+  r: Reader,
+  choices: readonly FolderInfo[],
+): { folder: Folder; counts: boolean; number: string | null }[] {
+  const rows = r.prepare('SELECT * FROM folders WHERE revoked_at IS NULL ORDER BY id').all();
   return rows.map((row) => {
     const f: Folder = {
+      ...(typeof row['host_choice'] === 'string' && { hostChoice: row['host_choice'] }),
       ...{ id: String(row['id']), space: String(row['space']), label: String(row['label']) },
       ...{ path: String(row['path']), access: row['access'] as Folder['access'] },
     };
@@ -374,6 +434,9 @@ function folderRows(r: Reader): { folder: Folder; counts: boolean; number: strin
       checkSigned(r, { ...signed, signature: String(row['signature']) }, body);
       const same =
         body.folderId === f.id &&
+        (row['opened_by'] === 'helper') === (f.hostChoice !== undefined) &&
+        permits(choices, f) &&
+        (f.hostChoice === undefined || (number !== null && numberOf(f.path) === number)) &&
         body.path === f.path &&
         body.access === f.access &&
         !isFolderClosed(r, f.id);

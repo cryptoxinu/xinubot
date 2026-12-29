@@ -162,6 +162,7 @@ export function filesWriteTool(p: FileParts): Tool {
     load: 'always',
     operations,
     async run(op, args, ctx): Promise<ToolResult> {
+      await p.folders.refresh?.();
       await placeAttachments(p, ctx);
       return provably(ctx, () => {
         if (op === 'move') {
@@ -174,6 +175,7 @@ export function filesWriteTool(p: FileParts): Tool {
       });
     },
     async facts(op, args, ctx) {
+      await p.folders.refresh?.();
       await placeAttachments(p, ctx);
       return stated(op, args, ctx);
     },
