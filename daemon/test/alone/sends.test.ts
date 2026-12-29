@@ -29,6 +29,8 @@ interface Friday {
   mails: FakeMail;
   /** To whom the routine writes the next time. */
   writes: { to: string };
+  /** What each run of the routine was told of its mail after the call had said that it is sent. */
+  notes: string[];
   /** What the last call gave back to the model of the talk. */
   back: () => string;
   waiting: (kind: 'draft' | 'approval') => unknown[];
@@ -36,6 +38,7 @@ interface Friday {
 /** The owner says it in their open app, and the bot makes the routine with these acts. Then the app is gone. */
 async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
   const writes = { to: DANA };
+  const notes: string[] = [];
   let answered = '';
   const routine = {
     ...{ name: 'Friday report', slug: 'friday', prompt: 'Write the report and mail it.', why: WHY },
@@ -54,6 +57,11 @@ async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
     }
     if (all.includes('This work began by itself')) {
       if (last?.type === 'tool_result') return says('Done.');
+      // A model that reads only the last word must know from it that its mail is out, and which one.
+      if (last?.text?.includes('has gone out. Do not write or send it again.') === true) {
+        notes.push(last.text);
+        return says('Done.');
+      }
       const letter = {
         op: 'draft',
         channel: 'mail',
@@ -97,7 +105,7 @@ async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
   await app.end();
   d.phone.close();
   return {
-    ...{ x, app, mails: world.mails, writes },
+    ...{ x, app, mails: world.mails, writes, notes },
     back: () => answered,
     waiting: (kind) => x.d.rows("SELECT body FROM cards WHERE state = 'open' AND kind = ?", kind),
   };
@@ -145,11 +153,15 @@ test('alone.sends: a routine ordered in the open app sends ten Fridays in a row 
 });
 
 test('alone.sends_after: the right outlives the daemon', async (t) => {
-  const { x, mails, waiting } = await friday(t, ACTS);
+  const { x, mails, waiting, notes } = await friday(t, ACTS);
   await over(x);
   await x.restarts(0);
   await over(x);
   assert.equal(mails.taken.length, 2, x.why());
+  const drafts = x.d.rows('SELECT id FROM drafts ORDER BY id').map((d) => String(d['id']));
+  assert.equal(drafts.length, 2, 'one draft for each mail');
+  assert.equal(notes.length, 2, 'each run is told which mail is out');
+  for (const note of notes) assert.ok(drafts.some((id) => note.includes(id)), note);
   assert.deepEqual(waiting('draft'), []);
 });
 

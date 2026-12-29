@@ -789,7 +789,8 @@ the engine sends without asking when policy allows it or a grant covers that exa
 message goes without the owner's Send in two cases: a permission that they signed covers it, or the mode of the bot is
 `run_everything`, which needs no permission. Full access by itself sends none (R-164, L42d). The sheets keep these three
 apart, and a test holds their words against what goes out (CHANGES 1404). Sends never have their own tool. A message to
-another person exists only as a draft, and its send is the action `tool: draft_message`, `operation: send`. A rewrite
+another person exists only as a draft, and its send is the action `tool: draft_message`, `operation: send`. The note
+with which a run hears what came of a send names the draft and says whether it has gone out. A rewrite
 carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112). A rental request carries the
 tracker's `desk` key and requires `review`. Saving the draft and its card completes that request in the same
 transaction. In a chat that a tap on "Draft a reply" opened, `send_if_allowed` behaves as
