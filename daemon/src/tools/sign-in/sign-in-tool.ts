@@ -166,18 +166,21 @@ export function signInTool(p: SignInParts): Tool {
     if (chosen === null) return refused(NOT_THEIRS);
     return 'which' in chosen ? severalAt(chosen.which) : chosen.account;
   }
-  /** The site of a call, also where it names the account. */
-  function siteIn(args: unknown, { space, runId }: ToolContext): string {
-    const { account, site } = asked(args);
-    return account === null ? site : browser.sites.need(account, { runId, space, signingIn: true }).origin;
-  }
   function signOut(args: unknown, ctx: ToolContext): ToolResult {
     const { space, runId } = ctx;
-    const { door } = browser.doorTo({ space, origin: siteIn(args, ctx), runId });
-    if (door !== 'there') return refused(NO_LOGIN);
-    const account = accountOf(args, ctx);
-    if (typeof account !== 'string') return account;
-    const { label } = browser.sites.need(account, { runId, space, signingIn: true });
+    const account = ctx.approved?.target['account'];
+    // Only the login on the sheet or the recorded order can end. A choice may have changed meanwhile.
+    if (typeof account !== 'string' || ctx.approved?.target['ends'] !== true) {
+      const { site, account: given } = asked(args);
+      if (given !== null) return refused(NO_LOGIN);
+      const choice = browser.loginToEnd({ space, runId, origin: site });
+      if (choice === null) return refused(NO_LOGIN);
+      return 'which' in choice
+        ? severalAt(choice.which)
+        : refused('the choice changed: ask again for this login');
+    }
+    const { label, origin } = browser.sites.need(account, { runId, space, signingIn: true });
+    if (browser.doorTo({ space, runId, origin }).door !== 'there') return refused(NO_LOGIN);
     browser.endLogin(account);
     return {
       ...{ content: [{ type: 'text', text: JSON.stringify({ ok: true, ended: label, note: ENDED }) }] },
@@ -190,23 +193,24 @@ export function signInTool(p: SignInParts): Tool {
     if (op === 'sites' || !p.canClaim()) return factsOf({}, 'The sites of the owner');
     const { account, site, another } = asked(args);
     const target = account === null ? { site } : { account };
-    const isEnd = op === 'sign_out';
-    if (isEnd || account === null) {
-      const chosen =
-        account === null
-          ? null
-          : browser.sites.need(account, { runId: ctx.runId, space: ctx.space, signingIn: true });
-      const origin = chosen?.origin ?? site;
-      const { door, place } = browser.doorTo({ space: ctx.space, origin, runId: ctx.runId, another });
+    const { runId, space } = ctx;
+    if (op === 'sign_out') {
+      const choice = account === null ? browser.loginToEnd({ runId, space, origin: site }) : { account };
+      if (choice === null || 'which' in choice) return factsOf(target, 'Looking for your login');
+      const { origin, label } = browser.sites.need(choice.account, { runId, space, signingIn: true });
+      const { door, place } = browser.doorTo({ space, origin, runId });
+      if (door !== 'there') return factsOf(target, 'Looking for your login');
+      const where = nameOf({ origin, name: label });
+      return {
+        ...factsOf({ account: choice.account, ends: true }, `Your login at ${where} is no longer used`),
+        account: choice.account,
+        ...(place === null ? {} : { sites: place }),
+      };
+    }
+    if (account === null) {
+      const origin = site;
+      const { door, place } = browser.doorTo({ space, origin, runId, another });
       const at = place === null ? {} : { sites: place };
-      if (isEnd) {
-        const where = chosen === null ? origin : nameOf({ origin, name: chosen.label });
-        return {
-          ...factsOf({ ...target, ends: true }, `Your login at ${where} is no longer used`),
-          account,
-          ...at,
-        };
-      }
       if (door === 'new')
         return { ...factsOf({ ...target, isNew: true }, `You sign in at ${origin} for this bot`), ...at };
     }

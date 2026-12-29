@@ -86,6 +86,14 @@ const numberOf = (r: Reader, m: OwnMessage | undefined): number | null =>
 
 export const doorTo = (r: Reader, q: NewSite): Door => find(r, q).door;
 
+/** A sign-out may choose only among existing logins. It must never claim or make one. */
+export function loginToEnd(r: Reader, q: NewSite): SiteChoice {
+  const { mine, order } = find(r, q);
+  if (mine.length === 0) return null;
+  const { rootId, threadId } = readRun(r, q.runId);
+  return oneOf(r, mine, { order, rootId, threadId });
+}
+
 /**
  * Which account of a site this run signs in with (change 1340): the one that its bot may use; of several the one that the
  * owner named or that this work has used, and else nobody but the owner can say it. Never simply the first. Of accounts that

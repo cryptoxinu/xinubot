@@ -313,6 +313,8 @@ export interface OwnerOrder {
    * message and kind of act.
    */
   of(act: ProposedAction): Promise<OrderAnswer>;
+  /** Only for a draft the owner will see. Did they refer to an address in the message itself? */
+  pointsToAddress(runId: string, stepId: string): Promise<boolean>;
 }
 
 export type ApprovalOutcome =

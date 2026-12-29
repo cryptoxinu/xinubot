@@ -3,7 +3,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { readAction } from '../engine/rows.ts';
+import { readAction, readRun } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { DesktopCommit } from '../engine/types.ts';
@@ -241,6 +241,34 @@ export class StoredPolicy implements Policy, OwnerOrder {
     } catch (e) {
       this.#o.log.error('policy.read_owner', e, { run: p.runId, tool: p.tool });
       return rules;
+    }
+  }
+
+  /** R-547. This can put a different address on a draft for review, never allow a send. The reader sees
+   * only the owner's words, neither the bot's proposed address nor the mail that suggested it. */
+  async pointsToAddress(runId: string, stepId: string): Promise<boolean> {
+    const { store, clock, log } = this.#o;
+    try {
+      const read = this.#o.readOwner();
+      if (read === null) return false;
+      const now = clock.now();
+      const { of, said, zone } = store().readTx((r) => {
+        const run = readRun(r, runId);
+        const { bot, space, threadId } = run;
+        const said = (ownerSaid(r, run, now) ?? []).filter((m) => m.isHere).slice(-MOST_SAID);
+        return { of: { runId, bot, space, threadId }, said, zone: ownerZone(r) };
+      });
+      if (said.length === 0) return false;
+      const own = await read({
+        ...{ of, stepId, now, zone, said, labels: this.#o.labels().read(of.threadId).labels },
+        ...{ botSaid: null, whileClosed: [], tool: 'draft_message', operation: 'draft' },
+        ...{ people: [], deletes: false, target: {} },
+        text: 'Prepare a reply for review at a different address that the owner specifically points to in the body of the mail. A request just to reply to the sender does not change the address.',
+      });
+      return own !== null && typeof own !== 'string' && said.some((m) => m.id === own.message);
+    } catch (e) {
+      log.error('policy.read_owner', e, { run: runId, tool: 'draft_message' });
+      return false;
     }
   }
 

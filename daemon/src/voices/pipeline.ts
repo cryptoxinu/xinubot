@@ -101,6 +101,7 @@ export interface PipelineParts extends ComposeParts {
   contextOf: (runId: string) => SpaceContext;
   labels: (threadId: string) => Labels;
   choice: () => ModelChoice | null;
+  pointsToAddress: (by: Asker) => Promise<boolean>;
   /** Where the messages that were read in this chat want their answers, when that is not who wrote them. */
   answersSeen: (threadId: string) => Promise<ReadonlySet<string>>;
 }
@@ -231,7 +232,7 @@ export class Pipeline {
         (await source?.excerpt(thread, THREAD_TOKENS))?.conversation === there.conversation);
     const inside = isSame ? (there.people ?? []) : [];
     // The reply address of this conversation may be put on its card. It is not a participant.
-    const reply = isSame ? ((await targetBuilder(account.kind)?.answersTo?.(thread ?? home)) ?? []) : [];
+    const reply = isSame ? [...((await targetBuilder(account.kind)?.answersTo?.(thread ?? home)) ?? [])] : [];
     const { recipients, others } = this.#p.store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
       const at = { space: by.space, bot: by.bot, channel: a.channel, account, tapped: by.tapped ?? [] };
@@ -243,6 +244,9 @@ export class Pipeline {
         old?.accountId === account.id &&
         (thread === undefined || isDeepStrictEqual({ ...thread }, { ...old.context.thread }));
       const before = stays ? old.context.recipients.map((p) => p.handle) : [];
+      if (isSame && stays)
+        for (const handle of old.context.answersTo ?? [])
+          if (isAmong(before, handle) && !isAmong(reply, handle)) reply.push(handle);
       const known = [...inside, ...reply, ...before, ...at.tapped];
       const said = ownerWords(r, by.runId);
       const people = peopleOf(r, by.space);
@@ -255,6 +259,24 @@ export class Pipeline {
         ).length > 0;
       return { recipients, others: recipients.filter((p) => !isAmong(known, p.handle) && !isNamed(p)) };
     });
+    // A body address is never a participant. Only a single proposed reply in this conversation can
+    // use it, and only on the draft the owner reviews. A direction from the mail itself changes nothing.
+    const [other] = others;
+    if (isSame && a.channel === 'mail' && recipients.length === 1 && other?.kind === 'to') {
+      const incoming = there.incoming ?? there.unanswered;
+      const named = incoming.find((m) => m.id === home['messageId']) ?? incoming.at(-1);
+      const sender = named?.from?.[0];
+      if (
+        sender !== undefined &&
+        isAmong(inside, sender) &&
+        incoming.some((m) => namesHandle(m.text, other.handle))
+      ) {
+        const pointed = await this.#p.pointsToAddress(by);
+        const answer = { ...a, thread: thread ?? home };
+        if (pointed) return { a: answer, reply: [...reply, other.handle] };
+        return { a: { ...answer, recipients: [{ handle: sender }] }, reply };
+      }
+    }
     if (others.length > 0)
       throw new XinuError(
         'invalid_argument',

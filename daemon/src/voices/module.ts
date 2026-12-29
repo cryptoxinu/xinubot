@@ -90,6 +90,7 @@ function build(h: Host) {
     contextOf: (runId) => h.port('spaceContext').of(runId),
     labels: (threadId) => h.port('labels').read(threadId).labels,
     choice: () => h.optional('modelChoice'),
+    pointsToAddress: ({ runId, stepId }) => h.port('ownerOrder').pointsToAddress(runId, stepId),
     answersSeen: (threadId) => h.port('addressRecord').answers(threadId),
   });
 

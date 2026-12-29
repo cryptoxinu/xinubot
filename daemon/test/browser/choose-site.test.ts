@@ -51,12 +51,14 @@ test('choose.end: after a choice only the account on the sheet is signed out', a
   const one = put('mine', 'Mine', ['primary']);
   const two = put('office', 'At work', ['primary']);
   const w = await x.p.atWork({ words: 'Stop using my login at shop.example.org' });
-  const first = await x.call(w, 'sign_in', { op: 'sign_out', site: SITE });
-  const which = await x.answer(w, first);
+  const which = await x.call(w, 'sign_in', { op: 'sign_out', site: SITE });
+  assert.equal(which.wait, undefined, words(which));
+  assert.equal(x.p.cards('approval').length, 0);
   assert.match(words(which), /At work/);
   assert.match(words(which), /Mine/);
   const selected = await x.call(w, 'sign_in', { op: 'sign_out', account: two });
   assert.equal(selected.wait?.needs, 'approval', words(selected));
+  assert.equal(x.p.cards('approval').length, 1);
   assert.equal(x.actionOf(selected).target['account'], two);
   assert.match(JSON.stringify(x.p.card(x.actionOf(selected).id).body), /At work/);
   const state = (id: string) =>

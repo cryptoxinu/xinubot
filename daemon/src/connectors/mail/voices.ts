@@ -63,13 +63,16 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
     const all = await p.mail.wholeThread(a, ref, MOST_IN_THREAD);
     // The mail that is named must be of this thread of this account, and of no other one.
     if (!all.some((w) => w.id === ref.messageId)) await p.mail.whole(a, ref);
-    const newest = all.at(-1);
+    const messages = all.map((w) => ({ w, mail: p.mail.message(a, w) }));
+    const newest = messages.at(-1);
     if (newest === undefined) throw new XinuError('not_found', 'there is no such mail in this account');
-    const textOf = (w: Whole): string => p.mail.message(a, w).text;
-    const isOwn = (w: Whole): boolean => w.sent;
+    const incoming = messages.flatMap(({ w, mail }) =>
+      w.sent ? [] : [{ id: w.id, text: mail.text, ...writerOf(a, w) }],
+    );
+    const waiting = unanswered(all, (w) => w.sent).length;
     return {
       text: within(
-        all.map((w) => `${headLine(p, a, w)}\n${textOf(w)}`),
+        messages.map(({ w, mail }) => `${headLine(p, a, w)}\n${mail.text}`),
         maxTokens * CHARS_A_TOKEN,
       ),
       origin: 'untrusted',
@@ -78,15 +81,16 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
         privateSources: [sourceRef(a.id, ref.threadId)],
       },
       conversation: ref.threadId,
-      subject: p.mail.message(a, newest).subject,
-      newest: { id: newest.id, own: isOwn(newest), at: newest.date, text: textOf(newest) },
+      subject: newest.mail.subject,
+      newest: { id: newest.w.id, own: newest.w.sent, at: newest.w.date, text: newest.mail.text },
       people: [
         ...new Set(
           all.flatMap((w) => [w.from, ...w.to, ...w.cc].flatMap((x) => (x === null ? [] : [x.handle.value]))),
         ),
       ].filter((h) => !ownOf(a).includes(h)),
-      newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
-      unanswered: unanswered(all, isOwn).map((w) => ({ id: w.id, text: textOf(w), ...writerOf(a, w) })),
+      newestIncomingId: incoming.at(-1)?.id ?? null,
+      incoming,
+      unanswered: incoming.slice(incoming.length - waiting),
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {

@@ -25,7 +25,15 @@ import type { BrowserAct, SiteRule } from './classify.ts';
 import { TabFiles } from './files.ts';
 import type { Place } from '../policy/types.ts';
 import { type TheirSite, placeAt, theirSites } from './their-sites.ts';
-import { type Door, type NewSite, type SiteChoice, chooseSite, doorTo, endLogin } from './new-site.ts';
+import {
+  type Door,
+  type NewSite,
+  type SiteChoice,
+  chooseSite,
+  doorTo,
+  endLogin,
+  loginToEnd,
+} from './new-site.ts';
 import { HOLDS_SECRET } from './page/guard.ts';
 import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
@@ -304,6 +312,10 @@ export class Browser implements BrowserService {
   doorTo(q: NewSite): { door: Door; place: Place | null } {
     this.#checkSite(q.origin);
     return this.#read((r) => ({ door: doorTo(r, q), place: placeAt(r, readRun(r, q.runId), q.origin) }));
+  }
+  loginToEnd(q: NewSite): SiteChoice {
+    this.#checkSite(q.origin);
+    return this.#read((r) => loginToEnd(r, q));
   }
   theirSites(runId: string): TheirSite[] {
     return this.#read((r) => theirSites(r, readRun(r, runId)));
