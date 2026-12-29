@@ -1,0 +1,235 @@
+/**
+ * R-718, through the whole daemon: the owner allows work in the background to use a plan with one signature, sees what of
+ * it is used, and takes it back with a tap. When the turns of a day are used up the next model goes on, and without one
+ * the work waits for the next day and says so once. Nothing here writes a leave past the route.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject, ModelLeavesAnswer, PlanLeaveWork } from '@xinu/proto';
+import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { WHY, automation } from '../support/automations.ts';
+import { lab, signIn } from '../support/codex-lab.ts';
+import { until } from '../support/engine-start.ts';
+import { type PlanDaemon, answers, planDaemon, planSignIn } from '../support/plan-daemon.ts';
+import { BEHIND, says } from '../support/two-models.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+
+const HOUR = 3_600_000;
+const ALL: PlanLeaveWork = { kind: 'all' };
+const only = (slug: string): PlanLeaveWork => ({ kind: 'automation', bot: 'primary', slug });
+
+const leaves = async (d: WholeDaemon): Promise<ModelLeavesAnswer> =>
+  (await d.phone.call('GET', '/models/leaves')) as unknown as ModelLeavesAnswer;
+const allow = async (
+  d: WholeDaemon,
+  account: string,
+  turnsPerDay: number,
+  work = ALL,
+): Promise<ModelLeavesAnswer> => {
+  const body = { kind: 'plan_leave' as const, account, turnsPerDay, work: work as unknown as JsonObject };
+  const authority = d.phone.own(body) as unknown as JsonObject;
+  return (await d.phone.change('PUT', '/models/leaves', { authority })) as unknown as ModelLeavesAnswer;
+};
+const less = async (
+  d: WholeDaemon,
+  account: string,
+  turnsPerDay: number,
+  work = ALL,
+): Promise<ModelLeavesAnswer> =>
+  (await d.phone.change('POST', '/models/leaves/less', {
+    ...{ account, turnsPerDay, work: work as unknown as JsonObject },
+  })) as unknown as ModelLeavesAnswer;
+
+interface RunRow {
+  id: string;
+  state: string;
+  ref: string | null;
+}
+const runsOf = (d: WholeDaemon): RunRow[] =>
+  d
+    .rows('SELECT id, state, wait_ref AS ref FROM runs WHERE automation IS NOT NULL ORDER BY rowid')
+    .map((r) => ({
+      ...{ id: String(r['id']), state: String(r['state']) },
+      ref: r['ref'] === null ? null : String(r['ref']),
+    }));
+const isResting = (r: RunRow | undefined): boolean =>
+  r !== undefined && r.state !== 'queued' && r.state !== 'running';
+const sent = (d: WholeDaemon): number =>
+  d.rows('SELECT id FROM plan_turns WHERE marked_at IS NOT NULL').length;
+/** What said that the turns are used up, by its state. */
+const told = (d: WholeDaemon): string[] =>
+  d
+    .rows(
+      `SELECT state, json_extract(body, '$.text') AS text FROM cards
+         WHERE kind = 'notice' AND json_extract(body, '$.code') LIKE 'plan_share_used:%' ORDER BY rowid`,
+    )
+    .map((c) => String(c['state']));
+
+/** A daemon with a Claude plan and one routine, `shop`. Nothing is forced on it: its planner chooses. */
+async function withPlan(
+  t: Parameters<typeof planDaemon>[0],
+  o: Parameters<typeof planDaemon>[2] = {},
+): Promise<{ d: PlanDaemon; account: string; fire: (slug?: string) => Promise<RunRow> }> {
+  const d = await planDaemon(t, [answers('From the plan.')], { force: false, ...o });
+  await d.host.need('scheduler');
+  const account = planSignIn(d);
+  const app = automationApp(d.phone);
+  for (const slug of ['shop', 'post'])
+    await app.on(automation({ slug, name: `The ${slug}`, prompt: `Look at the ${slug}.`, why: WHY }));
+  const fire = async (slug = 'shop'): Promise<RunRow> => {
+    const before = runsOf(d).length;
+    await app.run(slug);
+    await until('the routine rests', () => runsOf(d).length > before && isResting(runsOf(d).at(-1)), 20_000);
+    return runsOf(d).at(-1) ?? assert.fail('no run');
+  };
+  return { d, account, fire };
+}
+
+test('allowance.signed: with one signature a routine runs on the Claude plan, and the page says what is used', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  const before = await leaves(d);
+  assert.equal(before.suggested, 20);
+  const [plan] = before.plans;
+  assert.equal(plan?.account, account);
+  assert.deepEqual(plan.leaves, [], 'nothing is allowed until the owner says so');
+  assert.match(plan.says, /Anthropic's terms/);
+  assert.equal(plan.next, undefined, 'no other model may take over');
+  assert.deepEqual(
+    before.routines.map((r) => r.name),
+    ['The post', 'The shop'],
+  );
+
+  const after = await allow(d, account, 20);
+  assert.deepEqual(after.plans[0]?.leaves, [{ work: ALL, turnsPerDay: 20, usedToday: 0 }]);
+  assert.equal((await fire()).state, 'succeeded');
+  assert.equal(sent(d), 1);
+  assert.deepEqual((await leaves(d)).plans[0]?.leaves, [{ work: ALL, turnsPerDay: 20, usedToday: 1 }]);
+});
+
+test('allowance.codex: the same for the ChatGPT plan', async (t) => {
+  const d = await lab(t);
+  await d.host.need('scheduler');
+  await signIn(d);
+  assert.match((await leaves(d)).plans[0]?.says ?? '', /OpenAI advises a key/);
+  await allow(d, d.account, 20);
+  const app = automationApp(d.phone);
+  await app.on(automation({ slug: 'shop', prompt: 'Look at the shop.', why: WHY }));
+  await app.run('shop');
+  await until('the routine rests', () => isResting(runsOf(d).at(-1)), 20_000);
+  assert.ok(d.codex.heard.includes('Look at the shop.'));
+  assert.equal(sent(d), 1);
+});
+
+test('allowance.next_model: when the turns of the day are used up, the next model that is allowed goes on', async (t) => {
+  const { d, account, fire } = await withPlan(t, {
+    signIns: [BEHIND],
+    native: () => says('other', 'By key.'),
+  });
+  await allow(d, account, 1);
+  assert.notEqual((await leaves(d)).plans[0]?.next, undefined, 'the page names who goes on');
+  assert.equal((await fire()).state, 'succeeded');
+  assert.equal((await fire()).state, 'succeeded');
+  assert.equal(sent(d), 1, 'the second was not sent to the plan');
+  assert.deepEqual(told(d), [], 'nobody has to hear of that');
+});
+
+test('allowance.waits: with no other model it waits, says so once, and goes on as soon as more is allowed', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  await allow(d, account, 1);
+  await fire();
+  const waiting = [await fire('shop'), await fire('post')];
+  for (const run of waiting) assert.deepEqual([run.state, run.ref], ['needs_owner', 'plan_busy']);
+  assert.deepEqual(told(d), ['open'], 'two wait, and the owner hears it once');
+  assert.equal(sent(d), 1);
+
+  await allow(d, account, 20);
+  await until('both went on', () => runsOf(d).every((r) => r.state === 'succeeded'), 20_000);
+  assert.equal(sent(d), 3);
+  assert.deepEqual(told(d), ['superseded'], 'what said that they wait is gone');
+  assert.deepEqual(d.rows('SELECT run_id FROM plan_waits'), []);
+});
+
+test('allowance.next_day: what waits goes on by itself when the next day begins', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  const { newDayAt } = await allow(d, account, 1);
+  await fire();
+  const run = await fire();
+  assert.equal(run.state, 'needs_owner');
+  const left = newDayAt - d.host.clock.now();
+  if (left > 2 * HOUR) {
+    await d.waited(left - HOUR);
+    assert.equal(runsOf(d).at(-1)?.state, 'needs_owner', 'not before the day is over');
+  }
+  await d.waited(newDayAt - d.host.clock.now() + 1_000);
+  await until('it went on', () => runsOf(d).at(-1)?.state === 'succeeded', 20_000);
+  assert.equal(sent(d), 2);
+});
+
+test('allowance.less: fewer or none takes a tap, and more takes a signature', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  await allow(d, account, 20);
+  assert.equal((await less(d, account, 5)).plans[0]?.leaves[0]?.turnsPerDay, 5);
+  await assert.rejects(less(d, account, 6), (e: { code?: string }) => e.code === 'needs_approval');
+  assert.deepEqual((await less(d, account, 0)).plans[0]?.leaves, []);
+  assert.deepEqual((await less(d, account, 0)).plans[0]?.leaves, [], 'once more does no harm');
+  assert.equal((await fire()).state, 'failed');
+  assert.equal(sent(d), 0, 'what was taken back is not used');
+});
+
+test('allowance.taken_back: what waits for its share hears at once that the leave is gone', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  await allow(d, account, 1);
+  await fire();
+  assert.equal((await fire()).state, 'needs_owner');
+  await less(d, account, 0);
+  await until('it came to rest', () => runsOf(d).at(-1)?.state === 'failed', 20_000);
+  assert.equal(sent(d), 1);
+});
+
+test('allowance.one: a leave for one routine is for that one alone', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  const said = await allow(d, account, 5, only('shop'));
+  assert.deepEqual(said.plans[0]?.leaves, [
+    { work: only('shop'), name: 'The shop', turnsPerDay: 5, usedToday: 0 },
+  ]);
+  assert.equal((await fire('post')).state, 'failed');
+  assert.equal(sent(d), 0);
+  assert.equal((await fire('shop')).state, 'succeeded');
+  assert.equal(sent(d), 1);
+  await assert.rejects(
+    allow(d, account, 5, only('nothing')),
+    (e: { code?: string }) => e.code === 'not_found',
+  );
+});
+
+test('allowance.replaced: a new signature takes the place of the one before it, a larger one too', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  await allow(d, account, 20);
+  const now = await allow(d, account, 1);
+  assert.deepEqual(now.plans[0]?.leaves, [{ work: ALL, turnsPerDay: 1, usedToday: 0 }]);
+  await fire();
+  assert.equal((await fire()).state, 'needs_owner', 'the twenty of before do not count any more');
+  assert.equal(sent(d), 1);
+});
+
+test('allowance.not_mine: a leave that was signed by a device that was never the owner’s ends with it', async (t) => {
+  const { d, account } = await withPlan(t);
+  await allow(d, account, 20);
+  const own = new PlanLeaves({ store: () => d.store, clock: d.host.clock });
+  assert.deepEqual(
+    d.store.tx((tx) => own.takeBackIn(tx, ['dev_other'])),
+    [],
+  );
+  assert.equal(d.store.tx((tx) => own.takeBackIn(tx, [d.phone.id])).length, 1);
+  assert.deepEqual((await leaves(d)).plans[0]?.leaves, []);
+});
+
+test('allowance.no_plan: a signature for a sign-in that is no plan of the owner’s allows nothing', async (t) => {
+  const { d } = await withPlan(t);
+  await assert.rejects(
+    allow(d, 'acc_01JZ0000000000000000000000', 20),
+    (e: { code?: string }) => e.code === 'not_found',
+  );
+  assert.deepEqual(d.rows('SELECT id FROM plan_leaves'), []);
+});
