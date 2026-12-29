@@ -193,6 +193,9 @@ final class TestWindow {
   @Test func theButtonsOfTheHeaderTakeClicks() async throws {
     let app = try await TestWindow()
     #expect(app.desk.isPlain)
+    try await app.wait("the button of the computer is there") {
+      app.place(of: "header.computer") != nil
+    }
     app.click(1280 - 60, 27)
     try await app.wait("the computer opens") { !app.desk.isPlain }
     app.click(307, 27)

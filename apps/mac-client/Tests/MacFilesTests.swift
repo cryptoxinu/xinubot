@@ -41,7 +41,11 @@ import XinuProtocol
   }
 
   @Test func macFilesNeverRead() async throws {
-    let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+    // `resolvingSymlinksInPath` leaves the link `/var` in the path, and a file is read through no link at all.
+    let real = try #require(
+      realpath(FileManager.default.temporaryDirectory.path(percentEncoded: false), nil))
+    defer { free(real) }
+    let root = URL(filePath: String(cString: real), directoryHint: .isDirectory)
       .appendingPathComponent(UUID().uuidString)
     let work = root.appendingPathComponent("Office")
     let fm = FileManager.default
