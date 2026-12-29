@@ -175,6 +175,7 @@ const ON: OnRow[] = [
   op('trackers.fill', 'tracker.fill', 'internal_write', 'L24'),
   ...FORM_ROWS,
   ...CALL_ROWS,
+  ...HANDS_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
   op('trackers.unlink', 'tracker.unlink', 'internal_write', 'L94'),
   op('house.find', 'house.find', 'read', 'L92a'),

@@ -163,7 +163,8 @@ export function computerTool(p: ComputerToolParts): Tool {
   const factsOf = ({ program, target, payload }: Commit, space: string): ActionFacts => ({
     ...{ subject: null, risks: ['desktop_commit'], machine: macId(space), account: null, payload },
     ...{ target: target as unknown as JsonObject, apps: program === '' ? [] : [program] },
-    recipients: target.recipients,
+    // By the name that the program shows. The same words to the same person a second time are noticed by it.
+    recipients: target.recipients.map((handle) => ({ account: macId(space), handle })),
   });
 
   // -- A step

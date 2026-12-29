@@ -174,7 +174,7 @@ export function macModule(o: {
       h.extend('computers', (c) => c.add(source));
       registerFacts(COMPUTER_TOOL, '*', []);
       if (areOpen) {
-        h.extend('leases', (l) => l.onExpire('vm', ({ id }) => hands.end(id)));
+        h.extend('leases', (l) => l.onExpire('vm', ({ id }) => Promise.try(() => hands.end(id))));
         const reads = pressReader(callParts(h, 'background'));
         h.extend('toolRegistry', (r) =>
           r.register(
