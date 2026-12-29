@@ -28,6 +28,8 @@ export interface Alone {
   orders(text: string): Promise<string>;
   /** What the closed phone was shown, in the order in which it came. */
   heard(): Promise<PushBody[]>;
+  /** The sender has finished, including any requests already on their way to Apple. */
+  sent(): Promise<void>;
   /** Lets a Mac of the owner in, whose lid is closed then. Opens it again, and says what it has been shown since. */
   mac(): Promise<() => Promise<() => PushBody[]>>;
   /** The next time of this routine comes. Gives how many times there were before it. */
@@ -111,7 +113,8 @@ export async function alone(
   const why = (): string =>
     JSON.stringify([
       d.rows('SELECT id, state, state_reason, needs, wait_ref, leg, link, automation FROM runs'),
-      d.rows('SELECT id, state, reason, trigger_key FROM occurrences'),
+      d.rows('SELECT id, state, reason, trigger_key, due_at, started_at FROM occurrences'),
+      d.rows('SELECT state, reason, due_at, expires_at FROM pushes'),
       d.rows("SELECT kind, state, json_extract(body, '$.text') AS text FROM cards"),
       d.rows('SELECT state, context FROM drafts'),
       d.lines.filter((l) => /"level":"(error|warn)"/.test(l)).slice(-8),
@@ -121,6 +124,11 @@ export async function alone(
       return d;
     },
     ...{ heard, over, why },
+    sent: () =>
+      until(
+        'all went out',
+        () => d.rows("SELECT 1 FROM pushes WHERE state IN ('waiting', 'sending')").length === 0,
+      ),
     async mac() {
       const it = await letIn(d, phone);
       await itIsMine(d, it);
