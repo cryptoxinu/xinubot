@@ -114,8 +114,8 @@ struct RoutinesPage: View {
       model.pick(view, !isPicked)
     } label: {
       ListRow(
-        Text(MarkedText.attributed(view.name)), line: Text(verbatim: view.sheet?.when ?? view.when),
-        isBeside: true
+        Text(MarkedText.attributed(view.name)),
+        line: Text(verbatim: RoutineWords.when(view.sheet?.when ?? view.when)), isBeside: true
       ) {
         Tile("repeat")
       } end: {
@@ -169,7 +169,7 @@ struct RoutineCard: View {
   }
 
   private var when: String {
-    let when = view.when.prefix(1).uppercased() + view.when.dropFirst()
+    let when = RoutineWords.when(view.when)
     return bot.map { "\($0) · \(when)" } ?? when
   }
 }

@@ -23,6 +23,10 @@ public struct PairingScreen: View {
   @State private var isRefused = false
   @Environment(\.colorScheme) private var scheme
   @Environment(\.dynamicTypeSize) private var textSize
+  #if DEBUG
+    /// The number in a picture: that of two true keys is another one each time.
+    var sample: String?
+  #endif
 
   /// `leave` ends the present pairing with everything it left on this device.
   public init(
@@ -64,7 +68,12 @@ public struct PairingScreen: View {
       } buttons: {
       }
     case .unproven: unproven
-    case .match(let digits): match(digits)
+    case .match(let digits):
+      #if DEBUG
+        match(sample ?? digits)
+      #else
+        match(digits)
+      #endif
     case .waiting:
       Steps {
         Hero(

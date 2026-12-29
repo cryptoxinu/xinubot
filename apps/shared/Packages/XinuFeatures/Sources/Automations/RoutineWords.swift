@@ -50,6 +50,9 @@ enum RoutineWords {
     }
   }
 
+  /// When it starts, in the words of the Mac, as the beginning of a line.
+  static func when(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
+
   static func next(_ view: AutomationView, now: Date) -> String? {
     view.next.first.map { "Next \(Words.at(Date(millis: $0), now: now))" }
   }

@@ -390,7 +390,7 @@ struct ComputerView: View {
         goesOn
         handBack(.large)
       }
-      HStack(spacing: Space.ten) {
+      ButtonRow(spacing: Space.ten) {
         take(.large)
         if model.status?.work != nil {
           Pill("Stop", .pale, size: .large, id: "computer.stop") { asks = .stop }
