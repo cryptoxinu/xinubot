@@ -121,6 +121,35 @@ test('guide.slack_older: an app that was made before is told which addresses it 
   for (const url of all) assert.ok(says.includes(url) && wrong.includes(url), url);
 });
 
+test('guide.tried_first: a sign-in that Slack would turn away on its own page is not begun, and the app says what to change', async (t) => {
+  const x = await connectionsStart(t);
+  const { id } = await x.add('slack', { space: 'work' });
+  await x.check(id);
+  await x.check(id);
+  await x.enter(id, { client_id: SLACK_CLIENT });
+  assert.deepEqual(await x.check(id), { status: 'ready' });
+
+  // Its addresses were taken out at Slack, or it is an app of the first versions.
+  x.auth.slack.refuses = { error: 'bad_redirect_uri' };
+  await assert.rejects(x.open(id), refused('client_not_accepted'));
+  const v = await x.view(id);
+  assert.deepEqual([v.next, v.step?.n, v.reason], ['guide', 3, 'client_not_accepted']);
+  const { steps = [] } = (await x.list()).services.find((s) => s.id === 'slack')?.guide ?? {};
+  assert.match(steps[2]?.say ?? '', /“Redirect URLs” must have http:\/\/localhost/);
+  await x.enter(id, { client_id: SLACK_CLIENT });
+  assert.match(String(await missing(x, id)), /does not lead back to Xinu Bot yet/);
+
+  x.auth.slack.refuses = null;
+  await x.enter(id, { client_id: SLACK_CLIENT });
+  assert.deepEqual(await x.check(id), { status: 'ready' });
+  // When nobody answers that question, the sign-in goes on.
+  x.auth.slack.down = true;
+  const { url } = await x.open(id);
+  x.auth.slack.down = false;
+  assert.match(url, /^https:\/\/slack\.com\/oauth/);
+  assert.equal((await x.signIn(id, x.auth.slack, samAtWork)).status, 'connected');
+});
+
 test('guide.one_registration: a second account needs no guide, and a program that is gone starts one', async (t) => {
   const x = await connectionsStart(t);
   await x.connect('google', x.auth.google, sam);
