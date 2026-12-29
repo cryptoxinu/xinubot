@@ -97,7 +97,11 @@ export function sendEffect(o: {
       if (why !== null) throw why;
       const ways = waysOf(kind);
       const target = a.target as unknown as SendTarget;
-      const by = { runId: a.runId, stepId: a.stepId };
+      const by = {
+        runId: a.runId,
+        stepId: a.stepId,
+        typedAnswer: a.authorisedBy?.startsWith('answer:') === true,
+      };
       const can = ways === null ? 'unsupported' : ((await ways.canSend?.(target, undefined, by)) ?? 'ok');
       const refusal = refusalOf(can);
       if (refusal !== null) throw refusal;

@@ -9,6 +9,8 @@ import type { Draft } from '../voices/types.ts';
 
 /** The step for which something is asked of a service. */
 export interface ByRun {
+  /** The owner typed this on a question card. A paid check belongs after Undo. */
+  typedAnswer?: boolean;
   runId: string;
   stepId: string;
 }

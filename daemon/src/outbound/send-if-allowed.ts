@@ -272,16 +272,21 @@ export function sendIfAllowedBy(o: SendIfParts): {
     } catch (e) {
       log.error('outbound.answer', e, { draft: draftId });
       const code = e instanceof HasMoved ? 'approval_mismatch' : e instanceof XinuError ? e.code : 'failed';
-      keep(draftId, { notSent: answerHeld(code) });
+      keep(draftId, code);
     }
   }
   /** It waits for one tap of the owner, who thinks that it has gone. So they hear of it. */
-  function keep(draftId: string, card: ForCard): void {
+  function keep(draftId: string, reason: ForCard | string): void {
     try {
       o.store().tx((t) => {
         const d = o.drafts().read(t, draftId);
         const { ownAnswer } = d.context;
         if (d.state !== 'open' || d.actionId !== null || ownAnswer === undefined) return;
+        const missingPost = reason === 'not_found' && d.channel === 'x';
+        const card =
+          typeof reason === 'string'
+            ? { notSent: answerHeld(missingPost ? 'The post is no longer available on X.' : reason) }
+            : reason;
         const context = { ...d.context, ownAnswer: { ...ownAnswer, tried: true as const }, ...card };
         o.drafts().save(t, { ...d, context });
         tellNotSent(t, d, card.notSent ?? answerHeld('unsupported'));
@@ -491,7 +496,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     // Each part is a message of its own, and what lets one go says nothing of the next.
     if (partsOf(account.kind, target, text).length > 1)
       return { refused: { came: not('needs_approval', 'series'), card: { notSent: heldBack('series') } } };
-    const who = { runId: by.runId, stepId: by.stepId };
+    const who = { runId: by.runId, stepId: by.stepId, typedAnswer: d.context.ownAnswer !== undefined };
     const { textDigest } = keysFor(o.store(), target, new TextDecoder().decode(payload));
     const written = { account: account.id, target, intentId: d.intentId, textDigest, writtenAt: d.editedAt };
     try {

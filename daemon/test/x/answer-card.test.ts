@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { XDrafting } from '../../src/connectors/x/drafting.ts';
+import { XinuError } from '../../src/errors.ts';
 import { jobs } from '../../src/engine/registry.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import { messageOf } from '../../src/gateway/push/words.ts';
@@ -99,16 +102,98 @@ test('x.answer: the release job buys no repeated reads before or after the answe
   const release = jobs.get('drafts-held') ?? assert.fail('no release job');
   const reads = () => x.x.requests.filter((r) => r.method === 'GET').length;
   const before = reads();
+  const paid = x.booked().length;
   x.d.later(6 * 60_000);
+  const day = x.d.host
+    .port('budget')
+    .report()
+    .limits.find((l) => l.limit === 'day');
+  assert.ok(day);
+  // Enough for one lookup with the author's name, and one reply.
+  const ceilingMicro = day.spentMicro + 15_000 + 10_000;
+  const authority = x.d.phone.own({ kind: 'limit', limit: 'day', ceilingMicro });
+  await x.d.phone.change('POST', '/limits/raise', { authority: authority as unknown as JsonObject });
   await release.fn();
   assert.equal(reads(), before);
   await answer();
   await until('the answer was approved', () => approved(x) === 1);
+  assert.equal(reads(), before, 'X is not asked during Undo');
   await x.out();
   const after = reads();
+  assert.equal(after, before + 1);
+  assert.deepEqual(
+    x
+      .booked()
+      .slice(paid)
+      .map((b) => b.micro),
+    [15_000, 10_000],
+  );
   x.d.later(66 * 60_000);
   await release.fn();
   assert.equal(reads(), after);
   assert.equal(x.d.host.port('drafts').get(draft.draftId).context.toGo, undefined);
   assert.equal(postings(x.x), 1);
+});
+
+const notice = (x: XDesk) =>
+  String(
+    x.d.rows(
+      "SELECT body ->> 'text' AS said FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'answer_not_sent'",
+    )[0]?.['said'] ?? '',
+  );
+
+test('x.answer: a missing post before approval is explained on the draft and in the notice', async (t) => {
+  const x = await xDesk(t);
+  const { answer } = await question(x);
+  t.mock.method(XDrafting.prototype, 'build', () =>
+    Promise.reject(new XinuError('not_found', 'unavailable')),
+  );
+  await answer();
+  await until('the notice is there', () => notice(x) !== '');
+  assert.match(notice(x), /post is no longer available on X/);
+  assert.match(x.cards().find((c) => c.text === ANSWER)?.notSent ?? '', /post is no longer available on X/);
+  assert.equal(postings(x.x), 0);
+});
+
+test('x.answer: a post gone during Undo is explained and the answer stays on its card', async (t) => {
+  const x = await xDesk(t);
+  const { post, answer } = await question(x);
+  x.d.later(6 * 60_000);
+  await answer();
+  await until('the answer was approved', () => approved(x) === 1);
+  post.gone = true;
+  await x.out();
+  assert.equal(postings(x.x), 0);
+  assert.match(notice(x), /post is no longer available on X/);
+  assert.match(x.cards().find((c) => c.text === ANSWER)?.notSent ?? '', /post is no longer available on X/);
+});
+
+test('x.answer: a quote already verified for the question costs just one read after Undo', async (t) => {
+  const x = await xDesk(t);
+  const own = x.x.add({ by: x.me, text: 'A word.' });
+  const post = x.x.add({ by: x.other, text: ASK, quotes: own.id });
+  await x.draft('Ask away.', { answers: post.id });
+  const [row] = x.d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'");
+  assert.ok(row);
+  x.d.later(6 * 60_000);
+  const before = x.x.requests.length;
+  await x.d.phone.change('POST', `/cards/${String(row['id'])}/answer`, { answer: { text: ANSWER } });
+  await until('the answer was approved', () => approved(x) === 1);
+  await x.out();
+  assert.deepEqual(
+    x.x.requests.slice(before).map((r) => r.method),
+    ['GET', 'POST'],
+  );
+  assert.equal(x.x.standing(x.me).at(-1)?.answers, post.id);
+});
+
+test('x.answer: a question without a mention or a verified quote cannot be answered through X', async (t) => {
+  const x = await xDesk(t);
+  const { post, answer } = await question(x);
+  await answer();
+  await until('the answer was approved', () => approved(x) === 1);
+  post.names = [];
+  await x.out();
+  assert.equal(postings(x.x), 0);
+  assert.match(notice(x), /names or quotes you/);
 });
