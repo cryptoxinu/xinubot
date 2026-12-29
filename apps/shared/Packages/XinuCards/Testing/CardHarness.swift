@@ -270,6 +270,7 @@
 
     public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
       guard let history = histories[record] else { throw TransportError.hostSilent }
+      whenRead?("/records/\(record)/history")
       return history
     }
     public var restored: RestoreView?

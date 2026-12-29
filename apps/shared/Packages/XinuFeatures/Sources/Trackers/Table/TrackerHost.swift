@@ -20,6 +20,7 @@ import XinuSync
   /// Goes up when something began to wait for the owner's yes, or was decided.
   var proposalNews: Int { get }
   func storedList(_ name: String) async -> ListCopy?
+  func listKeeper(_ name: String) async -> ListKeeper?
   func readList<List: Codable & Sendable>(
     _ name: String, at: Millis, _ read: @MainActor () async throws -> List
   ) async throws -> ListRead<List>
@@ -40,4 +41,42 @@ struct TrackerKept: Codable, Sendable {
   var page: TrackerPage?
   var views: [String: TrackerCopy.Seen] = [:]
   var people: [String: String] = [:]
+
+  /// One row that is another one by now, or none.
+  enum Change: Sendable {
+    case put(TrackerRow)
+    case remove(RecordId)
+  }
+
+  /// It was read when the rest of it was. Nil: nothing in it has to change, or an earlier version of the app wrote it.
+  @concurrent nonisolated static func corrected(_ stored: ListCopy, _ change: Change) async
+    -> ListCopy?
+  {
+    guard var kept = stored.read(as: TrackerKept.self) else { return nil }
+    let isOther =
+      switch change {
+      case .put(let row): kept.page?.put(row)
+      case .remove(let id): kept.page?.remove(id)
+      }
+    guard isOther == true else { return nil }
+    return await ListCopy.written(kept, readAt: stored.readAt)
+  }
+}
+
+extension TrackerPage {
+  /// The row as the daemon has it by now. False: it is not here, or a newer one is.
+  mutating func put(_ row: TrackerRow) -> Bool {
+    guard let place = rows.firstIndex(where: { $0.id == row.id }), rows[place].rev < row.rev else {
+      return false
+    }
+    rows[place] = row
+    return true
+  }
+
+  mutating func remove(_ id: RecordId) -> Bool {
+    guard let place = rows.firstIndex(where: { $0.id == id }) else { return false }
+    rows.remove(at: place)
+    total -= 1
+    return true
+  }
 }
