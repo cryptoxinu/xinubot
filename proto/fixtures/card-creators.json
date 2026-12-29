@@ -9,6 +9,9 @@
   "trip": ["bot"],
   "files": ["bot"],
   "screen_help": ["bot"],
+  "redact_review": ["bot"],
+  "file_handoff": ["bot"],
+  "document": ["bot"],
   "secret_form": ["bot"],
   "draft": ["engine"],
   "approval": ["engine"],
@@ -22,5 +25,6 @@
   "errand": ["engine"],
   "call": ["engine"],
   "model_picker": ["engine"],
-  "house": ["engine"]
+  "house": ["engine"],
+  "find": ["engine"]
 }

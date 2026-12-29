@@ -12,6 +12,9 @@ export function volumeIn(v: Json | undefined): number | undefined {
   const n = typeof v === 'object' && v !== null && !Array.isArray(v) ? v['volume'] : undefined;
   return typeof n === 'number' ? n : undefined;
 }
+/** "Louder" above 0 and "quieter" below it. 0: neither was asked. */
+export const stepIn = (v: Json): number =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? Number(v['step'] ?? 0) : 0;
 /** A volume that was asked for, and not more than it may be. */
 export function clipped(value: Json, most: Ceiling | undefined): { value: Json; isCut: boolean } {
   const n = volumeIn(value);

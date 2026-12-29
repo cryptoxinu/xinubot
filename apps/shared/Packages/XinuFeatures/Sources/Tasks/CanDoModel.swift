@@ -14,6 +14,8 @@ final class CanDoModel {
 
   let bot: Slug
   private(set) var tasks: [TaskRow] = []
+  /// What it learned, changed and let go over time, the newest first.
+  private(set) var learnt: [LearntRow] = []
   private(set) var notes: [Slug: TaskNote] = [:]
   private(set) var isLoaded = false
   /// Why there is nothing to show, in one sentence.
@@ -32,7 +34,8 @@ final class CanDoModel {
 
   func read() async {
     do {
-      tasks = try await stage.host.tasks(of: bot).tasks
+      let answer = try await stage.host.tasks(of: bot)
+      (tasks, learnt) = (answer.tasks, answer.learnt ?? [])
       isLoaded = true
       problem = nil
     } catch is CancellationError {} catch {

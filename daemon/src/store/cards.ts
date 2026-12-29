@@ -46,6 +46,9 @@ export const CREATORS = {
   trip: ['bot'],
   files: ['bot'],
   screen_help: ['bot'],
+  redact_review: ['bot'],
+  file_handoff: ['bot'],
+  document: ['bot'],
   secret_form: ['bot'],
   draft: ['engine'],
   approval: ['engine'],
@@ -60,6 +63,7 @@ export const CREATORS = {
   call: ['engine'],
   model_picker: ['engine'],
   house: ['engine'],
+  find: ['engine'],
 } as const satisfies Record<CardKind, readonly NewCard['createdBy'][]>;
 type EngineKind = {
   [K in CardKind]: 'engine' extends (typeof CREATORS)[K][number] ? K : never;
@@ -100,6 +104,10 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   view: valid.validateViewCard,
   files: valid.validateFilesCard,
   screen_help: valid.validateScreenHelpCard,
+  redact_review: valid.validateRedactReviewCard,
+  file_handoff: valid.validateFileHandoffCard,
+  document: valid.validateDocumentCard,
+  find: valid.validateFindCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */
@@ -126,11 +134,19 @@ const wordsOf = (o: Open, c: { fallback?: string }, thread: string): string | nu
   c.fallback === undefined ? null : (cleaned(o, c.fallback, { thread }) as string);
 
 /**
- * The file a card shows. The store holds the reference for it. Its labels come with the card, from the lane that makes it
+ * The files a card shows. The store holds a reference for each. Their labels come with the card, from the lane that makes it
  * (R-022): the bytes have none, as others may hold the same ones in another space.
  */
-const fileOf = (kind: CardKind, body: Json): string | null =>
-  kind === 'file' ? (body as { blob: string }).blob : null;
+export function filesOf(kind: CardKind, given: Json): string[] {
+  const c = { kind, body: given } as unknown as CardContent;
+  if (c.kind === 'file') return [c.body.blob];
+  if (c.kind === 'redact_review') return c.body.pages.map((p) => p.picture);
+  if (c.kind === 'file_handoff')
+    return [c.body.blob, ...(c.body.returned === undefined ? [] : [c.body.returned.blob])];
+  if (c.kind === 'document')
+    return [...(c.body.digest === undefined ? [] : [c.body.digest]), ...c.body.pages];
+  return [];
+}
 
 /** A card as clients see it. */
 export function cardRecord(r: Row): CardRecord {
@@ -165,8 +181,7 @@ export function putCard(o: Open, c: NewCard): string {
   const id = c.id ?? o.newId('crd');
   const words = wordsOf(o, c, c.threadId);
   const body = bodyOf(o, { kind: c.kind, thread: c.threadId }, c.body, words);
-  const file = fileOf(c.kind, body);
-  if (file !== null) addRef(o.db, file);
+  for (const file of filesOf(c.kind, body)) addRef(o.db, file);
   o.db
     .prepare(
       `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback,
@@ -213,12 +228,12 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
   const body =
     patch.body === undefined ? null : bodyOf(o, { kind, thread }, patch.body, words as string | null);
   if (body !== null) {
-    const [old, next] = [fileOf(kind, json(row, 'body')), fileOf(kind, body)];
+    const [old, next] = [filesOf(kind, json(row, 'body')), filesOf(kind, body)];
     // The new reference first, so that a file in both bodies is never without one.
-    if (next !== null) addRef(o.db, next);
-    if (next !== old && patch.labels === undefined)
+    for (const file of next) addRef(o.db, file);
+    if (kind === 'file' && next[0] !== old[0] && patch.labels === undefined)
       fail('invalid_argument', 'another file comes with its labels');
-    if (old !== null) dropRef(o, old);
+    for (const file of old) dropRef(o, file);
   }
   o.db
     .prepare(

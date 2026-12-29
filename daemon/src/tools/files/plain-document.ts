@@ -1,17 +1,18 @@
 import { statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { folded, isHome } from '../paths/sensitive.ts';
-import { gainsFormula } from './formulas.ts';
+import { formulasReachOut, gainsFormula } from './formulas.ts';
 import { gainsLoads } from './note-loads.ts';
 
 /** A document that is read by people, and that nothing on the Mac runs or takes as instructions. */
 const DOCUMENTS = new Set(['.txt', '.md', '.csv', '.tsv']);
 const TABLES = new Set(['.csv', '.tsv']);
 export const isTableAt = (path: string): boolean => TABLES.has(extname(folded(path)));
-/** Kinds that count for a new file alone, which replaces nothing: no program runs or obeys them. */
-const NEW = new Set(['.log', '.srt', '.vtt', '.bib']);
-/** Too, but only from the owner's own words: a page can load, and a program can read data as its settings. */
-const NEW_OF_THE_OWNER = new Set(['.html', '.htm', '.json', '.jsonl', '.ndjson']);
+/**
+ * Kinds that count for a new file alone, which replaces nothing and goes again with Undo: no program runs or obeys them. A
+ * page made after reading others loads nothing (`outward.ts`), and data that is settings is known by its name and place.
+ */
+const NEW = new Set(['.log', '.srt', '.vtt', '.bib', '.html', '.htm', '.json', '.jsonl', '.ndjson']);
 /** Data by its ending, settings by its name. */
 export const SETTINGS =
   /^(?:package|package-lock|composer|deno|manifest|mcp|settings|config|launch|tasks|extensions|devcontainer|firebase|vercel|nest-cli|angular|project|global|hooks|plugin|nx|turbo|keybindings|wrangler|[jt]sconfig|.*[-_.](?:config|settings|rc|manifest|schema))(?:\..*)?\.jsonl?$/;
@@ -97,15 +98,16 @@ export function isPlainDocument(w: Written): boolean {
   const name = basename(whole);
   const kind = extname(name);
   const isJson = kind.startsWith('.json') || kind === '.ndjson';
-  const isKind =
-    DOCUMENTS.has(kind) || (before === null && (NEW.has(kind) || (!untrusted && NEW_OF_THE_OWNER.has(kind))));
+  const isNew = before === null;
+  const isKind = DOCUMENTS.has(kind) || (isNew && NEW.has(kind));
   if (!isKind || !isPlainPlace(whole, kind)) return false;
   if (isJson && (besideBuild || SETTINGS.test(name))) return false;
-  if (kind === '.txt' && besideBuild && untrusted) return false;
+  if (kind === '.txt' && besideBuild && untrusted && !isNew) return false;
   if (before?.isExecutable === true) return false;
   const [was, is] = [textOf(before?.data), textOf(w.next)];
   if (was.startsWith('#!') || is.startsWith('#!')) return false;
   if (!untrusted) return true;
+  if (TABLES.has(kind) && isNew) return !formulasReachOut(is);
   if (TABLES.has(kind))
     return Math.max(before?.data.length ?? 0, w.next.length) <= MAX_TABLE && !gainsFormula(was, is);
   return kind !== '.md' || !gainsLoads(was, is);

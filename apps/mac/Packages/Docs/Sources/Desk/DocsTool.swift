@@ -23,7 +23,7 @@ struct DocsTool: DocsTools {
       throw HelperFailure(.toolFailed, "a part of Xinu Host is missing")
     }
     let given = String(decoding: try JSONEncoder().encode(ask), as: UTF8.self)
-    let isFromOutside = ask.op == .render || ask.op == .read
+    let isFromOutside = ask.op == .render || ask.op == .read || ask.op == .rebuild
     return try DocsRun(
       "/usr/bin/sandbox-exec",
       ["-p", isFromOutside ? Self.closed : Self.withoutNetwork]

@@ -13,7 +13,7 @@ test('online.own: a sheet that only the owner can open is changed unasked, in on
   x.waits = () => undefined;
   const c = await x.edit(
     ...([x.w, x.source] as const),
-    set(['C3', { n: '12' }], ['B4', { date: '2026-04-30' }], ['A2', '=IMPORTXML("a")']),
+    set(['C3', { n: '12' }], ['B4', { date: '2026-04-30' }], ['A2', '\'=IMPORTXML("a")']),
   );
   const answer = done(c);
   assert.equal(answer['state'], 'done');

@@ -307,24 +307,35 @@ enum PersonWords {
   }
 
   /// What each of the two has after it, as the Mac has worked it out. Nil: it is one of before, and nothing is promised.
-  static func afterSplitting(_ parts: EntityParts?, voice: (Slug) -> String) -> [String] {
+  static func afterSplitting(
+    _ parts: EntityParts?, useFormerName: Bool = false, voice: (Slug) -> String
+  ) -> [String] {
     let apart = "Your bots keep the two apart from then on."
     guard let parts else {
       return ["What each of the two will have, your Mac can say here after an update.", apart]
     }
-    return [side(parts.rest, voice: voice), side(parts.picked, voice: voice), apart]
+    return [parts.rest, parts.picked].map { side($0, useFormerName: useFormerName, voice: voice) }
+      + [apart]
   }
 
-  private static func side(_ part: EntityPart, voice: (Slug) -> String) -> String {
+  private static func side(_ part: EntityPart, useFormerName: Bool, voice: (Slug) -> String)
+    -> String
+  {
     let handles = part.handles.map {
       KnownPerson.Handle(
         kind: $0.kind, value: $0.value, accountId: $0.accountId, from: $0.from, old: $0.old)
     }
-    let name = part.name.isEmpty ? "Somebody without a name" : part.name
-    var said =
-      part.entityId == nil
-      ? "\(some(handles)) \(handles.count == 1 ? "goes" : "go") to a new person, also called \(name)."
-      : "\(name) has \(some(handles))."
+    let chosen = useFormerName ? part.formerName ?? part.name : part.name
+    let name = chosen.isEmpty ? "Somebody without a name" : chosen
+    var said: String
+    if part.formerName != nil && !useFormerName {
+      said = "You’ll find this person under \(name)."
+    } else if part.entityId == nil {
+      said =
+        "\(some(handles)) \(handles.count == 1 ? "goes" : "go") to a new person, also called \(name)."
+    } else {
+      said = "\(name) has \(some(handles))."
+    }
     said += " " + kind(part.audience.value, isConfirmed: part.audienceConfirmed)
     if let pin = part.voicePin.value {
       said += " You chose the voice “\(voice(pin))” for them."

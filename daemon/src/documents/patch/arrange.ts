@@ -30,9 +30,13 @@ const isDimension = (text: string, tag: Tag): boolean =>
  * height, and what stands below goes up. Whatever names all of these rows, or places outside of them, follows. What
  * names some of them and not all is refused before anything is written.
  */
-export function patchArranged(bytes: Buffer, plan: ArrangePlan, o: { onSigned?: OwnersWord }): Patched {
+export function patchArranged(
+  bytes: Buffer,
+  plan: ArrangePlan,
+  o: { onSigned?: OwnersWord; signs?: true },
+): Patched {
   const parts = new Parts(bytes);
-  const unsigned = new Unsigned(parts, o.onSigned);
+  const unsigned = new Unsigned(parts, o.onSigned, o.signs);
   if (unsigned.isInSheets)
     throw needsApp(
       'a signature or its day stands in the cells or is drawn over them, and rows that move would tear it from its place. First set a cell with `signed`, and then arrange the rows of that copy',

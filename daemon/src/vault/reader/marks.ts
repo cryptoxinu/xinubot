@@ -2,7 +2,8 @@ import { isColumn } from '../clauses.ts';
 import { cueOf } from '../cues.ts';
 import type { Found, Kind } from '../kinds.ts';
 import { isListed } from '../listed.ts';
-import { isMoment } from '../moment.ts';
+import { isInDate, isMoment } from '../moment.ts';
+import { isBeside, opensNothing } from '../opens-nothing.ts';
 import { isNumberOfAThing, isThing } from '../reference.ts';
 import { NAMES_A_SERVICE } from '../suspect.ts';
 import { type Token, bare, endsClause, hasDigit, isAddress, tokens } from '../text.ts';
@@ -74,6 +75,22 @@ const isTalk = (value: string): boolean => {
   if (isThing(bare(words[0]!.text))) return true;
   return SPEAKS.test(value) || (!hasDigit(value) && NAMES_IT.test(value));
 };
+
+/** "Signing in to Etsy: …", "für Etsy: …": the word behind it is a place, whatever it is called. */
+const TO_A_PLACE =
+  /(?<!\p{L})(?:in|into|to|onto|on|at|for|bei|beim|auf|für|im|en|a|al|para|chez|sur|pour|su|per|da)\s+["'“„«]?$/iu;
+
+/** "Etsy: maple and Fern#Maple7", "a saying: …", "Backup-Codes: …": what stands behind the colon is the value. */
+function isLabel(text: string, p: Place, all: readonly Place[]): boolean {
+  const colon = /^\s*:\s*/.exec(text.slice(p.end, p.end + 5));
+  const value = text.slice(p.start, p.end);
+  if (colon === null || hasDigit(value)) return false;
+  if (/(?:codes?|pins?|words?|wörter|palabras|mots|parole)$/iu.test(value)) return true;
+  // "maple: Fern#Maple7" is a name and its password.
+  const isPlace = NAMES_A_SERVICE.test(value) || TO_A_PLACE.test(text.slice(0, p.start));
+  const isName = tokens(value).length === 1 && !isPlace;
+  return !isName && all.some((x) => x.start === p.end + colon[0].length);
+}
 
 /** What was said before the number of a thing: that it is bought, or "Which model is your machine?". */
 function isOfAThing(said: string): boolean {
@@ -149,12 +166,14 @@ export function marks(
       if (taken.some((x) => x.start <= p.start && p.end <= x.end)) continue;
       // "Everybody gets into the room with walnut tree": a reference is a number.
       if (isNumberOfAThing(text, p, list) || isListed(text, { ...p, kind: 'code' })) continue;
+      if (isInDate(text, p) || opensNothing(text, p) || isBeside(text, p, found, list)) continue;
       own.push(p);
     }
   }
   own.sort((a, b) => a.start - b.start);
-  return own.map((p, i): Found => {
-    const next = own[i + 1] ?? found.find((f) => f.start >= p.end && f.field === 'password');
+  const those = own.filter((p) => !isLabel(text, p, [...own, ...found]));
+  return those.map((p, i): Found => {
+    const next = those[i + 1] ?? found.find((f) => f.start >= p.end && f.field === 'password');
     const isName =
       next !== undefined &&
       !/\s/.test(text.slice(p.start, p.end)) &&

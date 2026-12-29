@@ -47,6 +47,8 @@ interface Planned {
   url?: URL;
   /** Only looks at something there, or writes only here: then "Always" is all the leave that it needs. */
   isQuiet: boolean;
+  /** Missing: what a place makes of what it is sent, nobody can say. */
+  deletes?: boolean;
   sink: (ctx: ToolContext) => Sink;
 }
 
@@ -75,6 +77,7 @@ export function vaultTool(p: VaultToolParts): Tool {
           use: useAt(plan.place),
           payload: bytes(requestText(plan, name)),
           ...{ url: plan.url, isQuiet: plan.method === 'GET' },
+          ...(plan.method === 'GET' ? { deletes: false } : plan.method === 'DELETE' ? { deletes: true } : {}),
         },
         sink: (ctx) => requestSink(p.http, plan, ctx),
       };
@@ -84,7 +87,7 @@ export function vaultTool(p: VaultToolParts): Tool {
       throw new XinuError('sandbox_unavailable', 'commands are switched off');
     const use = useAt(commandPlace(commands, command));
     return {
-      ...{ use, payload: bytes(commandText(command, name)), isQuiet: true },
+      ...{ use, payload: bytes(commandText(command, name)), isQuiet: true, deletes: false },
       sink: (ctx) => commandSink(commands, command, ctx),
     };
   }
@@ -143,6 +146,7 @@ export function vaultTool(p: VaultToolParts): Tool {
           const { use, isQuiet } = plan(args, ctx.runId);
           return use.isAlways && isQuiet ? 'internal_write' : 'external_effect';
         },
+        deletes: 'by_call',
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: TIMEOUT_MS,
         maxChars: MAX_CHARS,
@@ -189,8 +193,9 @@ export function vaultTool(p: VaultToolParts): Tool {
     async facts(op, args, ctx): Promise<ActionFacts> {
       if (op === 'find') return wordsOnly(args);
       await isReady(args);
-      const { use, payload, url } = plan(args, ctx.runId);
+      const { use, payload, url, deletes } = plan(args, ctx.runId);
       return {
+        ...(deletes === undefined ? {} : { deletes }),
         ...(url === undefined
           ? {}
           : {

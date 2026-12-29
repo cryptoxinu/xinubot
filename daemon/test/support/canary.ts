@@ -31,6 +31,7 @@ const VIEW = ulid('vw', 1);
 const ITEM = ulid('itm', 1);
 const HOUSE_PART = ulid('prt', 1);
 const ERRAND = ulid('ern', 1);
+const DOCUMENT = ulid('doc', 1);
 const HOUSE_DEVICE = ulid('dev', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
@@ -49,6 +50,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   mandates: { state: 'stopped', purpose_by: 'owner', report: 'each', away_days: 3, version: 1, revision: 1 },
   mandate_drafts: { why: 'new', state: 'open' },
   automations: { bot: 'primary', slug: 'planted', priority: 'normal', provenance: 'user' },
+  owner_attempts: { id: 'try_1', way: 'siri', kind: 'while_closed', count: 1 },
+  standing_orders: { bot: 'primary', automation: 'planted', people: JSON.stringify([CANARY]) },
   watches: { bot: 'primary', automation: 'planted' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
   rule_changes: { kind: 'text_rule', key: 'k' },
@@ -73,6 +76,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok' },
   collections: { space: 'work', slug: 'planted' },
+  finds: { kind: 'bill', state: 'told', stage: 'found' },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
   model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },
@@ -111,7 +115,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     ...{ bot: 'primary', slug: 'planted', side: 'buy', state: 'open' },
     ...{ quantity: 1, limit_micro: 1, fill_micro: 1, cost_micro: 1 },
   },
-  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1 },
+  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1, per: 1 },
+  system_pages: { bot: 'primary', slug: 'planted', view: VIEW_BODY },
   contact_times: { kind: 'mail' },
   extracted_items: { kind: 'mail', state: 'done' },
   doc_files: { kind: 'xlsx' },
@@ -128,6 +133,11 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   },
   doc_edits: { kind: 'new', state: 'settled' },
   file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
+  documents: {
+    ...{ id: DOCUMENT, kind: 'contract', state: 'draft', template: 'lease', template_digest: 'as-it-was' },
+    form_sha: 'e'.repeat(64),
+  },
+  doc_versions: { doc_id: DOCUMENT, n: 1, made_by: 'owner', format: 'pdf', finished: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -140,6 +150,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   house_state: { part_id: HOUSE_PART, ability: 'media', source: 'told' },
   house_log: { part_id: HOUSE_PART, ability: 'media', result: 'told' },
   house_days: { part_id: HOUSE_PART, meter_sum: 1 },
+  health_days: { kind: 'steps', unit: 'count', value: 1 },
 };
 const PREFIX: Readonly<Record<string, string>> = {
   ...{
@@ -189,6 +200,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     doc_edits: 'dce',
     file_jobs: 'fjb',
     find_picks: 'fpk',
+    finds: 'fnd',
     wishes: 'wsh',
   },
 };
@@ -202,6 +214,8 @@ const OF_DEVICES = ['house_rooms', 'house_parts', 'house_state', 'house_log', 'h
 /** Every table with such a column, or with labels, which can name one, and what hangs on it. */
 export const tablesOfAccounts = (x: MemoryTest): string[] => [
   ...OF_DEVICES,
+  // Its versions say where it came from.
+  'documents',
   ...x.store.readTx((r) =>
     r
       .prepare(
@@ -220,6 +234,8 @@ export const tablesOfAccounts = (x: MemoryTest): string[] => [
 function plantRows(x: MemoryTest, t: Tx, from?: string): void {
   const only = from === undefined ? null : new Set(tablesOfAccounts(x));
   const { db } = openOf(t);
+  // An order of a routine comes before the routine in the list of tables.
+  db.prepare('PRAGMA defer_foreign_keys = ON').run();
   const run =
     x.count('SELECT count(*) FROM runs') > 0 ? String(db.prepare('SELECT id FROM runs').get()?.['id']) : '';
   const thread = String(db.prepare('SELECT thread_id FROM runs').get()?.['thread_id']);

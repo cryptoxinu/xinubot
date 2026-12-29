@@ -67,6 +67,11 @@ export interface Look {
  * state after that.
  */
 export interface TriggerSource<T extends Trigger = Trigger> {
+  /**
+   * Each firing carries the label of the one conversation that it is of. Then the whole account is not named beside it, and
+   * an answer in that very conversation is not taken for one that tells something from elsewhere.
+   */
+  readonly isExact?: true;
   /** So often it is asked. Null: only at `nextAt` and when `sourceChanged` says so, and once after each start. */
   everyMinutes(w: Watch<T>): number | null;
   /** Throws for what it cannot watch, with the field that is wrong. Asked when a version is saved, and before each look. */
@@ -109,6 +114,8 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * without a word (rule 39). `unknown` is for one that cannot say it: that is never taken for gone.
    */
   recheck?(r: Reader, w: Watch<T>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  /** This source manages its own outage reminder and retries. A missing answer never expires its firing. */
+  keepsPending?: true;
   /**
    * The same for a source that has to ask its service, right before the work: outside any transaction, for 30 seconds at
    * most. If it throws or is late, all of them are asked for again.

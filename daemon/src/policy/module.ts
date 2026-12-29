@@ -27,6 +27,7 @@ import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
 import { HostRules, requireCounts } from './host-rules.ts';
 import { isUntold } from './host-view.ts';
+import { onMandateChoice } from './mandates/binding.ts';
 import { StoredMandates } from './mandates/index.ts';
 import { mandateLine } from './mandates/lines.ts';
 import { STOPPED_THINGS } from './mandates/restored.ts';
@@ -35,11 +36,14 @@ import { promptPart } from '../prompt/parts.ts';
 import { isWorkRead, registerFacts, setBotNames, setUnreadWork } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { type ReadOrder, orderReader } from './order-reader.ts';
+import { type ReadOwner, ownerReader } from './owner-reader.ts';
+import { type SecondLook, secondLook } from './second-look.ts';
 import { ownerOutcome } from './owner-outcome.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
 import { brokenItems, hostMayApprove } from './signed-items.ts';
 import { endedRuns, followActions } from './transitions.ts';
+import { forgetInOrders } from './standing-purge.ts';
 import { StoredTrustFeed } from './trust-feed.ts';
 import { verifier } from './verify.ts';
 
@@ -76,6 +80,10 @@ export function policyModule(o: {
   dir: DataDir;
   /** Who says which words of the owner order an act, in place of the model. */
   readOrder?: ReadOrder;
+  /** The same for an order in the owner's open app. */
+  readOwner?: ReadOwner;
+  /** Who looks at an act a second time, in place of the model. */
+  secondLook?: SecondLook;
 }): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
   const built = (): ReturnType<typeof build> => {
@@ -88,7 +96,7 @@ export function policyModule(o: {
     requires: ['labels', 'actionStates', 'signals', 'effects'],
     wants: ['taskRules'],
     wire(h) {
-      parts = build(h, o.dir, o.readOrder);
+      parts = build(h, o);
       const isUnread = (): boolean => !isWorkRead() && h.without().includes('task-rules');
       setUnreadWork(() => (isUnread() ? UNREAD_RULES : null));
       onActionState('*', '*', (t, a) => {
@@ -102,15 +110,19 @@ export function policyModule(o: {
         h.optional('taskRules')?.payOwed(t);
         for (const run of endedRuns(t)) p.grants.endRun(t, run);
         p.changes.dropOlder(t);
+        p.mandates.firstLook(t);
         p.mandates.settleChoices(t);
         // An acknowledged summary whose requests a crash held back.
         release(t, (t, id) => p.approvals.requestIn(t, id));
       });
       h.store.onCommit((events) => p.saw(events));
     },
-    async work() {
+    async work(h) {
       const p = built();
       p.upkeep();
+      // A sheet is drawn only for a bot that is there. The bots begin after this module, and not earlier for its sake.
+      const isLooking = h.store.readTx((r) => p.mandates.isLooking(r));
+      if (isLooking && h.optional('botList') !== null) void h.settled(['bots']).then(p.upkeep);
       await p.whenBroken(p.auditLog.verify());
       // One that hangs would use up the whole time that this module has to start, and leave the policy off.
       void p.attachHost();
@@ -124,7 +136,8 @@ export function policyModule(o: {
   };
 }
 
-function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
+function build(h: Host, given: Parameters<typeof policyModule>[0]) {
+  const { dir } = given;
   const { clock, log } = h;
   const store = (): Host['store'] => h.store;
   const labels = () => h.port('labels');
@@ -136,6 +149,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   const audit = auditLog;
   const bots = new Bots(() => h.optional('botList'));
   setBotNames((t, bot) => bots.nameOf(t, bot));
+  onMandateChoice({ clock });
   const approvals: Approvals = new Approvals({
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),
@@ -143,10 +157,16 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
     vaultUse: () => h.optional('vaultUse'),
   });
   const checks = { clock, audit, log, labels, ...where };
-  const readOrder = given ?? orderReader(callParts(h, 'background'));
+  const call = callParts(h, 'background');
+  const readOrder = given.readOrder ?? orderReader(call);
+  const readOwner = given.readOwner ?? ownerReader(call);
+  const look = given.secondLook ?? secondLook(call, { store, choice: () => h.optional('modelChoice') });
+  const hasModel = (): boolean => h.optional('modelClient') !== null;
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
-    readOrder: () => (given === undefined && h.optional('modelClient') === null ? null : readOrder),
+    readOrder: () => (given.readOrder !== undefined || hasModel() ? readOrder : null),
+    readOwner: () => (given.readOwner !== undefined || hasModel() ? readOwner : null),
+    secondLook: () => (given.secondLook !== undefined || hasModel() ? look : null),
   });
   const grants: StoredGrants = new StoredGrants({
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },
@@ -186,6 +206,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
 
   h.provide('gate', policy);
   h.provide('policy', policy);
+  h.provide('ownerOrder', policy);
   h.provide('audit', auditLog);
   h.provide('auditLog', auditLog);
   h.provide(
@@ -227,6 +248,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   h.extend('revocationLedger', (l) => {
     for (const thing of STOPPED_THINGS) l.onStopped(thing, (t, line) => mandates.replay(t, thing, line));
   });
+  h.extend('purger', (p) => p.onRecord(forgetInOrders));
   h.extend('devices', (d) => {
     d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds));
     d.onDisowned((t, gone) => {
@@ -245,7 +267,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   onNoticeAction('outcome_unknown', ownerOutcome({ states, engine: () => h.port('engine'), audit, log }));
   mountPolicy({
-    ...{ clock, log, audit, auditLog, authority, changes, grants, states },
+    ...{ clock, log, audit, auditLog, authority, changes, grants, mandates, states },
     signals: () => h.port('signals'),
     async confirmed() {
       await hostRules.heard();

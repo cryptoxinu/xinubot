@@ -7,8 +7,9 @@ import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { isAmong } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
-import type { StoredDrafts } from './drafts.ts';
+import { type StoredDrafts, contextAfterEdit, contextAfterReopen } from './drafts.ts';
 import { type Editor, accountOf } from './editing.ts';
+import { byOwnersHand } from './owner-acts.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { confirm, withoutHandle } from './people-rows.ts';
 import { draftAnswer, settlingAnswer } from './ports.ts';
@@ -16,7 +17,6 @@ import { peopleOf } from './relations.ts';
 import { audiencesIn } from './resolve.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Draft, SamePerson } from './types.ts';
-import { without } from './without.ts';
 
 const MOST_TEXT = 20_000;
 
@@ -42,7 +42,7 @@ const textIn = (a: JsonObject, field: string): string => {
   return typeof v === 'string' && v.trim() !== '' && v.length <= MOST_TEXT ? v : wrong(field);
 };
 
-const byThem = (d: Draft): Draft => ({ ...d, context: { ...d.context, touched: true } });
+const byThem = (t: Tx, d: Draft): Draft => ({ ...d, context: byOwnersHand(t, d.context) });
 
 /** What the owner does with a draft. Nothing here is an approval, and nothing goes out by it (SEC-037). */
 export function draftAnswers(o: AnswerParts): CardAnswer {
@@ -66,7 +66,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       throw new XinuError('unsupported', 'this account has no signature block');
     if (on === d.withSignature) return 'stays';
     const now = drafts.changes(t, d, 'edit');
-    const context = { ...without(now.context, 'notSent', 'canSend', 'copies'), touched: true as const };
+    const context = byOwnersHand(t, contextAfterEdit(now));
     drafts.save(t, { ...now, context, withSignature: on, rev: d.rev + 1, editedAt: o.clock.now() });
     return 'stays';
   }
@@ -75,7 +75,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     drafts.mustBeAt(t, seen, a['rev']);
     const d = drafts.changes(t, seen, 'discard');
     styles.record(t, d, 'discarded');
-    const ended = { ...byThem(d), state: 'discarded' as const, rev: d.rev + 1 };
+    const ended = { ...byThem(t, d), state: 'discarded' as const, rev: d.rev + 1 };
     return { final: drafts.save(t, ended, { card: 'later' }).body };
   }
 
@@ -97,7 +97,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     return change(t, d, placing.again(t, d, recipients, d.context.samePerson ?? null));
   }
   function change(t: Tx, d: Draft, next: Draft): 'stays' {
-    drafts.save(t, byThem(next));
+    drafts.save(t, byThem(t, next));
     o.later(d.id);
     return 'stays';
   }
@@ -166,7 +166,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       ...{
         ...next,
         // Whether it could be sent was asked before it was over, and nobody has told it since of what the owner allowed.
-        context: { ...without(next.context, 'canSend', 'copies'), touched: true },
+        context: byOwnersHand(t, contextAfterReopen(next)),
         state: 'open',
         actionId: null,
         cardId: o.newId('crd'),

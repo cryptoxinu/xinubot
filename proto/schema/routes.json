@@ -19,6 +19,15 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "OwnerPlaceView": {
+      "description": "The phones that may say roughly where they are when the owner asks about something near. None: it is off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phones"],
+      "properties": {
+        "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 }
+      }
+    },
     "LimitRaise": {
       "description": "A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.",
       "type": "object",
@@ -538,8 +547,105 @@
         "lon": { "type": "number", "minimum": -180, "maximum": 180 }
       }
     },
+    "DayList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "DayItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "list", "title", "stamp"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 256 },
+        "list": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 500 },
+        "at": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 },
+        "stamp": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "list"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "list": { "type": "string", "maxLength": 256 },
+        "id": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 500 },
+        "at": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 },
+        "done": { "type": "boolean" },
+        "stamp": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayDrive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "to", "at"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "from": { "type": "string", "maxLength": 300 },
+        "to": { "type": "string", "maxLength": 300 },
+        "at": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayTime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "minutes"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "minutes": { "type": "integer", "minimum": 1, "maximum": 1440 }
+      }
+    },
+    "DayBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "place", "entering", "until"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "place": { "type": "string", "maxLength": 300 },
+        "entering": { "type": "boolean" },
+        "until": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "lists": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/DayList" } },
+        "items": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/DayItem" } },
+        "defaultList": { "type": "string", "maxLength": 256 },
+        "applied": { "type": "string", "maxLength": 256 },
+        "error": { "type": "string", "maxLength": 200 },
+        "maps": { "type": "boolean" },
+        "origin": { "type": "string", "maxLength": 64 },
+        "times": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/DayTime" } },
+        "delivered": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 256 } },
+        "crossed": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "maxLength": 256 }
+        }
+      }
+    },
+    "DayOrders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edits", "drives", "boundaries"],
+      "properties": {
+        "edits": { "type": "array", "maxItems": 1, "items": { "$ref": "#/$defs/DayEdit" } },
+        "drives": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/DayDrive" } },
+        "boundaries": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/DayBoundary" } }
+      }
+    },
     "PlaceAnswer": {
-      "description": "askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason.",
+      "description": "askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason.",
       "type": "object",
       "additionalProperties": false,
       "required": ["askId"],
@@ -1055,7 +1161,11 @@
       "properties": {
         "type": { "const": "ping" },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "lookScreen": { "description": "Issued on entering the foreground. Valid only for that uninterrupted foreground session on this stream.", "type": "string", "maxLength": 64 }
+        "lookScreen": {
+          "description": "Issued on entering the foreground. Valid only for that uninterrupted foreground session on this stream.",
+          "type": "string",
+          "maxLength": 64
+        }
       }
     },
     "NoticeShow": {
@@ -1190,6 +1300,255 @@
         "choice": { "const": "writing", "x-nullable": true }
       }
     },
+    "OpenedSession": {
+      "description": "`pub`: the public half of the key that the app made for this opening.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "pub"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "pub": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "SessionProof": {
+      "description": "Made while the app is open, with the key of its session, over the canonical JSON of `{at, kind: \"order\", op, session, thread, v: 1, words}`. `words` is the SHA-256 of the canonical JSON of the blocks. Without it the app counts as closed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "signature"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "RequestWay": {
+      "type": "string",
+      "enum": [
+        "app",
+        "siri",
+        "watch",
+        "shortcut",
+        "widget",
+        "share",
+        "notice",
+        "telegram",
+        "slack",
+        "mail",
+        "text",
+        "device"
+      ],
+      "description": "By which way a request came. A request from Siri counts as closed unless the app itself is open and proves the words with its session key. One from the `watch` never counts as said in the open app, whatever comes with it."
+    },
+    "UnlockRequest": {
+      "description": "`opened`: the signed `unlock`. Without it the PIN opens, and `session` names the key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "opened": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "session": { "$ref": "#/$defs/OpenedSession" },
+        "pin": { "type": "string", "maxLength": 32 }
+      }
+    },
+    "UnlockAnswer": {
+      "description": "`left`: so many tries before the PIN rests on this device. The face or finger opens it all the same.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["open", "wrong_pin", "wait", "rests"]
+        },
+        "sessionId": { "type": "string", "maxLength": 64 },
+        "idleMinutes": { "type": "integer", "minimum": 0 },
+        "waitUntil": { "$ref": "common.json#/$defs/Millis" },
+        "left": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PinRequest": {
+      "description": "The present proof is a signature of the kind `pin`, the PIN of before, or the recovery key. Without `pin` there is none from now on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "owner": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "old": { "type": "string", "maxLength": 32 },
+        "recoveryKey": { "type": "string", "maxLength": 200 },
+        "pin": {
+          "type": "string",
+          "maxLength": 32
+        }
+      }
+    },
+    "PinAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["set", "off", "wrong_pin", "wait", "rests"]
+        },
+        "waitUntil": { "$ref": "common.json#/$defs/Millis" },
+        "left": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LockAnswer": {
+      "description": "`idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rev",
+        "isOn",
+        "idleMinutes",
+        "pausesStanding",
+        "hasPin",
+        "pinRests",
+        "harmless",
+        "goesOn"
+      ],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "isOn": { "type": "boolean" },
+        "idleMinutes": { "type": "integer", "minimum": 0 },
+        "pausesStanding": { "type": "boolean" },
+        "hasPin": { "type": "boolean" },
+        "pinRests": { "type": "boolean" },
+        "waitUntil": { "$ref": "common.json#/$defs/Millis" },
+        "harmless": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 200 },
+          "maxItems": 16
+        },
+        "goesOn": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 200 },
+          "maxItems": 16
+        }
+      }
+    },
+    "ClosedRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "way", "who", "bot", "asks", "at", "threadId", "actions", "deviceId"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "way": { "$ref": "#/$defs/RequestWay" },
+        "who": { "type": "string", "maxLength": 200 },
+        "bot": { "type": "string", "maxLength": 64 },
+        "asks": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "actions": { "type": "array", "items": { "$ref": "common.json#/$defs/ActionId" } },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "ClosedRequests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests"],
+      "properties": {
+        "requests": { "type": "array", "items": { "$ref": "#/$defs/ClosedRequest" } }
+      }
+    },
+    "ClosedAnswerRequest": {
+      "description": "`isMine`: the owner's yes, with the same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as they read them. The app then signs the approvals of `actions`. Else \"Not me\", which needs no proof.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "isMine"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "isMine": { "type": "boolean" },
+        "session": { "$ref": "#/$defs/SessionProof" }
+      }
+    },
+    "ClosedAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId"],
+      "properties": { "threadId": { "$ref": "common.json#/$defs/ThreadId" } }
+    },
+    "Attempt": {
+      "description": "One try, or several alike: `count`, and `at` is that of the last. `done`: what became of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "way", "kind", "who", "done", "count", "next"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "way": { "$ref": "#/$defs/RequestWay" },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "while_closed",
+            "wrong_pin",
+            "face_failed",
+            "new_device",
+            "imitator",
+            "look_alike",
+            "harmful",
+            "blocked"
+          ]
+        },
+        "who": { "type": "string", "maxLength": 200 },
+        "asked": { "type": "string", "maxLength": 4000 },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "done": { "type": "string", "maxLength": 400 },
+        "count": { "type": "integer", "minimum": 1 },
+        "next": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["block", "unblock", "i_know_them", "i_do_not_know_them", "revoke", "change_pin", "stop"]
+          },
+          "maxItems": 8
+        }
+      }
+    },
+    "AttemptsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempts"],
+      "properties": {
+        "attempts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Attempt" },
+          "maxItems": 200
+        }
+      }
+    },
+    "BlockRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "blocked"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "blocked": { "type": "boolean" }
+      }
+    },
+    "KnownRequest": {
+      "description": "Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "known"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "known": { "type": "boolean" }
+      }
+    },
+    "FaceFailedRequest": {
+      "description": "Face ID or Touch ID was refused on this device, `requestId` when it was for that request.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "requestId": { "type": "string", "maxLength": 64 }
+      }
+    },
     "MessageRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -1205,7 +1564,9 @@
         "beside": {
           "description": "A question beside the work: when a run is at work in this talk, another one answers this message, and the first neither reads it nor stops for it. runId in the answer is that other run. When nothing is at work the message is like any other.",
           "type": "boolean"
-        }
+        },
+        "session": { "$ref": "#/$defs/SessionProof" },
+        "way": { "$ref": "#/$defs/RequestWay" }
       }
     },
     "ViewQuery": {
@@ -1353,14 +1714,18 @@
       }
     },
     "ViewActAnswer": {
-      "description": "Either a message and the run that reads it, or held: nothing was started and nothing waits.",
+      "description": "Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "seq": { "type": "integer", "minimum": 0 },
-        "held": { "$ref": "#/$defs/ViewHeld" }
+        "held": { "$ref": "#/$defs/ViewHeld" },
+        "fired": {
+          "description": "Of a step: how it was taken. Its page changes when it is over.",
+          "type": "string"
+        }
       }
     },
     "ViewHeld": {
@@ -1412,7 +1777,11 @@
       "properties": {
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
-        "seq": { "type": "integer", "minimum": 0 }
+        "seq": { "type": "integer", "minimum": 0 },
+        "threadId": {
+          "description": "The talk in which it goes on, when that is another one: it came while the app was closed, and work that the owner has ordered goes on in the first.",
+          "$ref": "common.json#/$defs/ThreadId"
+        }
       }
     },
     "SteerRequest": {
@@ -1425,7 +1794,9 @@
           "type": "array",
           "items": { "$ref": "entities.json#/$defs/MessageBlock" },
           "maxItems": 100
-        }
+        },
+        "session": { "$ref": "#/$defs/SessionProof" },
+        "way": { "$ref": "#/$defs/RequestWay" }
       }
     },
     "CardAnswerRequest": {
@@ -1436,6 +1807,7 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "answer": { "x-json": true, "x-maxSize": 200000 },
+        "session": { "$ref": "#/$defs/SessionProof" },
         "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -1455,14 +1827,93 @@
       "properties": { "sent": { "type": "array", "items": { "$ref": "#/$defs/DeviceTime" } } }
     },
     "HandoffAnswer": {
-      "description": "What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.",
+      "description": "What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this, or, with `url`, X's own page at that address. `id` is the hand-off that `reported_sent` and `not_sent` name.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "participants", "text"],
       "properties": {
         "id": { "type": "string" },
         "participants": { "type": "array", "items": { "type": "string" } },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "url": { "type": "string" }
+      }
+    },
+    "XLookedRequest": {
+      "description": "Without `right` it only brings what is to be looked at. `right` is the owner's one word for the epoch that they saw; `there` names the drafts of it that stand on X already.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "right": { "$ref": "#/$defs/XLookedRight" }
+      }
+    },
+    "XLookedRight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "there"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "there": { "type": "array", "items": { "$ref": "common.json#/$defs/DraftId" }, "maxItems": 200 },
+        "revs": {
+          "description": "The displayed revision of each marked draft, in the order of there. Required for every nonempty selection.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "maxItems": 200
+        },
+        "reviewId": {
+          "description": "Echo the opaque ID from the displayed page, including for an empty selection. A missing ID cannot confirm a review.",
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "XNewestPost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["postId", "text", "url"],
+      "properties": {
+        "postId": { "type": "string" },
+        "text": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "url": { "type": "string" },
+        "replyToPostId": { "type": "string", "pattern": "^[0-9]{1,20}$", "maxLength": 20, "examples": ["13"] }
+      }
+    },
+    "XOpenDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draftId", "text", "at"],
+      "properties": {
+        "draftId": { "$ref": "common.json#/$defs/DraftId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "replyTo": { "$ref": "signing.json#/$defs/XReplyTo" },
+        "edits": { "type": "string", "maxLength": 20 },
+        "newPost": {
+          "description": "Explicit for a new post. Older pages omit all three destination fields.",
+          "type": "boolean"
+        }
+      }
+    },
+    "XLookedAnswer": {
+      "description": "`posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "looked", "drafts", "url"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "looked": { "type": "boolean" },
+        "posts": { "type": "array", "items": { "$ref": "#/$defs/XNewestPost" } },
+        "why": { "type": "string" },
+        "drafts": { "type": "array", "items": { "$ref": "#/$defs/XOpenDraft" } },
+        "url": { "type": "string" },
+        "reviewId": {
+          "description": "Identifies the account, X identity and restore epoch of this review. Older daemons may omit it.",
+          "type": "string",
+          "maxLength": 128
+        }
       }
     },
     "PrepareRequest": {
@@ -1524,7 +1975,29 @@
           "type": "array",
           "items": { "$ref": "cards.json#/$defs/DraftFact" }
         },
-        "grant": { "$ref": "signing.json#/$defs/GrantBody" }
+        "grant": { "$ref": "signing.json#/$defs/GrantBody" },
+        "series": { "$ref": "#/$defs/PreparedSeries" }
+      }
+    },
+    "PreparedPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "content", "text", "digest"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "text": { "type": "string" },
+        "digest": { "type": "string" }
+      }
+    },
+    "PreparedSeries": {
+      "description": "Of a draft that goes out as several sends: all of them in their order, the first being `actionId` itself. The owner signs a `SeriesApprovalBody` of exactly these, and the decision goes to the first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seriesId", "members"],
+      "properties": {
+        "seriesId": { "type": "string" },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/PreparedPart" } }
       }
     },
     "DecisionRequest": {
@@ -2236,8 +2709,25 @@
           "description": "What waits for the signature of the owner: this version, or that of `update`."
         },
         "update": { "$ref": "#/$defs/ExtensionUpdate" },
-        "off": { "$ref": "#/$defs/ExtensionOff" }
+        "off": { "$ref": "#/$defs/ExtensionOff" },
+        "routines": {
+          "description": "The names of the routines that are on and have used something of it, as far as this device may know of them.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "connections": {
+          "description": "The connections to a server that it names. They stay when it is removed.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ExtensionConnection" }
+        }
       }
+    },
+    "ExtensionConnection": {
+      "description": "`id`: for DELETE /accounts/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": { "id": { "$ref": "common.json#/$defs/AccountId" }, "name": { "type": "string" } }
     },
     "ExtensionUpdate": {
       "description": "Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed.",
@@ -2722,7 +3212,23 @@
       "required": ["bot", "tasks"],
       "properties": {
         "bot": { "$ref": "common.json#/$defs/Slug" },
-        "tasks": { "type": "array", "items": { "$ref": "#/$defs/TaskRow" } }
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/TaskRow" } },
+        "learnt": { "type": "array", "maxItems": 60, "items": { "$ref": "#/$defs/LearntRow" } }
+      }
+    },
+    "LearntRow": {
+      "description": "One thing that a bot learned, changed or let go, the newest first. way: the owner told it, it read it somewhere, or it noticed it at work. from: where it read it, as the bot named it. task: the id of the task as the list has it, when it is one the owner taught. shared: all bots have it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "title", "what", "way"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "title": { "type": "string" },
+        "what": { "type": "string", "enum": ["new", "changed", "gone", "back"] },
+        "way": { "type": "string", "enum": ["told", "read", "noticed"] },
+        "from": { "type": "string", "maxLength": 200 },
+        "shared": { "type": "boolean" },
+        "task": { "$ref": "common.json#/$defs/Slug" }
       }
     },
     "TaskLine": {
@@ -2984,6 +3490,10 @@
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "name": { "type": "string" },
+        "formerName": {
+          "description": "A former name that somebody else still has. The address stands unless the owner takes this name.",
+          "type": "string"
+        },
         "audience": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
         "audienceConfirmed": { "type": "boolean" },
         "voicePin": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
@@ -3026,7 +3536,11 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 },
-        "seen": { "$ref": "#/$defs/EntitiesSeen" }
+        "seen": { "$ref": "#/$defs/EntitiesSeen" },
+        "useFormerName": {
+          "description": "With seen, take the exact formerName offered in the preview.",
+          "type": "string", "maxLength": 8192
+        }
       }
     },
     "EntityVoiceRequest": {
@@ -3287,74 +3801,198 @@
         "q": { "type": "string", "maxLength": 300 }
       }
     },
+    "WikiKind": {
+      "type": "string",
+      "enum": ["mail", "added", "said", "slack", "telegram", "text", "event", "found"]
+    },
+    "WikiPageKind": { "type": "string", "enum": ["person", "company", "project"] },
     "WikiPageRequest": {
-      "oneOf": [
-        { "$ref": "#/$defs/WikiPersonPage" },
-        { "$ref": "#/$defs/WikiCompanyPage" },
-        { "$ref": "#/$defs/WikiProjectPage" },
-        { "$ref": "#/$defs/WikiTripPage" }
-      ]
-    },
-    "WikiPersonPage": {
+      "description": "name: starts a page. pageId with kind, title, alias or domain: changes that one.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "entityId"],
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["name", "pageId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "person" },
-        "entityId": { "$ref": "common.json#/$defs/EntityId" }
+        "name": { "type": "string", "maxLength": 120 },
+        "pageId": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" },
+        "title": { "type": "string", "maxLength": 120 },
+        "alias": { "type": "string", "maxLength": 120 },
+        "domain": { "type": "string", "maxLength": 253 }
       }
     },
-    "WikiCompanyPage": {
+    "WikiOfferRequest": {
+      "description": "The offer to read these kinds is over for this space.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "title", "domains"],
+      "required": ["clientOpId", "kinds"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "company" },
-        "title": { "type": "string", "maxLength": 300 },
-        "domains": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 253 } }
+        "kinds": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/WikiKind" } }
       }
     },
-    "WikiProjectPage": {
+    "WikiOfferAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "title"],
+      "required": ["kinds"],
+      "properties": { "kinds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } } }
+    },
+    "WikiOffer": {
+      "description": "kinds: those that the owner would sign with it, the ones that are on among them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kinds", "adds", "title", "why"],
       "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "project" },
-        "title": { "type": "string", "maxLength": 300 },
-        "aliases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 300 } }
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } },
+        "adds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } },
+        "title": { "type": "string" },
+        "why": { "type": "string" }
       }
     },
-    "WikiTripPage": {
+    "WikiNight": {
+      "description": "waiting: sources that no night has carried yet. nights: how many it takes at most for these.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "title"],
+      "required": ["calls", "costMicro", "waiting", "refused", "failed", "nights"],
       "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "trip" },
-        "title": { "type": "string", "maxLength": 300 },
-        "aliases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 300 } }
+        "day": { "type": "string" },
+        "calls": { "type": "integer" },
+        "costMicro": { "type": "integer" },
+        "waiting": { "type": "integer" },
+        "refused": { "type": "integer" },
+        "failed": { "type": "integer" },
+        "nights": { "type": "integer" }
+      }
+    },
+    "WikiRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "lines"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" },
+        "title": { "type": "string" },
+        "lines": { "type": "integer" },
+        "writtenAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "WikiSourceRow": {
+      "description": "opens: false when it is gone where it came from, or its account has left this space.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "at", "opens"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "kind": { "$ref": "#/$defs/WikiKind" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "opens": { "type": "boolean" },
+        "title": { "type": "string" },
+        "by": { "type": "string" }
+      }
+    },
+    "WikiAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "kinds", "pages", "unplaced", "night"],
+      "properties": {
+        "on": { "type": "boolean" },
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } },
+        "offer": { "$ref": "#/$defs/WikiOffer" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/WikiRow" } },
+        "unplaced": { "type": "array", "items": { "$ref": "#/$defs/WikiSourceRow" } },
+        "night": { "$ref": "#/$defs/WikiNight" }
+      }
+    },
+    "WikiLine": {
+      "description": "said: whose words and when, or that the owner corrected it. contested: a later source says otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "section", "text", "sources", "byOwner"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiLineId" },
+        "section": { "type": "string" },
+        "text": { "type": "string" },
+        "sources": { "type": "array", "items": { "$ref": "common.json#/$defs/WikiSourceId" } },
+        "byOwner": { "type": "boolean" },
+        "said": { "type": "string" },
+        "contested": { "type": "boolean" }
+      }
+    },
+    "WikiPageView": {
+      "description": "known: the owner's own facts, which win over the lines. waits: what a page without lines waits for. held: why lines are hidden. forgotten: the sources that hide them, each with what takes that back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "aliases", "rev", "lines", "sources", "known", "related"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" },
+        "title": { "type": "string" },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "rev": { "type": "integer" },
+        "writtenAt": { "$ref": "common.json#/$defs/Millis" },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/WikiLine" } },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/WikiSourceRow" } },
+        "known": { "type": "array", "items": { "type": "string" } },
+        "next": { "type": "string" },
+        "related": { "type": "array", "items": { "$ref": "#/$defs/WikiRow" } },
+        "waits": { "type": "string" },
+        "held": { "type": "string" },
+        "forgotten": { "type": "array", "items": { "$ref": "#/$defs/WikiForgotten" } }
+      }
+    },
+    "WikiForgotten": {
+      "description": "Nothing of what it said, and not its title either.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tombstoneId", "sourceId", "kind", "at"],
+      "properties": {
+        "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" },
+        "sourceId": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "kind": { "$ref": "#/$defs/WikiKind" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "WikiSourceView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "state", "changed", "at", "pages"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "kind": { "$ref": "#/$defs/WikiKind" },
+        "state": { "type": "string", "enum": ["present", "gone", "fetching"] },
+        "changed": { "type": "boolean" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "title": { "type": "string" },
+        "by": { "type": "string" },
+        "to": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" },
+        "from": { "type": "string" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/WikiRow" } }
       }
     },
     "WikiPageAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["pageId"],
-      "properties": { "pageId": { "$ref": "common.json#/$defs/WikiPageId" } }
+      "required": ["pageId", "kind"],
+      "properties": {
+        "pageId": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" }
+      }
     },
     "WikiSourceRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
-      "x-exactlyOne": ["blob", "url", "source"],
+      "x-exactlyOne": ["blob", "url", "source", "message"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "pages": { "type": "array", "maxItems": 20, "items": { "$ref": "common.json#/$defs/WikiPageId" } },
         "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "description": "Of the file.", "type": "string", "maxLength": 255 },
         "url": { "type": "string", "maxLength": 2048 },
-        "source": { "$ref": "common.json#/$defs/WikiSourceId" }
+        "source": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "message": { "$ref": "common.json#/$defs/MessageId" }
       }
     },
     "WikiSourceAnswer": {
@@ -3480,6 +4118,33 @@
         "note": { "type": "string" }
       }
     },
+    "SystemPagePlace": {
+      "description": "A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "title", "step"],
+      "properties": {
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "step": { "description": "The step that draws it.", "type": "string" },
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "removed": { "type": "boolean" },
+        "writtenAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "SystemPage": {
+      "description": "One page as the version in force has drawn it last.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "title", "digest"],
+      "properties": {
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "digest": { "description": "The version that takes its forms.", "$ref": "common.json#/$defs/Sha256" },
+        "writtenAt": { "$ref": "common.json#/$defs/Millis" },
+        "view": { "$ref": "views.json#/$defs/View" }
+      }
+    },
     "SystemView": {
       "description": "A system that a bot has built (L41).",
       "type": "object",
@@ -3521,6 +4186,13 @@
         },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/SystemStep" }, "maxItems": 12 },
         "book": { "$ref": "#/$defs/SystemBook" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/SystemPagePlace" }, "maxItems": 8 },
+        "closedBooks": {
+          "description": "Books that began with other money or in another currency, the newest first. Nothing is written into them any more.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/SystemBook" },
+          "maxItems": 20
+        },
         "canRollBack": { "type": "boolean" },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "removedAt": { "$ref": "common.json#/$defs/Millis" }
@@ -3563,7 +4235,11 @@
       "required": ["clientOpId", "state"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "state": { "type": "string", "enum": ["pause", "resume", "stop", "rollback", "remove", "restore"] }
+        "state": { "type": "string", "enum": ["pause", "resume", "stop", "rollback", "remove", "restore"] },
+        "evenSo": {
+          "description": "With `rollback` and `restore`: the owner has read that a device which was never theirs had a part in that version, and wants it all the same.",
+          "type": "boolean"
+        }
       }
     },
     "SystemStateAnswer": {
@@ -3717,6 +4393,11 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "standIns": {
           "description": "Who worked in the place of the chosen model, and why.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "did": {
+          "description": "What it did outside, in sentences of the daemon: the kind of each act, and who got it.",
           "type": "array",
           "items": { "type": "string" }
         }
@@ -4085,7 +4766,7 @@
       "properties": { "until": { "type": "string", "maxLength": 10 } }
     },
     "ReminderChange": {
-      "description": "Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
+      "description": "Exactly one of these, a boolean only as true; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4098,7 +4779,8 @@
         "resume": { "type": "boolean" },
         "end": { "type": "string", "enum": ["occurrence", "all"] },
         "done": { "type": "boolean" },
-        "anyway": { "type": "boolean" }
+        "anyway": { "type": "boolean" },
+        "alarm": { "description": "A real alarm for it.", "type": "boolean" }
       }
     },
     "ReminderStateRequest": {
@@ -4256,7 +4938,11 @@
         },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
-        "reason": { "type": "string", "enum": ["limit", "failed"] }
+        "reason": { "type": "string", "enum": ["limit", "failed"] },
+        "bare": {
+          "description": "Of one that is set: no usual notice of this phone stands behind it, so the other devices keep theirs.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmStateRequest": {
@@ -4371,6 +5057,38 @@
         "alarms": { "type": "array", "items": { "$ref": "#/$defs/AlarmView" } }
       }
     },
+    "ActivityQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "days": { "type": "integer", "minimum": 1, "maximum": 30 } }
+    },
+    "ActivityRow": {
+      "description": "Something a bot did outside without a tap. waiting: it goes at undoUntil, and the answer undo on the card with this actionId takes it back. sent: it is out, and nobody has confirmed it yet. unknown: nobody could find out. text: what was sent, or what the thing is called.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "title", "why", "state", "at", "threadId", "bot", "space"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "text": { "type": "string", "maxLength": 600 },
+        "why": { "type": "string", "maxLength": 200 },
+        "state": { "type": "string", "enum": ["waiting", "sent", "confirmed", "unknown"] },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
+    "ActivityAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/ActivityRow" }, "maxItems": 200 }
+      }
+    },
     "HeldBackQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -4388,7 +5106,10 @@
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "space": { "$ref": "common.json#/$defs/Slug" },
-        "reason": { "type": "string", "enum": ["quiet_hours", "budget", "bundled", "you_said_less"] }
+        "reason": {
+          "type": "string",
+          "enum": ["quiet_hours", "budget", "bundled", "you_said_less", "learned_less", "first_days"]
+        }
       }
     },
     "HeldBackAnswer": {
@@ -4425,7 +5146,7 @@
       "properties": { "part": { "type": "string" }, "time": { "type": "string" } }
     },
     "Today": {
-      "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
+      "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated, automation.changed or find.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
       "type": "object",
       "additionalProperties": false,
       "required": ["asOf", "quiet", "parts"],
@@ -4444,7 +5165,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "enum": ["needs_you", "now", "due", "people", "prepared", "space", "done", "held_back"]
+          "enum": ["needs_you", "now", "due", "coming", "people", "prepared", "space", "done", "held_back"]
         },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "rows": { "type": "array", "items": { "$ref": "#/$defs/TodayRow" }, "maxItems": 200 }
@@ -4461,30 +5182,51 @@
         "title": { "type": "string", "maxLength": 80 },
         "why": { "type": "string", "maxLength": 200 },
         "at": { "$ref": "common.json#/$defs/Millis" },
+        "wholeDay": {
+          "description": "at is a day and no time: its source names none, and none is shown.",
+          "type": "boolean"
+        },
         "private": { "type": "boolean" },
+        "repairs": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 127
+        },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/TodayAction" }, "maxItems": 2 },
+        "says": {
+          "description": "What the buttons say, one for each of actions, where their usual words do not fit.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 2
+        },
         "more": { "type": "array", "items": { "$ref": "#/$defs/TodayMore" }, "maxItems": 3 },
         "on": { "$ref": "#/$defs/TodayPlace" }
       }
     },
     "TodayAction": {
-      "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names.",
+      "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act.",
       "type": "string",
-      "enum": ["open", "done", "1h", "tomorrow", "dismiss"]
+      "enum": ["open", "done", "1h", "tomorrow", "dismiss", "draft", "remind", "hold", "undo"]
     },
     "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
     "TodayPlace": {
-      "description": "What a row stands for. inbox and held_back are screens.",
+      "description": "What a row stands for. inbox, held_back, activity and wiki are screens. itemId is the space of a wiki.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "screen": { "type": "string", "enum": ["inbox", "held_back"] },
+        "screen": { "type": "string", "enum": ["inbox", "held_back", "activity", "wiki"] },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "cardId": { "$ref": "common.json#/$defs/CardId" },
         "itemId": { "type": "string", "maxLength": 400 },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "slug": { "$ref": "common.json#/$defs/Slug" },
-        "firingId": { "type": "string", "maxLength": 300 }
+        "firingId": { "type": "string", "maxLength": 300 },
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "url": {
+          "description": "Of open_source: where its service shows the mail in a browser. Https alone.",
+          "type": "string",
+          "maxLength": 2000
+        }
       }
     },
     "AttentionLessRequest": {
@@ -4494,11 +5236,96 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "itemId": {
-          "description": "A card, the run that answered, or the class itself as the lines of what the bots know name it.",
+          "description": "A card, the run that answered, something the bot noticed, or the class itself as the lines of what the bots know name it.",
           "type": "string",
           "maxLength": 40
         },
         "word": { "$ref": "#/$defs/AttentionWord" }
+      }
+    },
+    "WayArea": {
+      "description": "What the owner decides about, as the page \"How I do things\" shows it (R-695).",
+      "type": "string",
+      "enum": ["scheduling", "spending", "priorities", "tone", "asking"]
+    },
+    "WayRow": {
+      "description": "One way in which the owner decides. sure: they said it themselves, or how much stands behind it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "area", "text", "evidence", "sure", "lastAt", "removed"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 100 },
+        "area": { "$ref": "#/$defs/WayArea" },
+        "text": { "type": "string" },
+        "evidence": { "type": "string" },
+        "sure": { "type": "string", "enum": ["said", "sure", "likely"] },
+        "lastAt": { "$ref": "common.json#/$defs/Millis" },
+        "removed": { "type": "boolean" },
+        "hint": {
+          "description": "What the owner can do with it, such as \"From now on\" on the next card. Nothing follows by itself.",
+          "type": "string"
+        }
+      }
+    },
+    "WayWeek": {
+      "description": "The week that begins at from, counted by code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "sent", "unchanged", "suggested", "accepted", "asked", "askedTwice"],
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "sent": { "type": "integer", "minimum": 0 },
+        "unchanged": { "type": "integer", "minimum": 0 },
+        "suggested": { "type": "integer", "minimum": 0 },
+        "accepted": { "type": "integer", "minimum": 0 },
+        "asked": { "type": "integer", "minimum": 0 },
+        "askedTwice": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "WaysAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "off", "ways", "weeks", "talk", "past"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 100 },
+        "off": { "type": "array", "items": { "$ref": "#/$defs/WayArea" }, "maxItems": 5 },
+        "ways": { "type": "array", "items": { "$ref": "#/$defs/WayRow" }, "maxItems": 500 },
+        "weeks": { "type": "array", "items": { "$ref": "#/$defs/WayWeek" }, "maxItems": 8 },
+        "talk": { "type": "string", "enum": ["new", "open", "done"] },
+        "past": {
+          "description": "The look at past mail: no account, not asked for yet, under way, done.",
+          "type": "string",
+          "enum": ["none", "new", "running", "done"]
+        },
+        "threadId": {
+          "description": "The chat in which the first talk stands.",
+          "$ref": "common.json#/$defs/ThreadId"
+        }
+      }
+    },
+    "WaysQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space"],
+      "properties": { "space": { "type": "string", "maxLength": 100 } }
+    },
+    "WaysRequest": {
+      "description": "key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "space", "act"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "type": "string", "maxLength": 100 },
+        "act": {
+          "type": "string",
+          "enum": ["correct", "remove", "restore", "clear", "area", "talk", "past"]
+        },
+        "key": { "type": "string", "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 300 },
+        "area": { "$ref": "#/$defs/WayArea" },
+        "on": { "type": "boolean" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" }
       }
     },
     "AttentionLessAnswer": {
@@ -4512,16 +5339,130 @@
       "type": "string",
       "enum": ["less", "never", "more"]
     },
+    "FindsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": {
+          "description": "open: what is not over. all: that and what ended in the last 90 days.",
+          "type": "string",
+          "enum": ["open", "all"]
+        }
+      }
+    },
+    "Noticed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "space",
+        "state",
+        "title",
+        "why",
+        "from",
+        "prepared",
+        "choices",
+        "more",
+        "at"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/NoticedId" },
+        "kind": { "$ref": "common.json#/$defs/NoticedKind" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": {
+          "type": "string",
+          "enum": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"]
+        },
+        "title": { "type": "string", "maxLength": 200 },
+        "why": { "type": "string", "maxLength": 400 },
+        "quote": { "type": "string", "maxLength": 240 },
+        "lines": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 128 },
+        "clock": { "$ref": "common.json#/$defs/Millis" },
+        "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
+        "prepared": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
+          "maxItems": 127
+        },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 2
+        },
+        "extra": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 127
+        },
+        "more": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },
+          "maxItems": 4
+        },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "FindsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finds"],
+      "properties": { "finds": { "type": "array", "items": { "$ref": "#/$defs/Noticed" }, "maxItems": 200 } }
+    },
+    "FindStateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "state"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": {
+          "description": "yes needs act. later: at the next good moment. not_right takes back everything that was prepared. undo: as it was before, for seven days.",
+          "type": "string",
+          "enum": ["yes", "later", "not_right", "dismissed", "undo"]
+        },
+        "line": { "type": "integer", "minimum": 1, "maximum": 127 },
+        "act": { "$ref": "common.json#/$defs/NoticedAct" }
+      }
+    },
+    "NoticingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "on"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "on": {
+          "description": "Whether the bot looks through mail and calendars for what the owner may miss. It is on until they turn it off. The state noticing holds it.",
+          "type": "boolean"
+        }
+      }
+    },
+    "NoticingAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on"],
+      "properties": { "on": { "type": "boolean" } }
+    },
+    "FindStateAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["find"],
+      "properties": {
+        "find": { "$ref": "#/$defs/Noticed" },
+        "threadId": { "description": "The talk with the draft.", "$ref": "common.json#/$defs/ThreadId" }
+      }
+    },
     "AccountsQuery": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
         "conversation": {
+          "description": "One conversation by its id, or a part of the name of some. A search by name also finds those that are too many for the list.",
           "type": "string",
-          "pattern": "^[CDG][A-Z0-9]{1,30}$",
-          "maxLength": 31,
-          "examples": ["C0TEAM"]
+          "maxLength": 80,
+          "examples": ["C0TEAM", "design"]
         }
       }
     },
@@ -5177,6 +6118,78 @@
         "address": { "type": "string" }
       }
     },
+    "ModelLeave": {
+      "description": "Work in the background that may use a plan, as the owner has signed it (R-637). `turnsPerDay` 0: it stands and allows nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work", "turnsPerDay", "usedToday"],
+      "properties": {
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "name": { "description": "Of the one routine, as its owner knows it.", "type": "string" },
+        "turnsPerDay": { "type": "integer", "minimum": 0 },
+        "usedToday": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ModelLeaveFallback": {
+      "description": "A model that can take over for this scope now. A paid key is named as such.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work", "next"],
+      "properties": {
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "next": { "type": "string" }
+      }
+    },
+    "ModelLeavePlan": {
+      "description": "A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `fallbacks`: known alternatives per scope. No entry makes no prediction. `next` is for older replies. `not`: why it cannot be used for this now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "label", "says", "leaves"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "label": { "type": "string" },
+        "says": { "type": "string" },
+        "next": { "type": "string" },
+        "fallbacks": { "type": "array", "items": { "$ref": "#/$defs/ModelLeaveFallback" } },
+        "not": { "type": "string" },
+        "leaves": { "type": "array", "items": { "$ref": "#/$defs/ModelLeave" } }
+      }
+    },
+    "ModelLeaveRoutine": {
+      "description": "A routine that can be allowed by itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "name"],
+      "properties": {
+        "bot": { "type": "string" },
+        "slug": { "type": "string" },
+        "name": { "type": "string" }
+      }
+    },
+    "ModelLeavesAnswer": {
+      "description": "`suggested`: the turns a day that the sheet offers first. `newDayAt`: when what is used counts from nothing again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plans", "routines", "suggested", "newDayAt"],
+      "properties": {
+        "plans": { "type": "array", "items": { "$ref": "#/$defs/ModelLeavePlan" } },
+        "routines": { "type": "array", "items": { "$ref": "#/$defs/ModelLeaveRoutine" } },
+        "suggested": { "type": "integer", "minimum": 1 },
+        "newDayAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ModelLeaveLessRequest": {
+      "description": "Fewer turns than were signed, or with 0 none any more: that needs no signature.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "account", "work", "turnsPerDay"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "turnsPerDay": { "type": "integer", "minimum": 0, "maximum": 1000 }
+      }
+    },
     "ModelDoorsAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -5360,6 +6373,72 @@
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } }
       }
     },
+    "HealthDaysQuery": {
+      "description": "Without both: the last thirty days.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" }
+      }
+    },
+    "HealthDay": {
+      "description": "steps: a count. sleep and training: minutes. pulse: beats a minute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day", "value"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthSaid": {
+      "description": "One sentence of code about one number: the last value and how it stands to the days before, or that nothing came.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "text": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HealthDaysAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "from", "to", "days", "said"],
+      "properties": {
+        "state": { "$ref": "common.json#/$defs/HealthState" },
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthDay" }, "maxItems": 1600 },
+        "said": { "type": "array", "items": { "$ref": "#/$defs/HealthSaid" }, "maxItems": 4 }
+      }
+    },
+    "HealthReading": {
+      "description": "Without a value Health has none for this day now, and an earlier one goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthDaysReport": {
+      "description": "What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "revision", "zone", "readAt", "days"],
+      "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "zone": { "type": "string", "maxLength": 64 },
+        "readAt": { "$ref": "common.json#/$defs/Millis" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthReading" }, "maxItems": 400 }
+      }
+    },
     "BlobAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -5443,7 +6522,7 @@
           "type": "boolean"
         },
         "alarm": {
-          "description": "The number of the newest command about the alarm of this firing that this phone was given. An older record there keeps no push silent.",
+          "description": "The number of the command for an alarm with these words at this time, when this phone was given that. Only a record there with this very number keeps the push silent; without a number it sounds.",
           "type": "integer",
           "minimum": 1
         }
@@ -5503,6 +6582,19 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "cardId": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
+    "VaultEdgeRequest": {
+      "description": "Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "reads"],
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "reads": { "type": "string", "enum": ["shorter", "longer"] }
       }
     },
     "VaultPutBackAnswer": {
@@ -5990,6 +7082,61 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "FolderFilesQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "q": { "type": "string", "maxLength": 255 },
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "file": { "type": "string", "maxLength": 4096 },
+        "version": { "type": "string", "maxLength": 160 },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 52428800 }
+      }
+    },
+    "FolderMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folderId", "label", "file", "size", "modifiedAt", "version"],
+      "properties": {
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "label": { "type": "string" },
+        "file": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string" }
+      }
+    },
+    "FolderFilesPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/FolderMatch" }, "maxItems": 30 },
+        "choices": { "type": "array", "items": { "$ref": "helper.json#/$defs/FolderInfo" } },
+        "chunk": { "type": "string" },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "SentItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "bot", "threadId", "what", "recipient", "at", "authority", "result"],
+      "properties": {
+        "id": { "type": "string" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "what": { "type": "string" },
+        "recipient": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "authority": { "type": "string" },
+        "result": { "type": "string" },
+        "receipt": { "type": "string" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "ErrandsQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -5998,6 +7145,9 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "before": { "$ref": "common.json#/$defs/Millis" },
         "beforeId": { "$ref": "common.json#/$defs/ErrandId" },
+        "sent": { "type": "string", "enum": ["all"] },
+        "cursor": { "type": "string", "maxLength": 64 },
+        "q": { "type": "string", "maxLength": 255 },
         "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
       }
     },
@@ -6045,6 +7195,7 @@
       "required": ["errands", "more"],
       "properties": {
         "errands": { "type": "array", "items": { "$ref": "#/$defs/ErrandEntry" }, "maxItems": 200 },
+        "sent": { "type": "array", "items": { "$ref": "#/$defs/SentItem" }, "maxItems": 50 },
         "more": { "type": "boolean" }
       }
     },
@@ -6201,14 +7352,15 @@
       }
     },
     "RevokeRequest": {
-      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step.",
+      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. `lost`: the owner has lost it, or somebody has it. What was done on it teaches nothing any more.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 },
-        "stop": { "type": "boolean" }
+        "stop": { "type": "boolean" },
+        "lost": { "type": "boolean" }
       }
     },
     "DeviceWorkAnswer": {
@@ -6383,7 +7535,7 @@
           "maxLength": 40
         },
         "loudest": {
-          "description": "Of a speaker: the volume above which nothing here sets it.",
+          "description": "Of a speaker: the volume above which nothing here sets it by itself.",
           "type": "integer",
           "minimum": 0,
           "maximum": 100
@@ -6466,12 +7618,21 @@
       "additionalProperties": false,
       "required": ["requestId", "part", "partRev", "view", "at"],
       "properties": {
-        "requestId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$", "maxLength": 64, "examples": ["4f6b0d1e-6c1a-4d0e-9a57-2f6f3c1f7a10"] },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "maxLength": 64,
+          "examples": ["4f6b0d1e-6c1a-4d0e-9a57-2f6f3c1f7a10"]
+        },
         "part": { "$ref": "common.json#/$defs/PartId" },
         "partRev": { "type": "integer", "minimum": 0 },
         "view": { "type": "string", "maxLength": 64 },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "lookScreen": { "description": "From the foreground ping at the tap. An absent or superseded value makes the tap stale.", "type": "string", "maxLength": 64 }
+        "lookScreen": {
+          "description": "From the foreground ping at the tap. An absent or superseded value makes the tap stale.",
+          "type": "string",
+          "maxLength": 64
+        }
       }
     },
     "HouseLookAnswer": {
@@ -6892,6 +8053,12 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/MandateChangeAnswer" }
     },
+    "GET /folders": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/FolderFilesQuery" },
+      "response": { "$ref": "#/$defs/FolderFilesPage" }
+    },
     "POST /folders/{id}/close": {
       "auth": "device",
       "mutation": true,
@@ -7201,10 +8368,24 @@
       "auth": "device",
       "mutation": false,
       "query": { "$ref": "#/$defs/WikiQuery" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/WikiAnswer" }
     },
-    "GET /wiki/{space}/pages/{id}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "GET /wiki/{space}/sources/{id}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /wiki/{space}/pages/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/WikiPageView" }
+    },
+    "GET /wiki/{space}/sources/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/WikiSourceView" }
+    },
+    "POST /wiki/{space}/offer": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WikiOfferRequest" },
+      "response": { "$ref": "#/$defs/WikiOfferAnswer" }
+    },
     "POST /wiki/{space}/pages": {
       "auth": "device",
       "mutation": true,
@@ -7256,6 +8437,11 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/SystemStepAnswer" }
+    },
+    "GET /systems/{bot}/{slug}/pages/{page}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/SystemPage" }
     },
     "GET /automations": {
       "auth": "device",
@@ -7366,6 +8552,42 @@
       "request": { "$ref": "#/$defs/AttentionLessRequest" },
       "response": { "$ref": "#/$defs/AttentionLessAnswer" }
     },
+    "GET /activity": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ActivityQuery" },
+      "response": { "$ref": "#/$defs/ActivityAnswer" }
+    },
+    "GET /finds": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/FindsQuery" },
+      "response": { "$ref": "#/$defs/FindsAnswer" }
+    },
+    "POST /finds/{id}/state": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/FindStateRequest" },
+      "response": { "$ref": "#/$defs/FindStateAnswer" }
+    },
+    "POST /finds/noticing": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/NoticingRequest" },
+      "response": { "$ref": "#/$defs/NoticingAnswer" }
+    },
+    "GET /ways": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/WaysQuery" },
+      "response": { "$ref": "#/$defs/WaysAnswer" }
+    },
+    "POST /ways": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WaysRequest" },
+      "response": { "$ref": "#/$defs/WaysAnswer" }
+    },
     "GET /accounts": {
       "auth": "device",
       "mutation": false,
@@ -7410,6 +8632,13 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/x-looked": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/XLookedRequest" },
+      "response": { "$ref": "#/$defs/XLookedAnswer" }
     },
     "GET /usage": {
       "auth": "device",
@@ -7479,6 +8708,24 @@
       "request": { "$ref": "#/$defs/ModelAllowRequest" },
       "response": { "$ref": "#/$defs/ModelAllowAnswer" }
     },
+    "GET /models/leaves": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
+    },
+    "PUT /models/leaves": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["plan_leave"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
+    },
+    "POST /models/leaves/less": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelLeaveLessRequest" },
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
+    },
     "GET /models/doors": {
       "auth": "device",
       "mutation": false,
@@ -7523,11 +8770,95 @@
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "$ref": "#/$defs/HostAnswer" }
     },
+    "GET /lock": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/LockAnswer" }
+    },
+    "POST /lock/unlock": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/UnlockRequest" },
+      "response": { "$ref": "#/$defs/UnlockAnswer" }
+    },
+    "POST /lock/settings": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["lock"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /lock/pin": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["pin"],
+      "request": { "$ref": "#/$defs/PinRequest" },
+      "response": { "$ref": "#/$defs/PinAnswer" }
+    },
+    "POST /lock/face-failed": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/FaceFailedRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /lock/requests": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ClosedRequests" }
+    },
+    "POST /lock/requests/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ClosedAnswerRequest" },
+      "response": { "$ref": "#/$defs/ClosedAnswer" }
+    },
+    "GET /lock/attempts": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/AttemptsAnswer" }
+    },
+    "POST /lock/attempts/{id}/block": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/BlockRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /lock/attempts/{id}/known": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/KnownRequest" },
+      "response": { "x-json": true }
+    },
     "POST /pause": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "GET /health-days": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HealthDaysQuery" },
+      "response": { "$ref": "#/$defs/HealthDaysAnswer" }
+    },
+    "POST /health-days": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HealthDaysReport" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "PUT /health-days/kinds": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["health_kinds"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "POST /health-days/off": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
     },
     "GET /link": {
       "auth": "device",
@@ -7552,6 +8883,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/LinkMoreRequest" },
       "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "GET /owner-place": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "PUT /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["owner_place"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "DELETE /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
     },
     "POST /resume": {
       "auth": "device",
@@ -7693,6 +9042,12 @@
       "request": { "$ref": "#/$defs/PushRequest" },
       "response": { "x-json": true }
     },
+    "POST /today/device": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/DayReport" },
+      "response": { "$ref": "#/$defs/DayOrders" }
+    },
     "POST /push/unfollow": {
       "auth": "device",
       "mutation": true,
@@ -7748,6 +9103,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/VaultUseRequest" },
+      "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
+    },
+    "POST /vault/items/{id}/edge": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultEdgeRequest" },
       "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
     },
     "POST /vault/items/{id}/forget": {

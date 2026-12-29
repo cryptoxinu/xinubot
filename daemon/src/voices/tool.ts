@@ -1,24 +1,25 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/ask-owner.ts';
+import { forAnswer, untilAnswer } from '../tools/cards/for-answer.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
+import { cardOf } from '../tools/outcome.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
+import { answeringOf } from './answering.ts';
 import { flagsOf } from './card.ts';
 import { isOwners } from './drafts.ts';
+import { toldFree } from './from-samples.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import type { Draft } from './types.ts';
-import { Ambiguous } from './who.ts';
+import { Ambiguous, withChosen } from './who.ts';
 import { isAsked } from './who-asks.ts';
 
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
 const TIMEOUT_MS = 300_000;
 const READ_MS = 30_000;
-/** How long a run that is to send waits for its owner (contracts, section 11). */
-const REVIEW_MS = 24 * 60 * 60_000;
 const MOST_OPTIONS = 6;
 const MOST = { brief: 500, points: 12, verbatim: 5, subject: 200, recipients: 20, channel: 40 } as const;
 
@@ -28,7 +29,7 @@ const TEXTS = { type: 'array', items: TEXT };
 const SCHEMA = {
   type: 'object',
   properties: {
-    channel: { type: 'string', description: 'mail, slack or text' },
+    channel: { enum: ['mail', 'slack', 'text', 'x'] },
     account: TEXT,
     recipients: {
       type: 'array',
@@ -46,14 +47,18 @@ const SCHEMA = {
     verbatim: TEXTS,
     subject: TEXT,
     thread: { type: 'object', description: 'ref from read' },
-    attachments: { type: 'array', items: { type: 'object' } },
+    attachments: {
+      type: 'array',
+      items: { type: 'object' },
+      description: 'Chat filename, sha256, public X description.',
+    },
     replaces: {
       type: 'object',
       properties: { draftId: TEXT, rev: { type: 'integer' } },
       required: ['draftId', 'rev'],
     },
     intent: { enum: ['review', 'send_if_allowed'] },
-    desk: { type: 'string', description: 'Trips tracker value; intent: review.' },
+    desk: { type: 'string', description: 'Trips value, review only' },
   },
   required: ['channel', 'recipients', 'brief'],
   additionalProperties: false,
@@ -65,7 +70,9 @@ const refuse = (field: string, why: string): never => {
 /** What the schema leaves out, as it costs tokens wherever it is shown. */
 function checkedArgs(args: unknown): DraftArgs {
   const a = args as DraftArgs;
-  requireSizes(args as Record<string, unknown>, MOST);
+  // A post is for whoever reads it. Whom it answers is said by the thread alone.
+  const isPost = a.channel === 'x';
+  requireSizes({ ...(args as Record<string, unknown>), ...(isPost ? { recipients: undefined } : {}) }, MOST);
   if (a.desk !== undefined && a.intent !== 'review') refuse('intent', 'must be review for a rental desk');
   if (a.points?.some((p) => p.length > 500)) refuse('points', 'have at most 500 characters each');
   if (a.verbatim?.some((p) => p.length > 1_000)) refuse('verbatim', 'have at most 1000 characters each');
@@ -77,9 +84,11 @@ function checkedArgs(args: unknown): DraftArgs {
   }
   for (const f of a.attachments ?? []) {
     const { name, sha256 } = f as Partial<typeof f>;
+    if (isPost && typeof f.description !== 'string') refuse('attachments', 'need a picture description');
     if (typeof name !== 'string' || !/^[0-9a-f]{64}$/.test(sha256 ?? ''))
       refuse('attachments', 'have a `name` and the `sha256` of a file card in this chat');
   }
+  if (isPost) return { ...a, recipients: [] };
   if (!a.recipients.some((r) => (r.kind ?? 'to') === 'to')) refuse('recipients', 'need one of the kind `to`');
   return a;
 }
@@ -88,6 +97,8 @@ const ON_CARD =
 /** Whatever stands there by now is the owner's, and no bot is told of it. */
 const THEIRS =
   'The owner has had a hand in this draft on its card, so what it says is theirs. Do not write it again unless they ask.';
+const GOES =
+  'It goes out by itself in a few seconds, unless the owner takes it back on its card. Do not send it again, and do not say yet that it has gone.';
 const ASKED_WHO =
   'It has not gone out. They ask whether a person or a program writes to them. The owner has that question on a card and answers it themself: say nothing about it to anybody. Once they have, this text goes by itself: do not write it again. Go on with everything else now.';
 /** Nobody of those who get it is to be answered, so there is no such card. */
@@ -95,10 +106,18 @@ const WAITS_FOR_WHO =
   'It has not gone out. Somebody there asks whether a person or a program writes to them, and only the owner answers that: say nothing about it to anybody. The owner is told that this text waits on its card: do not write it again. Go on with everything else now.';
 const TAKEN_OVER =
   'It has not gone out. The owner writes to these people themself for now, so this text waits on its card. Go on with everything else.';
-const questionFor = (name: string): string => `Which "${name}" do you mean?`;
+const WAITS_ALONE =
+  'It has not gone out. It waits for the owner on its card, which says why: do not write it again, and do not tell them of it. End this work.';
+const questionFor = ({ asked, options }: Ambiguous): QuestionCard => ({
+  ...{ prompt: `Which "${asked}" do you mean?`, options: options.map((x) => x.label), allowFreeText: false },
+});
+/** What was asked, with every answer that there was to choose from. */
+const wholeOf = (prompt: unknown, options: unknown): string => JSON.stringify([prompt, options]);
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
-  /** What the owner has already said in this run of a name that means more than one. */
+  /** Whether this run answers a conversation on the owner's standing word (R-731). */
+  const isAnswer = (runId: string): boolean => o.store().readTx((r) => answeringOf(r, runId)) !== null;
+  /** What the owner has already said in this run, by the whole question: the same name can mean others by now. */
   const saidOf = (runId: string): Map<string, { answer: string; isTap: boolean }> =>
     new Map(
       o
@@ -106,14 +125,18 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         .readTx((r) =>
           r
             .prepare(
-              `SELECT c.body ->> 'prompt' AS prompt, c.body ->> 'answer' AS answer,
+              `SELECT c.body, c.body ->> 'answer' AS answer,
                  d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
                FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by AND d.state = 'enrolled'
                WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' ORDER BY c.rowid`,
             )
             .all([runId]),
         )
-        .map((c) => [String(c['prompt']), { answer: String(c['answer']), isTap: c['is_tap'] === 1 }]),
+        .map((c) => [c, JSON.parse(String(c['body'])) as Partial<QuestionCard>] as const)
+        .map(([c, { prompt, options }]) => [
+          wholeOf(prompt, options),
+          { answer: String(c['answer']), isTap: c['is_tap'] === 1 },
+        ]),
     );
 
   async function draft(given: DraftArgs, ctx: ToolContext): Promise<ToolResult> {
@@ -123,8 +146,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       try {
         const { runId, stepId, threadId, bot, space, signal } = ctx;
         const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal, tapped });
-        // What the owner asked to see is only shown, whatever the call says.
-        if (args.intent !== 'send_if_allowed' || made.draft.context.seeFirst === true) return told(made);
+        // What the owner asked to see is only shown, whatever the call says. What they have signed goes, whatever it says.
+        const isToGo = args.intent === 'send_if_allowed' || isAnswer(ctx.runId);
+        if (!isToGo || made.draft.context.seeFirst === true) return told(made);
         const { id, rev } = made.draft;
         const came = (await sendIfAllowed()?.(id, { runId, stepId, rev, signal })) ?? {
           notSent: { code: 'needs_approval' },
@@ -133,7 +157,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       } catch (e) {
         if (e instanceof NoWay) return { content: [], origin: 'system', isError: true, notYet: e.row };
         if (!(e instanceof Ambiguous) || e.options.length > MOST_OPTIONS) throw e;
-        const chosen = saidOf(ctx.runId).get(questionFor(e.asked));
+        const { prompt, options } = questionFor(e);
+        const chosen = saidOf(ctx.runId).get(wholeOf(prompt, options));
         const one = e.options.find((x) => x.label === chosen?.answer);
         if (one === undefined) return ask(e, ctx);
         // A bot can have a command line in its hand.
@@ -143,14 +168,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
             'an address that the address book has no more is chosen in the app, and not on a command line',
           );
         if (one.isOld === true) tapped.push(one.handle);
-        args = {
-          ...args,
-          recipients: args.recipients.map((r) =>
-            r.entity === e.of.entity && r.handle === e.of.handle
-              ? { handle: one.handle, ...(r.kind === undefined ? {} : { kind: r.kind }) }
-              : r,
-          ),
-        };
+        args = { ...args, recipients: withChosen(args.recipients, e.of, one.handle) };
       }
     }
   }
@@ -170,18 +188,16 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     }
   }
   function ask(e: Ambiguous, ctx: ToolContext): ToolResult {
-    const body: QuestionCard = {
-      ...{ prompt: questionFor(e.asked), options: e.options.map((x) => x.label), allowFreeText: false },
-    };
-    const cardId = ctx.cards.create('question', body as unknown as Json);
+    const cardId = ctx.cards.create('question', questionFor(e) as unknown as Json);
     return {
       ...{ origin: 'system', content: facts({ status: 'waiting', code: 'ambiguous_target', cardId }) },
-      wait: forAnswer(ctx),
+      wait: forAnswer(ctx, cardId),
     };
   }
   /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */
   function afterSend(made: Made, came: SentOrNot, ctx: ToolContext): ToolResult {
     if ('sent' in came) return told(made, came, 'It has gone out. Do not send it again.');
+    if ('goesAt' in came) return told(made, undefined, GOES);
     const { id, state } = made.draft;
     // Of one that nobody knows the outcome of the run ends, and one that is over ends no wait any more.
     const isOver =
@@ -189,11 +205,11 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     // The owner has the question on a card of its own, so nothing else of this work waits for it.
     if (came.notSent.why === 'who_writes' || came.notSent.why === 'taken_over')
       return told(made, came, came.notSent.why === 'taken_over' ? TAKEN_OVER : whoNote(made.draft, ctx));
+    // Work that answers a conversation has no use for the wait: the next message there would find it still waiting.
+    if (isAnswer(ctx.runId) && !isOver) return told(made, came, WAITS_ALONE);
     return {
       ...told(made, came),
-      ...(isOver
-        ? {}
-        : { wait: { needs: 'draft_review', draftId: id, expiresAt: ctx.clock.now() + REVIEW_MS } }),
+      ...(isOver ? {} : { wait: { needs: 'draft_review', draftId: id, expiresAt: untilAnswer(ctx) } }),
     };
   }
   const whoNote = (d: Draft, { clock }: ToolContext): string =>
@@ -216,7 +232,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         },
         text,
       ),
-      ...{ origin: 'agent', labels },
+      ...{ origin: 'agent', labels: toldFree(d, labels) },
     };
   }
   /** What became of the draft that the run waited for. It is told by code: the text is the owner's by now. */
@@ -242,12 +258,12 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Write to, tell or answer someone by mail, Slack or text in the owner's voice. Give only goal and facts. `conversation`: what to answer here.",
+      "Write, tell or answer in the owner's voice. Mail, Slack, text or X. Goal and facts. `conversation`: read.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {
       draft: {
-        ...{ effect: 'internal_write', schema: SCHEMA, timeoutMs: TIMEOUT_MS },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMA, timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       conversation: {
@@ -278,10 +294,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       if (by === 'answer') return draft(checkedArgs(args), ctx);
       o.store().tx((t) => {
         const open = t
-          .prepare(
-            "SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1",
-          )
-          .get([ctx.runId]);
+          .prepare("SELECT id FROM cards WHERE id = ? AND state = 'open'")
+          .get([cardOf(wait) ?? '']);
         if (open !== undefined)
           t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
       });

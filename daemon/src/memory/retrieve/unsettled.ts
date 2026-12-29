@@ -9,14 +9,15 @@ export const UNANSWERED = `a.op = 'asked' AND NOT EXISTS (
 /** The bot was let ask it once more in a talk. */
 export const ASKED_IN_TALK = 'asked_in_talk';
 
-type Asked = Extract<Pending, { do: 'amend' | 'replace' | 'over' }>;
+type Asked = Extract<Pending, { do: 'care' | 'replace' }>;
+type OfCare = Extract<Pending, { do: 'care' }>;
 export interface Question {
   cardId: string;
   threadId: string;
   isOpen: boolean;
   askedAt: number;
   pending: Asked;
-  /** What the owner said last: a row that stands beside the others, or what waits for the answer. Null: only an end. */
+  /** What the owner said last: their sentence, which stands beside the rows, or what waits for the answer. */
   news: Fact | NewFact | null;
   /** The rows in force that it may change or end. */
   rows: Fact[];
@@ -35,22 +36,50 @@ export function unanswered(r: Reader, refs: readonly string[]): Question[] {
     .all([JSON.stringify(refs)])
     .flatMap((x): Question[] => {
       const pending = JSON.parse(String(x['after'])) as Pending;
-      if (pending.do !== 'amend' && pending.do !== 'replace' && pending.do !== 'over') return [];
-      const named =
-        pending.do === 'replace' ? [pending.fact.instead ?? ''] : Object.values(pending.options).flat();
-      const rows = standing(r, named);
-      const waits = pending.do === 'over' || pending.fact.value === NONE_VALUE ? null : pending.fact;
-      const beside = pending.do === 'amend' ? pending.beside : undefined;
-      const [news = null] = beside === undefined ? [waits] : standing(r, [beside]);
-      const isMoot = beside === undefined ? waits !== null && isTombstoned(r, waits) : news === null;
-      if (rows.length === 0 || isMoot) return [];
+      if (pending.do !== 'care' && pending.do !== 'replace') return [];
       const about = { cardId: String(x['target']), threadId: String(x['thread_id']) };
-      return [
-        { ...about, isOpen: x['state'] === 'open', askedAt: Number(x['created_at']), pending, news, rows },
-      ];
+      const card = { ...about, isOpen: x['state'] === 'open', askedAt: Number(x['created_at']), pending };
+      if (pending.do === 'care') {
+        const [news] = standing(r, [pending.beside]);
+        const over = overIn(pending);
+        const rows = standing(r, over);
+        // A new medicine can have no earlier row. Forgetting the last earlier row ends an existing dispute.
+        if (news === undefined || (over.length > 0 && rows.length === 0)) return [];
+        return [{ ...card, news, rows }];
+      }
+      const rows = standing(r, [pending.fact.instead ?? '']);
+      const news = pending.fact.value === NONE_VALUE ? null : pending.fact;
+      return rows.length === 0 || (news !== null && isTombstoned(r, news)) ? [] : [{ ...card, news, rows }];
     });
 }
-const standing = (r: Reader, ids: readonly string[]): Fact[] =>
+/** The rows that an answer to such a card may end. */
+export const overIn = ({ options, refs }: OfCare): string[] =>
+  refs ?? [
+    ...new Set(
+      Object.values(options)
+        .flat()
+        .flatMap((a) => a.over),
+    ),
+  ];
+/** All questions about medicines, allergies and illnesses that the owner has not answered. */
+export const careAsked = (
+  r: Reader,
+): { threadId: string; cardId: string; isOpen: boolean; pending: OfCare }[] =>
+  r
+    .prepare(
+      `SELECT a.target, a.after, c.state, c.thread_id FROM memory_audit a LEFT JOIN cards c ON c.id = a.target
+       WHERE ${UNANSWERED} AND a.after ->> '$.do' = 'care' ORDER BY a.rowid DESC`,
+    )
+    .all()
+    .map((x) => ({
+      ...{
+        threadId: String(x['thread_id'] ?? ''),
+        cardId: String(x['target']),
+        isOpen: x['state'] === 'open',
+      },
+      pending: JSON.parse(String(x['after'])) as OfCare,
+    }));
+export const standing = (r: Reader, ids: readonly string[]): Fact[] =>
   r
     .prepare(
       `SELECT f.* FROM facts f WHERE f.id IN (SELECT value FROM json_each(?)) AND f.valid_to IS NULL

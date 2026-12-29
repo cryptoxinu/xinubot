@@ -23,6 +23,7 @@ import { refuse } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
 import { putTrip, tripOf } from '../../trackers/trip-card.ts';
 import { writeBooked } from '../../trackers/trip-rows.ts';
+import { threadBehind } from '../cards/digest.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 
@@ -55,6 +56,7 @@ interface Filling<T, With> {
 }
 type Filled = JsonObject & { records: { id: string; change: string }[] };
 type Finish = (t: Tx, written: Filled) => JsonObject[];
+const isNothing = (f: Filled | null): boolean => f === null || f['unchanged'] === true;
 const UNCHANGED: JsonObject = { records: [], proposals: [], unchanged: true };
 
 const pipeline = (p: ExtractParts, space: string): Filling<Said | 'nobody', Known> => ({
@@ -80,24 +82,38 @@ const pipeline = (p: ExtractParts, space: string): Filling<Said | 'nobody', Know
 });
 
 const NOT_IN_TRIPS = 'Not in your trips';
+const NOT_ALL_READ = 'Not all of a booking was read';
 /** Their names are a stranger's, so no link stands in them. */
-const notReadHere = (names: readonly string[]): string =>
-  names.length === 1
-    ? `its file “${plainName(names[0] ?? '')}” could not be read`
-    : `its files ${names.map((n) => `“${plainName(n)}”`).join(', ')} could not be read`;
+const listed = (names: readonly string[]): string =>
+  `${names.length === 1 ? 'its file' : 'its files'} ${names.map((n) => `“${plainName(n)}”`).join(', ')}`;
+/** What of the files nobody has read. A mail that names a flight itself can have the next one in a file. */
+const notReadOf = ({ unread = [], cut = [] }: SourceItem): string[] => [
+  ...(unread.length === 0 ? [] : [`${listed(unread)} could not be read`]),
+  ...(cut.length === 0 ? [] : [`only the beginning of ${listed(cut)} was read`]),
+];
 const plainName = (s: string): string => insideQuotes(s.replaceAll(LINK, '').trim().slice(0, 80));
+
+/** Their number and not their names: a stranger chose those, and the run that has the tools hears no word of a file. */
+const unreadOf = ({ unread = [], cut = [] }: SourceItem): JsonObject =>
+  unread.length + cut.length === 0
+    ? {}
+    : { filesNotRead: unread.length + cut.length, told: 'The owner has a card that names these files.' };
 
 const booking = (p: ExtractParts, space: string): Filling<Booked[], { day: string }> => ({
   ...{ collection: TRIPS, extractor: bookingExtractor, unread: 'Not read for your trips' },
   before: (r, item) => ({ more: { day: dayOf(item.at, ownerZone(r)).name } }),
   prepare: (said, item, ctx) => withDesk(p, ctx, said, item),
   write(t, said, { ctx, item, now }) {
+    const whys = notReadOf(item);
+    const tell = (title: string): void => {
+      if (whys.length > 0) putCard(t, ctx, item, { ...leftOver(item, whys.join(', and ')), title });
+    };
+    // A file that can be the ticket: the owner looks, and no model guesses.
     if (said.length === 0) {
-      // Nothing in the mail itself, and a file that can be the ticket: the owner looks, and no model guesses.
-      const { unread = [] } = item;
-      if (unread.length > 0)
-        putCard(t, ctx, item, { ...leftOver(item, notReadHere(unread)), title: NOT_IN_TRIPS });
-      return null;
+      tell(NOT_IN_TRIPS);
+      return whys.length === 0
+        ? null
+        : { ...{ records: [], proposals: [], unchanged: true }, ...unreadOf(item) };
     }
     const { runId, threadId } = ctx;
     const { trips, leftOut, ...written } = writeBooked(t, p.records(), said, {
@@ -108,15 +124,14 @@ const booking = (p: ExtractParts, space: string): Filling<Booked[], { day: strin
       if (trip !== null) putTrip(t, { threadId, runId }, trip);
     }
     if (leftOut.length > 0)
-      putCard(t, ctx, item, {
-        ...leftOver(item, 'it speaks of a booking without a code that tells which one is meant'),
-        title: NOT_IN_TRIPS,
-      });
+      whys.unshift('it speaks of a booking without a code that tells which one is meant');
+    tell(leftOut.length > 0 ? NOT_IN_TRIPS : NOT_ALL_READ);
     return {
       ...{
         records: written.records.map((x) => ({ ...x })),
         proposals: written.proposals,
         empty: written.empty,
+        ...unreadOf(item),
       },
       ...(trips.length === 0 ? {} : { shown: 'The owner has a card of the whole trip. Do not repeat it.' }),
     };
@@ -236,7 +251,7 @@ async function readOne<T, With>(
       checkRights(t);
       const written = f.write(t, said, { ctx, item, now });
       const drafts = written === null ? [] : (finish?.(t, written) ?? []);
-      if (drafts.length === 0) noteRead(t, is, item, { state: written === null ? 'nothing' : 'done', now });
+      if (drafts.length === 0) noteRead(t, is, item, { state: isNothing(written) ? 'nothing' : 'done', now });
       return withDrafts(answer(written ?? UNCHANGED), drafts);
     }),
   );
@@ -292,6 +307,11 @@ const sourceOf = ({ kind, ref, sender, link }: SourceItem) => ({
 
 const actionsOf = ({ link }: SourceItem): DigestItem['actions'] =>
   link === '' ? ['dismiss'] : ['open', 'dismiss'];
+/** A mail that asks something can be answered from its card. A meeting has nobody to write to. */
+const answersOf = (item: SourceItem): DigestItem['actions'] => {
+  const isAnswerable = threadBehind({ kind: item.kind, ref: item.ref }) !== null;
+  return [...(isAnswerable ? (['draft_reply'] as const) : []), ...actionsOf(item)];
+};
 
 /** What an investor asks for, in their words, without a link that a stranger chose. */
 const asked = (item: SourceItem, name: string, line: string): Card => ({
@@ -300,7 +320,7 @@ const asked = (item: SourceItem, name: string, line: string): Card => ({
     {
       ...{ id: randomUUID(), title: `${name} asks: “${insideQuotes(line.replaceAll(LINK, '').trim())}”` },
       ...{ summary: from(item), ...sourceOf(item), asksOwner: true },
-      actions: actionsOf(item),
+      actions: answersOf(item),
     },
   ],
 });

@@ -11,7 +11,7 @@ import type { Clock } from '../../ports.ts';
 import { stateAccount } from '../../scheduler/occurrences.ts';
 import type { GateInput, GateOutput } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
-import { pendingOf } from '../../scheduler/runs.ts';
+import { dropForRun, forRunOf, pendingOf } from '../../scheduler/runs.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { DigestGap } from '../../tools/cards/digest.ts';
 import { sourceRef } from '../shared/handles.ts';
@@ -36,7 +36,8 @@ import {
 } from './types.ts';
 
 // What happened in Slack since the last digest, found by code (rules 9 to 15). With nothing new no model is asked. Between
-// two digests only ids and times are kept, and no word that anybody has written.
+// two digests only ids and times are kept, and no word that anybody has written. Its run has the words for as long as it goes
+// on, so that they are not read again when the daemon was started anew meanwhile.
 
 export const UNREAD_GATE = 'slack.unread';
 /** Of one digest: direct messages first. The others are named as not looked at. */
@@ -97,6 +98,8 @@ interface Made {
   input: DigestInput;
   names: Map<string, string>;
 }
+/** What the scheduler keeps of it for its run. All else is made of this and the state. */
+type ForRun = Pick<State, 'id' | 'account'> & { cut: Cut; names: [string, string][] };
 
 export class SlackUnread {
   readonly #p: DigestParts;
@@ -109,7 +112,8 @@ export class SlackUnread {
   forget = (t: Tx, account: string): void => {
     for (const [id, item] of this.#kept) if (item.account === account) this.#kept.delete(id);
     t.prepare(
-      `DELETE FROM cursors WHERE account_id GLOB 'aut:*' AND (stream = 'state' OR stream GLOB 'pending:*')
+      `DELETE FROM cursors WHERE account_id GLOB 'aut:*' AND (stream = 'state' OR stream GLOB 'pending:*'
+         OR stream GLOB 'for_run:*')
        AND CASE WHEN json_valid(position) THEN json_extract(position, '$.account') = ?
          AND json_extract(position, '$.id') GLOB 'dig_*' ELSE 0 END`,
     ).run([account]);
@@ -302,7 +306,11 @@ export class SlackUnread {
       ...{ spaces: [space], private: true, untrusted: true },
       privateSources: [...new Set(looked.map(({ of }) => sourceRef(a.id, of.id)))],
     };
-    return { wake: true, state: state as unknown as JsonObject, labels, context: contextOf(id, built) };
+    const forRun: ForRun = { id, account: a.id, cut: built.cut, names: [...built.names] };
+    return {
+      ...{ wake: true, state: state as unknown as JsonObject, forRun: forRun as unknown as JsonObject },
+      ...{ labels, context: contextOf(id, built) },
+    };
   };
   #saveGate(i: GateInput, state: Membership): void {
     const key = stateAccount({ bot: i.bot, slug: i.automation });
@@ -372,6 +380,14 @@ export class SlackUnread {
   #stateOf(runId: string): State | null {
     return this.#p.store().readTx((r) => stateIn(pendingOf(r, readRun(r, runId)), null));
   }
+  /** After a restart: what the check left for this run. */
+  #storedFor(runId: string, state: State): Made | undefined {
+    const left = this.#p.store().readTx((r) => forRunOf(r, readRun(r, runId))) as unknown as ForRun | null;
+    if (left?.id !== state.id || left.account !== state.account) return undefined;
+    const made = fromCut(state, left.cut, new Map(left.names));
+    this.#keep(state, made);
+    return made;
+  }
   async #madeOf(runId: string, state: State): Promise<Made> {
     const { slack, store } = this.#p;
     const check = (r: Reader, recheck = false) => {
@@ -393,7 +409,7 @@ export class SlackUnread {
     };
     const current = (recheck = false) => store().readTx((r) => check(r, recheck));
     const { a, closed } = current();
-    const there = this.#kept.get(state.id)?.made;
+    const there = this.#kept.get(state.id)?.made ?? this.#storedFor(runId, state);
     const retire = (left: readonly string[]): void => {
       current(true);
       for (const id of left) if (state.made[id] !== undefined) closed.add(id);
@@ -554,6 +570,8 @@ export class SlackUnread {
       if (updated === undefined)
         throw new XinuError('superseded', 'The Slack digest changed since the check');
       saveMembership(t, String(updated['account_id']), state);
+      // It still has the words of a room that is not in it any more.
+      dropForRun(t, { id: runId });
     });
   }
   #keep(state: State, made: Made): void {

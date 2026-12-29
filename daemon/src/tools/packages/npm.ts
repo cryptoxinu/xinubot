@@ -67,7 +67,8 @@ function namedIn(list: unknown, name: string, now: number): Named {
   const versions = Object.entries(all).flatMap(([version, says]) => {
     const integrity = SHA512.exec(textOf(fieldOf(says, 'dist'), 'integrity'))?.[1];
     if (integrity === undefined || semver.valid(version) !== version) return [];
-    const published = timeOf(textOf(times, version));
+    const published = timeOf(textOf(times, version), now);
+    if (published === null) return [];
     return [{ name, version, integrity, published, isOld: now - published >= PROVED_MS, says }];
   });
   return { versions, tags: fieldOf(list, 'dist-tags') };

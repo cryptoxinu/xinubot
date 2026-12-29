@@ -61,7 +61,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
           return undefined;
         });
       });
-      mountErrands();
+      mountErrands(() => clock.now());
       begin = () => {
         end = h.store.onCommit((events) => {
           // A purge tells nobody which rows it took.

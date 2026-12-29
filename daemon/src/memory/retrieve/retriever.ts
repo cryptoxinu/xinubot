@@ -4,7 +4,7 @@ import type { Clock } from '../../ports.ts';
 import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
 import { type Range, dayIn, endOf, startOf } from '../dates.ts';
-import { CURRENT, NONE_VALUE, factOf } from '../ledger.ts';
+import { CURRENT, NONE_VALUE, SAID_OF, factOf } from '../ledger.ts';
 import { bears } from '../pass/evidence.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
@@ -192,7 +192,11 @@ export class HybridRetriever implements Retriever {
     const own = [...new Set(sensitive.filter((p) => predicateOf(p) === undefined))];
     const named = (text: string): string[] => {
       const predicates = [...this.stems.predicates(text, own), ...(WHERE.test(text) ? ['place'] : [])];
-      return sensitive.filter((p) => predicates.includes(p) || predicates.includes(p.split('/')[0] ?? ''));
+      return sensitive.filter((p) => {
+        const [head, , about] = p.split('/');
+        if (p.startsWith(`${SAID_OF}_`) && about !== undefined) return predicates.includes(about);
+        return predicates.includes(p) || predicates.includes(head ?? '');
+      });
     };
     const reach: Reach = {
       ...{ ctx: q.ctx, auto, named: named(q.text) },

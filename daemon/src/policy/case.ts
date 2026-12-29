@@ -62,7 +62,7 @@ const texts = (v: unknown): string[] => {
 /** The target as that of a message, whatever the tool says of itself. */
 export function sendTargetOf(target: JsonObject): SendTarget | null {
   const { channel, account } = target;
-  if (channel !== 'mail' && channel !== 'slack' && channel !== 'text') return null;
+  if (channel !== 'mail' && channel !== 'slack' && channel !== 'text' && channel !== 'x') return null;
   if (typeof account !== 'string') throw new XinuError('invalid_argument', 'a send names its account');
   return target as unknown as SendTarget;
 }
@@ -93,7 +93,9 @@ export function recipientsOf(target: SendTarget | null, stated: readonly Person[
         ? [...texts(target.to), ...texts(target.cc), ...texts(target.bcc)].map(oneAddress)
         : target.channel === 'slack'
           ? texts([target.conversation])
-          : texts(target.participants);
+          : target.channel === 'x'
+            ? []
+            : texts(target.participants);
     people.push(...handles.map((handle) => ({ account, handle })));
   }
   const seen = new Map<string, Person>();
@@ -156,7 +158,8 @@ const isOfGone = (r: Reader, run: Run): boolean =>
           `SELECT 1 FROM messages m JOIN devices d ON d.id = m.device_id
            WHERE m.run_id = ?1 AND m.role = 'owner' AND d.state = 'revoked'
            UNION ALL SELECT 1 FROM cards c JOIN devices d ON d.id = c.resolved_by
-           WHERE c.run_id = ?1 AND c.kind IN ('question', 'secret_form', 'draft') AND d.state = 'revoked' LIMIT 1`,
+           WHERE c.run_id = ?1 AND c.kind IN ('question', 'secret_form', 'redact_review', 'file_handoff', 'draft')
+             AND d.state = 'revoked' LIMIT 1`,
         )
         .get([id]) !== undefined,
   );

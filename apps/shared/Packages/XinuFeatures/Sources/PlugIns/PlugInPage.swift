@@ -5,7 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuSync
 
-/// One plug-in: what it brings, thing by thing, and what is on.
+/// One plug-in: what your bots can do with it, what it may touch, and the one thing to do next.
 enum PlugInSurface: Surface {
   static let id = "plug_in"
   static let opensAsPage = true
@@ -39,7 +39,7 @@ struct PlugInPage: View {
     let one = model.plugIn(id)
     SidePage("Plug-in", id: "plug_in") {
       if let one {
-        content(one)
+        PlugInView(one: one, model: model, open: open) { removes = true }
       } else if let problem = model.unread {
         Hero(.app, state: .asleep, title: Text(verbatim: problem)).padding(.top, Space.xxl)
       } else if model.all == nil {
@@ -49,19 +49,26 @@ struct PlugInPage: View {
       }
     } buttons: {
       if let one {
-        if let problem = model.problem {
-          FootLine(Text(address: problem), isDanger: true, id: "plug_in.problem") {}
+        PlugInButtons(one: one, model: model, open: open) { proposal in
+          await leave { await model.decline(proposal) }
         }
-        asks(one)
       }
     }
     .rereads(model.workspace, model.stage) { await model.read() }
     .task(id: model.isLooking) { await model.follow() }
+    .onDisappear { model.leave() }
     .confirmationDialog("Remove this plug-in?", isPresented: $removes, titleVisibility: .visible) {
-      Button("Remove it", role: .destructive) { Task { await leave { await model.remove(id) } } }
+      Button("Remove it", role: .destructive) { remove() }
+      if let connections = one?.connections, !connections.isEmpty {
+        Button(PlugInWords.removalToo(connections), role: .destructive) { remove(connections) }
+      }
     } message: {
-      Text("Its files and all that you turned on of it go. No bot can use it any more.")
+      if let one { Text(MarkedText.attributed(PlugInWords.removal(one))) }
     }
+  }
+
+  private func remove(_ connections: [ExtensionConnection] = []) {
+    Task { await leave { await model.remove(id, disconnecting: connections) } }
   }
 
   /// A new one that nobody wants is gone with the no, as one that is removed.
@@ -71,33 +78,62 @@ struct PlugInPage: View {
     if let desk { desk.back() } else { dismiss() }
   }
 
-  // MARK: What waits
+  private func open(_ route: SurfaceRoute) {
+    Task { await model.stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
+  }
+}
 
-  @ViewBuilder private func asks(_ one: ExtensionShown) -> some View {
+/// What stands at the foot: the one thing to do next, and nothing while there is none.
+struct PlugInButtons: View {
+  let one: ExtensionShown
+  let model: PlugInsModel
+  let open: (SurfaceRoute) -> Void
+  let decline: (ProposalId) async -> Void
+
+  var body: some View {
+    if let problem = model.problem {
+      FootLine(Text(address: problem), isDanger: true, id: "plug_in.problem") {}
+    }
     if let proposal = one.proposalId {
       Pill(size: .large, id: "plug_in.sign") {
         Task { await model.sign(proposal) }
       } words: {
-        Text(yes(one))
+        Text(yes)
       }
       .disabled(!model.canAct || !model.workspace.canApprove)
-      WordButton("No, thanks", id: "plug_in.decline") {
-        Task { await leave { await model.decline(proposal) } }
-      }
-      .disabled(!model.canAct)
+      WordButton("No, thanks", id: "plug_in.decline") { Task { await decline(proposal) } }
+        .disabled(!model.canAct)
     } else if let off = one.off {
-      again(one, off)
+      again(off)
+    } else if one.state == .installed {
+      turnOn
     }
   }
 
-  private func yes(_ one: ExtensionShown) -> LocalizedStringKey {
-    if let update = one.update {
-      return update.way == .back ? "Look and go back" : "Look and update"
+  private var yes: LocalizedStringKey {
+    switch one.update?.way {
+    case .back?: "Go back to it"
+    case .some: "Update it"
+    case nil: one.off == nil ? "Install it" : "Install it again"
     }
-    return "Look and install"
   }
 
-  @ViewBuilder private func again(_ one: ExtensionShown, _ off: ExtensionOff) -> some View {
+  /// While all of it is off. Whoever has turned a part of it on has chosen, and is not asked for the rest.
+  @ViewBuilder private var turnOn: some View {
+    let skills = PlugInWords.skills(one.items)
+    if !skills.isEmpty, !skills.contains(where: \.enabled) {
+      Pill(size: .large, id: "plug_in.all") {
+        Task { await model.turn(skills, on: true) }
+      } words: {
+        Text(
+          skills.count > PlugInsModel.atOnce
+            ? "Turn on the first \(PlugInsModel.atOnce)" : "Turn it on")
+      }
+      .disabled(!model.canAct || !model.workspace.canApprove)
+    }
+  }
+
+  @ViewBuilder private func again(_ off: ExtensionOff) -> some View {
     switch off.found {
     case .offered, .looking: EmptyView()
     case .unreachable where PlugInWords.isArchive(one.source), .notKnown:
@@ -114,30 +150,38 @@ struct PlugInPage: View {
       }
     }
   }
+}
 
-  // MARK: What it is
+/// All of one plug-in above its buttons.
+struct PlugInView: View {
+  let one: ExtensionShown
+  let model: PlugInsModel
+  let open: (SurfaceRoute) -> Void
+  let remove: () -> Void
 
-  private func content(_ one: ExtensionShown) -> some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
       VStack(spacing: Space.card) {
-        Tile("puzzlepiece.extension")
+        VaultFace(service: one.name)
         HeroWords(
           title: Text(MarkedText.attributed(one.name)).exactly(),
-          line: Text(MarkedText.attributed(one.description ?? "It says nothing about itself."))
-            .exactly())
-        Text(verbatim: PlugInWords.line(one)).font(Letters.second).foregroundStyle(Tint.text2)
+          line: Text(MarkedText.attributed(PlugInWords.sentence(one))).exactly())
+        Text(verbatim: PlugInWords.state(one)).font(Letters.second).foregroundStyle(Tint.text2)
           .accessibilityIdentifier("plug_in.state")
+        Text(MarkedText.attributed(PlugInWords.cameFrom(one.source, one.git))).exactly()
+          .font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("plug_in.from")
       }
+      .multilineTextAlignment(.center)
       .frame(maxWidth: .infinity).padding(.horizontal, Space.xl)
-      if let off = one.off {
-        note(PlugInWords.off(off, one.source), id: "plug_in.off")
-      } else if one.state == .offered {
-        note(PlugInWords.promise, id: "plug_in.promise")
-      }
+      if let off = one.off { note(PlugInWords.off(off, one.source), id: "plug_in.off") }
       if let update = one.update { PlugInUpdateView(update: update, now: one) }
       PlugInParts(one: one, model: model) { open(SurfaceRoute(surface: ConnectionsSurface.id)) }
-      about(one)
-      last(one)
+      if one.state == .offered { note(PlugInWords.promise, id: "plug_in.promise") }
+      last
+      TechnicalDetails(id: "plug_in.technical") { PlugInDetails(one: one) }
+        .padding(.horizontal, Space.page).padding(.top, Space.l)
     }
   }
 
@@ -148,32 +192,19 @@ struct PlugInPage: View {
       .accessibilityIdentifier(id)
   }
 
-  private func about(_ one: ExtensionShown) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      GroupLabel("About it")
-      Facts {
-        SignedFact("Came from", PlugInWords.from(one.source, one.git))
-        if let version = one.version { SignedFact("Version", version) }
-        if let author = one.author { SignedFact("Says it is by", author) }
-      }
-      .padding(.horizontal, Space.page)
-      TechnicalDetails(id: "plug_in.technical") {
-        Facts {
-          SignedFact("Its name here", one.id)
-          SignedFact("Its digest", one.digest)
-          if let files = one.files { SignedFact("Files", "\(files)") }
-          if let git = one.git { SignedFact("Commit", git.commit) }
-          if let subdir = one.git?.subdir { SignedFact("Folder in it", subdir) }
-          if let license = one.license { SignedFact("License", license) }
-          if let homepage = one.homepage { SignedFact("Its page", homepage) }
+  private var last: some View {
+    let on = PlugInWords.skills(one.items).filter(\.enabled)
+    return ActRow {
+      if one.state == .installed, !on.isEmpty {
+        WordButton(id: "plug_in.off_all") {
+          Task { await model.turn(on, on: false) }
+        } words: {
+          Text(
+            on.count > PlugInsModel.atOnce
+              ? "Turn off the first \(PlugInsModel.atOnce)" : "Turn it off")
         }
+        .disabled(!model.workspace.canApprove)
       }
-      .padding(.horizontal, Space.page)
-    }
-  }
-
-  private func last(_ one: ExtensionShown) -> some View {
-    ActRow {
       if one.previousDigest != nil, one.proposalId == nil {
         WordButton("Back to the version before", id: "plug_in.back") {
           Task {
@@ -181,14 +212,12 @@ struct PlugInPage: View {
           }
         }
       }
-      WordButton("Remove", .danger, id: "plug_in.remove") { removes = true }
+      if one.state != .offered {
+        WordButton("Remove", .danger, id: "plug_in.remove") { remove() }
+      }
     }
     .disabled(!model.canAct)
     .padding(.horizontal, Space.page).padding(.top, Space.xl)
-  }
-
-  private func open(_ route: SurfaceRoute) {
-    Task { await model.stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
   }
 }
 

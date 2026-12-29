@@ -25,6 +25,8 @@ const answers = (seen: Seen): Turn => {
   if (over !== null) return says(JSON.stringify(over));
   const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(textOf(seen))?.[1] ?? '';
   const found = Object.entries(FINDS).flatMap(([words, i]) => (said.includes(words) ? [i] : []));
+  if (JSON.stringify(seen.schema).includes('"statements"'))
+    return says(JSON.stringify({ statements: found.flatMap((i) => i['care'] ?? []) }));
   return says(JSON.stringify({ items: namedIn(textOf(seen), found) }));
 };
 

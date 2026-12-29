@@ -12,12 +12,14 @@ extension Workspace {
   /// was not reached for that, and nothing was sent or kept.
   public func share(
     _ blocks: [MessageBlock], with bot: Slug, in space: Slug, id: UUID,
-    within limit: Duration = askReach
+    within limit: Duration = askReach, pin: PinPresenter? = nil
   ) async throws -> ThreadId? {
     guard let bot = try await activeBots().first(where: { $0.slug == bot }),
       let thread = try await talk(with: bot, in: space, within: limit, while: { true })
     else { return nil }
-    try await send(blocks, in: thread, id: id)
+    // It was shared earlier, perhaps while the app was closed. The owner sends it now, from the open app.
+    try await ready(for: blocks, pin: pin)
+    try await send(blocks, in: thread, id: id, way: .share)
     return thread
   }
 }

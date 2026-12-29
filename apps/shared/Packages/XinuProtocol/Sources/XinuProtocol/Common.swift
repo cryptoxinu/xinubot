@@ -256,7 +256,214 @@ public typealias DocEditId = String
 
 public typealias FileJobId = String
 
+public typealias DocId = String
+
+/// A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.
+public struct PageArea: Codable, Sendable, Equatable {
+  public var left: Double
+  public var top: Double
+  public var right: Double
+  public var bottom: Double
+
+  public init(left: Double, top: Double, right: Double, bottom: Double) {
+    self.left = left
+    self.top = top
+    self.right = right
+    self.bottom = bottom
+  }
+}
+
 public typealias FindId = String
+
+public typealias NoticedId = String
+
+/// What the bot notices by itself (R-432).
+public enum NoticedKind: OpenEnum {
+  case promise
+  case waitsForYou
+  case noAnswer
+  case bill
+  case renewal
+  case delivery
+  case birthday
+  case expiry
+  case conflict
+  case meeting
+  case change
+  case `repeat`
+  case prepare
+  case travel
+  case unknown(String)
+
+  public static let known: [Self] = [.promise, .waitsForYou, .noAnswer, .bill, .renewal, .delivery, .birthday, .expiry, .conflict, .meeting, .change, .`repeat`, .prepare, .travel]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "promise": self = .promise
+    case "waits_for_you": self = .waitsForYou
+    case "no_answer": self = .noAnswer
+    case "bill": self = .bill
+    case "renewal": self = .renewal
+    case "delivery": self = .delivery
+    case "birthday": self = .birthday
+    case "expiry": self = .expiry
+    case "conflict": self = .conflict
+    case "meeting": self = .meeting
+    case "change": self = .change
+    case "repeat": self = .`repeat`
+    case "prepare": self = .prepare
+    case "travel": self = .travel
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .promise: "promise"
+    case .waitsForYou: "waits_for_you"
+    case .noAnswer: "no_answer"
+    case .bill: "bill"
+    case .renewal: "renewal"
+    case .delivery: "delivery"
+    case .birthday: "birthday"
+    case .expiry: "expiry"
+    case .conflict: "conflict"
+    case .meeting: "meeting"
+    case .change: "change"
+    case .`repeat`: "repeat"
+    case .prepare: "prepare"
+    case .travel: "travel"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes.
+public enum NoticedAct: OpenEnum {
+  case draft
+  case remind
+  case hold
+  case done
+  case unknown(String)
+
+  public static let known: [Self] = [.draft, .remind, .hold, .done]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "draft": self = .draft
+    case "remind": self = .remind
+    case "hold": self = .hold
+    case "done": self = .done
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .draft: "draft"
+    case .remind: "remind"
+    case .hold: "hold"
+    case .done: "done"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct NoticedChoice: Codable, Sendable, Equatable {
+  public var line: Int?
+  public var act: NoticedAct
+  public var label: String
+
+  public init(line: Int? = nil, act: NoticedAct, label: String) {
+    self.line = line
+    self.act = act
+    self.label = label
+  }
+}
+
+public struct NoticedSource: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var label: String
+  public var accountId: AccountId?
+  public var threadId: String?
+  public var messageId: String?
+  public var url: String?
+
+  public init(kind: Kind, label: String, accountId: AccountId? = nil, threadId: String? = nil, messageId: String? = nil, url: String? = nil) {
+    self.kind = kind
+    self.label = label
+    self.accountId = accountId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case mail
+    case event
+    case reminder
+    case unknown(String)
+
+    public static let known: [Self] = [.mail, .event, .reminder]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "mail": self = .mail
+      case "event": self = .event
+      case "reminder": self = .reminder
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .mail: "mail"
+      case .event: "event"
+      case .reminder: "reminder"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct NoticedPrepared: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var text: String
+  public var threadId: ThreadId?
+
+  public init(kind: Kind, text: String, threadId: ThreadId? = nil) {
+    self.kind = kind
+    self.text = text
+    self.threadId = threadId
+  }
+
+  public enum Kind: OpenEnum {
+    case reminder
+    case draft
+    case hold
+    case unknown(String)
+
+    public static let known: [Self] = [.reminder, .draft, .hold]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "reminder": self = .reminder
+      case "draft": self = .draft
+      case "hold": self = .hold
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .reminder: "reminder"
+      case .draft: "draft"
+      case .hold: "hold"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
 
 public typealias RoomId = String
 
@@ -346,6 +553,31 @@ public enum Origin: OpenEnum {
   }
 }
 
+/// What a question for the place of the phone is for. It sets how the phone rounds: a tenth of a degree for the weather, a hundredth for places.
+public enum PlacePurpose: OpenEnum {
+  case weather
+  case places
+  case unknown(String)
+
+  public static let known: [Self] = [.weather, .places]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "weather": self = .weather
+    case "places": self = .places
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .weather: "weather"
+    case .places: "places"
+    case .unknown(let value): value
+    }
+  }
+}
+
 public enum Effect: OpenEnum {
   case read
   case internalWrite
@@ -404,15 +636,17 @@ public enum Channel: OpenEnum {
   case mail
   case slack
   case text
+  case x
   case unknown(String)
 
-  public static let known: [Self] = [.mail, .slack, .text]
+  public static let known: [Self] = [.mail, .slack, .text, .x]
 
   public init(rawValue: String) {
     switch rawValue {
     case "mail": self = .mail
     case "slack": self = .slack
     case "text": self = .text
+    case "x": self = .x
     default: self = .unknown(rawValue)
     }
   }
@@ -422,6 +656,7 @@ public enum Channel: OpenEnum {
     case .mail: "mail"
     case .slack: "slack"
     case .text: "text"
+    case .x: "x"
     case .unknown(let value): value
     }
   }
@@ -742,6 +977,57 @@ public struct ErrorBody: Codable, Sendable, Equatable {
     self.details = details
   }
 }
+
+/// What may be read of Apple Health (R-642): steps, minutes asleep, resting pulse, minutes of training. One value a day, and nothing else.
+public enum HealthKind: OpenEnum {
+  case steps
+  case sleep
+  case pulse
+  case training
+  case unknown(String)
+
+  public static let known: [Self] = [.steps, .sleep, .pulse, .training]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "steps": self = .steps
+    case "sleep": self = .sleep
+    case "pulse": self = .pulse
+    case "training": self = .training
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .steps: "steps"
+    case .sleep: "sleep"
+    case .pulse: "pulse"
+    case .training: "training"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public typealias HealthKinds = [HealthKind]
+
+/// kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again.
+public struct HealthState: Codable, Sendable, Equatable {
+  public var revision: Int
+  public var kinds: [HealthKind]
+  public var holds: Bool
+  public var first: OwnDay?
+
+  public init(revision: Int, kinds: [HealthKind], holds: Bool, first: OwnDay? = nil) {
+    self.revision = revision
+    self.kinds = kinds
+    self.holds = holds
+    self.first = first
+  }
+}
+
+/// A day of the owner's calendar, 2027-01-19.
+public typealias OwnDay = String
 
 /// A month of UTC, as a platform bills it.
 public typealias Month = String

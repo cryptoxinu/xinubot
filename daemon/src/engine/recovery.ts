@@ -36,7 +36,7 @@ export function recover(e: Engine, t: Tx): Recovered {
   const inFlight = actionsWhere(t, "state = 'dispatched'");
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
   e.budget.settleLeft(t);
-  holdAll(e, t);
+  holdAll(e, t, isPaused(t) ? 'pause' : 'restart');
   // The ONE plan-leave sweep, here at the core start and for every run that was at work, before any worker or lane takes
   // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
   // never run again by itself below.
@@ -95,7 +95,13 @@ export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Ru
  */
 export function reconcilePlanTurns(t: Tx): string[] {
   const crashed = t
-    .prepare("SELECT DISTINCT run_id AS run FROM plan_turns WHERE state = 'held' AND marked_at IS NOT NULL")
+    // Older daemons could commit the used turn while its answer was still missing.
+    .prepare(
+      `SELECT DISTINCT p.run_id AS run FROM plan_turns p
+      WHERE p.marked_at IS NOT NULL AND (p.state = 'held' OR
+        (p.state = 'used' AND EXISTS (SELECT 1 FROM steps s JOIN runs r ON r.id=s.run_id
+          WHERE s.id=p.step_id AND s.run_id=p.run_id AND s.status='started' AND r.state='running')))`,
+    )
     .all([])
     .map((r) => String(r['run']));
   t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);
@@ -161,7 +167,14 @@ function dropOrphans(e: Engine, t: Tx): void {
 function hasSurface(t: Tx, a: Action): boolean {
   const card = t.prepare("SELECT 1 AS n FROM cards WHERE action_id = ? AND state = 'open'").get([a.id]);
   if (card !== undefined) return true;
-  const draft = t.prepare('SELECT 1 AS n FROM drafts WHERE action_id = ?').get([a.id]);
+  // One of a series waits behind the draft, which names the one that goes now.
+  const draft = t
+    .prepare(
+      `SELECT 1 AS n FROM drafts WHERE action_id = ?1 UNION ALL SELECT 1 FROM send_series s
+         JOIN drafts d ON d.id = s.draft_id JOIN send_series now ON now.action_id = d.action_id
+       WHERE s.action_id = ?1 AND now.series_id = s.series_id`,
+    )
+    .get([a.id]);
   return draft !== undefined || (a.decision.answer !== 'allow' && isHeldBack(t, a) && !sentByEngine(a));
 }
 /** One of those that L06 lets wait behind its summary: the notice of that run or of this hour is open. */

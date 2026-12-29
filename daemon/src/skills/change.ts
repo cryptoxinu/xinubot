@@ -23,6 +23,8 @@ export interface SkillProposal {
   removed?: string[];
   reason: string;
   example?: { input: string; expected: string };
+  /** Where the bot has read how it is done: the address of a page, or the title of a book. */
+  from?: string;
   /** Ids of runs and of messages. */
   evidence?: string[];
 }

@@ -69,11 +69,11 @@ private final class Lab: Sendable {
 private func ask(
   _ op: DocsStartParams.Op, step: String = "one", _ files: [String] = ["input-1"],
   pages: [DocsPage]? = nil, dpi: Int? = nil, edge: Int? = nil, form: DocsStartParams.Form? = nil,
-  languages: [String]? = nil
+  places: Bool? = nil, languages: [String]? = nil
 ) -> DocsStartParams {
   DocsStartParams(
     jobId: job, step: step, op: op, files: files, pages: pages, dpi: dpi, edge: edge, form: form,
-    languages: languages)
+    places: places, languages: languages)
 }
 
 /// The dots of `p-<n>.raw`, as the daemon unpacks them.
@@ -177,6 +177,94 @@ private let isVirtual: Bool = {
     let form = try JSONDecoder().decode(Found.self, from: lab.made("two/read.json"))
     #expect(form.fields.contains(.init(name: "Name", value: "Wren Alderlake")))
     #expect(form.comments == ["a list"])
+  }
+
+  /// A word of `read.json` and its place.
+  private struct Placed: Decodable {
+    struct Page: Decodable { let words: [Word]? }
+    struct Word: Decodable {
+      let text: String
+      let area: PageArea?
+    }
+    let pages: [Page]
+  }
+
+  @Test("words are read with their places on the page as it is seen, and a note without one")
+  func places() async throws {
+    let lab = try Lab()
+    try lab.put(Fixture.two)
+    #expect(try await lab.run(ask(.read, places: true)).state == .done)
+    let found = try JSONDecoder().decode(Placed.self, from: lab.made("one/read.json"))
+    for page in found.pages {
+      #expect(page.words?.map(\.text) == ["The", "heron", "waits"])
+    }
+    // Written at half the height of an upright sheet: `heron` stands in the middle of the page.
+    let upright = try #require(found.pages[0].words?[1].area)
+    #expect(upright.top > 0.4 && upright.bottom < 0.55 && upright.left > 0.2 && upright.right < 0.7)
+    // The same sheet turned to its right side: what was from the left is now from the top.
+    let turned = try #require(found.pages[1].words?[1].area)
+    #expect(abs(turned.top - upright.left) < 0.001 && abs(turned.bottom - upright.right) < 0.001)
+    #expect(abs(turned.left - (1 - upright.bottom)) < 0.001)
+
+    try lab.put(Fixture.fields, as: "input-2")
+    #expect(try await lab.run(ask(.read, step: "two", ["input-2"], places: true)).state == .done)
+    let noted = try JSONDecoder().decode(Placed.self, from: lab.made("two/read.json"))
+    let name = try #require(noted.pages[0].words?.first { $0.text == "Wren Alderlake" })
+    #expect(name.area == PageArea(left: 0.25, top: 0.125, right: 0.75, bottom: 0.25))
+    let list = try #require(noted.pages[0].words?.first { $0.text == "a list" })
+    #expect(list.area == nil)
+    // Nobody is told of places who has not asked.
+    #expect(try await lab.run(ask(.read, step: "three")).state == .done)
+    let plain = try JSONDecoder().decode(Placed.self, from: lab.made("three/read.json"))
+    #expect(plain.pages.allSatisfy { $0.words == nil })
+  }
+
+  @Test("a new file is made of pictures alone, and what was marked is black in them")
+  func rebuilds() async throws {
+    let lab = try Lab()
+    try lab.put(Fixture.two)
+    let gone = PageArea(left: 0.05, top: 0.4, right: 0.95, bottom: 0.6)
+    let pages = [DocsPage(file: 0, page: 1, areas: [gone]), DocsPage(file: 0, page: 2)]
+    let done = try await lab.run(ask(.rebuild, pages: pages, dpi: 144))
+    #expect(done.state == .done && done.done == 2)
+    #expect(try lab.sizes("one") == [[400, 800], [800, 400]])
+    let bytes = try lab.made("one/rebuilt.pdf")
+    let made = try #require(PDFDocument(data: bytes))
+    #expect(made.pageCount == 2)
+    #expect(made.page(at: 0)?.bounds(for: .mediaBox).size == CGSize(width: 200, height: 400))
+    #expect(made.page(at: 1)?.bounds(for: .mediaBox).size == CGSize(width: 400, height: 200))
+    for n in 0..<2 { #expect((made.page(at: n)?.string ?? "").isEmpty) }
+    #expect(bytes.range(of: Data("Helvetica".utf8)) == nil)
+
+    try lab.put(bytes, as: "input-3")
+    let both = [DocsPage(file: 0, page: 1), DocsPage(file: 0, page: 2)]
+    let drawn = ask(.render, step: "two", ["input-3"], pages: both, dpi: 144, form: .raw)
+    #expect(try await lab.run(drawn).state == .done)
+    let first = try Dots(lab.made("two/p-1.raw"), lab.sizes("two")[0])
+    #expect(first.isRed(200, 100) && first.isWhite(200, 300) && first.isWhite(200, 600))
+    for y in stride(from: 322, to: 478, by: 4) {
+      for x in stride(from: 22, to: 378, by: 4) {
+        #expect(first.at(x, y).allSatisfy { $0 < 16 }, "\(x) \(y)")
+      }
+    }
+    // The other page is as it was: red at its right side, and nothing on it was painted.
+    let second = try Dots(lab.made("two/p-2.raw"), lab.sizes("two")[1])
+    #expect(second.isRed(700, 200) && second.isWhite(100, 200))
+  }
+
+  @Test("a new file that nobody could read back ends as too large, and with fewer dots it is made")
+  func stopsLarge() async throws {
+    let lab = try Lab()
+    try lab.put(Fixture.noise(pages: 8))
+    let pages = (1...8).map { DocsPage(file: 0, page: $0) }
+    let large = try await lab.run(ask(.rebuild, pages: pages, dpi: 300))
+    let size = (try? lab.made("one/rebuilt.pdf").count) ?? 0
+    #expect(large.state == .failed && large.code == .tooLarge, "\(large), \(size) bytes")
+    // It ended on the way, and not after the last page.
+    #expect(large.done < 8)
+    let small = try await lab.run(ask(.rebuild, step: "two", pages: pages, dpi: 150))
+    #expect(small.state == .done && small.done == 8)
+    #expect(try lab.made("two/rebuilt.pdf").count <= 50 * 1024 * 1024)
   }
 
   @Test("what cannot be opened or drawn says why, in words that hold nothing of the file")

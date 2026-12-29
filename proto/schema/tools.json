@@ -86,6 +86,18 @@
       "labels": ["per_result", "untrusted"],
       "operations": { "check": { "effect": "read" } }
     },
+    "feeds": {
+      "load": "deferred",
+      "lane": "W41",
+      "labels": ["untrusted"],
+      "operations": { "find": { "effect": "read" } }
+    },
+    "transcript": {
+      "load": "deferred",
+      "lane": "W37",
+      "labels": ["per_result", "untrusted"],
+      "operations": { "link": { "effect": "read" }, "file": { "effect": "read" } }
+    },
     "browser": {
       "load": "always",
       "lane": "L17",
@@ -152,7 +164,10 @@
       "operations": {
         "index": { "effect": "read" },
         "page": { "effect": "read" },
-        "source": { "effect": "read" }
+        "source": { "effect": "read" },
+        "start": { "effect": "internal_write" },
+        "name": { "effect": "internal_write" },
+        "add": { "effect": "internal_write" }
       }
     },
     "task": {
@@ -237,6 +252,21 @@
         "save": { "effect": "by_zone" }
       }
     },
+    "document": {
+      "load": "deferred",
+      "lane": "L51a",
+      "labels": ["per_result"],
+      "operations": {
+        "start": { "effect": "internal_write" },
+        "write": { "effect": "internal_write" },
+        "set_field": { "effect": "internal_write" },
+        "render": { "effect": "read" },
+        "versions": { "effect": "read" },
+        "compare": { "effect": "read" },
+        "restore": { "effect": "internal_write" },
+        "deliver": { "effect": "by_zone" }
+      }
+    },
     "look": {
       "load": "deferred",
       "lane": "L48b",
@@ -259,7 +289,8 @@
         "upsert": { "effect": "internal_write" },
         "remove": { "effect": "internal_write" },
         "define": { "effect": "internal_write" },
-        "fill": { "effect": "internal_write" }
+        "fill": { "effect": "internal_write" },
+        "aim": { "effect": "internal_write" }
       }
     },
     "schedule": {
@@ -356,7 +387,11 @@
       "load": "deferred",
       "lane": "L23",
       "labels": ["private", "untrusted"],
-      "operations": { "search": { "effect": "read" }, "history": { "effect": "read" } }
+      "operations": {
+        "chats": { "effect": "read" },
+        "search": { "effect": "read" },
+        "history": { "effect": "read" }
+      }
     },
     "telegram": {
       "load": "deferred",
@@ -399,6 +434,7 @@
         "propose_edit": { "effect": "internal_write" },
         "set_picture": { "effect": "internal_write" },
         "export": { "effect": "internal_write" },
+        "bring_over": { "effect": "internal_write" },
         "create": { "effect": "external_effect", "floor": "always" }
       }
     },
@@ -409,6 +445,8 @@
       "operations": {
         "list": { "effect": "read" },
         "show": { "effect": "read" },
+        "learned": { "effect": "read" },
+        "learn": { "effect": "internal_write" },
         "propose": { "effect": "internal_write" }
       }
     },
@@ -450,6 +488,16 @@
       "labels": ["per_result"],
       "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
     },
+    "finds": {
+      "load": "deferred",
+      "lane": "L91b",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "why": { "effect": "read" },
+        "act": { "effect": "internal_write" }
+      }
+    },
     "house": {
       "load": "deferred",
       "lane": "L92a",
@@ -467,6 +515,12 @@
         "save": { "effect": "internal_write" },
         "rule": { "effect": "internal_write" }
       }
+    },
+    "health_numbers": {
+      "load": "deferred",
+      "lane": "L25e",
+      "labels": ["per_result"],
+      "operations": { "read": { "effect": "read" } }
     }
   }
 }

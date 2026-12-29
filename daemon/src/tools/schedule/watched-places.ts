@@ -1,6 +1,7 @@
 import { relative } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
+import { forRead } from '../paths/guard.ts';
 import type { ScheduleParts } from './index.ts';
 
 /** A place in a folder of the owner has a number there, which no bot knows: it gives the path, as to every other tool. */
@@ -13,7 +14,7 @@ export function inFolders(
     const path: unknown = x.path;
     if (typeof path !== 'string') return x;
     if (files === null) throw new XinuError('unsupported', 'the tools for files are off');
-    const { real, folderId } = files.guard.resolve(path, ctx.runId);
+    const { real, folderId } = forRead(files.guard, path, ctx.runId);
     const folder = files.folders.list(ctx.space).find((f) => f.id === folderId);
     if (folder === undefined)
       throw new XinuError(

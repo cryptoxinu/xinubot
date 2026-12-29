@@ -17,7 +17,9 @@ import type { AutomationId } from '../../../src/scheduler/automation.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { automation, every } from '../../support/automations.ts';
 import { manifests } from '../../support/full-access.ts';
+import { registerTriggerSource } from '../../../src/scheduler/triggers/port.ts';
 import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
+import { ACCOUNTS, Feed } from '../../support/triggers-lab.ts';
 import { DAY, HOUR, MINUTE } from '../../support/scheduler-lab.ts';
 import { type FakeDriver, prt } from '../support/fake-house.ts';
 import { BERLIN, type RulesLab, rulesLab } from '../support/rules-lab.ts';
@@ -450,6 +452,99 @@ test('house.trouble: a rule of the clock that a crash cut off, and that is too l
   await l.passes(2 * MINUTE, 1_000);
   assert.deepEqual([l.acts().length, unsafe(l).length], [1, 1]);
   assert.match(unsafe(l).join(), ASKED);
+});
+
+test('house.trouble: when the daemon starts anew before a lock has answered "open for ten minutes", what may stand open is told', async (t) => {
+  const l = await lab(t);
+  await l.on('Night', { when: { state: prt(DOOR), ability: 'lock', is: 'unlocked', for: 600 }, do: LOCKS });
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  await l.tells(DOOR, 'lock', 'locked', 'switch');
+  await l.tells(DOOR, 'lock', 'unlocked', 'switch');
+  await l.passes(10 * MINUTE + 1_000, MINUTE);
+  assert.ok(l.acts().length > 0, 'it was asked');
+  assert.deepEqual(unsafe(l), []);
+  const asked = l.acts().length;
+  await l.dies();
+  await l.passes(2 * MINUTE, 1_000);
+  assert.equal(unsafe(l).length, 1, JSON.stringify(l.log()));
+  assert.match(unsafe(l).join(), ASKED);
+  assert.equal(l.acts().length, asked, 'nobody knows how it stands, so it is asked nothing more');
+});
+
+test('house.trouble: a door that somebody has locked by hand meanwhile rings no bell', async (t) => {
+  const l = await lab(t);
+  await l.on('Night', { when: MOTION, do: LOCKS });
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 1);
+  await l.tells(DOOR, 'lock', 'locked', 'switch');
+  await l.b.port('engine').pause('owner');
+  await l.passes(1_000);
+  await l.b.port('engine').resume('owner');
+  await l.passes(HOUR, 10 * MINUTE);
+  assert.deepEqual(
+    [l.acts().length, l.is(DOOR, 'lock'), unsafe(l)],
+    [1, 'locked', []],
+    JSON.stringify(l.log()),
+  );
+});
+
+test('house.trouble: a rule that something at home has started, and that a crash cut off, asks nothing after its window and tells what may stand open', async (t) => {
+  const l = await lab(t);
+  await l.on('Night', { when: MOTION, do: LOCKS });
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 1);
+  await l.dies(10 * MINUTE);
+  await l.passes(2 * MINUTE, 1_000);
+  assert.deepEqual([l.acts().length, unsafe(l).length], [1, 1]);
+  assert.match(unsafe(l).join(), ASKED);
+});
+
+test('house.trouble: a rule that a crash cut off for less than its window goes on', async (t) => {
+  const l = await lab(t);
+  await l.on('Night', { when: MOTION, do: LOCKS });
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  await l.dies(MINUTE);
+  l.driver.answers.clear();
+  await l.passes(2 * MINUTE, 1_000);
+  assert.deepEqual([l.acts().length, l.is(DOOR, 'lock'), unsafe(l)], [2, 'locked', []]);
+});
+
+const BEFORE = { kind: 'calendar', account: ACCOUNTS.calendar, before: true, offset: 10 } as const;
+/** A rule that the calendar has started, cut off by a crash. Since then nobody can ask the calendar. */
+async function ofCalendar(t: TestContext, rule: HouseRule, part: number): Promise<RulesLab> {
+  const feed = new Feed();
+  const l = await rulesLab(t, things, undefined, () => registerTriggerSource('calendar:calendar', feed));
+  // What somebody else has a part in needs the signature of the owner.
+  await l.b.accept(l.wishes('Night', rule, BEFORE).id);
+  l.driver.answers.set(prt(part), () => Promise.resolve('no_answer'));
+  feed.add('one');
+  await l.lab.tell('calendar:calendar');
+  await l.passes(1_000);
+  assert.equal(l.acts().length, 1);
+  feed.confirm = () => Promise.reject(new Error('it is out of order'));
+  await l.dies();
+  return l;
+}
+const failures = (l: RulesLab): string[] =>
+  l.notices().flatMap((n) => (n.code === 'automation_failed' ? [n.text] : []));
+
+test('house.trouble: a rule of the calendar that a crash cut off tells at once what may stand open when nobody can ask the calendar', async (t) => {
+  const l = await ofCalendar(t, { when: null, do: LOCKS }, DOOR);
+  await l.passes(3 * MINUTE, 1_000);
+  assert.deepEqual([l.acts().length, unsafe(l).length, failures(l)], [1, 1, []]);
+  assert.match(unsafe(l).join(), ASKED);
+});
+
+test('house.trouble: one that had begun and left nothing open is not said to have never started', async (t) => {
+  const l = await ofCalendar(t, { when: null, do: [power(HALL, 'on')] }, HALL);
+  await l.passes(3 * MINUTE, 1_000);
+  assert.deepEqual([unsafe(l), failures(l)], [[], []]);
+  await l.passes(26 * HOUR, 10 * MINUTE);
+  assert.equal(failures(l).length, 1);
+  assert.match(failures(l).join(), /^“Night” did not go on: for a day nobody could check/);
 });
 
 test('house.trouble: a scene that a rule has set starts the rules that wait for it once, also when a restart cuts the rule off', async (t) => {

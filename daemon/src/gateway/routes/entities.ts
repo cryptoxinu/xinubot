@@ -52,6 +52,7 @@ const shown = (r: Reader, people: People, all: readonly Person[], into?: string)
 };
 const partFrom = (p: PersonPart): EntityPart => ({
   ...(p.entityId === null ? {} : { entityId: p.entityId }),
+  ...(p.formerName === undefined ? {} : { formerName: p.formerName }),
   ...fieldsOf(p),
   ...(p.isUnsure === true ? { isUnsure: true } : {}),
 });
@@ -128,8 +129,11 @@ export function mountEntities(o: EntityRoutes): void {
   });
   mount<RouteInput<EntitySplitRequest>, EntityPerson>('POST /entities/{id}/split', {
     handle(t, q) {
-      asSeen(t, o.people(), [idOf(q)], q.body.seen);
-      return ok(one(t, o.people().split(t, idOf(q), q.body.handles.map(handleFrom))));
+      const { seen, handles, useFormerName } = q.body;
+      if (useFormerName !== undefined && seen === undefined)
+        throw new XinuError('invalid_argument', 'say which record was shown', { field: 'seen' });
+      asSeen(t, o.people(), [idOf(q)], seen);
+      return ok(one(t, o.people().split(t, idOf(q), handles.map(handleFrom), useFormerName)));
     },
   });
   mount<RouteInput<EntityVoiceRequest>, EntityPerson>('POST /entities/{id}/voice', {

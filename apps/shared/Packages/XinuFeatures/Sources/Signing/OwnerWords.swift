@@ -7,7 +7,7 @@ import XinuSync
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  /// `account`: whose things a deletion is about, or the site whose codes are read, where the app knows it.
+  /// `account`: the account, plan or site the owner saw on the previous page.
   static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
   {
     switch body {
@@ -21,6 +21,8 @@ enum OwnerWords {
     case .proposal: "Keep this suggestion"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
+    case .purge(let purge) where purge.refs == [HealthDaysWords.all]:
+      "Delete the numbers from Apple Health"
     case .purge(let purge):
       isAllOfAccounts(purge)
         ? "Delete everything read from \(account ?? "one connection")" : "Delete for good"
@@ -50,6 +52,9 @@ enum OwnerWords {
     case .codeSource: CodeWords.title(account)
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
+    case .healthKinds: "Read these numbers from Apple Health"
+    case .ownerPlace: "Let this phone say roughly where you are"
+    case .planLeave(let leave): PlanLeaveWords.title(leave.work, account ?? "your plan")
     case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
@@ -74,6 +79,9 @@ enum OwnerWords {
       retire.choice == .copy
         ? "Leave this computer with your copy" : "Leave this computer without a copy"
     case .call(let call): "Call \(call.sheet.business) once"
+    case .unlock: "Open Xinu Bot"
+    case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
+    case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
     }
   }
 
@@ -101,6 +109,9 @@ enum OwnerWords {
     case .siteFill: "Sign in"
     case .codeSource: "Read these codes"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
+    case .healthKinds: "Read them"
+    case .ownerPlace: "Allow"
+    case .planLeave(let leave): PlanLeaveWords.allow(leave.turnsPerDay)
     case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -118,6 +129,9 @@ enum OwnerWords {
     case .hostedNotice: "I know this"
     case .retire: "Leave for good"
     case .call: CallWords.act
+    case .unlock: "Open"
+    case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
+    case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
     }
   }
 
@@ -151,6 +165,11 @@ enum OwnerWords {
         [("Counts for", SpendingLimit(key: limit.limit).line)]
       case .proposal: []
       case .automation: []
+      case .purge(let purge) where purge.refs == [HealthDaysWords.all]:
+        [
+          ("What goes", "Every number on your Mac, and each answer that was made with one"),
+          ("Stays", "What is in Apple Health on your iPhone"), ("Undo", "Not possible"),
+        ]
       case .purge(let purge):
         isAllOfAccounts(purge)
           ? [
@@ -212,6 +231,27 @@ enum OwnerWords {
               : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
           ),
           ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
+      case .healthKinds(let health):
+        [
+          (
+            "What is read",
+            HealthDaysWords.list(health.kinds.map { HealthKind(rawValue: $0.rawValue) })
+          ),
+          ("How much", "One number a day for each, and no single measurement"),
+          ("Older days too", health.from.map { "All since \(HealthDaysWords.day($0))" }),
+          ("Goes to", "Your own Mac"),
+          ("Who sees it", "You, and a model that runs on your own Mac. No model in a cloud"),
+        ]
+      case .ownerPlace: NearMeWords.signed
+      case .planLeave(let leave):
+        [
+          ("What may use it", PlanLeaveWords.scope(leave.work)),
+          ("Each day", PlanLeaveWords.amount(leave.turnsPerDay)),
+          (
+            "After that", "Another model that you allow goes on, or the work waits for the next day"
+          ),
+          ("Until", "You stop it on the page Models"),
         ]
       case .export(let export):
         [
@@ -281,6 +321,13 @@ enum OwnerWords {
           ("Undo", "Not possible"),
         ]
       case .vaultShow(let show): [("Items", show.items.formatted())]
+      case .unlock, .pin: []
+      case .lock(let lock):
+        lock.isOn
+          ? [
+            ("Closes by itself", "After \(lock.idleMinutes) min without use"),
+            ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
+          ] : [("From then on", "Each act asks for a signature of its own")]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
@@ -294,6 +341,8 @@ enum OwnerWords {
       switch body {
       case .limit(let limit): [("The task", limit.runId)]
       case .linkRelay(let relay): [("The address", relay.url)]
+      case .planLeave(let leave):
+        [("The sign-in", leave.account), ("The routine", leave.work.routine?.slug)]
       case .folder(let folder): [("The whole path", folder.path)]
       case .resolve(let resolve): [("The act", resolve.actionId)]
       case .release(let release): [("Commit", release.commit), ("Digest", release.digest)]

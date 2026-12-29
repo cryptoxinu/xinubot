@@ -150,12 +150,64 @@ public struct VaultHint: Codable, Sendable, Equatable {
   public var brand: String?
   public var ending: String?
   public var doubtful: Bool?
+  public var edge: Edge?
+  public var reads: Reads?
 
-  public init(user: String? = nil, brand: String? = nil, ending: String? = nil, doubtful: Bool? = nil) {
+  public init(user: String? = nil, brand: String? = nil, ending: String? = nil, doubtful: Bool? = nil, edge: Edge? = nil, reads: Reads? = nil) {
     self.user = user
     self.brand = brand
     self.ending = ending
     self.doubtful = doubtful
+    self.edge = edge
+    self.reads = reads
+  }
+
+  public enum Edge: OpenEnum {
+    case sign
+    case words
+    case unknown(String)
+
+    public static let known: [Self] = [.sign, .words]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sign": self = .sign
+      case "words": self = .words
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sign: "sign"
+      case .words: "words"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Reads: OpenEnum {
+    case shorter
+    case longer
+    case unknown(String)
+
+    public static let known: [Self] = [.shorter, .longer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "shorter": self = .shorter
+      case "longer": self = .longer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .shorter: "shorter"
+      case .longer: "longer"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -2591,7 +2643,7 @@ public struct HouseState: Codable, Sendable, Equatable {
   }
 }
 
-/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50.
+/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is.
 public struct HouseLimits: Codable, Sendable, Equatable {
   public var min: Int?
   public var max: Int?

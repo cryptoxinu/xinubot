@@ -28,7 +28,7 @@
       ).kind
       let fromBot = [
         "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
-        "screen_help", "secret_form",
+        "screen_help", "secret_form", "redact_review", "file_handoff", "document",
       ]
       .contains(kind)
       return CardRecord(
@@ -169,6 +169,57 @@
       _ question: String = "The site asks for the name of your first school. Please fill it in."
     ) -> CardRecord.Body {
       .screenHelp(ScreenHelpCard(computer: "cmp_browser_personal", question: question))
+    }
+
+    /// Two pages with three places. Its pictures are as gone as those of any sample.
+    public static func redactReview(
+      _ name: String = "Contract.pdf", look: [Int]? = nil, answer: RedactReviewCard.Answer? = nil
+    ) -> CardRecord.Body {
+      func place(_ page: Int, _ top: Double, by: RedactPlace.By = .text) -> RedactPlace {
+        RedactPlace(
+          page: page, area: PageArea(left: 0.1, top: top, right: 0.6, bottom: top + 0.03), by: by)
+      }
+      return .redactReview(
+        RedactReviewCard(
+          jobId: "fjb_01JZ0000000000000000000001", name: name,
+          digest: String(repeating: "c", count: 64),
+          pages: [
+            RedactPage(page: 1, picture: String(repeating: "d", count: 64)),
+            RedactPage(page: 2, picture: String(repeating: "e", count: 64)),
+          ],
+          places: [place(1, 0.2), place(1, 0.4), place(2, 0.7, by: .owner)], look: look,
+          answer: answer))
+    }
+
+    public static func fileHandoff(
+      _ wanted: String = "Turn the scan into a Word file.", opens: Bool = true,
+      returned: String? = nil, checked: FileHandoffCard.Checked? = nil, failed: [String]? = nil
+    ) -> CardRecord.Body {
+      .fileHandoff(
+        FileHandoffCard(
+          jobId: "fjb_01JZ0000000000000000000001", blob: String(repeating: "a", count: 64),
+          name: "Scan.pdf", wanted: wanted, why: "I cannot do this step myself.", app: .acrobat,
+          opens: opens,
+          returned: returned.map {
+            ReturnedFile(blob: String(repeating: "b", count: 64), name: $0)
+          }, checked: checked, failed: failed))
+    }
+
+    public static func document(
+      _ title: String = "Lease for the boathouse", finished: Bool = true,
+      findings: [DocumentFinding] = [],
+      fields: [DocumentField] = [
+        DocumentField(name: "Rent", value: "€640", from: "The row “Boathouse” in Rents")
+      ], format: DocumentCard.Format? = nil, note: String? = nil, comparedWith: Int? = nil
+    ) -> CardRecord.Body {
+      .document(
+        DocumentCard(
+          docId: "doc_01JZ0000000000000000000001", version: 2, title: title, finished: finished,
+          digest: String(repeating: "f", count: 64), format: format, note: note,
+          comparedWith: comparedWith,
+          pages: format == nil
+            ? [String(repeating: "d", count: 64), String(repeating: "e", count: 64)] : [],
+          findings: findings, fields: fields))
     }
 
     public static let progress = CardRecord.Body.progress(
@@ -344,6 +395,36 @@
         DraftFact(kind: .firstPost, text: first, place: place),
         DraftFact(kind: .readers, text: "14 other people read \(place).", count: 14, place: place),
       ]
+      return .draft(body)
+    }
+
+    /// A post on X, or several in one draft, as the daemon shows them.
+    public static func onX(
+      _ texts: [String] = ["The garden opens on Friday."], replyTo: XAnswered? = nil,
+      act: XByHand? = nil, was: XAnswered? = nil, states: [XPostState] = [], says: [String] = [],
+      price: Int? = nil, mustLook: Bool? = nil, state: DraftState = .open,
+      canSend: CanSend? = nil, action: ActionId? = nil, handoff: Handoff? = nil,
+      settles: Settles? = nil, byHand: ByHand? = nil
+    ) -> CardRecord.Body {
+      let target = XTarget(
+        account: "acc_01JZ0000000000000000000009",
+        replyTo: replyTo.map { XReplyTo(postId: $0.postId, author: $0.author) },
+        edits: was?.postId, byHand: act, attachments: [])
+      guard
+        case .draft(var body) = draft(
+          texts.joined(separator: "\n\n---\n\n"), target: .x(target), state: state, flags: [],
+          canSend: canSend, action: action, handoff: handoff, settles: settles, byHand: byHand)
+      else { return draft() }
+      body.recipients = []
+      body.withSignature = false
+      body.voiceReason = ""
+      body.x = DraftOnX(
+        handle: "@sam_acorn",
+        posts: texts.enumerated().map { at, text in
+          XPostView(
+            text: text, length: text.count, limit: 280, links: [], names: [], cashtags: [],
+            state: at < states.count ? states[at] : .waits)
+        }, answers: replyTo, was: was, says: says, priceMicro: price, mustLook: mustLook)
       return .draft(body)
     }
 
@@ -616,7 +697,7 @@
     public static let access = """
       thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
       Full access for every bot. It works without asking about your own things, also when you are away.
-      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
+      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
       What this turns on:
       • Ask you things and show you cards, files and progress in your chats
       • Show you tables, charts and small screens it puts together, and change them
@@ -661,7 +742,7 @@
       thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
       Full access for every bot, with what is new in this version:
       • Search the web and read pages
-      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
+      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
       """
 
     public static func proposal(
@@ -1067,6 +1148,23 @@
           dueAt: 1_800_000_000_000, late: late, every: every, source: source))
     }
 
+    /// Something the bot noticed by itself.
+    public static func find(
+      _ title: String = "You promised Dana the plan by Friday",
+      why: String = "You wrote it on Monday, 4 January.", quote: String? = nil,
+      kind: NoticedKind = .promise, lines: [String]? = nil, prepared: [NoticedPrepared] = [],
+      choices: [NoticedChoice] = [
+        NoticedChoice(act: .draft, label: "Draft it"), NoticedChoice(act: .done, label: "Done"),
+      ], extra: [NoticedChoice]? = nil, more: [FindCard.More] = [.later, .notRight, .less]
+    ) -> CardRecord.Body {
+      .find(
+        FindCard(
+          findId: "fnd_01JZ0000000000000000000001", kind: kind, title: title, why: why,
+          quote: quote, lines: lines, clock: 1_800_000_000_000,
+          from: [NoticedSource(kind: .mail, label: "Dana, 4 January")],
+          prepared: prepared, choices: choices, extra: extra, more: more))
+    }
+
     // MARK: Fixtures
 
     /// Short, long, empty and hostile cards of one kind.
@@ -1301,9 +1399,66 @@
           Self.rule(presence: .untold, overlaps: [long]), Self.rule(version: nil, name: long),
           Self.rule(offer: "", name: trick), Self.rule(presence: .told, name: ""),
         ]
+      case .find:
+        return [
+          Self.find(
+            quote: "I'll send you the plan by Friday.",
+            extra: [NoticedChoice(act: .remind, label: "Remind me")]),
+          Self.find(
+            "Weekly review at 15:00", why: "It starts in two hours.", kind: .meeting,
+            lines: ["With Dana Reed", "Where: Room 4", long],
+            choices: [NoticedChoice(act: .done, label: "I am ready")]),
+          Self.find(
+            prepared: [
+              NoticedPrepared(
+                kind: .draft, text: "A draft is being written, in a talk of its own",
+                threadId: "thr_01JZ0000000000000000000001"),
+              NoticedPrepared(kind: .hold, text: "Two free hours before then"),
+            ], choices: [NoticedChoice(act: .done, label: "Done")]),
+          Self.find(choices: [], more: [.undo]), Self.find(long, why: long, quote: long),
+          Self.find("", why: "", choices: [], more: []),
+          Self.find(trick, why: Self.lookAlike, quote: trick, lines: [trick, ""]),
+        ]
       case .screenHelp:
         return [
           Self.screenHelp(), Self.screenHelp(long), Self.screenHelp(""), Self.screenHelp(trick),
+        ]
+      case .redactReview:
+        return [
+          Self.redactReview(), Self.redactReview(look: [2]), Self.redactReview(answer: .all),
+          Self.redactReview(long, look: Array(1...100)), Self.redactReview(""),
+          Self.redactReview(trick),
+        ]
+      case .fileHandoff:
+        return [
+          Self.fileHandoff(), Self.fileHandoff(long, opens: false), Self.fileHandoff(""),
+          Self.fileHandoff(trick), Self.fileHandoff(returned: "Scan.docx"),
+          Self.fileHandoff(returned: "Scan.docx", checked: .passed),
+          Self.fileHandoff(returned: trick, checked: .failed, failed: ["the page count", trick]),
+          Self.fileHandoff(returned: "Scan.docx", checked: FileHandoffCard.Checked.none),
+          Self.fileHandoff(
+            returned: "Scan.pdf", checked: FileHandoffCard.Checked.none,
+            failed: ["nothing under something else", trick]),
+        ]
+      case .document:
+        return [
+          Self.document(), Self.document("", fields: []),
+          Self.document(
+            long, finished: false,
+            findings: [
+              DocumentFinding(check: "field_open", detail: long),
+              DocumentFinding(check: trick, page: 2, detail: trick),
+            ], fields: [DocumentField(name: trick, value: long, from: word)]),
+          Self.document(trick),
+          Self.document(
+            format: .docx, note: "Its pages were not looked at. Open it in Word to see them."),
+          Self.document(fields: [], format: .pdf, note: "Nothing else changed.", comparedWith: 1),
+          Self.document(
+            finished: false,
+            findings: [
+              DocumentFinding(
+                check: "returned_change", page: 1, detail: "“€640” now says “€460”")
+            ], fields: [], format: .pdf, comparedWith: 1),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates

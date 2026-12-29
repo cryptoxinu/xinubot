@@ -48,7 +48,10 @@ export interface SlackDaemon {
   /** The owner signs a setting of this account. */
   sign(of: 'starts_work' | { in: string }, value: Json): Promise<void>;
   /** The bot drafts an answer to this message, or a new post without one. */
-  draft(conversation: string, thread?: { ts: string; threadTs?: string }): Promise<Shown>;
+  draft(
+    conversation: string,
+    thread?: { ts: string; threadTs?: string; conversation?: string },
+  ): Promise<Shown>;
   cards(): Shown[];
   now(s: Shown): Shown;
   /** One tap on "Send", and the time for Undo is over. */
@@ -61,12 +64,52 @@ export interface SlackDaemon {
 const besideIt = (seen: Seen): Turn | undefined =>
   seen.tools.length === 0 ? (nothingToKeep(seen) ?? says('Done.')) : undefined;
 
+async function consentSlack(
+  { phone }: Pick<WholeDaemon, 'phone'>,
+  auth: FakeAuth,
+  id: string,
+  more: JsonObject = {},
+): Promise<void> {
+  const start = await phone.change('POST', `/accounts/${id}/oauth/start`, {
+    ...{ redirect: { kind: 'loopback', port: 49391 }, ...more },
+  });
+  const back = auth.consent((start as unknown as OAuthStart).url, { as: sam });
+  const finish = async (body: JsonObject): Promise<SignInAnswer> =>
+    (await phone.change('POST', `/accounts/${id}/oauth/finish`, body)) as unknown as SignInAnswer;
+  const said = await finish(back);
+  const done =
+    said.status === 'pending_identity'
+      ? await finish({ choiceId: said.choiceId ?? '', choice: 'keep' })
+      : said;
+  assert.equal(done.status, 'connected', JSON.stringify(done));
+}
+/** What the owner does on the phone to connect their Slack. Gives the id of the account. */
+export async function connectSlack(
+  { phone }: Pick<WholeDaemon, 'phone'>,
+  auth: FakeAuth,
+  space: string,
+): Promise<string> {
+  const made = await phone.change('POST', '/accounts', { service: 'slack', space });
+  const account = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
+  const next = async (): Promise<string | undefined> => {
+    const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
+    return (accounts.find((a) => a.id === account) ?? assert.fail('the list has no such account')).next;
+  };
+  for (let n = 0; n < 20 && (await next()) === 'guide'; n += 1) {
+    await phone.change('POST', `/secrets/connector.${account}`, { entry: 'client_id', value: SLACK_CLIENT });
+    await phone.change('POST', `/accounts/${account}/reauth`, { mode: 'check' });
+  }
+  await consentSlack({ phone }, auth, account);
+  return account;
+}
+
 /** The daemon as it ships, with a made-up person whose workspace lies at a stand-in for Slack. */
 export async function slackDaemon(
   t: TestContext,
   o: {
     space?: string;
     isConnected?: false;
+    answersAlone?: true;
     /** What the model says, by what it was asked alone. Where it has nothing to say, `next` does. */
     answers?: (seen: Seen) => Turn | undefined;
     /** What the writer of drafts writes, when it is not `WROTE`. */
@@ -82,42 +125,19 @@ export async function slackDaemon(
     /^BRIEF /m.test(textOf(seen))
       ? says(JSON.stringify({ text: o.writes?.() ?? WROTE, missing: [] }))
       : (o.answers?.(seen) ?? besideIt(seen) ?? next.shift() ?? says('Done.'));
-  const d = await wholeDaemon(t, answers, { web, rules: mayConnect, spaces: ['personal', 'work'] });
+  const d = await wholeDaemon(t, answers, {
+    ...(o.answersAlone === undefined ? {} : { answersAlone: o.answersAlone }),
+    web,
+    rules: mayConnect,
+    spaces: ['personal', 'work'],
+  });
   const there = new FakeSlack(web, auth, () => d.host.clock.now());
   acorn(there, sam);
   for (const name of ['connections', 'slack', 'outbound', 'voices', 'scheduler', 'triggers'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
 
-  const consent = async (id: string, more: JsonObject = {}): Promise<void> => {
-    const start = await d.phone.change('POST', `/accounts/${id}/oauth/start`, {
-      ...{ redirect: { kind: 'loopback', port: 49391 }, ...more },
-    });
-    const back = auth.consent((start as unknown as OAuthStart).url, { as: sam });
-    const finish = async (body: JsonObject): Promise<SignInAnswer> =>
-      (await d.phone.change('POST', `/accounts/${id}/oauth/finish`, body)) as unknown as SignInAnswer;
-    const said = await finish(back);
-    const done =
-      said.status === 'pending_identity'
-        ? await finish({ choiceId: said.choiceId ?? '', choice: 'keep' })
-        : said;
-    assert.equal(done.status, 'connected', JSON.stringify(done));
-  };
-  const viewOf = async (id: string) => {
-    const { accounts } = (await d.phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
-    return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
-  };
-  let account = '';
-  if (o.isConnected !== false) {
-    const made = await d.phone.change('POST', '/accounts', { service: 'slack', space });
-    account = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
-    for (let n = 0; n < 20 && (await viewOf(account)).next === 'guide'; n += 1) {
-      await d.phone.change('POST', `/secrets/connector.${account}`, {
-        ...{ entry: 'client_id', value: SLACK_CLIENT },
-      });
-      await d.phone.change('POST', `/accounts/${account}/reauth`, { mode: 'check' });
-    }
-    await consent(account);
-  }
+  const consent = (id: string, more?: JsonObject): Promise<void> => consentSlack(d, auth, id, more);
+  const account = o.isConnected === false ? '' : await connectSlack(d, auth, space);
 
   const cardsWhere = (where: string, ...p: string[]): Shown[] =>
     d
@@ -139,7 +159,7 @@ export async function slackDaemon(
     },
     async draft(conversation, thread) {
       const ref = thread && {
-        ...{ channel: 'slack', account, conversation, ts: thread.ts },
+        ...{ channel: 'slack', account, conversation: thread.conversation ?? conversation, ts: thread.ts },
         threadTs: thread.threadTs ?? thread.ts,
       };
       next.push(
