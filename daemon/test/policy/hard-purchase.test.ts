@@ -8,6 +8,7 @@ import { type Call, mcp } from '../fakes/fixture-tools.ts';
 import { OPEN, isRoutine } from '../support/joins.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds } from '../support/policy-table.ts';
+import { routineTools } from '../support/routine-tools.ts';
 
 // R-711: a purchase that the owner orders is one sheet with the shop, the sum and what pays it. By itself only a routine pays,
 // whom and up to which sum its order names.
@@ -23,7 +24,10 @@ async function lab(t: TestContext, isOn: boolean) {
   LOCK.open = isOn;
   t.after(() => (LOCK.open = before));
   const model = { says: ((): OwnerRead => 'not') as (q: OwnerAsked) => OwnerRead };
-  const p = await policyStart(t, { readOwner: (q: OwnerAsked) => Promise.resolve(model.says(q)) });
+  const p = await policyStart(t, {
+    readOwner: (q: OwnerAsked) => Promise.resolve(model.says(q)),
+    wire: () => routineTools('mcp:tickets', pressed.tool),
+  });
   const bill = mcp(p.server, { note: 'the bill' });
   return { p, model, bill };
 }
@@ -74,7 +78,8 @@ test('purchase.not_ordered: a page, a mail or a bot that wants something bought 
 });
 
 test('purchase.routine: within what its order names it pays once without a sheet, and anything else asks', async (t) => {
-  const { p, bill } = await lab(t, true);
+  const { p, model, bill } = await lab(t, true);
+  model.says = yes;
   const routine = { bot: 'primary', automation: 'friday' };
   p.tx((x) =>
     x
@@ -87,16 +92,17 @@ test('purchase.routine: within what its order names it pays once without a sheet
       .run(),
   );
   const made = await p.atWork({ words: 'Every Friday pay City Power 49.90 euros', proof: OPEN, mode: 'ask' });
-  const { action } = await p.propose(made.ctx, mcp(p.server, { do: 'schedule' }));
-  const given = p.action(action?.id ?? '');
-  const message = p.read((r) => String(r.prepare('SELECT id FROM messages').get()?.['id']));
   const act = { tool: bill.tool, operation: 'call', account: p.server, people: [], only: { pays } };
-  const facts = { ...given.facts, own: { message, receivers: [] }, standing: [act] };
+  const { action } = await p.propose(made.ctx, mcp(p.server, { do: 'schedule' }, { standing: [act] }));
+  const given = p.action(action?.id ?? '');
+  assert.equal(given.authorisedBy, 'policy');
+  assert.ok(given.facts.own?.message);
   assert.equal(
-    p.tx((x) => giveStanding(x, routine, { ...given, facts }, p.clock.now())),
+    p.tx((x) => giveStanding(x, routine, given, p.clock.now())),
     true,
   );
   await made.end();
+  model.says = () => 'not';
   const friday = async (slug: string) => {
     const w = await p.atWork({ words: 'x', mode: 'ask' });
     isRoutine(p, w.run);

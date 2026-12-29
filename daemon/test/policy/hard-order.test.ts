@@ -10,6 +10,7 @@ import { changesStart } from '../support/policy-changes.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, write } from '../support/policy-table.ts';
 import { reasonOf, settled } from '../support/race.ts';
+import { routineTools } from '../support/routine-tools.ts';
 
 // R-711: what the owner orders gets a sheet in place of a refusal. What nobody ordered stays blocked, and what holds the
 // bot itself together opens for nobody.
@@ -144,7 +145,11 @@ test('hard.order: a routine, work of a mandate and work of a removed device get 
     asked += 1;
     return Promise.resolve('not');
   };
-  const { p, devices } = await changesStart(t, undefined, { readOwner });
+  const { p, devices } = await changesStart(
+    t,
+    () => routineTools(...ORDERED.map(([, , call]) => call.tool), write().tool),
+    { readOwner },
+  );
   const lost = p.device('The lost phone');
   const works = {
     async routine() {

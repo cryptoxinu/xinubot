@@ -11,6 +11,7 @@ import { isRoutine } from '../support/joins.ts';
 import { mandateLab } from '../support/mandate-lab.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
+import { routineTools } from '../support/routine-tools.ts';
 
 // R-732: a page of a device at home that the owner orders is one sheet, for once or for this address and port.
 
@@ -34,6 +35,7 @@ async function lab(t: TestContext) {
   const model = { says: 'ordered' as 'ordered' | 'not', asked: 0 };
   const { p } = await mandateLab(t, {
     wire() {
+      routineTools('browser');
       registerEffect({ tool: 'browser', operation: 'open', timeoutMs: 1000, by: 'run' });
       registerFacts('browser', '*', []);
       registerSubjectRule('browser', 'open', null, siteOfDevice);
