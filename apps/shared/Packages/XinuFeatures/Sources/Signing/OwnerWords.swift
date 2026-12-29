@@ -69,6 +69,9 @@ enum OwnerWords {
     case .vaultRekey: "Change the key of your vault"
     case .vaultShow: "Show hidden things of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
+    case .unlock: "Open Xinu Bot"
+    case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
+    case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
     case .hostedNotice(let notice): "\(notice.host) runs this computer"
     case .retire(let retire):
       retire.choice == .copy
@@ -115,6 +118,9 @@ enum OwnerWords {
     case .vaultRekey: "Change the key"
     case .vaultShow: "Show on all devices"
     case .mandate: "Let it do this"
+    case .unlock: "Open"
+    case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
+    case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
     case .hostedNotice: "I know this"
     case .retire: "Leave for good"
     case .call: CallWords.act
@@ -253,6 +259,13 @@ enum OwnerWords {
       case .release(let release):
         [("Version", release.version)]
       case .mandate(let sheet): [("What it is for", sheet.purpose)]
+      case .unlock, .pin: []
+      case .lock(let lock):
+        lock.isOn
+          ? [
+            ("Closes by itself", "After \(lock.idleMinutes) min without use"),
+            ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
+          ] : [("From then on", "Each act asks for a signature of its own")]
       // It has a page of its own, where all of it stands.
       case .call(let call): [("Number", CallWords.number(call.sheet.number))]
       case .rollback(let rollback): [("Version", rollback.version)]
