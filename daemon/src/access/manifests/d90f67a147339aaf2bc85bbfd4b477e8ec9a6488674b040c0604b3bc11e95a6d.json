@@ -1244,6 +1244,15 @@
       "lane": "L24"
     },
     {
+      "rowId": "trackers.aim",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "aim",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
       "rowId": "trackers.link",
       "kind": "operation",
       "tool": "tracker",

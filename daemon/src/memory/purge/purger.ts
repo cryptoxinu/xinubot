@@ -36,7 +36,7 @@ import { ALL_NUMBERS, countOn } from '../../health-days/kinds.ts';
 import { HEALTH } from '../../tools/labels.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
-import { type Match, digests, endsOf, matchOf, openPurges, putTombstone } from '../tombstones.ts';
+import { type Match, digests, endsOf, matchOf, openPurges, putTombstone, twinsOf } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
@@ -567,17 +567,15 @@ export class DataPurger implements Purger {
   /** Rows of ours that go with these, without the events, which are found when all is known. */
   #with(r: Reader, refs: readonly string[]): string[] {
     const ids = JSON.stringify(refs);
+    const facts = r.prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))').all([ids]);
     return [
       ...this.#mine()
         .filter((p) => p.goes !== undefined && p.table !== 'events')
         .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
         .map((x) => String(x['ref'])),
       ...checkpointsWith(r, refs),
-      // "I no longer live there" says it as well.
-      ...endsOf(
-        r,
-        r.prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))').all([ids]),
-      ).map((x) => String(x['id'])),
+      // "I no longer live there" says it as well, and so does the same row from before an end that was taken back.
+      ...[...endsOf(r, facts), ...twinsOf(r, facts)].map((x) => String(x['id'])),
       // Also the rows that another part takes out: it is told which, and does not know accounts itself.
       ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];

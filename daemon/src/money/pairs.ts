@@ -2,6 +2,7 @@ import type { Labels } from '@xinu/proto';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { isClosedSpace } from '../engine/registry.ts';
 import { type Reader, findRun, meta } from '../engine/rows.ts';
+import { onQuestion, putQuestion } from '../gateway/asked.ts';
 import type { Clock } from '../ports.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -65,6 +66,34 @@ const nameOfAll = (lines: readonly RowOf[]): string => togetherAs(lines.map(refO
 /** What the owner chooses between: the ids of rows, as they stand in one question. */
 const groupsOf = (a: Asked): string[][] =>
   (a.groups ?? a.lines.map((_, i) => [i])).map((g) => g.flatMap((i) => a.lines[i] ?? []));
+
+/** Of lines that are one payment only together, none may be missing. */
+const linesIn = (r: Reader, a: Asked): (RowOf[] | null)[] =>
+  groupsOf(a).map((ids) => {
+    const lines = ids.flatMap((id) => alive(r, id) ?? []);
+    return lines.length < ids.length ? null : lines;
+  });
+
+const MONEY_PAIR = 'money_pair';
+/** In `wire`. `Payments` closes it with each change of the rows; a late answer hears here why it joins nothing. */
+export function onMoneyPair(): void {
+  onQuestion(MONEY_PAIR, {
+    over: (r, { cardId, answer }) => {
+      const a = asked(r)[cardId];
+      if (a === undefined || answer === NONE_OF_THEM) return null;
+      const said = alive(r, a.said);
+      if (said === null || !isSaidAlone(said.data))
+        return 'That payment has changed since, so nothing was joined.';
+      const groups = linesIn(r, a);
+      const { options = [] } = JSON.parse(
+        String(r.prepare('SELECT body FROM cards WHERE id = ?').get([cardId])?.['body'] ?? '{}'),
+      ) as { options?: string[] };
+      const at = answer === undefined ? undefined : a.options[options.indexOf(answer)];
+      const isThere = at === undefined ? groups.some((g) => g !== null) : groups[at] != null;
+      return isThere ? null : 'That line of your bank is not there any more, so nothing was joined.';
+    },
+  });
+}
 
 /**
  * One payment is one row, also when the owner said it and a file of the bank has it (R-507). After each change of the
@@ -136,11 +165,7 @@ export class Payments {
     // A closed space rests as it is.
     if (isClosedSpace(a.space)) return false;
     const said = alive(t, a.said);
-    // Of lines that are one payment only together, none may be missing.
-    const groups = groupsOf(a).map((ids) => {
-      const lines = ids.flatMap((id) => alive(t, id) ?? []);
-      return lines.length < ids.length ? null : lines;
-    });
+    const groups = linesIn(t, a);
     if (said === null || !isSaidAlone(said.data) || groups.every((g) => g === null)) {
       if (card?.['state'] === 'open') t.updateCard(cardId, { state: 'superseded' });
       return true;
@@ -261,12 +286,10 @@ export class Payments {
     });
     const lines = once(meant);
     this.#close(t, said.id, left);
-    const cardId = t.putCard({
-      ...{ kind: 'question', threadId, createdBy: 'engine', labels: privateIn(said.space, [said, ...lines]) },
-      body: {
-        prompt: `You told me of ${nameOf(said.data)}, ${amountOf(said.data)}, on ${textOf(said.data['date'])}. ${isPlain ? 'Which line of your bank is it?' : 'Which of these at your bank is it?'}`,
-        ...{ options: [...options.keys(), NONE_OF_THEM], allowFreeText: false },
-      },
+    const cardId = putQuestion(t, {
+      ...{ kind: MONEY_PAIR, asks: said.id, threadId, labels: privateIn(said.space, [said, ...lines]) },
+      prompt: `You told me of ${nameOf(said.data)}, ${amountOf(said.data)}, on ${textOf(said.data['date'])}. ${isPlain ? 'Which line of your bank is it?' : 'Which of these at your bank is it?'}`,
+      options: [...options.keys(), NONE_OF_THEM],
     });
     left[cardId] = {
       ...{ space: said.space, said: said.id, lines: lines.map((l) => l.id) },

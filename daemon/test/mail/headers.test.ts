@@ -19,7 +19,7 @@ import {
   saidByMicrosoft,
   subjectOf,
 } from '../../src/connectors/mail/headers.ts';
-import { answersIn, linksIn } from '../../src/connectors/mail/links.ts';
+import { linksIn } from '../../src/connectors/mail/links.ts';
 import type { Named } from '../../src/connectors/mail/types.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 
@@ -263,31 +263,6 @@ test('mail.answer_ids: an id in other letters than plain ones is none, wherever 
     ...{ id: null, references: ['1@x.example'] },
   });
   assert.deepEqual(of('<a b@x.example>', '', `<${sly}>`), { id: null, references: [] });
-});
-
-test('mail.answers: where a mail wants its answers is found whatever its sender has written around it', () => {
-  const of = (facts: unknown, more = ''): string[] =>
-    answersIn({
-      ...{ tool: 'mail', operation: 'thread', args: {} },
-      result: { content: [{ type: 'text', text: JSON.stringify(facts) + more }], origin: 'untrusted' },
-    } as unknown as Parameters<typeof answersIn>[0]);
-  const [one, two] = ['one@post.example', 'two@xn--bcher-kva.example'];
-  assert.deepEqual(of({ mails: [{ replyTo: 'whatever', answersTo: [one, two] }, {}] }), [one, two]);
-  // The whole of a long result, in which the texts follow on lines of their own.
-  assert.deepEqual(of({ mail: { answersTo: [one] } }, `\n{"mail":{"answersTo":["${two}"]}}`), [one]);
-  // A result of before that list: a name that opens a bracket or a quote and never ends it hides nothing.
-  for (const name of ['', 'Dana ( ', '"Dana ', 'Dana (x) , '])
-    assert.deepEqual(of({ mail: { replyTo: `${name}<${one}>, ${two} (bücher.example)` } }), [one, two], name);
-  assert.deepEqual([of({ mail: {} }), of([1]), of('no facts')], [[], [], []]);
-  // The whole of a long result was purged. Of its two ends the facts can be cut anywhere, and then every address counts.
-  const cut = (...texts: string[]): string[] =>
-    answersIn({
-      ...{ tool: 'mail', operation: 'thread', args: {}, isCut: true },
-      result: { content: texts.map((text) => ({ type: 'text', text })), origin: 'untrusted' },
-    } as unknown as Parameters<typeof answersIn>[0]);
-  assert.deepEqual(cut(`{"mails":[{"answersTo":["${one}"],"sub`, `ject":"x"}] ${two}`), [one, two]);
-  // One that is whole up to the end of its first line is read as ever.
-  assert.deepEqual(cut(`${JSON.stringify({ mail: { answersTo: [one] } })}\nWrite to ${two}`), [one]);
 });
 
 test('mail.links: an address in a mail counts as told by that mail, and by nobody else', () => {

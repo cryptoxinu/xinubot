@@ -331,7 +331,11 @@ export function telegramTool(p: TelegramToolParts): Tool {
         ),
       },
       save_attachment: {
-        ...{ effect: 'internal_write', labels: { readsPrivate: true, returnsUntrusted: true } },
+        ...{
+          effect: 'internal_write',
+          deletes: false,
+          labels: { readsPrivate: true, returnsUntrusted: true },
+        },
         ...{
           timeoutMs: TIMEOUT_MS,
           schema: object({ account: id, chat: id, messageId: id }, ['account', 'chat', 'messageId']),

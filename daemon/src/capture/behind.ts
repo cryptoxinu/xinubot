@@ -23,9 +23,10 @@ export function remember(t: Tx, w: { cardId: string; about: string; now: number 
   ).run([`${OURS}${w.about}`, stream(w.cardId), w.now]);
 }
 export function behind(r: Reader, cardId: string): string | null {
-  const row = r.prepare('SELECT account_id FROM cursors WHERE stream = ?').get([stream(cardId)]);
-  const about = String(row?.['account_id'] ?? '');
-  return about.startsWith(OURS) ? about.slice(OURS.length) : null;
+  const row = r
+    .prepare('SELECT account_id FROM cursors WHERE stream = ? AND substr(account_id, 1, ?) = ?')
+    .get([stream(cardId), OURS.length, OURS]);
+  return row === undefined ? null : String(row['account_id']).slice(OURS.length);
 }
 /** The tracker that a card of ours speaks of. */
 export function trackerBehind(r: Reader, cardId: string): Collection | null {
@@ -62,7 +63,9 @@ export const due = (r: Reader, now: number): string[] =>
   waiting(r).flatMap(({ id, tries, at }) => (at <= now || at > now + (AGAIN_MS[tries - 1] ?? 0) ? [id] : []));
 /** It could not be carried out. False: that was the last time, and nobody tries it again. */
 export function postponed(t: Tx, cardId: string, now: number): boolean {
-  const row = t.prepare('SELECT position FROM cursors WHERE stream = ?').get([stream(cardId)]);
+  const row = t
+    .prepare('SELECT position FROM cursors WHERE stream = ? AND substr(account_id, 1, ?) = ?')
+    .get([stream(cardId), OURS.length, OURS]);
   const { tries } = triesIn(row?.['position'] ?? '');
   const wait = AGAIN_MS[tries];
   if (row === undefined || wait === undefined) return false;

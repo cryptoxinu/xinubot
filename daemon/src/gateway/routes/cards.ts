@@ -91,7 +91,7 @@ function answerQuestion(t: Tx, card: CardRecord, answer: Json, c: CallContext): 
   const own = words !== '' && card.body.allowFreeText ? (text as string) : undefined;
   const said = chosen ?? own;
   if (said === undefined || said.length > 100_000) return wrongForm();
-  actOnAnswer(t, card, said, c);
+  if (actOnAnswer(t, card, said, c) === 'superseded') return 'stays';
   return { final: { ...card.body, answer: said } };
 }
 

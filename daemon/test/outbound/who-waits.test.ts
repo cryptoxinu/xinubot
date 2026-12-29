@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { ownerGate } from '../../src/attention/gate.ts';
-import { Decisions } from '../../src/attention/log.ts';
 import { isWaitingDraft } from '../../src/gateway/asked.ts';
-import { itemOfCard } from '../../src/gateway/push/words.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
 import { soon } from '../support/engine-start.ts';
 import { HOUR, IF_ALLOWED, actions, knowsThreads, told as botHeard } from '../support/if-allowed.ts';
 import { MIRA, type OutboundTest, UNDO_MS, WORDS, toMira } from '../support/outbound-start.ts';
-import { ASKED, MINE, asks, only, own, questions, says, told } from '../support/who-asks.ts';
+import { ASKED, MINE, asks, only, own, questions, says, speaks, told } from '../support/who-asks.ts';
 
 /*
  * A message that was to go by itself waits while somebody asks who is writing. The owner knows that it waits, and once they
@@ -40,16 +37,6 @@ async function scene(
   const answers = (): void =>
     void talk.messages.push({ id: 'q2', from: null, at: x.clock.now(), text: MINE });
   return { x, talk, answers };
-}
-/** Whether the gate of the owner lets this card speak, although the work behind it may only fill the inbox. */
-function speaks(x: OutboundTest, d: Draft): boolean {
-  const gate = ownerGate({
-    read: (fn) => x.store.readTx(fn),
-    decisions: new Decisions({ store: () => x.store, log: () => ({ error: () => undefined }) }),
-    work: { behind: () => ({ notify: 'inbox', isTheirs: false }), isMorningNear: () => false },
-  });
-  const item = x.store.readTx((r) => itemOfCard(r, x.card(d)));
-  return gate({ ...item, asked: false }, 'time_sensitive', x.clock.now()).as === 'send';
 }
 
 test('who.waits: a second one while the question is open is told of, and after the answer both go, once each', async (t) => {

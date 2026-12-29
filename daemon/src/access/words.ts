@@ -228,6 +228,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'trackers.aim': TRACKERS,
   'errands.open': FORMS,
   'errands.plan': FORMS,
   'errands.ask': FORMS,

@@ -95,13 +95,13 @@ export function wordLists(text: string): Found[] {
   return own.map(({ start, end }) => ({ start, end, kind: 'recovery', field: 'codes', by: 'form' }));
 }
 
-/** Neither the parts of a web address nor a measure like "10 hours" are loose words or row numbers.
- * Keep offsets in the original text. A list that is named is still read whole, including numbered rows. */
+/** Keep offsets intact. Links, numbered instructions and measures are not rows of words.
+ * Named lists are still read whole, including their numbers. */
 function plainWords(text: string): string {
   return text
-    .replace(/https?:\/\/\S+/gi, (url) => '#'.repeat(url.length))
+    .replace(/https?:\/\/\S+|(?<=\p{L}[ \t]\p{L}+[ \t])\d{1,2}(?=,)/giu, (part) => '#'.repeat(part.length))
     .replace(
-      /(?<=\b(?:than|over|under|above|below|most|least)\s+)\d{1,2}(?=\s+(\p{L}+))/giu,
+      /(?<=\p{L}[ \t]\p{L}+[ \t]|\b(?:than|over|under|above|below|most|least)\s+)\d{1,2}(?=\s+(\p{L}+))/giu,
       (n, unit: string) => (UNIT.test(unit.toLowerCase()) ? '#'.repeat(n.length) : n),
     );
 }
