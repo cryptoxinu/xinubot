@@ -63,11 +63,14 @@ export function noteUnnamed(t: Tx, runId: string, now: number): void {
   writeMeta(t, `${UNNAMED}${rootOf(t, runId)}`, true, now);
 }
 
-/** A single clarification for all camera calls in this work, including calls made together. */
-export function firstLookQuestion(t: Tx, runId: string, now: number): boolean {
-  const key = `${UNNAMED}look:${rootOf(t, runId)}` as const;
+/** One camera clarification and one signature for a plain order, even when calls come together. */
+export function firstHouseQuestion(t: Tx, runId: string, now: number, kind: 'look' | 'order'): boolean {
+  const key = `${UNNAMED}${kind}:${rootOf(t, runId)}` as const;
   if (readMeta<boolean>(t, key, false)) return false;
-  t.prepare('DELETE FROM meta WHERE key GLOB ? AND created_at < ?').run([`${UNNAMED}look:*`, now - KEPT_MS]);
+  t.prepare('DELETE FROM meta WHERE key GLOB ? AND created_at < ?').run([
+    `${UNNAMED}${kind}:*`,
+    now - KEPT_MS,
+  ]);
   writeMeta(t, key, true, now);
   return true;
 }

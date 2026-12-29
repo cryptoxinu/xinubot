@@ -38,12 +38,15 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   const plain = await act<HouseActAnswer>(d, UNLOCK);
   assert.equal(plain.outcomes[0]?.result, 'refused');
 
-  // Typed: one card, and no model is asked.
+  // The owner's newest order asks for one signature even over Never. Nothing changes until then.
+  await d.phone.change('PATCH', `/house/parts/${id}`, { choice: 'never' });
   const thread = await d.thread();
   const { runId } = await d.phone.send(thread, 'unlock the front door');
   assert.equal(await d.settled(runId as string), 'succeeded');
   const card = house().at(-1);
-  assert.deepEqual([card?.body.line, card?.body.ask?.kind], ['Unlock the front door?', 'sign']);
+  assert.equal(house().filter((c) => c.body.ask?.kind === 'sign').length, 1);
+  assert.match(card?.body.line ?? '', /^Unlock the front door\? .*Never/);
+  assert.deepEqual([card?.body.ask?.kind, card?.body.ask?.ordered], ['sign', true]);
   assert.deepEqual([d.server.calls().length, bolt()], [0, 1]);
 
   // The signature goes with it to the program that speaks with the lock, and the tile waits for the lock itself.
@@ -54,7 +57,7 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   const one = signs();
   const done = (await send(one, { card: card?.id ?? '' })) as unknown as HouseActAnswer;
   assert.equal(done.outcomes[0]?.result, 'confirmed', JSON.stringify(done));
-  assert.deepEqual([bolt(), door().state[0]?.value], [2, 'unlocked']);
+  assert.deepEqual([bolt(), door().state[0]?.value, door().choice], [2, 'unlocked', 'never']);
   await until('the card says it', () => house().at(-1)?.body.line === 'Front door: unlocked.');
   await isShut();
   await assert.rejects(send(one), /approval_mismatch|used|nonce/);

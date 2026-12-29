@@ -21,7 +21,7 @@ import type { Target } from './acts.ts';
 import {
   CAMERA_SOURCE,
   besideWords,
-  firstLookQuestion,
+  firstHouseQuestion,
   fromOutside,
   hasAskedUnnamed,
   isOfHouse,
@@ -44,6 +44,7 @@ import {
   isTheirWish,
   namedIn,
   orderOf,
+  orderedNow,
   ownWords,
 } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
@@ -228,7 +229,10 @@ export function houseTool(p: HouseToolParts): Tool {
     if (order === 'unnamed' && hasAskedUnnamed(r, ctx.runId)) throw no(ASKED_ONCE);
     if (row.kind === 'thermostat') return 'asks';
     if (!hasChoice(row)) throw no(refusal(row.kind));
-    if (row.choice === 'never') throw no(isNeverOpened(row.name));
+    if (row.choice === 'never') {
+      if (!orderedNow(r, house, ctx.runId, target, ctx.clock.now())) throw no(isNeverOpened(row.name));
+      return 'asks';
+    }
     if (requiresProof(r) && target !== undefined && row.choice === 'always' && row.standing !== undefined)
       return isCarriedOut(r, ctx.runId, target) ? 'asks' : 'runs';
     return order === 'ordered' && row.choice === 'always' && row.standing !== undefined ? 'runs' : 'asks';
@@ -334,7 +338,15 @@ export function houseTool(p: HouseToolParts): Tool {
         }
         const { order, sources: beside } = orderFor(t, first, ctx);
         const isNamed = order !== 'unnamed';
-        talk.askToSign(t, isNamed ? at : { ...at, note: notNamed(besideWords(t, ctx.runId, beside)) }, first);
+        const ordered = isNamed && orderedNow(t, house, ctx.runId, first, ctx.clock.now());
+        if (ordered && !firstHouseQuestion(t, ctx.runId, ctx.clock.now(), 'order'))
+          throw new XinuError('house_refused', 'One card already asked for this order.');
+        talk.askToSign(
+          t,
+          isNamed ? at : { ...at, note: notNamed(besideWords(t, ctx.runId, beside)) },
+          first,
+          ordered,
+        );
         if (!isNamed) noteUnnamed(t, ctx.runId, ctx.clock.now());
         return answer({ asked: true, note: isNamed ? SIGNS : `${SIGNS} ${SIGNS_UNNAMED}` }, labelsOf([]));
       });
@@ -440,7 +452,7 @@ export function houseTool(p: HouseToolParts): Tool {
           ...answer({ asked: true, note: 'Wait for their answer. No picture was taken.' }, labelsOf([])),
           ends: true as const,
         };
-        if (!firstLookQuestion(t, runId, ctx.clock.now())) return result;
+        if (!firstHouseQuestion(t, runId, ctx.clock.now(), 'look')) return result;
         if (ctx.attended)
           t.putMessage({
             role: 'bot',

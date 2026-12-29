@@ -2778,12 +2778,13 @@ export interface HouseBefore {
   at?: Millis;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
   kind: "which" | "do" | "sign" | "unknown";
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
+  ordered?: boolean;
   steps?: HouseAskStep[];
 }
 

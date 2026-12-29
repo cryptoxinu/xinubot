@@ -56829,7 +56829,7 @@ validate1318.errors = vErrors;
 return errors === 0;
 }
 
-const schema482 = {"type":"object","additionalProperties":false,"required":["kind","parts","set"],"properties":{"kind":{"type":"string","enum":["which","do","sign"]},"parts":{"type":"array","items":{"$ref":"#/$defs/PartId"},"maxItems":2000},"set":{"type":"array","items":{"$ref":"#/$defs/HouseSetting"},"maxItems":13},"words":{"type":"string","maxLength":40},"steps":{"type":"array","items":{"$ref":"#/$defs/HouseAskStep"},"maxItems":20}}};
+const schema482 = {"type":"object","additionalProperties":false,"required":["kind","parts","set"],"properties":{"kind":{"type":"string","enum":["which","do","sign"]},"parts":{"type":"array","items":{"$ref":"#/$defs/PartId"},"maxItems":2000},"set":{"type":"array","items":{"$ref":"#/$defs/HouseSetting"},"maxItems":13},"words":{"type":"string","maxLength":40},"ordered":{"type":"boolean"},"steps":{"type":"array","items":{"$ref":"#/$defs/HouseAskStep"},"maxItems":20}}};
 const schema483 = {"type":"object","additionalProperties":false,"required":["parts","set"],"properties":{"scene":{"$ref":"#/$defs/HouseGroupId"},"parts":{"type":"array","items":{"$ref":"#/$defs/PartId"},"maxItems":2000},"set":{"type":"array","items":{"$ref":"#/$defs/HouseSetting"},"maxItems":13}}};
 
 function validate1329(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -56963,7 +56963,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "kind") || (key0 === "parts")) || (key0 === "set")) || (key0 === "words")) || (key0 === "steps"))){
+if(!((((((key0 === "kind") || (key0 === "parts")) || (key0 === "set")) || (key0 === "words")) || (key0 === "ordered")) || (key0 === "steps"))){
 validate1326.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -57080,25 +57080,37 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.steps !== undefined){
-let data6 = data.steps;
+if(data.ordered !== undefined){
 const _errs12 = errors;
-if(errors === _errs12){
-if(Array.isArray(data6)){
-if(data6.length > 20){
+if(typeof data.ordered !== "boolean"){
+validate1326.errors = [{instancePath:instancePath+"/ordered",schemaPath:"#/properties/ordered/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.steps !== undefined){
+let data7 = data.steps;
+const _errs14 = errors;
+if(errors === _errs14){
+if(Array.isArray(data7)){
+if(data7.length > 20){
 validate1326.errors = [{instancePath:instancePath+"/steps",schemaPath:"#/properties/steps/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"}];
 return false;
 }
 else {
 var valid3 = true;
-const len2 = data6.length;
+const len2 = data7.length;
 for(let i2=0; i2<len2; i2++){
-const _errs14 = errors;
-if(!(validate1329(data6[i2], {instancePath:instancePath+"/steps/" + i2,parentData:data6,parentDataProperty:i2,rootData}))){
+const _errs16 = errors;
+if(!(validate1329(data7[i2], {instancePath:instancePath+"/steps/" + i2,parentData:data7,parentDataProperty:i2,rootData}))){
 vErrors = vErrors === null ? validate1329.errors : vErrors.concat(validate1329.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs14 === errors;
+var valid3 = _errs16 === errors;
 if(!valid3){
 break;
 }
@@ -57110,10 +57122,11 @@ validate1326.errors = [{instancePath:instancePath+"/steps",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs12 === errors;
+var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -84034,7 +84047,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "kind") || (key0 === "parts")) || (key0 === "set")) || (key0 === "words")) || (key0 === "steps"))){
+if(!((((((key0 === "kind") || (key0 === "parts")) || (key0 === "set")) || (key0 === "words")) || (key0 === "ordered")) || (key0 === "steps"))){
 validate1959.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -84151,25 +84164,37 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.steps !== undefined){
-let data6 = data.steps;
+if(data.ordered !== undefined){
 const _errs12 = errors;
-if(errors === _errs12){
-if(Array.isArray(data6)){
-if(data6.length > 20){
+if(typeof data.ordered !== "boolean"){
+validate1959.errors = [{instancePath:instancePath+"/ordered",schemaPath:"#/properties/ordered/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.steps !== undefined){
+let data7 = data.steps;
+const _errs14 = errors;
+if(errors === _errs14){
+if(Array.isArray(data7)){
+if(data7.length > 20){
 validate1959.errors = [{instancePath:instancePath+"/steps",schemaPath:"#/properties/steps/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"}];
 return false;
 }
 else {
 var valid3 = true;
-const len2 = data6.length;
+const len2 = data7.length;
 for(let i2=0; i2<len2; i2++){
-const _errs14 = errors;
-if(!(validate1329(data6[i2], {instancePath:instancePath+"/steps/" + i2,parentData:data6,parentDataProperty:i2,rootData}))){
+const _errs16 = errors;
+if(!(validate1329(data7[i2], {instancePath:instancePath+"/steps/" + i2,parentData:data7,parentDataProperty:i2,rootData}))){
 vErrors = vErrors === null ? validate1329.errors : vErrors.concat(validate1329.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs14 === errors;
+var valid3 = _errs16 === errors;
 if(!valid3){
 break;
 }
@@ -84181,10 +84206,11 @@ validate1959.errors = [{instancePath:instancePath+"/steps",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs12 === errors;
+var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

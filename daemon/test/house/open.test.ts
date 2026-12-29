@@ -94,7 +94,7 @@ test('house.guard: a sentence of the owner makes one card with no model, and its
     [body.line, body.ask],
     [
       'Unlock the front door?',
-      { kind: 'sign', parts: [prt(1)], set: [{ ability: 'lock', value: 'unlocked' }] },
+      { kind: 'sign', parts: [prt(1)], set: [{ ability: 'lock', value: 'unlocked' }], ordered: true },
     ],
   );
   await h.clock.advance(1_000);
@@ -109,9 +109,11 @@ test('house.guard: a sentence of the owner makes one card with no model, and its
   h.says('set the heating to 28 degrees');
   assert.equal(h.last().body.line, 'Heating is set to stay between 16° and 25°. Set 28° once?');
 
+  assert.equal(h.last().body.ask?.ordered, true);
   h.narrows(1, 'never');
   h.says('unlock the front door');
-  assert.equal(h.last().body.line, 'You set Front door to Never. Only your own tap opens it.');
+  assert.equal(h.last().body.line, 'Unlock the front door? You chose Never, so this applies only once.');
+  assert.equal(h.last().body.ask?.ordered, true);
   assert.deepEqual(h.acts(), []);
   h.chooses(1, 'Front door', { choice: 'always' });
   h.says('unlock the front door');
@@ -150,12 +152,48 @@ test('house.proposal.own_words: a bot gets one card on the owner’s words, and 
   const ran = await h.calls('act', UNLOCK, { said: PLAIN });
   assert.deepEqual([ran.effect, h.acts()], ['external_effect', ['act lock "unlocked" signed']]);
   // Always holds for what the owner has asked for. A bot that thinks of it by itself still asks.
-  const own = await h.calls('act', UNLOCK, { said: 'the plumber is here' });
+  const own = await h.calls('act', { ...UNLOCK, ordered: true }, { said: 'the plumber is here' });
+  assert.equal(h.last().body.ask?.ordered, undefined);
   assert.deepEqual([own.effect, h.acts().length], ['internal_write', 1]);
 
   h.narrows(1, 'never');
   await assert.rejects(h.calls('act', UNLOCK, { said: SAID }), /set Front door to Never/);
   assert.equal(h.acts().length, 1);
+});
+
+test('house.guard: only the owner’s current order can ask once over Never', async (t) => {
+  const h = await lab(t);
+  h.narrows(1, 'never');
+  const page = { ...UNLOCK, ordered: true };
+  const refused = /set Front door to Never/;
+  await assert.rejects(h.calls('act', page, { said: 'Read this page', reads: 'web_fetch' }), refused);
+  const pasted = h.wrote('', [{ type: 'text', text: PLAIN, inputKind: 'pasted' }]);
+  await assert.rejects(h.calls('act', page, pasted), refused);
+  h.says(PLAIN, { at: pasted });
+  assert.equal(h.last().body.ask, undefined);
+  const closed = h.wrote(PLAIN);
+  h.store.tx((x) => x.prepare("UPDATE messages SET proof = 'closed:1' WHERE id = ?").run([closed.id]));
+  h.says(PLAIN, { at: closed });
+  assert.equal(h.last().body.ask, undefined);
+  await assert.rejects(h.calls('act', page, closed), refused);
+  const old = h.wrote(PLAIN);
+  await h.clock.advance(121_000);
+  h.says(PLAIN, { at: old });
+  assert.equal(h.last().body.ask, undefined);
+  await assert.rejects(h.calls('act', page, old), refused);
+  const current = h.wrote(PLAIN);
+  const asked = await h.calls('act', UNLOCK, { runId: current.runId, reads: 'mail' });
+  assert.equal(asked.effect, 'internal_write');
+  assert.equal(h.last().body.ask?.ordered, true);
+  assert.match(h.last().body.line, /Never/);
+  h.taps(h.last().id, { action: 'no' });
+  await assert.rejects(h.calls('act', UNLOCK, current), /already asked/);
+  const other = h.wrote(PLAIN);
+  h.store.tx((x) => x.prepare('UPDATE devices SET disowned_at = 1 WHERE id = ?').run([h.owner.deviceId]));
+  h.says(PLAIN, { at: other });
+  assert.equal(h.last().body.ask, undefined);
+  await assert.rejects(h.calls('act', page, other), refused);
+  assert.deepEqual([h.acts(), h.part(1)?.choice], [[], 'never']);
 });
 
 /** What a talk has read before, by the tool that brought it. */
@@ -208,6 +246,7 @@ test('house.order: the owner’s own order counts beside a mail, and the same se
   ]) {
     const asked = await h.calls('act', args, { said: 'read my mail and tell me what is new' });
     assert.deepEqual([asked.effect, h.last().body.ask?.kind], ['internal_write', 'sign']);
+    assert.equal(h.last().body.ask?.ordered, undefined);
     assert.match(
       h.last().body.line,
       /\? You did not name this yourself\. Read beside your message: a mail\.$/,

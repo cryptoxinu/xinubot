@@ -851,12 +851,12 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 
 ### A lock, asked for in words
 
-- **His own words** ("unlock the front door"), with nothing from outside in what the bot has read: a card with the
-  app's mark and "Needs you", the question "Unlock Front door?", the room and since when it is locked, and two
-  actions. The black pill is "Keep locked". "Unlock once" is a plain word beside it and asks for Face ID.
-- **Words from outside** (a mail, a page, somebody else's message, a file, the name a device gives itself): no
-  card, no button and no notice, whatever the lock is set to. The bot says in a bubble what the text asked and that
-  it did nothing with it. If he wants the door open, he taps its tile.
+- **The owner asks to unlock the front door.** When a signature is needed, the card says “Unlock the front door?”
+  with the room and how long the door has been locked. The black button says “Unlock” and asks for Face ID.
+  “Not now” sits beside it. A fresh, clear order can be signed once even with Never. The card mentions that
+  choice and leaves it in place. For heating beyond the limits the black button names the temperature, “Set 28°”.
+- **The bot suggests it.** “Keep locked” stays black and “Unlock once” asks for Face ID. When a page or a mail
+  may have prompted the suggestion, the card says so. Neither a suggestion nor a routine can override Never.
 
 ### Routines and History
 

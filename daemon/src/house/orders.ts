@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { MessageBlock } from '@xinu/proto';
 import { orderRun, runsOfOrder } from '../engine/again.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { type Reader, findRun, isOwnersTurn, readRun } from '../engine/rows.ts';
 import { FORWARDED } from '../memory/pass/own-words.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
 import { requiresProof } from '../policy/closed-app.ts';
+import { ownerSaid } from '../policy/owner-said.ts';
 import { GIVEN_BACK } from '../tools/labels.ts';
 import type { Target } from './acts.ts';
 import { houseCommands, languageOf } from './commands.ts';
@@ -22,6 +23,9 @@ import { askedIn } from './results.ts';
  * is there at all.
  */
 export type Order = 'ordered' | 'perhaps' | 'unnamed' | 'not';
+
+/** A sentence delayed by sleep or a restart is no longer a fresh order. */
+export const FRESH_MS = 2 * 60_000;
 
 /** Of the owner's words, for finding the names in them. */
 const MOST_WORDS = 200;
@@ -66,6 +70,24 @@ export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
   if (isMeant) return 'perhaps';
   return hasWritten(r, at.runId) ? 'unnamed' : 'not';
 }
+/** Emphasis on a signature card comes only from the owner's current message, never from the tool arguments. */
+export function orderedNow(r: Reader, house: House, runId: string, target: Target, now: number): boolean {
+  const run = readRun(r, runId);
+  if (!isOwnersTurn(run)) return false;
+  const here = ownerSaid(r, run, now)?.filter((m) => m.isHere);
+  const [message] = here ?? [];
+  return (
+    here?.length === 1 &&
+    message !== undefined &&
+    !message.isCut &&
+    (!requiresProof(r) || message.isProved) &&
+    message.at <= now &&
+    now - message.at <= FRESH_MS &&
+    isPlainOrder(house, r, message.text, target) &&
+    !isCarriedOut(r, runId, target)
+  );
+}
+
 /** Whether a text can be somebody's own order at all: one line, and nothing in it is told or quoted. */
 export const isPlain = (said: string): boolean => !TELLS.test(said.trim());
 /** Quoted with single marks, a word still is that word. */

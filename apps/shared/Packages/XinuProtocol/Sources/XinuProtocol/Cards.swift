@@ -2269,19 +2269,21 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
   public var parts: [PartId]
   public var set: [HouseSetting]
   public var words: String?
+  public var ordered: Bool?
   public var steps: [HouseAskStep]?
 
-  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
+  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, ordered: Bool? = nil, steps: [HouseAskStep]? = nil) {
     self.kind = kind
     self.parts = parts
     self.set = set
     self.words = words
+    self.ordered = ordered
     self.steps = steps
   }
 
