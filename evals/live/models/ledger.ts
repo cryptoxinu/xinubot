@@ -56,11 +56,20 @@ export class Ledger {
   }
 
   settle(ticket: string, micro: number, assumedFreeMicro?: number): void {
-    if (!this.#held.delete(ticket)) throw new Error(`${ticket} was settled before`);
+    const hold = this.#held.get(ticket);
+    if (hold === undefined || [micro, assumedFreeMicro ?? 0].some((n) => !Number.isSafeInteger(n) || n < 0)) {
+      this.full = true;
+      throw Error(hold === undefined ? ticket + ' was settled before' : 'invalid settlement');
+    }
+    this.#held.delete(ticket);
     this.spentMicro += micro;
     if (assumedFreeMicro !== undefined) {
       this.assumedFree += 1;
       this.assumedFreeMicro += assumedFreeMicro;
+    }
+    if (micro + (assumedFreeMicro ?? 0) > hold) {
+      this.full = true;
+      throw Error('bill exceeds its hold');
     }
     if (this.#warned || this.spentMicro < this.#warnMicro) return;
     this.#warned = true;

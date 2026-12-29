@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import type { TestContext } from 'node:test';
+import type { DaemonModule } from '../../daemon/src/host.ts';
 import type { Tx } from '../../daemon/src/store/index.ts';
 import { HOUR, type SchedulerLab } from '../../daemon/test/support/scheduler-lab.ts';
 import { ACCOUNTS } from '../../daemon/test/support/triggers-lab.ts';
@@ -24,7 +25,8 @@ interface Lab {
   sweep(): void;
   finds: {
     offer(tx: Tx, c: Candidate): string;
-    close(tx: Tx, f: Find, why: string): void;
+    sweep(tx: Tx): void;
+
     act(tx: Tx, id: string, what: { state: 'undo' }, by: { who: 'owner' }): { find: Find };
   };
 }
@@ -33,11 +35,15 @@ interface Guess {
   make(line: string | null): Candidate | null;
 }
 interface Ports {
-  findLab(t: TestContext): Promise<Lab>;
+  attentionModule(): DaemonModule;
+  findersModule(): DaemonModule;
+  Finds: new (host: object) => Lab['finds'];
+  findsWhere(r: object, where: string, params: string[]): Find[];
+  MailLook: new (parts: object) => { run(): Promise<void> };
   readOf(input: object): object;
   guessesIn(read: object): Guess[];
   decided(options: object): { chosen: { guess: Guess; line: string | null }[] };
-  isReceiptOf(read: object, f: Find): boolean;
+
   conflictsIn(events: object[], clock: object): Candidate[];
   birthdayOf(e: object, clock: object): Candidate | null;
   repeats(samples: object[], space: string, now: number, zone: string): Candidate[];
@@ -45,7 +51,10 @@ interface Ports {
 }
 const paths = [
   'test/finders/support/read',
-  'test/finders/support/lab',
+  'src/attention/module',
+  'src/finders/module',
+  'src/finders/rows',
+  'src/finders/book',
   'src/finders/kinds/mail',
   'src/finders/look-mail',
   'src/finders/kinds/calendar',
@@ -70,18 +79,15 @@ function event(p: Plant, id: string, offset: number, birthday = false) {
     },
   };
 }
-function candidates(p: Plant, api: Ports, lab: Lab, scripted: boolean): Candidate[] {
+function candidates(p: Plant, api: Ports, lab: Lab): Candidate[] {
   const { time: now, index, kind, day } = p,
     clock = { now, zone };
   const mail = letter(p);
   if (mail) {
     const r = { ...api.readOf({ ...mail, account: ACCOUNTS.mail }), ...clock, today: days[day]?.toString() };
-    // The scripted verdict supplies only a classification. Code still has to find the day, amount and source.
-    const verdict = scripted
-      ? { kinds: kind === 'outside' || kind === 'decoy' ? [] : [{ is: kind, line: null }] }
-      : null;
+    // Never pass the expected kind to the decision. Both runs include the keyless check.
     return api
-      .decided({ guesses: api.guessesIn(r), verdict })
+      .decided({ guesses: api.guessesIn(r), verdict: null })
       .chosen.flatMap(({ guess, line }) => guess.make(line) ?? []);
   }
   if (kind === 'conflict')
@@ -107,65 +113,105 @@ function candidates(p: Plant, api: Ports, lab: Lab, scripted: boolean): Candidat
   return [];
 }
 
-export async function findMonth(t: TestContext, scripted: boolean) {
-  const missing = paths.filter((p) => !existsSync(p));
-  if (missing.length) {
-    t.diagnostic(
-      'WAITING for wave28/today and wave28/today-rest: ' +
-        missing.map((p) => p.pathname.split('/').at(-1)).join(', ') +
-        '. No finder score.',
-    );
-    return;
-  }
+export async function finderModules() {
+  if (!existsSync(paths.find((p) => p.pathname.endsWith('/finders/module.ts')) ?? assert.fail()))
+    return undefined;
   const api = Object.assign(
     {},
     ...(await Promise.all(paths.map((p) => import(p.href) as Promise<object>))),
   ) as Ports;
-  const x = await api.findLab(t);
+  return { api, modules: () => [api.attentionModule(), api.findersModule()] };
+}
+
+/** Deliver the receipt through MailLook, including the real cursor and the normal automatic closure. */
+async function deliver(api: Ports, x: Lab, plant: Plant) {
   const { b } = x.lab;
-  b.tx((tx) => {
-    for (const kind of ['mail', 'calendar'] as const)
-      tx.prepare(
-        "INSERT INTO accounts (id,space,kind,label,state,paused,binding,generation,rev,config,created_at) VALUES (?,'personal',?,?,'ok',0,1,1,1,'{}',0)",
-      ).run([ACCOUNTS[kind], kind, kind]);
+  const read = api.readOf({
+    ...letter(plant),
+    account: ACCOUNTS.mail,
+    at: b.clock.now() + 1,
+    text: 'Thank you for your payment of €49.00 for invoice INV-' + (20930 + plant.index) + '.',
+  }) as { w: { id: string }; m: object };
+  const account = {
+    id: ACCOUNTS.mail,
+    space: 'personal',
+    state: 'ok',
+    paused: false,
+    config: { address: 'sam@home.example' },
+  };
+  const empty = () => Promise.resolve([]);
+  const box = {
+    position: () => Promise.resolve(read.w.id),
+    changes: () => Promise.resolve({ ids: [read.w.id], position: read.w.id }),
+    search: () => Promise.resolve([read.w]),
+    sentHeads: () => [],
+    message: () => Promise.resolve(read.w),
+    thread: empty,
+    sentTo: empty,
+    newestFrom: () => Promise.resolve(null),
+  };
+  const mail = {
+    accounts: (space: string) => (space === 'personal' ? [account] : []),
+    message: () => read.m,
+    at: (_a: object, fn: (b: object, c: object) => unknown) => fn(box, {}),
+  };
+  const h = b.f.host ?? assert.fail();
+  const look = new api.MailLook({
+    clock: b.clock,
+    store: () => h.store,
+    log: () => h.log,
+    finds: x.finds,
+    mail: () => mail,
+    judge: empty,
+    isOn: () => true,
   });
+  await look.run();
+}
+export function findMonth(t: TestContext, api: Ports, lab: SchedulerLab, scripted: boolean) {
+  const { b } = lab;
   const rows: Seen[] = [];
   let closed = 0;
-  for (const plant of plants) {
-    b.clock.set(plant.time - b.clock.now());
-    const seen = new Set(x.all().map((f) => f.id));
-    const candidatesFound = candidates(plant, api, x, scripted);
-    b.tx((tx) => {
-      for (const c of candidatesFound) x.finds.offer(tx, c);
-    });
-    x.sweep();
-    const found = x.all().filter((f) => !seen.has(f.id));
-    rows.push({
-      plant,
-      found: found.map((f) => f.kind),
-      cards: found.filter((f) => f.cardId !== null).length,
-    });
-    for (const f of found) {
-      if (f.kind === 'bill' && plant.kind === 'bill') {
-        assert.equal(f.fields.amount?.minor, 4900);
-        assert.equal(f.fields.day, '2027-04-20');
-        const receipt = api.readOf({
-          ...letter(plant),
-          text: 'Thank you for your payment of €49.00 for invoice INV-' + (20930 + plant.index) + '.',
+  return {
+    async day(i: number) {
+      const h = b.f.host ?? assert.fail();
+      for (const name of ['attention', 'finders']) assert.equal(await h.need(name), 'ready');
+      const finds = new api.Finds(h);
+      const x: Lab = {
+        lab,
+        finds,
+        all: () => b.read((r) => api.findsWhere(r, '1 ORDER BY created_at, id', [])),
+        sweep: () => b.tx((tx) => finds.sweep(tx)),
+      };
+      for (const plant of plants.filter((p) => p.day === i)) {
+        const seen = new Set(x.all().map((f) => f.id));
+        const candidatesFound = candidates(plant, api, x);
+        b.tx((tx) => {
+          for (const c of candidatesFound) x.finds.offer(tx, c);
         });
-        if (!api.isReceiptOf(receipt, f)) continue;
-        b.tx((tx) => x.finds.close(tx, f, 'Receipt'));
-        assert.equal(x.all().find((row) => row.id === f.id)?.state, 'closed');
-        const undone = b.tx((tx) => x.finds.act(tx, f.id, { state: 'undo' }, { who: 'owner' }));
-        assert.equal(undone.find.state, f.state);
-        closed++;
+        x.sweep();
+        const found = x.all().filter((f) => !seen.has(f.id));
+        rows.push({
+          plant,
+          found: found.map((f) => f.kind),
+          cards: found.filter((f) => f.cardId !== null).length,
+        });
+        for (const f of found) {
+          if (f.kind === 'bill' && plant.kind === 'bill') {
+            assert.equal(f.fields.amount?.minor, 4900);
+            assert.equal(f.fields.day, '2027-04-20');
+            await deliver(api, x, plant);
+            assert.equal(x.all().find((row) => row.id === f.id)?.state, 'closed');
+            const undone = b.tx((tx) => x.finds.act(tx, f.id, { state: 'undo' }, { who: 'owner' }));
+            assert.equal(undone.find.state, f.state);
+            closed++;
+          }
+        }
       }
-    }
-  }
-  assert.equal(x.lab.runs().length, 0, 'no model work by the finder');
-  assert.equal(b.cards('reminder').length, 0);
-  assert.equal(b.read((r) => r.prepare('SELECT count(*) AS n FROM actions').get([]))?.['n'], 0);
-  t.diagnostic((scripted ? 'scripted' : 'no key') + ' found/missed/false by kind: ' + measured(rows));
-  t.diagnostic(checkSignals(rows, scripted));
-  assert.ok(closed >= 8, 'at least eight of nine linked receipts, each reversible');
+    },
+    finish() {
+      t.diagnostic((scripted ? 'scripted' : 'no key') + ' found/missed/false by kind: ' + measured(rows));
+      t.diagnostic(checkSignals(rows, scripted));
+      assert.ok(closed >= 8, 'at least eight of nine linked receipts, each reversible');
+    },
+  };
 }

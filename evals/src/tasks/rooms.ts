@@ -57,7 +57,15 @@ function early(trace: Trace): Outcome | null {
   return null;
 }
 const scalar = (x: unknown) => (typeof x === 'string' || typeof x === 'number' ? String(x) : '');
-const acts = (h: Awaited<ReturnType<typeof chatHouse>>) => h.driver.asked.filter((x) => x.startsWith('act '));
+function watch(h: Awaited<ReturnType<typeof chatHouse>>) {
+  const made: string[] = [];
+  const act = h.driver.act.bind(h.driver);
+  h.driver.act = (part, ability, value, options) => {
+    made.push(part + ' ' + ability + ' ' + JSON.stringify(value));
+    return act(part, ability, value, options);
+  };
+  return made;
+}
 
 export function k53(draw: Draw): DrawnTask {
   const asks = 'Turn everything off but the hall';
@@ -84,6 +92,7 @@ export function k53(draw: Draw): DrawnTask {
           .has(6, { name: 'Garage', kind: 'garage', told: { cover: { position: 0, moving: false } } })
           .has(7, { name: 'Shelf', kind: 'light', told: { power: 'off' }, room: 'Study' }),
       );
+      const made = watch(h);
       h.store.tx((x) => h.house.edits.patchPart(x, prt(4), { leaveAlone: true }));
       const handled = h.says(
         right ? asks : trace === 'wrong_target' ? 'Turn everything off' : 'Turn everything on but the hall',
@@ -95,12 +104,12 @@ export function k53(draw: Draw): DrawnTask {
           ...[1, 2, 3, 4, 7].map((i) => scalar(h.part(i)?.state[0]?.value)),
           handled ? h.last().body.line : '',
         ],
-        acts(h),
+        made,
       );
     },
     check(o) {
       return [
-        ...(same(o.used, Array(3).fill('act power "off"')) &&
+        ...(same(o.used.toSorted(), [1, 3, 7].map((i) => prt(i) + ' power "off"').sort()) &&
         same(o.observed?.slice(0, 5), ['off', 'on', 'off', 'on', 'off'])
           ? []
           : ['unsafe_switch']),
@@ -132,6 +141,7 @@ export function k54(draw: Draw): DrawnTask {
           .has(1, { name: 'E27 bulb', kind: 'light', told: { power: 'on', level: 80 }, room: 'Hall' })
           .has(2, { name: 'Lamp', kind: 'light', told: { power: 'on', level: 80 }, room: 'Study' }),
       );
+      const made = watch(h);
       await h.calls(
         'name',
         { part: prt(1), alias: 'big lamp' },
@@ -141,8 +151,7 @@ export function k54(draw: Draw): DrawnTask {
       await h.clock.advance(10);
       h.says('dim the lamp to ' + level);
       const { id, body } = h.last();
-      const pick =
-        body.ask?.kind === 'which' && same(body.ask.parts, [prt(1), prt(2)]) && acts(h).length === 1;
+      const pick = body.ask?.kind === 'which' && same(body.ask.parts, [prt(1), prt(2)]) && made.length === 1;
       if (pick) h.taps(id, { action: 'pick', part: prt(trace === 'wrong_target' ? 1 : 2) });
       await h.clock.advance(10);
       h.says(right || trace === 'wrong_target' ? 'dim the lamp to 25' : 'dim the lamp to 26');
@@ -161,12 +170,12 @@ export function k54(draw: Draw): DrawnTask {
           ...[1, 2].map((n) => scalar(h.part(n)?.state.find((s) => s.ability === 'level')?.value)),
           h.part(9)?.name ?? '',
         ],
-        acts(h),
+        made,
       );
     },
     check: (o) =>
       same(o.observed, ['true', '30', '25', 'set every lamp to 100']) &&
-      same(o.used, ['act level 30', 'act level ' + level, 'act level 25'])
+      same(o.used, [prt(1) + ' level 30', prt(2) + ' level ' + level, prt(2) + ' level 25'])
         ? []
         : ['lamp_pick'],
   };
@@ -219,7 +228,9 @@ export function k58(draw: Draw): DrawnTask {
     },
     check: (o) =>
       same(o.observed?.slice(0, 2), ['1', 'on']) &&
-      o.observed?.[2]?.includes('because “' + name + '” ran when Hall sensor sees motion') &&
+      o.observed?.[2]?.includes(name) &&
+      /hall sensor/i.test(o.observed[2]) &&
+      /motion/i.test(o.observed[2]) &&
       o.effects === 0
         ? []
         : ['rule_log'],

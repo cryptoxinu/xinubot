@@ -78,7 +78,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
   assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 10 * 0.8, String(one?.dollars));
   // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
-  const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
+  const looks = Object.keys(TASKS).length + 1 /* second K40 booking */ + 5 + MEANINGS.length;
   assert.equal(tasksLoad().cheap?.requests, looks);
   const complete = tasksLoad(true);
   assert.ok(complete.requests >= tasksLoad().requests);

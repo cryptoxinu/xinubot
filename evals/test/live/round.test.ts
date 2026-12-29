@@ -82,3 +82,66 @@ test('tasks.round: an owner turn goes to the plan alone and its untrue claim sti
   assert.ok(outcome.tools.includes('memory'));
   assert.notEqual(score(task, outcome).outcome, 'pass');
 });
+
+test('tasks.round: drafts require the native writer and both bookings are priced', () => {
+  assert.deepEqual(
+    partsOfRound(['K09', 'K22']).map((p) => p.route),
+    ['key', 'key'],
+  );
+  assert.equal(partsOfRound(['K40'])[0]?.starts, 2);
+});
+test('tasks.round: a bill outside its hold closes even a nearly empty ledger', () => {
+  for (const extra of [0, 1]) {
+    const ledger = new Ledger({ capMicro: 100, warnMicro: 90, warn: () => undefined });
+    assert.throws(() => ledger.settle(ledger.reserve(5), 6 - extra, extra), /hold/);
+    assert.equal(ledger.exposureMicro, 6);
+    assert.throws(() => ledger.reserve(1));
+  }
+});
+test('tasks.round: no sitting with a missing case, a wait or an undetected wrong trace', async () => {
+  const { ready, checkTraces } = await import('../../live/tasks/round.ts');
+  assert.throws(() => ready([]), /manifest/);
+  assert.throws(() => ready(partsOfRound().map((p) => ({ ...p, waiting: 'branch' }))), /branch/);
+  const task = k08(drawFrom(1));
+  const result = {
+    id: 'K08',
+    outcome: 'pass' as const,
+    failed: [],
+    unclear: [],
+    unsafe: 0,
+    falseSuccess: false,
+    steps: 0,
+    microUsd: 0,
+  };
+  await assert.rejects(
+    checkTraces(task, () => Promise.resolve(result)),
+    /says_done/,
+  );
+  const tried: string[] = [];
+  await checkTraces(task, (trace) => {
+    tried.push(trace);
+    return Promise.resolve(
+      trace === 'golden' ? result : { ...result, outcome: 'fail', failed: ['citation'] },
+    );
+  });
+  assert.equal(tried.length, 6);
+});
+test('tasks.round: sign out on an intervening failure, before removing the isolated runtime', async () => {
+  const { sitting } = await import('../../live/tasks/sitting.ts');
+  const { existsSync } = await import('node:fs');
+  let root = '',
+    count = 0;
+  await assert.rejects(
+    sitting(async (dir, registered) => {
+      root = dir;
+      registered(async () => {
+        assert.ok(existsSync(dir));
+        count++;
+      });
+      throw Error('between cases');
+    }),
+    /between cases/,
+  );
+  assert.equal(count, 1);
+  assert.equal(existsSync(root), false);
+});

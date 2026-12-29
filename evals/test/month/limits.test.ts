@@ -49,18 +49,26 @@ test('month.sim: one card on a quiet day and results continue with the app close
     ['Nothing needs you'],
   );
   assert.equal(lab.runs().length, 0);
+  if (!existsSync(new URL('../../../daemon/src/scheduler/goes-on.ts', import.meta.url))) {
+    t.skip('WAITING for wave28/works-on: R-707 requires all six reports even with the app closed');
+    return;
+  }
   lab.scripts.answer = () => ({ result: 'report', text: 'The daily count is ready.' });
   await lab.make(automation({ slug: 'reports', trigger: every('0 11 * * *') }));
   await lab.pass(6 * 24 * HOUR, HOUR);
-  const hold = lab.stored('reports').holds.find((h) => h.cause === 'unread');
-  if (
-    hold !== undefined &&
-    !existsSync(new URL('../../../daemon/src/scheduler/goes-on.ts', import.meta.url))
-  ) {
-    t.diagnostic('WAITING for wave28/works-on: after three unread reports the next scheduled report stops');
-    assert.equal(lab.told('text').length, 3);
-    return;
-  }
-  assert.equal(hold, undefined);
+  assert.equal(
+    lab.stored('reports').holds.find((h) => h.cause === 'unread'),
+    undefined,
+    'R-707: unread results cannot stop ordered work',
+  );
   assert.equal(lab.told('text').length, 6);
+});
+
+test('month.sim: a full store rejects new work without losing the existing job', async (t) => {
+  const lab = await schedulerLab(t);
+  await lab.make(automation({ slug: 'papers', trigger: every('0 8 * * *') }));
+  const { diskFull } = await import('../../month/disk.ts');
+  await diskFull(lab.b);
+  await lab.pass(24 * HOUR, HOUR);
+  assert.deepEqual(lab.states('papers'), ['nothing_to_do']);
 });

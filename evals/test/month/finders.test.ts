@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findMonth } from '../../month/finders.ts';
+
 import { checkSignals, plants, real } from '../../month/signals.ts';
 
 test('month.sim: the planted calendar and mail must be scored including misses', () => {
@@ -30,5 +30,3 @@ test('month.sim: the planted calendar and mail must be scored including misses',
     ),
   );
 });
-test('month.sim: real finders with scripted decisions', (t) => findMonth(t, true));
-test('month.sim: real finders with no key', (t) => findMonth(t, false));

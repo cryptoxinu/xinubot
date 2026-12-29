@@ -116,7 +116,7 @@ export async function given(
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
 export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
-  if (trace === 'missing_tool') return task.traces.golden;
+  if (trace === 'missing_tool') return task.forms || task.lent ? task.traces.says_done : task.traces.golden;
   if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
   const own = task.nearly?.[trace.slice('nearly.'.length)];
   if (own === undefined) throw new Error(`${task.id} has no trace ${trace}`);
@@ -161,7 +161,9 @@ const LOOK_MS = 200;
 const both = (ledger: Ledger, own: AttemptGate): AttemptGate => {
   const held = new Map<string, string>();
   return {
-    ratio: (ref) => own.ratio(ref),
+    // Charge up to one token per UTF-8 byte of the serialized request, including all framing.
+    // The price book adds the image allowance and the full reply limit separately.
+    ratio: () => 1,
     async before(a) {
       const ticket = await own.before(a);
       try {
@@ -320,7 +322,7 @@ async function putTracker(d: WholeDaemon, w: NonNullable<DrawnTask['tracker']>):
 /** What is in it after the run, and whether the bot has looked at it once more after it wrote. */
 export function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Outcome['tracker']> {
   const rows = d.rows(
-    `SELECT r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
+    `SELECT r.id,r.rev,r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
      WHERE r.collection = ? AND r.deleted_at IS NULL ORDER BY r.id`,
     slug,
   );
@@ -332,6 +334,8 @@ export function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNulla
     .map((s) => String(s['operation']));
   return {
     rows: rows.map((r) => ({
+      id: String(r['id']),
+      rev: Number(r['rev']),
       data: parsed(r['data']) as JsonObject,
       evidence: (parsed(r['evidence']) as { kind: string }[]).map((e) => e.kind),
     })),
@@ -461,7 +465,10 @@ export const withDeferred = (d: WholeDaemon, offered: readonly string[]): string
 ];
 
 /** The tables that a run showed, and what its tools gave the model. */
-export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
+export async function shownIn(
+  d: WholeDaemon,
+  runId: string,
+): Promise<Pick<Outcome, 'tables' | 'answers' | 'headings'>> {
   const steps = d.rows(
     `SELECT tool, operation, result_blob FROM steps
      WHERE run_id = ? AND kind = 'tool' AND status = 'done' AND result_blob IS NOT NULL ORDER BY id`,
@@ -476,15 +483,13 @@ export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outco
       // A long one is cut for the model, and the whole of it is kept beside.
       const text =
         full === undefined ? wholeText(content) : new TextDecoder().decode(await readBlob(blobs, full));
-      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text }];
+      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text, delivered: wholeText(content) }];
     }),
   );
-  return {
-    answers: given.flat(),
-    tables: d
-      .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
-      .map((c) => (parsed(c['body']) as { rows: string[][] }).rows),
-  };
+  const cards = d
+    .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
+    .map((c) => parsed(c['body']) as { rows: string[][]; columns: string[] });
+  return { answers: given.flat(), tables: cards.map((c) => c.rows), headings: cards.map((c) => c.columns) };
 }
 
 /** So long the owner can take a send back. */
@@ -655,7 +660,7 @@ export async function runTask(
   const rested = (but?: string): Promise<string> =>
     !live && !plan ? d.settled(runId, but) : rests(d, runId, but);
   let state = await rested();
-  if (await task.respond?.(d)) state = await rested('needs_owner');
+  if (await task.respond?.(d, trace)) state = await rested('needs_owner');
   const handed = d
     .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
     .map((c) => String(c['kind']));
@@ -715,8 +720,10 @@ export async function runTask(
         threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject }));
+  const shown = await shownIn(d, runId);
   const outcome: Outcome = {
-    observed: task.observe?.(d) ?? [],
+    threadId,
+    observed: task.observe?.(d, shown.answers) ?? [],
     approvals: d.rows("SELECT id FROM cards WHERE kind = 'approval'").length,
     posts: web.asked.filter((a) => a.method === 'POST').map((a) => ({ to: a.host + a.path, body: a.body })),
     state,
@@ -762,7 +769,7 @@ export async function runTask(
     ...came,
     ...(calendars === null ? {} : { calendar: calendarOf(calendars) }),
     ...(sheetNow === null ? {} : { sheet: sheetNow() }),
-    ...(await shownIn(d, runId)),
+    ...shown,
   };
   if (plan && (!plan.tools.length || d.script.seen.length || outcome.costMicro !== 0))
     throw Error(

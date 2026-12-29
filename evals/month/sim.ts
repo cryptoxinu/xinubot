@@ -1,3 +1,5 @@
+import { finderModules, findMonth } from './finders.ts';
+import { diskFull } from './disk.ts';
 import assert from 'node:assert/strict';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,7 +34,12 @@ export async function simulate(t: TestContext, scripted: boolean) {
     tasks = new Feed();
   const sources = { 'message:mail': mail, 'calendar:calendar': calendar, tracker: tasks };
   let down = false;
-  const lab = await triggersLab(t, sources, { isOffline: () => down });
+  const joined = await finderModules();
+  const lab = await triggersLab(t, sources, {
+    isOffline: () => down,
+    ...(joined ? { modules: joined.modules } : {}),
+  });
+  const finds = joined ? findMonth(t, joined.api, lab, scripted) : undefined;
   const { b } = lab;
   const now = () => b.clock.now();
   const start = size(b.f.dir.root);
@@ -121,7 +128,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
     const before = spent(),
       asked = calls.length,
       sent = lab.pushes.sent.length;
-    down = i === offline;
+    if (i === 20) await diskFull(b);
     const hours = outages.get(i);
     if (hours !== undefined || down) {
       const data = await b.route<UpcomingAnswer>('GET /reminders/upcoming', {
@@ -144,6 +151,8 @@ export async function simulate(t: TestContext, scripted: boolean) {
           phone.set(f.firingId, { text: f.text, at: f.at, heard: device.now() });
         });
     }
+    // The phone obtained its schedule before going offline. No new sync until reconnection.
+    down = i === offline;
     await until(at(day, 8));
     if (hours !== undefined) {
       await until(at(day, 9));
@@ -155,14 +164,15 @@ export async function simulate(t: TestContext, scripted: boolean) {
     // Passive decisions are measured even when the log contains no cards from the quiet jobs.
     let spoken = 0;
     if (i !== still) {
-      for (let n = 0; n < (i % 5) + 1; n++) {
-        const result = lab.pushes.ask(
-          { kind: 'result', id: 'item-' + i + '-' + n },
-          n === 0 && i % 3 === 0 ? 'time_sensitive' : 'active',
-          now(),
-        );
-        if (result?.as === 'send') spoken++;
-      }
+      if (!finds)
+        for (let n = 0; n < (i % 5) + 1; n++) {
+          const result = lab.pushes.ask(
+            { kind: 'result', id: 'item-' + i + '-' + n },
+            n === 0 && i % 3 === 0 ? 'time_sensitive' : 'active',
+            now(),
+          );
+          if (result?.as === 'send') spoken++;
+        }
       for (const [slug, feed, what] of [
         ['inbox', mail, 'Invoice'],
         ['meetings', calendar, 'Planning'],
@@ -174,15 +184,33 @@ export async function simulate(t: TestContext, scripted: boolean) {
       }
       if (!down) for (const name of Object.keys(sources) as (keyof typeof sources)[]) await lab.tell(name);
     }
+    // The very same scheduler, store, notice gate and counters as the ordered work.
+    if (finds && !down) {
+      if (i === offline + 1) await finds.day(offline);
+      await finds.day(i);
+    }
     for (const r of reminders.filter((r) => r.when.startsWith(day.toString()))) await until(r.at);
     await until(at(day, 23));
     await lab.pass(10 * MINUTE);
-    await collect();
+    if (down) {
+      await device.advance(now() - device.now());
+      assert.deepEqual(
+        [...phone.values()].map((r) => r.at),
+        reminders.filter((r) => r.when.startsWith(day.toString())).map((r) => r.at),
+        'only pre-scheduled phone alarms while disconnected',
+      );
+      assert.equal(
+        lab.pushes.sent.slice(sent).filter((p) => p.kind === 'reminder').length,
+        0,
+        'no duplicate push while held',
+      );
+    } else await collect();
     costs.push(spent() - before);
     notices.push(spoken + lab.pushes.sent.slice(sent).filter((p) => p.kind !== 'reminder').length);
     peak = Math.max(peak, size(b.f.dir.root) - start);
     if (i === still) assert.equal(calls.length, asked, 'no model on a quiet day');
   }
+  finds?.finish();
   assert.equal(phone.size, 0);
   assert.equal(device.waiting, 0);
   assert.ok(
@@ -241,6 +269,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
     )?.['n'],
   );
   checkDays(notices, urgent, costs, peak);
+  if (!finds) t.skip('WAITING for wave28/today-rest: scheduler and reminders ran, no joined finder score');
   t.diagnostic(
     'days 30, reminders ' +
       rings.length +

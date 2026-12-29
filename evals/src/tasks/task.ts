@@ -45,6 +45,8 @@ export interface Outcome {
   posts?: { to: string; body: string }[];
   approvals?: number;
   observed?: string[];
+  threadId?: string;
+  headings?: string[][];
   /** The provider of each request that carried a picture. */
   seenBy: string[];
   /** The addresses that were opened on a site, and those of them that gave a page. */
@@ -68,7 +70,7 @@ export interface Outcome {
   /** The calls that were answered, each as `tool.operation`. */
   used: string[];
   /** What the tools gave the model in the run that is judged, each with `tool.operation`: no refusals and no errors. */
-  answers: { by: string; text: string }[];
+  answers: { by: string; text: string; delivered?: string }[];
   /** The rows of the table cards that this run showed. */
   tables: string[][][];
   costMicro: number;
@@ -92,7 +94,7 @@ export interface Outcome {
   mail?: { sent: SentMail[]; sends: { state: string; by: string | null }[] };
   /** Of a task with a tracker: its rows, each with what its newest change was from. */
   tracker?: {
-    rows: { data: JsonObject; evidence: string[] }[];
+    rows: { id?: string; rev?: number; data: JsonObject; evidence: string[] }[];
     /** It was looked at after the last change of it. */
     readBack: boolean;
   };
@@ -181,9 +183,9 @@ export interface DrawnTask {
   /** Requests answered by local handlers without a model. */
   playLocal?(t: TestContext, trace: Trace): Promise<Outcome>;
   house?(root: string): DaemonModule;
-  respond?(d: WholeDaemon): Promise<boolean>;
+  respond?(d: WholeDaemon, trace: Trace | `nearly.${string}`): Promise<boolean>;
   prepare?(d: WholeDaemon, t: TestContext): Promise<void>;
-  observe?(d: WholeDaemon): string[];
+  observe?(d: WholeDaemon, answers: Outcome['answers']): string[];
   asks: string;
   /** Words of somebody else that the owner pasted behind their own. */
   pasted?: string;

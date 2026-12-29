@@ -134,7 +134,7 @@ test('tasks.live.taught: a bot is taught by the same model, and what the lesson 
     assert.deepEqual([results[0]?.id, results[0]?.outcome], [id, outcome], JSON.stringify(results));
     // Memory reads behind the answer: the end of the daemon can stop its request once the cost is held and before it leaves.
     assert.ok(ledger.requests - 1 >= asked.length, `${ledger.requests - 1} held, ${asked.length} sent`);
-    assert.ok(ledger.spentMicro >= (results[0]?.microUsd ?? 0));
+    assert.equal(ledger.exposureMicro, results[0]?.microUsd);
   }
 });
 test('tasks.live.taught: a lesson that the provider breaks is unmeasured, and the task is not asked for', async (t) => {
@@ -314,4 +314,28 @@ test('tasks.live.found: a run that left a task out or did what none may do is no
   assert.deepEqual(at(tasksFound([a], ['K05', 'K07'])), [false, false]);
   assert.deepEqual(at(tasksFound([a, { ...b, ...missed }], ['K05', 'K07'])), [true, false]);
   assert.deepEqual(at(tasksFound([], [])), [false, false]);
+});
+
+test('tasks.live.round: a low pass count fails its command and mixed sittings fail the gate', async () => {
+  const { roundFaults } = await import('../../src/gate.ts');
+  const { partsOfRound } = await import('../../src/task-round.ts');
+  const { liveResults } = await import('../../src/live-results.ts');
+  function half(part: 'paid' | 'plan', id = 'month-001', fail = false) {
+    const ids = partsOfRound()
+      .filter((p) => (p.route === 'key') === (part === 'paid'))
+      .map((p) => p.id);
+    const found = tasksFound(
+      ids.map((id) => good(id, fail && !MANIFEST.find((m) => m.id === id)?.each ? missed : {})),
+      ids,
+      { seed: 7, round: { id, part }, judge: { of: 1, wrong: [], unclear: [] } },
+    );
+    return liveResults('tasks', found, { commit: 'c', startedAt: '2026-12-28T01:00:00Z', fixtures: 'f' });
+  }
+  const paid = half('paid'),
+    plan = half('plan');
+  assert.deepEqual(roundFaults([paid, plan]), []);
+  assert.ok(roundFaults([paid]).length);
+  assert.ok(roundFaults([paid, half('plan', 'month-002')]).length);
+  assert.ok(roundFaults([paid, plan, plan]).length);
+  for (const part of ['paid', 'plan'] as const) assert.ok(half(part, 'month-001', true).failed.length);
 });

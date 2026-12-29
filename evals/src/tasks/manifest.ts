@@ -132,7 +132,7 @@ export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTas
   ...{
     K35: k35,
     K39: k39,
-    K40: (draw) => k40(draw, draw(0, 1) === 1),
+    K40: (draw) => k40(draw),
     K45: k45,
     K55: k55,
     K56: k56,

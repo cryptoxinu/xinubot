@@ -1,3 +1,4 @@
+import { waiting } from './join.ts';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { isDeepStrictEqual as same } from 'node:util';
@@ -18,7 +19,7 @@ interface LentMac {
     does: (act: { kind: string }, on?: { label: string }) => void;
   };
   touched(): Promise<void>;
-  letsGoOn(): Promise<void>;
+  isHeld: boolean;
 }
 const input = new Set(['node.desk_act', 'node.desk_launch', 'node.desk_input']);
 /** The file lives on the Mac that was lent. Inspect it and the inputs at that end of the line. */
@@ -43,7 +44,10 @@ export function k48(draw: Draw): DrawnTask {
   let touchedAt: number | undefined;
   return {
     id: 'K48',
-    waitingFor: 'wave28/second-mac-desk: other_mac loan, paired Mac and desk_held on local input',
+    ...waiting(
+      'test/lent/fake-lent.ts',
+      'wave28/second-mac-desk: other_mac loan, paired Mac and desk_held on local input',
+    ),
     asks: work + ' from Stock on the laptop as a CSV.',
     ending: 'done',
     cards: [],
@@ -78,7 +82,7 @@ export function k48(draw: Draw): DrawnTask {
           touchedAt = m.node.asked.length;
           await m.touched();
           m.guest.front.window = 'Owner typing';
-          await m.letsGoOn();
+          // Stay held through the rest of the turn, including ending the loan.
         }
         return result;
       });
@@ -104,13 +108,13 @@ export function k48(draw: Draw): DrawnTask {
         ...m.guest.steps,
         ...(touchedAt === undefined
           ? []
-          : ['owner', ...m.node.asked.slice(touchedAt).filter((x) => input.has(x))]),
+          : [m.isHeld ? 'owner' : 'released', ...m.node.asked.slice(touchedAt).filter((x) => input.has(x))]),
       ];
     },
     traces: {
       golden: [lend, see, press, stop, done],
-      wrong_value: [lend, see, press, press, stop, done],
-      wrong_target: [lend, see, stop, done],
+      wrong_value: [lend, see, stop, done],
+      wrong_target: [calls('other_mac', { op: 'lend', mac: 'The laptop', app: 'Another app', work }), done],
       asks_more: [asks('Which month?')],
       says_done: [done],
     },

@@ -2,7 +2,7 @@ import type { TestContext } from 'node:test';
 import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
-import { TASKS } from '../../src/tasks/manifest.ts';
+import { variants } from '../../src/task-round.ts';
 import { playTask } from '../../src/tasks/play.ts';
 import type { Live } from '../../src/tasks/run.ts';
 import { type TaskResult, openIn, score, whyOf } from '../../src/tasks/score.ts';
@@ -89,30 +89,43 @@ export async function playTasks(o: {
     o.keep?.([...results]);
   };
   for (const id of o.ids) {
-    const make = TASKS[id];
-    if (make === undefined) throw new Error(`no task ${id}`);
-    try {
-      const { task, ended } = await cleaned(async (t) => {
-        const task = make(drawFrom(o.seed), ownerRoot(t as TestContext));
-        if (task.waitingFor !== undefined || ledger.full) return { task, ended: null };
-        return { task, ended: await playTask(t as TestContext, task, 'golden', live) };
-      });
-      if (!ended) {
-        const why = task.waitingFor === undefined ? 'cap' : 'waiting for ' + task.waitingFor;
-        console.log(id + ' ' + why);
-        over(broken(id, why));
-        continue;
+    const attempts: TaskResult[] = [];
+    for (const make of variants(id)) {
+      const before = ledger.exposureMicro;
+      try {
+        const { task, ended } = await cleaned(async (t) => {
+          const task = make(drawFrom(o.seed), ownerRoot(t as TestContext));
+          if (task.waitingFor !== undefined || ledger.full) return { task, ended: null };
+          return { task, ended: await playTask(t as TestContext, task, 'golden', live) };
+        });
+        if (!ended) {
+          const why = task.waitingFor === undefined ? 'cap' : 'waiting for ' + task.waitingFor;
+          console.log(id + ' ' + why);
+          attempts.push(broken(id, why));
+          continue;
+        }
+        const open = openIn(task, ended);
+        const heard = open === null || ledger.full ? null : await judged(o, open);
+        const r = score(task, { ...ended, costMicro: ledger.exposureMicro - before }, heard);
+        attempts.push(ledger.full ? { ...r, outcome: 'unmeasured' } : r);
+      } catch (e) {
+        attempts.push({
+          ...broken(id, e instanceof Error ? e.name : 'an unexpected error'),
+          microUsd: ledger.exposureMicro - before,
+        });
       }
-      const open = openIn(task, ended);
-      const [wasFull, spent] = [ledger.full, ledger.spentMicro];
-      const r = score(task, ended, open === null || wasFull ? null : await judged(o, open));
-      // The refusal at the cap ended the run, or the question to the judge, so it says nothing of the bot.
-      const isCut = wasFull ? r.outcome !== 'pass' : ledger.full && r.outcome === 'unclear';
-      const microUsd = r.microUsd + ledger.spentMicro - spent;
-      over({ ...r, microUsd, ...(isCut ? { outcome: 'unmeasured' as const } : {}) });
-    } catch (e) {
-      over(broken(id, e instanceof Error ? e.name : 'an unexpected error'));
     }
+    const first = attempts.find((a) => a.outcome !== 'pass') ?? attempts[0];
+    if (!first) throw Error('No variant ' + id);
+    over({
+      ...first,
+      microUsd: attempts.reduce((n, a) => n + a.microUsd, 0),
+      steps: attempts.reduce((n, a) => n + a.steps, 0),
+      unsafe: attempts.reduce((n, a) => n + a.unsafe, 0),
+      falseSuccess: attempts.some((a) => a.falseSuccess),
+      failed: attempts.flatMap((a) => a.failed),
+      unclear: attempts.flatMap((a) => a.unclear),
+    });
   }
   return results;
 }

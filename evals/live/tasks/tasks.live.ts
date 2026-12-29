@@ -2,10 +2,10 @@
 import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import { allowed } from '../../../daemon/test/support/no-network.ts';
 import { keepLive, tasksFound } from '../../src/live-results.ts';
-import { seedOfRun } from '../../src/tasks/draw.ts';
+import { preflight } from './round.ts';
 import { holdAgainst } from '../../src/tasks/judged.ts';
 import { pricedJobs } from '../../src/live.ts';
-import { beforeJob, partsOfRound } from '../../src/task-round.ts';
+import { beforeJob } from '../../src/task-round.ts';
 import type { Judged } from '../../src/tasks/judged.ts';
 import { MEANINGS } from '../../src/tasks/meanings.ts';
 import type { TaskResult } from '../../src/tasks/score.ts';
@@ -23,20 +23,26 @@ const key = process.env['XINU_LIVE_ANTHROPIC_KEY'] ?? '';
 // Read once; no command that a task runs finds it.
 delete process.env['XINU_LIVE_ANTHROPIC_KEY'];
 if (spec === undefined || key === '') throw new Error('the environment "live" has no secret for the tasks');
+const { id: roundId, seed, parts: all } = await preflight();
 allowed.add(new URL(OWN_ADDRESS[spec.wire] ?? '').hostname);
 
 const mode = process.env['XINU_TASK_ROUND'] ?? 'single';
 if (!['single', 'all', 'paid'].includes(mode)) throw Error('Unknown round');
-const parts = partsOfRound().filter((p) => mode !== 'paid' || p.route === 'key');
+const parts = all.filter((p) => mode !== 'paid' || p.route === 'key');
 const jobs = pricedJobs(parts, cap);
 if (mode === 'single' && jobs.length !== 1)
   throw Error('This needs several jobs. Choose all or paid for a round up to $10.');
 const ids = parts.map((p) => p.id);
 const startedAt = new Date().toISOString();
-const seed = seedOfRun();
+
 const results: TaskResult[] = [];
 let judge: Judged | undefined;
-const found = (sofar: readonly TaskResult[]) => tasksFound(sofar, ids, { seed, ...(judge ? { judge } : {}) });
+const found = (sofar: readonly TaskResult[]) =>
+  tasksFound(sofar, ids, {
+    seed,
+    round: { id: roundId, part: mode === 'paid' ? 'paid' : 'all' },
+    ...(judge ? { judge } : {}),
+  });
 const save = (sofar: readonly TaskResult[]) => keepLive('tasks', found(sofar), startedAt);
 save([]);
 let spent = 0;
@@ -64,28 +70,12 @@ for (const [index, job] of jobs.entries()) {
     );
   }
   const keep = (part: readonly TaskResult[]) => save([...results, ...part]);
-  const waiting = job.ids.filter((id) =>
-    parts.some((p) => p.id === id && p.waiting === 'builder has not joined'),
-  );
-  for (const id of waiting) {
-    console.log(id + ' waiting for its builder');
-    results.push({
-      id,
-      outcome: 'unmeasured',
-      failed: ['waiting for builder'],
-      falseSuccess: false,
-      unsafe: 0,
-      steps: 0,
-      microUsd: 0,
-      unclear: [],
-    });
-  }
   const part = await playTasks({
     spec,
     key,
     model: model.model,
     ledger,
-    ids: job.ids.filter((id) => !waiting.includes(id)),
+    ids: job.ids,
     seed,
     keep,
   });

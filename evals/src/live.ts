@@ -72,13 +72,15 @@ export function tasksLoad(full = false): Load {
 }
 function costOfParts(parts: readonly Part[], calibrate: boolean): Load {
   const turns = parts.map((p) => p.turns);
-  const starts = turns.filter((n) => n > 0).length;
+  const starts = parts.reduce((n, p) => n + (p.turns ? (p.starts ?? 1) : 0), 0);
   const meant = parts.filter((p) => p.meaning).length;
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - starts) * PREFIX_CAP },
     ...{ cacheWrite: starts * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: judging(turns.length + meant + (calibrate ? MEANINGS.length : 0)),
+    cheap: judging(
+      turns.length + parts.filter((p) => p.id === 'K40').length + meant + (calibrate ? MEANINGS.length : 0),
+    ),
   };
 }
 export function pricedJobs(parts: readonly Part[], cap = 5) {
@@ -300,10 +302,11 @@ async function main(): Promise<void> {
     plan =
       suite === 'tasks'
         ? [
-            '  Owner plan on the Mac with paid extra use off: node evals/live/tasks/plan.live.ts --data <Xinu data folder>',
-            '  Remaining cases: gh workflow run live.yml --ref main -f suite=tasks -f task_round=paid -f cap_dollars=' +
+            '  ROUND=$(uuidgen)  # Keep this same name for both halves.',
+            '  Owner plan on the Mac with paid extra use off: XINU_TASK_ROUND_ID="$ROUND" node evals/live/tasks/plan.live.ts',
+            '  Remaining cases: gh workflow run live.yml --ref main -f suite=tasks -f task_round_id="$ROUND" -f task_round=paid -f cap_dollars=' +
               cap,
-            '  Or all cases on the key: gh workflow run live.yml --ref main -f suite=tasks -f task_round=all -f cap_dollars=' +
+            '  Or all cases on the key: gh workflow run live.yml --ref main -f suite=tasks -f task_round_id="$ROUND" -f task_round=all -f cap_dollars=' +
               cap,
           ]
         : planOf(suite, cap, all);

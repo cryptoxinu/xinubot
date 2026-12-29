@@ -25,6 +25,9 @@ on:
             task-routes,
             vault,
           ]
+      task_round_id:
+        description: Tasks only. Unique sitting name shared with the plan command (8–64 letters, digits, _ or -)
+        type: string
       task_round:
         description: Tasks only. Single job, all jobs, or paid jobs beside the local plan. Multiple jobs share a $10 ceiling.
         default: single
@@ -254,6 +257,7 @@ jobs:
         env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_TASK_ROUND_ID: ${{ inputs.task_round_id }}
           XINU_TASK_ROUND: ${{ inputs.task_round }}
         run: node evals/live/tasks/tasks.live.ts
       # Ids and numbers, for `pnpm evals:gate --live <folder>`.

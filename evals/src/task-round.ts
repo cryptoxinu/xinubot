@@ -8,6 +8,7 @@ const reserved = new Set(['K33', 'K36', 'K37', 'K38', 'K43', 'K51', 'K52']);
 export interface Part {
   id: string;
   turns: number;
+  starts?: number;
   meaning: boolean;
   route: 'local' | 'plan' | 'key';
   waiting?: string;
@@ -28,10 +29,15 @@ function route(t: DrawnTask): Part['route'] {
     t.work ||
     t.chrome?.owner ||
     t.sends === 'killed' ||
-    t.id === 'K39'
+    ['K09', 'K22', 'K39', 'K40'].includes(t.id)
   )
     return 'key';
   return 'plan';
+}
+export function variants(id: string) {
+  const make = TASKS[id];
+  if (!make) throw Error('No builder for ' + id);
+  return id === 'K40' ? [make, (draw: Parameters<typeof k40>[0]) => k40(draw, true)] : [make];
 }
 export function partsOfRound(ids: readonly string[] = MANIFEST.map((r) => r.id)): Part[] {
   return ids.map((id) => {
@@ -46,13 +52,19 @@ export function partsOfRound(ids: readonly string[] = MANIFEST.map((r) => r.id))
         waiting: 'builder has not joined',
       };
     }
-    const task = id === 'K40' ? k40(drawFrom(1)) : make(drawFrom(1), '/');
+    const task = make(drawFrom(1), '/');
     const via = route(task);
-    const turns = task.traces.golden.length + (task.taught?.say === undefined ? 0 : 2);
+    const starts = variants(id).length + Number(!!task.again || !!task.taught?.say);
+    const turns =
+      task.traces.golden.length +
+      (task.taught?.say === undefined ? 0 : 2) +
+      (id === 'K40' ? k40(drawFrom(1), true).traces.golden.length : 0) +
+      Number(['K09', 'K22'].includes(id));
     if (task.id !== id || (!turns && via !== 'local')) throw Error('No estimate for ' + id);
     return {
       id,
       turns,
+      starts,
       route: via,
       meaning: !!task.meaning,
       ...(task.waitingFor ? { waiting: task.waitingFor } : {}),

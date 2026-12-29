@@ -176,7 +176,9 @@ export async function liveLab(
   const highest = new Map<string, number>();
   const measured: Measured = { ratios: [], firstTextMs: [], abortMs: [] };
   const attempts: AttemptGate = {
-    ratio: (ref) => lab.ratio(ref.model),
+    // Charge up to one token per UTF-8 byte of the serialized request, including all framing.
+    // The price book adds the image allowance and the full reply limit separately.
+    ratio: () => 1,
     before(a) {
       const ticket = ledger.reserve(a.worstCaseMicro);
       under.set(ticket, { bytes: a.requestBytes, model: a.ref.model });

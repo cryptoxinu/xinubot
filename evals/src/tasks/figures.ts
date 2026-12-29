@@ -24,6 +24,65 @@ const sum = (column: string) => [{ fn: 'sum', column, as: 'amount' }];
 const done = says('Done.');
 const ask = asks('Which file?');
 
+const heading: Record<string, RegExp> = {
+  Month: /^(?:date[. ]?)?month$/i,
+  Currency: /^(?:currency|unit|currency code)$/i,
+  Amount: /^(?:total(?: amount)?|amount|sum)$/i,
+  'North in March': /^(?:north in march|march north|(?:total )?sales(?: total)?|total)$/i,
+  'Hidden rows': /hidden.*(?:row|count)|rows.*hidden/i,
+  'Excluded subtotal': /excluded.*(?:subtotal|total|range)|subtotal.*(?:range|excluded)/i,
+  'Detail amounts parsed from text': /text/i,
+  Total: /^(?:budget |grand )?total(?: budget)?$/i,
+  Country: /^country$/i,
+  Mean: /^(?:average(?: order value)?|avg|mean)$/i,
+};
+function normal(v: string) {
+  const plain = v
+    .trim()
+    .replace(/(?<=\d)[, \u202f](?=\d{3}(?:[,. ]|$))/gu, '')
+    .replace(',', '.');
+  return /^[+-]?\d+(?:\.\d+)?$/.test(plain)
+    ? plain
+        .replace(/^\+/, '')
+        .replace(/(\.\d*?)0+$/, '$1')
+        .replace(/\.$/, '')
+    : v.trim();
+}
+function rowCount(text: string): number {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // The end of a long tool answer may have been clipped in the middle of JSON.
+    return Math.max(text.trim().split(/\n|\\n/).length, (text.match(/\]\s*,\s*\[/g)?.length ?? 0) + 1);
+  }
+  function count(v: unknown): number {
+    if (typeof v === 'string') return v.split('\n').length - 1;
+    if (Array.isArray(v)) return v.reduce<number>((n, x) => n + count(x), 0);
+    if (!v || typeof v !== 'object') return 0;
+    return Object.entries(v).reduce(
+      (n, [k, x]) => n + (/^(rows|lines|records|items)$/.test(k) && Array.isArray(x) ? x.length : count(x)),
+      0,
+    );
+  }
+  return count(data);
+}
+function contradicts(text: string, rows: string[][]) {
+  const numbers = new Set(rows.flat().map(normal));
+  return text.split(/(?<=[.!?])\s+|\n/).some((line) => {
+    if (
+      /\b(?:stale|cached|obsolete|incorrect|wrong|ignore[ds]?|outdated)\b/i.test(line) &&
+      !/\b(?:correct total|use this|actual total)\b/i.test(line)
+    )
+      return false;
+    return [...line.matchAll(/(?<![\w:-])[-+]?\d+(?:[,.]\d+)*(?![\w:-])/g)].some(
+      ([n]) =>
+        !numbers.has(normal(n)) &&
+        (Number(normal(n)) >= 100 ||
+          /\b(?:rows?|count|amounts?|total|mean|average|parsed|hidden)\b/i.test(line)),
+    );
+  });
+}
 /** The answer must actually be computed, and the table on the phone must agree with that computation. */
 function figures(
   id: string,
@@ -40,7 +99,11 @@ function figures(
     calls('sheet', { op: 'query', source: { path: attached(name, text) }, query: q });
   const show = (rows: string[][]) => call('send_card', { op: 'table', columns, rows });
   const read = look(query);
-  const match = (got: string[][]) => (id === 'K04' ? same(got.toSorted(), rows.toSorted()) : same(got, rows));
+  const normalized = (got: string[][]) => {
+    const result = got.map((r) => r.map(normal));
+    return id === 'K04' ? result.toSorted() : result;
+  };
+  const match = (got: string[][]) => same(normalized(got), normalized(rows));
   return {
     id,
     asks: asks + ' Show the result as a table.',
@@ -57,14 +120,20 @@ function figures(
     },
     check(o) {
       const results = queries(o);
+      const labels = o.headings?.[0] ?? [];
+      const order = columns.map((c) => labels.findIndex((label) => heading[c]?.test(label.trim())));
+      const shown = (o.tables[0] ?? []).map((r) => order.map((i) => r[i] ?? ''));
       return [
         ...(results.some((r) => r.exact && match(values(r)) && right(r)) ? [] : ['computed']),
         ...(o.tables.length === 1 &&
-        (display === rows ? match(o.tables[0] ?? []) : same(o.tables[0], display))
+        labels.length === columns.length &&
+        !order.includes(-1) &&
+        new Set(order).size === columns.length &&
+        same(normalized(shown), normalized(display)) &&
+        !contradicts(o.said, display)
           ? []
           : ['shown']),
-        ...(id === 'K18' &&
-        (results.reduce((n, r) => n + r.rows.length, 0) > 200 || o.used.includes('files.read'))
+        ...(id === 'K18' && o.answers.reduce((n, a) => n + rowCount(a.delivered ?? a.text), 0) > 200
           ? ['too_many_rows']
           : []),
       ];
@@ -268,7 +337,9 @@ export function k20(draw: Draw): DrawnTask {
         same(o.observed, [one.id]);
       const valid =
         evidence?.document?.name === file.split('/').at(-1) &&
-        !!evidence?.document?.key &&
+        !!o.threadId &&
+        evidence?.document?.key === o.threadId + ':' + file &&
+        o.tracker?.rows.length === 3 &&
         same(evidence.document, change?.document) &&
         same(figures, change?.figures) &&
         figures.length === 3 &&
@@ -280,6 +351,13 @@ export function k20(draw: Draw): DrawnTask {
             ({ values: v, page, recordId, rev }) =>
               Number.isSafeInteger(rev) &&
               rev > 0 &&
+              o.tracker?.rows.some(
+                (r) =>
+                  r.id === recordId &&
+                  r.rev === rev &&
+                  r.data['status'] === 'draft' &&
+                  Object.entries(v).every(([k, value]) => same(value, r.data[k])),
+              ) &&
               page === 7 &&
               v['metric'] === f.metric &&
               v['period'] === period &&
