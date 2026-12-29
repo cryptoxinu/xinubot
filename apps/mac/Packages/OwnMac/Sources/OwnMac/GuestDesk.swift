@@ -141,6 +141,8 @@ import MacCore
         }
       }
     case .bot(let gen, let ask): Task { done(await whileItsOwn(gen) { await read(ask) }) }
+    // These are for `GuestWork`.
+    case .work, .workFile, .dropWorkFile: done(.refused(.unsupported))
     }
   }
 
@@ -332,21 +334,8 @@ import MacCore
     return InsideLine(end, shows: value, clock: clock, until: until)
   }
 
-  /// The framework gives no time by which a connection stands or fails, so one that comes too late is closed here.
   private func reach(until: Int) async -> Int32? {
-    let left = seconds(until: until)
-    return await withCheckedContinuation { one in
-      let first = First(one)
-      let limit = Task { [clock] in
-        guard (try? await clock.sleep(seconds: left)) != nil else { return }
-        _ = first.give(nil)
-      }
-      Task { [machine] in
-        let end = await machine.call(port: LinkPort.desk)
-        limit.cancel()
-        if !first.give(end), let end { Darwin.close(end) }
-      }
-    }
+    await machine.reach(LinkPort.desk, within: seconds(until: until), clock)
   }
 
   // MARK: The owner's hands
@@ -418,8 +407,9 @@ import MacCore
     typingLine = nil
   }
 
+  var frozen: Bool { isFrozen }
   /// What is under way of a bot ends here: its hands with `release`, what it reads and its files with their connections.
-  private func freeze(_ gen: Int, _ isFrozen: Bool) -> DeskAnswer {
+  func freeze(_ gen: Int, _ isFrozen: Bool, notify: Bool = true) -> DeskAnswer {
     guard gen >= self.gen else { return .refused(.conflict) }
     self.gen = gen
     self.isFrozen = isFrozen
@@ -433,7 +423,7 @@ import MacCore
       dropAsked()
     }
     // So that the helper knows which programs are the owner's. Nobody waits for it: one that does not know says so when asked.
-    if value != nil { Task { _ = await inside(.taken(isFrozen)) } }
+    if notify, value != nil { Task { _ = await inside(.taken(isFrozen)) } }
     return .done
   }
 
@@ -852,7 +842,7 @@ import MacCore
 }
 
 /// Of two that both could give the answer the first one does.
-@MainActor private final class First {
+@MainActor final class First {
   private var one: CheckedContinuation<Int32?, Never>?
   init(_ one: CheckedContinuation<Int32?, Never>) { self.one = one }
 

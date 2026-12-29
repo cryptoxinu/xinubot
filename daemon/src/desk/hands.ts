@@ -356,11 +356,18 @@ export class Hands {
     const { runId, bot } = who;
     const seen = this.seen(runId);
     const allowed = this.#allowed(runId) ?? new Set<string>();
-    const { id: lease } = this.#p.leases().acquire({
-      ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
-    });
+    const letGo = this.#p.life().hold('hands');
+    let lease: string;
+    try {
+      lease = this.#p.leases().acquire({
+        ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
+      }).id;
+    } catch (error) {
+      letGo();
+      throw error;
+    }
     const work: AtWork = {
-      ...{ runId, bot, lease, letGo: this.#p.life().hold() },
+      ...{ runId, bot, lease, letGo },
       ...{ seen, progress: new Progress(), allowed },
     };
     this.#work = work;

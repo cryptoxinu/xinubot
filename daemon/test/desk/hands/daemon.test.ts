@@ -9,6 +9,8 @@ import { LOCK } from '../../../src/unlock/open.ts';
 import { MAC_HANDS } from '../../../src/desk/hands-open.ts';
 import { macModule } from '../../../src/desk/module.ts';
 import { macId } from '../../../src/desk/source.ts';
+import { dataDir } from '../../../src/store/datadir.ts';
+import { Eyes } from '../../pictures/support/eyes.ts';
 import { finds, says, uses } from '../../kept/talk.ts';
 import { Line } from '../../support/computer-line.ts';
 import { FakeGuest, jpeg, thing } from '../../support/fake-guest.ts';
@@ -48,6 +50,9 @@ async function lab(
   const vm = new VmHost();
   vm.about = { guestSpace: 'personal', guestOs: '27.0' };
   const guest = new FakeGuest();
+  const eyes = new Eyes();
+  for (const picture of [guest.preview, jpeg('the screen'), jpeg('another')])
+    eyes.knows(Buffer.from(picture, 'base64'), [{}]);
   guest.programs = [...guest.programs, MAIL];
   const read: string[] = [];
   let n = 0;
@@ -81,7 +86,7 @@ async function lab(
       background: o.order !== undefined,
       backgroundSees: true,
       tools: [hold],
-      fixtures: { ...vm.fixtures, ...guest.fixtures },
+      fixtures: { ...vm.fixtures, ...guest.fixtures, ...eyes.fixtures },
       swap: (m, folder) =>
         m.name === 'mac'
           ? macModule({
@@ -92,6 +97,7 @@ async function lab(
     },
   );
   guest.root = d.root;
+  eyes.folder = dataDir(d.root).blobs;
   await d.host.need('mac');
   d.mac.macMemory = { freeBytes: 30 * GIB, pressure: 1, swappedOutBytes: 0 };
   d.mac.freeOutside = 200e9;
@@ -211,6 +217,7 @@ test('hands.owner_wins: the owner takes the Mac in the middle, nothing of the bo
   const { runId } = await d.phone.send(await d.thread(), 'Tick the box in that window on your Mac.');
   await reachesDesktop(x);
   await until(() => isHeld, `the bot has looked ${d.lines.slice(-10).join('')}`);
+  assert.throws(() => d.host.port('ownMac').claim('work'), { code: 'conflict' });
   const line = new Line(t, d.phone, MAC);
   await until(() => line.last('control') !== undefined, 'the first word');
   assert.equal(line.last('status')?.work?.runId, runId);
@@ -253,6 +260,20 @@ test('hands.guarded: a program that changes the Mac itself asks once in a task, 
   assert.equal(await d.settled(runId as string), 'succeeded');
   assert.deepEqual(guest.steps, ['open Terminal', 'text Shell ls']);
   assert.match(lastAnswer(d), /only the owner types/);
+});
+
+test('hands.unread_picture: no raw screenshot reaches the reader if the Mac cannot make a model copy', async (t) => {
+  const x = await lab(t, [() => mac('see'), act('click', 'Send'), () => says('Done.')]);
+  const { d, guest, read } = x;
+  writes(guest);
+  guest.preview = jpeg('no model copy');
+  const { runId } = await d.phone.send(await d.thread(), 'Check this message.');
+  assert.ok(typeof runId === 'string');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId), 'needs_owner');
+  assert.deepEqual(read, []);
+  assert.deepEqual(guest.steps, []);
+  assert.ok(d.lines.some((line) => line.includes('desk.unread_picture')));
 });
 
 test('hands.unread: a press that nobody could check is not made on the word of the bot, and the owner is asked once', async (t) => {
@@ -364,6 +385,20 @@ test('hands.point: the owner points at a thing on the screen and says "press thi
   await reachesDesktop(x);
   assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-10).join(''));
   assert.deepEqual(guest.steps, ['click Third']);
+});
+
+test('hands.shutdown: a run begun before Shut Down cannot bring back the Mac', async (t) => {
+  const x = await lab(t, [() => mac('see'), () => says('Done.')]);
+  const { d, vm } = x;
+  const { runId } = await d.phone.send(await d.thread(), 'Look at your Mac.');
+  assert.ok(typeof runId === 'string');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId), 'succeeded');
+  await d.mac.call('daemon.mac_stop', { force: true });
+  const before = vm.starts.length;
+  const { source, id } = d.host.port('computers').get(MAC);
+  await assert.rejects(source.start(id, { runId }), /owner shut down/i);
+  assert.equal(vm.starts.length, before);
 });
 
 test('hands.off: a build that ships offers no bot the tool, and Permissions says nothing of it', async (t) => {
@@ -731,7 +766,7 @@ test('hands.unknown: one card for ten ordinary canvas clicks, then a separate de
 });
 
 for (const named of [true, false]) {
-  test(`hands.picture: ordinary first click when the owner ${named ? 'names' : 'omits'} the program`, async (t) => {
+  test(`hands.picture: one owner reading for three ordinary clicks when the owner ${named ? 'names' : 'omits'} the program`, async (t) => {
     const wasOpen = LOCK.open;
     const { OpenApp } = await import('../../support/open-app.ts');
     LOCK.open = true;
@@ -741,7 +776,11 @@ for (const named of [true, false]) {
     const questions: string[] = [];
     const x = await lab(
       t,
-      [() => mac('see'), () => mac('act', { step: 'click', x: 500, y: 400 }), () => says('Done.')],
+      [
+        () => mac('see'),
+        ...[500, 530, 560].map((x) => () => mac('act', { step: 'click', x, y: 400 })),
+        () => says('Done.'),
+      ],
       {
         order(body) {
           questions.push(body);
@@ -763,7 +802,8 @@ for (const named of [true, false]) {
     assert.equal(await d.settled(runId), named ? 'succeeded' : 'needs_owner');
     assert.equal(questions.length, 1);
     assert.match(questions[0]!, /pictureWork/);
-    assert.deepEqual(guest.steps, named ? ['click'] : []);
+    assert.equal(x.read.length, named ? 3 : 1);
+    assert.deepEqual(guest.steps, named ? ['click', 'click', 'click'] : []);
     assert.equal(d.rows("SELECT id FROM cards WHERE kind='approval'").length, named ? 0 : 1);
   });
 }

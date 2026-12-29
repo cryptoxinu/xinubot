@@ -331,6 +331,8 @@ import XinuSync
         == "Asleep. Your Mac has other large work to do right now.")
     info.reason = nil
     #expect(ComputerWords.state(info, bot: nil) == "Asleep")
+    (info.state, info.reason) = (.awake, .ownerInControl)
+    #expect(ComputerWords.state(info, bot: nil) == "Giving the Mac back…")
   }
 
   @Test func theListSaysWhoIsAtWork() {

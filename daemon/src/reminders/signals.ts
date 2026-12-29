@@ -115,7 +115,11 @@ export class Signals {
   constructor(h: Host, r: Reminders, root: string) {
     this.#h = h;
     this.#r = r;
-    this.#files = new OwnPlaces({ dataRoot: root, folders: () => h.optional('folders') });
+    this.#files = new OwnPlaces({
+      dataRoot: root,
+      folders: () => h.optional('folders'),
+      host: () => h.optional('fileParts')?.host?.() ?? h.port('helper'),
+    });
   }
   async look(): Promise<void> {
     const h = this.#h;
@@ -164,7 +168,8 @@ export class Signals {
       now = h.clock.now();
     if ('find_closed' in c) return h.store.readTx((r) => knownSignal(r, s, c, h.store, now));
     if ('file' in c) {
-      const found = this.#files.look(s.space, { folderId: c.file.folderId, relPath: c.file.name });
+      await this.#files.refresh();
+      const found = await this.#files.look(s.space, { folderId: c.file.folderId, relPath: c.file.name });
       return !found.isFolder && Object.hasOwn(found.entries, c.file.name);
     }
     if ('segment' in c) {

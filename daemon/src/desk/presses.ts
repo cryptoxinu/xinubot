@@ -63,8 +63,10 @@ function around({ elements, app, window }: VmSight, element: VmElement | null): 
 }
 const far = (a: VmElement, b: VmElement): number => Math.abs(a.y - b.y) + Math.abs(a.x - b.x) / 4;
 
+type ModelPicture = (blob: string) => Promise<string | undefined>;
+
 /** One question about one step, without tools and without the conversation. Only a named control can be recognised on another look. */
-export function pressReader(p: WriterParts): ReadPress {
+export function pressReader(p: WriterParts, modelPicture: ModelPicture): ReadPress {
   const visits = new WeakMap<object, Map<string, Promise<Weight | null | undefined>>>();
   return (press, signal) => {
     if (press.pictureOnly) return classify(press, signal);
@@ -89,7 +91,7 @@ export function pressReader(p: WriterParts): ReadPress {
       ...(press.picture === undefined ? {} : { picture: press.picture }),
       ...{ maxOutputTokens: MOST_OUTPUT, ms: MOST_MS },
     };
-    const answer = await inTime(p, of, order, signal);
+    const answer = await inTime(p, of, order, signal, modelPicture);
     return answer === null ? undefined : weightIn(answer);
   }
 }
@@ -99,11 +101,18 @@ async function inTime(
   of: OneCall,
   order: Parameters<typeof askOnce>[2],
   signal: AbortSignal,
+  modelPicture: ModelPicture,
 ): Promise<string | null> {
   const stop = new AbortController();
   const late = new Error('nobody has read the step in time');
   try {
-    const asked = askOnce(p, of, order, AbortSignal.any([signal, stop.signal]));
+    const both = AbortSignal.any([signal, stop.signal]);
+    const asked = (async () => {
+      if (order.picture === undefined) return askOnce(p, of, order, both);
+      const picture = await modelPicture(order.picture);
+      if (picture === undefined || both.aborted) return null;
+      return askOnce(p, of, { ...order, picture }, both);
+    })();
     return await withDeadline(p.clock, MOST_MS, asked, () => late);
   } catch (e) {
     if (e === late) return null;

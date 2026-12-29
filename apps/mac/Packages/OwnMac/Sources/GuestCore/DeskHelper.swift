@@ -132,6 +132,7 @@ public final class DeskHelper: Sendable {
     -> InsideSays
   {
     switch ask {
+    case .work: throw .invalid
     case .front:
       return .front(app: system.front().map { String($0.prefix(200)) }, isSecret: system.isSecret())
     case .taken(let isTheirs):

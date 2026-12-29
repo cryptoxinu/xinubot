@@ -62,6 +62,10 @@ public enum DeskFault: String, Codable, Error, Sendable {
   case permission
   /// A field for a password, which nobody but the owner fills in.
   case secret
+  /// The owner has control, so nothing begins there.
+  case owner = "owner_in_control"
+  /// A limit was reached.
+  case tooLarge = "too_large"
 }
 
 /// What the view and the one folder need of `xinu-vm`. Each has a number, and gets one answer.
@@ -82,6 +86,11 @@ public enum DeskAsk: Codable, Equatable, Sendable {
   case dropFile(number: Int)
   /// `gen`: the number of the control that the bot has seen. An older one is refused, and so is every one while the owner has it.
   case bot(gen: Int, ask: BotAsk)
+  /// For the helper of the account for work (L60c).
+  case work(WorkAsk)
+  /// The same for one file on its way.
+  case workFile(number: Int, ask: InsideAsk)
+  case dropWorkFile(number: Int)
 }
 
 public enum DeskAnswer: Codable, Equatable, Sendable {
@@ -155,6 +164,8 @@ public enum InsideAsk: Codable, Equatable, Sendable {
   case programs
   /// Starts a program or brings it to the front.
   case launch(id: String)
+  /// At `LinkPort.work` alone.
+  case work(WorkAsk)
 }
 
 /// One entry of `~/Xinu`, as the guest says it.
@@ -194,6 +205,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
   case aimed(InsideAim)
   case checked(InsideSight, InsideAim)
   case programs([InsideProgram])
+  case work(WorkSays)
 
   /// Whether this answers that, and holds the measures of the contract.
   public func isAnswer(to ask: InsideAsk) -> Bool {
@@ -203,7 +215,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
     case (.left, .left): true
     case (.note, .apps(let before, let after)):
       [before, after].allSatisfy { $0.count <= Self.mostNames && $0.allSatisfy(Self.isName) }
-    case (.files, .files(let all)):
+    case (.files, .files(let all)), (.work(.files), .files(let all)):
       all.count <= Self.mostFiles
         && all.allSatisfy {
           $0.name.utf16.count <= Self.fileNameLength && (0...(1 << 50)).contains($0.bytes)
@@ -224,6 +236,10 @@ public enum InsideSays: Codable, Equatable, Sendable {
     case (.programs, .programs(let all)):
       all.count <= InsideSight.mostPrograms
         && all.allSatisfy { Self.isName($0.id) && Self.isName($0.name) }
+    case (.work(let asked), .work(let says)): says.isAnswer(to: asked)
+    case (.work(.start), .done), (.work(.say), .done), (.work(.end), .done),
+      (.work(.freeze), .done), (.work(.open), .done), (.work(.lay), .done):
+      true
     default: false
     }
   }

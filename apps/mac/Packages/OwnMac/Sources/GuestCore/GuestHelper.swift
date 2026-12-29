@@ -18,10 +18,8 @@ public protocol GuestSystem: Sendable {
   func replaceHelper()
 }
 
-/// Our small program inside the bot's Mac (L60, rule 23). It holds no key, and does four things for the host: it sets the
-/// clock, says how it stands, takes a newer copy of itself from the host's disk, and shuts the guest down. What needs the
-/// desktop is done by `DeskHelper`, the same program in the account of the desktop, for which it only carries the value of
-/// the host. Everything else that comes over the link says nothing to it.
+/// Root sets the clock, reports status, replaces the helper and shuts the guest down. It passes separate
+/// values to the desktop helper and the helper for work. Neither account answers for the other.
 public actor GuestHelper {
   public static let version = HelperKit.version
   /// Where every program in the guest finds the proxy, on its own loopback.
@@ -34,6 +32,9 @@ public actor GuestHelper {
   private let system: any GuestSystem
   private let clock: any HostClock
   private let ask: @Sendable () -> Bool
+  /// Our helper in the account for work. Nil: this guest has none.
+  private let work: (any WorkDoor)?
+  private var toldWork: String?
   private var host: LineChannel?
   private var told: (isSignedIn: Bool, hasDesktop: Bool)?
   private var quiet = 0
@@ -65,7 +66,7 @@ public actor GuestHelper {
   /// `ask` asks the proxy once through the port that all programs here use. `give` takes the host's value to our program in
   /// the account of the desktop.
   public init(
-    system: any GuestSystem, clock: any HostClock,
+    system: any GuestSystem, clock: any HostClock, work: (any WorkDoor)? = nil,
     ask: @escaping @Sendable () -> Bool = {
       Passage.ask(port: GuestHelper.proxyPort)
     },
@@ -75,6 +76,7 @@ public actor GuestHelper {
     self.clock = clock
     self.ask = ask
     self.give = give
+    self.work = work
   }
 
   /// A connection of the host. The newest one counts.
@@ -99,7 +101,8 @@ public actor GuestHelper {
     while (try? await clock.sleep(seconds: Self.lookEvery)) != nil {
       quiet += 1
       let now = system.session()
-      if quiet >= Self.looks || told.map({ $0 != now }) ?? true { say() }
+      let isNew = (told.map({ $0 != now }) ?? true) || work?.shown != toldWork
+      if quiet >= Self.looks || isNew { say() }
     }
   }
 
@@ -122,6 +125,7 @@ public actor GuestHelper {
       say()
     }
     if word.way == true { askOnce() }
+    if word.work == true, let desk = word.desk { work?.show(WorkValue.of(desk)) }
     if let kit = word.kit, kit != Self.version, retry == nil, replacements < Self.replacementLimit {
       if replacements == 0 {
         replacements += 1
@@ -143,14 +147,15 @@ public actor GuestHelper {
   }
 
   private func say() {
-    let now = system.session()
+    let (now, shown) = (system.session(), work?.shown)
     let word = GuestWord(
       helper: Self.version, os: system.os, isSignedIn: now.isSignedIn, hasDesktop: now.hasDesktop,
       now: system.now(), inside: system.inside(),
-      desk: served == value ? value : nil)
+      desk: served == value ? value : nil, work: shown)
     guard let host, let line = try? JSONEncoder().encode(word) else { return }
     host.send(line)
     told = now
+    toldWork = shown
     quiet = 0
   }
 }

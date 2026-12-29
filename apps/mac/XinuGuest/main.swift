@@ -3,9 +3,8 @@ import GuestCore
 import HostLine
 import MacCore
 
-// xinu-guest: the one program of ours inside the bot's Mac (L60, rule 23). The guest's launchd starts it twice and starts it
-// again when it ends: as root, and in the account of the desktop, where it can see and use that. It takes no arguments and
-// holds no key. Its ports are one on the guest's own loopback, and two on the link that only the host can call.
+// launchd runs the helper as root and, for hands, in the desktop account. Root also starts
+// the same program with the argument "work" for the separate account for jobs.
 
 signal(SIGPIPE, SIG_IGN)
 // It sets the clock and shuts down the Mac it runs on, so it runs nowhere but in a virtual one.
@@ -17,10 +16,16 @@ let hands =
   (try? String(contentsOf: installer, encoding: .utf8))?.split(separator: "\n").contains("hands=on")
   == true
 if getuid() == 0 {
-  let passage = Passage { HostLink.call(LinkPort.relay) }
+  if CommandLine.arguments.dropFirst() == ["work"] {
+    Task { await WorkHelper.run() }
+    dispatchMain()
+  }
+  let passage = Passage(isFor: Passage.isNoWork) { HostLink.call(LinkPort.relay) }
   guard passage.stand(at: GuestHelper.proxyPort) != nil else { exit(1) }
   let meeting = DeskMeeting()
-  let helper = GuestHelper(system: ThisGuest(), clock: SystemClock(), give: { meeting.give($0) })
+  let work = WorkProgram(program: ThisGuest.program)
+  let helper = GuestHelper(
+    system: ThisGuest(), clock: SystemClock(), work: work, give: { meeting.give($0) })
   Task { for await value in meeting.served { await helper.serves(value) } }
   // Without it the bot has no hands here, and everything else goes on.
   if hands { _ = meeting.stand() }
