@@ -149,7 +149,7 @@ public final class LinkTransport: RelayedTransport {
     do {
       return try await withStream { opened in
         try await opened.http.watched(Self.patience, clock) {
-          try await opened.http.exchange(request, to: file)
+          try await opened.way.exchange(request, over: opened.http, to: file)
         }
       }
     } catch LinkError.noDaemon {
@@ -295,11 +295,25 @@ final class LinkLine: Sendable {
     /// Everything that moves over it.
     let pulse = Pulse()
     let requests = Present()
+    let signedBy = Mutex<String?>(nil)
 
     init(_ endpoint: any LinkEndpoint, _ connection: any LinkConnection, _ relay: LinkRelay) {
       self.endpoint = endpoint
       self.connection = connection
       self.relay = relay
+    }
+
+    /// The first greeting comes from the app. Later ones may come from the line itself.
+    func exchange(_ request: WireRequest, over http: HttpStream, to file: BodyFile? = nil)
+      async throws -> WireAnswer
+    {
+      var answer = try await http.exchange(request, to: file)
+      if request.path == "/v1/hello" {
+        answer.onVerifiedGreeting = { [weak self] key in
+          self?.signedBy.withLock { $0 = key }
+        }
+      }
+      return answer
     }
 
     func close() {
@@ -601,10 +615,16 @@ final class LinkLine: Sendable {
       let stream = try await connection.open()
       defer { stream.abort(.done) }
       let http = HttpStream(stream: stream, pulse: Pulse())
-      try await checkLinkGreeting(pinned: pinned) { request in
-        var padded = request
-        padded.headers.merge(Self.fill) { _, value in value }
-        return try await http.exchange(padded, to: nil)
+      do {
+        try await checkLinkGreeting(pinned: pinned) { request in
+          var padded = request
+          padded.headers.merge(Self.fill) { _, value in value }
+          return try await way.exchange(padded, over: http)
+        }
+      } catch DaemonError.unsigned {
+        // A busy daemon still answers. Its refusal proves life only on the line it already signed for.
+        guard let key = way.signedBy.withLock({ $0 }) else { return false }
+        return now.withLock { $0.way === way && $0.pinned == key }
       }
       return true
     }

@@ -39,6 +39,8 @@ public struct WireAnswer: Sendable {
   /// Names in lower case.
   public let headers: [String: String]
   public let body: Data
+  /// Tells the connection that carried this greeting which key signed the fresh challenge.
+  public var onVerifiedGreeting: (@Sendable (String) -> Void)?
 
   public init(status: Int, headers: [String: String], body: Data) {
     self.status = status

@@ -62,7 +62,11 @@ struct Daemon: Sendable {
 
   /// The answer with the key that signed it, checked against itself only.
   static func hello(_ transport: any Transport) async throws -> HelloAnswer {
-    try await greeting { try await transport.send($0) }
+    try await greeting {
+      let answer = try await transport.send($0)
+      if (502...504).contains(answer.status) { throw DaemonError.down }
+      return answer
+    }
   }
 
   static func greeting(_ send: (WireRequest) async throws -> WireAnswer) async throws -> HelloAnswer
@@ -71,7 +75,6 @@ struct Daemon: Sendable {
     let body = try JSONEncoder().encode(HelloRequest(nonce: nonce, protocol: .own))
     let answer = try await send(
       WireRequest(method: "POST", path: prefix + "/hello", headers: json, body: body))
-    if (502...504).contains(answer.status) { throw DaemonError.down }
     // Too many at once, for one. Nothing private was sent, and the next try asks again.
     if answer.status != 200,
       let error = try? JSONDecoder().decode(ErrorBody.self, from: answer.body)
@@ -84,6 +87,7 @@ struct Daemon: Sendable {
         Wire.hello(nonce: nonce, protocol: hello.protocol, refused: hello.refused),
         hello.signature, hello.daemonPub)
     else { throw DaemonError.notVerified }
+    answer.onVerifiedGreeting?(hello.daemonPub)
     return hello
   }
 

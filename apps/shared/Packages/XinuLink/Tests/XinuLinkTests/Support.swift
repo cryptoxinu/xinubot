@@ -66,6 +66,7 @@ final class Server: Sendable {
   /// The parts of files stand still at the door.
   let holdsParts = Mutex(false)
   let unsigned = Mutex(false)
+  let greetingLimited = Mutex(false)
   let greeting = FakeDaemon()
   private let daemon: (any Transport)?
   private let listener: SocketListener
@@ -129,6 +130,12 @@ final class Server: Sendable {
       try await caller.write(Data(head.utf8))
       try await caller.write(body)
       try await caller.finish()
+    }
+    if target[1] == "/v1/hello", greetingLimited.withLock({ $0 }) {
+      while got.count < length { try await more() }
+      let refusal =
+        #"{"code":"timeout","message":"too many at once","retryable":true,"details":{"perSecond":20}}"#
+      return try await answer("429 Too Many Requests", Data(refusal.utf8))
     }
     if target[1] == "/v1/hello", unsigned.withLock({ $0 }) {
       while got.count < length { try await more() }

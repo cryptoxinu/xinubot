@@ -167,6 +167,66 @@ struct RelayTests {
     }
   }
 
+  @Test("a busy daemon keeps the verified line alive and the waiting request goes through")
+  func greetingLimit() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 2)
+    defer { way.close() }
+    let key = host.gateway.greeting.publicKey
+    way.pinDaemon(key)
+    try await checkLinkGreeting(pinned: key) { try await way.send($0) }
+    host.gateway.greetingLimited.withLock { $0 = true }
+    way.woke()
+    way.rested()
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(host.gateway.seen.requests == ["POST /v1/hello", "POST /v1/hello", "GET /bytes/1"])
+    #expect(way.way == .free && net.dialled == ["free"])
+  }
+
+  @Test(
+    "a busy daemon's refusal needs an earlier proof under the current pin",
+    arguments: [false, true])
+  func greetingLimitWithoutProof(changedPin: Bool) async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    let key = host.gateway.greeting.publicKey
+    way.pinDaemon(key)
+    if changedPin {
+      try await checkLinkGreeting(pinned: key) { try await way.send($0) }
+      way.pinDaemon(FakeDaemon().publicKey)
+    } else {
+      try await ask(way)
+    }
+    host.gateway.greetingLimited.withLock { $0 = true }
+    way.woke()
+    way.rested()
+    await #expect(throws: TransportError.unreachable) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+  }
+
+  @Test("a busy daemon's unsigned refusal cannot prove a replacement")
+  func greetingLimitAfterLoss() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    let key = host.gateway.greeting.publicKey
+    way.pinDaemon(key)
+    try await checkLinkGreeting(pinned: key) { try await way.send($0) }
+    host.gateway.greetingLimited.withLock { $0 = true }
+    net.cut("free")
+    try await eventually("the old line is gone") { way.way == .none }
+    await #expect(throws: TransportError.unreachable) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+    #expect(way.way == .none)
+    #expect(!host.gateway.seen.requests.contains("GET /bytes/1"))
+  }
+
   @Test("a successful HTTP response without a signed greeting cannot prove a replacement")
   func unsignedGreeting() async throws {
     let host = try await host()
