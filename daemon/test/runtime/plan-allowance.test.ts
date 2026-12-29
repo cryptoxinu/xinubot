@@ -11,6 +11,8 @@ import { planHolds } from '../../src/runtime/claude-plan/holds.ts';
 import type { SdkMessage } from '../../src/runtime/claude-plan/transport.ts';
 import { Contexts } from '../../src/runtime/context.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
+import { lostModels } from '../../src/scheduler/models.ts';
+import { HEALTH, NONE } from '../../src/tools/labels.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { asClaudePlan, lab, signIn } from '../support/codex-lab.ts';
@@ -362,11 +364,27 @@ test('allowance.atomic: no used turn can commit ahead of its answer and usage', 
   assert.equal(sent(d), 2);
 });
 
+test('allowance.assignment: a plan can be named before a leave, but never for a message from outside', async (t) => {
+  const { d, account, fire } = await twoPlans(t, answers('From Claude.'));
+  const parts = { modelControl: () => d.host.port('modelControl') };
+  const job = automation({ prompt: 'Read the orders.', why: WHY, models: [second] });
+  assert.deepEqual(lostModels(parts, job), []);
+  assert.equal((await fire()).state, 'failed');
+  assert.equal(sent(d), 0, 'naming two plans grants neither');
+  await allow(d, account, 5);
+  const message = { kind: 'message' as const, account: 'acc_mail', filter: [] };
+  assert.deepEqual(lostModels(parts, { ...job, trigger: message }), [second]);
+  assert.deepEqual(lostModels(parts, { ...job, trigger: { kind: 'group', any: [job.trigger, message] } }), [
+    second,
+  ]);
+});
+
 const limited: Step = () =>
   Promise.resolve<SdkMessage[]>([
     { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR } },
     resultOk(),
   ]);
+
 test('allowance.quota_wake: another allowed plan ends a vendor wait at once', async (t) => {
   const { d, account, other, fire } = await twoPlans(t, limited);
   await allow(d, account, 5);
@@ -457,21 +475,46 @@ test('allowance.mail: a real look at a mailbox judges a promise on the signed pl
   assert.equal(d.script.seen.length, 0);
 });
 
+function askToday(d: PlanDaemon, threadId: string) {
+  const notice = d.host.optional('noticeOnPlan');
+  assert.ok(notice);
+  return notice({
+    threadId,
+    space: 'personal',
+    bot: 'primary',
+    system: 'Classify the supplied items.',
+    body: '<mails>[]</mails>',
+    signal: new AbortController().signal,
+    ms: 10_000,
+  });
+}
+
+test('allowance.health: a health label before or during startup keeps the prompt off the plan', async (t) => {
+  const { d, account } = await withPlan(t);
+  await allow(d, account, 6);
+  const label = (id: string) =>
+    d.store.tx((tx) =>
+      d.host.port('labels').add(tx, id, { ...NONE, private: true, privateSources: [HEALTH] }, ''),
+    );
+  const before = await d.thread();
+  label(before);
+  assert.equal(await askToday(d, before), null);
+  assert.equal(d.probe.sessions.length, 0);
+  const during = await d.thread();
+  const open = d.probe.open.bind(d.probe);
+  t.mock.method(d.probe, 'open', ((options) => {
+    label(during);
+    return open(options);
+  }) satisfies typeof open);
+  assert.equal(await askToday(d, during), null);
+  assert.deepEqual(d.probe.sessions[0]?.pushed, []);
+  assert.equal(sent(d), 0);
+});
+
 test('allowance.today: signed, tool-free and limited to a fifth, with no effect on foreign work', async (t) => {
   const { d, account } = await withPlan(t);
   const threadId = await d.thread();
-  const notice = d.host.optional('noticeOnPlan');
-  assert.ok(notice);
-  const ask = () =>
-    notice({
-      threadId,
-      space: 'personal',
-      bot: 'primary',
-      system: 'Classify the supplied items.',
-      body: '<mails>[]</mails>',
-      signal: new AbortController().signal,
-      ms: 10_000,
-    });
+  const ask = () => askToday(d, threadId);
   assert.equal((await ask()) ?? null, null);
   await allow(d, account, 5, only('shop'));
   assert.equal((await ask()) ?? null, null);

@@ -47,6 +47,7 @@ async function lab(t: TestContext, { isGated = false } = {}): Promise<OutboundTe
   });
   const x = await outboundStart(t, { modules: [reader] });
   x.hasVoice();
+  x.staysInUndo = true;
   // What they say comes from their open app.
   x.proof = 'session:ses_1';
   return x;

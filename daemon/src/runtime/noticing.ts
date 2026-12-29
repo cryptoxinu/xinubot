@@ -4,6 +4,7 @@ import type { Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { ContextPolicy, ModelRef } from '../models/types.ts';
 import { TODAY, type PlanLeaves } from './plan-leaves.ts';
+import { contextPolicy } from './provider-check.ts';
 import type { PlanLane } from './runtimes.ts';
 
 export interface NoticeRequest {
@@ -40,12 +41,14 @@ export function noticing(
   return async (input) => {
     const { threadId, space, bot, signal } = input;
     if (signal.aborted) return null;
-    if (leaves.unavailable !== undefined) return undefined;
-    const policy: ContextPolicy = {
-      spaces: [space],
-      dataClass: space === 'personal' ? 'personal' : 'work',
+    const policyOf = (): ContextPolicy => ({
+      ...contextPolicy(h.port('labels').read(threadId).labels, space),
       private: true,
-    };
+    });
+    const policy = policyOf();
+    // A leave never opens Apple Health to a plan or to the fallback judge (R-642).
+    if (policy.health) return null;
+    if (leaves.unavailable !== undefined) return undefined;
     const where = { space, bot, threadId, alone: { plans: true, budgetMicro: 0 } };
     const chain = h.optional('modelChoice')?.resolve('background', where, policy).chain ?? [];
     const choices = h.optional('modelControl')?.choices(chain, policy) ?? [];
@@ -112,6 +115,8 @@ export function noticing(
           mark: () => {
             if (signal.aborted || marked || !lane.billingSafe(account) || lane.planLimited(account) !== null)
               return false;
+            // The thread may have acquired another label while the program started.
+            if (h.port('allowedChain')([ref], policyOf()).length === 0) return false;
             marked = 'ok' in leaves.send(id, account);
             return marked;
           },
