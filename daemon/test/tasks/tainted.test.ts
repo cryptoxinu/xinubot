@@ -28,7 +28,9 @@ async function tainted(t: TestContext) {
   const bot: { next: (seen: Seen) => Turn } = { next: () => says('All right.') };
   const reads = (request: string): JsonObject | undefined => {
     const span = 'never take a convertible';
-    return request.includes(span) ? { items: [item({ kind: 'rule', about: 'work', span })] } : undefined;
+    return request.includes(span)
+      ? { items: [item({ kind: 'rule', about: 'work', value: '', span })] }
+      : undefined;
   };
   const d = await teachDay(t, { writes, reads, tools: [page], chat: (seen) => bot.next(seen) });
   const thread = await d.thread();
