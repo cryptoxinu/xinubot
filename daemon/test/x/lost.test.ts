@@ -70,6 +70,27 @@ test('x.lost: the first post stands on X, so the same order in other words is no
   assert.deepEqual([standing(x), looks(x)], [[FIRST, SECOND], 1]);
 });
 
+test('x.lost: "Send" on the card of the second one looks as well, says where the first one is, and then sends', async (t) => {
+  const x = await xDesk(t);
+  knowsVoice(x.d);
+  await allows(x.d, x.account);
+  x.texts.push(FIRST, SECOND);
+  x.x.troubles.push({ on: isPosting, does: 'lost' });
+  const turns = [drafts(x.account, FIRST, { goes: true }), drafts(x.account, SECOND)];
+  const { heard } = await x.talk(turns, ORDER);
+  const [, second] = x.cards();
+  assert.ok(second !== undefined, heard);
+  assert.deepEqual([holds(x), looks(x)], [[['action', 'unresolved', null]], 0]);
+  const no = await refused(x.prepare(second), 'duplicate_unresolved');
+  assert.match(no.message, /is on X already: https:/);
+  assert.deepEqual([standing(x), looks(x)], [[FIRST], 1]);
+  const now = x.card(second);
+  assert.match(now.notSent ?? '', /^It was not sent\. The first post of this order is on X already/);
+  await x.tap(now);
+  await x.out();
+  assert.deepEqual(standing(x), [FIRST, SECOND]);
+});
+
 test('x.lost: X puts an address of its own in the place of a link, and the post is found all the same', async (t) => {
   const first = 'Tea & cake on Sunday: https://garden.example.com/sunday';
   const x = await xDesk(t);
