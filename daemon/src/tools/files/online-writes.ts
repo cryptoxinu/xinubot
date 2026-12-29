@@ -11,6 +11,7 @@ import {
   keepsEarlier,
 } from '../../documents/online/editor.ts';
 import { textsOf } from '../../documents/online/asks.ts';
+import { takesAway } from '../../documents/takes-away.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { addressesIn, inLines, listed, onCard } from './card-words.ts';
 import { bytes, facts, provably } from './parts.ts';
@@ -41,6 +42,7 @@ export async function onlineFacts(
     ...(isKept ? { keepsEarlier: true } : {}),
     ...(isPlain ? { plain: true } : {}),
     // A copy leaves every row of the old file where it is.
+    deletes: !isCopy && takesAway(ask, planned.plan.diff),
     ...(!isCopy && planned.isArranged ? { asksEachTime: true as const } : {}),
   };
 }

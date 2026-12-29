@@ -178,12 +178,15 @@ export function filesTool(p: FileParts): Tool {
   }
 
   const effect = (args: unknown, ctx: ToolContext): Effect => readEffect(p, (args as Args).path, ctx.runId);
-  const common = { effect, reach: 'own' as const, labels: 'per_result' as const, idempotent: true as const };
+  const common = {
+    ...{ effect, reach: 'own' as const, deletes: false },
+    ...{ labels: 'per_result' as const, idempotent: true as const },
+  };
 
   return {
     name: 'files',
     description:
-      'Read and search text lines, images and folders. Paths can be workspace-relative. List . for open folders.',
+      'Read or search text, images and folders. Paths default to workspace. List . for open folders.',
     load: 'always',
     operations: {
       read: { ...common, schema: object({ path, offset: whole(1), limit: whole(1, 2000) }, ['path']) },

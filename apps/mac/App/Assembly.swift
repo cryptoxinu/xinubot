@@ -133,8 +133,11 @@ struct Assembly {
         table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
         keepLogin: { try secrets.keepGuestLogin(of: $0, $1) },
         host: { installation.host(now: clock.millis()) }))
+    let store = TextStore(clock: clock)
+    let texts = TextProof(state: state, store: store, app: SystemMessages(), mac: mac)
     let handlers: [String: any NamespaceHandling] = [
       "files": ChosenFolders(state: state),
+      "apple.messages": TextDesk(state: state, store: store, proof: texts, mac: mac),
       "house": house, "near": near,
       "backup": BackupNamespace(memory: outside.place, data: data),
       "vm": machine,
@@ -174,7 +177,8 @@ struct Assembly {
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
         dial: { try await link.dial($0) },
         signer: signer, network: { network.seen() },
-        readiness: { await readiness.read() }, power: SystemPower(), installation: installation))
+        readiness: { await readiness.read() }, power: SystemPower(), texts: texts,
+        installation: installation))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,
@@ -221,7 +225,8 @@ struct Assembly {
         label: config.agentLabel, isHosted: installation.isHosted, launchd: outside.launchd))
     self.model = model
     var installed = Set(handlers.keys)
-    if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }
+    // No row for `Switches.textGrants`: every text is signed (R-668), so there is nothing that it could allow.
+    installed.insert(Switches.texting)
     let switches = service.switches
     let isJob = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == config.agentLabel
     guide = GuideModel(

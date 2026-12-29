@@ -76,11 +76,10 @@ export function correctionsOf(
   if (words === '') return [];
   const rows = r
     .prepare(
-      `SELECT m.id, m.thread_id, m.created_at, m.blocks FROM messages m
+      `SELECT m.n, m.id, m.thread_id, m.created_at, m.blocks FROM messages m
          JOIN threads h ON h.id = m.thread_id JOIN devices d ON d.id = m.device_id
        WHERE h.bot = ?1 AND h.space = ?2 AND h.private_to IS NULL AND m.created_at >= ?3
          AND m.role = 'owner' AND m.origin = 'owner' AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
-         AND EXISTS (SELECT 1 FROM messages b WHERE b.thread_id = m.thread_id AND b.role = 'bot' AND b.n < m.n)
          AND NOT EXISTS (SELECT 1 FROM home_changes c WHERE c.run_id = m.run_id AND c.actor LIKE 'owner%')
          ${words === null ? '' : 'AND m.n IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?4)'}
        ORDER BY m.n`,
@@ -89,6 +88,10 @@ export function correctionsOf(
   const taught = r.prepare(
     "SELECT from_at, to_at FROM taught WHERE message_id = ? AND state IN ('open', 'asked', 'done')",
   );
+  // A common word can match the whole history. Look for the bot only in conversations with a correction,
+  // once per conversation, even when the bot has never spoken there.
+  const first = r.prepare("SELECT min(n) AS n FROM messages WHERE thread_id = ? AND role = 'bot'");
+  const firstByThread = new Map<string, number>();
   return rows.flatMap((m) => {
     const messageId = String(m['id']);
     const { words } = saidIn(messageId, JSON.parse(String(m['blocks'])) as MessageBlock[]);
@@ -98,9 +101,16 @@ export function correctionsOf(
     );
     const said = open.map((s) => words.slice(s.start, s.end));
     if (!said.some(isCorrection)) return [];
+    const threadId = String(m['thread_id']);
+    let before = firstByThread.get(threadId);
+    if (before === undefined) {
+      before = Number(first.get([threadId])?.['n'] ?? Infinity);
+      firstByThread.set(threadId, before);
+    }
+    if (Number(m['n']) <= before) return [];
     return [
       {
-        ...{ messageId, threadId: String(m['thread_id']), at: Number(m['created_at']) },
+        ...{ messageId, threadId, at: Number(m['created_at']) },
         // "No." alone says nothing, and the sentence after it says it.
         about: aboutOf(said.join(' ')),
       },

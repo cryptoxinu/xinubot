@@ -83,12 +83,19 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // How far long work has come, and what was asked for that is not built.
   ...['run_legs', 'wishes'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
+  'aims',
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],
+  // Without it work of a bot would start the bot again after a restore, as nobody knew any more that it was its own.
+  'work_behind',
+  // Without them the same bill would be told of once more, and what the owner called wrong would come back.
+  ...['finds', 'find_history'],
   // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.
   ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
+  // What was told once is not told again.
+  'noted_tries',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
@@ -109,14 +116,30 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'find_picks',
   // Every version of a document that was composed, and what it was made of: an older one can be put back.
   ...['documents', 'doc_versions'],
+  // On which device the PIN rests, who tried, and whom the owner has blocked.
+  ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
+  // What the owner ordered with a routine. It hangs on a key, which is judged each time.
+  'standing_orders',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
   // With what words a model made a picture, and what it cost. The picture lies with its card.
   'made_pictures',
 ]);
 
-/** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
-export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
+/** Of a table whose rows are deleted in the copy. */
+export interface LeftOut {
+  why: string;
+  /** The column with a file that the row holds a reference to. */
+  blob?: string;
+  /** The few rows that stay, and what of them does not. A file goes in any case. */
+  keeps?: { where: string; without: string };
+}
+export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
+  // An open app does not survive a restore: the owner opens it again with their face or finger.
+  unlock_sessions: { why: 'which apps are open now' },
+  owner_pin: {
+    why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
+  },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
   mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },
@@ -126,6 +149,13 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   doc_edits: {
     why: 'changes of files that are not ours, with their earlier versions, for a short time',
     blob: 'earlier',
+    // Keep the lines needed for a look, what a look found and which repeats were used. The earlier file and Undo stay out.
+    keeps: {
+      where: `online IS NOT NULL AND (
+        action_id IN (SELECT id FROM actions WHERE state IN ('dispatched', 'unconfirmed'))
+        OR online ->> '$.isFound' = 1 OR json_array_length(online, '$.again') > 0)`,
+      without: "earlier = NULL, online = json_set(online, '$.canUndo', json('false'))",
+    },
   },
   // After a restore a conversation reads the file again before it changes it.
   online_reads: { why: 'which files online a conversation has read, for a short time' },

@@ -1,4 +1,4 @@
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { type FileParts, knownOf } from '../files/parts.ts';
@@ -6,7 +6,8 @@ import { textOf } from '../files/read.ts';
 import type { Folder } from '../paths/folders.ts';
 import type { Resolved } from '../paths/guard.ts';
 import type { ToolContext } from '../types.ts';
-import { type CommandReport, classify } from './classify.ts';
+import { type CommandReport, type ScriptStart, classify } from './classify.ts';
+import { under } from './directories.ts';
 import type { ShellParser } from './parse.ts';
 
 export interface RunArgs {
@@ -36,7 +37,7 @@ export interface JobPlan {
   runs: Started[];
   /** Those of `runs` that came from outside. They run once the owner has seen what stands in them. */
   brought: Brought[];
-  /** The real paths of the files that came from outside. */
+  /** The real paths of the files from outside for which nobody is being asked. */
   strange: string[];
 }
 
@@ -49,34 +50,62 @@ export async function planJob(
   args: RunArgs,
   ctx: ToolContext,
 ): Promise<JobPlan> {
-  const report = classify(args.command, parse);
-  if (report.class === 'refuse') throw new XinuError('invalid_argument', report.reason);
   const mounts = mountsOf(p, args.folders ?? [], ctx.space);
   const cwd = cwdOf(p, args.cwd, mounts, ctx);
+  const starts: ScriptStart[] = [];
+  const report = classify(args.command, parse, { cwd, starts });
+  if (report.class === 'refuse') throw new XinuError('invalid_argument', report.reason);
   const root = await p.workspaces.open(ctx.runId);
   const strange = p.workspaces.untrusted(ctx.runId).map((path) => join(root, path));
   const runs = new Map<string, Started>();
-  const brought: Brought[] = [];
+  const brought = new Map<string, Brought>();
+  const followed = new Set<string>();
+  let workspace: string[] | undefined;
+  const candidates = (name: string): string[] => {
+    workspace ??= [...p.workspaces.look(ctx.runId).keys()].sort();
+    const file = basename(name).toLowerCase();
+    return workspace.filter((s) => basename(s).toLowerCase() === file).map((s) => join(root, s));
+  };
 
   /** Every file that this text starts, and those that a shell script among them starts in turn. */
-  const follow = async (text: string, said: CommandReport, depth: number): Promise<void> => {
-    const moves = parse(text).commands.some(({ words }) => /^(?:cd|pushd)$/.test(words[0]?.text ?? ''));
-    for (const start of said.starts) {
-      // After a `cd` nobody knows which folder a relative path begins at, so each one with that name counts.
-      const named = moves && !isAbsolute(start) ? strange.filter((s) => basename(s) === basename(start)) : [];
-      for (const path of named.length > 0 ? named : [resolve(cwd, start)]) {
-        const found = await startedFile(p, path, ctx.runId);
-        if (found === null || runs.has(found.at.real)) continue;
+  const follow = async (files: ScriptStart[], depth: number): Promise<void> => {
+    for (const { name, cwd: here } of files) {
+      const path = under(here, name);
+      // When only Bash knows the folder, bind every possible file to the same approval. The sandbox keeps
+      // outside candidates unreadable. A namesake elsewhere must not prevent the bot running its own file.
+      for (const candidate of path === null ? candidates(name) : [path]) {
+        const found = await startedFile(p, candidate, ctx.runId, mounts);
+        if (found === null) continue;
         const started = { path: found.name, sha256: found.sha256 };
         runs.set(found.at.real, started);
-        if (found.strange) brought.push({ ...started, bytes: found.bytes, text: found.text });
-        if (depth < DEPTH && found.script !== null)
-          await follow(found.script, classify(found.script, parse), depth + 1);
+        if (found.strange) {
+          if (path === null) {
+            if (!strange.includes(found.at.real)) strange.push(found.at.real);
+            continue;
+          }
+          brought.set(found.at.real, { ...started, bytes: found.bytes, text: found.text });
+        }
+        const key = JSON.stringify([found.at.real, here]);
+        if (depth < DEPTH && found.script !== null && !followed.has(key)) {
+          followed.add(key);
+          const nested: ScriptStart[] = [];
+          const child = classify(found.script, parse, { cwd: here, starts: nested });
+          report.opaque ||= child.opaque;
+          await follow(nested, depth + 1);
+        }
       }
     }
   };
-  await follow(args.command, report, 0);
-  return { command: args.command, report, cwd, mounts, strange, brought, runs: [...runs.values()] };
+  await follow(starts, 0);
+  return {
+    command: args.command,
+    report,
+    cwd,
+    mounts,
+    strange: strange.filter((path) => !brought.has(path)),
+    brought: [...brought.values()],
+    runs: [...runs.values()],
+  };
 }
 
 function mountsOf(p: FileParts, ids: readonly string[], space: string): Folder[] {
@@ -127,14 +156,20 @@ interface StartedFile {
   script: string | null;
 }
 /** Null for a program of the system, and for what is not there: the shell will say so. */
-async function startedFile(p: FileParts, path: string, runId: string): Promise<StartedFile | null> {
+async function startedFile(
+  p: FileParts,
+  path: string,
+  runId: string,
+  mounts: readonly Folder[],
+): Promise<StartedFile | null> {
   let at: Resolved;
   try {
     at = p.guard.resolve(path, runId);
   } catch {
     return null;
   }
-  if (at.zone === 'outside' || at.zone === 'sensitive') return null;
+  // A command has no access to a folder that only the file tools can read.
+  if (at.zone !== 'workspace' && (at.hostChoice || !mounts.some((f) => f.id === at.folderId))) return null;
   const file = await readWhole(at.real).catch(() => null);
   if (file === null) return null;
   const digest = sha256(file.data);

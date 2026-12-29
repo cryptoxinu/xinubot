@@ -436,7 +436,7 @@ export class StoredMandates implements Mandates, OfMandates {
   }
   purgeRow(t: Tx, what: 'mandate' | 'term' | 'draft', id: string, tombstoneId: string): void {
     if (what === 'mandate') purgeRow(this.#purging(t), t, id, tombstoneId);
-    else if (what === 'term') purgeTerm(this.#p, t, id);
+    else if (what === 'term') purgeTerm(this.#purging(t), t, id);
     else purgeDraft(t, id);
   }
   #purging(t: Tx): Purging {

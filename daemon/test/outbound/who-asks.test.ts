@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardRecord, QuestionCard } from '@xinu/proto';
+import { LOCK } from '../../src/unlock/open.ts';
 import { readAction } from '../../src/engine/rows.ts';
 import { WHO_WRITES } from '../../src/gateway/asked.ts';
 import { Visibility } from '../../src/gateway/private.ts';
@@ -19,9 +20,20 @@ import {
   toMira,
 } from '../support/outbound-start.ts';
 import { DEVICE } from '../support/temp-store.ts';
+import { calls, says as botSays } from '../support/loop-lab.ts';
 import { ASKED, MINE, type Question, asks, only, own, questions, says, told } from '../support/who-asks.ts';
 
 /* They ask outright who is writing, and the owner answers on the card of that question (R-547, point 6). */
+
+test('who.answer: a reply from a closed app waits on its draft', async (t) => {
+  const { x } = await asks(t);
+  t.mock.property(LOCK, 'open', true);
+  says(x, MINE);
+  await x.wait(UNDO_MS + 1);
+  assert.deepEqual(x.service.texts(), []);
+  assert.equal(own(x).state, 'open');
+  assert.match(told(x).join(), /app was closed/);
+});
 
 test('who.answer: what the owner types goes to who asked, as they typed it, and the draft of the bot stays', async (t) => {
   const { x, d, write } = await asks(t);
@@ -64,6 +76,64 @@ test('who.answer: what the owner types goes to who asked, as they typed it, and 
   });
 });
 
+test('who.own_words: what they typed needs no other word of theirs, and nobody is asked for one', async (t) => {
+  const { x } = await asks(t);
+  const ownerOrder = x.port('ownerOrder');
+  const before = ownerOrder.of.bind(ownerOrder);
+  t.after(() => {
+    ownerOrder.of = before;
+  });
+  let asked = 0;
+  ownerOrder.of = () => {
+    asked += 1;
+    return Promise.resolve({ answer: 'not' });
+  };
+  says(x, MINE);
+  await x.wait(1);
+  await x.wait(UNDO_MS);
+  assert.deepEqual([x.service.texts(), own(x).state, asked], [[MINE], 'sent', 0]);
+});
+
+for (const became of ['undone', 'held', 'sent'] as const)
+  test(`who.later: an answer that was ${became} keeps no later draft of the bot back`, async (t) => {
+    const { x, d, talk, write } = await asks(t);
+    if (became === 'held') x.channel.can = 'host_locked';
+    says(x, MINE);
+    await x.wait(1);
+    if (became === 'undone') await x.tap(own(x), { action: 'undo', actionId: own(x).actionId });
+    if (became === 'sent') await x.wait(UNDO_MS);
+    x.channel.can = 'ok';
+    const mine = own(x);
+    assert.equal(mine.state, became === 'sent' ? 'sent' : 'open');
+    // Only the answer is there: the draft of before has run out.
+    x.tx((tx) => tx.prepare("UPDATE drafts SET state = 'expired' WHERE id = ?").run([d.id]));
+    const gone = x.service.done.length;
+    // It stands there as they typed it, or they have written there themself since.
+    const text = became === 'sent' ? MINE.replaceAll(/ +/g, '\n') : 'It is me.';
+    talk.messages.push({ id: 'm3', from: null, at: x.clock.now(), text });
+    if (became === 'sent') {
+      // A run in which the owner says nothing, as one that begins by itself.
+      const args = { op: 'draft', ...IF_ALLOWED, thread: { ...d.context.thread } };
+      const news = { type: 'text' as const, text: 'The plan is ready.', inputKind: 'pasted' as const };
+      const run = x.tell(
+        x.chat({ space: 'work' }),
+        [news],
+        calls({ name: 'draft_message', args }),
+        botSays('Done.'),
+      );
+      // Unlike write(), a direct run does not advance the clock through the bot's undo time.
+      await Promise.all([run, soon(x, 'the later draft has gone', () => x.service.done.length > gone)]);
+    } else await write();
+    const next = x.drafts().at(-1);
+    assert.ok(next !== undefined && next.id !== mine.id && next.id !== d.id);
+    assert.deepEqual(
+      [next.state, x.service.done.length - gone],
+      ['sent', 1],
+      String(x.card(next).body.notSent),
+    );
+    assert.equal(x.now(mine).state, mine.state);
+  });
+
 test('who.answer: asked in a talk that the draft does not name, it is answered in that talk', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
@@ -80,7 +150,7 @@ test('who.answer: asked in a talk that the draft does not name, it is answered i
 test('who.answer: of several in a thread the one who asked gets it, whether the draft goes to them or not', async (t) => {
   const ANN = 'ann@holt.example';
   for (const copied of [[{ handle: ANN, kind: 'cc' }], []]) {
-    const { x, thread, talk } = await withThread(t, [MIRA, ANN]);
+    const { x, thread, talk } = await withThread(t, [ANN]);
     x.person({ name: 'Ann Holt', handles: [ANN], audience: 'customer' });
     talk.messages.push({ id: 'm2', from: ANN, at: x.clock.now(), text: ASKED });
     // Mira has written since, and has asked nothing of the kind.

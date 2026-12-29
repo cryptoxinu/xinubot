@@ -283,7 +283,8 @@ export function browserTool(p: BrowserToolParts): Tool {
     }
     const { outline, ...rest } = s;
     const at = { url: s.url, title: s.title, retrievedAt: ctx.clock.now() };
-    const [source] = /^https?:/.test(s.url) ? ((await p.citations()?.mark(ctx.runId, [at])) ?? []) : [];
+    const marks = /^https?:/.test(s.url) ? p.citations()?.mark(ctx.runId, [at], ctx.stepId) : undefined;
+    const [source] = (await marks) ?? [];
     const said = {
       ...facts,
       ...(source === undefined ? {} : { source }),
@@ -398,7 +399,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       const { name, size, mediaType, sha256: digest } = f;
       const out = result(labels, { path, name, size, mediaType, sha256: digest });
       if (ctx.approved === undefined) return out;
-      return { ...out, receipt: { level: 'submitted', ref: { sha256: digest }, at: ctx.clock.now() } };
+      // The whole file is here, and this is the digest of what is here.
+      return { ...out, receipt: { level: 'read_back', ref: { sha256: digest }, at: ctx.clock.now() } };
     } finally {
       await rm(f.path, { force: true });
     }
@@ -407,7 +409,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   return {
     name: BROWSER_TOOL,
     description:
-      "For what web_fetch cannot read, and to act on sites by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. The last press of an order or signature is the owner's.",
+      'Read beyond web_fetch. Act by outline refs. With account, follow links as owner. Cite source. Only the owner confirms orders or signs.',
     load: 'always',
     operations: {
       open: {
@@ -420,7 +422,8 @@ export function browserTool(p: BrowserToolParts): Tool {
           if (isHttp(url)) return 'external_effect';
           return account === undefined || isOwn(account, url, ctx) ? 'read' : 'external_effect';
         },
-        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', waits: true },
+        ...{ timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
       },
       snapshot: {
         schema: object({ tab: id, ref: REF, offset: { type: 'integer', minimum: 0 } }, ['tab']),
@@ -429,7 +432,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       act: {
         schema: object({ tab: id, snapshotId: id, action: ACTION }, ['tab', 'snapshotId', 'action']),
         effect: (args, ctx) => effectOf('act', args, ctx),
-        ...{ labels: 'per_result', waits: true, timeoutMs: ACT_MS, maxChars: MOST_CHARS },
+        // Of a page only its controls say it, by what they are called.
+        ...{ deletes: 'by_call', labels: 'per_result', waits: true, timeoutMs: ACT_MS, maxChars: MOST_CHARS },
       },
       screenshot: {
         schema: object({ tab: id, snapshotId: id, ref: REF }, ['tab']),
@@ -438,7 +442,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       download: {
         schema: object({ tab: id, snapshotId: id, ref: REF }, ['tab', 'snapshotId', 'ref']),
         effect: (args, ctx) => effectOf('download', args, ctx),
-        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
       },
       close: {
         schema: object({ tab: id }, ['tab']),

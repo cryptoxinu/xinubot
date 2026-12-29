@@ -4,12 +4,22 @@ import type { Effect, Json, JsonObject, Subject } from '@xinu/proto';
 import type { Action } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
+import { isTrash } from '../../policy/trash.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
-import { type EditArgs, type WriteArgs, makeChange, planChange, targetOfChange } from './change.ts';
+import {
+  type Change,
+  type EditArgs,
+  type WriteArgs,
+  makeChange,
+  planChange,
+  targetOfChange,
+} from './change.ts';
 import { presentAt } from './safe-write.ts';
 import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
 import { type FileParts, bytes, isFree, isUnopened, provably, textAt } from './parts.ts';
+import { lossIn } from './loss.ts';
+import { textOf } from './read.ts';
 import {
   type MoveArgs,
   type TrashArgs,
@@ -45,19 +55,23 @@ const SCHEMAS: Record<string, JSONSchema> = {
     },
     ['path', 'edits', 'expectedSha256'],
   ),
-  move: object(
-    {
-      from: path,
-      to: path,
-      pairs: {
-        type: 'array',
-        minItems: 1,
-        maxItems: 100,
-        items: object({ from: path, to: path }, ['from', 'to']),
+  move: {
+    ...object(
+      {
+        from: path,
+        to: path,
+        pairs: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 100,
+          items: object({ from: path, to: path }, ['from', 'to']),
+        },
       },
-    },
-    [],
-  ),
+      [],
+    ),
+    // The local validator checks completeness. Only moves() can compare the two spellings.
+    anyOf: [{ required: ['from', 'to'] }, { required: ['pairs'] }],
+  },
   trash: object({ paths: { type: 'array', items: path, minItems: 1, maxItems: 100 } }, ['paths']),
 };
 
@@ -81,6 +95,13 @@ export function folderSubjects(target: JsonObject): Subject[] {
 export function touchedBy(target: JsonObject): string[] {
   const { path: one, from, to, paths } = target;
   return [one, from, to, ...(Array.isArray(paths) ? paths : [])].filter((x) => typeof x === 'string');
+}
+
+/** What a write leaves of a file of the owner. In the workspace nothing is theirs. */
+function lossOf({ at, before, next }: Change): boolean | undefined {
+  if (before === null || at.inWorkspace !== undefined) return false;
+  const was = textOf(before.data);
+  return was === null ? true : lossIn(was, new TextDecoder().decode(next));
 }
 
 /** Changes files in the workspace freely, and in a folder of the owner when it is allowed (rules 10 to 13). */
@@ -112,6 +133,7 @@ export function filesWriteTool(p: FileParts): Tool {
           ...own,
           ...aimed(batch.target),
           payload: bytes(batch.says),
+          deletes: batch.deletes,
           keepsEarlier: true,
           ...(batch.plain ? { plain: true } : { trashes: move.pairs.length }),
           ...(batch.starts === undefined ? {} : { starts: batch.starts }),
@@ -125,6 +147,8 @@ export function filesWriteTool(p: FileParts): Tool {
         // Out of a folder of the owner, a large one counts as one to the Trash does (R-535).
         ...(m.from.inWorkspace === undefined && !m.isCopy ? { trashes: m.files } : {}),
         ...(m.starts === undefined ? {} : { starts: m.starts }),
+        // What is put into a Trash is deleted to its owner, whatever this is called.
+        deletes: m.to.inWorkspace === undefined && isTrash(m.to.real),
       };
     }
     if (op === 'trash') {
@@ -134,6 +158,7 @@ export function filesWriteTool(p: FileParts): Tool {
         ...{ ...common, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
         ...(t.isKept ? { keepsEarlier: true } : {}),
         ...(t.all.some(isUnopened) ? EACH_TIME : {}),
+        deletes: isOutside,
         ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
         payload: bytes(
           `Move to the Trash, ${t.files} files and folders in all:\n${t.all.map((r) => r.real).join('\n')}`,
@@ -141,9 +166,11 @@ export function filesWriteTool(p: FileParts): Tool {
       };
     }
     const c = await planChange(p, args as WriteArgs | EditArgs, ctx);
+    const deletes = lossOf(c);
     return {
       ...{ ...common, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
       ...(c.isKept ? { keepsEarlier: true } : {}),
+      ...(deletes === undefined ? {} : { deletes }),
       ...(c.isPlain ? { plain: true } : {}),
       ...(isUnopened(c.at) ? EACH_TIME : {}),
       ...(c.starts === undefined ? {} : { starts: c.starts }),
@@ -153,14 +180,17 @@ export function filesWriteTool(p: FileParts): Tool {
   const operations = Object.fromEntries(
     Object.entries(SCHEMAS).map(([op, schema]): [string, Operation] => [
       op,
-      { schema, effect, reach: 'own', labels: { readsPrivate: false, returnsUntrusted: false } },
+      {
+        ...{ schema, effect, reach: 'own', deletes: 'by_call' },
+        labels: { readsPrivate: false, returnsUntrusted: false },
+      },
     ]),
   );
 
   return {
     name: 'files_write',
     description:
-      'Edit workspace or open folders. Read for sha256 first. Move from/to or pairs of files. Moving into your workspace copies.',
+      'Edit workspace or open folders. Read for sha256. Move from/to or pairs. Moves into workspace make copies.',
     load: 'always',
     operations,
     async run(op, args, ctx): Promise<ToolResult> {

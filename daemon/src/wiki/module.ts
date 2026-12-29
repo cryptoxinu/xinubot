@@ -4,6 +4,7 @@ import { eventFeed, nextEvent, peopleOn } from './feeds/event.ts';
 import { mailFeed } from './feeds/mail.ts';
 import { slackFeed } from './feeds/slack.ts';
 import { telegramFeed } from './feeds/telegram.ts';
+import { textFeed } from './feeds/text.ts';
 import type { CalendarEvent } from '../connectors/calendar/index.ts';
 import { sameHandle } from '../connectors/shared/handles.ts';
 import { type MaskSecrets, masker } from '../connectors/shared/mask.ts';
@@ -48,10 +49,10 @@ export function wikiModule(): DaemonModule {
   return {
     name: 'wiki',
     core: false,
-    requires: ['homeRepo', 'budget', 'toolRegistry', 'redactor', 'policy'],
+    requires: ['homeRepo', 'budget', 'toolRegistry', 'redactor', 'policy', 'purger', 'promptSources'],
     wants: [
-      ...(['memoryService', 'purger', 'people', 'modelClient', 'promptSources', 'fetchPage'] as const),
-      ...(['mail', 'slack', 'telegram', 'calendar'] as const),
+      ...(['memoryService', 'people', 'modelClient', 'fetchPage'] as const),
+      ...(['mail', 'slack', 'telegram', 'texts', 'calendar'] as const),
     ],
     wire(h) {
       begin = wire(h, {
@@ -204,6 +205,7 @@ function feedsOf(h: Host): () => readonly WikiFeed[] {
     mail: mailFeed(() => h.port('mail').connector, mask),
     slack: slackFeed(() => h.port('slack').connector, h.clock),
     telegram: telegramFeed(() => h.port('telegram').connector, mask),
+    texts: textFeed(() => h.port('texts').connector, mask),
     calendar: eventFeed(() => h.port('calendar').connector),
   };
   return () =>

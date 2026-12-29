@@ -119,6 +119,23 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// They were told that it is down, and not yet that it works again.
   public var alarmRung: Bool?
 
+  /// The version of macOS under which a test text was seen to leave.
+  public var textsProvenOn: String?
+  /// Whether the owner turned sending on, and it was proven under this version of macOS.
+  func textsLeave(on build: String) -> Bool {
+    switches.contains(Switches.texting) && textsProvenOn == build
+  }
+  /// Recorded before hand-over, by action: a day if seen to leave, otherwise eight days.
+  public var textsSent: [String: SentText]?
+  /// The action alone prevents a second send. Only the message id lets us check the outcome.
+  public struct SentText: Codable, Sendable, Equatable {
+    public var at: Int
+    /// What Messages calls it, once its row was seen.
+    public var id: String?
+    /// When it was seen to have left.
+    public var sentAt: Int?
+  }
+
   /// The record that this installation stands on, where the computer is another person's. No other will do (R-242).
   public var binding: Binding?
   /// The build that the owner has signed for and that the operator may put in place (R-254).

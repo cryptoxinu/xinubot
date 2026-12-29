@@ -20,6 +20,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'problem',
     'prompt',
     'question',
+    'quote',
     'reason',
     'recipients',
     'reference',
@@ -178,7 +179,9 @@ export function inContent(value: Json, visitor: Visitor, whole: Whole = null): J
     const out = Object.fromEntries(
       Object.entries(v).map(([key, inner]): [string, Json] => {
         if (typeof inner === 'string' && (NAMES_A_KIND.has(key) || ours.includes(key))) return [key, inner];
-        const isWhole = WHOLE.has(key) || WHOLE.has(`${name}.${key}`);
+        // On a find, lines are notes for a meeting. Elsewhere they can be a count or a signed preview.
+        const meetingNotes = key === 'lines' && 'findId' in v;
+        const isWhole = meetingNotes || WHOLE.has(key) || WHOLE.has(`${name}.${key}`);
         const below = whole ?? (key === 'args' ? 'args' : isWhole ? 'all' : null);
         return [whole === 'args' ? its.key(key) : key, go(inner, key, below, its)];
       }),

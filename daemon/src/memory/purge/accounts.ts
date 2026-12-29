@@ -29,6 +29,8 @@ export const WITHOUT_WORDS = [
   // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
   // the waiting run falls to its chain.
   ...['plan_leaves', 'plan_turns', 'plan_waits'],
+  // By it the lines of "Who tried" are found, so it goes after them (`letGoOfTries`).
+  'noted_tries',
   // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
   ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
 ];
@@ -69,6 +71,13 @@ export function letGoOfInvitations(t: Tx, accounts: readonly string[]): void {
     t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([ids]);
   t.prepare("DELETE FROM way_marks WHERE state = 'looked' AND key IN (SELECT value FROM json_each(?))").run([
     ids,
+  ]);
+}
+
+/** Which mails, messages and files of these accounts were noted as tries. The lines that they led to are gone by now. */
+export function letGoOfTries(t: Tx, accounts: readonly string[]): void {
+  t.prepare('DELETE FROM noted_tries WHERE account_id IN (SELECT value FROM json_each(?))').run([
+    JSON.stringify(accounts),
   ]);
 }
 

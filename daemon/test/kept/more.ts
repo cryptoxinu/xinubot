@@ -4,11 +4,14 @@ import { sha256Hex } from '@xinu/proto/signing';
 import {
   validateComputerChanged,
   validateComputerInfo,
+  validateFindStateAnswer,
   validateNoticeCard,
   validateReadyDone,
   validateSecondOpinionAsked,
 } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { Finds } from '../../src/finders/book.ts';
+import { BILL } from '../finders/support/lab.ts';
 import { switchOff, withSteps } from '../health-days/support/lab.ts';
 import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
@@ -22,7 +25,7 @@ import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
 import { RENAMES } from './parts/views.ts';
-import { type Said, allEvents } from './said.ts';
+import { NO_LOCK, type Said, allEvents } from './said.ts';
 import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
@@ -46,6 +49,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
+  ...{ 'POST /lock/unlock': NO_LOCK, 'POST /lock/pin': NO_LOCK, 'POST /lock/requests/{id}': NO_LOCK },
   'POST /accounts/{id}/x-looked': 'only for an account at X, and here there is none',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
@@ -105,6 +109,22 @@ async function doesMore(w: World): Promise<void> {
   const soul = 'bots/travel/SOUL.md';
   const steps: Record<string, () => Promise<unknown>> = {
     ledger: () => phone.call('POST', '/sync/ledger', { entries: [] }),
+    async noticing() {
+      // No mailbox is connected here. Offer one bill after packing, then answer it as the phone does.
+      const finds = new Finds(d.host);
+      const now = d.host.clock.now();
+      const day = 24 * 60 * 60_000;
+      const bill = { ...BILL, showsAt: now, clock: now + 10 * day, endsAt: now + 24 * day };
+      assert.equal(
+        d.store.tx((t) => finds.offer(t, bill)),
+        'made',
+      );
+      const id = only("SELECT id FROM finds WHERE kind = 'bill'");
+      const answer: unknown = await phone.change('POST', `/finds/${id}/state`, { state: 'dismissed' });
+      assert.ok(validateFindStateAnswer(answer));
+      assert.deepEqual([answer.find.id, answer.find.state], [id, 'dismissed']);
+      assert.deepEqual(await phone.change('POST', '/finds/noticing', { on: false }), { on: false });
+    },
     async computer() {
       const path = `/computers/${SCREEN}`;
       const asleep = await phone.change('POST', `${path}/stop`);

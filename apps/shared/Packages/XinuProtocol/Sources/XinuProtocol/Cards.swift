@@ -29,9 +29,10 @@ public enum CardKind: OpenEnum {
   case redactReview
   case fileHandoff
   case document
+  case find
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call, .redactReview, .fileHandoff, .document]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call, .redactReview, .fileHandoff, .document, .find]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -62,6 +63,7 @@ public enum CardKind: OpenEnum {
     case "redact_review": self = .redactReview
     case "file_handoff": self = .fileHandoff
     case "document": self = .document
+    case "find": self = .find
     default: self = .unknown(rawValue)
     }
   }
@@ -95,6 +97,7 @@ public enum CardKind: OpenEnum {
     case .redactReview: "redact_review"
     case .fileHandoff: "file_handoff"
     case .document: "document"
+    case .find: "find"
     case .unknown(let value): value
     }
   }
@@ -693,6 +696,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var grantMaySend: Bool
   public var undoUntil: Millis?
   public var held: Bool?
+  public var ordered: Bool?
   public var handoff: Handoff?
   public var settles: Settles?
   public var canSend: CanSend?
@@ -709,7 +713,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, x: DraftOnX? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, facts: [DraftFact]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, ordered: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, x: DraftOnX? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, facts: [DraftFact]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -728,6 +732,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.grantMaySend = grantMaySend
     self.undoUntil = undoUntil
     self.held = held
+    self.ordered = ordered
     self.handoff = handoff
     self.settles = settles
     self.canSend = canSend
@@ -791,10 +796,11 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
   public var choices: [ApprovalDecision]
   public var grant: GrantBody?
   public var covers: [GrantSwitch]
+  public var ordered: Bool?
   public var selection: MandateOffer?
   public var vault: VaultUseShown?
 
-  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil, vault: VaultUseShown? = nil) {
+  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], ordered: Bool? = nil, selection: MandateOffer? = nil, vault: VaultUseShown? = nil) {
     self.actionId = actionId
     self.summary = summary
     self.target = target
@@ -813,6 +819,7 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
     self.choices = choices
     self.grant = grant
     self.covers = covers
+    self.ordered = ordered
     self.selection = selection
     self.vault = vault
   }
@@ -1587,10 +1594,11 @@ public enum NoticeAction: OpenEnum {
   case lookAgain
   case notThere
   case notDone
+  case iKnowThem
   case readCodes
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone, .readCodes]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone, .iKnowThem, .readCodes]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1612,6 +1620,7 @@ public enum NoticeAction: OpenEnum {
     case "look_again": self = .lookAgain
     case "not_there": self = .notThere
     case "not_done": self = .notDone
+    case "i_know_them": self = .iKnowThem
     case "read_codes": self = .readCodes
     default: self = .unknown(rawValue)
     }
@@ -1637,6 +1646,7 @@ public enum NoticeAction: OpenEnum {
     case .lookAgain: "look_again"
     case .notThere: "not_there"
     case .notDone: "not_done"
+    case .iKnowThem: "i_know_them"
     case .readCodes: "read_codes"
     case .unknown(let value): value
     }
@@ -1795,7 +1805,7 @@ public struct NoticeCodes: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1817,10 +1827,13 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     case lostDevice
     case vaultTurnOn
     case vaultUnseen
+    case closedRequests
+    case attempts
+    case routines
     case wiki
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultUnseen, .wiki]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultUnseen, .closedRequests, .attempts, .routines, .wiki]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1833,6 +1846,9 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case "lost_device": self = .lostDevice
       case "vault_turn_on": self = .vaultTurnOn
       case "vault_unseen": self = .vaultUnseen
+      case "closed_requests": self = .closedRequests
+      case "attempts": self = .attempts
+      case "routines": self = .routines
       case "wiki": self = .wiki
       default: self = .unknown(rawValue)
       }
@@ -1849,6 +1865,9 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case .lostDevice: "lost_device"
       case .vaultTurnOn: "vault_turn_on"
       case .vaultUnseen: "vault_unseen"
+      case .closedRequests: "closed_requests"
+      case .attempts: "attempts"
+      case .routines: "routines"
       case .wiki: "wiki"
       case .unknown(let value): value
       }
@@ -2319,6 +2338,70 @@ public struct HouseCard: Codable, Sendable, Equatable {
     self.undo = undo
     self.ask = ask
     self.taintSource = taintSource
+  }
+}
+
+/// Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.
+public struct FindCard: Codable, Sendable, Equatable {
+  public var findId: NoticedId
+  public var kind: NoticedKind
+  public var title: String
+  public var why: String
+  public var quote: String?
+  public var lines: [String]?
+  public var clock: Millis?
+  public var from: [NoticedSource]
+  public var prepared: [NoticedPrepared]
+  public var choices: [NoticedChoice]
+  public var extra: [NoticedChoice]?
+  public var more: [More]
+
+  public init(findId: NoticedId, kind: NoticedKind, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More]) {
+    self.findId = findId
+    self.kind = kind
+    self.title = title
+    self.why = why
+    self.quote = quote
+    self.lines = lines
+    self.clock = clock
+    self.from = from
+    self.prepared = prepared
+    self.choices = choices
+    self.extra = extra
+    self.more = more
+  }
+
+  public enum More: OpenEnum {
+    case later
+    case notRight
+    case less
+    case openSource
+    case undo
+    case unknown(String)
+
+    public static let known: [Self] = [.later, .notRight, .less, .openSource, .undo]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "later": self = .later
+      case "not_right": self = .notRight
+      case "less": self = .less
+      case "open_source": self = .openSource
+      case "undo": self = .undo
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .later: "later"
+      case .notRight: "not_right"
+      case .less: "less"
+      case .openSource: "open_source"
+      case .undo: "undo"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -4443,6 +4526,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case redactReview(RedactReviewCard)
     case fileHandoff(FileHandoffCard)
     case document(DocumentCard)
+    case find(FindCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -4474,6 +4558,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .redactReview: "redact_review"
       case .fileHandoff: "file_handoff"
       case .document: "document"
+      case .find: "find"
       case .unknown(let tag, _): tag
       }
     }
@@ -4534,6 +4619,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "redact_review": self.body = .redactReview(try values.decode(RedactReviewCard.self, forKey: .body))
     case "file_handoff": self.body = .fileHandoff(try values.decode(FileHandoffCard.self, forKey: .body))
     case "document": self.body = .document(try values.decode(DocumentCard.self, forKey: .body))
+    case "find": self.body = .find(try values.decode(FindCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -4577,6 +4663,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .redactReview(let value): try values.encode(value, forKey: .body)
     case .fileHandoff(let value): try values.encode(value, forKey: .body)
     case .document(let value): try values.encode(value, forKey: .body)
+    case .find(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

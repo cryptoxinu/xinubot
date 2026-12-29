@@ -197,6 +197,9 @@ a folder or a permission, and the newer one takes the place of the one before; o
 
 ### L42d: replies inside their thread
 
+What is built of this is R-731: one conversation that a bot goes on answering, on one signed sheet (`daemon/src/answering/`,
+off by its switch). It comes before what stands below wherever the two differ.
+
 | Rule | |
 |---|---|
 | 35 | **A context of its own.** L13b prepares the reply in a fresh context for that message, with the owner's request and inputs of rule 37. Each input is recorded on the draft as a `ReplySource` with the audience that could see it; a summary, a brief or a hand-off carries the sources of what it was made from. |
@@ -206,6 +209,10 @@ a folder or a permission, and the newer one takes the place of the one before; o
 | 39 | **One delayed release.** An eligible reply becomes an action that waits the undo time, for attended and unattended runs alike, and is in "Done for you" at once with its text, recipients, thread, reason and Undo. A text keeps its helper term as authority. At release, in the dispatch transaction, `replyEligible` runs again on fresh facts: recipients, binding, members, a newer message or an answer by the owner in the thread, the owner's choices, the device kind of the run. Then `send.replies_per_day` is counted, once for the owner. With the undo time at 0 it goes at once. After a kill or a pause it is an ordinary draft again. |
 | 40 | **A failed point** gives one draft whose first line names it. Zero in `send.replies_per_day` fails with `off`; a signed term for the thread still sends, and "always ask" still asks. |
 | 41 | **Done for you.** `GET /activity` lists acts done unasked: what, to whom, under which rule or term, the state (waiting, sent and not confirmed, confirmed) and Undo while it lasts. A device sees an entry only if it may see the thread. The morning card has one line with the count. No push, unless the mandate's report is `each`; such a push is asked of L91a's one function, so quiet hours and the daily cap hold for it. "Never send without showing me" and "at most five a day", said in a chat, make the bot propose `send.replies_per_day` at 0 or at that number as a `rule` (the built proposals). It is stricter than before (`loosenedBy` names nothing), so one tap accepts it and no signature is asked; a higher number is a signed change as ever. No screen has to be opened for it. |
+
+As built (R-667): the wait with Undo before any message that a bot sends by itself, the number `send.replies_per_day`, and
+the list. Not built: `replyEligible`, so a reply that a bot writes after it has read something from outside still asks; the
+proposal from words in a chat (the number stands in Rules); and the push of a mandate whose report is `each`.
 
 ### L42e: does as told
 

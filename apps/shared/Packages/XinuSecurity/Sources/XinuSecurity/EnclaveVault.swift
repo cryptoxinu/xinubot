@@ -195,6 +195,17 @@ public struct EnclaveVault: KeyVault {
       opener: try Self.opener(vault, opening))
   }
 
+  public func look(_ ref: KeyRef, reason: String) async throws -> any KeptLook {
+    let approval = try approvalKey(ref)
+    let context = try await Owner.asked(try Self.presence(), .useKeySign, prompt(reason))
+    // From here on it may fail, and it may not ask.
+    context.interactionNotAllowed = true
+    return EnclaveLook(
+      context: context,
+      signer: try SecureEnclave.P256.Signing.PrivateKey(
+        dataRepresentation: approval, authenticationContext: context))
+  }
+
   private static func opener(_ sealed: Data, _ context: LAContext? = nil) throws
     -> SecureEnclave.P256.KeyAgreement.PrivateKey
   {
@@ -296,6 +307,21 @@ private struct EnclaveGesture: OwnerGesture {
   }
 }
 
+/// The context is set up before it comes here, and after that it is only ended.
+private struct EnclaveLook: KeptLook, @unchecked Sendable {
+  let context: LAContext
+  let signer: SecureEnclave.P256.Signing.PrivateKey
+  var keyId: String { base64url(Data(SHA256.hash(data: signer.publicKey.x963Representation))) }
+
+  func sign(_ bodies: [SignedBody]) throws -> [String] {
+    try bodies.map {
+      base64url(try signer.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
+    }
+  }
+
+  func end() { context.invalidate() }
+}
+
 private enum Owner {
   static func asked(
     _ access: SecAccessControl, _ operation: LAAccessControlOperation, _ reason: String
@@ -309,6 +335,7 @@ private enum Owner {
     } catch let error as LAError {
       switch error.code {
       case .userCancel, .appCancel, .systemCancel: throw KeyVaultError.cancelled
+      case .authenticationFailed: throw KeyVaultError.notRecognised
       case .biometryNotEnrolled: throw KeyVaultError.approvalKeyDead
       case .biometryNotAvailable, .biometryLockout: throw KeyVaultError.sensorResting
       // A keyboard with the sensor is not paired with this Mac, or is off. An iPhone has no name for either.

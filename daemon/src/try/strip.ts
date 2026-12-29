@@ -11,6 +11,7 @@ import { TRY_WANTED, forgottenIn } from './wanted.ts';
  * (R-569, the third wall). A table with such a column that is not here fails `try.stripped`.
  */
 export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
+  unlock_sessions: { why: 'an opening of the real app belongs to that installation alone' },
   push_tokens: { why: 'the addresses to which notices go' },
   pushes: { why: 'notices that are on their way' },
   alarms: { why: 'alarms the real daemon has set on a phone, for which the usual reminder is left out' },

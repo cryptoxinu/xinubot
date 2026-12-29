@@ -34,7 +34,7 @@ WITH acts AS (
     'hand', NULL, NULL, NULL, NULL, 'draft_message', 'send', c.body -> 'target', nullif(c.body ->> 'text','')
     FROM handoffs h JOIN drafts d ON d.id = h.draft_id LEFT JOIN cards c ON c.id = coalesce(
       (SELECT s.id FROM cards s WHERE s.kind='draft' AND s.body ->> '$.settles.handoffId'=h.id
-        AND s.body ->> 'rev'=h.rev AND s.body ->> 'draftId'=h.draft_id ORDER BY s.id DESC LIMIT 1),
+        AND s.body ->> 'rev'=h.rev AND s.body ->> 'draftId'=h.draft_id ORDER BY s.rowid DESC LIMIT 1),
       CASE WHEN d.rev=h.rev THEN d.card_id END) AND c.body ->> 'rev'=h.rev
     WHERE h.state IN ('reported','seen','unknown') AND d.target ->> 'purged' IS NULL AND d.text_blob NOT LIKE 'purged:%'
 ), history AS (

@@ -2,7 +2,7 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import { ownerZone } from '../../engine/zone.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { dayIn } from '../dates.ts';
-import { NONE_VALUE, factOf } from '../ledger.ts';
+import { NONE_VALUE, factOf, inDoubt } from '../ledger.ts';
 import { placeIn } from '../pass/evidence.ts';
 import { ownWords, sentencesOf } from '../pass/own-words.ts';
 import { spoken } from '../predicates.ts';
@@ -20,6 +20,8 @@ interface Group {
   ids: ReadonlySet<string>;
   ties: Tie[];
   questions: Question[];
+  /** Those that hold again only because what had ended them was forgotten. */
+  doubted: ReadonlySet<string>;
 }
 type Where = Pick<RecallQuery['ctx'], 'bot' | 'space'>;
 /** One thing that was said, with the moment. What waits for an answer is no row yet. */
@@ -76,8 +78,9 @@ function groupsOf(r: Reader, refs: readonly string[], isNow: boolean): Group[] {
     .map((ids) => ({
       ...{ ids, ties: tiesOf(r, [...ids]) },
       questions: questions.filter((x) => rowsOf(x).some((f) => ids.has(f.id))),
+      doubted: inDoubt(r, [...ids]),
     }))
-    .filter((g) => g.ties.length + g.questions.length > 0);
+    .filter((g) => g.ties.length + g.questions.length + g.doubted.size > 0);
 }
 
 function asOne(
@@ -161,7 +164,7 @@ function asOne(
       .map(({ f }): Labels => labelled(f.labels, f.space, f.sensitive))
       .reduce(unionLabels, item.labels),
     sensitivity: others.some((x) => x.f.sensitive) ? 'sensitive' : item.sensitivity,
-    ...(last !== undefined || all.length > 1 || told === undefined
+    ...(last !== undefined || all.length > 1 || told === undefined || g.doubted.has(told.ref)
       ? {
           unsettled: {
             ...(last === undefined

@@ -7,10 +7,13 @@ import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { unionLabels } from '../store/tx.ts';
+import type { ClaimState } from './claims.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { cardPart } from './ports.ts';
 import { statedOf } from './stated.ts';
+import { isOwners, lastEvent } from './owner-acts.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { sayWhatWaits } from './who-waits.ts';
@@ -18,12 +21,11 @@ import { without } from './without.ts';
 
 /** Seven days from the last edit (contracts, section 11). */
 export const KEEPS_FOR = 7 * 86_400_000;
-/** The owner has had a hand in it on its card, so what it says is theirs: no bot is told of it, and only they send it. */
-export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): boolean =>
-  context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
+export { isOwners };
 /** A bot is to send it by itself, and it waits for the owner alone: for their word on who writes, or in a talk of theirs. */
 export const isHeld = ({ context: c }: Pick<Draft, 'context'>): boolean =>
-  c.toGo !== undefined && (c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
+  c.toGo !== undefined &&
+  (c.toGo.closed !== undefined || c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
@@ -76,8 +78,12 @@ export interface Drafts {
     file: StoredFile,
     labels: Labels,
   ): { rev: number };
+  /** Tells the other parts first, which may refuse it. The draft as they leave it: a send that waited is taken back. */
+  changes(t: Tx, d: Draft, change: Change): Draft;
   /** The owner has switched sending on for this account: what met the switch at its last try can be tried again. */
   mayGoAgain(t: Tx, accountId: string): void;
+  /** Ends a held draft after the owner answered its thread elsewhere. */
+  withdraw(t: Tx, d: Draft): void;
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */
   purge(t: Tx, id: string, tombstoneId: string): void;
   /** In `wire`: runs in the transaction of the change. What it throws refuses the change. */
@@ -407,16 +413,15 @@ export class StoredDrafts implements Drafts {
   }
   /**
    * Two drafts for one conversation know of each other, and one alone knows of none. One that is held stands in the way of no
-   * other: each was to go. Nor does the owner's own answer keep the ones that wait for it.
+   * other: each was to go. What the owner has typed to who asked for them is no other text for the same thing.
    */
   #relate(t: Tx, d: Draft, include = isAlive(d.state)): Draft {
-    const peers = this.others(t, d);
+    const isTyped = (x: Draft): boolean => x.context.ownAnswer !== undefined;
+    const peers = isTyped(d) ? [] : this.others(t, d).filter((o) => !isTyped(o));
     const group = include ? [d, ...peers] : peers;
     let mine = d;
     for (const one of group) {
-      const other = group.find(
-        (o) => o.id !== one.id && !isHeld(o) && !(isHeld(one) && o.context.ownAnswer !== undefined),
-      );
+      const other = group.find((o) => o.id !== one.id && !isHeld(o));
       const text =
         other === undefined
           ? undefined
@@ -467,6 +472,23 @@ export class StoredDrafts implements Drafts {
     return this.read(t, d.id);
   }
 
+  /** The owner has stopped a run: what it wrote and nobody sent, they have stopped with it (rule 32). */
+  stopped(t: Tx, runId: string): void {
+    t.prepare(
+      `UPDATE drafts SET context = json_set(context, '$.acted', ?1)
+       WHERE state IN ('open', 'prepared')
+         AND (run_id = ?2 OR context ->> '$.step' IN (SELECT id FROM steps WHERE run_id = ?2))`,
+    ).run([lastEvent(t), runId]);
+  }
+
+  withdraw(t: Tx, d: Draft): void {
+    const now = this.changes(t, d, 'discard');
+    const context = without(now.context, 'toGo', 'notSent', 'canSend', 'copies');
+    const ended = { ...now, context, state: 'discarded' as const, rev: now.rev + 1 };
+    const { body } = this.save(t, ended, { card: 'later' });
+    t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: null });
+  }
+
   /** Those that nobody has touched for a week. Of one that is with the owner nobody knows whether it went (R-130). */
   expire(t: Tx): number {
     const now = this.#o.clock.now();
@@ -475,14 +497,42 @@ export class StoredDrafts implements Drafts {
         "SELECT * FROM drafts WHERE state IN ('open', 'prepared', 'handed_off') AND edited_at <= ? ORDER BY id",
       )
       .all([now - KEEPS_FOR]);
-    const due = rows.map(draftOf).filter((d) => !isBlank(d) && isAlive(this.stateOf(t, d)));
-    for (const old of due) {
-      const d = this.changes(t, old, 'expire');
-      if (d.state !== 'handed_off') this.#o.styles.record(t, d, 'discarded');
-      const { d: ended, body } = this.save(t, { ...d, state: 'expired' }, { card: 'later' });
-      t.updateCard(ended.cardId, { body, state: 'expired' });
-    }
+    const locked = requiresProof(t);
+    const due = rows
+      .map(draftOf)
+      .filter(
+        (d) =>
+          !isBlank(d) &&
+          isAlive(this.stateOf(t, d)) &&
+          !(locked && d.state === 'open' && d.context.toGo?.closed === d.rev && !isOwners(d)),
+      );
+    for (const old of due) this.#end(t, old, true);
     return due.length;
+  }
+  #end(t: Tx, old: Draft, isLesson: boolean): void {
+    const d = this.changes(t, old, 'expire');
+    if (isLesson && d.state !== 'handed_off') this.#o.styles.record(t, d, 'discarded');
+    const { d: ended, body } = this.save(t, { ...d, state: 'expired' }, { card: 'later' });
+    t.updateCard(ended.cardId, { body, state: 'expired' });
+  }
+  /**
+   * Before work that answers a conversation writes there again: what it had left there for the owner goes, as the new answer
+   * is one to all that was said since. What the owner has had a hand in stays, and so does what is on its way.
+   */
+  makeRoom(t: Tx, q: { runId: string; accountId: string; conversation: string }): void {
+    const its = t.prepare(
+      `SELECT 1 FROM runs a JOIN runs b ON b.id = ?2 WHERE a.id = ?1 AND a.mandate = b.mandate AND a.automation = b.automation`,
+    );
+    for (const d of this.alive(t))
+      if (
+        d.accountId === q.accountId &&
+        d.context.conversation === q.conversation &&
+        d.state === 'open' &&
+        d.actionId === null &&
+        !isOwners(d) &&
+        its.get([d.runId, q.runId]) !== undefined
+      )
+        this.#end(t, d, false);
   }
 
   purge(t: Tx, id: string, tombstoneId: string): void {
@@ -523,6 +573,14 @@ export function flagged(
         : [...c.notes.filter((n) => n !== said), ...(note === undefined ? [] : [note])],
   };
 }
+/** With what is open of its figures and facts, or with nothing of that. */
+export const claimed = (
+  c: DraftContext,
+  { open, figures }: Pick<ClaimState, 'open' | 'figures'>,
+): DraftContext => ({
+  ...flagged(without(c, 'openFigures'), 'claim_open', open.length > 0, open.join('. ')),
+  ...(figures.length === 0 ? {} : { openFigures: figures }),
+});
 
 /**
  * What an answer in a thread is an answer to (R-102): whatever message of it the caller named, and whether it was seen

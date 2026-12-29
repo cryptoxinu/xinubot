@@ -37,19 +37,15 @@ Another device, or the same one at another port, is another process. At most fou
 
 ## The profile
 
-**The limit to one port holds** (GitHub's Mac, macOS 27.0.1): that port connects, and another port, a
-datagram, a name, listening, a socket of a file, other files, writing and a child are all refused. The program can list the
-addresses of this Mac in it. A rule can name no address: "host must be * or localhost". Not tried there: a second device in a
-home, and the question "Local Network".
+**One port over IPv4.** On GitHub's Mac, `onePortIsOpenAndNoOther` used this Mac in place of the device and left out
+the `localhost` exclusion. The selected port answered and a second port did not. The test also confirmed that the
+profile refused a Unix socket. A device with only an IPv6 address is out of reach, and `xinud` tells the owner so.
 
-**IPv4 alone, and this Mac is refused by the profile too.** With the two network rules below, that same port on this Mac is
-refused at each address tried: its own in the network, 127.0.0.1, 0.0.0.0, ::1, :: and the mapped ones. As soon as IPv6 is
-allowed beside it, `::ffff:0.0.0.0` and the mapped form of this Mac's own address get through in spite of the refusals. A rule
-with `(local tcp "localhost:*")` refuses every connection, the device too, and must not stand here. So a thing that has only an
-IPv6 address is not reached, and `xinud` tells the owner so. The program itself refuses this Mac as well, before the dial and on
-the open connection.
+**Excluding this Mac is a separate release check.** The exclusion for `localhost` names the same port as the
+permission. The earlier profile failed the hosted check. The program checks the address before connecting and checks
+the peer again before sending anything. The three release checks below still apply.
 
-Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `PROGRAM` are real paths, `PORT` is the number.
+Text for `/usr/bin/sandbox-exec -p`. `NODE` and `PROGRAM` are real paths, `PORT` is the number.
 
 ```
 (version 1)
@@ -70,8 +66,8 @@ Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `P
   (literal "/etc") (literal "/var") (literal "/tmp"))
 (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow system-socket)
-(allow network-outbound (require-all (require-not (remote tcp4 "localhost:*")) (remote tcp4 "*:PORT")))
-(deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
+(allow network-outbound (remote tcp4 "*:PORT"))
+(deny network-outbound (remote tcp4 "localhost:PORT") (remote tcp6 "localhost:PORT"))
 ```
 
 No service of the system, so no name is looked up and no key of the Keychain is asked for; no datagram, no listening, no file but

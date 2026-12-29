@@ -8,8 +8,9 @@ import type { Action, RunContext } from '../../src/engine/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { VolumeReader } from '../../src/tools/files/local-volume.ts';
-import type { Quarantined } from '../../src/tools/files/outside.ts';
+import type { MarkOf, MarkOutside, Quarantined } from '../../src/tools/files/outside.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { Clock } from '../../src/ports.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Executor } from '../../src/tools/executor.ts';
@@ -108,7 +109,9 @@ export async function coreTools(
     volumes = oneDisk(),
     helper = hostOfFiles(),
     more,
+    readOwner,
     quarantined = () => Promise.resolve(false),
+    marks = {},
     ...shell
   }: ShellTestParts & {
     wire?: (h: Host) => void;
@@ -116,7 +119,10 @@ export async function coreTools(
     helper?: Pick<Helper, 'call'>;
     /** What macOS marked as brought from outside: here nothing, unless the test says so. */
     quarantined?: Quarantined;
+    /** How a file is marked, and which mark it bears: as on this computer, unless the test says so. */
+    marks?: { markOutside?: MarkOutside; markOf?: MarkOf };
     more?: (root: string) => DaemonModule[];
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<CoreTools> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
@@ -136,8 +142,9 @@ export async function coreTools(
       wire?.(h);
     },
     {
+      ...(readOwner === undefined ? {} : { readOwner }),
       tools: ({ root }) => [
-        coreToolsModule({ folder: root, toTrash, volumes, helper, quarantined }),
+        coreToolsModule({ folder: root, toTrash, volumes, helper, quarantined, ...marks }),
         onRealTime(coreShellModule({ folder: root, ...shell })),
         ...(more?.(root) ?? []),
       ],

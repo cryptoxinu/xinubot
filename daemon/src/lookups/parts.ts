@@ -2,7 +2,7 @@ import type { Json, JsonObject, Labels, PlacePurpose } from '@xinu/proto';
 import type { JSONSchema } from '../models/types.ts';
 import type { LabelStore } from '../policy/types.ts';
 import type { Redactor } from '../ports.ts';
-import { NONE } from '../tools/labels.ts';
+import { NONE, OWNER_PLACE } from '../tools/labels.ts';
 import type { Operation, ToolContext, ToolResult } from '../tools/types.ts';
 import type { CodeViews } from '../views/from-code.ts';
 import type { Citations } from '../web/citations.ts';
@@ -81,7 +81,7 @@ const SHOWN =
   'The owner sees a card with this already. Answer the question itself in one or two short sentences, cite the ref, and do not repeat the card.';
 
 /** What lies around the owner says where they are: it is theirs, and strangers have written it. */
-const AROUND_OWNER: Labels = { ...FROM_WEB, private: true, privateSources: ['owner_place'] };
+const AROUND_OWNER: Labels = { ...FROM_WEB, private: true, privateSources: [OWNER_PLACE] };
 
 /** The card, when somebody is there to look at it, and the facts for the model with the source and its age. */
 export async function answerWith(

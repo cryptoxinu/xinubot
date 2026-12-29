@@ -77,8 +77,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
 
   /// Files on the Dock icon, and addresses of the app.
   func application(_ application: NSApplication, open urls: [URL]) {
-    client.destination = urls.compactMap { AppLink($0) }.last ?? client.destination
-    presence.take(files: urls.filter(\.isFileURL))
+    presence.take(urls: urls)
   }
 
   /// The system says so in the event that opens the app.

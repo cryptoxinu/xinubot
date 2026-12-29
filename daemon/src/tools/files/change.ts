@@ -19,6 +19,7 @@ import {
   holdOf,
   isUnopened,
   joined,
+  knownOf,
   nameOf,
   readable,
   requireOpen,
@@ -80,9 +81,9 @@ export async function planChange(
   const made = 'edits' in args ? applyEdits(before ?? '', args.edits) : { text: args.content };
 
   const context = p.labels(ctx.threadId);
-  const was =
-    now === null || at.inWorkspace === undefined ? null : p.workspaces.labelsOf(ctx.runId, at.inWorkspace);
-  const labels = joined([context, ...('edits' in args && was !== null ? [was.labels] : [])]);
+  const was = now === null || at.inWorkspace === undefined ? null : knownOf(p, at, now.sha256, ctx.runId);
+  const keeps = was !== null && ('edits' in args || before === made.text);
+  const labels = joined([context, ...(keeps ? [was.labels] : [])]);
   const isLooked = labels.untrusted && isPage(at.real, made.text);
   // Whether what stands there is a stranger's. What runs in it is theirs, and not what the owner asked for.
   const isStrange =
@@ -92,21 +93,26 @@ export async function planChange(
     (at.inWorkspace === undefined
       ? await p.outside.anyOf([at.real], [now.sha256])
       : was?.origin === 'untrusted');
-  const isTheirs = 'edits' in args && isStrange;
+  const isTheirs = ('edits' in args || before === made.text) && isStrange;
   const cleaned = isLooked
     ? quietPage(isStrange ? null : before, made.text, isTheirs)
     : { text: made.text, removed: 0 };
   const next = bytes(cleaned.text);
-  const kept = await keptOf(p, { at, named: asNamed(args.path, at.real), now, next, labels, ctx });
+  const digest = sha256(next);
+  const same = was !== null && digest === now?.sha256;
+  const saved = same && !keeps ? joined([context, was.labels]) : labels;
+  const kept = await keptOf(p, { at, named: asNamed(args.path, at.real), now, next, labels: saved, ctx });
   return {
-    ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next) },
-    ...{ removed: cleaned.removed, isTheirs },
+    ...{ at, old: now?.sha256 ?? null, next, sha256: digest, removed: cleaned.removed, isTheirs },
     ...('replacements' in made ? { replacements: made.replacements } : {}),
     diff:
       now !== null && before === null ? 'It replaces a file that is no text.' : diffOf(before, cleaned.text),
     ...{ before: now, ...kept },
     // A stranger's file stays one, whatever part of it is edited.
-    record: { labels, origin: 'edits' in args && was?.origin === 'untrusted' ? 'untrusted' : 'agent' },
+    record: {
+      labels: saved,
+      origin: same ? was.origin : keeps && was.origin === 'untrusted' ? 'untrusted' : 'agent',
+    },
   };
 }
 
@@ -218,7 +224,12 @@ export async function makeChange(
   const own = { runId: ctx.runId, path, old: c.before, next: c.next, mayGo };
   try {
     mayGo();
-    if (c.at.inWorkspace !== undefined) await replaceFile(path, c.next, { old: c.old, folders: true });
+    if (c.at.inWorkspace !== undefined)
+      await replaceFile(path, c.next, {
+        old: c.old,
+        folders: true,
+        carry: (from, to) => p.outside.carry(from, to),
+      });
     else if ((keeps || c.at.hostChoice) && folderId !== undefined) await p.kept.replace({ ...own, folderId });
     else await p.kept.write({ ...own, folderId: folderId ?? '' });
   } finally {

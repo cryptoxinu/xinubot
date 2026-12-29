@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import { othersFirst, withDeadline } from '../../clock.ts';
+import { noteBehind } from '../../engine/behind.ts';
 import { defineFaultPoints, fault } from '../../engine/fault.ts';
 import { isClosedSpace } from '../../engine/registry.ts';
 import { type Reader, isPaused } from '../../engine/rows.ts';
@@ -27,6 +28,7 @@ import {
   type SourceName,
   type TriggerSource,
   type Watch,
+  findBehindKey,
   findSource,
 } from './port.ts';
 import { type Watched, findWatched, patchWatched, placeOf, placesOf, watching, withoutTime } from './rows.ts';
@@ -319,6 +321,9 @@ export class Watcher {
       const runs = typeof byRun === 'function' ? byRun(t) : [byRun].flat();
       const isChain = runs.some((run) => leadsBack(t, w, run));
       const over = isChain ? 'chain' : (f.over ?? mayNot?.(t) ?? null);
+      // The key of a file says nothing of the run that wrote it, and what this starts may write into another file.
+      if (runs.length > 0 && findBehindKey(f.key) === null)
+        noteBehind(t, f.key, runs, this.#host().p.clock.now());
       this.#fire()(t, w, {
         ...f,
         ...{ key: `${prefix}${f.key}`, labels: labelsFrom(name, w, f.labels) },

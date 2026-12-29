@@ -60,6 +60,7 @@ enum NeedWords {
     case .screenHelp(let help): return first(help.question) ?? "Your bot needs your hand"
     case .redactReview: return "Are these all the places to black out?"
     case .fileHandoff(let handoff): return handoff.wanted
+    case .find(let find): return find.title
     case .file(let file): return file.name
     case .files(let files): return FilesModule.title(files)
     case .notice(let notice): return notice.text
@@ -85,6 +86,7 @@ enum NeedWords {
         $0.sheet.purpose + (all.count == 1 ? "" : ", and \(all.count - 1) more")
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
+    case .find(let find): return find.why
     case .errand(let errand): return "\(errand.purpose) (\(ErrandWords.site(errand.site)))"
     case .call(let call): return "\(CallWords.line(call)): \(call.asks)"
     case .files(let files): return files.request

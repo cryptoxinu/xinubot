@@ -64,6 +64,8 @@ public final class Client {
   /// What the Mac said of the one that was opened last. It stays after its end, which is of that one alone.
   public private(set) var tryOutStatus: TryStatus?
 
+  /// The lock (R-703). It does nothing where the daemon has none.
+  public let lock: AppLock
   /// Whether the owner is home, as this phone tells it. Nil on a device that stays where it is.
   public private(set) var home: HomeDesk?
 
@@ -128,6 +130,7 @@ public final class Client {
     noticeWay = notices
     self.clock = clock
     self.now = now
+    lock = AppLock(clock: clock, now: now)
     self.setsUpVault = setsUpVault
     home = platform.home.map { watch in
       HomeDesk(watch, clock: clock, now: now) { [weak self] said in
@@ -139,6 +142,7 @@ public final class Client {
 
   public func start() async {
     guard watching == nil else { return }
+    lock.heard((try? identities.identity())?.lock)
     watching = Task { [weak self, events = platform.session.events] in
       for await event in events { await self?.take(event) }
     }
@@ -167,17 +171,61 @@ public final class Client {
 
   // MARK: Lock
 
-  public func unlock() async {
+  /// `byCode`: the owner chose the code of the device instead of their face. That shows the bots and proves no order.
+  public func unlock(byCode: Bool = false) async {
     guard case .locked = phase, !asking else { return }
     asking = true
     hasAsked = true
     defer { asking = false }
     if !(locks.trustsDevice && wasOpen) {
-      guard await platform.session.authenticateOwner(reason: "Open Xinu Bot") else { return }
+      guard await isOwner(byCode: byCode) else { return }
     }
+    await unlocked()
+  }
+
+  /// The PIN of the owner, which only the Mac knows.
+  public func unlock(pin: String) async -> PinTry {
+    guard case .locked = phase, !asking else { return .failed }
+    let said = try? await borrow { workspace, _ in
+      guard await workspace.isLive(within: Self.pinReach, while: { true }) else {
+        return PinTry.noLink
+      }
+      return await workspace.tryPin(pin)
+    }
+    guard said == .open else { return said ?? .failed }
+    asking = true
+    hasAsked = true
+    defer { asking = false }
+    await unlocked()
+    return .open
+  }
+
+  private static let pinReach: Duration = .seconds(10)
+
+  private func unlocked() async {
     do { try await openWorkspace() } catch {
       if case .locked = phase { phase = .broken }
     }
+  }
+
+  /// With a lock the look that opens the app opens its session too, so it is one. Whatever keeps that from working, the
+  /// system asks as it does without a lock, and the app opens.
+  private func isOwner(byCode: Bool) async -> Bool {
+    if lock.isOn, !byCode, !offers.hasHost(), let identity = try? identities.identity(),
+      (try? platform.keys.approvalState(identity.keys)) == .usable
+    {
+      let owner = LockOwner(
+        vault: platform.keys, keys: identity.keys, deviceId: identity.deviceId,
+        epoch: identity.epoch)
+      switch await lock.open(owner, reason: "Open Xinu Bot") {
+      case .yes: return true
+      case .cancelled: return false
+      case .notRecognised, .impossible: break
+      }
+    }
+    // The system may show the app as active again after this, and that is no reason to ask once more.
+    lock.hasAsked = true
+    return await platform.session.authenticateOwner(reason: "Open Xinu Bot")
   }
 
   private func openWorkspace(former: DeviceId? = nil) async throws {
@@ -191,6 +239,7 @@ public final class Client {
       // It may wait a while before its next try to reach the Mac.
       if !workspace.link.isLive { await workspace.retry() }
       await workspace.resumeSync()
+      await workspace.lockOpened()
       return await workspace.touched()
     }
     let record = try identities.load()
@@ -207,7 +256,7 @@ public final class Client {
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
       onLink: { [weak self] in await self?.heard($0, for: identity.keys) },
-      hasHost: offers.hasHost)
+      hasHost: offers.hasHost, lock: lock)
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {
       await workspace.close()
@@ -215,6 +264,7 @@ public final class Client {
     }
     show(workspace)
     listen()
+    await workspace.lockOpened()
     await workspace.open()
   }
 
@@ -536,7 +586,7 @@ public final class Client {
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { revoked.withLock { $0 = true } },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
-      onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
+      onLink: { [weak self] in await self?.heard($0, for: identity.keys) }, lock: lock)
     do { try await work(workspace) } catch {
       await workspace.close()
       throw error
@@ -665,6 +715,7 @@ public final class Client {
       isCovered = true
       await inFront?.left()
     case .input:
+      lock.touched()
       // It closed by itself on an unlocked Mac, or the owner has just unlocked it.
       if case .locked = phase, locks.trustsDevice, wasOpen { return await unlock() }
       waitForTouch()
@@ -675,6 +726,7 @@ public final class Client {
       leftAt = leftAt ?? now()
       hasAsked = false
       mayListen = false
+      lock.close()
       if locks.onSleep { await closeWorkspace() } else { sendLastWords() }
       stopListening()
     case .behind: await inFront?.left()
@@ -687,7 +739,9 @@ public final class Client {
       isAway = false
       await comeBack(asks: false)
       isCovered = false
-    case .locked: await closeWorkspace()
+    case .locked:
+      lock.close()
+      await closeWorkspace()
     case .hidden:
       windows(areSeen: false)
       if case .open(let workspace) = phase { await workspace.left() }
@@ -753,10 +807,20 @@ public final class Client {
       if asks {
         waitForTouch()
         await inFront?.touched()
+        askOnReturn(workspace)
       }
     case .locked where asks && !hasAsked: await unlock()
     default: break
     }
+  }
+
+  /// A phone goes from hand to hand, so with a lock it looks again who came back. The bots are there meanwhile, and an
+  /// owner who puts the question away is asked at the next order and not before.
+  private func askOnReturn(_ workspace: Workspace) {
+    lock.touched()
+    guard lock.isOn, !lock.isOpen, !lock.hasAsked, !locks.trustsDevice else { return }
+    lock.hasAsked = true
+    Task { await workspace.openLock(reason: "Open Xinu Bot") }
   }
 
   // MARK: Pairing
@@ -941,6 +1005,8 @@ public final class Client {
   /// The identity counts already. What is left can be done again at the next start.
   private func begin(_ identity: Identity, former: DeviceId?) async {
     (wasRevoked, isLeaving) = (false, false)
+    lock.close()
+    lock.heard(identity.lock)
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
     try? platform.keys.destroy(allBut: identity.allKeys)
     await closeTryOut()
@@ -1039,6 +1105,8 @@ public final class Client {
     (pairing, offering) = (nil, nil)
     let before = present
     resting = nil
+    lock.close()
+    lock.heard(nil)
     phase = .removing
     do { try identities.save(.wiping(name, revoked: revoked)) } catch {
       phase = .notRemoved
@@ -1082,6 +1150,7 @@ public final class Client {
   /// The app on the Mac ends, and with it all that it shows outside its window.
   public func quit() async {
     mayListen = false
+    lock.close()
     stopListening()
     await removeNotices()
     await closeWorkspace()

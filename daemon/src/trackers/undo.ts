@@ -25,8 +25,14 @@ import { type Collection, type Evidence, type RowOf, type Written, textOf } from
 /** The newest that is neither undone nor an Undo itself: what Undo would take back now. */
 export function nextToUndo(revisions: readonly Revision[]): Revision | null {
   const undoes = new Set(revisions.flatMap((x) => x.undoneBy ?? []));
-  return revisions.findLast((x) => x.undoneBy === null && !undoes.has(x.id)) ?? null;
+  return revisions.findLast((x) => x.undoneBy === null && !undoes.has(x.id) && !isSourceOnly(x)) ?? null;
 }
+/** One more place that a row is from, which changed nothing in it: there is nothing to take back. */
+const isSourceOnly = ({ before, after }: Revision): boolean =>
+  before !== null && after !== null && Object.keys(before).length + Object.keys(after).length === 0;
+/** The number of the last revision that changed something. */
+const changedAt = (revisions: readonly Revision[]): number =>
+  revisions.findLast((x) => !isSourceOnly(x))?.rev ?? 0;
 export const holdsGone = (x: Revision): boolean => isBlank(x) || Object.values(x.before ?? {}).some(isGone);
 
 export interface UndoneChange {
@@ -86,9 +92,10 @@ export class Undo {
     const row = findRow(t, w.id);
     if (row === null) throw new XinuError('not_found', 'there is no such row');
     if (row.rev !== w.rev) throw inTheWay(row, 'changed_since');
-    const last = nextToUndo(revisionsOf(t, w.id));
+    const revisions = revisionsOf(t, w.id);
+    const last = nextToUndo(revisions);
     // Something was changed and taken back since, so this row would be left as it is.
-    if (last?.rev !== row.rev)
+    if (last?.rev !== changedAt(revisions))
       throw new XinuError('conflict', 'there is nothing left to undo', { reason: 'nothing_to_undo' });
     const { left } = this.change(t, last.changeId, w.deviceId);
     const rev = findRow(t, w.id)?.rev ?? row.rev;
@@ -113,7 +120,8 @@ export class Undo {
       const row = findRow(t, last.recordId);
       if (row === null) continue;
       const revisions = revisionsOf(t, row.id);
-      if (row.rev !== last.rev || nextToUndo(revisions)?.id !== last.id || holdsGone(last)) continue;
+      if (changedAt(revisions) !== last.rev || nextToUndo(revisions)?.id !== last.id || holdsGone(last))
+        continue;
       this.#back(t, { row, revisions, last, changeId: undo, deviceId, keys });
       touched.set(row.collection, row);
       back.add(row.id);

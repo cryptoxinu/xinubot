@@ -293,6 +293,41 @@ test('daemon.addresses: an address read in a PDF or a sheet goes into a document
   assert.deepEqual([existsSync(good), readFileSync(bad, 'utf8')], [true, 'old']);
 });
 
+test('daemon.edit_unseen: an edit that nobody could read again is looked for before the bot hears that it is done', async (t) => {
+  const folder = ownerRoot(t);
+  const path = join(folder, 'prices.csv');
+  const old = 'Item,Price\nTea,4\n';
+  writeFileSync(path, old);
+  const changes: JsonObject[] = [{ op: 'set', sheet: 'Sheet1', cells: [{ ref: 'B2', value: { n: '5' } }] }];
+  const d = await started(t, [
+    calls('sheet', { op: 'describe', source: { path } }),
+    calls('sheet', { op: 'edit', source: { path }, baseTag: sha256(Buffer.from(old)), changes }),
+    { events: [{ text: 'Tea costs 5 now.' }, { stop: 'end' }] },
+  ]);
+  await openFolder(d, folder);
+  const { kept } = d.host.port('fileParts');
+  const replace = kept.replace.bind(kept);
+  t.mock.method(kept, 'replace', async (c: Parameters<typeof replace>[0]) => {
+    await replace(c);
+    return 'unseen';
+  });
+  const state = await d.ask(await d.thread(), 'Tea costs 5 from today.');
+  assert.equal(state, 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(seen(), /could not be read again/);
+  assert.match(seen(), /it was looked up since: it was done/);
+  assert.deepEqual(
+    d
+      .rows("SELECT state, state_reason, receipt_level FROM actions WHERE tool = 'sheet'")
+      .map((a) => Object.values(a)),
+    [['confirmed', 'lookup', 'read_back']],
+  );
+  assert.deepEqual(
+    d.rows('SELECT state FROM doc_edits').map((r) => r['state']),
+    ['settled'],
+  );
+  d.script.check();
+});
+
 test('the daemon answers while a file is read, and a run that is stopped takes its parser along', async (t) => {
   const runner = new PlainRunner();
   const reading = Promise.withResolvers<void>();

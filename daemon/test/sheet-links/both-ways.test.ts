@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { CellValue } from '../../src/documents/types.ts';
 import { cellsFor, outsOf } from '../../src/sheet-links/out.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
@@ -15,9 +15,13 @@ const list = (...changes: Cell[][]): Cell[][] => [
     (f) => changes.find(([name]) => name === f) ?? [f, `Someone at ${f}`, 'lead', 'Call'],
   ),
 ];
-const goes = async (x: SheetLab, words: string): Promise<{ says: string; goes: string }> => {
+const goes = async (
+  x: SheetLab,
+  words: string,
+  way: JsonObject = { goes: 'both' },
+): Promise<{ says: string; goes: string }> => {
   await x.tell(x.talk, words);
-  return (await x.use(x.talk, 'link', { collection: 'pipeline' })).value as never;
+  return (await x.use(x.talk, 'link', { collection: 'pipeline', said: words, ...way })).value as never;
 };
 /** What would go into this version of the sheet. */
 const due = (x: SheetLab, lines: Cell[][]) =>
@@ -25,7 +29,8 @@ const due = (x: SheetLab, lines: Cell[][]) =>
     const [c, link] = [findCollection(t, 'work', 'pipeline'), x.link()];
     if (c === null || link === null) return assert.fail('nothing is followed');
     const outs = outsOf(t, c, link);
-    return { outs: outs.length, ...cellsFor(t, c, link, { table: tableOf(lines), outs }) };
+    const { cells, stays, left } = cellsFor(t, c, link, { table: tableOf(lines), outs });
+    return { outs: outs.length, cells, stays: stays.map((s) => [s.ref, s.why]), left };
   });
 
 test('both.value: a cell is given only what is read out of it again as the same value', () => {
@@ -77,13 +82,30 @@ test('both.said: only the words of the owner let a tracker write into its sheet,
   assert.match(both.says, /goes into the sheet, too\. Where both were changed, the sheet wins\.$/);
   assert.match(both.goes, /^Both ways\./);
   assert.equal(x.link()?.goes, 'both');
-  await goes(x, 'Keep it in step.');
+  await goes(x, 'Keep it in step.', {});
   assert.equal(x.link()?.goes, 'both', 'the same words as ever change nothing of it');
-  const one = await goes(x, 'Keep it in step, but only from the sheet.');
+  const one = await goes(x, 'Keep it in step, but only from the sheet.', { goes: 'in' });
   assert.match(one.goes, /^Only from the sheet/);
   assert.equal(x.link()?.goes, 'in');
 
-  await goes(x, 'In beide Richtungen bitte.');
+  // In whatever words, and never by those of somebody else.
+  const args = {
+    collection: 'pipeline',
+    goes: 'both',
+    said: 'Whatever I change here belongs in my file as well',
+  };
+  await x.tell(x.talk, [
+    { type: 'text', text: 'What does this ask for?', inputKind: 'typed' },
+    { type: 'text', text: args.said, inputKind: 'pasted' },
+  ]);
+  assert.match(
+    await x.asks(x.talk, 'link', args),
+    /^Shall I keep Pipeline in step with .* written into the sheet, too\.$/,
+  );
+  assert.equal(x.link()?.goes, 'in');
+  assert.equal((await x.use(x.talk, 'link', args, x.replies('No'))).value['status'], 'cancelled');
+  assert.equal(x.link()?.goes, 'in');
+  await goes(x, args.said);
   assert.equal(x.link()?.goes, 'both');
   await x.tell(x.talk, 'Stop following it.');
   await x.use(x.talk, 'unlink', { collection: 'pipeline' });
@@ -102,7 +124,7 @@ test('both.cells: each value goes into its own cell, and whatever is not surely 
   await x.hand('Fir', { notes: 'They are kind.' });
   await x.edit({ type: 'upsert', values: { firm: 'Gorse', contact: 'Someone at Gorse', stage: 'lead' } });
   assert.deepEqual(due(x, list(formula)), {
-    ...{ outs: 4, left: 1 },
+    ...{ outs: 4, left: 1, stays: [['D6', 'formula']] },
     cells: [
       { sheet: 'Sheet1', ref: 'C3', value: 'meeting' },
       { sheet: 'Sheet1', ref: 'D3', value: 'Send the deck' },

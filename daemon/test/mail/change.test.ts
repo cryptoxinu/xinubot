@@ -150,15 +150,40 @@ both('mail.change_unknown: a broken answer is looked up, and nothing is done twi
   const c = await x.alone('archive', { ref: refOf(id, done) });
   assert.notEqual(c.isError, true, textOf(c));
   assert.deepEqual([done.folder, tries()], ['archive', 1]);
-  // It broke before that.
+  // The service broke before saying what it did. The inbox can still be showing yesterday’s mail.
   x.mails.refuse({ status: 503, body: '' }, { when: at });
   assert.equal((await x.alone('archive', { ref: refOf(id, never) })).isError, true);
   // It said no.
   x.mails.refuse({ status: 400, body: '{}' }, { when: at });
   assert.equal((await x.alone('archive', { ref: refOf(id, refused) })).isError, true);
   assert.deepEqual([never.folder, refused.folder, tries()], ['inbox', 'inbox', 3]);
-  assert.deepEqual(states(x), ['archive confirmed', 'archive failed', 'archive failed']);
+  assert.deepEqual(states(x), ['archive confirmed', 'archive unconfirmed', 'archive failed']);
 });
+
+both(
+  'mail.change_unknown: a yes that shows the mail is enough, and one that shows nothing is not',
+  async (x, id) => {
+    const box = x.box(sam);
+    box.put({ labels: ['Later'] });
+    const looksAfter = (): number =>
+      x.mails.asked.length - 1 - x.mails.asked.findLastIndex((a) => a.method !== 'GET');
+    const shown = box.put();
+    await x.alone('label', { ref: refOf(id, shown), add: ['Later'] });
+    assert.equal(looksAfter(), 0, 'the answer was the look');
+    await x.alone('archive', { ref: refOf(id, shown) });
+    assert.equal(looksAfter(), 0, 'the answer was the look');
+    // It says yes, and that the mail is as it was.
+    const same = box.put();
+    x.mails.thenSays.push({
+      ...{ status: 200, type: 'application/json' },
+      body: JSON.stringify({ id: same.id, labelIds: ['INBOX'], categories: [] }),
+    });
+    await x.alone('label', { ref: refOf(id, same), add: ['Later'] });
+    assert.ok(looksAfter() > 0, 'it was believed');
+    assert.deepEqual([shown.labels, shown.folder, same.labels], [['Later'], 'archive', ['Later']]);
+    assert.deepEqual(states(x), ['label confirmed', 'archive confirmed', 'label confirmed']);
+  },
+);
 
 both('mail.change_whose: a mail of another space, or in another thread, is not there', async (x, id) => {
   const m = x.box(sam).put();
@@ -364,16 +389,47 @@ test('imap.archive: a server that cannot move, or does not say where the mail is
   imap.instead.push({ when: /^UID MOVE/, say: '{tag} OK done\r\n' });
   assert.equal((await archives(c, 'Lunch')).isError, true);
   assert.equal(states(x).at(-1), 'archive failed');
+});
 
-  imap.tellsPlace = false;
-  assert.equal(factsOf(await archives(c, 'Lunch'))['archived'], true);
-  assert.equal(m.folder, 'archive');
+for (const response of ['EXPUNGE', 'VANISHED', 'unrelated COPYUID'])
+  test(`imap.archive: ${response} alone cannot prove the destination`, async (t) => {
+    const c = await cloud(t);
+    const { x, imap, box } = c;
+    const m = box.put({ subject: 'Lunch', at: x.clock.now() });
+    if (response === 'EXPUNGE') imap.tellsPlace = false;
+    else {
+      const extra = response === 'VANISHED' ? '' : '* OK [COPYUID 100 99999 8] moved\r\n';
+      imap.instead.push({ when: /^UID MOVE/, say: `${extra}* VANISHED 2\r\n{tag} OK done\r\n` });
+    }
+    const call = await archives(c, 'Lunch');
+    assert.equal(m.folder, response === 'EXPUNGE' ? 'archive' : 'inbox');
+    assert.deepEqual(
+      [call.isError, states(x), notices(x, MAIL_ARCHIVED)],
+      [true, ['archive unconfirmed'], []],
+    );
+    assert.equal(imap.writes().filter((v) => v.startsWith('UID MOVE')).length, 1);
+  });
+
+test('mail.archive_undo: after a lost Graph reply a restart only looks for the inbox', async (t) => {
+  const x = await mailStart(t);
+  const id = await x.link('microsoft', sam);
+  await allow(x, 'microsoft', id);
+  const m = x.box(sam).put();
+  await putsAway(x, id, [m]);
+  x.mails.refuse({ status: 503, body: '' }, { when: /\/move$/ });
   undo(x);
+  await until('the owner hears about the uncertain move', () => x.cards('notice').length > 1);
+  assert.equal(notices(x, 'outcome_unknown').length, 1);
+  const reads = x.mails.asked.length;
+  await x.restart();
+  await until(
+    'the archive was checked and another look is due',
+    () =>
+      x.mails.asked.slice(reads).some((a) => a.path === `/messages/${m.id}`) && x.clock.due.includes(60_000),
+  );
+  assert.deepEqual([m.folder, x.mails.writes().length], ['archive', 2]);
+  m.folder = 'inbox';
+  await x.clock.advance(61_000);
   await undone(x);
-  assert.match(said(x, MAIL_BACK), /^1 mail stayed where it is/);
-
-  // Another way to say that the mail has left the inbox.
-  box.put({ subject: 'Dinner', at: x.clock.now() });
-  imap.instead.push({ when: /^UID MOVE/, say: '* VANISHED 2\r\n{tag} OK done\r\n' });
-  assert.equal(factsOf(await archives(c, 'Dinner'))['archived'], true);
+  assert.equal(x.mails.writes().length, 2);
 });

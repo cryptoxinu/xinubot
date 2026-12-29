@@ -91,6 +91,7 @@ extension Store {
           UPDATE outbox SET state = 'expired' WHERE state = 'held' AND card_id IS NOT NULL
             AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
           DELETE FROM half_written WHERE card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
+          DELETE FROM ordered_tries WHERE card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
           """)
       try db.execute(
         sql: """
@@ -573,6 +574,7 @@ extension Store {
         UPDATE outbox SET state = 'held' WHERE state = 'accepted' AND kind = 'message';
         UPDATE outbox SET state = 'expired'
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
+        DELETE FROM outbox WHERE kind = 'opening';
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending') AND kind != 'revoke';
         """)
     try dropLists(db)

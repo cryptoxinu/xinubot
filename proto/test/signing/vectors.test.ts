@@ -32,6 +32,7 @@ const KINDS: Record<string, SignedKind[]> = {
     ...(['house_remove', 'house_no_heat', 'link_relay', 'site_fill', 'export', 'restart', 'call'] as const),
     ...(['code_source'] as const),
     ...(['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey', 'vault_show'] as const),
+    ...(['unlock', 'lock', 'pin'] as const),
     ...(['house_camera', 'house_camera_sound', 'house_act', 'house_choice'] as const),
     ...(['hosted_notice', 'retire'] as const),
   ],
@@ -41,7 +42,7 @@ const KINDS: Record<string, SignedKind[]> = {
 const KEYED = new Set(['HostTag', 'SuccessorProof', 'ResumeProof']);
 
 /** Their signatures are good, and yet no version takes their shape any more. */
-const RETIRED = new Set(['offer, with a link key', 'offer, another link key']);
+const RETIRED = new Set(['offer, with a link key', 'offer, another link key', 'owner, how the app locks']);
 
 function accepts(body: string, type: string): boolean {
   try {

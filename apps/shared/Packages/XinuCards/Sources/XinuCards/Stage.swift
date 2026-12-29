@@ -258,6 +258,10 @@ public struct SigningItem: Identifiable, Sendable {
   public let id = UUID()
   public let request: SigningRequest
   public let card: CardRecord?
+
+  public init(request: SigningRequest, card: CardRecord?) {
+    (self.request, self.card) = (request, card)
+  }
 }
 
 /// What a screen leaves for the field of the open talk with a bot. The owner ends the sentence and sends it.

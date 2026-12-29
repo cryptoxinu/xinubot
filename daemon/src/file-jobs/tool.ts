@@ -92,7 +92,8 @@ const no = (row: string): ToolResult => ({
 export function fileJobTool(p: ToolParts): Tool {
   const holdMs = { ...HOLD_MS, ...p.holdMs };
   const operation = (schema: JSONSchema, effect: Operation['effect'], timeoutMs: number): Operation => ({
-    ...{ schema, effect, reach: 'own', labels: 'per_result', timeoutMs },
+    // What it writes is a new file, and a place where something is it refuses.
+    ...{ schema, effect, reach: 'own', deletes: false, labels: 'per_result', timeoutMs },
   });
 
   /** Of this conversation alone: what a job says holds words of its files. */

@@ -144,9 +144,10 @@ export class LiveViews {
     const late = new AbortController();
     const timer = clock.setTimer(READ_MS, () => late.abort());
     const call = { runId, bot, space, threadId, clock, signal: late.signal, blobs: h.port('blobs') };
-    const { answers, labels } = await readSources(h, view as unknown as Json, call, { again: true }).finally(
-      () => timer.cancel(),
-    );
+    const { answers, labels: fromSources } = await readSources(h, view as unknown as Json, call, {
+      again: true,
+    }).finally(() => timer.cancel());
+    const labels = made?.labels === undefined ? fromSources : unionLabels(fromSources, made.labels);
     const unread = sources.flatMap(({ id }) => {
       const got = answers.get(id) ?? null;
       return got === null || 'refused' in got ? [id] : [];

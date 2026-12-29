@@ -1,6 +1,7 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
-import { MOST_PARTS, MOST_TEXT, type Read } from './extract-job.ts';
+import { MOST_FEEDS, MOST_PARTS, MOST_TEXT, type Read } from './extract-job.ts';
+import { mediaOf } from './media.ts';
 import { hides } from './hides.ts';
 import { MOST_DEPTH, Markdown } from './markdown.ts';
 import { tagsIn } from './tags.ts';
@@ -39,6 +40,9 @@ const AUTHOR = 100;
 const MOST_JSON = 200_000;
 /** A label of a button up to so many words says what to press and nothing about the page. */
 const LABEL_WORDS = 3;
+/** How a page names its feeds: in its head by their type, and in a link by the usual endings. */
+const FEED_TYPES = /^application\/(?:rss|atom|rdf|feed)\+(?:xml|json)\b/i;
+const FEED_PATH = /(?:^|\/)(?:feed|rss|atom)s?(?:\.(?:xml|json|rss|atom))?\/?$|\.(?:rss|atom)$/i;
 
 /** The simple selectors of the page's own style sheets that hide what they name. */
 function hiddenBy(css: string): string[] {
@@ -136,6 +140,8 @@ export function readHtml(html: string, url: string, select?: string): Read {
   );
   const named = [meta('author', 'article:author', 'parsely-author'), ...about.map((a) => a.author)];
   const author = named.find((a) => a !== '' && !/^https?:/i.test(a))?.slice(0, AUTHOR);
+  const feeds = feedsOf(all, at);
+  const media = mediaOf(all, at);
   const facts = {
     ...{ title, site: meta('og:site_name').slice(0, TITLE), scripts, payers },
     ...(publishedAt === undefined ? {} : { publishedAt }),
@@ -143,6 +149,8 @@ export function readHtml(html: string, url: string, select?: string): Read {
     ...(all('input[type="password"]').length > 0 ? { signIn: true } : {}),
     ...(icon === undefined ? {} : { icon }),
     ...(picture === undefined ? {} : { picture }),
+    ...(feeds.length === 0 ? {} : { feeds }),
+    ...(media.length === 0 ? {} : { media }),
   };
 
   const sheets = all('style').map((s) => s.textContent ?? '');
@@ -209,6 +217,21 @@ function partsOf(d: Document, select: string, whole: (el: Element) => string): s
     if (left <= 0) break;
   }
   return parts;
+}
+
+/** The feeds that a page names. Those of comments come last. */
+function feedsOf(
+  all: (s: string) => Element[],
+  at: (href: string | null | undefined) => string | undefined,
+): string[] {
+  const inHead = all('link[rel~="alternate"]').filter((l) => FEED_TYPES.test(l.getAttribute('type') ?? ''));
+  const inBody = all('a[href]').filter((a) => {
+    const path = URL.parse(at(a.getAttribute('href')) ?? '')?.pathname;
+    return path !== undefined && FEED_PATH.test(path);
+  });
+  const found = new Set([...inHead, ...inBody].flatMap((el) => at(el.getAttribute('href')) ?? []));
+  const isOfComments = (url: string): boolean => /comments?\b/i.test(url);
+  return [...found].sort((a, b) => Number(isOfComments(a)) - Number(isOfComments(b))).slice(0, MOST_FEEDS);
 }
 
 /** The lines at the foot and the side that say something, each once: not those that only lead somewhere. */

@@ -25,6 +25,11 @@ export const SIGNS: JSONSchema = {
   type: 'boolean',
   description: 'the owner told you to sign',
 };
+/** Of an edit online that does once more what an earlier one has done (L45c). */
+export const AGAIN: JSONSchema = {
+  ...{ type: 'string', pattern: '^(dce|act)_\\w{26}$' },
+  description: 'id that a refusal names, for the same a second time',
+};
 export const SOURCE: JSONSchema = {
   type: 'object',
   properties: {
@@ -97,12 +102,16 @@ export function documentTool(o: {
     operations: Object.fromEntries([
       ...Object.entries(o.schemas).map(([op, schema]): [string, Operation] => [
         op,
-        { schema, effect, reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
+        {
+          ...{ schema, effect, reach: 'own', deletes: false },
+          ...{ labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
+        },
       ]),
       ...Object.entries(o.writes).map(([op, write]): [string, Operation] => [
         op,
         {
-          ...{ schema: write.schema, reach: 'own', labels: 'per_result', timeoutMs: WRITE_MS },
+          ...{ schema: write.schema, reach: 'own', deletes: 'by_call' },
+          ...{ labels: 'per_result', timeoutMs: WRITE_MS },
           effect: (args, ctx) => {
             const a = asked(write, args, ctx);
             return 'online' in a ? 'external_effect' : effectOf(o.editor, a.ask, ctx);

@@ -293,7 +293,7 @@ export function findFileTool(p: FindToolParts): Tool {
       },
       hand_over: {
         schema: object({ pickId: { ...TEXT, description: 'That a tap of the owner gave' } }, ['pickId']),
-        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: HAND_MS },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result', timeoutMs: HAND_MS },
       },
     },
     run: (op, args, ctx) =>

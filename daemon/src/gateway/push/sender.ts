@@ -496,7 +496,11 @@ export class Sender implements PushSender, NotifyPort {
     const held = card.kind === 'reminder' ? this.#h().optional('heldFirings') : null;
     const alarms = card.kind === 'reminder' ? this.#h().optional('alarms') : null;
     this.#put(t, item, {
-      ...{ threadId: card.threadId, noticeId: noticeOf(card), expiresAt: endOf(card), but: null },
+      ...{ threadId: card.threadId, noticeId: noticeOf(card), expiresAt: endOf(card) },
+      but:
+        card.kind === 'reminder'
+          ? readMeta<string | null>(t, `place_rang:${card.body.firingId}`, null)
+          : null,
       // A device that holds this reminder rings by itself, and so does a phone with its alarm, so that it rings once.
       ...(card.kind === 'reminder'
         ? {

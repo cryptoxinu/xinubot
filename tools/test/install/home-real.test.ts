@@ -117,6 +117,8 @@ const machine = () => ({
   ),
 });
 
+/** Seconds that somebody thinks before they type the name of what is to be deleted. */
+const THINKS = 80;
 /** Types an answer at each question for a password, and notes the question. The answers lie in a file of its user alone. */
 const TYPE = `
 set answers [split [string trimright [read [open [lindex $argv 0]]] "."] "\\n"]
@@ -127,6 +129,12 @@ expect {
   -re {[Pp]assword[^\\r\\n]*: ?$} {
     if {$n >= [llength $answers]} { send_user "\\nONE QUESTION TOO MANY\\n"; exit 98 }
     send -- "[lindex $answers $n]\\r"; incr n; send_user "<answer $n>\\n"; exp_continue
+  }
+  -re {Type (\\S+) to delete all of it[^\\r\\n]*: ?$} {
+    set name $expect_out(1,string)
+    sleep ${String(THINKS)}
+    send -- "$name\\r"
+    exp_continue
   }
   timeout { send_user "\\nNOTHING MORE CAME\\n"; exit 99 }
   eof {}
@@ -572,9 +580,10 @@ test(
     assert.equal(facts(join(folder, '..')), 'root 755');
 
     // The attack still runs, and ends with the account.
-    r = l.run(['--remove'], { answer: 'xinutrial\n' });
-    t.diagnostic(r.text);
-    assert.equal(r.status, 0, r.text);
+    // The administrator types one password, and then thinks for longer than sudo remembers it.
+    by = l.typed([mine], ['--remove']);
+    t.diagnostic(by.text);
+    assert.deepEqual([by.status, by.asked], [0, [first]], by.text);
     const left = volumes().map((v) => v.APFSVolumeUUID);
     assert.ok(!left.includes(volume.APFSVolumeUUID) && !left.includes(own.APFSVolumeUUID));
     assert.ok(
@@ -588,8 +597,8 @@ test(
       others,
     );
     assert.notEqual(spawnSync('launchctl', ['print', `system/${job}`]).status, 0);
-    const reader = /What stays is the reader, .*: sudo (.*)$/m.exec(r.text)?.[1];
-    assert.ok(reader !== undefined, r.text);
+    const reader = /What stays is the reader, .*: sudo (.*)$/m.exec(by.text)?.[1];
+    assert.ok(reader !== undefined, by.text);
     root('/bin/sh', '-c', reader);
     root('rmdir', READERS);
     // The administrator made the group of SSH above, and the line on the home folders of others, which shows as a plus sign.

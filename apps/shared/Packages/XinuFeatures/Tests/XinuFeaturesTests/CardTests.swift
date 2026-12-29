@@ -43,6 +43,7 @@ import XinuSync
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
+  @Test func find() { #expect(check(FindModule.self) == []) }
   @Test func errand() { #expect(check(ErrandModule.self) == []) }
   @Test func call() { #expect(check(CallModule.self) == []) }
   @Test func files() { #expect(check(FilesModule.self) == []) }
@@ -65,7 +66,7 @@ import XinuSync
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
     for kind in [
       CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
-      .reminder, .errand, .call, .modelPicker,
+      .reminder, .errand, .call, .modelPicker, .find,
     ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
@@ -562,6 +563,24 @@ private let makers: [String: [String]] = {
     #expect(ids(.notice(bare)) == ["ack"], "without its words it is no button")
   }
 
+  /// The notice can be about somebody else by the time the tap arrives, so it says whom the owner had read of.
+  @Test func aTapAboutWhoeverTriedNamesThatTry() {
+    let tried = NoticeCard(
+      code: "who_tried", text: "Ann asks for money.", actions: [.other, .iKnowThem, .undo, .ack],
+      opens: NoticePlace(place: .attempts, id: "try_1"), other: NoticeOther(label: "Block sender"))
+    let answers = catalog.actions(samples.card(.notice(tried)), CardStatus()).map { action in
+      guard case .answer(let body) = action.effect else { return JSONValue.null }
+      return body.answer
+    }
+    func about(_ action: String) -> JSONValue {
+      .object(["action": .string(action), "about": .string("try_1")])
+    }
+    #expect(
+      answers == [
+        about("other"), about("i_know_them"), about("undo"), .object(["action": .string("ack")]),
+      ])
+  }
+
   @Test func aSheetIsFollowedAndLetGoByItsButtons() {
     let filled = Samples.notice("7 rows.", code: "tracker_filled", [.undo, .follow, .ack])
     #expect(ids(filled) == ["undo", "follow", "ack"])
@@ -578,6 +597,7 @@ private let makers: [String: [String]] = {
     }
     #expect(titles([.lookAgain, .notThere]) == ["Look again", "It is not there"])
     #expect(titles([.lookAgain, .notDone]) == ["Look again", "It was not done"])
+    #expect(titles([.iKnowThem, .ack]) == ["I know them", "OK"])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
@@ -856,7 +876,7 @@ private let makers: [String: [String]] = {
 
   @Test func aTimeIsWrittenAsTheClockShowsIt() throws {
     let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
-    #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
+    #expect(ReminderEdit.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
 }
 

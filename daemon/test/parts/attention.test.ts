@@ -16,9 +16,10 @@ import { says } from '../vault/catch-lab.ts';
 // When the owner may be told of something holds in every start, whichever part is missing (R-665).
 
 const HOUR = 60 * 60_000;
-const NEWS = {
+const STOCK = 'test_stock';
+const SHOP = {
   rules: () =>
-    registerJob('news', () => Promise.resolve({ result: 'report', text: 'The shop has it again.' }), {
+    registerJob(STOCK, () => Promise.resolve({ result: 'report', text: 'The shop has it again.' }), {
       effectOf: () => 'free',
     }),
 };
@@ -64,7 +65,7 @@ for (const part of ['scheduler', 'attention'])
   });
 
 test('parts.attention: what the owner wants less of makes no sound without the part that they say it to', async (t) => {
-  const first = await wholeDaemon(t, () => says('Hello.'), NEWS);
+  const first = await wholeDaemon(t, () => says('Hello.'), SHOP);
   inUtc(first);
   assert.equal(await first.host.need('scheduler'), 'ready');
   const app = automationApp(first.phone);
@@ -74,7 +75,7 @@ test('parts.attention: what the owner wants less of makes no sound without the p
       slug: 'news',
       name: 'News',
       trigger: every('0 12 * * *'),
-      job: { runner: 'news', params: {} },
+      job: { runner: STOCK, params: {} },
     }),
   );
   await app.run('news');
@@ -87,7 +88,7 @@ test('parts.attention: what the owner wants less of makes no sound without the p
   first.store.tx((x) => setWord(x, c, 'never', first.host.clock.now()));
   first.store.tx((x) => x.prepare('DELETE FROM attention_log').run());
 
-  const d = await next(t, first, { ...NEWS, missing: 'attention' });
+  const d = await next(t, first, { ...SHOP, missing: 'attention' });
   at(d, 12);
   const item = { ...notice(id), kind: 'result', class: undefined };
   const said = d.host.port('attention').offer(item as unknown as AttentionItem);

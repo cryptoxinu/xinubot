@@ -95,14 +95,8 @@ test('redaction.migration_0302: every kind of card through 0301 keeps its rowid,
   const shipped = shippedMigrations();
   const change = shipped.find((m) => m.name === '0302_cards_of_files_and_documents.sql');
   assert.ok(change);
-  const earlier = shipped.filter((m) => m.version <= 301);
-  // On a branch without 0238 yet, give the table of 0110 the one extra kind that 0238 adds.
-  const hasFinds = earlier.some((m) => m.name === '0238_finds.sql');
-  const prior = earlier.map((m) =>
-    !hasFinds && m.name === '0110_calls.sql'
-      ? { ...m, sql: m.sql.replace("'secret_form', 'call'", "'secret_form', 'call', 'find'") }
-      : m,
-  );
+  const prior = shipped.filter((m) => m.version <= 301);
+  assert.ok(prior.some((m) => m.name === '0238_finds.sql'));
   const kinds = [
     'text',
     'question',
