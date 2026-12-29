@@ -95,6 +95,40 @@ test('tg.purge_edit: a purged message that its writer changes afterwards stays p
   );
 });
 
+test('tg.purge_restore: an older set has the words again, the ledger takes them out, and a later edit brings none back', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  const { bot, connection } = link;
+  const lee = await hears(x, link, LEE, 'Canary at the harbor.');
+  const [row] = d.rows('SELECT seq, sender, chat_title, text FROM telegram_messages');
+  const seq = Number(row?.['seq']);
+  const words = ['sender', 'chat_title', 'text'].map((c) => String(row?.[c]));
+  await purges(x, [`tgm:${seq}`]);
+  const purger = d.host.port('purger');
+  const [line] = purger.entries();
+  assert.ok(line?.kind === 'purge');
+
+  // As the older set has it: the message with its words, and no trace of the purge.
+  d.store.tx((tx) => {
+    tx.prepare('DELETE FROM tombstones WHERE id = ?').run([line.tombstoneId]);
+    tx.prepare(
+      'UPDATE telegram_messages SET sender = ?, chat_title = ?, text = ?, purged = 0 WHERE seq = ?',
+    ).run([...words, seq]);
+    tx.prepare(
+      'INSERT INTO telegram_messages_fts (rowid, sender, chat_title, text) VALUES (?, ?, ?, ?)',
+    ).run([seq, ...words]);
+  });
+  assert.deepEqual([texts(d), mirrored(x, 'canary')], [['Canary at the harbor.'], 1]);
+  await purger.reapply(line);
+  assert.deepEqual([texts(d), mirrored(x, 'canary')], [[''], 0]);
+
+  api.edit(bot, lee, { chat: LEE, connection, text: 'Canary at the station.' });
+  await quiet(x, bot);
+  assert.deepEqual([texts(d), mirrored(x, 'canary')], [[''], 0]);
+  assert.doesNotMatch(await given(x, 'search', { query: 'canary' }), /station|harbor/);
+});
+
 test('tg.purge: with a person goes the chat with them, which the owner is shown before', async (t) => {
   const x = await telegramDesk(t);
   const { d } = x;
