@@ -55,9 +55,9 @@ private final class Room: Sendable {
 
   func listen() -> Task<WakeCall, any Error> {
     let ear = NameEar(source: source, writer: writer)
-    return Task { [heard] in
+    return Task {
       try await ear.next(of: bots, in: Locale(identifier: "en_US")) { bot in
-        heard.withLock { $0.append(bot ?? "nobody") }
+        self.heard.withLock { $0.append(bot ?? "nobody") }
       }
     }
   }
