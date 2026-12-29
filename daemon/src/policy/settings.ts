@@ -3,12 +3,12 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { SPACES, isSpace } from '../bots/names.ts';
 import { primaryKeys } from './bot-items.ts';
-import { FIRST_BOT, MODES, isLocalOnlyKey } from './host-view.ts';
+import { FIRST_BOT, MODES, SECOND_LOOK, isBrake, isLocalOnlyKey } from './host-view.ts';
 import { serverToolsRule } from './registries.ts';
 import { botItemCounts, findItem, signedItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
 
-export { FIRST_BOT, MODES, isLocalOnlyKey };
+export { FIRST_BOT, MODES, SECOND_LOOK, isBrake, isLocalOnlyKey };
 
 const SETTINGS: readonly string[] = ['allow', 'always_ask', 'block'];
 export const isSetting = (v: unknown): v is Setting => typeof v === 'string' && SETTINGS.includes(v);

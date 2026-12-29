@@ -54,6 +54,11 @@ export class GitFetcher {
     }
   }
 
+  /** The commit that a version of a repository means at this moment. Nothing of it is fetched. */
+  async commitOf({ url, version = '' }: GitWish, signal: AbortSignal): Promise<string> {
+    return this.#commitOf(await this.#open(url, signal), version, signal);
+  }
+
   async #fetch(wish: GitWish, signal: AbortSignal): Promise<Fetched> {
     const { version, subdir } = wish;
     const url = await this.#open(wish.url, signal);
