@@ -139,3 +139,15 @@ test('x.scope: writing requests media and an incomplete grant cannot enable it',
   await assert.rejects(x.d.phone.change('POST', `/accounts/${id}/oauth/finish`, back), /more_access_needed/);
   assert.deepEqual(new URL(url).searchParams.get('scope')?.split(' ').slice(-2), ['tweet.write', 'media']);
 });
+
+test('x.sign_in: the look at who signs in is counted once a talk is there, and no limit stops the owner’s own tap', async (t) => {
+  const x = await xDaemon(t);
+  const id = await x.connect();
+  assert.deepEqual(x.booked(), [], 'there is nothing yet that it could count with');
+  await x.talk([]);
+  await x.letWrite(id);
+  assert.deepEqual(x.booked(), [{ units: { x_user_read: 1 }, micro: 10_000, estimated: false }]);
+  await ownPrices(x, { x_user_read: 900_000_000 });
+  await x.letWrite(id);
+  assert.equal(x.booked().at(-1)?.micro, 900_000_000);
+});

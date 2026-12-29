@@ -11,7 +11,7 @@ import type { XPost } from './api.ts';
 import type { Claims } from './claims.ts';
 import { X, type XConnector, type XWho, hasNamed, whoOf, xRow } from './index.ts';
 import type { Payer } from './meter.ts';
-import { type Seen, type SeenPosts, isMine, newestOf, noCorrection } from './seen.ts';
+import { FOR_CARD_MS, type Seen, type SeenPosts, isMine, newestOf, noCorrection } from './seen.ts';
 
 export interface DraftingParts {
   clock: Clock;
@@ -48,14 +48,9 @@ export class XDrafting implements ThreadSource, TargetBuilder {
   }
 
   /** The post, and whether a program may answer it. Read at most once in five minutes, for X takes money each time. */
-  async look(account: string, postId: string, by: Payer): Promise<Seen> {
-    const known = this.#p.seen.get(account, postId);
+  async look(account: string, postId: string, by: Payer, within?: number): Promise<Seen> {
+    const known = this.#p.seen.get(account, postId, within);
     if (known !== null) return known;
-    return this.fresh(account, postId, by);
-  }
-
-  /** A signature is for one version, even when it is only seconds old. */
-  async fresh(account: string, postId: string, by: Payer): Promise<Seen> {
     const { row, me } = this.#who(account);
     const g = { by, beside: true };
     const post = await this.#p.x.at(row, (c) => this.#p.x.api.current(c, postId, g));
@@ -78,8 +73,10 @@ export class XDrafting implements ThreadSource, TargetBuilder {
       throw e;
     }
   }
-  /** An own post as it stands now, for a correction. It is read each time, and each time is paid for. */
+  /** An own post, for a correction of it. */
   async lookAtMine(account: string, postId: string, by: Payer): Promise<XPost> {
+    const known = this.#p.seen.get(account, postId, FOR_CARD_MS);
+    if (known?.called === 'mine') return known.post;
     const { row, me } = this.#who(account);
     const post = await this.#p.x.look(row, postId, { by, beside: true });
     if (!isMine(post, me)) throw new XinuError('unsupported', 'only a post of this account can be corrected');
@@ -104,7 +101,7 @@ export class XDrafting implements ThreadSource, TargetBuilder {
     const corrects = isCorrection(ref);
     const { post, called } = corrects
       ? { post: await this.lookAtMine(account, postId, by), called: 'mine' as const }
-      : await this.fresh(account, postId, by);
+      : await this.look(account, postId, by, FOR_CARD_MS);
     const { row, me } = this.#who(account);
     if (corrects) {
       const no = noCorrection(post, this.#p.clock.now());

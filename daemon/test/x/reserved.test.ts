@@ -82,9 +82,9 @@ test('x.reserved: every request holds the most that it can cost at the owner’s
     (await heldFor(x, () => x.post('Here: garden.example.com/map', { answers: linked.id }))).at(-1),
     p.x_post_create_link,
   );
-  // The look for the card, the look right before, and then the writing, each by itself.
+  // The look for the card, which counts for the send as well, and then the writing.
   const corrected = await heldFor(x, () => x.post('The garden is open on Saturday.', { corrects: own.id }));
-  assert.deepEqual([corrected[0], ...corrected.slice(-2)], [p.x_read, p.x_read, p.x_post_create]);
+  assert.deepEqual(corrected, [p.x_read, p.x_post_create]);
 
   const last = x.x.standing(x.me).find((one) => one.text === 'A word.');
   const takenBack = await heldFor(x, async () => {
@@ -93,7 +93,7 @@ test('x.reserved: every request holds the most that it can cost at the owner’s
     assert.equal(asked.state, 'needs_owner', asked.heard);
     assert.equal(await x.d.settled(await x.d.approve(), 'needs_owner'), 'succeeded');
   });
-  assert.deepEqual(takenBack, [p.x_delete]);
+  assert.deepEqual(takenBack, [p.x_read, p.x_delete]);
 
   // Even an old sign-in that assumed ownership gives no proof of it.
   x.d.store.tx((tx) =>

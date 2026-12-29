@@ -17,7 +17,7 @@ import { LOOK_FIRST, isLooked, mustBeLooked } from './looked.ts';
 import type { Meter } from './meter.ts';
 import { XRefused, XUnsure } from './refusals.ts';
 import { newestOf, noCorrection } from './seen.ts';
-import { hasLink, looksOf, wouldRefuse } from './text.ts';
+import { hasLink, isLong, looksOf, wouldRefuse } from './text.ts';
 
 export interface XSendParts extends DraftingParts {
   drafting: XDrafting;
@@ -121,7 +121,7 @@ export class XSender implements Sender {
 
   /**
    * A correction is for the version that the owner has seen. When X has a newer one, the draft goes to that and its card is
-   * drawn anew. It goes by what was read for the card a moment ago; right before it is sent the post is read once more.
+   * drawn anew. It goes by what was read for the card a moment ago.
    */
   liveTarget(given: SendTarget): Promise<SendTarget> {
     const target = xIn(given);
@@ -176,7 +176,7 @@ export class XSender implements Sender {
     const g = payer(a);
     if (target.byHand !== undefined) throw new XinuError('unsupported', 'this is for the owner to do');
     if (target.edits !== undefined)
-      mustBeSeen(await this.#fresh(q, target.edits, g), target.edits, clock.now());
+      mustBeSeen(await this.#lately(q, target.edits, g), target.edits, clock.now());
     const before =
       target.follows === undefined
         ? undefined
@@ -199,7 +199,7 @@ export class XSender implements Sender {
     const like = likeOf(target, a.intentId ?? '', a.textDigest ?? '');
     if (target.replyTo !== undefined) {
       const { postId, author } = target.replyTo;
-      const post = await x.api.current(c, postId, g);
+      const post = this.#p.seen.get(target.account, postId)?.post ?? (await x.api.current(c, postId, g));
       like.versions = post.versions;
       const answer = this.#p.drafting.shown(post, q.me);
       if (answer.postId !== postId || answer.author !== author) {
@@ -231,6 +231,7 @@ export class XSender implements Sender {
         if (target.edits !== undefined) claims.corrected(t, target.edits, id);
         claims.end(t, refOf(a), 'posted', id);
       });
+      if (target.edits !== undefined) this.#p.seen.forget(target.account, target.edits);
     } catch (e) {
       if (accepted || e instanceof XUnsure) store().tx((t) => claims.doubt(t, refOf(a)));
       throw e;
@@ -238,7 +239,10 @@ export class XSender implements Sender {
       line.isOut = false;
     }
   }
-  async #fresh(q: { c: Credentials; target: XTarget }, id: string, g: Going): Promise<XPost> {
+  /** As it was read for the card. After a while it is read once more, for it may have changed since. */
+  async #lately(q: { c: Credentials; target: XTarget }, id: string, g: Going): Promise<XPost> {
+    const seen = this.#p.seen.get(q.target.account, id);
+    if (seen !== null) return seen.post;
     const post = await this.#p.x.api.one(q.c, id, { correction: true }, g);
     this.#p.seen.put(q.target.account, id, post, 'mine');
     return post;
@@ -290,9 +294,12 @@ export class XSender implements Sender {
       if (typeof seconds === 'number' && a.account !== undefined)
         this.#waits.set(a.account, this.#p.clock.now() + seconds * 1000);
     }
+    // X does not always say that a post was too long for the account.
+    const isNo = e instanceof XRefused && e.why === 'refused';
+    const long = isNo ? isLong(looksOf(new TextDecoder().decode(bytesOf(a)))) : null;
     const words =
       e instanceof XinuError && !(e instanceof ConnectionError) && e.code !== 'tool_failed'
-        ? `It was not posted. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`
+        ? `It was not posted. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.${long === null ? '' : ` ${long}`}`
         : e instanceof ConnectionError
           ? 'It was not posted. X wants you to sign in again.'
           : 'It was not posted. X could not be reached.';

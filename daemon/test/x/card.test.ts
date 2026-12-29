@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasLink, looksOf, namesOthers, wouldRefuse } from '../../src/connectors/x/text.ts';
+import { hasLink, isLong, looksOf, namesOthers, wouldRefuse } from '../../src/connectors/x/text.ts';
 import { partsIn } from '../../src/outbound/series.ts';
-import { standing, xDesk } from '../support/x-desk.ts';
+import { isPosting, standing, xDesk } from '../support/x-desk.ts';
 
 const length = (text: string): number => looksOf(text).length;
 
@@ -32,8 +32,11 @@ test('x.card: addresses, names and cashtags are found as X finds them', () => {
   assert.equal(hasLink('version 1.2 of file.txt'), false);
   assert.equal(hasLink('https://garden.org'), true);
   assert.match(wouldRefuse(looksOf('$SEED and $SOIL'), 0) ?? '', /one cashtag/);
-  assert.equal(wouldRefuse(looksOf('x'.repeat(280)), 0), null);
-  assert.match(wouldRefuse(looksOf('x'.repeat(281)), 0) ?? '', /280 signs in one post, and this one has 281/);
+  assert.equal(isLong(looksOf('x'.repeat(280))), null);
+  assert.match(
+    isLong(looksOf('x'.repeat(281))) ?? '',
+    /has 281 signs, and X takes more than 280 only from acc/,
+  );
   assert.equal(namesOthers(looksOf('For @Alex'), ['alex']), null);
   assert.match(namesOthers(looksOf('For @kim'), ['alex']) ?? '', /it names @kim, who is not in the conver/);
 });
@@ -46,16 +49,25 @@ test('x.card: only a line of dashes parts one post from the next', () => {
   assert.deepEqual(partsIn('One\n---x\nTwo'), ['One\n---x\nTwo']);
 });
 
-test('x.card: a text that is too long stands whole on its card, which says so, and nothing is cut for X', async (t) => {
+test('x.card: a long text stands whole on its card, which says so, and X decides whether it takes it', async (t) => {
   const x = await xDesk(t);
   const long = `${'A garden needs time. '.repeat(15)}The end.`;
   const s = await x.draft(long);
   assert.ok(s.text.includes('The end.'));
   const [post, ...more] = s.x?.posts ?? [];
   assert.deepEqual([more, post?.limit, (post?.length ?? 0) > 280], [[], 280, true]);
-  assert.match(s.x?.says.join(' ') ?? '', /X takes 280 signs in one post/);
-  await assert.rejects(x.prepare(s, long), /too_large/);
-  assert.deepEqual([standing(x), x.x.writes()], [[], []]);
+  const pays = /only from accounts that pay\. A line of three dashes parts it into a thread/;
+  assert.match(s.x?.says.join(' ') ?? '', pays);
+  x.x.troubles.push({ on: isPosting, does: { status: 403 } });
+  await x.tap(s, long);
+  await x.out();
+  assert.deepEqual([x.card(s).state, standing(x)], ['open', []]);
+  assert.match(x.card(s).notSent ?? '', /X refused this with 403\. This has \d+ signs/);
+  assert.match(x.card(s).notSent ?? '', pays);
+  // The account pays by now.
+  await x.tap(x.card(s), long);
+  await x.out();
+  assert.deepEqual(standing(x), [s.text]);
 });
 
 test('x.review: an adjacent bracketed address has its own 23 signs', () => {

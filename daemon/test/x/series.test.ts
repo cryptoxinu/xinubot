@@ -159,14 +159,13 @@ test('x.series: a member that is changed in the data after the yes voids what ha
     });
 });
 
-test('x.series: two parts that say the same, more than 25, and one that is too long are told before anybody is asked', async (t) => {
+test('x.series: two parts that say the same and more than 25 are told before anybody is asked', async (t) => {
   const x = await xDesk(t);
   const series = (...parts: string[]): string => parts.join('\n---\n');
   const many = Array.from({ length: 26 }, (_, n) => `Post number ${n}.`);
   for (const [text, code, words] of [
     [series('The same.', 'Another.', 'The same.'), 'invalid_argument', /exactly the same/],
     [series(...many), 'too_large', /at most 25 posts/],
-    [series('Short.', 'x'.repeat(281)), 'too_large', /X takes 280 signs/],
   ] as const) {
     const s = await x.draft('A series.');
     assert.match((await refused(x.prepare(s, text), code)).message, words);
@@ -201,6 +200,8 @@ test('x.review: a resumed series reviews the last standing post, including an ed
   assert.equal(rest.x?.answers?.postId, first.id);
   assert.equal(rest.x.answers.text, first.text);
   const changed = x.x.edit(first.id, 'One: the soil and the pot.');
+  // What was read for the card is too old by now.
+  x.d.later(6 * 60_000);
   await refused(x.prepare(rest), 'conflict');
   const next = x.card(rest);
   assert.ok(next.rev > rest.rev);

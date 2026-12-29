@@ -1,6 +1,7 @@
 import { registerPressGate } from '../../browser/press-gate.ts';
 import { othersFirst } from '../../clock.ts';
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
+import type { Account } from '../../connections/types.ts';
 import { onActionState } from '../../engine/registry.ts';
 import { mountTransient, onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
@@ -18,7 +19,7 @@ import {
 import { registerAccountTool } from '../../web/accounts.ts';
 import { Http } from '../../web/http.ts';
 import { masker } from '../shared/mask.ts';
-import { XApi } from './api.ts';
+import { type Going, XApi } from './api.ts';
 import { xPressGate } from './browser.ts';
 import { xCardPart } from './card.ts';
 import { Claims } from './claims.ts';
@@ -83,7 +84,14 @@ export function xModule(o: {
       const connections = () => h.port('connections');
       const connector = new XConnector({ clock, store, connections, api });
       registerGuide(xGuide);
-      registerConnection(xDescriptor({ api: () => api, ask: () => connections().ask }));
+      // A sign-in is no part of any work, so it counts with the last talk of the owner's in that space.
+      const payer = ({ id, space }: Account): Going | null => {
+        const last = 'SELECT id FROM runs WHERE space = ? AND attended = 1 ORDER BY rowid DESC LIMIT 1';
+        const run = store().readTx((r) => r.prepare(last).get([space]))?.['id'];
+        if (typeof run !== 'string') return null;
+        return { by: { runId: run, stepId: `sign_in:${id}` }, beside: true, isTheirs: true };
+      };
+      registerConnection(xDescriptor({ api: () => api, ask: () => connections().ask, payer }));
 
       const mask = (text: string) => masker(h.port('redactor'))(text);
       const seen = new SeenPosts(clock);
@@ -91,7 +99,7 @@ export function xModule(o: {
       const drafting = new XDrafting(about);
       const sender = new XSender({ ...about, drafting, meter, log, blobs: () => h.port('blobs') });
       const drafts = () => h.port('drafts');
-      const card = xCardPart({ claims: book, sender });
+      const card = xCardPart({ claims: book, sender, blobs: () => h.port('blobs') });
       registerSender(X, sender);
       registerThreadSource(X, drafting);
       registerTargetBuilder(X, drafting);

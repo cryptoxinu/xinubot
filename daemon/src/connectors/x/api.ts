@@ -59,6 +59,8 @@ export interface Going {
   by: Payer;
   /** The run may have ended (`Meter.hold`). */
   beside?: boolean;
+  /** It is the owner's own act, such as a sign-in (`Meter.hold`). */
+  isTheirs?: boolean;
 }
 
 /** An id as X writes them. One that a model made up leads to no other place. */
@@ -99,15 +101,15 @@ export class XApi {
   }
 
   /**
-   * Who is signed in. A sign-in has no run under which it could count, so only its price has to be known: without one X is
-   * not asked. A connection asks once, when the owner signs in.
+   * Who is signed in. A connection asks once, when the owner signs in. `g` is null before the first run of all: there is
+   * nothing yet under which it could count, so only its price has to be known.
    */
-  async who(c: Credentials): Promise<XPerson> {
-    this.#meter.most({ op: 'who' });
-    const got = await this.#line(c, { method: 'GET', path: '/2/users/me' }, () => undefined);
-    if (got.status >= 500) throw new XinuError('provider_error', 'X did not answer', { status: got.status });
-    if (got.status < 200 || got.status >= 300) throw refusalOf(got, this.#clock.now(), false);
-    const me = personOf(objectIn(asObject(got), 'data'));
+  async who(c: Credentials, g: Going | null): Promise<XPerson> {
+    const got = await this.#ask(c, g, {
+      ...{ method: 'GET', path: '/2/users/me', q: { op: 'who' } },
+      counted: () => ({ x_user_read: 1 }),
+    });
+    const me = personOf(objectIn(got, 'data'));
     if (me === null) throw unreadable();
     return me;
   }
@@ -261,8 +263,8 @@ export class XApi {
     return link ? { x_post_create_link: 1 } : op === 'answer' ? { x_reply_called: 1 } : { x_post_create: 1 };
   }
 
-  async #ask(c: Credentials, { by, beside = false }: Going, call: Call): Promise<JsonObject> {
-    const held = this.#meter.hold(by, call.q, { beside });
+  async #ask(c: Credentials, g: Going | null, call: Call): Promise<JsonObject> {
+    const held = g === null ? this.#meter.uncounted(call.q) : this.#meter.hold(g.by, call.q, g);
     let got: Got;
     const line = { stands: false };
     try {
@@ -324,11 +326,6 @@ export class XApi {
 }
 
 const unreadable = (): XinuError => new XinuError('provider_error', 'X gave an answer that nobody can read');
-const asObject = (got: Got): JsonObject => {
-  const body = jsonOf(got.body);
-  if (!isObject(body)) throw unreadable();
-  return body;
-};
 const namesAsked = (names: boolean): Record<string, string> =>
   names ? { expansions: 'author_id', 'user.fields': 'username,name' } : {};
 const namesCounted = (b: JsonObject): Units => {

@@ -57,15 +57,27 @@ export class Meter {
     return this.#worst(q).cost.micro;
   }
 
+  /** For what no run can count. Throws `price_unknown`. */
+  uncounted(q: XRequest): Held {
+    this.most(q);
+    return { spent: () => undefined, nothing: () => undefined, unknown: () => undefined };
+  }
+
   /**
    * `beside`: the run may have ended by now, as when the owner sends a draft an hour later. It still counts under each of
-   * its limits, and a limit that is reached lets nothing through.
+   * its limits, and a limit that is reached lets nothing through. `isTheirs`: the owner does it with their own hand and has
+   * read what it costs, so it is counted, and no limit stops it.
    */
-  hold(by: Payer, q: XRequest, o: { beside?: boolean } = {}): Held {
+  hold(by: Payer, q: XRequest, o: { beside?: boolean; isTheirs?: boolean } = {}): Held {
     const { units, cost } = this.#worst(q);
     const budget = o.beside === true ? this.#p.budget().beside() : this.#p.budget();
     const held = budget.reserve({
-      ...{ runId: by.runId, stepId: by.stepId, attempt: 1, amountMicro: cost.micro },
+      ...{
+        runId: by.runId,
+        stepId: by.stepId,
+        attempt: 1,
+        amountMicro: o.isTheirs === true ? 0 : cost.micro,
+      },
       ...{ priceVersion: cost.priceVersion, ...X_PRICE, requestBytes: 0 },
     });
     if (!held.ok)

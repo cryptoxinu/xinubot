@@ -22,20 +22,17 @@ test('x.edit_own: the card shows both texts, one yes corrects the post, and X ke
   assert.equal(x.card(s).state, 'sent');
   const [now, ...more] = x.x.standing(x.me);
   assert.deepEqual([now?.text, more, now?.history], [NEW, [], [post?.id, now?.id]]);
-  // The post is read once more right before, and each of the two is paid for by itself.
+  // What was read for the card is not paid for again.
   assert.deepEqual(
     x
       .booked()
       .slice(booked)
-      .filter((b) => b.units['x_post_create'] === 1 || b.units['x_read'] === 1).length,
-    x.booked().length - booked,
+      .map((b) => b.units),
+    [{ x_post_create: 1 }],
   );
-  assert.ok(
-    x
-      .booked()
-      .slice(booked)
-      .some((b) => b.units['x_read'] === 1),
-  );
+  // The next one is for the post as it stands since, by whatever id it is called.
+  const next = await x.draft('The garden is open on Friday.', { corrects: post?.id ?? '' });
+  assert.deepEqual([next.x?.was?.text, next.x?.was?.postId], [NEW, now?.id]);
 });
 
 test('x.edit_own: past the time that X says, and after the fifth correction, it says so, and nothing is deleted or posted instead', async (t) => {
@@ -85,6 +82,7 @@ test('x.edit_stale: changed on another device after the card or after the yes: i
       if (when === 'between the yes and the request') {
         assert.ok(p !== null);
         change();
+        x.d.later(6 * MINUTE);
       }
       await x.out();
       assert.ok(looksAt(x, post.id) > looked, 'it was not read again');
@@ -155,15 +153,15 @@ test('x.delete_own: any post of the owner is deleted after one yes, an old one a
   assert.deepEqual([deletes(), postings(x.x)], [2, 1]);
 });
 
-for (const when of ['before signing', 'after five minutes', 'after signing'] as const)
-  test(`x.reply: a question edited ${when} needs another look and a new yes`, async (t) => {
+for (const when of ['before signing', 'after signing'] as const)
+  test(`x.reply: a question edited a while ${when} needs another look and a new yes`, async (t) => {
     const x = await xDesk(t);
     const question = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
     const s = await x.draft('Yes, always.', { answers: question.id });
     if (when === 'after signing') await x.tap(s);
-    if (when === 'after five minutes') x.d.later(6 * MINUTE);
     const looked = looksAt(x, question.id);
     const changed = x.x.edit(question.id, 'Is there lemonade?');
+    x.d.later(6 * MINUTE);
     if (when !== 'after signing') await refused(x.prepare(s), 'conflict');
     await x.out();
     assert.equal(postings(x.x), 0);
@@ -176,6 +174,23 @@ for (const when of ['before signing', 'after five minutes', 'after signing'] as 
     await x.out();
     assert.equal(x.x.standing(x.me)[0]?.answers, changed.id);
   });
+
+test('x.reply: the question that was read for the draft is not paid for again by the yes and the send', async (t) => {
+  const x = await xDesk(t);
+  const question = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
+  const s = await x.draft('Yes, always.', { answers: question.id });
+  const [looked, booked] = [looksAt(x, question.id), x.booked().length];
+  assert.equal(looked, 1);
+  await x.tap(s);
+  await x.out();
+  assert.equal(x.x.standing(x.me)[0]?.answers, question.id);
+  assert.equal(looksAt(x, question.id), looked);
+  const since = x.booked().slice(booked);
+  assert.deepEqual(
+    since.map((b) => b.units),
+    [{ x_reply_called: 1 }],
+  );
+});
 
 test('x.reply: a stale question needs review even if its target is current', async (t) => {
   const x = await xDesk(t);
@@ -191,6 +206,7 @@ test('x.reply: a stale question needs review even if its target is current', asy
     drafts.save(tx, { ...d, target });
   });
   const stale = x.card(s);
+  x.d.later(6 * MINUTE);
   assert.equal(stale.x?.answers?.text, question.text);
   await refused(x.prepare(stale), 'conflict');
   const next = x.card(s);

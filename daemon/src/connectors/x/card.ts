@@ -3,16 +3,20 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { type Part, partsOf } from '../../outbound/series.ts';
 import { seriesOf } from '../../policy/series.ts';
+import type { BlobStore } from '../../store/index.ts';
 import type { Draft } from '../../voices/types.ts';
 import type { Claims } from './claims.ts';
 import { X, whoOf, xRow } from './index.ts';
 import { LOOK_FIRST, isLooked } from './looked.ts';
+import { privateIn } from './private.ts';
 import type { XSender } from './send.ts';
-import { looksOf, namesOthers, wouldRefuse } from './text.ts';
+import { isLong, looksOf, namesOthers, wouldRefuse } from './text.ts';
 
 /** From here on the card says what it costs. */
 const WORTH_SAYING_MICRO = 100_000;
 const postUrl = (handle: string, id: string): string => `https://x.com/${handle}/status/${id}`;
+
+const idOf = (source: string): string => source.split('/')[0] ?? '';
 
 /** What the state of its send says of a post. Every other one waits. */
 const BECAME: ReadonlyMap<string, XPostState> = new Map([
@@ -26,18 +30,18 @@ const KNOWN: Readonly<Record<string, string>> = {
   ...{ tracker: 'a tracker', files: 'your files' },
 };
 /** What the card of a draft for X shows beside its text: each post as it will stand, and what became of it. */
-export function xCardPart(p: { claims: Claims; sender: XSender }) {
+export function xCardPart(p: { claims: Claims; sender: XSender; blobs: () => Pick<BlobStore, 'readNow'> }) {
   /** What everybody would read of what only the owner knows (rule 6). */
-  function drawsOn(r: Reader, d: Draft, labels: Labels): string[] {
+  function drawsOn(r: Reader, d: Draft, text: string, labels: Labels): string[] {
     if (!labels.private) return [];
-    const names = labels.privateSources.flatMap((s) => {
-      const id = s.split('/')[0] ?? '';
-      if (id === d.accountId) return [];
+    // Of the account itself nothing is private that stands there for everybody.
+    const others = labels.privateSources.filter((s) => idOf(s) !== d.accountId);
+    const names = privateIn(r, p.blobs(), { d, text, sources: others }).map((s) => {
+      const id = idOf(s);
       const label = r.prepare('SELECT label FROM accounts WHERE id = ?').get([id])?.['label'];
-      return [typeof label === 'string' ? label : (KNOWN[id.split(':')[0] ?? ''] ?? 'something private')];
+      return typeof label === 'string' ? label : (KNOWN[id.split(':')[0] ?? ''] ?? 'something private');
     });
     const all = [...new Set(names)].sort();
-    // Of the account itself nothing is private that stands there for everybody.
     if (all.length === 0) return [];
     return [`This draws on what is private: ${all.join(', ')}. Everybody can read a post.`];
   }
@@ -63,7 +67,7 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
       ? []
       : [
           ...(mustLook ? [LOOK_FIRST] : []),
-          ...drawsOn(r, d, labels),
+          ...drawsOn(r, d, text, labels),
           ...(target.replyTo !== undefined && shown.answers === undefined
             ? [`Check the post at https://x.com/i/status/${target.replyTo.postId} before opening X to reply.`]
             : []),
@@ -76,8 +80,10 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
             const no = wouldRefuse(one, n === 0 ? target.attachments.length : 0);
             const which = looks.length === 1 ? '' : `Post ${n + 1}: `;
             const others = namesOthers(one, inIt);
+            const long = isLong(one);
             return [
               ...(no === null ? [] : [`${which}${no}.`]),
+              ...(long === null ? [] : [`${which}${long}`]),
               ...(others === null ? [] : [`${which}${others}`]),
             ];
           }),

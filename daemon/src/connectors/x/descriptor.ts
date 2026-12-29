@@ -10,7 +10,7 @@ import type {
   Use,
 } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
-import type { XApi, XPerson } from './api.ts';
+import type { Going, XApi, XPerson } from './api.ts';
 import { X, whoIn, whoOf } from './index.ts';
 import { askToLook } from './looked.ts';
 import { XRefused } from './refusals.ts';
@@ -103,15 +103,20 @@ function failed(e: unknown): unknown {
 }
 
 /** The owner's own account at X. It is off until the owner signs in, and reads until they let it write. */
-export function xDescriptor(p: { api: () => XApi; ask: () => AskService }): ConnectionDescriptor {
+export function xDescriptor(p: {
+  api: () => XApi;
+  ask: () => AskService;
+  /** Under what the look at who signs in counts. */
+  payer: (a: Account) => Going | null;
+}): ConnectionDescriptor {
   // X bills each look at who is signed in, so one sign-in asks once.
   const asked = new WeakMap<Credentials, Promise<XPerson>>();
-  const who = (c: Credentials): Promise<XPerson> => {
+  const who = (a: Account, c: Credentials): Promise<XPerson> => {
     const known = asked.get(c);
     if (known !== undefined) return known;
     const now = p
       .api()
-      .who(c)
+      .who(c, p.payer(a))
       .catch((e: unknown) => {
         throw failed(e);
       });
@@ -137,8 +142,8 @@ export function xDescriptor(p: { api: () => XApi; ask: () => AskService }): Conn
         scopes.includes(s) || (s === 'media' && scopes.includes('media.write'));
       return Promise.resolve(needs.every(has) ? 'yes' : 'no');
     },
-    async identity(_a, c) {
-      const me = await who(c);
+    async identity(a, c) {
+      const me = await who(a, c);
       return { service: X, principal: me.id, shown: `@${me.handle}` };
     },
     async proof(a, c) {
@@ -148,7 +153,7 @@ export function xDescriptor(p: { api: () => XApi; ask: () => AskService }): Conn
         await c.token();
         return { account: `@${known.handle}`, item: 'You are signed in' };
       }
-      const me = await who(c);
+      const me = await who(a, c);
       return {
         ...{ account: `@${me.handle}`, item: me.name === '' ? 'You are signed in' : me.name },
         keep: (t) => {

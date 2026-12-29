@@ -1,7 +1,7 @@
 import type { XLink, XPostView } from '@xinu/proto';
 import { parse } from 'tldts';
 
-/** What X lets a program put into one post. */
+/** What X takes from every account. Those that pay may write more, and X alone knows which do. */
 export const MOST_SIGNS = 280;
 export const MOST_PICTURES = 20;
 const LINK_SIGNS = 23;
@@ -102,11 +102,15 @@ export const hasLink = (text: string): boolean =>
 
 /** What X would refuse for certain, in words for the owner. Null: nothing. */
 export function wouldRefuse(p: Looks, pictures: number): string | null {
-  if (p.length > p.limit) return `X takes ${p.limit} signs in one post, and this one has ${p.length}`;
   if (p.cashtags.length > 1) return `X takes one cashtag in a post, and this one has ${p.cashtags.length}`;
   if (pictures > MOST_PICTURES) return `X takes ${MOST_PICTURES} pictures, and there are ${pictures}`;
   return null;
 }
+/** What the owner should know of one that not every account may post. Null: any may. */
+export const isLong = (p: Looks): string | null =>
+  p.length > p.limit
+    ? `This has ${p.length} signs, and X takes more than ${p.limit} only from accounts that pay. A line of three dashes parts it into a thread.`
+    : null;
 /** Whom it names beside those who are in the conversation. X may refuse that, and the owner may try. */
 export function namesOthers(p: Looks, inIt: readonly string[]): string | null {
   const known = new Set(inIt.map((h) => h.replace(/^@/, '').toLowerCase()));
