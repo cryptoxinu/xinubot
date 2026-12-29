@@ -20,6 +20,7 @@ const CLOSED: readonly string[] = [
     'PUT /link/relay',
     'POST /link/more',
     'POST /devices/continuity',
+    'POST /today/device',
     'POST /push/register',
     'POST /push/unfollow',
     'GET /devices',

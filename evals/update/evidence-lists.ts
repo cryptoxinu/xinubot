@@ -34,6 +34,7 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
     'com.apple.security.files.user-selected.read-write': true,
     'com.apple.security.network.client': true,
     'com.apple.security.network.server': true,
+    'com.apple.security.personal-information.calendars': true,
     'keychain-access-groups': [`${team}.${prefix}.client`],
   }),
 };
@@ -100,7 +101,11 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
     'NSNetworkVolumesUsageDescription',
     'NSRemovableVolumesUsageDescription',
   ],
-  client: ['NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
+  client: [
+    'NSLocalNetworkUsageDescription',
+    'NSMicrophoneUsageDescription',
+    'NSRemindersFullAccessUsageDescription',
+  ],
 };
 
 /** Each set of permission texts that an app may have. */
