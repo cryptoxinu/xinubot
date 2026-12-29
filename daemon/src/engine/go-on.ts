@@ -1,6 +1,6 @@
 import type { CardRecord, Json, Labels, NoticeAction, NoticeCard } from '@xinu/proto';
 import { isSilent } from '../policy/host-view.ts';
-import { inForce } from '../policy/mandates/rows.ts';
+import { inForce, readMandate } from '../policy/mandates/rows.ts';
 import { sameJson } from '../policy/case.ts';
 import { ceilingOf, findItem, limitKey, limitNow, runLimit } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
@@ -25,6 +25,7 @@ import { closeLeg, legsOf, letGo, openLeg, presentLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
 import { attendedTime } from './periods.ts';
+import { PLAN_BUSY } from './plan-busy.ts';
 import { automationGate } from './registry.ts';
 import { OF_ACTIVE, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import type { End } from './run-end.ts';
@@ -41,13 +42,15 @@ import { ownerZone } from './zone.ts';
 type Reader = Pick<Tx, 'prepare'>;
 
 const HOUR_MS = 60 * 60_000;
-/** What long work has without a word of the owner, and what "Go on" gives it again. */
+/** After so long it is looked at whether long work still brings something new. What "Go on" gives it again. */
 export const LEG_DEADLINE_MS = 8 * HOUR_MS;
-/** So long it waits for the owner, and then it is over. */
+/** So long work of nobody's own order waits for the owner, and then it is over. */
 export const LIMIT_WAIT_MS = 24 * HOUR_MS;
+const NO_END = Number.MAX_SAFE_INTEGER;
 /** The code of the one card with which it waits. */
 export const LONG_WORK = 'long_work_waits';
 const TASK_CHARS = 60;
+const TITLE = 'SELECT title FROM threads WHERE id = ?';
 /** What follows the name of the work on its card. */
 const WAITS = '” waits for you after ';
 const DOLLAR = 1_000_000;
@@ -60,6 +63,20 @@ function deadlineNow(r: Reader, run: Run, now: number): number {
   return Math.min((run.deadlineAt ?? Infinity) + waited, run.untilAt ?? Infinity);
 }
 export const isOverdue = (r: Reader, run: Run, now: number): boolean => deadlineNow(r, run, now) <= now;
+/**
+ * The hours of long work are ours and not the owner's, so they end nothing (R-707): it has as many again, up to the day on
+ * which the mandate behind it ends. An hour that the owner has named stays. Whether it still brings something new, and what
+ * it may cost, is asked at each leg all the same (`whyNot`).
+ */
+export function takeTime(t: Tx, run: Run, now: number): Run {
+  if (run.leg === undefined || run.untilAt !== undefined || !isOverdue(t, run, now)) return run;
+  const ends = run.mandate === undefined ? Infinity : readMandate(t, run.mandate).notAfter;
+  if (ends <= now) return run;
+  t.prepare(
+    'UPDATE runs SET deadline_at = ?, waiting_since = iif(waiting_since IS NULL, NULL, ?) WHERE id = ?',
+  ).run([Math.min(now + LEG_DEADLINE_MS, ends), now, run.id]);
+  return readRun(t, run.id);
+}
 
 /**
  * What the refused request, or one more leg like the dearest so far, would take. A leg that waited for money kept nothing
@@ -75,6 +92,20 @@ function needed(e: Engine, r: Reader, run: Run): number {
 export function limitReason(e: Engine, r: Reader, run: Run): string {
   const no = e.budget.refusal(r, run.id, Math.max(needed(e, r, run), 1));
   return no === null ? 'budget' : waitReason(no);
+}
+
+/**
+ * How a routine without a mandate ends where long work would wait for the owner: what one time of it may cost was agreed, and
+ * its next time comes anyway. Null: it waits, as when it is paused.
+ */
+export function endOfFiring(e: Engine, t: Tx, run: Run, why: string): End | null {
+  if (run.leg === undefined || run.automation === undefined || run.mandate !== undefined) return null;
+  if (why === 'no_progress') return { state: 'failed', reason: why };
+  // It was taken away, or the time that the owner gave it is over.
+  if (why === 'mandate') return { state: 'cancelled', reason: 'owner' };
+  if (why !== 'budget') return null;
+  const no = e.budget.refusal(t, run.id, Math.max(needed(e, t, run), 1));
+  return { state: 'out_of_budget', reason: e.budget.reasonFor(t, run.id, no?.limit ?? 'run') };
 }
 
 /** What has become of the mandate and of the automation that a run began under. */
@@ -265,6 +296,9 @@ function taskWords(e: Engine, r: Reader, run: Run): string {
     const own = wordsOf(e, r, id);
     if (own !== null && flat(own.text) !== '') return cut(own.text, TASK_CHARS);
   }
+  // The talk of a task has the name of the task.
+  const talk = run.link !== 'handoff' ? undefined : r.prepare(TITLE).get([run.threadId])?.['title'];
+  if (typeof talk === 'string' && flat(talk) !== '') return cut(talk, TASK_CHARS);
   return 'Long work';
 }
 
@@ -502,7 +536,10 @@ export function waitFor(e: Engine, t: Tx, run: Run, w: { ref: string; until: num
 }
 /** It waits for the owner, with the one card. */
 export function hold(e: Engine, t: Tx, run: Run, why: HoldReason): void {
-  waitFor(e, t, run, { ref: why, until: e.clock.now() + LIMIT_WAIT_MS });
+  // What the owner has ordered waits for them, however long they are away. A firing makes room for the next one.
+  const { attended, automation } = run.link === 'handoff' ? readRun(t, run.parentId ?? run.id) : run;
+  const isTheirs = attended && automation === undefined;
+  waitFor(e, t, run, { ref: why, until: isTheirs ? NO_END : e.clock.now() + LIMIT_WAIT_MS });
   showHold(e, t, readRun(t, run.id), why);
 }
 /**
@@ -558,7 +595,7 @@ function lookAt(
   takeSaid(e, t, was, unread);
   const asked = unread.length > 0 || hasAsked(t, was.id);
   if (asked && isOverdue(t, readRun(t, was.id), now)) moreTime(t, was, now);
-  const run = readRun(t, was.id);
+  const run = takeTime(t, readRun(t, was.id), now);
   // Those at work since yesterday come before one that waits.
   e.budget.renew(t);
   return { run, why: whyNot(e, t, run, asked), asked, unread };
@@ -568,7 +605,8 @@ function lookAt(
  * than the owner has given meanwhile.
  */
 export function lookAgain(e: Engine, t: Tx, was: Run): void {
-  if (was.leg === undefined || was.needs !== 'limit' || was.waitRef === PROVIDER) return;
+  if (was.leg === undefined || was.needs !== 'limit') return;
+  if (was.waitRef === PROVIDER || was.waitRef === PLAN_BUSY) return;
   const { run, why } = lookAt(e, t, was);
   waitsOn(e, t, run, why);
 }

@@ -125,9 +125,8 @@ export function calendarTool(p: CalendarParts): Tool {
     // It was allowed while this was looked at.
     if (way === null) return ours('The owner has just allowed it. Make the same call again.');
     p.askForMore(way.id);
-    return untilSignedIn(
-      ...[p, way, ctx, `${way.label} is connected for reading only. The owner is asked to allow changes.`],
-    );
+    const text = `${way.label} is connected for reading only. The owner is asked to allow changes.`;
+    return untilSignedIn(p, way, text);
   };
 
   /** Carries out what was allowed, and nothing that is worked out again. */
@@ -337,6 +336,9 @@ export function calendarTool(p: CalendarParts): Tool {
           'The owner does that in their calendar app; a calendar at Google or Microsoft can do it here.',
       },
     },
+    // Of an event that the owner wants beside a like one (`Aim.mark`).
+    varies: ['mark'],
+    knownBy: 'eventId',
     async facts(op, args, ctx): Promise<ActionFacts> {
       if (CHANGES.has(op) && inTheWay(op, args, ctx) === null) return planner.facts(op, args, ctx);
       const { account = null } = args as { account?: string | null };

@@ -17,8 +17,9 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
-import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
 import { recipientsOf, sameJson } from '../policy/case.ts';
+import { isStanding } from '../policy/standing-order.ts';
+import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
 import { isEnoughSaid } from '../policy/typed-answer.ts';
 import {
   type Decision,
@@ -39,7 +40,7 @@ import type { Draft } from '../voices/types.ts';
 import { placeOf } from '../voices/who-waits.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
-import { factsOf } from './facts.ts';
+import { SEND, factsOf } from './facts.ts';
 import type { UndoTime } from './release.ts';
 import { refusalOf, waysOf } from './senders.ts';
 import { partsOf } from './series.ts';
@@ -186,7 +187,7 @@ const withoutFigures = (d: Draft): Draft => ({
   context: { ...d.context, flags: d.context.flags.filter((f) => f !== 'claim_open') },
 });
 /** Why nothing but the owner's own Send may send this draft, whatever they have ordered or permitted, or null. */
-function neverBy(d: Draft, forSignature: boolean): Kept | null {
+function neverBy(d: Draft, forSignature: boolean, ordered: boolean): Kept | null {
   // The owner asked for it to look at it, has had a hand in it, or has just said who this is.
   const theirs: string | null =
     d.context.seeFirst === true
@@ -197,7 +198,7 @@ function neverBy(d: Draft, forSignature: boolean): Kept | null {
           ? 'voice_changes'
           : null;
   if (theirs !== null) return { code: 'needs_approval', why: theirs };
-  const why = grantMaySend(withoutFigures(d), forSignature);
+  const why = grantMaySend(withoutFigures(d), { forSignature, isOrdered: ordered });
   if (why !== null)
     return { code: why === 'lint' || why === 'exemplars' ? 'voice_not_qualified' : 'needs_approval', why };
   if (d.context.takenOver === true) return { code: 'needs_approval', why: 'taken_over' };
@@ -214,13 +215,19 @@ function neverBy(d: Draft, forSignature: boolean): Kept | null {
  * 32), and so does what is new in its thread (rule 44). `runId`: the run that would send it.
  */
 function keptFor(r: Reader, d: Draft, runId: string, order: OrderAnswer): Kept | null {
-  const why = neverBy(d, d.channel === 'text' && requiresProof(r));
+  const why = neverBy(d, d.channel === 'text' && requiresProof(r), isOrdered(r, d, runId));
   if (why !== null) return why;
   if (d.context.flags.includes('claim_open') && !areFiguresOrdered(r, d, runId, order))
     return { code: 'needs_approval', why: 'claim' };
   const before = keptByOwner(r, d, runId, order);
   return before === null ? null : { code: 'needs_approval', why: before };
 }
+
+/** The routine of this run was made to write to exactly these people. */
+const isOrdered = (r: Reader, d: Draft, runId: string): boolean => {
+  const people = recipientsOf(d.target as unknown as SendTarget, []).map(({ handle }) => handle);
+  return isStanding(r, runId, { ...SEND, account: d.accountId, people });
+};
 
 const inTime = <T>(clock: Clock, work: () => Promise<T>, late: () => XinuError): Promise<T> =>
   withDeadline(clock, READ_MS, Promise.try(work), late);
@@ -500,7 +507,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       // Whoever asked who writes can have the owner's answer since, and what could not be read may be there now: it is looked at.
       const forSignature = d.channel === 'text' && requiresProof(r);
       const context = without(d.context, 'asksWho', 'unread');
-      const kept = neverBy({ ...d, context }, forSignature);
+      const kept = neverBy({ ...d, context }, forSignature, isOrdered(r, d, by.runId));
       // A view of the card can have raised a warning before the scheduled look. Read the thread again on release.
       const checkAgain = run === null && (kept?.why === 'you_replied' || kept?.why === 'thread_moved');
       if (kept !== null && !checkAgain) return heldAs(kept, context);
@@ -520,7 +527,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       return { came: not('needs_approval', 'the conversation could not be read again'), card: UNREAD };
     }
     const d = asNoted(noted);
-    const kept = neverBy(d, forSignature);
+    const kept = o.store().readTx((r) => neverBy(d, forSignature, isOrdered(r, d, by.runId)));
     if (kept !== null) return heldAs(kept, d.context);
 
     const j = await judged({ ...noted, d }, text, by);

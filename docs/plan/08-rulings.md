@@ -9429,21 +9429,14 @@ first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the docum
 *Tests:* `daemon/test/runtime/codex-plan/`, against a stand-in that can lie: it says yes to the isolation and still offers a
 tool, adds one later, calls one that was never offered.
 
-**R-584. A run that the owner began stays theirs on a plan for as long as it works.** Legs, tools and children are work, not a
-break. After a break (the daemon was off, a wait has ended, or a message lay unread) the plan is used again only if
+**R-584. Ordered work resumes after a break, however long it lasted (R-707).** A plan limit, a provider or network
+outage, or a restart does not change the owner's order. The run continues by itself when it can, under the same limits
+and permissions. This includes a message that lay unread. The former 30-minute cutoff and “Shall I go on?” no longer
+apply. If the last act may have gone out and repeating it would be unsafe, ask about that act alone.
 
-1. the owner ended the break: a message, a tap, an answer to a card; or
-2. no more than 30 minutes have passed since their last act in that conversation or since the run last worked, whichever is
-   later.
+Work the owner stopped or replaced stays stopped. A missed time follows the late-firing rule in R-707.
 
-Otherwise the same run goes on with the next allowed model that is no plan, with what is left of its budget, and says so in the
-one line. If there is none, it waits with one card: "I was interrupted at 14:10. Shall I go on?" It holds for every plan.
-
-The engine decides it in the commit that takes the run up, so a crash right after it does not turn a long break into a short one.
-Only what a device of the owner's said counts. A run that has gone over to another model stays there to its end. A spending
-limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
-
-*Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
+*Tests:* `daemon/test/engine/after-break.test.ts` and `codex.whole` with an expired approval and a plan alone.
 
 **R-616. What the owner signs for a form is the digest of one record, and code builds that record again before anything leaves.**
 
@@ -11482,9 +11475,10 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
    than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
    nothing of the time between is made up for.
-5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
-   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
-   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays until the owner answers
+   it or stops the work, even when the work began by itself. The next time of a routine does not wait for it. Only the same
+   question about the same act and target of that routine takes the older one's place. One card is brought up to date.
+   Different questions stand side by side. A late yes still does the work after everything is judged again.
 6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
    owner is told why it waits. Work that began by itself waits a day.
 7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands

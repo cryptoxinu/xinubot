@@ -110,27 +110,57 @@ test('PushUnclear: news that could not be written down is told once it can', asy
   assert.equal(said?.body, 'Which of the two?');
 });
 
-test('PushUnclear: one that broke off, or was going out at a kill, counts as sent', async (t) => {
+test('push.recovered: a question that was going out at a kill, or broke off, goes out once more, as the same notice', async (t) => {
   const x = await pushLab(t);
   const thread = x.g.thread();
-  x.apple.next.push('drop');
-  putCard(x.g, thread, question('A?'));
-  await until(() => x.g.rows("SELECT 1 FROM pushes WHERE state = 'sent'").length === 1);
-  putCard(x.g, thread, question('B?'));
-  await x.told(2);
-  assert.deepEqual(x.g.rows('SELECT state, reason FROM pushes ORDER BY rowid'), [
-    { state: 'sent', reason: 'unclear' },
-    { state: 'sent', reason: null },
-  ]);
-  x.g.host.store.tx((t2) => t2.prepare("UPDATE pushes SET state = 'sending' WHERE reason IS NULL").run([]));
+  const rows = (card: string): unknown[] =>
+    x.g.rows('SELECT state, reason FROM pushes WHERE subject = ?', `card:${card}`);
+  const ids = (from: number): unknown[] =>
+    x.apple.alerts
+      .slice(from)
+      .map((p) => [p.headers['apns-id'], p.headers['apns-collapse-id']].map((v) => String(v).toLowerCase()));
+
+  // The daemon ended before Apple had answered: nobody knows whether the owner has the question.
+  const killed = putCard(x.g, thread, question('A?'));
+  await x.told(1);
+  await x.calm();
+  x.g.host.store.tx((t2) => t2.prepare("UPDATE pushes SET state = 'sending'").run([]));
+  await x.g.restart();
+  await x.g.host.need('push');
+  const first = await x.told(2);
+  assert.deepEqual([first.map((s) => s.body), first[1]?.once], [['A?', 'A?'], true]);
+  assert.deepEqual(ids(1), ids(0).slice(0, 1), 'one delivery and one notice');
+  await x.calm();
+  assert.deepEqual(rows(killed), [{ state: 'sent', reason: null }]);
   await x.g.restart();
   await x.g.host.need('push');
   await x.g.clock.advance(10 * MINUTE);
   await x.calm();
-  assert.equal(x.apple.alerts.length, 2);
-  assert.deepEqual(x.g.rows('SELECT DISTINCT state, reason FROM pushes'), [
-    { state: 'sent', reason: 'unclear' },
-  ]);
+  assert.equal(x.apple.alerts.length, 2, 'and not a third time');
+
+  x.apple.next.push('drop', 'drop');
+  const broken = putCard(x.g, thread, question('B?'));
+  await until(() => JSON.stringify(rows(broken)).includes('unclear'));
+  assert.deepEqual(rows(broken), [{ state: 'waiting', reason: 'unclear' }]);
+  await x.g.clock.advance(5000);
+  await x.told(4);
+  await x.g.clock.advance(10 * MINUTE);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 4);
+  assert.deepEqual(rows(broken), [{ state: 'sent', reason: 'unclear' }]);
+});
+
+test('push.recovered: one that was answered before its second try is taken away, and does not go out again', async (t) => {
+  const x = await pushLab(t);
+  x.apple.next.push('drop');
+  const card = putCard(x.g, x.g.thread(), question('A?'));
+  await until(() => x.g.rows("SELECT 1 FROM pushes WHERE reason = 'unclear'").length === 1);
+  x.g.host.store.tx((t2) => t2.updateCard(card, { state: 'resolved', resolvedBy: null }));
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 1);
+  await x.g.clock.advance(10 * MINUTE);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1);
 });
 
 test('PushUnclear: a reminder of which nobody knows whether it arrived goes out once more, as the same notice', async (t) => {

@@ -10,6 +10,8 @@ import { sessionKeyOf } from '../../policy/session-key.ts';
 import { countingValue } from '../../policy/signed-items.ts';
 import { isBegunByOwner } from '../../policy/steps.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
+import { SEND } from '../../outbound/facts.ts';
+import { newActs, withAccounts } from '../../scheduler/acts.ts';
 import { type AlarmDesk, signedRoutine } from '../../scheduler/alarms.ts';
 import {
   AUTOMATION,
@@ -47,7 +49,7 @@ import { DAYPARTS, partsOf } from '../../reminders/dayparts.ts';
 import { type DayParts, PARTS } from '../../reminders/form.ts';
 import { type SaidTime, checkNumbers, checkSaid, numbersOf, standsIn } from '../../reminders/checked.ts';
 import { putQuestion } from '../../gateway/asked.ts';
-import { timeWords } from '../../scheduler/words.ts';
+import { timeWords, whenWords } from '../../scheduler/words.ts';
 import type { Tx } from '../../store/index.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
 import type { Robots } from '../../web/robots.ts';
@@ -57,7 +59,7 @@ import { NONE } from '../labels.ts';
 import type { Folders } from '../paths/folders.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, LabelStore, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
-import { tellKind, tellMade, tellReplaced, tellStarted, tellStopped } from './notices.ts';
+import { tellKind, tellMade, tellMoved, tellReplaced, tellStarted, tellStopped } from './notices.ts';
 import { recordedPages, sourceOf } from './recorded.ts';
 import { inFolders } from './watched-places.ts';
 
@@ -110,6 +112,7 @@ const WANTED = only(
   ...['name', 'slug', 'trigger'],
 );
 type Wanted = Partial<Automation> & Pick<Automation, 'name' | 'slug' | 'trigger'>;
+const WORKS = ['prompt', 'script', 'job', 'task'] as const;
 interface RemindArgs extends WhenAsked {
   wait?: Wait;
   text: string;
@@ -120,6 +123,9 @@ interface RemindArgs extends WhenAsked {
   /** A local date and time, as `at`. */
   last?: string;
   alarm?: boolean;
+  alarmWords?: string;
+  /** The owner keeps their reminders with Apple, and wants this one here for its alarm. */
+  here?: boolean;
 }
 /** The question about a form that does not match the owner's words (rule 68). */
 export const REMINDER_FORM = 'reminder_form';
@@ -217,7 +223,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
   };
 
   /** All of it but the budget, which waits for a price. */
-  function wanted(op: string, args: unknown, ctx: ToolContext): Automation {
+  function wanted(r: Reader, op: string, args: unknown, ctx: ToolContext): Automation {
     const given = (args as { automation: Wanted }).automation;
     const w = { ...given, trigger: inFolders(p.openFiles(), given.trigger, ctx) };
     if (w.delivery !== undefined && w.delivery.space !== ctx.space)
@@ -231,7 +237,19 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return {
       ...{ delivery: { space: ctx.space, notify: 'push' }, tools: [], model: 'background' },
       ...{ missed: 'run_once', priority: 'normal', budget: { perRunMicro: 0, perDayMicro: 0 } },
-      ...{ ...w, provenance: 'bot' },
+      ...{ ...(op === 'update' ? keptOf(r, w, ctx) : {}), ...w, provenance: 'bot' },
+    };
+  }
+  /** What a change leaves out stays as it is. One that names other work begins anew, and one that names none keeps all. */
+  function keptOf(r: Reader, w: Wanted, ctx: ToolContext): Partial<Automation> {
+    const now = inForce(p, r, own(r, w.slug, ctx, true));
+    if (now === null || WORKS.every((k) => w[k] === undefined)) return now ?? {};
+    if (WORKS.some((k) => (w[k] === undefined) !== (now[k] === undefined))) return {};
+    const { delivery, tools, model, missed, priority, budget, brief, acts } = now;
+    return {
+      ...{ delivery, tools, model, missed, priority, budget },
+      ...(brief === undefined ? {} : { brief }),
+      ...(acts === undefined ? {} : { acts }),
     };
   }
   /** One that is new does not take the short name of another talk's. */
@@ -253,7 +271,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const { said } = args;
     const message = messages.find((m) => standsIn(said.words, m.text));
     if (message === undefined)
-      return refuse('said.words are not in the owner’s message: copy them as they stand there', 'said');
+      return refuse(
+        'said.words are not in the owner’s message: copy them as they stand there, or leave `said` out when the time is in something that they pasted',
+        'said',
+      );
     const away = args.at === undefined ? null : distance(args.at);
     if (args.every !== undefined || away !== null) return { asks: {} };
     const now = p.clock.now();
@@ -278,7 +299,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
   const messagesOf = (r: Reader, ctx: ToolContext): OwnMessage[] =>
     ctx.attended ? ownMessages(r, ctx.runId) : [];
   function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {
-    const { text: words, said, last, nag, wait, doneWhen, unless, alarm, ...asks } = args;
+    const { text: words, said, last, nag, wait, doneWhen, unless, alarm, alarmWords, ...asks } = args;
     const zone = ownerZone(r);
     const messages = messagesOf(r, ctx);
     const read = said === undefined ? null : saidTime(r, { ...args, said }, ctx, messages);
@@ -297,13 +318,22 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const isRead = said !== undefined && messages.some((x) => isOwnText(x, words));
     const isOwn = isRead || isOwnWish(messages, words, when, zone);
     const by = askedBy(ctx);
-    const isAlarm = alarm === true && isOrdered(r, ctx);
+    // The owner speaks, and the bot says what they want of it.
+    const isAsked = messages.some((x) => x.text.trim() !== '');
+    const isAlarm =
+      alarm === true &&
+      isOrdered(r, ctx) &&
+      (!by.labels.untrusted ||
+        isOwn ||
+        signedRoutine(r, ctx.runId) !== null ||
+        (alarmWords !== undefined && messages.some((m) => standsIn(alarmWords, m.text))));
     const asked: Asked = {
       ...{ ...by, provenance: isOwn ? 'user' : 'bot' },
+      ...(isAsked ? { nagAsked: true } : {}),
       ...(isAlarm ? { alarmAsked: true } : {}),
     };
     return {
-      ...{ a: isAlarm || alarm === false ? withAlarm(planned.a, isAlarm) : planned.a, asked },
+      ...{ a: alarm === undefined ? planned.a : withAlarm(planned.a, isAlarm), asked },
       ...(when.from === undefined ? {} : { from: when.from }),
       ...(alarm === true && !isAlarm ? { isPlain: true } : {}),
       ...(read?.isUnsure === true ? { isUnsure: true } : {}),
@@ -368,12 +398,15 @@ export function scheduleTool(p: ScheduleParts): Tool {
         return isUnsure === true || p.versions.free(r, a, asked);
       }
       if (op === 'enable') return startsFree(again(r, args as { slug: string; version?: number }, ctx));
-      const w = placed(r, op, wanted(op, args, ctx), ctx);
+      const w = placed(r, op, wanted(r, op, args, ctx), ctx);
       // It asks a model, so it is never free. Its budget is offered once there is a price.
-      if (w.prompt !== undefined) return false;
+      if (w.prompt !== undefined && w.budget.perRunMicro === 0) return false;
       const a = readAutomation(w);
-      const given = addressesOf(a).map((url) => ({ url, from: '' }));
-      return p.versions.free(r, a, askedBy(ctx, given));
+      const asked = askedBy(
+        ctx,
+        addressesOf(a).map((url) => ({ url, from: '' })),
+      );
+      return p.versions.free(r, a, asked) || p.versions.movesOnly(r, a, asked);
     });
     return isFree ? 'internal_write' : 'external_effect';
   }
@@ -430,11 +463,16 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const source = await sourceOf(p.store(), p.blobs(), sources);
       return read((r) => remindPlan(r, args as RemindArgs, ctx, source));
     }
-    const w = read((r) => placed(r, op, wanted(op, args, ctx), ctx));
+    const w = read((r) => {
+      const { acts, ...rest } = placed(r, op, wanted(r, op, args, ctx), ctx);
+      return acts === undefined ? rest : { ...rest, acts: withAccounts(r, acts, ctx.space) };
+    });
     const asks = w.prompt !== undefined && w.budget.perRunMicro === 0;
     const budget = asks ? await offeredBudget(p.firstCost(), w, ctx) : w.budget;
     const { a, recheck } = await prepared(p.clock, readAutomation({ ...w, budget }), ctx.signal);
-    return { a, asked: askedBy(ctx, await givenTo(a, ctx)), recheck };
+    // What it reads already was given when it was made.
+    const known = op === 'update' ? read((r) => own(r, a.slug, ctx, true).addresses) : [];
+    return { a, asked: askedBy(ctx, [...(await givenTo(a, ctx)), ...known]), recheck };
   }
 
   const digest = (r: Reader, bot: string, a: Automation, by: Authority['by'] = 'signed'): string =>
@@ -445,11 +483,13 @@ export function scheduleTool(p: ScheduleParts): Tool {
     let target: JsonObject;
     let slug: string;
     let shown: string;
+    let made: Pick<Automation, 'acts'>;
     if (op === 'enable') {
       const { s, sheet, isWaiting } = read((r) => again(r, args as { slug: string; version?: number }, ctx));
       slug = s.slug;
       target = { slug, version: sheet.ref.version, digest: sheet.ref.digest, waiting: isWaiting };
       shown = sheet.text;
+      made = sheet.automation;
     } else {
       const { a, asked, from, recheck } = await planOf(op, args, ctx);
       const text = read((r) => {
@@ -467,13 +507,17 @@ export function scheduleTool(p: ScheduleParts): Tool {
         ...{ provenance: asked.provenance ?? 'bot', ...(from === undefined ? {} : { from }) },
       };
       shown = text;
+      made = a;
     }
+    // What it may do already is no new question, as when the owner moves it to another hour.
+    const standing = read((r) => newActs(r, { bot: ctx.bot, slug }, made));
     const payload = new TextEncoder().encode(shown);
     if (payload.byteLength > MAX_SHOWN_BYTES)
       throw new XinuError('invalid_argument', 'this is too long to show to the owner. Make it shorter');
     return {
       ...{ subject: { kind: 'job', bot: ctx.bot, name: slug }, target, payload },
       ...{ risks: ['automation_change'], account: null, machine: 'host' },
+      ...(standing.length === 0 ? {} : { standing }),
     };
   }
   function requirePlace(r: Reader, op: string, a: Automation, ctx: ToolContext): void {
@@ -491,7 +535,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
   const shownOf = (r: Reader, id: AutomationId, ctx: ToolContext): JsonObject => {
     const s = findAutomation(r, id);
     const v = s === null || !isHeard(r, s, ctx) ? null : viewOf(p, r, p.versions, s, seesFor(r, ctx));
-    return v === null ? {} : brief(v);
+    if (s === null || v === null) return {};
+    const note = rightsNote(inForce(p, r, s), v);
+    return { ...brief(v), ...(note === null ? {} : { note }) };
   };
 
   async function changeInPlace(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
@@ -535,13 +581,21 @@ export function scheduleTool(p: ScheduleParts): Tool {
       requirePlace(t, op, a, ctx);
       plan.recheck?.(t);
       p.versions.check(t, a, asked);
-      if (!p.versions.free(t, a, asked)) throw asksNow();
-      const { ref } = p.versions.put(t, a, asked, { by: 'free' });
       const { labels } = asked;
-      if (now !== null && labels.untrusted) {
-        const about = { s: id, name: now.name, ctx, labels };
-        tellReplaced(t, p.clock, { ...about, digest: ref.digest, before: automationText(now) });
+      const about = { s: id, name: a.name, ctx, labels };
+      if (!p.versions.free(t, a, asked)) {
+        if (now === null || !p.versions.movesOnly(t, a, asked)) throw asksNow();
+        const { digest: moved } = p.versions.move(t, a, asked);
+        const when = whenWords(a.trigger, ownerZone(t), t);
+        tellMoved(t, p.clock, { ...about, digest: moved, before: automationText(now), when });
+        return { status: 'on', ...shownOf(t, id, ctx) };
       }
+      const { ref } = p.versions.put(t, a, asked, { by: 'free' });
+      if (now !== null && labels.untrusted)
+        tellReplaced(t, p.clock, {
+          ...{ ...about, name: now.name },
+          ...{ digest: ref.digest, before: automationText(now) },
+        });
       return { status: 'on', ...shownOf(t, id, ctx) };
     });
   }
@@ -631,14 +685,17 @@ export function scheduleTool(p: ScheduleParts): Tool {
         if (digest(t, ctx.bot, a) !== target['digest'])
           throw new EffectNotApplied('the bot or a connection has changed since it was shown');
         requirePlace(t, op, a, ctx);
+        const ordered = sessionKeyOf(t, readAction(t, key)) !== null;
         const asked: Asked = {
           ...askedBy(ctx, target['given'] as unknown as Given[]),
+          ...(ordered ? { orderedBy: key } : {}),
           provenance: target['provenance'] === 'user' ? 'user' : 'bot',
         };
         if (op === 'remind') {
           const from = target['from'];
           // What is in it was read in the owner's words before it was shown to them.
-          const all: Asked = a.job?.params['alarm'] === true ? { ...asked, alarmAsked: true } : asked;
+          const isAlarm = a.job?.params['alarm'] === true;
+          const all: Asked = { ...asked, nagAsked: true, ...(isAlarm ? { alarmAsked: true } : {}) };
           return lineOf(setNow(t, a, all, why, typeof from === 'number' ? from : undefined, ctx));
         } else {
           p.versions.check(t, a, asked);
@@ -807,7 +864,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
                 },
                 'everyMinutes',
               ),
-              description: 'Only when the owner asks to be reminded again and again until it is done',
+              description:
+                'When the owner wants to be reminded again and again until it is done, as often as they say',
             },
             wait: {
               ...WAIT,
@@ -817,6 +875,12 @@ export function scheduleTool(p: ScheduleParts): Tool {
             doneWhen: { ...CONDITION, description: 'It is done by itself once this holds' },
             unless: { ...CONDITION, description: 'It does not come while this holds' },
             last: text(40, 'The last moment at which it may come, as 2027-01-19T18:00'),
+            alarmWords: {
+              type: 'string',
+              minLength: 1,
+              description:
+                'The owner’s words asking for the alarm when you read a page or message on the way',
+            },
             alarm: {
               type: 'boolean',
               description:
@@ -955,6 +1019,17 @@ const localTime = (at: number, zone: string): string =>
     .toPlainDateTime()
     .toString({ smallestUnit: 'minute' });
 
+/** What will ask at its time is said while the owner is still there, and not first in the night (R-707). */
+function rightsNote(a: Automation | null, { acts = [] }: AutomationView): string | null {
+  const asks = acts.filter((x) => x.asks).map((x) => x.words);
+  if (asks.length > 0)
+    return `The owner is still asked each time before this: ${asks.join('; ')}. Tell them so now. Once they say in their open app that it needs no question, make the same \`update\` again.`;
+  const writes = a?.tools.some((x) => x.split('.', 1)[0] === SEND.tool) === true;
+  return writes && acts.length === 0
+    ? 'It only drafts: each message waits for the owner to send it. If they ordered it to send, name that in `acts` with `update` now. Otherwise tell them that it only drafts.'
+    : null;
+}
+
 /** A list row for a model: what it is called, whether it runs, what it costs, and what became of it. */
 const brief = (v: AutomationView): JsonObject => ({
   ...{ slug: v.slug, name: v.name, version: v.version, when: v.when, cost: v.cost.words },
@@ -963,5 +1038,6 @@ const brief = (v: AutomationView): JsonObject => ({
   ...(v.holdWords === undefined ? {} : { why: v.holdWords.join(' ') }),
   ...(v.waitsFor === undefined ? {} : { waitsFor: v.waitsFor }),
   ...(v.waits === undefined ? {} : { waits: v.waits }),
+  ...(v.acts === undefined ? {} : { acts: v.acts.map((x) => ({ ...x })) }),
   ...(v.last === undefined ? {} : { last: { ...v.last } }),
 });

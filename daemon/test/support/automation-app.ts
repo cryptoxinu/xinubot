@@ -52,7 +52,7 @@ export function automationApp(phone: ScriptedDevice, bot = 'primary') {
     /** One signature over everything that rests since a restore. */
     restore: (...items: AutomationRef[]) =>
       phone.call('POST', '/automations/enable', app.signed(items, 'restore')),
-    state: (slug: string, state: 'pause' | 'disable') =>
+    state: (slug: string, state: 'pause' | 'disable' | 'ask_first') =>
       phone.change('POST', path({ slug }, '/state'), { state }),
     run: (slug: string) => phone.change('POST', path({ slug }, '/run')),
     remind: async (body: JsonObject) =>

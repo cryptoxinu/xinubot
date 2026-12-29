@@ -1,5 +1,7 @@
 import type { AutomationSheet } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { givesStanding } from '../policy/standing-order.ts';
+import { actWords } from './acts.ts';
 import { type Automation, accountsOf, isScript } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { mindWords } from './minds.ts';
@@ -58,6 +60,11 @@ export function sheetText(
   say('Reads', s.addresses.join(', '));
   say('Accounts', accountsOf(a).join(', '));
   say('Tools', a.prompt === undefined && a.task === undefined ? undefined : a.tools.join(', ') || 'none');
+  for (const act of a.acts ?? [])
+    say(
+      givesStanding() ? 'Each time, without asking you' : 'Each time, once you have said yes',
+      actWords(about.r, act),
+    );
   say('Mode of its bot', about.mode);
   say('Space', a.delivery.space);
   say('Tells you', NOTIFY[a.delivery.notify] + (a.brief === true ? '; this is the morning card' : ''));

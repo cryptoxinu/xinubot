@@ -15,6 +15,12 @@ export function beganAll(r: Reader, run: Pick<Run, 'rootId'>): Run {
   return root;
 }
 
+/** Helpers of one order or firing may share an ordinary question within the same space, including across a hand-off. */
+export function sharesWork(r: Reader, run: Run, otherId: string): boolean {
+  const other = findRun(r, otherId);
+  return other !== null && other.space === run.space && beganAll(r, other).id === beganAll(r, run).id;
+}
+
 /** Why a run below another one ends when its time is over: it was given a part of the time and used it up. */
 export const DEADLINE = 'deadline';
 /** How a run ends whose time is over. */

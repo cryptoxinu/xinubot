@@ -1,5 +1,5 @@
 import type { Tx } from '../store/index.ts';
-import { laneAfterBreak } from './after-break.ts';
+import { retireBreakQuestions } from './after-break.ts';
 import { BROKE, offerAgain } from './again.ts';
 import type { Engine } from './engine.ts';
 import { claimsAgain, signedAnew } from './go-on.ts';
@@ -60,6 +60,7 @@ export function recover(e: Engine, t: Tx): Recovered {
     if (by !== null)
       orAside(e, t, run, () => void cancelTree(e, t, run, by), { state: 'cancelled', reason: by });
   }
+  retireBreakQuestions(t);
   signedAnew(e, t);
   // The Mac was not restarted yet, or has no power: the runs stay where they were put down.
   const parks = isParking(t);
@@ -158,12 +159,11 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
     endRun(e, t, run, timeUp(run));
     return null;
   }
-  const lane = laneAfterBreak(t, run, { lane: run.lane, now, since: worked });
   endWork(e, t, run, 'goes_on');
   return moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
-      ...{ recoveries: run.recoveries + crashes, deadline_at: deadline, lane },
+      ...{ recoveries: run.recoveries + crashes, deadline_at: deadline },
     },
   });
 }
