@@ -7,11 +7,13 @@ import { unionLabels } from '../store/tx.ts';
 import type { CardBody, ToolContext, ToolResult } from '../tools/types.ts';
 import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsOut } from './change.ts';
 import { resultsOf } from './agree.ts';
+import { bundle, extras, GUIDE, SKETCH_GUIDE, sketch } from './bundle.ts';
+import { XinuError } from '../errors.ts';
 import { type CheckContext, type ViewCheck, checkView } from './check.ts';
 import { DRAWN, shown } from './compose.ts';
 import { isObject } from './form.ts';
 import { helpWith } from './help.ts';
-import { keptAs } from './keep.ts';
+import { keptAs, KeptViews } from './keep.ts';
 import { asksForKept, keptList, reach } from './kept-words.ts';
 import { type OwnExample, examplesOf } from './learn.ts';
 import { lessonJson, lessonOf } from './lesson.ts';
@@ -127,6 +129,8 @@ class BotViews {
 
   /** The guide, or what is wanted: with the examples that this bot has learnt, and with the views that are kept. */
   help(guide: string, words: string, ctx: ToolContext): ToolResult {
+    if (words === 'free' || words === 'sketch')
+      return { origin: 'system', content: [{ type: 'text', text: words === 'free' ? GUIDE : SKETCH_GUIDE }] };
     const { store } = this.#p.host();
     if (asksForKept(words)) return store.readTx((r) => keptList(r, ctx));
     const own = words.trim() === '' ? [] : this.#learnt(ctx);
@@ -147,7 +151,29 @@ class BotViews {
     const composed = asked && this.#p.host().store.readTx((r) => asked.ready.make(r, ctx));
     if (composed?.none !== undefined)
       return said({ faults: [{ path: 'ready', code: 'missing', says: composed.none }] }, '', true);
-    const clean = await this.#clean(composed?.view ?? given, ctx);
+    const cleaned = await this.#clean(composed?.view ?? given, ctx);
+    const special: Pick<View, 'free' | 'sketch'> = {};
+    const fail = (path: string, says: string, line = 1) =>
+      said({ faults: [{ path, code: 'wrong_type', says, line }] }, '', true);
+    if (isObject(cleaned) && ('free' in cleaned || 'sketch' in cleaned)) {
+      if (!asPage) return fail('view', 'Put this in a whole page.');
+      if ('free' in cleaned) {
+        const checked = bundle(cleaned['free']);
+        if ('says' in checked) return fail('free', checked.says, checked.line);
+        special.free = checked;
+      }
+      if ('sketch' in cleaned) {
+        const pictures = await picturesFor(
+          { store: this.#p.host().store, blobs: ctx.blobs },
+          cleaned,
+          ctx.threadId,
+        );
+        const parts = sketch(cleaned['sketch'], pictures);
+        if (!Array.isArray(parts)) return fail('sketch', parts.says);
+        special.sketch = parts;
+      }
+    }
+    const clean = isObject(cleaned) ? omit(cleaned, 'free', 'sketch') : cleaned;
     const lacks = asPage ? this.#unsaid(clean, ctx.runId) : [];
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
@@ -155,13 +181,30 @@ class BotViews {
     const read = await readSources(this.#p.host(), raw, ctx);
     const found = checkView(raw, await this.#around(raw, ctx, read, { id, rev: 1, last }));
     if (found.whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
-    const whole: View = { ...found.whole, ...(asked === undefined ? {} : { ready: asked.name }) };
+    const whole: View = { ...found.whole, ...special, ...(asked === undefined ? {} : { ready: asked.name }) };
     const made: CardBody = (t, labels) => ({
       ...cardBody(whole, asPage),
       then: (card) => {
         const { bot, space, threadId } = ctx;
+        if (
+          whole.free &&
+          t
+            .prepare(
+              "SELECT 1 FROM views WHERE bot=? AND removed_at IS NULL AND json_type(body,'$.free')='object' LIMIT 1 OFFSET 4",
+            )
+            .get([bot])
+        )
+          throw new XinuError(
+            'conflict',
+            'Five free pages are already kept for this bot. Remove one to add another.',
+          );
         const row = { ...{ bot, space, threadId, cardId: card, whole }, untrusted: labels.untrusted };
         this.#p.rows().add(t, row, { by: 'bot', labels });
+        if (whole.free) {
+          const stored = readView(t, whole.id);
+          if (!stored) throw new XinuError('conflict', 'This page could not be kept.');
+          new KeptViews({ clock: this.#p.host().clock, rows: this.#p.rows }).keep(t, stored);
+        }
       },
     });
     const cardId = ctx.cards.create('view', made, read.labels);
@@ -219,7 +262,12 @@ class BotViews {
       isFresh ? Infinity : (before.whole.asOf ?? around.now),
     );
     const { simple } = before.whole;
-    const whole: View = { ...found.whole, asOf, ...(simple === undefined ? {} : { simple }) };
+    const whole: View = {
+      ...found.whole,
+      ...extras(before.whole),
+      asOf,
+      ...(simple === undefined ? {} : { simple }),
+    };
     this.#sentBack.delete(`change ${ctx.runId}`);
     const answer = (now: View): ToolResult =>
       withLabels(

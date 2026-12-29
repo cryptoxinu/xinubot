@@ -1710,6 +1710,49 @@ export interface FixedNote {
   text?: string;
 }
 
+export interface PageScript {
+  name: string;
+  text: string;
+}
+
+export interface PageField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "date";
+  max?: number;
+}
+
+export interface PageLink {
+  name: string;
+  label: string;
+  url: string;
+}
+
+export interface FreeBundle {
+  files: PageScript[];
+  fields?: PageField[];
+  links?: PageLink[];
+  digest: Sha256;
+}
+
+export interface FreeCall {
+  op: "get" | "set" | "act" | "size" | "field" | "link";
+  name?: string;
+  values?: JsonObject;
+  height?: number;
+}
+
+export interface SketchItem {
+  id: BlockId;
+  kind: "box" | "circle" | "formula" | "picture" | "bar";
+  label: string;
+  x: number;
+  y: number;
+  size?: number;
+  picture?: Sha256;
+  to?: BlockId;
+}
+
 /** What a bot shows: typed data that the apps draw (R-401). */
 export interface View {
   v: 1;
@@ -1725,6 +1768,8 @@ export interface View {
   ready?: string;
   simple?: boolean;
   fixed?: FixedNote[];
+  free?: FreeBundle;
+  sketch?: SketchItem[];
 }
 
 /** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
