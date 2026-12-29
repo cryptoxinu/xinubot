@@ -273,7 +273,12 @@ export function onWhoAnswer(o: WhoAsksParts): void {
         );
     }
     if (answer === TAKE_OVER) return takeOver(t, d);
-    const id = answerOf(t, d, people, askedIn, { ...kept, card: card.id, text: answer.trim() });
+    const id = answerOf(t, d, people, askedIn, {
+      ...kept,
+      card: card.id,
+      text: answer.trim(),
+      proved: c.provedAnswer,
+    });
     openOf(t).afterCommit.push(() => o.send(id));
   });
 
@@ -315,6 +320,7 @@ export function onWhoAnswer(o: WhoAsksParts): void {
       ...(isSame && subject !== undefined ? { subject } : {}),
       ...(isSame && shown !== undefined ? { shown } : {}),
       ownAnswer: {
+        ...(kept['proved'] === true ? { proved: true as const } : {}),
         ...{ card, asked: String(kept['asked']), place: String(kept['place']), epoch: epochOf(t) },
         ...(typeof kept['post'] === 'string' ? { post: kept['post'] } : {}),
       },

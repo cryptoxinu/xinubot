@@ -278,6 +278,13 @@ export class Approvals {
       ...words,
       ...(isAgain ? { rule: `${words.rule} ${STANDING}` } : {}),
       ...offer,
+      // A copy that turned up since, and one that can only be refused, is for the owner to look at.
+      ...(vault === null &&
+      a.decision.isOrdered === true &&
+      offer.earlier.length === 0 &&
+      offer.choices.includes('once')
+        ? { ordered: true }
+        : {}),
       ...(vault === null ? {} : { vault }),
     };
   }

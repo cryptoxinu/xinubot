@@ -269,6 +269,8 @@ export interface AskedIn {
 }
 /** What the owner has typed on the card of that question. By digests, as the words stand on the cards. */
 export interface OwnAnswer {
+  /** The owner typed these words in an open app. */
+  proved?: true;
   card: string;
   /** The sender, author and version shown on a public question. */
   post?: string;
@@ -348,7 +350,7 @@ export interface DraftContext {
    * A bot is to send it by itself, since then. `held`: it was tried, and nothing but that question or "Take over" keeps it.
    * Once the owner has answered the question it goes, and it stands in the way of no other draft.
    */
-  toGo?: { since: number; held?: true };
+  toGo?: { since: number; held?: true; toSign?: number; closed?: number };
   ownAnswer?: OwnAnswer;
   /** What they wrote last could not be read, so nobody knows whether they ask that, and only the owner sends it. */
   unread?: true;
