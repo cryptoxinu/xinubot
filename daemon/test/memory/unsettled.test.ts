@@ -4,7 +4,15 @@ import type { JsonObject } from '@xinu/proto';
 import { unsettle } from '../../src/memory/pass/apply.ts';
 import { blockOf, tokensOf } from '../../src/memory/retrieve/block.ts';
 import type { RecallQuery } from '../../src/memory/types.ts';
-import { type CaptureLab, asksToReplace, captureLab, forget, isOver, item, row } from '../support/capture-lab.ts';
+import {
+  type CaptureLab,
+  asksToReplace,
+  captureLab,
+  forget,
+  isOver,
+  item,
+  row,
+} from '../support/capture-lab.ts';
 import { contextOf } from '../support/memory-lab.ts';
 
 const dose = (value: string, more: JsonObject = {}): JsonObject =>

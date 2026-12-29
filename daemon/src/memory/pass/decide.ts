@@ -38,6 +38,7 @@ import {
   isKnownDose,
   isKnownOf,
   isMoney,
+  isOfNothing,
   isOneMatter,
   isOneSubject,
   mayEnd,
@@ -224,11 +225,15 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   if (isHealth && isCared(key) && again === undefined && isKnownOf(now, known)) return [];
   const rest = known.filter((f) => f.id !== again?.id);
   const named = row?.id === again?.id ? undefined : row;
-  const ends = isHealth ? newsOfHealth(now, t, { row: named, known: rest, clause }) : undefined;
+  const ends = isHealth ? newsOfHealth(now, t, { row: named, known: rest, clause, again }) : undefined;
   const ask = ends !== undefined ? mayEnd(ends) : isHealth ? changedBy(now, row, known, t.words) : [];
   if (ends !== undefined && ask.length === 0 && again === undefined && isKnownDose(now, known)) return [];
   const old = row !== undefined && !byBot && isOneMatter(now, row) ? row : undefined;
-  const predicate = again?.predicate ?? key;
+  // A name that only the reading gives would make the medicines that the owner is asked about other ones than that.
+  const around = { clause, words: t.words, previous: t.previous };
+  const isGuess = ends !== undefined && ask.length > 0 && isOfNothing(now, known, around);
+  const keyed = isGuess ? predicateKey(key.split('/')[0] ?? '', i.value) : key;
+  const predicate = again?.predicate ?? keyed;
   const kind = predicateOf(predicate);
   const isOfKind = old?.predicate.split('/')[0] === predicate.split('/')[0];
   const sensitive =
@@ -262,16 +267,14 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     return [...(ending(i, t, { at, valueAt, row, now, known }) ?? []), { ...statement, of: [] }];
   if (ask.length === 0 || statement.past || (ends !== undefined && statement.unsure)) return [statement];
   const which = { ...statement, ...(ends === undefined ? {} : { ends }) };
-  return [
-    { do: 'which', refs: ask.map((x) => x.id), statement: which, value: absolute(i.value, t.today) },
-  ];
+  return [{ do: 'which', refs: ask.map((x) => x.id), statement: which, value: absolute(i.value, t.today) }];
 }
 
 /** The same of something new, which may also be news of another kind: "my migraines article is out" ends none. */
 function newsOfHealth(
   now: Pick<Fact, 'subject' | 'predicate' | 'value'>,
   t: Turn,
-  o: { row: Fact | undefined; known: readonly Fact[]; clause: string },
+  o: { row: Fact | undefined; known: readonly Fact[]; clause: string; again: Fact | undefined },
 ): Statement['ends'] {
   if (isCared(now.predicate) || o.row === undefined) return ofHealth(now, false, t, o);
   const { predicate } = o.row;
@@ -284,14 +287,18 @@ function ofHealth(
   now: Pick<Fact, 'subject' | 'predicate' | 'value'>,
   isEnd: boolean,
   t: Turn,
-  { row, known, clause }: { row: Fact | undefined; known: readonly Fact[]; clause: string },
+  o: { row: Fact | undefined; known: readonly Fact[]; clause: string; again?: Fact | undefined },
 ): Statement['ends'] {
+  const { row, known, clause, again } = o;
   const rows = [
     ...new Map([...(row === undefined ? [] : [row]), ...known].map((f) => [f.id, f])).values(),
   ].filter((f) => f.value !== NONE_VALUE);
   const said = saidOfOwner(now, rows);
   if (said === null) return undefined;
-  const around = { clause, words: t.words, previous: t.previous };
+  const around = {
+    ...{ clause, words: t.words, previous: t.previous },
+    ...(again === undefined ? {} : { again }),
+  };
   return (answerOf) => endsOf(said, isEnd, rows, around, answerOf);
 }
 
@@ -318,7 +325,8 @@ function ending(
   const found = endedBy({ ...now, value: now.value.trim() === '' ? sentence : now.value }, o.known);
   const isGuarded = (key: string): boolean => isCared(key) || isMoney(key);
   // "The migraines are history" may be read as anything about them.
-  const about = isCared(now.predicate) || row === undefined ? now : { ...now, predicate: row.predicate, value: '' };
+  const about =
+    isCared(now.predicate) || row === undefined ? now : { ...now, predicate: row.predicate, value: '' };
   const known = about === now ? o.known : t.known(about.predicate.split('/')[0] ?? '');
   const ends = isCared(about.predicate)
     ? ofHealth(about, true, t, { row, known, clause: sentence })
@@ -327,8 +335,8 @@ function ending(
     ends !== undefined
       ? mayEnd(ends)
       : row === undefined || isGuarded(row.predicate)
-      ? [...new Map([...(row === undefined ? [] : [row]), ...found].map((f) => [f.id, f])).values()]
-      : [row];
+        ? [...new Map([...(row === undefined ? [] : [row]), ...found].map((f) => [f.id, f])).values()]
+        : [row];
   const [first] = rows;
   if (first === undefined && (i.stance === 'done' || isDebt(now.predicate))) return null;
   const words = (sentence.length > MOST_AROUND ? clauseAt(t.words, spot) || i.span : sentence).slice(

@@ -57,7 +57,10 @@ const MIGRAINES: Told = ['I get migraines', illness('migraines')];
 test('own_health.dose: the same medicine with another dose has it at once, also when no model answers', async (t) => {
   for (const settles of [SETTLED, FAILS])
     for (const updates of [row('5 mg'), null]) {
-      const s = await lab(t, settles, BOTH, ['My ramipril is 10 mg now', med('ramipril', '10 mg', { updates })]);
+      const s = await lab(t, settles, BOTH, [
+        'My ramipril is 10 mg now',
+        med('ramipril', '10 mg', { updates }),
+      ]);
       assert.deepEqual([holds(s), s.cards()], [['500 mg', '10 mg'], []]);
       assert.deepEqual(lines(s), ['Ramipril: 5 mg before, 10 mg now.']);
       // The earlier dose is in the history, and one tap brings it back.
@@ -136,7 +139,10 @@ test('own_health.name_again: the same short name with another dose is the same m
     ],
   ] as [Told, string, JsonObject, string][])
     for (const settles of [SETTLED, FAILS]) {
-      const s = await lab(t, settles, first, [text, { ...found, updates: row(first[1]?.['value'] as string) }]);
+      const s = await lab(t, settles, first, [
+        text,
+        { ...found, updates: row(first[1]?.['value'] as string) },
+      ]);
       assert.deepEqual([holds(s), s.cards()], [[found['value']], []], text);
       assert.ok(String(lines(s)[0]).endsWith(line), String(lines(s)[0]));
     }
@@ -215,6 +221,8 @@ test('own_health.instead: one in the place of another ends the one that the word
       const old = s.facts(`value = '${known}'`)[0];
       assert.deepEqual([old?.validTo !== null, s.cards()], [isEnded, []], text);
       assert.deepEqual(lines(s), isEnded ? [line] : [], text);
+      const names = s.facts('valid_to IS NULL').map((f) => f.predicate);
+      if (first === BOTH) assert.ok(names.includes('medication/candesartan'), names.join());
       assert.ok(holds(s).includes(found['value'] as string), text);
       if (first === BOTH) assert.ok(holds(s).includes('500 mg'), 'and nothing else is');
     }

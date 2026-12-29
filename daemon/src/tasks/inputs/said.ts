@@ -74,8 +74,7 @@ export function withoutTold(answer: string, today: Day): string {
 }
 
 /** With one of these a price beside a name may be refused, or be for both. */
-const UNSURE =
-  /(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
+const UNSURE = /(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
 /**
  * "Hotel 180 EUR, flight 320 EUR": the words that settle each budget, where every price stands beside the own word of
  * another one. Null: one of them could be meant for two. Where it is not sure, the model has to say it.

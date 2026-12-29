@@ -138,7 +138,12 @@ export function settledBy(
       const isSaid = (v: Verdict, row: Fact): boolean => saysIt(turn.words, message, v, row, d, today);
       const answers = new Map(d.of.map((f) => [f.id, believed(verdicts.get(f.id), (v) => isSaid(v, f))]));
       const from = d.of.map((f) => (answers.get(f.id) === 'later' ? verdicts.get(f.id)?.from : undefined));
-      return ofHealth(given, d, d.ends((f) => answers.get(f.id) ?? null), from.find((x) => x !== undefined));
+      return ofHealth(
+        given,
+        d,
+        d.ends((f) => answers.get(f.id) ?? null),
+        from.find((x) => x !== undefined),
+      );
     }
     const said = d.of.flatMap((row) => {
       const verdict = verdicts.get(row.id);
