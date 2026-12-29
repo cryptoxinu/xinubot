@@ -740,7 +740,7 @@ import XinuSync
     #expect(model.step == .looking && model.person == nil && model.notice == nil)
     await model.read()
     #expect(model.person?.name == "Orla")
-    model.step = .splitting([orla.handles[1]])
+    model.step = .splitting([orla.shares[1]])
     page.host.purges = 2
     #expect(model.person == nil && !model.canChange && model.question == nil)
     await model.read()
@@ -809,7 +809,7 @@ import XinuSync
     try await model.pin("personal-neutral")
     model.step = .joining(studio)
     try await model.join()
-    model.step = .splitting([orla.handles[1]])
+    model.step = .splitting([orla.shares[1]])
     await model.readPreview()
     try await model.split()
     #expect(page.host.sentNow.isEmpty)
@@ -904,7 +904,8 @@ import XinuSync
       "ent_desk", "Quist Studio", ["+442079460101"], "customer", pin: "personal-neutral")
     let after = split(part(goes), from: part(stays), voices: voices)
     looks(
-      SplitWords(person: orla, picked: [orla.handles[1]], after: after) { _ in }, "persons-split",
+      SplitWords(person: orla, picked: [orla.shares[1]], after: after, toggle: { _ in }),
+      "persons-split",
       size)
   }
 
