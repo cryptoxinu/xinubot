@@ -4233,6 +4233,7 @@ export interface TextWorkCard {
   ordered: boolean;
   order: TextWorkOrder;
   state: "pending" | "active" | "ending";
+  renewal?: boolean;
 }
 
 export interface TextWorkList {
@@ -9245,6 +9246,7 @@ export interface TextChatsParams {
   handles?: string[];
   chat?: string;
   limit: number;
+  evidenceAfter?: number;
 }
 
 /** own: the chat that the owner has with their own number or address. */
@@ -9261,12 +9263,21 @@ export interface TextChat {
 
 export interface TextChats {
   chats: TextChat[];
+  nextRow?: number;
 }
 
 /** What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS. */
 export interface TextState {
   reading: "ok" | "permission_missing" | "no_store" | "unknown_layout";
   sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read";
+}
+
+export interface TextWorkDestination {
+  account: string;
+  binding: number;
+  chat: string;
+  participants: string[];
+  group: boolean;
 }
 
 export interface TextWorkOrder {
@@ -9293,6 +9304,11 @@ export interface TextWorkOrder {
   expiresAt: Millis;
   epoch: number;
   deviceId: string;
+  destinations?: TextWorkDestination[];
+  timeZone?: string;
+  total?: number;
+  exactText?: string;
+  schedule?: string;
 }
 
 export interface SignedTextWork {

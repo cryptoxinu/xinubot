@@ -2073,11 +2073,13 @@ public struct TextChatsParams: Codable, Sendable, Equatable {
   public var handles: [String]?
   public var chat: String?
   public var limit: Int
+  public var evidenceAfter: Int?
 
-  public init(handles: [String]? = nil, chat: String? = nil, limit: Int) {
+  public init(handles: [String]? = nil, chat: String? = nil, limit: Int, evidenceAfter: Int? = nil) {
     self.handles = handles
     self.chat = chat
     self.limit = limit
+    self.evidenceAfter = evidenceAfter
   }
 }
 
@@ -2136,9 +2138,11 @@ public struct TextChat: Codable, Sendable, Equatable {
 
 public struct TextChats: Codable, Sendable, Equatable {
   public var chats: [TextChat]
+  public var nextRow: Int?
 
-  public init(chats: [TextChat]) {
+  public init(chats: [TextChat], nextRow: Int? = nil) {
     self.chats = chats
+    self.nextRow = nextRow
   }
 }
 
@@ -2216,6 +2220,22 @@ public struct TextState: Codable, Sendable, Equatable {
   }
 }
 
+public struct TextWorkDestination: Codable, Sendable, Equatable {
+  public var account: String
+  public var binding: Int
+  public var chat: String
+  public var participants: [String]
+  public var group: Bool
+
+  public init(account: String, binding: Int, chat: String, participants: [String], group: Bool) {
+    self.account = account
+    self.binding = binding
+    self.chat = chat
+    self.participants = participants
+    self.group = group
+  }
+}
+
 public struct TextWorkOrder: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -2240,8 +2260,13 @@ public struct TextWorkOrder: Codable, Sendable, Equatable {
   public var expiresAt: Millis
   public var epoch: Int
   public var deviceId: String
+  public var destinations: [TextWorkDestination]?
+  public var timeZone: String?
+  public var total: Int?
+  public var exactText: String?
+  public var schedule: String?
 
-  public init(orderId: String, workId: String, revision: Int, messageId: String, workDigest: String, scope: Scope, bot: String, space: String, account: String, binding: Int, chat: String, participants: [String], group: Bool, purpose: String, exactSha256: String? = nil, perRun: Int, perDay: Int, issuedAt: Millis, expiresAt: Millis, epoch: Int, deviceId: String) {
+  public init(orderId: String, workId: String, revision: Int, messageId: String, workDigest: String, scope: Scope, bot: String, space: String, account: String, binding: Int, chat: String, participants: [String], group: Bool, purpose: String, exactSha256: String? = nil, perRun: Int, perDay: Int, issuedAt: Millis, expiresAt: Millis, epoch: Int, deviceId: String, destinations: [TextWorkDestination]? = nil, timeZone: String? = nil, total: Int? = nil, exactText: String? = nil, schedule: String? = nil) {
     self.v = 1
     self.kind = "text_work"
     self.orderId = orderId
@@ -2265,10 +2290,15 @@ public struct TextWorkOrder: Codable, Sendable, Equatable {
     self.expiresAt = expiresAt
     self.epoch = epoch
     self.deviceId = deviceId
+    self.destinations = destinations
+    self.timeZone = timeZone
+    self.total = total
+    self.exactText = exactText
+    self.schedule = schedule
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, orderId, workId, revision, messageId, workDigest, scope, bot, space, account, binding, chat, participants, group, purpose, exactSha256, perRun, perDay, issuedAt, expiresAt, epoch, deviceId
+    case v, kind, orderId, workId, revision, messageId, workDigest, scope, bot, space, account, binding, chat, participants, group, purpose, exactSha256, perRun, perDay, issuedAt, expiresAt, epoch, deviceId, destinations, timeZone, total, exactText, schedule
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2298,6 +2328,11 @@ public struct TextWorkOrder: Codable, Sendable, Equatable {
     self.expiresAt = try values.decode(Millis.self, forKey: .expiresAt)
     self.epoch = try values.decode(Int.self, forKey: .epoch)
     self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    self.destinations = try values.decodeIfPresent([TextWorkDestination].self, forKey: .destinations)
+    self.timeZone = try values.decodeIfPresent(String.self, forKey: .timeZone)
+    self.total = try values.decodeIfPresent(Int.self, forKey: .total)
+    self.exactText = try values.decodeIfPresent(String.self, forKey: .exactText)
+    self.schedule = try values.decodeIfPresent(String.self, forKey: .schedule)
   }
 
   public enum Scope: OpenEnum {

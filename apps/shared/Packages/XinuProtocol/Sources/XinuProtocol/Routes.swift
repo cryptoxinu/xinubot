@@ -14,11 +14,13 @@ public struct TextWorkCard: Codable, Sendable, Equatable {
   public var ordered: Bool
   public var order: TextWorkOrder
   public var state: State
+  public var renewal: Bool?
 
-  public init(ordered: Bool, order: TextWorkOrder, state: State) {
+  public init(ordered: Bool, order: TextWorkOrder, state: State, renewal: Bool? = nil) {
     self.ordered = ordered
     self.order = order
     self.state = state
+    self.renewal = renewal
   }
 
   public enum State: OpenEnum {
