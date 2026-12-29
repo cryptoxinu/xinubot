@@ -6,7 +6,8 @@ let package = Package(
   platforms: [.macOS("27.0")],
   products: [.library(name: "Backup", targets: ["Backup"])],
   dependencies: [
-    .package(path: "../HelperCore"), .package(path: "../../../shared/Packages/XinuProtocol"),
+    .package(path: "../HelperCore"), .package(path: "../Installations"),
+    .package(path: "../../../shared/Packages/XinuProtocol"),
   ],
   targets: [
     .target(
@@ -19,7 +20,10 @@ let package = Package(
       path: "Sources"),
     .testTarget(
       name: "BackupTests",
-      dependencies: ["Backup", .product(name: "HelperTestSupport", package: "HelperCore")],
+      dependencies: [
+        "Backup", .product(name: "HelperTestSupport", package: "HelperCore"),
+        .product(name: "Installations", package: "Installations"),
+      ],
       path: "Tests"),
   ]
 )

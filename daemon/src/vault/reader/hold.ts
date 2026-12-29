@@ -113,6 +113,7 @@ function behindName(
 ): Token[] {
   if (list[to]!.text.endsWith('?')) return [];
   const starts: number[] = [];
+  const sites: Token[] = [];
   // "And then 4 left": the rest of what the message before began.
   if (follows) {
     let first = from;
@@ -131,6 +132,7 @@ function behindName(
       while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
       if (how !== 'ask' && isWhereToSignIn(text.slice(list[from]!.start, list[i]!.end), list[next]!)) {
         namesSite = true;
+        if (!isBareSite(list[next]!)) sites.push(span(list, next, next));
         next++;
       } else starts.push(next);
       begin = Math.min(next, to);
@@ -143,16 +145,21 @@ function behindName(
   if (how === 'ask') return starts.flatMap((i, n) => clauses(text, list, i, (starts[n + 1] ?? to + 1) - 1));
   const open = starts.filter((i) => !isOpen(text, list, i, how));
   const last = how === 'late' ? open : open.filter((i) => !isRemark(list, i)).slice(-1);
-  return last.map((i) => span(list, i, Math.min(to, i + MOST_WORDS - 1)));
+  return [...sites, ...last.map((i) => span(list, i, Math.min(to, i + MOST_WORDS - 1)))];
 }
 
 /**
  * "Sign in to https://shop.example.com": the site itself, and no value. Without it no bot knows where to sign in. An
- * address with a path, a question or a name in it may hold one, and so can what comes behind it (`givenBehind`).
+ * address with a path, a question or a name in it may hold one, so it waits. What comes behind either is looked at by
+ * itself (`givenBehind`).
  */
 const isWhereToSignIn = (before: string, t: Token): boolean =>
-  /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) &&
-  /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?\/?[.,;!?]?$/i.test(t.text);
+  /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) && SITE.test(t.text);
+const SITE = /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?[.,:;!?]?$/i;
+/** "After you sign in to … turn off all newsletters": the site ends the first clause, and an order can follow. */
+const IN_A_CLAUSE =
+  /^(?:after|as soon as|before|if|now that|once|when|whenever|while) (?:i|we|you)(?!\p{L})/iu;
+const isBareSite = (t: Token): boolean => /^(?:https?:\/\/)?[^/?#]+\/?[.,:;!?]?$/i.test(t.text);
 /**
  * What stands behind such a site and may be the login for it, also in a question: "can you sign in to … with …?" Nobody
  * can say which of these words is the value, so all of them wait, however ordinary they are.
@@ -163,12 +170,33 @@ function behindSite(
   { from, to }: { from: number; to: number },
 ): Token[] {
   for (let i = from + 1; i <= to; i++) {
-    if (!isWhereToSignIn(text.slice(list[from]!.start, list[i - 1]!.end), list[i]!)) continue;
-    const at = givenBehind(list, i + 1, to);
-    if (at === null) continue;
-    return list.slice(at, to + 1).flatMap((t, n) => (isAddress(t.text) ? [] : [span(list, at + n, at + n)]));
+    const before = text.slice(list[from]!.start, list[i - 1]!.end);
+    if (!isWhereToSignIn(before, list[i]!)) continue;
+    if (i === to) return below(text, list, to + 1);
+    const at = givenBehind(list, i + 1, to, IN_A_CLAUSE.test(before) || undefined);
+    if (at !== null) return each(list, at, to);
   }
   return [];
+}
+/** Each word by itself, without the address of a person. */
+const each = (list: readonly Token[], from: number, to: number): Token[] =>
+  list.slice(from, to + 1).flatMap((t, n) => (isAddress(t.text) ? [] : [span(list, from + n, from + n)]));
+/** A name and a password on the lines below the site, up to the first line that says something. */
+const MOST_LINES = 3;
+function below(text: string, list: readonly Token[], first: number): Token[] {
+  const out: Token[] = [];
+  const isNewLine = (i: number): boolean => text.slice(list[i - 1]!.end, list[i]!.start).includes('\n');
+  for (let [from, lines] = [first, 0]; from < list.length && lines < MOST_LINES; lines++) {
+    if (!isNewLine(from)) break;
+    let to = from;
+    while (to + 1 < list.length && !isNewLine(to + 1)) to++;
+    const isTooLong = to - from >= MOST_WORDS || (to > from && list[to]!.text.endsWith('?'));
+    const at = isTooLong ? null : givenBehind(list, from, to, true);
+    if (at === null) break;
+    out.push(...each(list, at, to));
+    from = to + 1;
+  }
+  return out;
 }
 
 const GOES_ON = [BREAKS, REST, LINK, STILL, JUST];

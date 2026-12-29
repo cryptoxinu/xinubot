@@ -606,6 +606,24 @@ import XinuSync
     #expect(ChangeWords.saysItself(text) == (sentences > 0))
   }
 
+  @Test func theSheetOfADoorThatBotsMayOpen() {
+    let body = { (choice: OwnerHouseChoice.Choice?, min: Int?, max: Int?, name: String) in
+      OwnerBody.houseChoice(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: "", name: name, choice: choice,
+          min: min, max: max))
+    }
+    expectAlike(
+      "house-choice-sheet", .large,
+      VStack(alignment: .leading, spacing: Space.xxl) {
+        OwnerPage(
+          request: body(.always, nil, nil, "Front door"), change: nil, warning: nil)
+        OwnerPage(request: body(.ask, nil, nil, "Front door"), change: nil, warning: nil)
+        OwnerPage(request: body(nil, 160, 280, "Heating"), change: nil, warning: nil)
+      }
+      .padding(.horizontal, Space.page))
+  }
+
   /// The question names the act and the place, and the button the same act. All of it comes out of the signed line.
   @Test(arguments: [
     (Self.everyModel, "Let Claude answer in Personal", "Let it answer"),

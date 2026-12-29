@@ -24,6 +24,8 @@ export interface SignIn {
   everyModel?: number;
   /** Its limits and prices are those that the vendor publishes, and none is written here. */
   published?: boolean;
+  /** On the computer of another person: they have said that the account is theirs, and who pays. */
+  payer?: 'self' | 'operator';
   /** A second model of the same sign-in, for the role `background`. */
   background?: string;
   /** More models of it, which nobody has allowed and which have no price yet. */
@@ -68,6 +70,9 @@ export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock
     ...{ slug, kind: 'model', dataClasses: ['public', space], trains: 'no' },
     models,
     profiles: Object.fromEntries(others.map((x) => [String(x['id']), true])),
+    ...(o.payer === undefined
+      ? {}
+      : { paidBy: { [account]: { by: o.payer, account: null, at: clock.now() } } }),
     ...(o.everyModel === undefined
       ? {}
       : { everyModel: { [account]: { at: baseUrl, outputUpTo: o.everyModel } } }),

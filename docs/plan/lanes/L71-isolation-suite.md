@@ -104,6 +104,7 @@ No table, route, event or tool is added to the product.
 
 ## Files
 
+As built the hermetic part is `daemon/test/isolation/` with its `support/`, where the daemon's own tests run. Planned as
 `security/isolation/{seed,sweep,sinks,fixed-query,interrupt,coverage,marks}.ts`, `security/isolation/cases/*.test.ts`,
 `security/isolation/host.sh`, `security/isolation/planted/` (the leaks of rule 9), `docs/plan/isolation-results/`.
 
