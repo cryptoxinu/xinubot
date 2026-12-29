@@ -17,6 +17,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'tombstones',
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
+  // Without them a post whose outcome nobody knows could go out once more after a restore.
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
   // The totals of what expired, and which message has which file.
   ...['usage_months', 'file_refs'],
@@ -55,6 +57,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
+  // Without them a way that the owner removed would be learned again after a restore, and asked about again.
+  ...['way_marks', 'way_presses', 'way_uses', 'way_past'],
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings', 'alarms'],
   // The owner's signed leave for a plan, and the day's count against it: a restore keeps both, so the leave need not be
   // signed again and the day's turns cannot start over. A held turn left mid-run is settled by recovery at the next start.
@@ -80,7 +84,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],
   // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.
-  ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+  ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],

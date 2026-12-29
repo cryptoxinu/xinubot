@@ -1,4 +1,5 @@
 import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { BotList } from '../gateway/ports.ts';
 import type { Tx } from '../store/index.ts';
 
@@ -10,10 +11,10 @@ export class Bots {
     this.#list = list;
   }
 
-  nameOf(t: Tx, bot: string): string | null {
+  nameOf(r: Reader, bot: string): string | null {
     return (
       this.#list()
-        ?.list(t)
+        ?.list(r)
         .find((b) => b.slug === bot)?.name ?? null
     );
   }

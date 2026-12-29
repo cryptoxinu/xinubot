@@ -193,6 +193,8 @@ export class Flow {
       if (guide !== undefined) this.#guides.begin(root.id, guide);
       throw new ConnectionError('setup_incomplete', { accountId: root.id });
     }
+    if (registration !== undefined && (await this.#guides.isTurnedAway(root.id, guide, registration)))
+      throw new ConnectionError('client_not_accepted', { accountId: root.id });
     const client = await this.#access.clientOf(q, registration);
     const secret = { state: newState(), verifier: newVerifier(), redirect: redirectAddress(q, redirect) };
     // The row again: it may be going since.

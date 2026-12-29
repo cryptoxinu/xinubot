@@ -22,6 +22,7 @@ import { digestFor, isOurs, isOwnersJob } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
+import { findSource } from '../../scheduler/triggers/port.ts';
 import {
   type OwnMessage,
   asksAlarm,
@@ -66,6 +67,16 @@ import { inFolders } from './watched-places.ts';
 
 export const SCHEDULE = 'schedule';
 export const GUIDE = readFileSync(join(import.meta.dirname, 'schedule-guide.md'), 'utf8');
+function scheduleGuide(): string {
+  let guide = GUIDE;
+  for (const name of ['linear', 'sentry'] as const) {
+    if (!findSource(`registered:${name}`)) continue;
+    const event =
+      name === 'linear' ? 'open issues assigned to you in Linear' : 'unresolved issues in one Sentry project';
+    guide += `\nFor newly seen ${event}, use a signed prompt with tools: [] and a connected ${name}_notices account. First check is quiet, then every five minutes, first 1,000 issues. Trigger example: {"kind":"event_source","source":{"type":"registered","name":"${name}","params":{"account":"ACCOUNT_ID","maxRunsPerDay":5}},"state":"new_items","extract":{"type":"text"},"cooldown":0}\n`;
+  }
+  return guide;
+}
 /** An approval shows no more than this. */
 const MAX_SHOWN_BYTES = 64 * 1024;
 
@@ -836,7 +847,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
           case 'list':
             return list(args as { slug?: string }, ctx);
           case 'guide':
-            return { guide: GUIDE };
+            return { guide: scheduleGuide() };
           case 'disable':
             return disable(args as { slug: string }, ctx);
           case 'alarm_kind':
