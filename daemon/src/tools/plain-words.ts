@@ -29,6 +29,7 @@ const WORDS = {
   house:
     'light lamp switch on off heating thermostat temperature warm cold blind curtain shutter lock door plug sensor scene room music speaker play volume vacuum house home smart',
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
+  lookup: 'compare prices flights hotels cars offers places taught task cheapest',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
   notes: 'note notes apple write down jot save idea',
@@ -50,6 +51,7 @@ const WORDS = {
   vault_catch: 'password pin card number secret code save store hide safe vault credential',
   weather: 'weather rain umbrella sun sunny snow cold warm hot wind temperature forecast degrees jacket',
   wish: 'missing feature cannot unsupported wish asked',
+  x: 'twitter tweet post reply mention thread',
 } as const;
 
 export const plainWordsOf = (tool: string): string =>
