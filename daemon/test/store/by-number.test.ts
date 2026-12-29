@@ -219,9 +219,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/views/routes.ts': {
     'm.created_at >': 'so many taps an hour',
   },
-  'daemon/src/voices/relations.ts': {
-    'm.created_at >': 'since a draft was changed, which has a time alone',
-  },
   'daemon/src/web/history.ts': {
     'min(created_at)': 'where to begin in the audit log, whose numbers no run has',
   },
