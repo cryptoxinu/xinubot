@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { TextSource } from '../../src/connectors/apple-messages/source.ts';
-import { STORE_CHANGED } from '../../src/connectors/apple-messages/words.ts';
+import { SMS_STARTS_NOTHING, STORE_CHANGED } from '../../src/connectors/apple-messages/words.ts';
 import type { Look } from '../../src/scheduler/triggers/port.ts';
 import { type TextParts, textParts } from '../support/text-parts.ts';
 
@@ -57,6 +57,42 @@ test('texts.source: a text that lets somebody in starts nothing, nor do the text
   assert.deepEqual((await look()).firings, []);
   texts.says(nora, 'A clock that is slow.', { at: x.clock.now() - 4 * MINUTE });
   assert.equal((await look()).firings.length, 1);
+});
+
+test('texts.source: an SMS proves nobody, so it starts nothing by its number alone, and the owner is told once', async (t) => {
+  const x = await textParts(t);
+  const { texts } = x;
+  const nora = texts.chat([NORA], { service: 'sms' });
+  const from = { field: 'from', op: 'equals', value: NORA };
+  const { look } = watching(x, [from]);
+  await look();
+  texts.says(nora, 'Dinner on Friday?');
+  const first = await look();
+  assert.deepEqual([first.firings, first.tells], [[], [SMS_STARTS_NOTHING]]);
+  texts.says(nora, 'Hello?');
+  const second = await look();
+  assert.deepEqual([second.firings, second.tells], [[], undefined]);
+
+  const anyone = watching(x, [from, { field: 'authenticated', op: 'equals', value: 'false' }]);
+  await anyone.look();
+  texts.says(nora, 'And now?');
+  const [firing] = (await anyone.look()).firings;
+  assert.equal((firing?.event as { authenticated?: boolean } | undefined)?.authenticated, false);
+});
+
+test('texts.source: a filter goes by what a bot may read of a text', async (t) => {
+  const x = await textParts(t);
+  const nora = x.texts.chat([NORA]);
+  const secret = 'hunter2-Vale';
+  const { look } = watching(x, [{ field: 'text', op: 'contains', value: secret }]);
+  const { look: other } = watching(x, [{ field: 'text', op: 'contains', value: 'guest network' }]);
+  await look();
+  await other();
+  const said = `For the guest network, password: ${secret}`;
+  assert.ok(!x.mask(said).text.includes(secret));
+  x.texts.says(nora, said);
+  assert.equal((await look()).firings.length, 0);
+  assert.equal((await other()).firings.length, 1);
 });
 
 test('texts.source: more than one look takes are fetched at once, each of them once', async (t) => {

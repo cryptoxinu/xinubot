@@ -1007,14 +1007,21 @@
     "TextSentParams": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["actionId"],
-      "properties": { "actionId": { "$ref": "common.json#/$defs/ActionId" } }
+      "required": ["actionId", "chat"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "chat": { "type": "string", "maxLength": 512 }
+      }
     },
     "TextSent": {
-      "description": "Without a receipt: Xinu Host did not see that this text left.",
+      "description": "What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt.",
       "type": "object",
       "additionalProperties": false,
-      "properties": { "receipt": { "$ref": "entities.json#/$defs/Receipt" } }
+      "required": ["state"],
+      "properties": {
+        "state": { "type": "string", "enum": ["sent", "waiting", "not_delivered", "not_found"] },
+        "receipt": { "$ref": "entities.json#/$defs/Receipt" }
+      }
     },
     "TextNewResult": {
       "type": "object",

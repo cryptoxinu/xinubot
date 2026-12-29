@@ -8213,10 +8213,12 @@ export interface TextState {
 
 export interface TextSentParams {
   actionId: ActionId;
+  chat: string;
 }
 
-/** Without a receipt: Xinu Host did not see that this text left. */
+/** What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt. */
 export interface TextSent {
+  state: "sent" | "waiting" | "not_delivered" | "not_found";
   receipt?: Receipt;
 }
 

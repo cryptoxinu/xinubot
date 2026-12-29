@@ -12,7 +12,7 @@ import type { MaskSecrets } from '../shared/mask.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import type { TextConnector } from './connector.ts';
 import { APPLE_MESSAGES } from './members.ts';
-import { STORE_CHANGED } from './words.ts';
+import { SMS_STARTS_NOTHING, STORE_CHANGED } from './words.ts';
 
 type ByMessage = Trigger & { kind: 'message' };
 interface State {
@@ -20,6 +20,8 @@ interface State {
   cursor: string | null;
   /** When the watch began. After a sign-in Messages fetches the texts of years, and they are new in the store alone. */
   since: number;
+  /** The owner was told that an SMS proves nothing. */
+  toldOfSms?: true;
 }
 export interface TextSourceParts {
   clock: Clock;
@@ -64,20 +66,29 @@ export class TextSource implements TriggerSource<ByMessage> {
       { cursor: state.cursor, limit: MOST_AT_ONCE },
       { signal },
     );
-    const next = { ...state, cursor } as unknown as JsonObject;
-    if (reset) return { firings: [], state: next, tells: [STORE_CHANGED] };
+    const next: State = { ...state, cursor };
+    if (reset) return { firings: [], state: next as unknown as JsonObject, tells: [STORE_CHANGED] };
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
-    const firings = this.#p.store().readTx((r) =>
-      items
+    const fits = (m: TextMessage, facts: MessageFacts): boolean =>
+      matches(filter, facts, m.sender === 'owner');
+    const { firings, isUnproved } = this.#p.store().readTx((r) => {
+      const all = items
         .filter((m) => m.at >= state.since - CLOCKS_MS && !this.#bringsCode(m))
-        .map((m) => ({ m, item: itemOf(r, a, m) }))
-        .filter(({ m, item }) => matches(filter, item.facts, m.sender === 'owner'))
-        .map(({ m, item }) => firingOf(a, m, item)),
-    );
+        .map((m) => ({ m, item: itemOf(r, a, m, this.#p.mask) }));
+      const found = all.filter(({ m, item }) => fits(m, item.facts));
+      return {
+        firings: found.map(({ m, item }) => firingOf(a, m, item)),
+        isUnproved: all.some(
+          ({ m, item: { facts } }) => !fits(m, facts) && fits(m, { ...facts, authenticated: true }),
+        ),
+      };
+    });
+    const tells = isUnproved && state.toldOfSms !== true ? [SMS_STARTS_NOTHING] : [];
     // A look can end early for the size of its answer, so the place says whether there is more.
     return {
       firings,
-      state: next,
+      state: { ...next, ...(tells.length > 0 ? { toldOfSms: true } : {}) } as unknown as JsonObject,
+      ...(tells.length > 0 ? { tells } : {}),
       ...(items.length > 0 && cursor !== state.cursor ? { more: true as const } : {}),
     };
   }
@@ -94,14 +105,22 @@ const senderOf = (raw: string): Handle | null =>
     ? null
     : (parseHandle(raw.includes('@') ? 'email' : 'phone', raw) ?? parseHandle('text_chat', raw));
 
-function itemOf(r: Reader, a: Account, m: TextMessage): NewItem {
+function itemOf(r: Reader, a: Account, m: TextMessage, mask: MaskSecrets): NewItem {
   const from = senderOf(m.sender);
   const audience = from === null ? null : confirmedAudience(r, a.space, from.value);
   const facts: MessageFacts = {
-    ...{ from, to: [], subject: '', text: m.text, labels: [], hasAttachment: m.notRead.length > 0 },
+    // A filter is a question too, so it finds no more than a bot may read.
+    ...{
+      from,
+      to: [],
+      subject: '',
+      text: mask(m.text).text,
+      labels: [],
+      hasAttachment: m.notRead.length > 0,
+    },
     knownSender: from !== null && isKnown(r, a.space, from.value),
-    // The number is the service's own word for who wrote.
-    ...{ direct: !m.group, mentionsOwner: false, authenticated: true },
+    // Apple vouches for who writes an iMessage. The number that an SMS shows can be made up by whoever sends it.
+    ...{ direct: !m.group, mentionsOwner: false, authenticated: m.service === 'imessage' },
     ...(audience === null ? {} : { audience }),
     channel: { kind: 'text_chat', value: m.chat, accountId: a.id },
   };

@@ -37,15 +37,16 @@ public struct TextStore: Sendable {
 
   /// A connection for one answer, so that a store that was replaced is never read through the old file.
   func open() throws -> StoreLine {
-    let file = Darwin.open(path, O_RDONLY | O_CLOEXEC)
-    guard file >= 0 else { throw errno == ENOENT ? Self.noStore : Self.noRight }
-    close(file)
     let line = try StoreLine(path)
     for (table, columns) in Self.layout {
-      let there = Set(try line.all("PRAGMA table_info(\(table))") { $0.text(1) })
-      guard columns.isSubset(of: there) else { throw Self.unknownLayout }
+      guard columns.isSubset(of: try Self.columnNames(line, table)) else {
+        throw Self.unknownLayout
+      }
     }
     return line
+  }
+  private static func columnNames(_ line: StoreLine, _ table: String) throws -> Set<String> {
+    Set(try line.all("PRAGMA table_info(\(table))") { $0.text(1) })
   }
   /// What is read of each table. The names are ours, so they may stand in a question.
   private static let layout: [(String, Set<String>)] = [
@@ -75,21 +76,30 @@ public struct TextStore: Sendable {
     var members: [String]
     var name: String?
     var service: TextMessage.Service
-    /// The own number or address from which the chat is held.
-    var login: String
-
-    /// A chat with nobody but the owner.
-    var isOwn: Bool { !isGroup && members == [Self.address(login)] }
-    /// Messages writes "E:" before an address and "P:" before a number.
-    static func address(_ login: String) -> String {
-      normalHandle(
-        login.hasPrefix("E:") || login.hasPrefix("P:") ? String(login.dropFirst(2)) : login)
+  }
+  /// The numbers and addresses of the owner: those from which chats are held, and those at which texts came in. Messages can
+  /// hold the chat with the own number from the own address.
+  private func own(_ line: StoreLine) throws -> Set<String> {
+    var all = try line.all("SELECT DISTINCT account_login FROM chat") { $0.text(0) }
+      .map { login in
+        // Messages writes "E:" before an address and "P:" before a number.
+        let isMarked = ["e:", "p:"].contains(login.prefix(2).lowercased())
+        return isMarked ? String(login.dropFirst(2)) : login
+      }
+    // Not every version of Messages has it.
+    if try Self.columnNames(line, "message").contains("destination_caller_id") {
+      all += try line.all(
+        """
+        SELECT DISTINCT destination_caller_id FROM (SELECT destination_caller_id FROM message
+          WHERE is_from_me = 0 ORDER BY ROWID DESC LIMIT 5000)
+        """
+      ) { $0.text(0) }
     }
+    return Set(all.map(normalHandle)).subtracting([""])
   }
   /// What `chat.style` says of a chat with one person. Every other counts as a group, which asks for more.
   private static let direct = 45
-  private static let chatColumns =
-    "c.ROWID, c.guid, c.style, c.display_name, c.service_name, c.account_login"
+  private static let chatColumns = "c.ROWID, c.guid, c.style, c.display_name, c.service_name"
 
   private func chat(_ line: StoreLine, _ row: StoreLine.Row) throws -> Chat? {
     guard let id = row.text(1), !id.isEmpty, id.utf16.count <= 512 else { return nil }
@@ -102,7 +112,7 @@ public struct TextStore: Sendable {
     let name = row.text(3).flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
     return Chat(
       row: number, id: id, isGroup: row.int(2) != Self.direct || people.count != 1,
-      members: people, name: name, service: Self.service(row.text(4)), login: row.text(5) ?? "")
+      members: people, name: name, service: Self.service(row.text(4)))
   }
   func chat(_ line: StoreLine, id: String) throws -> Chat? {
     try line.first("SELECT \(Self.chatColumns) FROM chat c WHERE c.guid = ?", [.text(id)]) {
@@ -119,6 +129,7 @@ public struct TextStore: Sendable {
   func chats(_ p: TextChatsParams) throws -> TextChats {
     let line = try open()
     let wanted = p.handles.map { Set($0.map(normalHandle)) }
+    let mine = try own(line)
     var out: [TextChat] = []
     try line.each(
       """
@@ -133,8 +144,8 @@ public struct TextStore: Sendable {
       out.append(
         TextChat(
           chat: one.id, group: one.isGroup, members: one.members, name: one.name,
-          service: .init(rawValue: one.service.rawValue), lastAt: Self.millis(row.int(6)),
-          own: one.isOwn))
+          service: .init(rawValue: one.service.rawValue), lastAt: Self.millis(row.int(5)),
+          own: !one.isGroup && mine.isSuperset(of: one.members)))
       return out.count < p.limit
     }
     return TextChats(chats: out)
@@ -362,33 +373,44 @@ public struct TextStore: Sendable {
   // MARK: For the sender
 
   struct Outgoing {
-    var row: Int
     var id: String
+    var at: Millis
     var service: TextMessage.Service
     /// Messages could not send it.
     var hasError: Bool
     var isSent: Bool
+    var hasLeft: Bool { isSent && !hasError }
   }
   func newestRow() throws -> Int { try end(open()).row }
 
-  /// The owner's own texts of this chat that say exactly this, written after that row. The oldest first.
-  func outgoing(after row: Int, chat id: String, text said: String) throws -> [Outgoing] {
+  /// The owner's own texts of this chat whose words have this digest, written after that row. The oldest first.
+  func outgoing(after row: Int, chat id: String, words digest: String) throws -> [Outgoing] {
     let line = try open()
     guard let place = try chat(line, id: id) else { throw Self.noChat }
-    let wanted = Self.compared(said)
     return try line.all(
       """
-      SELECT \(Self.messageColumns), m.error, m.is_sent FROM message m
+      SELECT \(Self.outgoingColumns) FROM message m
       JOIN chat_message_join j ON j.message_id = m.ROWID AND j.chat_id = ?2
       WHERE m.ROWID > ?1 AND m.is_from_me = 1 AND m.item_type = 0 AND m.associated_message_type = 0
       ORDER BY m.ROWID
       """, [.number(row), .number(place.row)]
     ) { row in
-      guard let words = Self.words(row), Self.compared(words) == wanted, let id = row.text(1)
-      else { return nil }
-      return Outgoing(
-        row: row.int(0), id: id, service: Self.service(row.text(6)),
-        hasError: row.int(Self.columns) != 0, isSent: row.int(Self.columns + 1) != 0)
+      guard let words = Self.words(row), Self.digest(words) == digest else { return nil }
+      return Self.made(row)
+    }
+  }
+  /// The owner's own text that Messages calls so.
+  func outgoing(id: String) throws -> Outgoing? {
+    try open().first(
+      "SELECT \(Self.outgoingColumns) FROM message m WHERE m.guid = ? AND m.is_from_me = 1",
+      [.text(id)], Self.made)
+  }
+  private static let outgoingColumns = "\(messageColumns), m.error, m.is_sent"
+  private static func made(_ row: StoreLine.Row) -> Outgoing? {
+    row.text(1).map {
+      Outgoing(
+        id: $0, at: millis(row.int(4)), service: service(row.text(6)),
+        hasError: row.int(columns) != 0, isSent: row.int(columns + 1) != 0)
     }
   }
   /// The chat that the owner has with their own number or address, the newest of them.
@@ -402,6 +424,7 @@ public struct TextStore: Sendable {
   static func compared(_ s: String) -> String {
     s.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
   }
+  static func digest(_ s: String) -> String { sha256Hex(compared(s)) }
   private static func folded(_ s: String) -> String {
     s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
       .replacing("\u{2019}", with: "'")

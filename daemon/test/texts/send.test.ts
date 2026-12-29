@@ -47,15 +47,21 @@ test('texts.can_send: each thing that stands in the way has its own word', async
   assert.equal(await sender.canSend(file), 'unsupported');
   assert.equal(await sender.canSend({ ...target, chat: newChat(KIM) }), 'unsupported');
   const table: [TextState, string][] = [
-    [{ reading: 'ok', sending: 'host_locked' }, 'host_locked'],
+    // It is signed all the same, and goes once the Mac is unlocked.
+    [{ reading: 'ok', sending: 'host_locked' }, 'ok'],
     [{ reading: 'ok', sending: 'cannot_read' }, 'permission_missing'],
-    [{ reading: 'ok', sending: 'switched_off' }, 'switched_off'],
-    [{ reading: 'ok', sending: 'not_proven' }, 'switched_off'],
+    [{ reading: 'ok', sending: 'switched_off' }, 'permission_missing'],
+    [{ reading: 'ok', sending: 'not_proven' }, 'permission_missing'],
     [{ reading: 'permission_missing', sending: 'ok' }, 'permission_missing'],
   ];
   for (const [state, word] of table) {
     texts.state = state;
     assert.equal(await sender.canSend(target), word, JSON.stringify(state));
+    assert.equal(
+      await sender.waitsFor(target),
+      state.sending === 'host_locked' ? 'host_locked' : null,
+      JSON.stringify(state),
+    );
   }
 });
 
@@ -74,7 +80,8 @@ test('texts.send_once: a refusal before Messages has it is a no; what comes afte
   const { texts, action, send, sender } = x;
   const first = action();
   assert.equal((await send(first)).level, 'read_back');
-  assert.deepEqual((await sender.readBack(first[0]))?.level, 'read_back');
+  const seen = await sender.readBack(first[0]);
+  assert.ok(typeof seen === 'object' && seen !== null && 'level' in seen && seen.level === 'read_back');
   await assert.rejects(send(first), (e) => !(e instanceof EffectNotApplied), 'nobody may call it a no');
   assert.equal(texts.taken.length, 1);
 
@@ -83,6 +90,10 @@ test('texts.send_once: a refusal before Messages has it is a no; what comes afte
     await assert.rejects(send(action()), EffectNotApplied, state);
   }
   texts.state = { reading: 'ok', sending: 'ok' };
+  // The list could not be read before the text was handed over, so nothing left.
+  texts.isBusy = true;
+  await assert.rejects(send(action()), EffectNotApplied);
+  texts.isBusy = false;
   assert.equal(texts.taken.length, 1);
   for (const after of ['timeout', 'tool_failed', 'delivery_unknown'] as ErrorCode[]) {
     texts.after = after;
@@ -95,6 +106,24 @@ test('texts.send_once: a refusal before Messages has it is a no; what comes afte
     assert.equal(await sender.readBack(lost[0]), null);
   }
   assert.equal(texts.taken.length, 4);
+});
+
+test('texts.arrives: what Messages keeps is neither sent nor not, until the list says which', async (t) => {
+  const { texts, action, send, sender } = await sending(t);
+  texts.isOffline = true;
+  const signed = action();
+  const [a] = signed;
+  assert.equal((await send(signed)).ref['unseen'], true);
+  const state = async (): Promise<unknown> => {
+    const said = await sender.readBack(a);
+    return typeof said === 'object' && said !== null && 'state' in said ? said.state : said;
+  };
+  assert.equal(await state(), 'unsure');
+  texts.ends(a.id, 'not_delivered');
+  assert.equal(await state(), 'not_delivered');
+  texts.ends(a.id, 'sent');
+  const said = await sender.readBack(a);
+  assert.ok(typeof said === 'object' && said !== null && 'level' in said);
 });
 
 test('texts.send_once: without a signature of its own, for another sign-in, paused or stopped, nothing is handed over', async (t) => {

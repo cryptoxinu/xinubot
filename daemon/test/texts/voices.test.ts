@@ -47,8 +47,13 @@ test('texts.uncertain: the one chat that is meant is found, or it is refused in 
   await assert.rejects(find([NORA, KIM]), fails('ambiguous_target'));
   assert.equal((await find([NORA, KIM], other.chat)).chat, other.chat);
   await assert.rejects(find([NORA, KIM, LEE], group.chat), fails('unsupported'), 'one more than is in it');
-  for (const wrong of [['212 555 0101'], ['SHOP'], [], [NORA, 'Kim']])
+  for (const wrong of [['212 555 0101'], ['SHOP'], ['55501'], [], [NORA, 'Kim']])
     await assert.rejects(find(wrong), fails('invalid_argument'));
+  // A service that has written from its short number can be answered there.
+  const service = texts.chat(['55501'], { service: 'sms' });
+  texts.says(service, 'Reply C to confirm.');
+  assert.equal((await find(['55501'], service.chat)).chat, service.chat);
+  assert.equal((await find(['55501'])).chat, service.chat);
 });
 
 test('texts.targets: the card says who is in the chat, by the names that the owner knows', async (t) => {

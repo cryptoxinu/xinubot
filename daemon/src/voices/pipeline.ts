@@ -39,7 +39,7 @@ import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
-import type { Named } from './who.ts';
+import { Ambiguous, type Named, withChosen } from './who.ts';
 import {
   type WhoAsks,
   askNoMore,
@@ -111,7 +111,22 @@ export class Pipeline {
     this.#p = p;
   }
 
+  /** Of a person with several addresses it takes the one with which there is a talk, where that is one. */
   async draft(given: DraftArgs, by: Asker): Promise<Made> {
+    for (let args = given; ;) {
+      try {
+        return await this.#draft(args, by);
+      } catch (e) {
+        if (!(e instanceof Ambiguous) || !e.isOnePerson) throw e;
+        const account = await this.#account(args, by);
+        const handles = e.options.map((x) => x.handle);
+        const [one, ...more] = (await targetBuilder(account.kind)?.known?.(account, handles)) ?? [];
+        if (one === undefined || more.length > 0) throw e;
+        args = { ...args, recipients: withChosen(args.recipients, e.of, one) };
+      }
+    }
+  }
+  async #draft(given: DraftArgs, by: Asker): Promise<Made> {
     const { store, drafts, placing } = this.#p;
     const done = store().readTx((r) => {
       const d = drafts.ofStep(r, by.stepId);

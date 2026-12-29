@@ -16,9 +16,9 @@ import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { mustBeAsShown } from './effect.ts';
-import { tellNotAfterAll, tellNotSent } from './send-if-allowed.ts';
+import { tellNotAfterAll, tellNotSent, tellSignedNotSent } from './send-if-allowed.ts';
 import { type How, sentHooks } from './senders.ts';
-import { whyNot } from './words.ts';
+import { isLateForMac, whyNot } from './words.ts';
 
 export interface StateParts {
   clock: Clock;
@@ -64,7 +64,10 @@ export class DraftStates {
         return void this.#o.drafts().save(t, { ...this.#keptBack(t, d, a), state: 'prepared' });
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
-        return void this.#o.drafts().save(t, { ...d, state: 'sending' });
+        // It waits for nothing any more.
+        return void this.#o
+          .drafts()
+          .save(t, { ...d, context: without(d.context, 'canSend'), state: 'sending' });
       case 'unconfirmed':
         return void this.#o.drafts().save(t, { ...d, state: 'sending' });
       case 'confirmed':
@@ -101,6 +104,8 @@ export class DraftStates {
     const { ownAnswer } = d.context;
     if (ownAnswer !== undefined && ownAnswer.told !== true) tellNotSent(t, d, why);
     else if (isLast) tellNotAfterAll(t, d, why);
+    // They signed it a while ago and count on it.
+    else if (a.stateReason === 'lookup' || isLateForMac(a, d.context)) tellSignedNotSent(t, d, why);
   }
 
   sent(t: Tx, d: Draft, a: Action): void {

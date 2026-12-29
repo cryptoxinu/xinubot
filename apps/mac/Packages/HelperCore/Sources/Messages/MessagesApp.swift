@@ -1,12 +1,14 @@
 import AppKit
 import Foundation
 
-/// Why Messages did not take a text. Only `notAllowed` and `noChat` prove that nothing left.
+/// Why Messages did not take a text. Only `unsure` leaves open whether it left.
 public enum MessagesFault: Error, Equatable, Sendable {
   /// macOS lets this app tell Messages nothing.
   case notAllowed
   case noChat
-  /// It did not start, was too slow, or said that something went wrong. The text may have left.
+  /// Nothing was said to it: it did not start, or the chat could not be named.
+  case notTold
+  /// It was too slow, or said that something went wrong. The text may have left.
   case unsure
 }
 
@@ -41,13 +43,13 @@ public struct SystemMessages: MessagesApp {
   }
 
   public func send(_ text: String, to chat: String) async throws(MessagesFault) {
-    guard await start() else { throw .unsure }
+    guard await start() else { throw .notTold }
     let result = await Self.aside { Self.tell(text, chat) }
     try result.get()
   }
 
   private static func tell(_ text: String, _ chat: String) -> Result<Void, MessagesFault> {
-    let event = event(text, chat)
+    guard let event = Self.event(text, chat) else { return .failure(.notTold) }
     do {
       // Never a question of macOS here: nobody has to be at the Mac.
       let options: NSAppleEventDescriptor.SendOptions = [
@@ -58,7 +60,8 @@ public struct SystemMessages: MessagesApp {
       return code == 0 ? .success(()) : .failure(fault(Int(code)))
     } catch { return .failure(fault((error as NSError).code)) }
   }
-  static func event(_ text: String, _ chat: String) -> NSAppleEventDescriptor {
+  /// Nil when the chat cannot be named: without it the event would name nobody.
+  static func event(_ text: String, _ chat: String) -> NSAppleEventDescriptor? {
     let event = NSAppleEventDescriptor(
       eventClass: Code.suite, eventID: Code.send,
       targetDescriptor: NSAppleEventDescriptor(bundleIdentifier: bundle),
@@ -71,9 +74,10 @@ public struct SystemMessages: MessagesApp {
     place.setDescriptor(
       .init(enumCode: OSType(formUniqueID)), forKeyword: AEKeyword(keyAEKeyForm))
     place.setDescriptor(.init(string: chat), forKeyword: AEKeyword(keyAEKeyData))
-    if let object = place.coerce(toDescriptorType: DescType(typeObjectSpecifier)) {
-      event.setParam(object, forKeyword: Code.to)
+    guard let object = place.coerce(toDescriptorType: DescType(typeObjectSpecifier)) else {
+      return nil
     }
+    event.setParam(object, forKeyword: Code.to)
     return event
   }
   static func fault(_ code: Int) -> MessagesFault {

@@ -8,6 +8,8 @@ import XinuVerify
 enum AfterSend: Equatable {
   /// It goes at this moment by itself.
   case goes(ActionId, at: Millis)
+  /// It is signed, and goes by itself once the Mac is unlocked. Until then it can be taken back.
+  case waits(ActionId)
   /// A crash or a pause came between. Nothing goes until the owner says so again.
   case held(ActionId)
   case sending
@@ -40,7 +42,9 @@ enum AfterSend: Equatable {
       if draft.held == true {
         self = .held(action)
       } else if let until = draft.undoUntil {
-        self = until > status.now.millis ? .goes(action, at: until) : .sending
+        self =
+          draft.canSend == .hostLocked
+          ? .waits(action) : until > status.now.millis ? .goes(action, at: until) : .sending
       } else {
         return nil
       }
@@ -60,7 +64,7 @@ enum AfterSend: Equatable {
   /// Each answer names what this device sees, so an answer to a send that was replaced meanwhile changes nothing.
   var actions: [CardAction] {
     switch self {
-    case .goes(let action, _): [Self.undo(action)]
+    case .goes(let action, _), .waits(let action): [Self.undo(action)]
     case .held(let action):
       [
         CardAction(
@@ -130,6 +134,7 @@ enum AfterSend: Equatable {
     case .goes(_, let at):
       let seconds = Int((Double(at - now.millis) / 1000).rounded(.up))
       return seconds > 0 ? "Goes in \(seconds) s" : "Sending"
+    case .waits: return "Waits for your Mac"
     case .held: return uncertain ? "This send is on hold" : "Not sent yet"
     case .sending: return "Sending"
     case .open: return "Open in Messages \(place ?? "on another device")"
@@ -144,6 +149,7 @@ enum AfterSend: Equatable {
   func line(thisDevice: DeviceId?, uncertain: Bool = false) -> String? {
     switch self {
     case .goes, .sending, .settled: nil
+    case .waits: "Your Mac is locked. It goes by itself once you unlock it."
     case .held: "Xinu Bot was stopped before it went."
     case .open(let handoff) where uncertain:
       handoff.deviceId == thisDevice ? "Did you send this copy?" : "Did you send this copy there?"

@@ -49,6 +49,8 @@ export interface TargetBuilder {
   signature?(account: Account): Promise<string | null>;
   /** Whether an address is one of this channel. Without it, any is that a person has. */
   fits?(handle: string): boolean;
+  /** Of several addresses of one person those with which there is a talk already. When it is one, nobody is asked which. */
+  known?(account: Account, handles: readonly string[]): Promise<string[]>;
   /** What the card calls an address that is only a number, when nobody has a name for it. A stranger may have chosen it. */
   nameOf?(account: Account, handle: string): Promise<string | null>;
   /** Of several accounts the one from which these people are written to. Without it the bot has to name one. */

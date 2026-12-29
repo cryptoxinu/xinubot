@@ -18,10 +18,11 @@ final class StoreLine {
   init(_ path: String) throws {
     let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_PRIVATECACHE
     guard sqlite3_open_v2(path, &db, flags, nil) == SQLITE_OK else {
+      let why = Self.why(db, path)
       sqlite3_close_v2(db)
       // `deinit` runs after this too, and must not close it a second time.
       db = nil
-      throw Self.unreadable
+      throw why
     }
     sqlite3_busy_timeout(db, Self.patience)
     // What is stored is a stranger's, so nothing in the file may run a function of its own.
@@ -30,6 +31,19 @@ final class StoreLine {
   deinit { sqlite3_close_v2(db) }
 
   static let unreadable = HelperFailure(.toolFailed, "the store of Messages could not be read")
+
+  /// Why the store did not open. The file is never opened beside the connection to find out: to close it again would take
+  /// away the locks that this process holds on it for another answer.
+  private static func why(_ db: OpaquePointer?, _ path: String) -> HelperFailure {
+    if [SQLITE_AUTH, SQLITE_PERM].contains(sqlite3_errcode(db)) { return TextStore.noRight }
+    var facts = stat()
+    let fault = stat(path, &facts) == 0 ? sqlite3_system_errno(db) : errno
+    return switch fault {
+    case ENOENT: TextStore.noStore
+    case EPERM, EACCES: TextStore.noRight
+    default: unreadable
+    }
+  }
 
   /// One row of an answer. It is good only until the next one.
   struct Row {

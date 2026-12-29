@@ -24,7 +24,12 @@ const WHY: Readonly<Record<string, string>> = {
   paused: 'This account is paused.',
   needs_approval: 'Something has changed since, so look at it before you send it.',
   run_ended: 'Xinu Bot was stopped before it could go.',
+  lookup: 'Xinu Bot has looked it up: it was not delivered.',
 };
+const STAYED_LOCKED = 'The Mac stayed locked for too long. Unlock it and send again.';
+/** It waited for the Mac until its approval was over. */
+export const isLateForMac = (a: Pick<Action, 'state'>, { canSend }: Pick<DraftContext, 'canSend'>): boolean =>
+  a.state === 'expired' && canSend === 'host_locked';
 
 /**
  * Why a message that the owner had sent is on its card again. Null: they know. `mayHaveGone`: the card says as well that
@@ -32,11 +37,14 @@ const WHY: Readonly<Record<string, string>> = {
  */
 export function whyNot(
   a: Pick<Action, 'state' | 'stateReason'>,
-  { mayHaveGone }: { mayHaveGone?: boolean } = {},
+  { mayHaveGone, canSend }: Pick<DraftContext, 'mayHaveGone' | 'canSend'> = {},
 ): string | null {
   const reason = a.stateReason ?? '';
   if (UNTOLD.has(reason)) return null;
-  const why = WHY[reason] ?? (a.state === 'expired' ? 'It waited too long. Send it again.' : undefined);
+  const late = isLateForMac(a, canSend === undefined ? {} : { canSend })
+    ? STAYED_LOCKED
+    : 'It waited too long. Send it again.';
+  const why = WHY[reason] ?? (a.state === 'expired' ? late : undefined);
   const what = mayHaveGone === true ? 'This time it was not sent.' : 'It was not sent.';
   return why === undefined ? what : `${what} ${why}`;
 }

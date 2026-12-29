@@ -123,15 +123,19 @@ public struct HelperState: Codable, Sendable, Equatable {
   func textsLeave(on build: String) -> Bool {
     switches.contains(Switches.texting) && textsProvenOn == build
   }
-  /// The texts of the last day, by their action.
+  /// The texts that were handed to Messages, by their action: a day once they were seen to leave, and else eight days.
   public var textsSent: [String: SentText]?
-  /// One that was handed to Messages. Its words and its people are not kept.
+  /// Its chat and its people are not kept, and of its words only a digest, until it was seen to leave.
   public struct SentText: Codable, Sendable, Equatable {
     public var at: Int
-    /// The digest of the chat id, for the count.
-    public var chat: String
-    /// Once its row was seen in the store.
-    public var receipt: Receipt?
+    /// The newest row of the store before it.
+    public var after: Int?
+    /// The digest of its words, by which its row is found.
+    public var words: String?
+    /// What Messages calls it, once its row was seen.
+    public var id: String?
+    /// When it was seen to have left.
+    public var sentAt: Int?
   }
 
   public init() {}

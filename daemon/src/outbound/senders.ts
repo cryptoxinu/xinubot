@@ -1,6 +1,6 @@
 import type { CanSend, ErrorCode, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import type { Action } from '../engine/types.ts';
+import type { Action, Unsure } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
@@ -17,13 +17,18 @@ export interface Sender {
   send(a: Action, key: string, authority: SignedAuthority | null, signal: AbortSignal): Promise<Receipt>;
   /**
    * What the service knows of this very action: by its key, or by a record that our own side made while it sent. A message
-   * that merely says the same is null (R-131).
+   * that merely says the same is null (R-131). `not_delivered`: the service says that it did not go and will not.
    */
-  readBack?(a: Action): Promise<Receipt | null>;
+  readBack?(a: Action): Promise<Receipt | Unsure | 'not_delivered' | null>;
   /** Throws when the owner has switched off since that it leaves. Read in the transaction that lets it go. */
   mayLeave?(r: Reader, a: Pick<Action, 'account'>): void;
   /** Without it a message can always be sent there. `text`: with its signature block, where it is known already. */
   canSend?(target: SendTarget, text?: Uint8Array): Promise<CanSend>;
+  /**
+   * What an approved message still waits for, and then goes by itself. It is no refusal: the owner signs, and the card says
+   * what it waits for.
+   */
+  waitsFor?(target: SendTarget): Promise<'host_locked' | null>;
   /** The target as it is now: a chat with who is in it. Without it, it is what the draft says. */
   liveTarget?(target: SendTarget): Promise<SendTarget>;
 }
@@ -33,8 +38,9 @@ export const registerSender = (kind: AccountKind, s: Sender): void => senders.ad
 /** For `effect.ts` alone, which holds the only call of `send`. */
 export const senderOf = (kind: AccountKind): Sender | null => senders.get(kind) ?? null;
 /** What may be asked of a channel before anything is allowed. */
-export const waysOf = (kind: AccountKind): Pick<Sender, 'canSend' | 'liveTarget' | 'mayLeave'> | null =>
-  senders.get(kind) ?? null;
+export const waysOf = (
+  kind: AccountKind,
+): Pick<Sender, 'canSend' | 'waitsFor' | 'liveTarget' | 'mayLeave'> | null => senders.get(kind) ?? null;
 
 const held = new WeakMap<Action, Uint8Array>();
 /** The bytes that were approved, checked against the digest by the engine just before. */

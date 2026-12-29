@@ -61,12 +61,14 @@ interface Refusal {
   details?: JsonObject;
 }
 /** What came of asking outside. Of a refusal and of a change there only the owner's words are kept. */
-type Prepared = { noted: Noted; signature?: string } & (
-  | { frozen: Frozen }
-  | { refused: Refusal; canSend?: CanSend }
-  /** Who gets it, from whom it goes, or the signature block, is not what the card says any more. */
-  | { live: SendTarget }
-);
+type Prepared = { noted: Noted; signature?: string } &
+  /** `waits`: what it goes after, by itself, once it is signed. */
+  (
+    | { frozen: Frozen; waits?: CanSend }
+    | { refused: Refusal; canSend?: CanSend }
+    /** Who gets it, from whom it goes, or the signature block, is not what the card says any more. */
+    | { live: SendTarget }
+  );
 /** Kept for a repeat: no word of the message is in it. */
 type Kept = { draftId: string; actionId: string } | { draftId: string; refused: Refusal };
 const MOVED: Refusal = { code: 'conflict', message: 'the draft has changed since' };
@@ -165,7 +167,9 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     target: SendTarget,
     text: string,
   ): Promise<
-    { frozen: Frozen } | { refused: Refusal; canSend?: CanSend } | { live: SendTarget; signature?: string }
+    | { frozen: Frozen; waits?: CanSend }
+    | { refused: Refusal; canSend?: CanSend }
+    | { live: SendTarget; signature?: string }
   > {
     if (account.why !== null) return { refused: refusal(account.why) };
     const ways = waysOf(account.kind);
@@ -176,6 +180,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const no = refusalOf(can);
     if (no !== null) return { refused: refusal(no), canSend: can };
     const live = await read('the service', async () => (await ways?.liveTarget?.(target)) ?? target);
+    const waits = await read('the service', async () => (await ways?.waitsFor?.(target)) ?? null);
     const builder = targetBuilder(account.kind);
     const block = d.withSignature
       ? await read('the service', async () => (await builder?.signature?.(account)) ?? null)
@@ -204,7 +209,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       ...{ target: p.target, payload, facts: storedFacts(p), labels, decision },
       ...{ intentId: d.intentId, expiresAt: clock.now() + EXPIRES_MS, binding: account.binding, epoch },
     });
-    return { frozen };
+    return { frozen, ...(waits === null ? {} : { waits }) };
   }
 
   /** All that was noted against what stands now. It throws what the owner has to hear, and then nothing is kept. */
@@ -270,7 +275,8 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     if (!isAsStated(t, d, wholeText(text.trim(), d), action.facts.shown)) return refuse(MOVED);
     const { id: actionId } = o.effects().insert(t, p.frozen);
     o.policy().offer(t, actionId);
-    o.drafts().save(t, { ...d, state: 'prepared', actionId });
+    const context = p.waits === undefined ? d.context : { ...d.context, canSend: p.waits };
+    o.drafts().save(t, { ...d, context, state: 'prepared', actionId });
     return { draftId, actionId };
   }
 

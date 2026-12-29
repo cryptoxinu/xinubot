@@ -655,6 +655,15 @@ import XinuVerify
     let late = try after(
       Samples.draft(state: .prepared, action: action, undoUntil: now.millis - 1), status)
     #expect(late.0 == .sending && late.1.isEmpty)
+    // A Mac that is locked takes it later, and as long as that lasts it can be taken back.
+    for until in [until, now.millis - 600_000] {
+      let waits = try after(
+        Samples.draft(
+          state: .prepared, canSend: .hostLocked, action: action, undoUntil: until), status)
+      #expect(waits.0 == .waits(action) && waits.1 == ["undo"])
+      #expect(waits.0?.isCounting == false && waits.0?.title(at: now) == "Waits for your Mac")
+      #expect(waits.0?.line(thisDevice: nil)?.contains("once you unlock it") == true)
+    }
 
     let held = try after(Samples.draft(state: .prepared, action: action, held: true), status)
     #expect(held.0?.title(at: now) == "Not sent yet")

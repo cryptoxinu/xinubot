@@ -62,6 +62,13 @@ const LATER: ReadonlySet<string> = new Set([
 export const tellNotAfterAll = (t: Tx, d: Pick<Draft, 'threadId'>, notSent: string): void =>
   void putNotice(t, { code: 'draft_not_sent', threadId: d.threadId, text: notAfterAll(notSent) });
 
+/** One that the owner signed, and that did not go although it was on its way or waited for its moment. */
+export const tellSignedNotSent = (t: Tx, d: Pick<Draft, 'threadId'>, why: string): void =>
+  void putNotice(t, {
+    ...{ code: 'draft_not_sent', threadId: d.threadId },
+    text: `${why.replace(/^(?:It|This time it) was/, 'A message that you sent was')} It is on its card.`,
+  });
+
 /** Of an answer of the owner that did not go, or came back. */
 export const tellNotSent = (t: Tx, d: Pick<Draft, 'threadId'>, why: string): void =>
   void putNotice(t, {

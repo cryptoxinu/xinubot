@@ -159279,7 +159279,7 @@ return errors === 0;
 }
 
 const checkTextSentParams = validate3775;
-const schema1347 = {"type":"object","additionalProperties":false,"required":["actionId"],"properties":{"actionId":{"$ref":"#/$defs/ActionId"}}};
+const schema1347 = {"type":"object","additionalProperties":false,"required":["actionId","chat"],"properties":{"actionId":{"$ref":"#/$defs/ActionId"},"chat":{"type":"string","maxLength":512}}};
 
 function validate3775(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -159287,14 +159287,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((data.actionId === undefined) && (missing0 = "actionId")){
+if(((data.actionId === undefined) && (missing0 = "actionId")) || ((data.chat === undefined) && (missing0 = "chat"))){
 validate3775.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(key0 === "actionId")){
+if(!((key0 === "actionId") || (key0 === "chat"))){
 validate3775.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -159302,9 +159302,36 @@ break;
 }
 if(_errs1 === errors){
 if(data.actionId !== undefined){
+const _errs2 = errors;
 if(!(validate26(data.actionId, {instancePath:instancePath+"/actionId",parentData:data,parentDataProperty:"actionId",rootData}))){
 vErrors = vErrors === null ? validate26.errors : vErrors.concat(validate26.errors);
 errors = vErrors.length;
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.chat !== undefined){
+let data1 = data.chat;
+const _errs3 = errors;
+if(errors === _errs3){
+if(typeof data1 === "string"){
+if(data1.length > 512){
+validate3775.errors = [{instancePath:instancePath+"/chat",schemaPath:"#/properties/chat/maxLength",keyword:"maxLength",params:{limit: 512},message:"must NOT have more than 512 characters"}];
+return false;
+}
+}
+else {
+validate3775.errors = [{instancePath:instancePath+"/chat",schemaPath:"#/properties/chat/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs3 === errors;
+}
+else {
+var valid0 = true;
 }
 }
 }
@@ -159320,26 +159347,56 @@ return errors === 0;
 }
 
 const checkTextSent = validate3777;
-const schema1348 = {"type":"object","additionalProperties":false,"required":[],"properties":{"receipt":{"$ref":"#/$defs/Receipt"}}};
+const schema1348 = {"type":"object","additionalProperties":false,"required":["state"],"properties":{"state":{"type":"string","enum":["sent","waiting","not_delivered","not_found"]},"receipt":{"$ref":"#/$defs/Receipt"}}};
 
 function validate3777(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
 let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
+let missing0;
+if((data.state === undefined) && (missing0 = "state")){
+validate3777.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+return false;
+}
+else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(key0 === "receipt")){
+if(!((key0 === "state") || (key0 === "receipt"))){
 validate3777.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
 }
 }
 if(_errs1 === errors){
+if(data.state !== undefined){
+let data0 = data.state;
+const _errs2 = errors;
+if(typeof data0 !== "string"){
+validate3777.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((((data0 === "sent") || (data0 === "waiting")) || (data0 === "not_delivered")) || (data0 === "not_found"))){
+validate3777.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/enum",keyword:"enum",params:{allowedValues: schema1348.properties.state.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.receipt !== undefined){
+const _errs4 = errors;
 if(!(validate622(data.receipt, {instancePath:instancePath+"/receipt",parentData:data,parentDataProperty:"receipt",rootData}))){
 vErrors = vErrors === null ? validate622.errors : vErrors.concat(validate622.errors);
 errors = vErrors.length;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

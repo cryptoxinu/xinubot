@@ -9,7 +9,7 @@ import type {
 } from '@xinu/proto';
 import { actionContent } from '../../engine/freeze.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { type Action, EffectNotApplied } from '../../engine/types.ts';
+import { type Action, EffectNotApplied, type Unsure } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Helper } from '../../helper/client.ts';
 import type { SendFacts } from '../../outbound/facts.ts';
@@ -30,14 +30,21 @@ export interface SendParts {
 }
 
 /**
- * Xinu Host answers with one of these only before it hands the text to Messages, so nothing has left. Every other answer,
- * and none at all, means that nobody knows. `conflict` is not among them: that text was handed over before.
+ * Xinu Host answers with one of these, or says `left: false`, only before it hands the text to Messages, so nothing has left.
+ * Every other answer, and none at all, means that nobody knows. `conflict` is not among them: that text was handed over before.
  */
 const NOT_SENT: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   ...(['permission_missing', 'host_locked', 'unsupported', 'invalid_argument', 'not_found'] as const),
   ...(['approval_mismatch', 'approval_expired', 'bad_signature', 'device_revoked', 'stale_epoch'] as const),
   'policy_blocked',
 ]);
+const isBefore = (e: unknown): boolean =>
+  e instanceof XinuError && (NOT_SENT.has(e.code) || e.details?.['left'] === false);
+/** Nobody can say yet that it went, nor that it did not: it can leave later by itself. */
+const STILL_THERE: Unsure = {
+  ...{ state: 'unsure', no: 'not_done' },
+  text: 'Messages on your Mac has your text and has not sent it yet, for example because there is no network. It can still go by itself. Xinu Bot looks again, and its card says how it ended.',
+};
 
 /** What a grant could name. Every text is signed all the same (R-668). */
 export const textSubjects = (target: JsonObject): Subject[] => sendSubjects(target as unknown as SendTarget);
@@ -70,15 +77,21 @@ export class TextSender implements Sender {
     if (reading !== 'ok') return 'permission_missing';
     switch (sending) {
       case 'ok':
-        return 'ok';
+      // It goes once the Mac is unlocked (`waitsFor`).
       case 'host_locked':
-        return 'host_locked';
+        return 'ok';
+      // Given on the Mac, after which the same card can be signed. `switched_off` is the switch of the account.
       case 'cannot_read':
-        return 'permission_missing';
       case 'switched_off':
       case 'not_proven':
-        return 'switched_off';
+        return 'permission_missing';
     }
+  }
+
+  async waitsFor(target: SendTarget): Promise<'host_locked' | null> {
+    if (!isText(target)) return null;
+    const { sending } = await this.#p.texts.state(this.#p.texts.row(target.account));
+    return sending === 'host_locked' ? sending : null;
   }
 
   /** The chat with whoever is in it now. */
@@ -117,14 +130,20 @@ export class TextSender implements Sender {
     try {
       return await this.#p.helper().call('apple.messages.send', params);
     } catch (e) {
-      throw e instanceof XinuError && NOT_SENT.has(e.code) ? nothingLeft(e) : e;
+      throw isBefore(e) ? nothingLeft(e) : e;
     }
   }
 
-  /** What Xinu Host wrote down of this very action. That a text of the same words stands there proves nothing (R-131). */
-  async readBack(a: Action): Promise<Receipt | null> {
-    const { receipt } = await this.#p.helper().call('apple.messages.sent', { actionId: a.id });
-    return receipt ?? null;
+  /** What became of this very action, as Xinu Host finds it now. That the same words stand there proves nothing (R-131). */
+  async readBack(a: Action): Promise<Receipt | Unsure | 'not_delivered' | null> {
+    const target = a.target as unknown as SendTarget;
+    if (!isText(target)) return null;
+    const { state, receipt } = await this.#p
+      .helper()
+      .call('apple.messages.sent', { actionId: a.id, chat: target.chat });
+    if (state === 'not_delivered') return state;
+    if (state === 'waiting') return STILL_THERE;
+    return state === 'sent' ? (receipt ?? null) : null;
   }
 }
 

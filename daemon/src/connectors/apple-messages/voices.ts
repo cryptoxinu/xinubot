@@ -160,14 +160,6 @@ export async function chatFor(
 ): Promise<Pick<TextChat, 'chat' | 'members'>> {
   const wanted = people(to);
   const [only, ...more] = wanted;
-  if (only === undefined || !wanted.every(isReachable))
-    throw new XinuError(
-      'invalid_argument',
-      'a text goes to telephone numbers with their country, or to mail addresses',
-      {
-        field: 'recipients',
-      },
-    );
   const a = texts.row(account);
   if (thread !== undefined) {
     const there = await texts.chat(a, chatOf(thread));
@@ -176,6 +168,13 @@ export async function chatFor(
   const isGroup = more.length > 0;
   const chats = (await texts.with(a, wanted)).filter((c) => c.group === isGroup);
   const [chat, second] = chats;
+  // Who has a chat here can be answered, also at the short number of a service. Anybody else needs an address in full.
+  if (only === undefined || (chat === undefined && !wanted.every(isReachable)))
+    throw new XinuError(
+      'invalid_argument',
+      'a text goes to telephone numbers with their country, or to mail addresses',
+      { field: 'recipients' },
+    );
   if (!isGroup) return chat ?? { chat: newChat(only), members: [only] };
   if (chat === undefined)
     throw new XinuError(
@@ -195,6 +194,13 @@ export async function chatFor(
 export const textTargets = ({ texts, store }: VoiceParts): TargetBuilder => ({
   channel: 'text',
   fits: isReachable,
+  /** Those with whom there is a chat of the two of them. */
+  async known(account: VoiceAccount, handles: readonly string[]): Promise<string[]> {
+    const a = texts.row(account.id);
+    const known: string[] = [];
+    for (const h of handles) if ((await texts.with(a, [h])).some((c) => !c.group)) known.push(h);
+    return known;
+  },
   nameOf: (account: VoiceAccount, handle: string): Promise<string | null> =>
     Promise.resolve(
       store().readTx((r) => namesIn(r, texts.row(account.id).space).get(normal(handle)) ?? null),

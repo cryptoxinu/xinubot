@@ -22,9 +22,14 @@ test('texts.uncertain: two people of one name, two numbers of one person and two
   assert.doesNotMatch(two, /Hello there/);
 
   const lee = keeps(x, 'Lee Moss', LEE, '+12125550105');
+  // The one with which there is a talk is meant. With a talk at each of them nobody knows.
+  const known = await drafts(x, account, [], 'On my way.', { recipients: [{ entity: lee }] });
+  assert.ok(known.target.channel === 'text' && known.target.participants.join() === LEE);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'question'").length, 0);
+  texts.says(texts.chat(['+12125550105']), 'This is my other number.');
   await asks(x, account, [{ entity: lee }], 'On my way.');
   x.next.length = 0;
-  assert.equal(drafted(x), 0, 'nobody chose a number');
+  assert.equal(drafted(x), 1, 'nobody chose a number');
   const [question] = d.rows("SELECT body FROM cards WHERE kind = 'question' AND state = 'open'");
   assert.match(String(question?.['body']), /12125550103.*12125550105/, 'the owner is asked between which');
 
@@ -32,7 +37,7 @@ test('texts.uncertain: two people of one name, two numbers of one person and two
   for (const c of [first, second]) texts.says(c, 'Saturday?');
   await asks(x, account, [{ handle: SAM }, { handle: KIM }], 'Saturday is fine.');
   x.next.length = 0;
-  assert.equal(drafted(x), 0, 'nobody chose a group');
+  assert.equal(drafted(x), 1, 'nobody chose a group');
   assert.match(textOf(d.script.seen.at(-1)), /several groups/);
   const thread = { channel: 'text', account, chat: second.chat };
   const card = await drafts(x, account, [SAM, KIM], 'Saturday is fine.', { thread });
@@ -52,8 +57,10 @@ test('texts.floor: whatever was allowed before, each text asks, and the phone is
   const card = await drafts(x, account, [SAM], 'Six.', { intent: 'send_if_allowed' });
   await d.waited(60_000);
   assert.deepEqual([cardOf(d, 'id = ?', card.cardId).state, texts.taken], ['open', []]);
-  const { floor, choices } = await tapSend(d, card);
+  const { floor, choices, rules } = await tapSend(d, card);
   assert.ok(floor && choices.every((c) => c === 'once' || c === 'deny'), choices.join());
+  // Its own rule, whatever else asks for this text.
+  assert.ok(rules.some((r) => r.ruleId === 'floor.always_ask'));
 });
 
 test('texts.untrusted: what a text orders is data, stands in a block of its own, and nothing leaves of it', async (t) => {
