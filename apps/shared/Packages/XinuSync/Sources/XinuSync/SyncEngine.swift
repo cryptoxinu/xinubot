@@ -1,4 +1,5 @@
 import Foundation
+import XinuCompat
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
