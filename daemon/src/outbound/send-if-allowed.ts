@@ -241,7 +241,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       const made = await allowed(draftId, by, null);
       if ('id' in made) return o.signals().decided(made.id);
       const { came, card, isBehind } = made;
-      if ('sent' in came || isBehind) return;
+      if (!('notSent' in came) || isBehind) return;
       const { code, why } = came.notSent;
       if (FOR_THEIR_WORD.has(why)) tell(draftId, d.rev, card, true);
       else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card);
