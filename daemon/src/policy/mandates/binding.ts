@@ -1,8 +1,11 @@
+import { audienceOfAutomation } from '../../engine/automation-visibility.ts';
 import { attendedTime } from '../../engine/periods.ts';
 import { type Reader, findRun, meta } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { onQuestion, putQuestion } from '../../gateway/asked.ts';
 import type { Tx } from '../../store/index.ts';
+import { forRun } from './audience.ts';
+import { ownOf } from './own.ts';
 import type { MandateParts } from './parts.ts';
 import { type Mandate, inForce, mandateOf, readMandate } from './rows.ts';
 
@@ -20,11 +23,25 @@ const isOther = (what: string): never => {
   throw new XinuError('conflict', `${what} has its mandate already`);
 };
 
-/** Rule 27: the link is written when the work is accepted, and never replaced. */
+/** One that is for one device carries no work that others see: they could neither read it nor end it. */
+function requireHeard(t: Tx, { privateTo }: Mandate, { automation, runId }: Work): void {
+  if (privateTo === undefined) return;
+  const its = automation === undefined ? null : audienceOfAutomation(t, automation);
+  const isHeard =
+    (its === null || (typeof its === 'object' && its.device === privateTo)) &&
+    (runId === undefined || findRun(t, runId) === null || forRun(t, runId) === privateTo);
+  if (!isHeard) throw new XinuError('not_found', 'no such mandate');
+}
+
+/**
+ * Rule 27: the link is written when the work is accepted, and never replaced but by the owner's signature on what a private
+ * talk made of a shared mandate.
+ */
 export function bind(p: MandateParts, t: Tx, work: Work, id: string): void {
   const m = readMandate(t, id);
   if (!inForce(t, id, attendedTime(t, p.clock.now())))
     throw new XinuError('superseded', 'the mandate does not count now', { state: m.state });
+  requireHeard(t, m, work);
   const { automation, runId } = work;
   if (automation !== undefined) {
     if (automation.bot !== m.bot) throw new XinuError('invalid_argument', 'the mandate is of another bot');
@@ -80,8 +97,9 @@ export function choose(
 ): { mandateId: string } | { cardId: string } | null {
   // The question names them, so one that is private is only for a talk of its device.
   const talk = t.prepare('SELECT private_to FROM threads WHERE id = ?').get([o.threadId]);
-  const fits = fitting(t, o, p.clock.now()).filter(
-    (m) => m.privateTo === undefined || m.privateTo === talk?.['private_to'],
+  const whose = typeof talk?.['private_to'] === 'string' ? talk['private_to'] : null;
+  const fits = fitting(t, o, p.clock.now()).filter((m) =>
+    m.privateTo === undefined ? ownOf(t, m.id, whose) === null : m.privateTo === whose,
   );
   const [only, ...more] = fits;
   if (only === undefined) return null;

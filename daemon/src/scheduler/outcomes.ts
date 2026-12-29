@@ -424,6 +424,7 @@ export class Outcomes {
       );
     }
     this.#countFailure(t, s, a.name, isTold);
+    findJob(a.job?.runner ?? '')?.failed?.(t, a.job?.params ?? {});
   }
   /**
    * The code has run, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
