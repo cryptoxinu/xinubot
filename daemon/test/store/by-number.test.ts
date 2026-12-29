@@ -42,9 +42,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/connections/offers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
-  'daemon/src/connectors/telegram/bot/age.ts': {
-    "Number(x['created_at']) <= now - FOUND_MS": 'a minute for every automation to find the message',
-  },
   'daemon/src/desk/health.ts': {
     'created_at >': 'how recently the owner was told that the guest needs more memory',
   },
@@ -60,6 +57,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/engine/budget.ts': {
     'created_at >=': 'once in a day or a month',
+  },
+  'daemon/src/engine/disk.ts': {
+    'created_at BETWEEN': 'whether the owner was told within the last week, and none from the future counts',
   },
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
@@ -79,6 +79,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/house/helped.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
+  },
+  'daemon/src/house/media/talk.ts': {
+    'created_at >=': 'how long ago something at home was spoken of; which came last says the number',
   },
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
@@ -110,6 +113,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'created_at >':
       'since a "Not now", which has a time alone; a wrong one asks once more or later, and allows nothing',
     'run.createdAt <= last': 'as above',
+  },
+  'daemon/src/policy/same-yes.ts': {
+    'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',
   },
   'daemon/src/restore/transaction.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
@@ -233,6 +239,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'evals/src/tasks/run.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
+  },
+  'daemon/src/vault/use/module.ts': {
+    'created_at >': 'how recently the owner was told that an item is used often',
   },
 };
 

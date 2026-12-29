@@ -15,6 +15,7 @@ export const LATER = 'no part of this version does this yet';
 const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault yet';
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
+  'GET /backup/relay': 'only where the computer is that of another person',
   'GET /entities/{id}/parts': 'nobody in the kept installation has two addresses yet',
   'GET /pair/status': 'only for a device that is not paired yet',
   'GET /vault/items/{id}/envelope': NO_VAULT_KEY,

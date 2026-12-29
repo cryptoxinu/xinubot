@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import { type Decimal, compare, format, parse, scaled } from '../documents/decimal.ts';
+import { isOneThing } from '../runtime/one-thing.ts';
 import type { FieldDef, Pattern, Slot, Values } from '../trackers/types.ts';
 import { digitsOf, isCurrency, same } from '../trackers/values.ts';
 import { daysAt } from './days.ts';
@@ -289,8 +290,10 @@ class Reader {
       if (this.#isMoney && TURNS.has(t.word)) break;
       // "Gekauft hat Anna Schuhe": a hat has no name behind it.
       if (to > i && HELPS.has(this.#all[i]?.word ?? '')) break;
-      if (LITTLE.has(t.word)) continue;
-      out.push({ to: to + 1, value: this.#text.slice(this.#all[i]?.from, t.to) });
+      const value = this.#text.slice(this.#all[i]?.from, t.to);
+      // "Paid lunch, call Ana 12 euros": a comma is no word, and what stands behind it is something else.
+      if (!isOneThing(value)) break;
+      if (!LITTLE.has(t.word)) out.push({ to: to + 1, value });
     }
     return out;
   }

@@ -4,6 +4,7 @@ import type { Labels } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { isHosted } from '../installation/payer.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -11,7 +12,6 @@ import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
 import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
-import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
 import { PlanLeaves } from '../runtime/plan-leaves.ts';
 import type { DataDir } from '../store/datadir.ts';
@@ -40,6 +40,8 @@ import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
+import { compareMandates, freeUnder, holdUnder } from './mandate-holds.ts';
+import { hasNoNetwork } from './network.ts';
 import {
   type Fired,
   type Firing,
@@ -59,11 +61,11 @@ import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
-import { awayOf, isImmediate } from './registries.ts';
+import { type OffersRefused, awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
-import { audienceOf, automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
+import { audienceOf, findAutomation, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
@@ -98,6 +100,8 @@ export interface SchedulerOptions {
   /** Only a test gives it: scripts that no sandbox runs. */
   scripts?: Scripts;
   disk?: Disk;
+  offersRefused?: OffersRefused;
+  isOffline?: () => boolean;
 }
 
 /** What can change which reminders are an alarm, and on which phone. */
@@ -136,9 +140,9 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
-        ...{ proposals: () => h.port('proposals'), holds, tools },
+        ...{ proposals: () => h.port('proposals'), holds, tools, offersRefused: o.offersRefused ?? {} },
       });
-      const outcomes = new Outcomes(p, { holds, versions });
+      const outcomes = new Outcomes(p, { holds, versions, tools });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
       const alarms = new AlarmDesk(p, () => h.optional('reminderRows'));
       h.provide('alarms', alarms);
@@ -205,6 +209,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         refused(t, given) {
           const id = versions.offerOf(given);
           if (id !== null) h.optional('offerRefused')?.(t, id);
+          versions.refused(t, given);
         },
         isCovered: (r, given) => versions.isCovered(r, given),
       });
@@ -219,7 +224,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('accountHolds', accountHolds(holds));
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
-      h.extend('attention', (at) => at.install(ownerGate({ read, decisions, work: workBehind(p) })));
+      h.provide('attentionWork', workBehind(p));
       h.provide('nextDelivery', { at: () => read((r) => nextExpected(p, r, decisions)) });
       registerSystemJob('attention.held', 'daily@07:00', () =>
         Promise.try(() => h.store.tx((t) => tellHeld(p, t))),
@@ -310,7 +315,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
       });
       // A restore ends devices while nothing of this runs.
-      lookAtLeft = () => h.store.tx((t) => pauseLeft(t, holds, p.clock.now()));
+      lookAtLeft = () =>
+        h.store.tx((t) => {
+          compareMandates(t, p, holds);
+          pauseLeft(t, holds, p.clock.now());
+        });
       h.extend('devices', (d) => {
         d.onRevoked((t, _, { approvalOnly }) => {
           if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
@@ -319,19 +328,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
-          const all = automationsWhere(t, 'mandate_id = ?', [id]);
-          for (const s of all) holds.add(t, s, 'mandate');
+          const all = holdUnder(t, holds, id);
           // The names go on a notice that every device reads.
           const shared = all.filter((s) => audienceOf(t, s) === 'space');
           return shared.map((s) => inForce(p, t, s)?.name ?? s.slug);
         });
-        m.onSigned((t, id) => {
-          for (const s of automationsWhere(t, 'mandate_id = ?', [id])) {
-            // When it ends once more, that is told once more.
-            patchStored(t, s, { toldDigest: null });
-            holds.end(t, s, 'mandate');
-          }
-        });
+        m.onSigned((t, id) => freeUnder(t, holds, id));
       });
       const gate = (t: Tx, run: Run): string | null => {
         payHolds(t, holds);
@@ -380,7 +382,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
       folder: join(o.dir.root, 'workspaces', '.automations'),
       developer: developerTools(),
     });
-  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
+  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock, isHosted: () => isHosted(h) });
   return {
     runLog: new RunLog({ store: () => h.store, clock: h.clock }, join(o.dir.root, 'logs', 'automations')),
     ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
@@ -393,6 +395,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
     firstCost: () => h.optional('firstCost'),
+    isOffline: o.isOffline ?? hasNoNetwork,
   };
 }
 

@@ -46,6 +46,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
+  // The address of a request can hold what the run had read there.
+  vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
   // Its lines and what it proves go with the form.
   errands: NAMES,
   calls: NAMES,
@@ -57,6 +59,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
+  // So can the words that a bot had a picture made with.
+  made_pictures: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),

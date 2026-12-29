@@ -13,19 +13,37 @@ import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { strays } from '../support/no-network.ts';
 
 async function lab(t: TestContext) {
+  const dated: { host: string; date: string | undefined; askedAt: number }[] = [];
   const web = await startFixtureWeb(t);
   const clock = new FakeClock();
   const log = new EgressLog({ path: join(scratch(t), 'egress.jsonl'), clock, room: () => undefined });
   t.after(() => log.close());
-  const dialer = new Dialer({ net: web.net, clock, log, paused: () => false });
+  const dialer = new Dialer({
+    net: web.net,
+    clock,
+    log,
+    paused: () => false,
+    dated: (host, date, askedAt) => void dated.push({ host, date, askedAt }),
+  });
   const http = new Http({ dialer: () => dialer, clock, ca: web.ca });
   const ask = (url: string, more: Partial<Ask> = {}) =>
     http.ask({
       ...{ url: new URL(url), signal: t.signal, asker: { credentialId: 'fetch' } },
       ...{ totalMs: 30_000, maxBytes: 10_000, ...more },
     });
-  return { web, clock, ask };
+  return { web, clock, ask, dated };
 }
+
+test('http.dated: each answer says what time it is, but one that lay in a cache does not', async (t) => {
+  const { web, clock, ask, dated } = await lab(t);
+  const date = new Date(clock.now()).toUTCString();
+  web.set('/a', { body: page('A', 'words'), headers: { date } });
+  web.set('/b', { body: page('B', 'words'), headers: { date, age: '4000' } });
+  const askedAt = clock.now();
+  await ask(web.url('example.com', '/a'));
+  await ask(web.url('example.com', '/b'));
+  assert.deepEqual(dated, [{ host: 'example.com', date, askedAt }]);
+});
 
 test('http.one_way_out: every request goes over the connection that the guarded dialer made', async (t) => {
   const { web, ask } = await lab(t);

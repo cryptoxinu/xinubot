@@ -226,3 +226,22 @@ test('slack.thread_target: neither a reply as the root nor a message from anothe
   );
   await assert.rejects(x.soon(x.slackPort.threads.excerpt({ ...ref, threadTs: answer.ts }, 200)), /thread/);
 });
+
+test('slack.thread_target: a thread whose first message was deleted is answered through a reply that stands in it', async (t) => {
+  const { x, account, written } = await at(t);
+  const root = x.there.say('C0TEAM', DANA, 'Question');
+  const answer = x.there.say('C0TEAM', KIM, 'Answer', { thread: root.ts });
+  const other = x.there.say('C0TEAM', KIM, 'Another question');
+  // This is what Slack leaves in the place of a first message that has replies.
+  Object.assign(root, { user: null, text: 'This message was deleted.', subtype: 'tombstone' });
+  const voice = { id: account, kind: 'slack', label: 'Acorn' };
+  const to = (ts: string) =>
+    x.soon(
+      x.slackPort.targets.build(voice, [{ handle: 'C0TEAM' }] as never, undefined, {
+        ...{ channel: 'slack', account, conversation: 'C0TEAM', threadTs: root.ts, ts },
+      }),
+    );
+  assert.equal(((await to(answer.ts)) as unknown as SlackTarget).threadTs, root.ts);
+  await assert.rejects(to(other.ts), /thread/);
+  await assert.rejects(written('C0TEAM', root.ts), /thread/, 'nobody answers what is not there any more');
+});

@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Script } from '../../src/scheduler/automation.ts';
 import type { GateInput } from '../../src/scheduler/registries.ts';
 import { type ReadPage, SandboxedScripts, gateOutput, scriptOutput } from '../../src/scheduler/scripts.ts';
 import { developerTools } from '../../src/tools/shell/developer.ts';
+import type { SandboxRunner } from '../../src/tools/shell/runner.ts';
+import { plainRunner } from '../support/plain-runner.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
 const INPUT: GateInput = {
@@ -18,10 +30,14 @@ const PAGES: ReadPage[] = [
   { url: 'https://shop.example/b', text: 'The second page.\n' },
 ];
 
-/** The scripts as they run in the daemon, in the real sandbox. */
-function start(t: TestContext) {
+/** The scripts as they run in the daemon, in the real sandbox. `isLinked`: the data folder lies behind a link. */
+function start(t: TestContext, isLinked = false) {
   const lab = sandboxLab(t);
-  const folder = join(lab.root, 'automations');
+  if (isLinked) {
+    mkdirSync(join(lab.root, 'data'));
+    symlinkSync(join(lab.root, 'data'), join(lab.root, 'link'));
+  }
+  const folder = join(lab.root, ...(isLinked ? ['link'] : []), 'automations');
   const scripts = new SandboxedScripts({
     sandbox: () => Promise.resolve(lab.sandbox),
     folder,
@@ -46,6 +62,35 @@ function start(t: TestContext) {
     run,
   };
 }
+const HELLO: Script = { language: 'sh', source: 'echo hello' };
+
+test('script.real_path: a data folder behind a link gives the sandbox real paths, the only ones it knows', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'scripts-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'data'));
+  symlinkSync(join(root, 'data'), join(root, 'link'));
+  let runs = 0;
+  const sandbox: SandboxRunner = {
+    ...plainRunner,
+    run(job, signal) {
+      for (const path of [job.folder, job.commandFile, job.cwd, ...job.reach.writeRoots])
+        assert.equal(realpathSync.native(path), path);
+      runs += 1;
+      return plainRunner.run(job, signal);
+    },
+  };
+  const scripts = new SandboxedScripts({
+    ...{ sandbox: () => Promise.resolve(sandbox), folder: join(root, 'link/automations'), developer: null },
+  });
+  const job = { id: 'occ_1', script: HELLO, input: INPUT, pages: [], otherwise: 'not declared' as const };
+  assert.equal((await scripts.run(job, new AbortController().signal)).output, 'hello\n');
+  assert.equal(runs, 1);
+});
+
+test('script.behind_a_link: it runs in the real sandbox too', ON_MAC, async (t) => {
+  assert.equal((await start(t, true).run(HELLO)).output, 'hello\n');
+});
+
 const reasonIs = (reason: string) => (e: unknown) =>
   (e as { details?: { reason?: string } }).details?.reason === reason;
 

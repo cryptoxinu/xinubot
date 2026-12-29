@@ -511,6 +511,11 @@ These rules keep what a bot sends apart from what the app asks. They come before
    site is right": it shows the whole address and leads back to the ordinary sheet, for this once. That is logged, and the sheet
    offers no "Always".
 9. **Mail:** every recipient, the subject, the whole text and each attachment are on the sheet before the pill.
+   **What stands open and what is folded.** Open are the title, two or three sentences on what becomes possible, every
+   risk that comes with it, and how to take it back. The exact text that is signed stands letter by letter under
+   "Technical details", with digests, numbers of runs and whole paths. Where the text has no such sentences, as with a
+   change of a rule file, it stays open. The sheet for full access fits one and a half phone screens before anything is
+   unfolded.
 10. A request that ran out says so in "Needs you" and offers "Ask again". It never signs late.
 11. **One act needs no sheet:** the owner's own "Unlock" on a lock's own sheet in Rooms (section 16). He has just
     named the thing and the act himself, so that pill asks for Face ID or Touch ID at once. No bot and no text from
@@ -767,6 +772,8 @@ R-489); the words for every fault are R-488.
 | Home, iPhone | A strip between the pinned bots and the rows, as soon as one device exists: a card of radius 22 with "Rooms" semibold and one `small` line at the right ("5 on · door locked"), then four discs of 44 with their names in 11.5 medium and a fifth with `chevron.right` and "All rooms". The four are the things he switched most in 14 days. A tap on a disc switches; a tap on the card's head opens Rooms |
 | Rooms, iPhone | Its own screen. The header pill says "Rooms"; `plus` and `ellipsis` at the right. One sentence in `heading` that says what is so and names a thing in trouble ("5 things are on. The front door is locked. Desk lamp does not answer."). It starts 128 from the top of the screen, clear of the top bar; the fade under the top bar is drawn only while the page is scrolled. Then the three words Rooms, Routines and History as tabs, then each room: its name in 15 semibold, the count that is on at the right in `small` `text2`, and its tiles two across, 8 apart. At the end one `small` line: "13 things in 6 rooms". Where the page goes on, the next room shows half behind the composer. The composer says "Tell <name> what to do at home", where the name is the bot that keeps the house |
 | Rooms, Mac | A fourth mark at the foot of the sidebar, `square.split.2x2`, before Vault, on `fill` while open. The page has padding 40, the sentence in 24, and tiles four across, 10 apart. Rooms that fit share a line: a room takes as many columns as it has tiles. Command R opens it, and "Add a Device…" in the menu File opens it with the page for a new device |
+| Scenes | Under the sentence, one small pale pill for each scene, 12 apart. A tap sets it, and one line below says what came of it: "Evening is set.", or by name what did not do it. "Rooms and scenes" in `ellipsis` opens a sheet with every scene, group and room. A row opens in its place: what is in it as pills that a tap takes out, "Add a thing", its name, and for a room its place. A change goes out at once. "Save how it is now" makes a scene of the lights, plugs and blinds as they are. |
+| Outside the app | A widget with four tiles, or eight on the medium one, of what is used most: the icon in its disc, the name, and "On", "Off" or "No answer". A tap switches; a tap beside a tile opens Rooms. A door, a lock and an alarm say "Look in Rooms". The time stands below when the house was read more than 15 minutes ago, and what went wrong with the last tap stands there for a short while. Controls: a light or plug as a switch, a lock that only locks, a scene as a button. |
 | In the talk | A card `house`: what was done in semibold, the tiles it touched on `fillSoft` with radius 18, one `text2` sentence for what was left out and why, and "Undo" with `arrow.uturn.backward` |
 
 ### The tile

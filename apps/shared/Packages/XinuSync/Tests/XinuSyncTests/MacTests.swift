@@ -314,10 +314,10 @@ import XinuStore
   @Test func theEmptyBatteryIsKnownUntilTheMacIsFedAgain() async throws {
     let workspace = try await Device(daemon, id: "dev_1").open()
     await daemon.append(.hostLowPower(HostLowPower(percent: 9)), in: nil)
-    try await eventually("it is known") { workspace.news.emptyAt == 9 }
+    try await eventually("it is known") { workspace.news.emptied?.percent == 9 }
     await daemon.append(
       .healthChanged(HealthChanged(component: "host.battery", state: "ok")), in: nil)
-    try await eventually("it is over") { workspace.news.emptyAt == nil }
+    try await eventually("it is over") { workspace.news.emptied == nil }
     await workspace.close()
   }
 

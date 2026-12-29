@@ -67,6 +67,11 @@ export class Sync {
     return back ?? this.#owners.now('nextDelivery')?.at() ?? null;
   }
 
+  /** Also one that the full disk has not taken yet. */
+  #isPaused(t: Tx): boolean {
+    return this.#h().port('pauseSwitch').isHeld || isPaused(t);
+  }
+
   page(t: Tx, deviceId: string, q: { after: number; epoch: number }): SyncPage {
     const { store } = this.#h();
     const head = store.head();
@@ -113,7 +118,7 @@ export class Sync {
           stateSeq: store.stateHead(),
           ledgerN: this.#h().optional('ledgerPort')?.head() ?? 0,
         },
-        ...{ nextExpectedAt: this.#next(t), paused: isPaused(t), inbox: store.inbox(deviceId) },
+        ...{ nextExpectedAt: this.#next(t), paused: this.#isPaused(t), inbox: store.inbox(deviceId) },
       },
       ...{ bots, ledger },
       newest: {

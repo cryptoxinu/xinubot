@@ -153,14 +153,14 @@ struct CopyView: View {
         CardHead(
           Text("Save a copy of your vault"),
           line: Text(
-            "One file with everything in it, locked with words that you choose. Nothing else opens it, not even your Mac."
+            "One file with everything in it. Only your words open it, so write them down first."
           ))
         if let problem {
           Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
             .accessibilityIdentifier("copy.problem")
         }
         if isMade {
-          note("The file is ready and locked. It is nowhere until you choose a place for it.")
+          note("The file is ready. Choose where to save it.")
         } else {
           if !offer.isEmpty { offered }
           MaskedFields(fields: Self.fields, id: "copy", typed: $typed, isKept: false)
@@ -168,9 +168,6 @@ struct CopyView: View {
             Text(verbatim: missing).font(Letters.small).foregroundStyle(Tint.danger)
               .accessibilityIdentifier("copy.missing")
           }
-          note(
-            "Write them down before you go on: without them nobody opens the file."
-          )
         }
       }
     }
@@ -179,7 +176,7 @@ struct CopyView: View {
   /// They are typed by hand, so that they are on paper by then.
   private var offered: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      note("These words are made up for this file. Type them below, or some of your own.")
+      note("Type these words below, or some of your own.")
       Text(verbatim: offer).exactly().font(Letters.code)
         .fixedSize(horizontal: false, vertical: true)
         .keptOutOfPictures()

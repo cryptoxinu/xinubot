@@ -207,6 +207,8 @@ test('purge.account: what was read there, and everything made with it, is gone f
   assert.deepEqual(columnsWith(x), []);
   assert.deepEqual(traces(x.dir.root), []);
   assert.ok(x.port('auditLog').verify().ok);
+  // The mark that a run was given something of the vault stays, and names neither the account nor the place.
+  assert.equal(x.count("SELECT count(*) FROM vault_uses WHERE account_id IS NULL AND place = '{}'"), 1);
   assert.equal(x.file(own), '');
   assert.equal(x.file(shared), '---\nspace: work\n---\nOrla is a potter.\n');
 

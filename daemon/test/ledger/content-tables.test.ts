@@ -56,6 +56,7 @@ const GOES: Record<string, Record<string, string>> = {
       vault_takes: 'said',
     },
     ...{ vault_versions: 'envelope host_wrap blob hint plain next_owner', vault_files: 'path stand_in kept' },
+    vault_uses: 'place',
   },
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
@@ -95,6 +96,9 @@ const GOES: Record<string, Record<string, string>> = {
   // The digest goes from the counts of the day too, which stay.
   'the pictures that were read (L48b, its own rows in the list of L12)': {
     ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
+  },
+  'the pictures that a model has made (X57, its own row in the list of L12)': {
+    made_pictures: 'prompt source_blob blob',
   },
   'what a sentence that teaches was about, and what a run made of a task (L89a, in the list of rows of L12)':
     {

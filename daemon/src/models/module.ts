@@ -1,4 +1,6 @@
 import { XinuError } from '../errors.ts';
+import { isOffered } from '../installation/offered.ts';
+import { isHosted, isPaidFor } from '../installation/payer.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
@@ -15,12 +17,21 @@ import { calledInEntry, checkEntry, entryWords, noteKey } from './entry.ts';
 import { Covering } from './every-model.ts';
 import { Health, modelFaults } from './health.ts';
 import { type ModelFacts, modelFacts } from './facts.ts';
+import { pictureMakers } from './makers.ts';
 import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { mountRoutes } from './routes.ts';
-import type { AllowedChain, ModelClient, ModelControl, Prices, SecretSource, Wire } from './types.ts';
+import type {
+  AllowedChain,
+  ModelClient,
+  ModelControl,
+  PictureMakers,
+  Prices,
+  SecretSource,
+  Wire,
+} from './types.ts';
 import { type KeptSecret, type KeyDoor, vendorKeys } from './vendor-keys.ts';
 import { SHIPPED, type VendorList } from './vendor-list.ts';
 import type { AdapterLoader } from './wire.ts';
@@ -34,6 +45,8 @@ declare module '../host.ts' {
     modelControl: ModelControl;
     /** What kind of model each is, for the part that chooses between them (R-563). */
     modelFacts: ModelFacts;
+    /** The models that make pictures (X57). */
+    pictureMakers: PictureMakers;
     secretSource: SecretSource;
     keptSecret: KeptSecret;
     /** Optional: the part that makes the sign-ins (L40). */
@@ -79,7 +92,11 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const breakers = new Breakers(store, clock);
       const prices = new PriceBook(store, clock, profiles.endpoint);
       const covering = new Covering({ profiles, prices, list });
-      const filter = new PolicyFilter(store, profiles, o.vendorHere, covering);
+      const filter = new PolicyFilter(
+        ...([store, profiles, o.vendorHere, covering] as const),
+        (r, entry, profile) => !isHosted(h) || (entry.signed && isPaidFor(r, entry, profile)),
+        () => isOffered(h, 'local_model'),
+      );
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
       const parts = { clock, profiles, breakers, prices, filter, health };
@@ -120,6 +137,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       );
       h.provide('allowedChain', filter.allowed);
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
+      h.provide('pictureMakers', pictureMakers({ profiles, prices, list }));
       h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));
       const released = o.wires ?? RELEASED;
       keys = vendorKeys({

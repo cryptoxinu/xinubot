@@ -10,7 +10,14 @@ import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
-import { type AccessAnswer, isNewSinceSigned, leavesOwner, movesRows, startsByItself } from './kinds.ts';
+import {
+  type AccessAnswer,
+  isNewSinceSigned,
+  isUnaskedPicture,
+  leavesOwner,
+  movesRows,
+  startsByItself,
+} from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
@@ -168,7 +175,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'plug_in.add'],
+  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'picture', 'plug_in.add'],
 ]);
 
 /**
@@ -201,6 +208,7 @@ export function startOf(
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
+  if (isUnaskedPicture(c)) return { answer: 'ask', rules: [fired(5, 'picture.unasked')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };

@@ -97,18 +97,8 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
   public var files: [Sha256] { mutation.files }
   /// Only an explicit side question carries this flag. Older messages omit it.
   public var isBeside: Bool { mutation.body["beside"] == .bool(true) }
-  /// As it stood in the composer.
-  public var unsent: UnsentText {
-    var words = ComposerText.empty.text
-    for block in blocks {
-      switch block {
-      case .text(let text): (words.text, words.ranges) = (text.text, text.ranges ?? [])
-      case .attachment(let file): words.attachments.append(file)
-      default: break
-      }
-    }
-    return words
-  }
+  /// As it stood in the composer. What was shared from another app stood in none, and stays marked as such.
+  public var unsent: UnsentText { UnsentText(blocks) }
 }
 
 public enum OutboxError: Error, Equatable { case full }
@@ -365,7 +355,13 @@ extension Store {
     for draft in drafts where !draft.isEmpty {
       let blocks =
         (draft.text.isEmpty
-          ? [] : [MessageBlock.text(TextBlock(text: draft.text, inputKind: .typed))])
+          ? []
+          : [
+            MessageBlock.text(
+              TextBlock(
+                text: draft.text, inputKind: .typed,
+                ranges: draft.ranges.isEmpty ? nil : draft.ranges))
+          ])
         + draft.attachments.map(MessageBlock.attachment)
       let body: JSONObject = ["blocks": try decoded(JSONValue.self, encoded(blocks))]
       try db.execute(

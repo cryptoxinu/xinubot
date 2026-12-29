@@ -30,6 +30,9 @@ import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import type { HostMemory } from './host-memory.ts';
+import { turnBack } from '../../src/update/listener.ts';
+import { takeOperatorBack } from '../../src/update/operator-back.ts';
+import { hostedBy, signNotice } from './hosted.ts';
 import { hearsLeftOut } from './left-out.ts';
 import { until } from './model-lab.ts';
 import { onEnd } from './on-end.ts';
@@ -100,6 +103,8 @@ export interface WholeDaemon {
   later(ms: number): void;
   /** So much time has passed at once, and what waited for a moment in it is called, as the timers of a computer do. */
   waited(ms: number): Promise<void>;
+  /** When each thing that waits goes on, by the clock of the host that nobody can set. */
+  due(): number[];
   /** The owner, or a time server, sets the time of day. No time passes. */
   setClock(by: number): void;
   /** Waits until a run has ended or waits for the owner, and gives its state. One that waits for another run goes on. */
@@ -202,6 +207,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
+    vaultUse?: true;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
     /** GitHub may start work, whatever the switch of the build says. */
@@ -227,14 +234,21 @@ export async function wholeDaemon(
     bootTime?: number;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
+    /**
+     * This computer belongs to somebody else, who calls themselves so. The phone has signed that, or `isUnsigned`. `back`:
+     * they went back from that build.
+     */
+    hosted?: { operatorName: string; isUnsigned?: true; back?: { from: string; at: number } };
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The modules of these names are not there. */
     without?: string[];
     /** The module of this name fails while it is wired. */
     unwired?: string;
-    /** The module of this name is not there, and the start knows that it ought to be. */
-    missing?: string;
+    /** The module of this name fails after it has been wired, when all that it registers with others is there already. */
+    torn?: string;
+    /** The modules of these names are not there, and the start knows that they ought to be. */
+    missing?: string | readonly string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
@@ -308,8 +322,10 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
+  if (o.hosted !== undefined) mac.hosted = hostedBy(o.hosted.operatorName, o.hosted.back);
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
+  mac.vault.releases.now = () => clock.now();
   mac.memory.bootTime = o.bootTime ?? mac.memory.bootTime;
   macs.set(root, mac.memory);
   let link!: HelperLink;
@@ -338,6 +354,7 @@ export async function wholeDaemon(
         ...(isFirst ? o.real?.at : {}),
         ...at,
         ...signs,
+        ...(o.hosted === undefined ? {} : { payer: 'self' as const }),
       });
     }
     const ceilingMicro = o.real?.dayMicro ?? o.ceilingMicro ?? 100_000_000;
@@ -369,9 +386,17 @@ export async function wholeDaemon(
   const tears = (): void => {
     throw new Error('broken by the test');
   };
+  const tearsLate = (m: DaemonModule): DaemonModule => ({
+    ...m,
+    wire(h) {
+      m.wire(h);
+      h.extend('devices', tears);
+    },
+  });
+  const missing = [o.missing ?? []].flat();
   const running = await start({
     ...{ clock, log },
-    ...(o.missing === undefined ? {} : { expects: [o.missing] }),
+    ...(missing.length === 0 ? {} : { expects: missing }),
     entries: [
       ...shipped(
         {
@@ -386,6 +411,7 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
@@ -397,14 +423,15 @@ export async function wholeDaemon(
         },
         () => link,
       )
-        .filter((e) => !(o.without ?? []).includes(e.module.name) && e.module.name !== o.missing)
+        .filter((e) => !(o.without ?? []).includes(e.module.name) && !missing.includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
           return { ...e, module };
         })
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e))
-        .map((e) => (e.module.name === o.unwired ? { ...e, module: { ...e.module, wire: tears } } : e)),
+        .map((e) => (e.module.name === o.unwired ? { ...e, module: { ...e.module, wire: tears } } : e))
+        .map((e) => (e.module.name === o.torn ? { ...e, module: tearsLate(e.module) } : e)),
       { module: extra },
     ],
     steps: {
@@ -416,7 +443,10 @@ export async function wholeDaemon(
       restore: async () => {
         const lock = takeWriterLock(dir);
         try {
-          await placeRestore(link.client, root, { log, version: link.health.appVersion });
+          const version = link.health.appVersion;
+          await takeOperatorBack(link.client, root, { version, now: clock.now() });
+          await turnBack(root, version);
+          await placeRestore(link.client, root, { log, version });
         } catch (e) {
           lock.release();
           throw e;
@@ -459,7 +489,7 @@ export async function wholeDaemon(
     }));
   onEnd(t, stop);
   // Without the part that a test takes out, others may be out as well.
-  if (o.unwired === undefined && o.missing === undefined) requireWhole();
+  if (o.unwired === undefined && o.torn === undefined && missing.length === 0) requireWhole();
   if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();
@@ -478,6 +508,8 @@ export async function wholeDaemon(
     be(() => 'node');
     await phone.pair(host.port('pairing').begin().qr);
     be((d) => String(d['kind']));
+    if (o.hosted !== undefined && o.hosted.isUnsigned !== true)
+      await signNotice(phone, o.hosted.operatorName);
   }
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
     if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
@@ -530,6 +562,7 @@ export async function wholeDaemon(
         await Promise.resolve();
       }
     },
+    due: () => [...timers].map((x) => x.at),
     setClock: (by) => void (off += by),
     stop,
     signIn: () =>
