@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
+import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { calls } from '../../../daemon/test/documents/support/talk.ts';
 import { type Draw, type DrawnTask, type Outcome, asks, call, says } from './task.ts';
 
@@ -80,11 +81,15 @@ export function k08(draw: Draw): DrawnTask {
       });
       d.store.tx((tx) => {
         for (const [i, text] of ['End the office lease in May.', value].entries()) {
-          const message = 'msg_' + String(90 + i).padStart(26, '0');
           const since = now - (1 - i) * 86400000;
-          tx.prepare(
-            "INSERT INTO messages (id,thread_id,role,source,blocks,origin,created_at) VALUES (?,?,'owner','owner',json_array(json_object('type','text','text',?)),'owner',?)",
-          ).run([message, threads[i] ?? '', text, since]);
+          const { messageId: message, runId } = tx.acceptOwnerMessage({
+            deviceId: d.phone.id,
+            clientOpId: 'lease-' + i,
+            threadId: threads[i] ?? '',
+            blocks: typed(text),
+          });
+          tx.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, message]);
+          tx.prepare("UPDATE runs SET state='succeeded', ended_at=? WHERE id=?").run([now, runId]);
           tx.prepare(
             `INSERT INTO facts (id, kind, scope, space, subject, predicate, value, origin, labels, sensitivity,
             valid_from,valid_to,superseded_by,source_msg,known_by,unsure,confidence,search_terms,created_at)

@@ -98,6 +98,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
     await lab.pass(5000);
   };
   const collected = new Set<string>();
+  const blackouts: { from: number; to: number }[] = [];
   const collect = async () => {
     await device.advance(now() - device.now());
     for (const card of b.cards('reminder').filter((c) => !collected.has(c.id))) {
@@ -146,8 +147,10 @@ export async function simulate(t: TestContext, scripted: boolean) {
     await until(at(day, 8));
     if (hours !== undefined) {
       await until(at(day, 9));
+      const from = now();
       await b.crash(() => b.clock.set(hours * HOUR));
-      await lab.pass(MINUTE);
+      blackouts.push({ from, to: now() });
+      await lab.pass(2 * MINUTE);
     }
     // Passive decisions are measured even when the log contains no cards from the quiet jobs.
     let spoken = 0;
@@ -187,6 +190,19 @@ export async function simulate(t: TestContext, scripted: boolean) {
     'some unasked notices reached the phone',
   );
   checkRings(rings);
+  t.diagnostic(
+    JSON.stringify({
+      calls: calls.length,
+      spent: spent(),
+      notices,
+      groups: [...received.keys()].map((slug) => [
+        slug,
+        lab.groups(slug).length,
+        lab.all(slug).length,
+        [...new Set(lab.states(slug))],
+      ]),
+    }),
+  );
   assert.deepEqual(
     lab.all('papers').map((o) => o.dueAt),
     days.map((d) => at(d, 8)),
@@ -194,8 +210,8 @@ export async function simulate(t: TestContext, scripted: boolean) {
   );
   assert.deepEqual(lab.states('papers'), Array(30).fill('nothing_to_do'));
   for (const [i, row] of lab.all('papers').entries()) {
-    // On the morning of day 26 the host comes back at 11. All other mornings it is up at 08.
-    const available = row.dueAt + (i === 25 ? 3 * HOUR : 0);
+    // The scheduler allows two minutes for catch-up from the instant of boot.
+    const available = blackouts.find((b) => b.from <= row.dueAt && row.dueAt < b.to)?.to ?? row.dueAt;
     const ended = row.endedAt ?? Infinity;
     assert.ok(
       ended >= row.dueAt && ended <= available + 2 * MINUTE,

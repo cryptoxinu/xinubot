@@ -55,9 +55,11 @@ export function k48(draw: Draw): DrawnTask {
       const fixture = new URL('../../../daemon/test/lent/fake-lent.ts', import.meta.url);
       const guest = new URL('../../../daemon/test/support/fake-guest.ts', import.meta.url);
       const { lentMac } = (await import(fixture.href)) as {
-        lentMac(t: TestContext, d: WholeDaemon, o: { may: string[] }): Promise<LentMac>;
+        lentMac(this: void, t: TestContext, d: WholeDaemon, o: { may: string[] }): Promise<LentMac>;
       };
-      const { thing } = (await import(guest.href)) as { thing(role: string, name: string): object };
+      const { thing } = (await import(guest.href)) as {
+        thing(this: void, role: string, name: string): object;
+      };
       const m = await lentMac(t, d, { may: ['desk'] });
       mac = m;
       m.guest.programs.push(app);
