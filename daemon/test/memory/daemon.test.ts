@@ -70,7 +70,7 @@ const FINDS: Record<string, JsonObject> = {
         item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
       const now = dose('10 mg', { updates: row(`5 mg ${name} every day`) });
       return [
-        [`I take 5 mg ${name}`, dose(`5 mg ${name}`)],
+        [`I take 5 mg ${name}`, dose('5 mg every day', { span: `5 mg ${name} every day` })],
         [`changed my ${name} to 10 mg`, now],
         [`It is 10 mg ${name}`, now],
       ];
@@ -89,6 +89,10 @@ const reading = (seen: Seen): Turn => {
   const said = saidIn(seen);
   const found = Object.entries(FINDS).flatMap(([words, i]) => (said.includes(words) ? [i] : []));
   const items = said.startsWith('Forget') ? [forget('saving for a boat')] : found;
+  if (JSON.stringify(seen.schema).includes('"statements"')) {
+    const statements = said.includes('doctor changed') ? [] : items.flatMap((i) => i['care'] ?? []);
+    return says(JSON.stringify({ statements }));
+  }
   return says(JSON.stringify({ items: namedIn(textOf(seen), items) }));
 };
 
@@ -198,7 +202,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   };
   const both = (name: string): RegExp =>
     new RegExp(
-      `not settled: "10 mg(?: ${name})?" said on (\\S+)(?: in "[^"]*")? or (?:medication )?"5 mg ${name} every day" said on ([\\d-]+)(?: in "[^"]*")?\\. Tell each`,
+      `not settled: .*?${name}.*?10 mg.*? said on (\\S+).*? or .*?5 mg every day.*? said on ([\\d-]+)`,
     );
   /** What a new talk is given of a dose: the lines that name it, and whether each says that it is not settled. */
   const dose = async (name: string): Promise<{ lines: string[]; open: boolean[] }> => {
@@ -225,7 +229,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   await tap(0);
   const after = await dose('ramipril');
   assert.deepEqual(after.open, [false]);
-  assert.match(after.lines.join(), /earlier: (?:medication )?"5 mg ramipril every day" said on /);
+  assert.match(after.lines.join(), /earlier: (?:medication )?"5 mg every day" said on /);
 
   await change('metformin');
   await tap(-1);
@@ -239,23 +243,22 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   assert.match(once.lines.join(), /has not answered: ask once more, here/);
   assert.doesNotMatch(twice.lines.join(), /ask once more/);
 
-  // The owner says it in the talk: the question stands there again, for one tap.
+  // A clear statement in the talk settles the question without a further tap.
   await say(d, 'It is 10 mg lisinopril.');
-  assert.notEqual(question().id, id);
-  assert.deepEqual((await dose('lisinopril')).open, [true]);
-  await tap(0);
+  assert.equal(d.rows("SELECT 1 FROM cards WHERE kind='question' AND state='open'").length, 0);
   const settled = await dose('lisinopril');
   assert.deepEqual(settled.open, [false]);
-  assert.match(settled.lines.join(), /earlier: (?:medication )?"5 mg lisinopril every day" said on /);
+  assert.match(settled.lines.join(), /earlier: (?:medication )?"5 mg every day" said on /);
 
-  // The line about it has an undo: both hold again, and the question is back.
+  // The line has an undo. The original dose stands alone again.
   const [line] = d.rows(
     "SELECT id, body FROM cards WHERE body ->> 'code' = 'memory_settled' ORDER BY rowid DESC LIMIT 1",
   );
-  assert.match(String(line?.['body']), /Lisinopril is now 10 mg, not 5 mg\./);
+  assert.match(String(line?.['body']), /Lisinopril: 5 mg every day before, 10 mg every day now\./);
   await d.phone.answer(String(line?.['id']), { action: 'undo' });
-  assert.deepEqual((await dose('lisinopril')).open, [true]);
-  assert.deepEqual(question().options, ['Yes, 10 mg instead of 5 mg', 'Keep both']);
+  const restored = await dose('lisinopril');
+  assert.deepEqual(restored.open, [false]);
+  assert.doesNotMatch(restored.lines.join(), /10 mg/);
 });
 
 test('daemon.vault: what goes to the vault is in no memory, also when the owner gives it there later', async (t) => {

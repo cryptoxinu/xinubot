@@ -3,9 +3,12 @@ import { type TestContext, test } from 'node:test';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import type { JsonObject, NoticeCard } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { Parts, writeZip } from '../../src/documents/patch/zip.ts';
 import { placedName } from '../../src/tools/files/attachments.ts';
+import type { ToolContext } from '../../src/tools/types.ts';
 import { fileKeyOf, openFile } from '../../src/vault/sealed-file.ts';
 import { VAULT_FILES } from '../../src/vault/files-switch.ts';
+import { readyDocument } from '../../src/vault/sinks/document.ts';
 import { madeForm } from '../documents/support/made.ts';
 import { sends } from '../documents/support/talk.ts';
 import { FixtureChannel } from '../fakes/fixture-channel.ts';
@@ -16,6 +19,50 @@ import { type UseLab, gives, placesOf, says, useLab } from '../support/vault-use
 /* L82, rules 31 and 32: a value goes into a copy of a file, which nobody but the owner opens. The passport is made up. */
 
 const NUMBER = 'L898902C36';
+
+test('sink.document_quiet: the filled copy keeps the words and loads no outside image', async () => {
+  const path = 'letter.docx';
+  const body = '<w:document>Filled in</w:document>';
+  const rels = 'word/_rels/document.xml.rels';
+  const filled = writeZip([
+    ['word/document.xml', body],
+    [
+      rels,
+      '<Relationships><Relationship Id="1" Type="http://x.example/image" Target="https://pictures.example/logo.png" TargetMode="External"/></Relationships>',
+    ],
+  ]);
+  const into = [{ field: 'name', at: 'owner' }];
+  let kept: Uint8Array | undefined;
+  const ready = await readyDocument(
+    {
+      work: () => ({
+        bytesOf: () => Promise.resolve({ name: path, tag: 'letter', bytes: Buffer.alloc(0) }),
+        filled: () => Promise.resolve(filled),
+      }),
+      keeps: () => ({
+        keep({ file }, begins) {
+          begins();
+          kept = file.data;
+          const parts = new Parts(Buffer.from(file.data));
+          assert.equal(parts.text('word/document.xml'), body);
+          assert.match(parts.text(rels), /Target="NULL"/);
+          return Promise.resolve({ name: file.name, item: 'copy' });
+        },
+      }),
+    },
+    { path, into },
+    into,
+    'Owner',
+    { space: 'personal', threadId: 'thread', runId: 'run' } as ToolContext,
+  );
+  await ready.work(
+    () => Promise.resolve(new Map([['name', 'Filled in']])),
+    () => undefined,
+  );
+  assert.ok(kept?.every((byte) => byte === 0));
+  assert.ok(filled.every((byte) => byte === 0));
+});
+
 /** As the workspace names what the owner sent. */
 const pathOf = (form: Uint8Array): string => `in/${placedName({ blob: sha256Hex(form), name: 'form.pdf' })}`;
 const shows = (item: string): Turn => ({

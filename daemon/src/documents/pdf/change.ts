@@ -27,6 +27,7 @@ import { type Library, library, loaded } from './library.ts';
 import type { OwnersPart } from './owners-fields.ts';
 import { type FormAround, valuesIn } from './read.ts';
 import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
+import { type Signing, signWithName, signWithPicture } from './sign.ts';
 import { type Signatures, holds, signaturesIn } from './signatures.ts';
 import {
   daysLeft,
@@ -82,15 +83,19 @@ function staysWhole(l: Library, pdf: PDFDocument, bytes: Buffer, s: Signatures):
 /**
  * Fills fields of a form. All is added behind the last byte, or written as a file of its own where the form comes with a
  * signature of its publisher, with its older description (XFA) or with a signature that goes (R-548). `around`: what the
- * pages say of the fields. `word`: what the owner has said of this very form, where it looks signed.
+ * pages say of the fields. `word`: what the owner has said of this very form, where it looks signed. `signing`: they have
+ * ordered that their name, their initials or the day go where a form asks for them (R-710).
  */
 export async function fillPdf(
   bytes: Buffer,
   values: FieldValues,
   around: FormAround,
   word?: OwnersWord,
+  signing?: Signing,
 ): Promise<ChangedPdf> {
   const { owners, pictures } = around;
+  const picture = signing?.picture;
+  const asked = [...Object.keys(values), ...(picture === undefined ? [] : [picture.field])];
   const l = await library();
   let pdf = await loaded(l, bytes, true);
   const signatures = signaturesIn(l, pdf, bytes);
@@ -126,7 +131,7 @@ export async function fillPdf(
   }
   const form = pdf.getForm();
   const known = form.getFields().map((f) => f.getName());
-  const unknown = Object.keys(values).filter((name) => !known.includes(name));
+  const unknown = asked.filter((name) => !known.includes(name));
   if (unknown.length > 0)
     throw new DocFault(
       'not_found',
@@ -135,7 +140,7 @@ export async function fillPdf(
         .map((n) => `"${short(n, 80)}"`)
         .join(', ')}${known.length > MOST_NAMES ? ` and ${known.length - MOST_NAMES} more` : ''}`,
     );
-  if (!isAdded) for (const f of openedIn(l, pdf, signatures, Object.keys(values))) f.disableReadOnly();
+  if (!isAdded) for (const f of openedIn(l, pdf, signatures, asked)) f.disableReadOnly();
   const snapshot = pdf.takeSnapshot();
   const before = objectsOf(l, pdf);
   // Under a signature of the publisher nothing of the form may go, so what is left is told.
@@ -195,20 +200,30 @@ export async function fillPdf(
     const field = name === undefined ? undefined : form.getFieldMaybe(name);
     if (name === undefined || !(field instanceof l.PDFTextField)) continue;
     if (textIn(l, field) !== '') throw needsApp(isStuck(name));
-    if (Object.hasOwn(values, name)) continue;
+    if (asked.includes(name)) continue;
     keep(name, 'DA');
     keep(name, 'Ff');
     if (!field.isRichFormatted()) field.updateAppearances(latin);
     fields.push({ name, before: text, after: '' });
   }
+  const names: { name: string; text: string }[] = [];
   for (const [name, value] of Object.entries(values)) {
     const part = owners.get(name)?.part;
-    if (part !== undefined) throw needsApp(isOwners(name, part));
-    // The signature that was just taken out does not come back in another field.
-    const by = typeof value === 'string' ? marksIn(value).flatMap((m) => m.who ?? []) : [];
-    const isBack = standing.some((s) => s.who !== null && by.includes(s.who));
-    if (isBack || (typeof value === 'string' && signsAnew(stoodIn(l, form, name), value)))
-      throw needsApp(readsAsOne(name));
+    if (signing === undefined) {
+      if (part !== undefined) throw needsApp(isOwners(name, part));
+      // The signature that was just taken out does not come back in another field.
+      const by = typeof value === 'string' ? marksIn(value).flatMap((m) => m.who ?? []) : [];
+      const isBack = standing.some((s) => s.who !== null && by.includes(s.who));
+      if (isBack || (typeof value === 'string' && signsAnew(stoodIn(l, form, name), value)))
+        throw needsApp(readsAsOne(name));
+    }
+    const field = form.getField(name);
+    if (signing !== undefined && field instanceof l.PDFSignature) {
+      if (typeof value !== 'string' || value === '') throw wrong(`"${short(name, 80)}" takes a name`);
+      if (field.isReadOnly()) throw needsApp(`"${short(name, 80)}" is closed by whoever made the form`);
+      names.push({ name, text: value });
+      continue;
+    }
     keep(name, 'DA');
     keep(name, 'Ff');
     const { held, ...filled } = set(l, form, name, value);
@@ -230,11 +245,11 @@ export async function fillPdf(
     if (!fits(l, form, name, filled.after, font)) notes.push(tooLong(name));
     if (!isKept) keep(name, 'DA');
     if (font === latin) continue;
-    const field = form.getField(name);
     if (field instanceof l.PDFTextField || field instanceof l.PDFDropdown || field instanceof l.PDFOptionList)
       field.updateAppearances(font);
   }
-  const calculated = workOut(l, pdf, values, pictures);
+  const typed = Object.entries(values).filter(([name]) => !names.some((n) => n.name === name));
+  const calculated = workOut(l, pdf, Object.fromEntries(typed), pictures);
   for (const { name, value, shown, before } of calculated.worked) {
     keep(name, 'DA');
     keep(name, 'Ff');
@@ -248,6 +263,17 @@ export async function fillPdf(
   for (const { name } of fields) {
     const field = form.getField(name);
     if (field.needsAppearancesUpdate()) field.defaultUpdateAppearances(latin);
+  }
+  for (const { name, text } of names) {
+    const { font, lacks } = await fontFor(text);
+    if (lacks.length > 0 || hasFromRight(text))
+      throw wrong(`"${short(name, 80)}": this name cannot be written here. Give a picture of the signature`);
+    signWithName(l, pdf, name, text, font);
+    fields.push({ name, before: '', after: text });
+  }
+  if (picture !== undefined) {
+    await signWithPicture(l, pdf, picture);
+    fields.push({ name: picture.field, before: '', after: 'the picture of the signature' });
   }
   for (const [key, all] of Object.entries(kept))
     for (const [dict, was] of all)
@@ -311,10 +337,12 @@ function saysOf({ worked, not, set: given, apart, mayReach }: Calculated, isSetB
       : []),
   ];
 }
+const ONLY_ORDERED =
+  'which goes in when the owner tells you to sign. If they have, call again with `signs`: true; else fill in the others without it';
 const isOwners = (name: string, part: OwnersPart): string =>
-  `"${short(name, 80)}" is for ${part === 'date' ? 'the day of the signature' : 'a signature'}, which only the owner fills in. Fill in the others without it`;
+  `"${short(name, 80)}" is for ${part === 'date' ? 'the day of the signature' : 'a signature'}, ${ONLY_ORDERED}`;
 const readsAsOne = (name: string): string =>
-  `the text for "${short(name, 80)}" reads as a signature, which only the owner fills in. Fill in the others without it`;
+  `the text for "${short(name, 80)}" reads as a signature, ${ONLY_ORDERED}`;
 const isStuck = (name: string): string =>
   `the signature in "${short(name, 80)}" is held in a way that cannot be taken out here, so a change would stand above it. Tell the owner so in one sentence and ask for a blank form`;
 const lacksUnit = (name: string, lacks: readonly string[]): string =>

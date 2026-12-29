@@ -5,6 +5,7 @@ import type { Change } from '../../documents/work.ts';
 import { XinuError } from '../../errors.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 import { NONE } from '../../tools/labels.ts';
+import { quieted } from '../../tools/files/quiet.ts';
 import { isDigest } from '../../tools/files/read.ts';
 import type { ToolContext } from '../../tools/types.ts';
 import { typeByEnding } from '../../find/kinds.ts';
@@ -89,31 +90,37 @@ export async function readyDocument(
     async work(open, sending) {
       const given = await open();
       const values = new Map(into.map(({ field, at }) => [at, given.get(field) ?? '']));
-      const data = await p
+      const filled = await p
         .work()
         .filled(file, makes(values), ctx)
         .catch((e: unknown) => {
           // What the writer says of a value could quote it.
           throw e instanceof XinuError && e.code === 'timeout' ? e : notTaken();
         });
-      if (data === null) throw notTaken();
-      const { name, item } = await p.keeps().keep(
-        {
-          ...{ space: ctx.space, threadId: ctx.threadId, runId: ctx.runId },
-          file: { name: called, type: typeByEnding(called), data },
-        },
-        sending,
-      );
-      data.fill(0);
-      return {
-        content: [
+      if (filled === null) throw notTaken();
+      let data = filled;
+      try {
+        data = quieted(called, filled, { isOwn: false }).data;
+        const { name, item } = await p.keeps().keep(
           {
-            type: 'text',
-            text: `The filled copy is in the vault as ${name}, item ${item}. The owner can open it there, and nobody else. To send it, use that item with the field "file" in a \`message\`.`,
+            ...{ space: ctx.space, threadId: ctx.threadId, runId: ctx.runId },
+            file: { name: called, type: typeByEnding(called), data },
           },
-        ],
-        ...{ origin: 'system', labels: NONE },
-      };
+          sending,
+        );
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `The filled copy is in the vault as ${name}, item ${item}. The owner can open it there, and nobody else. To send it, use that item with the field "file" in a \`message\`.`,
+            },
+          ],
+          ...{ origin: 'system', labels: NONE },
+        };
+      } finally {
+        filled.fill(0);
+        if (data !== filled) data.fill(0);
+      }
     },
   };
 }

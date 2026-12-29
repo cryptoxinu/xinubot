@@ -124,7 +124,10 @@ test('pdf.held: what is filled in is kept as a viewer keeps it, so its next tota
     [0, '(1,234.50)', '-1234.5', '-1,234.50', '-1,233.50'],
     [0, '1234.5', '1234.5', '1,234.50', '1,235.50'],
     [2, '1.234,50', '1234.5', '1.234,50', '1.235,50'],
-    [2, '1,234', '1.234', '1,23', '2,23'],
+    [2, '1,2340', '1.234', '1,23', '2,23'],
+    // The owner writes English, also into a form that does not.
+    [2, '1,234', '1234', '1.234,00', '1.235,00'],
+    [2, '4,500 ', '4500', '4.500,00', '4.501,00'],
     [3, '1234,5', '1234.5', '1234,50', '1235,50'],
     [4, "1'234.50", '1234.5', "1'234.50", "1'235.50"],
   ] as const) {
@@ -159,7 +162,7 @@ test('pdf.held: what can mean two numbers, or another currency, is asked about a
     }),
   );
   for (const [name, given, says] of [
-    ['money', '1.234', /"money" shows a comma before the fraction, so "1\.234" can be 1234 or 1,234/],
+    ['money', '1.234', /"money" shows a comma before the fraction, so "1\.234" can be 1234 or 1,2340/],
     ['money', '20 $', /"money" counts in EUR, and this is in \$/],
     ['plain', '5 EUR', /"plain" shows a number without a currency/],
     ['rate', '19', /"rate" shows a share\. Give it with its sign, as 19%/],

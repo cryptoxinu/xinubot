@@ -23,9 +23,11 @@ export async function onlineFacts(
   ctx: ToolContext,
 ): Promise<ActionFacts> {
   const planned = await editor.plan(ask, ctx);
-  const { file, guard, isPlain } = planned;
+  const { file, guard } = planned;
+  const isUnasked = editor.isSignedUnasked(ask, ctx);
+  const isPlain = planned.isPlain && !isUnasked;
   const isCopy = 'copy' in planned;
-  const isKept = keepsEarlier(planned);
+  const isKept = keepsEarlier(planned) && !isUnasked;
   const target: JsonObject = {
     ...{ online: true, ...file.online, space: ctx.space, name: file.name, change: guard },
     ...accessOf(planned),

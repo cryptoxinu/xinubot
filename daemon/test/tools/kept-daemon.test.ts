@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  symlinkSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { onOneDisk, openFolder } from '../support/open-folder.ts';
+import { onOneDisk, openFolder, trashIn } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
 import { screen } from '../support/screen.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -45,7 +54,7 @@ const calls = (name: string, args: JsonObject): Turn => ({
 test('kept.daemon_untrusted: with the words of others in the chat an edit of a document is free, and more is not', async (t) => {
   const { folder, path, text } = plan(t);
   writeFileSync(path, 'old\nline\n');
-  const page = join(folder, 'data.json');
+  const script = join(folder, 'start.command');
   const edits = [{ find: 'old', replace: 'new' }];
   const d = await wholeDaemon(
     t,
@@ -53,7 +62,7 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
       calls('files', { op: 'read', path }),
       calls('files_write', { op: 'edit', path, edits, expectedSha256: sha256(Buffer.from('old\nline\n')) }),
       says('It is done.'),
-      writes({ path: page, content: '{}' }),
+      writes({ path: script, content: 'echo ready' }),
       says('No.'),
     ],
     { swap: onOneDisk },
@@ -79,8 +88,8 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
   await undoes(d);
   assert.equal(text(), 'old\nline\n');
 
-  assert.equal(await d.ask(thread, 'And the data.'), 'needs_owner');
-  assert.deepEqual([existsSync(page), approvals(d).length], [false, 1]);
+  assert.equal(await d.ask(thread, 'And the script.'), 'needs_owner');
+  assert.deepEqual([existsSync(script), approvals(d).length], [false, 1]);
 });
 
 test('kept.daemon_address: an address that was read goes into a document, and one with more in it asks', async (t) => {
@@ -88,12 +97,15 @@ test('kept.daemon_address: an address that was read goes into a document, and on
   const shop = 'https://shop.example/x';
   writeFileSync(path, `The shop is ${shop}.`);
   const [good, bad] = [join(folder, 'good.md'), join(folder, 'bad.md')];
+  // A new file goes again with Undo. This one stands there already.
+  writeFileSync(bad, 'old');
+  const expectedSha256 = sha256(Buffer.from('old'));
   const d = await wholeDaemon(
     t,
     [
       calls('files', { op: 'read', path }),
       writes({ path: good, content: `[Shop](${shop})` }),
-      writes({ path: bad, content: `[Shop](${shop}?q=private)` }),
+      writes({ path: bad, content: `[Shop](${shop}?q=private)`, expectedSha256 }),
       says('It is done.'),
     ],
     { swap: onOneDisk },
@@ -102,7 +114,7 @@ test('kept.daemon_address: an address that was read goes into a document, and on
   assert.equal(await d.host.need('web'), 'ready');
   await openFolder(d, folder);
   assert.equal(await d.ask(await d.thread(), 'Make a list of the shops.'), 'needs_owner');
-  assert.deepEqual([existsSync(good), existsSync(bad), approvals(d).length], [true, false, 1]);
+  assert.deepEqual([existsSync(good), readFileSync(bad, 'utf8'), approvals(d).length], [true, 'old', 1]);
 });
 
 test('kept.daemon_copied: in a folder that iCloud copies the owner is asked, unless the owner signed that it is not wanted', async (t) => {
@@ -249,3 +261,473 @@ test('kept.daemon_killed: a daemon that dies as it writes finds out, tells of it
   assert.equal(notices(d, 'files_changed').length, 1);
   d.script.check();
 });
+
+test('files.rename: forty scans in one move and one Undo, conflicting names stay put', async (t) => {
+  const { folder } = plan(t);
+  const pairs = Array.from({ length: 40 }, (_, n) => ({
+    from: join(folder, `scan-${n}.pdf`),
+    to: join(folder, `date-${n}.pdf`),
+  }));
+  for (const [i, pair] of pairs.entries()) writeFileSync(pair.from, String(i));
+  const clash = pairs.slice(0, 2).map((pair) => ({ ...pair, to: join(folder, 'same.pdf') }));
+  const d = await wholeDaemon(
+    t,
+    [
+      calls('files_write', {
+        op: 'move',
+        pairs: clash.map((pair, i) => ({ ...pair, to: join(folder, 'new', i ? 'child' : '') })),
+      }),
+      says('A file cannot hold a file.'),
+      calls('files_write', { op: 'move', pairs: clash }),
+      says('Two files want the same name.'),
+      calls('files_write', { op: 'move', pairs }),
+      says('Done.'),
+    ],
+    { swap: onOneDisk },
+  );
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const thread = await d.thread();
+  await d.ask(thread, 'Move these two into new.');
+  assert.ok(!existsSync(join(folder, 'new')));
+  await d.ask(thread, 'Rename the first two scans.');
+  assert.ok(pairs.every((pair) => existsSync(pair.from)));
+  assert.ok(!existsSync(join(folder, 'same.pdf')));
+  assert.equal(await d.ask(thread, 'Rename the scans by date.'), 'succeeded');
+  assert.deepEqual(approvals(d), []);
+  for (const [i, pair] of pairs.entries()) assert.equal(readFileSync(pair.to, 'utf8'), String(i));
+  assert.equal(notices(d, 'files_changed').length, 1);
+  await undoes(d);
+  for (const [i, pair] of pairs.entries()) assert.equal(readFileSync(pair.from, 'utf8'), String(i));
+});
+
+test('folder mentions need the signed space, the same file version and a current grant', async (t) => {
+  const { folder, path } = plan(t);
+  const d = await wholeDaemon(t, [], { swap: onOneDisk });
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const other = join(folder, 'other.txt');
+  writeFileSync(other, 'two');
+  linkSync(other, join(folder, 'twin'));
+  writeFileSync(join(folder, 'private.pem'), 'unavailable');
+  symlinkSync(path, join(folder, 'alias'));
+  const list = async (space: string) =>
+    (await d.phone.call('GET', '/folders?space=' + space))['files'] as JsonObject[];
+  assert.deepEqual(await list('work'), []);
+  const names = await list('personal');
+  assert.deepEqual(
+    names.map((n) => n['file']),
+    ['plan.md'],
+  );
+  const id = names[0]?.['folderId'];
+  assert.ok(typeof id === 'string' && typeof names[0]?.['version'] === 'string');
+  const q = '/folders?space=personal&folderId=' + id + '&version=' + names[0]['version'] + '&file=';
+  const get = () => d.phone.call('GET', q + 'plan.md');
+  assert.equal((await get())['chunk'], Buffer.from('old\n').toString('base64'));
+  await assert.rejects(d.phone.call('GET', q + 'alias'));
+  writeFileSync(path, 'new bytes');
+  await assert.rejects(get());
+  await d.phone.change('POST', '/folders/' + id + '/close', {});
+  assert.deepEqual(await list('personal'), []);
+});
+
+test('folder choice and signature both count, including for edits and Undo', async (t) => {
+  const { folder, path, change, text } = plan(t);
+  const { hostOfFiles, oneDisk } = await import('../support/mac-disk.ts');
+  const { coreToolsModule } = await import('../../src/tools/core-tools.ts');
+  const folderId = 'fld_0123456789ABCDEFGHJKMNPQRS';
+  let live = true;
+  let writesMade = 0;
+  const helper = hostOfFiles({
+    'files.list': ({ place }) =>
+      place
+        ? { entries: [{ path: 'plan.md', size: 4, modifiedAt: 1, kind: 'file' }] }
+        : { folders: live ? [{ path: folder, folderId, access: 'write' }] : [] },
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1, mode: 0o600 }),
+    'files.read': ({ place }) => {
+      assert.deepEqual(place, { folderId, relPath: 'plan.md' });
+      const data = readFileSync(path);
+      return { data: data.toString('base64'), size: data.length, sha256: sha256(data) };
+    },
+    'files.write': ({ place, data, expectedSha256 }) => {
+      assert.deepEqual(place, { folderId, relPath: 'plan.md' });
+      assert.equal(expectedSha256, sha256(readFileSync(path)));
+      writeFileSync(path, Buffer.from(data, 'base64'));
+      writesMade++;
+      return { created: false, sha256: sha256(readFileSync(path)) };
+    },
+  });
+  const d = await wholeDaemon(t, [writes(change), says('Done.')], {
+    swap: (m, root) =>
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, volumes: oneDisk(), helper, toTrash: trashIn(root) })
+        : m,
+  });
+  await d.host.need('core-tools');
+  const list = async () => (await d.phone.call('GET', '/folders?space=personal'))['files'] as JsonObject[];
+  assert.deepEqual(await list(), []);
+  await openFolder(d, folder);
+  const [choice] = await list();
+  assert.ok(typeof choice?.['folderId'] === 'string' && typeof choice['version'] === 'string');
+  const q =
+    '/folders?space=personal&folderId=' +
+    choice['folderId'] +
+    '&version=' +
+    choice['version'] +
+    '&file=plan.md';
+  assert.equal((await d.phone.call('GET', q))['chunk'], Buffer.from('old\n').toString('base64'));
+  const files = d.host.port('fileParts');
+  const { folderFile } = await import('../../src/documents/files.ts');
+  const { readAt } = await import('../../src/tools/files/host-folder.ts');
+  await assert.rejects(
+    readAt({ real: path, zone: 'folder_write', hostChoice: folderId, relPath: 'plan.md' }, undefined),
+    /Host/,
+  );
+  const doc = await folderFile(files, 'personal', { folderId: choice['folderId'], relPath: 'plan.md' });
+  assert.ok(doc);
+  assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'succeeded');
+  assert.equal(text(), 'new\n');
+  await undoes(d);
+  assert.equal(text(), 'old\n');
+  assert.equal(writesMade, 2);
+  live = false;
+  await assert.rejects(doc.copy(join(folder, 'withdrawn.txt')));
+  assert.ok(!existsSync(join(folder, 'withdrawn.txt')));
+  await assert.rejects(d.phone.call('GET', q));
+  assert.deepEqual(await list(), []);
+});
+
+test('files.rename: a stopped batch reports the moved, failed and untried names and can be undone', async (t) => {
+  const { folder } = plan(t);
+  const { hostOfFiles, oneDisk } = await import('../support/mac-disk.ts');
+  const { coreToolsModule } = await import('../../src/tools/core-tools.ts');
+  const folderId = 'fld_0123456789ABCDEFGHJKMNPQRS';
+  const pairs = ['one', 'two', 'three'].map((name) => ({
+    from: join(folder, name + '.pdf'),
+    to: join(folder, name + '-new.pdf'),
+  }));
+  for (const pair of pairs) writeFileSync(pair.from, 'scan');
+  const tried: string[] = [];
+  const helper = hostOfFiles({
+    'files.list': () => ({ folders: [{ path: folder, folderId, access: 'write' }] }),
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1, mode: 0o600 }),
+    'files.move': ({ from, to }) => {
+      tried.push(from.relPath);
+      if (from.relPath === 'two.pdf') throw new Error('The disk is full.');
+      renameSync(join(folder, from.relPath), join(folder, to.relPath));
+      return { ok: true };
+    },
+  });
+  const d = await wholeDaemon(t, [calls('files_write', { op: 'move', pairs }), says('One scan moved.')], {
+    swap: (m, root) =>
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, volumes: oneDisk(), helper, toTrash: trashIn(root) })
+        : m,
+  });
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  assert.equal(await d.ask(await d.thread(), 'Rename these scans.'), 'succeeded');
+  assert.deepEqual(tried, ['one.pdf', 'two.pdf']);
+  assert.deepEqual(
+    pairs.map((p) => existsSync(p.from)),
+    [false, true, true],
+  );
+  const [result] = d.rows(`SELECT receipt ->> '$.ref.moved[0].from' AS moved,
+    receipt ->> '$.ref.failed[0].from' AS failed, receipt ->> '$.ref.failed[1].why' AS untried
+    FROM actions WHERE tool='files_write' AND operation='move'`);
+  assert.equal(result?.['moved'], pairs[0]?.from);
+  assert.equal(result?.['failed'], pairs[1]?.from);
+  assert.equal(result?.['untried'], 'Not tried');
+  const { recoverMoves } = await import('../../src/tools/files/move-pairs.ts');
+  const { readAction } = await import('../../src/engine/rows.ts');
+  const action = d.store.readTx((r) =>
+    readAction(r, String(r.prepare("SELECT id FROM actions WHERE tool='files_write'").get()?.['id'])),
+  );
+  const recovered = await recoverMoves(
+    d.host.port('fileParts'),
+    action,
+    action.target['pairs'] as JsonObject[],
+  );
+  assert.ok(typeof recovered === 'object' && recovered.state === 'applied');
+  assert.deepEqual(recovered.ref?.['moved'], pairs.slice(0, 1));
+  assert.deepEqual(recovered.ref?.['untouched'], pairs.slice(1));
+  // The second name was created just before Undo was interrupted.
+  const done = pairs[0] ?? assert.fail('missing first scan');
+  linkSync(done.to, done.from);
+  await undoes(d);
+  for (const pair of pairs) {
+    assert.equal(readFileSync(pair.from, 'utf8'), 'scan');
+    assert.ok(!existsSync(pair.to));
+  }
+});
+
+test('files.host: the Host alone can see and attach this choice when the audience lookup fails', async (t) => {
+  const folder = join(ownerRoot(t), 'only-on-host');
+  const folderId = 'fld_0123456789ABCDEFGHJKMNPQRS';
+  const { hostOfFiles, oneDisk } = await import('../support/mac-disk.ts');
+  const { coreToolsModule } = await import('../../src/tools/core-tools.ts');
+  const bytes = Buffer.from('Host');
+  let stored = bytes;
+  const path = join(folder, 'plan.md');
+  let available = true;
+  const helper = hostOfFiles({
+    'system.file_place': () => {
+      throw new Error('No answer about sharing');
+    },
+    'files.list': ({ place }) => {
+      if (!available) throw new Error('Offline');
+      return place
+        ? { entries: [{ path: 'plan.md', size: 4, modifiedAt: 5, kind: 'file' }] }
+        : { folders: [{ path: folder, folderId, access: 'write' }] };
+    },
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 5, mode: 0o600 }),
+    'files.read': () => ({ size: 4, data: stored.toString('base64'), sha256: sha256(stored) }),
+    'files.write': ({ data, expectedSha256 }) => {
+      assert.equal(expectedSha256, sha256(stored));
+      stored = Buffer.from(data, 'base64');
+      return { created: false, sha256: sha256(stored) };
+    },
+  });
+  const d = await wholeDaemon(
+    t,
+    [
+      calls('files', { op: 'read', path }),
+      calls('send_card', { op: 'file', path }),
+      calls('files_write', { op: 'move', from: path, to: 'local.md' }),
+      calls('files', { op: 'read', path: 'local.md' }),
+      says('I read it.'),
+      writes({ path, content: 'Next', expectedSha256: sha256(bytes) }),
+      says('Done.'),
+    ],
+    {
+      swap: (m, root) =>
+        m.name === 'core-tools'
+          ? coreToolsModule({ folder: root, helper, toTrash: trashIn(root), volumes: oneDisk() })
+          : m,
+    },
+  );
+  await d.host.need('core-tools');
+  await openFolder(d, folder, {}, folderId);
+  const folders = d.host.port('folders');
+  const [one] = folders.list('personal');
+  assert.ok(one?.hostChoice === folderId);
+  const page = await d.phone.call('GET', '/folders?space=personal');
+  assert.equal((page['files'] as JsonObject[])[0]?.['file'], 'plan.md');
+  const url = '/folders?space=personal&folderId=' + one.id + '&file=plan.md&version=';
+  await assert.rejects(d.phone.call('GET', url + '4-6'));
+  const chunk = await d.phone.call('GET', url + '4-5');
+  assert.equal(chunk['chunk'], bytes.toString('base64'));
+  assert.equal(chunk['sha256'], sha256(bytes));
+  const files = d.host.port('fileParts');
+  const { folderFile } = await import('../../src/documents/files.ts');
+  const ref = { folderId: one.id, relPath: 'plan.md' };
+  const doc = await folderFile(files, 'personal', ref);
+  assert.ok(doc);
+  const dest = join(ownerRoot(t), 'preview.md');
+  assert.equal((await doc.copy(dest)).tag, sha256(bytes));
+  const threadId = await d.thread();
+  await d.ask(threadId, 'Read my plan.');
+  const { textOf } = await import('../support/loop-lab.ts');
+  assert.match(textOf(d.script.seen[1]), /Host/);
+  assert.match(textOf(d.script.seen[2]), new RegExp(sha256(bytes)));
+  assert.match(textOf(d.script.seen[4]), /Host/);
+  const runId = String(d.rows('SELECT id FROM runs LIMIT 1')[0]?.['id']);
+  const { asked, asker } = await import('../support/find-lab.ts');
+  const { folderSources } = await import('../../src/find/folder-source.ts');
+  const { inFolders } = await import('../../src/tools/schedule/watched-places.ts');
+  const job = { ...asker, runId, threadId };
+  const [source] = folderSources(
+    {
+      clock: d.host.clock,
+      files: () => files,
+      helper: () => helper,
+      flagsOf: () => Promise.reject(new Error('Only Host can inspect this folder.')),
+      blobs: () => d.host.port('blobs'),
+      saying: () => Promise.resolve([]),
+    },
+    job,
+  );
+  assert.ok(source);
+  const signal = new AbortController().signal;
+  const found = await source.search(asked(['plan']), { signal, limit: 10 });
+  assert.equal(found.hits[0]?.ref, 'plan.md');
+  const expected = await source.check('plan.md', signal);
+  assert.ok(typeof expected === 'object');
+  assert.equal((await source.fetch('plan.md', { expected, maxBytes: 100, signal })).blob, sha256(bytes));
+  assert.deepEqual(inFolders(files, { kind: 'file', path: path as never }, job), { kind: 'file', path: ref });
+  const state = await d.ask(threadId, 'Change the plan.');
+  if (state === 'needs_owner') await d.settled(await d.approve(), 'needs_owner');
+  assert.equal(stored.toString(), 'Next');
+  await undoes(d);
+  assert.equal(stored.toString(), 'Host');
+  assert.ok(!existsSync(folder));
+  available = false;
+  await folders.refresh?.();
+  assert.ok(folders.isAway(one.id));
+  assert.deepEqual(folders.list('personal'), []);
+  available = true;
+  await folders.refresh?.();
+  assert.deepEqual(folders.list('personal'), [one]);
+});
+
+test('files.rename: recovery counts deliveries from the workspace journalled as made', async (t) => {
+  const { folder } = plan(t);
+  const pairs = ['one', 'two'].map((name) => ({ from: name + '.txt', to: join(folder, name + '.txt') }));
+  const d = await wholeDaemon(
+    t,
+    [
+      writes({ path: 'one.txt', content: 'first' }),
+      writes({ path: 'two.txt', content: 'second' }),
+      calls('files_write', { op: 'move', pairs }),
+      says('Done.'),
+    ],
+    { swap: onOneDisk },
+  );
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const state = await d.ask(await d.thread(), 'Make two documents in the workspace and move both to Papers.');
+  if (state === 'needs_owner') await d.settled(await d.approve(), 'needs_owner');
+  const { readAction } = await import('../../src/engine/rows.ts');
+  const { recoverMoves } = await import('../../src/tools/files/move-pairs.ts');
+  const action = d.store.readTx((r) =>
+    readAction(r, String(r.prepare("SELECT id FROM actions WHERE operation='move'").get()?.['id'])),
+  );
+  const [first, second] = action.target['pairs'] as JsonObject[];
+  assert.ok(first && second);
+  assert.equal(readFileSync(textAt(first, 'to'), 'utf8'), 'first');
+  assert.equal(d.rows("SELECT kind FROM kept_files WHERE kind='made'").length, 2);
+  const recovered = await recoverMoves(d.host.port('fileParts'), action, [first, second]);
+  assert.ok(typeof recovered === 'object' && recovered.state === 'applied');
+  assert.deepEqual(
+    recovered.ref?.['moved'],
+    [first, second].map(({ from, to }) => ({ from, to })),
+  );
+});
+
+test('files.rename: Undo leaves replacements and edits under the new capitals', async (t) => {
+  const { folder } = plan(t);
+  const pairs = ['first', 'second'].map((name) => ({
+    from: join(folder, name + '.pdf'),
+    to: join(folder, name.toUpperCase() + '.pdf'),
+  }));
+  for (const pair of pairs) writeFileSync(pair.from, 'scan');
+  const d = await wholeDaemon(t, [calls('files_write', { op: 'move', pairs }), says('Done.')], {
+    swap: onOneDisk,
+  });
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const state = await d.ask(await d.thread(), 'Rename the scans.');
+  if (state === 'needs_owner') await d.settled(await d.approve(), 'needs_owner');
+  const other = join(folder, 'replacement');
+  writeFileSync(other, 'scan');
+  renameSync(other, join(folder, 'FIRST.pdf'));
+  writeFileSync(join(folder, 'SECOND.pdf'), 'edit');
+  await undoes(d);
+  assert.ok(readdirSync(folder).includes('FIRST.pdf'));
+  assert.ok(readdirSync(folder).includes('SECOND.pdf'));
+  assert.equal(readFileSync(join(folder, 'SECOND.pdf'), 'utf8'), 'edit');
+});
+
+test('files.rename: change capitals and deliver between two chosen disks, then undo both', async (t) => {
+  const { folder } = plan(t);
+  const other = join(ownerRoot(t), 'second');
+  mkdirSync(other);
+  const { hostOfFiles, oneDisk } = await import('../support/mac-disk.ts');
+  const { coreToolsModule } = await import('../../src/tools/core-tools.ts');
+  const choices = [folder, other].map((path, i) => ({
+    path,
+    folderId: 'fld_0123456789ABCDEFGHJKMNPQR' + String(i),
+    access: 'write' as const,
+  }));
+  const pairs = [
+    { from: join(folder, 'lower.pdf'), to: join(folder, 'LOWER.pdf') },
+    { from: join(folder, 'other.pdf'), to: join(other, 'other.pdf') },
+  ];
+  for (const pair of pairs) writeFileSync(pair.from, 'scan');
+  const helper = hostOfFiles({
+    'files.list': () => ({ folders: choices }),
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1, mode: 0o600 }),
+    'files.move': ({ from, to }) => {
+      assert.equal(from.folderId, to.folderId, 'a rename cannot cross volumes');
+      renameSync(join(folder, from.relPath), join(folder, to.relPath));
+      return { ok: true };
+    },
+  });
+  const volumes = {
+    ...oneDisk(),
+    deviceOf: (name: string) => Promise.resolve(name.startsWith(other) ? 2 : 1),
+  };
+  const d = await wholeDaemon(t, [calls('files_write', { op: 'move', pairs }), says('Done.')], {
+    swap: (m, root) =>
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, helper, toTrash: trashIn(root), volumes })
+        : m,
+  });
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  await openFolder(d, other);
+  const state = await d.ask(await d.thread(), 'Rename these scans and move the other one.');
+  if (state === 'needs_owner') await d.settled(await d.approve(), 'needs_owner');
+  assert.ok(readdirSync(folder).includes('LOWER.pdf'));
+  assert.equal(readFileSync(join(other, 'other.pdf'), 'utf8'), 'scan');
+  await undoes(d);
+  for (const pair of pairs) assert.equal(readFileSync(pair.from, 'utf8'), 'scan');
+});
+
+test(
+  'files.rename: two kills, first in the batch and then in its Undo, leave one exact account',
+  { timeout: 130_000 },
+  async (t) => {
+    const { folder } = plan(t);
+    const pairs = ['a', 'b', 'c'].map((name) => ({
+      from: join(folder, name + '.pdf'),
+      to: join(folder, name + '-new.pdf'),
+    }));
+    for (const pair of pairs) writeFileSync(pair.from, pair.from);
+    const d = await wholeDaemon(t, [calls('files_write', { op: 'move', pairs }), says('Two files moved.')]);
+    await d.host.need('core-tools');
+    await openFolder(d, folder);
+    const thread = await d.thread();
+    const { phone } = d;
+    await phone.snapshot();
+    const see = screen(phone);
+    phone.drop();
+    const first = await d.asProcess({ XINU_FAULT: 'move_after_name:2' });
+    await phone.send(thread, 'Rename all three scans.');
+    if (process.platform !== 'darwin') {
+      await see.shows('the question', () => see.cards('approval').length === 1);
+      await d.approve(see.cards('approval')[0]?.body as unknown as ApprovalCard).catch(() => undefined);
+    }
+    assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+    assert.deepEqual(
+      pairs.map((p) => existsSync(p.to)),
+      [true, true, false],
+    );
+
+    phone.drop();
+    const second = await d.asProcess({ XINU_FAULT: 'move_after_name:1' });
+    await see.shows('which scans moved', () => see.cards('notice', 'outcome_not_done').length > 0);
+    const words = textAt(see.cards('notice', 'outcome_not_done')[0]?.body ?? {}, 'text');
+    assert.match(words, /Moved \(2\)[\s\S]*a-new\.pdf[\s\S]*b-new\.pdf[\s\S]*Not moved \(1\)[\s\S]*c\.pdf/);
+    await see.shows('one undo', () => see.cards('notice', 'files_changed').length === 1);
+    await phone
+      .answer(see.cards('notice', 'files_changed')[0]?.id ?? '', { action: 'undo' })
+      .catch(() => undefined);
+    assert.deepEqual(await second.ended, { code: null, signal: 'SIGKILL' });
+
+    phone.drop();
+    const third = await d.asProcess();
+    await see.shows('the result of Undo', () => see.cards('notice', 'files_put_back').length === 1);
+    for (const pair of pairs) {
+      assert.equal(readFileSync(pair.from, 'utf8'), pair.from);
+      assert.ok(!existsSync(pair.to));
+    }
+    await third.helper.call('daemon.shutdown', {});
+    await third.ended;
+    const [receipt] = d.rows(
+      "SELECT receipt ->> '$.ref.moved[1].to' AS last, receipt ->> '$.ref.untouched[0].from' AS left_at FROM actions WHERE tool='files_write'",
+    );
+    assert.equal(receipt?.['last'], pairs[1]?.to);
+    assert.equal(receipt?.['left_at'], pairs[2]?.from);
+  },
+);

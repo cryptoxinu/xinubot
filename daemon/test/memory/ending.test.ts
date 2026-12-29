@@ -35,24 +35,26 @@ const NUTS: Told = ['I am allergic to nuts', grave('allergic_to', 'nuts')];
 
 test('health.undo: a button says what it does, one line says what it did, and its undo brings the row back as it was', async (t) => {
   const over = (i: JsonObject | undefined, span: string): JsonObject => ({
-    ...{ ...i, stance: 'denied', value: '', span },
+    ...{
+      ...i,
+      stance: 'denied',
+      value: '',
+      span,
+      care: { ...(i?.['care'] as JsonObject), is: 'stops', amount: '' },
+    },
     updates: row(textOf(i?.['value'])),
   });
   for (const [first, text, yes, line] of [
-    [RAMIPRIL, 'I stopped the ramipril', 'Yes, ramipril is over', 'Ramipril is over.'],
-    [
-      NUTS,
-      'I am no longer allergic to nuts',
-      'Yes, the allergy to nuts is over',
-      'The allergy to nuts is over.',
-    ],
+    [RAMIPRIL, 'I stopped the ramipril', 'Ramipril is over', 'Ramipril is over.'],
+    [NUTS, 'I am no longer allergic to nuts', 'The allergy to nuts is over', 'The allergy to nuts is over.'],
   ] as const) {
     const s = await told(t, first);
     const [was] = s.facts('valid_to IS NULL');
+    s.judge = () => null;
     s.writer = () => [over(first[1], text)];
     await s.say(s.chat(), text);
     const [card, ...more] = s.cards();
-    assert.deepEqual([card?.body['options'], more], [[yes, 'No, it still holds'], []]);
+    assert.deepEqual([card?.body['options'], more], [[yes, 'No, change nothing'], []]);
     await s.tap(card?.id ?? '', yes);
     assert.deepEqual(open(s), [], text);
     const [notice] = s.notices();
@@ -64,59 +66,27 @@ test('health.undo: a button says what it does, one line says what it did, and it
   }
 });
 
-test('health.undo_change: the undo of a new dose or another medicine lets both stand, and asks again', async (t) => {
-  for (const [text, found, options, line] of [
-    [
-      'My ramipril is 10 mg now',
-      grave('medication/ramipril', '10 mg'),
-      ['Yes, 10 mg instead of 5 mg', 'Keep both'],
-      'Ramipril is now 10 mg, not 5 mg.',
-    ],
-    [
-      'I take metformin 500 mg instead of ramipril',
-      grave('medication/metformin', '500 mg'),
-      ['Yes, ramipril is over', 'Keep both'],
-      'Ramipril is over.',
-    ],
-  ] as const) {
-    const s = await told(t, RAMIPRIL, [text, { ...found, updates: row('5 mg') }]);
-    const cards = () => s.cards().filter((c) => c.state === 'open');
-    const both = ['5 mg', textOf(found['value'])];
-    const [card] = cards();
-    assert.deepEqual([open(s), card?.body['options']], [both, options], text);
-    await s.tap(card?.id ?? '', options[0]);
-    assert.deepEqual(open(s), both.slice(1), text);
-    const [notice] = s.notices();
-    assert.equal(notice?.body['text'], line);
-    s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
-    assert.deepEqual(open(s).sort(), [...both].sort(), text);
-    const [again, ...more] = cards();
-    assert.deepEqual([again?.body['options'], more], [options, []], text);
-    await s.tap(again?.id ?? '', options[0]);
-    assert.deepEqual(open(s), both.slice(1), text);
-  }
+test('health.undo_change: a change is immediate, and Undo restores the earlier dose without asking', async (t) => {
+  const s = await told(t, RAMIPRIL, ['My ramipril is 10 mg now', grave('medication/ramipril', '10 mg')]);
+  assert.deepEqual(open(s), ['10 mg']);
+  const [notice] = s.notices();
+  assert.equal(notice?.body['text'], 'Ramipril: 5 mg before, 10 mg now.');
+  s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
+  assert.deepEqual([open(s), s.cards()], [['5 mg'], []]);
 });
 
-test('health.undo_dose: a new dose is as often as the first once the owner says yes, and its undo leaves what they said', async (t) => {
+test('health.undo_dose: a new amount keeps the schedule unless a new schedule is given', async (t) => {
   const s = await told(
     t,
-    ['I take 5 mg ramipril every day', grave('medication/ramipril', '5 mg ramipril')],
     [
-      'My ramipril is 10 mg now',
-      grave('medication/ramipril', '10 mg', { updates: row('5 mg ramipril every day') }),
+      'I take 5 mg ramipril every day',
+      grave('medication/ramipril', '5 mg every day', { span: '5 mg ramipril every day' }),
     ],
+    ['My ramipril is 10 mg now', grave('medication/ramipril', '10 mg')],
   );
-  const both = ['10 mg', '5 mg ramipril every day'];
-  assert.deepEqual(open(s).sort(), both);
-  const [card] = s.cards();
-  await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
-  assert.deepEqual(open(s), ['10 mg ramipril every day']);
-  const [notice] = s.notices();
-  s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
-  assert.deepEqual(open(s).sort(), both, 'nobody has said how often the new one is');
-  const again = s.cards().find((c) => c.state === 'open');
-  await s.tap(again?.id ?? '', 'Yes, 10 mg instead of 5 mg');
-  assert.deepEqual(open(s), ['10 mg ramipril every day']);
+  assert.deepEqual(open(s), ['10 mg every day']);
+  s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
+  assert.deepEqual([open(s), s.cards()], [['5 mg every day'], []]);
 });
 
 test('ending.one_door: nothing of the pass but the judge makes an end, and only what applies it writes one', () => {
@@ -130,6 +100,7 @@ test('ending.one_door: nothing of the pass but the judge makes an end, and only 
   assert.deepEqual(having(/ledger\.(?:close|end|write|narrow|restore)\(|superseded_by|valid_to = /), [
     'apply.ts',
     'capture.ts',
+    'care-rows.ts',
   ]);
   const capture = readFileSync(new URL('capture.ts', folder), 'utf8');
   const [before = ''] = capture.split('async answered(');

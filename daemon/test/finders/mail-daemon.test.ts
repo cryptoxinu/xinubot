@@ -215,12 +215,13 @@ test('finders.judged: one request for a look says what is there, a promise that 
     0,
   );
 
-  // An answer that nobody can read is none: the mail is asked about again, and nothing of it is lost.
+  // A direct question stands without a judge. An unreadable answer is still retried.
   isBroken = true;
   says.set('The keys', 'owner_asks');
   box.sent({ ...dana, subject: 'The keys', text: 'Could you leave me the keys?', at: now() });
   await look();
-  assert.equal((await finds()).length, 2);
+  assert.equal((await finds()).length, 3);
+  assert.ok((await finds()).includes('no_answer: found'));
   isBroken = false;
   await look(HOUR + 16 * MINUTE);
   await until('it is found now', () => d.rows("SELECT 1 FROM finds WHERE kind = 'no_answer'").length === 1);
@@ -365,7 +366,10 @@ test('finders.one_bad_thread: finish the look once and tell only what was checke
   );
   assert.match(String(card?.['body']), /good@firm/);
   assert.doesNotMatch(String(card?.['body']), /later@firm|gone@firm/);
+  const cost = judged.length;
+  assert.equal(cost, 3);
   await look.run();
+  assert.equal(judged.length, cost, 'a retry must not spend another judgment');
   assert.deepEqual(judged.sort(), ['gone', 'good', 'later']);
   assert.equal(
     d.rows(

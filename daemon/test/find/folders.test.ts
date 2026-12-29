@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
@@ -9,9 +10,12 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import promises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
@@ -20,9 +24,10 @@ import type { FilesCard, HelperParams, HelperResults, JsonObject } from '@xinu/p
 import { XinuError } from '../../src/errors.ts';
 import { cardOf, inWords, lookedOf } from '../../src/find/card.ts';
 import { folderSources } from '../../src/find/folder-source.ts';
+import type { FlagsOf } from '../../src/find/hidden.ts';
 import type { Saying } from '../../src/find/index-source.ts';
 import { searchAll } from '../../src/find/sources.ts';
-import type { FileSource, SourceHit } from '../../src/find/types.ts';
+import type { Checked, FileSource, SourceHit } from '../../src/find/types.ts';
 import type { FileParts } from '../../src/tools/files/parts.ts';
 import { type Folder, layered } from '../../src/tools/paths/folders.ts';
 import { FileGuard } from '../../src/tools/paths/guard.ts';
@@ -32,6 +37,7 @@ import { ownerRoot } from '../support/folders.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { onEnd } from '../support/on-end.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -47,7 +53,7 @@ const to = { limit: 20, signal: new AbortController().signal };
 const names = (hits: readonly SourceHit[]): string[] => hits.map((h) => h.name).toSorted();
 
 /** Two folders of the owner with one of the other space inside, on a disk that is there. */
-function lab(t: TestContext) {
+function lab(t: TestContext, more: { flagsOf?: FlagsOf } = {}) {
   const root = ownerRoot(t);
   const data = join(root, 'data');
   mkdirSync(join(data, 'workspaces'), { recursive: true });
@@ -109,6 +115,7 @@ function lab(t: TestContext) {
         ...{ clock: new FakeClock(Date.UTC(2026, 11, 1)), files: () => parts, blobs: () => s.blobs },
         helper: () => (host.says === null ? null : helper),
         saying: () => Promise.resolve(host.knows),
+        ...more,
       },
       { ...asker, space },
     );
@@ -419,7 +426,7 @@ test('daemon.find.folder: a file of an opened folder is found by its text, tappe
   assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   assert.match(heard(), /canary-in-the-file/);
   assert.match(heard(), /"path":"in\/Harbour Street-[0-9a-f]{6}\.txt"/);
-  assert.ok(heard().includes(`"original":"${path}"`), 'it knows where the file itself lies');
+  assert.equal(heard().includes(folder), false, 'where it lies on this Mac is told to no model');
   assert.equal(readFileSync(path, 'utf8'), text);
   assert.deepEqual(d.rows("SELECT id FROM actions WHERE tool <> 'find_file'"), []);
   assert.equal(d.lines.join('').includes('Harbour'), false, 'no name in the log');
@@ -453,4 +460,177 @@ test('find.folders.version: a file that is written to between the last look and 
   assert.ok(typeof last === 'object');
   await source.fetch('Lease.pdf', { ...again, expected: last });
   assert.equal(kept(), before + 1);
+});
+
+test('find.folders.same_time: a write of the same length whose time was set back is no file that the owner has chosen', async (t) => {
+  const x = lab(t);
+  const at = x.put('papers/Lease.pdf', 'version A');
+  const writes = (text: string): void => {
+    writeFileSync(at, text);
+    utimesSync(at, APRIL, APRIL);
+  };
+  const source = x.papers();
+  const take = (expected: Checked): Promise<unknown> =>
+    source.fetch('Lease.pdf', { maxBytes: 100, signal: to.signal, expected });
+  const look = async (): Promise<Checked> => {
+    const now = await source.check('Lease.pdf', to.signal);
+    return typeof now === 'object' ? now : assert.fail(now);
+  };
+  const first = await look();
+  writes('version B');
+  const second = await look();
+  assert.deepEqual([second.size, second.changedAt], [first.size, first.changedAt]);
+  assert.notEqual(second.version, first.version);
+  await assert.rejects(take(first), codeIs('conflict'));
+  x.midway.does = () => writes('version C');
+  await assert.rejects(take(second), codeIs('conflict'));
+  x.midway.does = () => undefined;
+  await take(await look());
+});
+
+test('find.folders.brought: a file that lies in a cloud alone may come here while it is read, and be no other one', async (t) => {
+  const x = lab(t);
+  const at = x.put('papers/Lease.pdf', '');
+  // Of its size nothing is on the disk, as a cloud folder shows it.
+  truncateSync(at, 4096);
+  const source = x.papers();
+  const look = async (): Promise<Checked> => {
+    const now = await source.check('Lease.pdf', to.signal);
+    return typeof now === 'object' ? now : assert.fail(now);
+  };
+  const expected = await look();
+  assert.equal(expected.notDownloaded, true);
+  const take = (e: Checked): Promise<unknown> =>
+    source.fetch('Lease.pdf', { maxBytes: 5000, signal: to.signal, expected: e });
+  // What the system does to a file that it brings here moves the time of its last change of any kind, and no other.
+  x.midway.does = () => chmodSync(at, 0o600);
+  await take(expected);
+  x.midway.does = () => writeFileSync(at, 'x'.repeat(4096));
+  await assert.rejects(take(await look()), codeIs('conflict'));
+});
+
+/** Counts what is read of folders, and how many files the disk is asked of at once, until the test ends. */
+function counting(t: TestContext): { names: number; looks: number; most: number } {
+  const { opendir, readdir, lstat } = promises;
+  const n = { names: 0, looks: 0, most: 0 };
+  let now = 0;
+  const swap = (all: object): void => {
+    Object.assign(promises, all);
+    syncBuiltinESMExports();
+  };
+  onEnd(t, () => {
+    swap({ opendir, readdir, lstat });
+  });
+  swap({
+    async opendir(...a: Parameters<typeof opendir>) {
+      const dir = await opendir(...a);
+      return (async function* () {
+        for await (const e of dir) {
+          n.names += 1;
+          yield e;
+        }
+      })();
+    },
+    async readdir(...a: Parameters<typeof readdir>) {
+      const all = await readdir(...a);
+      n.names += all.length;
+      return all;
+    },
+    async lstat(...a: Parameters<typeof lstat>) {
+      n.looks += 1;
+      n.most = Math.max(n.most, (now += 1));
+      return lstat(...a).finally(() => (now -= 1));
+    },
+  });
+  return n;
+}
+
+test('find.folders.wide: of a folder with very many files no more names are read than count, and the card says so', async (t) => {
+  const x = lab(t);
+  const wide = join(x.root, 'papers');
+  for (let n = 0; n < 20_600; n += 1) writeFileSync(join(wide, `Letter ${n}.txt`), '');
+  const n = counting(t);
+  const { looked } = await searchAll(
+    { clock: new FakeClock(), failed: () => undefined },
+    [x.papers()],
+    asked(['lease']),
+    to.signal,
+  );
+  t.diagnostic(`names read: ${n.names}`);
+  assert.ok(n.names > 0 && n.names <= 20_001, String(n.names));
+  assert.deepEqual([looked[0]?.namesOnly, looked[0]?.cut], [true, true]);
+  const none = { shown: [], keys: [] };
+  const search = { id: 'fpk_1', request: 'the lease', goal: { kind: 'chat' }, candidates: none } as const;
+  assert.match(
+    inWords(cardOf(search, { looked: lookedOf(looked) }), 'UTC'),
+    /Your folder Papers \(looked; by name only; not all of it/,
+  );
+});
+
+test('find.folders.many: of very many files that an index names the disk is asked for a few at once, the best names first', async (t) => {
+  const x = lab(t);
+  const all = Array.from({ length: 1500 }, (_, n) => x.put(`papers/Lease ${n}.txt`, ''));
+  // The last that the index names, and the newest, so it stands first when the disk was asked for it at all.
+  const canal = x.put('papers/Lease of the canal.txt', '');
+  utimesSync(canal, new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2026, 10, 1)));
+  all.push(canal);
+  x.host.says = () => told(all.map((path) => ({ path, type: 'text/plain' })));
+  const n = counting(t);
+  const got = await x.papers().search(asked(['lease', 'canal']), to);
+  t.diagnostic(`files looked at: ${n.looks}, at once: ${n.most}`);
+  assert.ok(n.most > 0 && n.most <= 16, `${n.most} at once`);
+  assert.ok(n.looks <= 1000, String(n.looks));
+  assert.equal(got.hits[0]?.name, 'Lease of the canal.txt');
+  assert.deepEqual([got.hits.length, got.truncated], [20, true]);
+});
+
+test('find.folders.stores: what lies in the store of a password program is told of nowhere and handed over to nobody', async (t) => {
+  const x = lab(t);
+  const inside = [
+    ...['Mine.opvault/default/Lease.js', 'Old.agilekeychain/data/default/Lease.pdf'],
+    ...['Keys.kdbx/Lease.txt', 'deep/Mine.opvault/Lease.pdf'],
+  ];
+  const paths = inside.map((path) => x.put(`papers/${path}`));
+  x.put('papers/Lease.pdf');
+  for (const says of [null, () => told([...paths, join(x.root, 'papers/Lease.pdf')])]) {
+    x.host.says = says;
+    assert.deepEqual(names((await x.papers().search(asked(['lease']), to)).hits), ['Lease.pdf']);
+  }
+  for (const ref of inside) assert.equal(await x.papers().check(ref, to.signal), 'not_allowed', ref);
+});
+
+test('find.folders.hidden: what the Finder does not show is not told of, by its own mark or that of a folder around it', async (t) => {
+  const marked = new Set<string>();
+  const broken = new Set<string>();
+  const x = lab(t, {
+    flagsOf: (paths) =>
+      paths.some((p) => broken.has(p))
+        ? Promise.reject(new Error('it cannot be read'))
+        : Promise.resolve(paths.map((p) => (marked.has(p) ? 0x8000 : 0))),
+  });
+  x.put('papers/Lease.pdf');
+  marked.add(x.put('papers/Lease hidden.pdf'));
+  x.put('papers/Shut/deep/Lease inside.pdf');
+  marked.add(join(x.root, 'papers/Shut'));
+  broken.add(x.put('papers/Lease unread.pdf'));
+  const { hits } = await x.papers().search(asked(['lease']), to);
+  assert.deepEqual(names(hits), ['Lease.pdf']);
+  for (const ref of ['Lease hidden.pdf', 'Shut/deep/Lease inside.pdf', 'Lease unread.pdf'])
+    assert.equal(await x.papers().check(ref, to.signal), 'not_allowed', ref);
+  assert.equal(typeof (await x.papers().check('Lease.pdf', to.signal)), 'object');
+  // Hidden after the card was drawn.
+  const expected = await x.papers().check('Lease.pdf', to.signal);
+  marked.add(join(x.root, 'papers/Lease.pdf'));
+  await assert.rejects(
+    x.papers().fetch('Lease.pdf', { maxBytes: 100, signal: to.signal, expected: expected as Checked }),
+    codeIs('policy_blocked'),
+  );
+});
+
+test('find.folders.hidden_mark: the mark that macOS itself puts on a file is read', ON_MAC, async (t) => {
+  const x = lab(t);
+  x.put('papers/Lease.pdf');
+  execFileSync('/usr/bin/chflags', ['hidden', x.put('papers/Lease hidden.pdf')]);
+  assert.deepEqual(names((await x.papers().search(asked(['lease']), to)).hits), ['Lease.pdf']);
+  assert.equal(await x.papers().check('Lease hidden.pdf', to.signal), 'not_allowed');
 });
