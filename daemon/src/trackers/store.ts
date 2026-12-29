@@ -32,7 +32,6 @@ import {
   isReceipts,
   keyFieldsOf,
   mailOf,
-  mailOf,
   receiptSource,
   receiptSources,
 } from './receipts.ts';
