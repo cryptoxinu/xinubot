@@ -31,7 +31,8 @@ let package = Package(
     .testTarget(
       name: "LinkProgramTests",
       dependencies: [
-        "LinkProgram", "xinu-link-alone", .product(name: "XinuLink", package: "XinuLink"),
+        "LinkProgram", "xinu-link-alone", .product(name: "LinkReal", package: "XinuLink"),
+        .product(name: "XinuLink", package: "XinuLink"),
         .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuSecurity", package: "XinuSecurity"),
         .product(name: "XinuStore", package: "XinuStore"),

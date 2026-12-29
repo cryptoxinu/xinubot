@@ -50,7 +50,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        # The link brings encryption that is not the system's own, by published standards (R-359).
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: YES
         INFOPLIST_KEY_NSAppleEventsUsageDescription: So that your bots can search and read your notes. Xinu Bot changes nothing in Notes.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach the Mac with Xinu Host directly when it is in the same network. Without this it works through a relay.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone hears you while you talk to your bots. Your words become text on this Mac, and the sound never leaves it.
@@ -63,6 +64,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.example.xinubot
             CFBundleURLSchemes: [xinubot]
+        # The sign of the host on the home network, for a direct way without a relay.
+        NSBonjourServices: [_xinu-link._udp]
         # Files on the Dock icon go into the quick question. With the rank "None" the system never opens a file with this
         # app and offers it to nobody.
         CFBundleDocumentTypes:

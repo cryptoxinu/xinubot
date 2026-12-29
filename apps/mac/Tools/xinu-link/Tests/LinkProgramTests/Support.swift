@@ -41,14 +41,20 @@ let program: String = {
 
 /// Its sandbox as it is. When Xcode builds for tests it puts a shared package beside the program as a framework, which the
 /// program of the app has inside. That one folder is opened then, and nothing else.
-func plan(sockets: [String], data: URL, loopback: UInt16? = nil) -> LaunchPlan {
+func plan(
+  sockets: [String], data: URL, loopback: UInt16? = nil, more: [UInt16] = []
+) -> LaunchPlan {
   let plan = LinkSandbox.plan(program: program, sockets: sockets, data: data, loopback: loopback)
+  var arguments = plan.arguments
+  for port in more {
+    arguments[1] += "\n(allow network-outbound (remote tcp \"localhost:\(port)\"))"
+  }
   let frameworks = URL(filePath: program).deletingLastPathComponent()
     .appending(path: "PackageFrameworks").resolvingSymlinksInPath().path(percentEncoded: false)
   let names = (try? FileManager.default.contentsOfDirectory(atPath: frameworks)) ?? []
-  guard names.contains(where: { $0.hasSuffix(".framework") }) else { return plan }
-  var arguments = plan.arguments
-  arguments[1] += "\n(allow file-read* (subpath \"\(frameworks)\"))"
+  if names.contains(where: { $0.hasSuffix(".framework") }) {
+    arguments[1] += "\n(allow file-read* (subpath \"\(frameworks)\"))"
+  }
   return LaunchPlan(program: plan.program, arguments: arguments, data: plan.data)
 }
 
@@ -147,7 +153,8 @@ final class Door: Sendable {
   }
 }
 
-/// Xinu Host's side as it is in the app, with the real program in its sandbox. A port of this Mac is the network.
+/// Xinu Host's side as it is in the app, with the real program in its sandbox. A port of this Mac is the network, or
+/// `real`: relays that run on ports of this Mac, the free one and ours.
 final class Host: Sendable {
   let folder: URL
   let keeper: LinkKeeper
@@ -155,15 +162,18 @@ final class Host: Sendable {
   let id: LinkKey
   let relay: LinkRelay
 
-  init() async throws {
+  init(real: [UInt16] = []) async throws {
     folder = FileManager.default.temporaryDirectory.appending(
       path: "x\(UUID().uuidString.prefix(8))")
     run = RunFolder(data: folder)
     // The daemon starts in no folder that others can open.
     try FileManager.default.createDirectory(
       at: run.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let port = freePort()
-    let (memory, relay) = (Memory(), LinkRelay(kind: .free, url: "loopback:\(port)"))
+    let port = real.first ?? freePort()
+    let (memory, relay) = (
+      Memory(),
+      LinkRelay(kind: .free, url: real.isEmpty ? "loopback:\(port)" : StockRelay.url(port))
+    )
     self.relay = relay
     let state = try StateBox(storage: memory)
     try state.change { $0.freeRelay = relay.url }
@@ -175,7 +185,8 @@ final class Host: Sendable {
     parts.loopback = port
     let (sockets, folder) = ([parts.gateway, parts.pairing], folder)
     parts.launcher = Launcher(
-      plan: { _ in plan(sockets: sockets, data: folder, loopback: port) }, log: { _ in })
+      plan: { _ in plan(sockets: sockets, data: folder, loopback: port, more: real) },
+      log: { _ in })
     keeper = LinkKeeper(parts)
     await keeper.look()
   }

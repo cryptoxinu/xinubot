@@ -494,14 +494,19 @@ private struct Bench {
     #expect(b.launcher.count == 0)
   }
 
-  @Test func aBlockedCarrierReportsBlockedAndStartsNothing() async throws {
-    let memory = Memory()
-    memory.check.withLock { $0 = LinkExit.blocked }
-    let b = try await Bench(memory)
+  @Test("a program that finds itself outside its sandbox is no start, and is tried again")
+  func outsideItsSandbox() async throws {
+    let b = try await Bench()
     await b.keeper.admit(b.list)
-    #expect(b.keeper.isBuilt && b.keeper.health == .blocked)
-    #expect(b.launcher.count == 0)
+    await until { b.launcher.count == 1 }
+    b.launcher.last.end(DaemonExit(code: LinkExit.blocked))
+    await until { b.keeper.health == .blocked }
+    // The daemon's port stays shut meanwhile, and no code names a way that is none.
+    #expect(b.keeper.isBuilt)
     #expect(throws: HelperFailure.self) { try b.keeper.place() }
+    await b.pass(LinkKeeper.pauses[1])
+    await until { b.launcher.count == 2 && b.keeper.health == .starting }
+    await b.stopped()
   }
 
   @Test func aBuildWithoutTheLibraryStartsNothingAndNamesNoPlace() async throws {

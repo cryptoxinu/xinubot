@@ -287,7 +287,8 @@ test('house.host: Xinu Host asks macOS for every kind of announcement that the h
   const signs = JSON.parse(at('daemon/src/house/signs.json')) as { bonjour: string }[];
   assert.deepEqual(
     [...listed.matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1]),
-    signs.map((s) => s.bonjour),
+    // The first one is the link's own sign, by which a device at home finds this Mac (R-717).
+    ['_xinu-link._udp', ...signs.map((s) => s.bonjour)],
   );
   // One text for both that need it: the link with his devices, and the house (R-359, R-462).
   const why = /<key>NSLocalNetworkUsageDescription<\/key>\s*<string>(.*?)<\/string>/.exec(plist)?.[1] ?? '';

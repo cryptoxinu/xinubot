@@ -44,6 +44,15 @@ export function relayVersion(dockerfile: string): string {
   return version;
 }
 
+/** The library of the link in both apps and in `xinu-link`, with what it is made of. */
+export function linkVersions(manifest: string): { ffi: string; iroh: string; noq: string } {
+  const [, ffi, iroh, noq] =
+    /iroh-ffi (\d+\.\d+\.\d+) \(iroh (\d+\.\d+\.\d+), noq (\d+\.\d+\.\d+)\)/.exec(manifest) ?? [];
+  if (ffi === undefined || iroh === undefined || noq === undefined)
+    throw new Error('the package XinuLink does not say which version of the library it has');
+  return { ffi, iroh, noq };
+}
+
 function compare(a: string, b: string): number {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
   for (let i = 0; i < 3; i++) {
@@ -71,10 +80,11 @@ function inRange(version: string, range: string, patched: string): boolean {
 }
 
 /**
- * High and critical faults that the maker published about this version of the relay (SEC-356). The public lists of
- * advisories for packages do not have them. The maker gives all packages of its repository one version.
+ * High and critical faults that the maker published about this version of the relay or the library (SEC-356). The public
+ * lists of advisories for packages do not have them. The maker gives all packages of a repository one version.
  */
-export function checkRelay(
+export function checkMaker(
+  name: string,
   answer: string,
   version: string,
   exceptions: readonly Exception[],
@@ -87,19 +97,19 @@ export function checkRelay(
     .filter((a) =>
       (a.vulnerabilities ?? []).some((v) => inRange(version, v.vulnerable_version_range, v.patched_versions)),
     )
-    .filter(() => !hasException(exceptions, 'iroh-relay', version, day))
+    .filter(() => !hasException(exceptions, name, version, day))
     .map((a) => ({
       rule: `vulnerability-${a.severity ?? 'unrated'}`,
-      file: `iroh-relay@${version}`,
+      file: `${name}@${version}`,
       note: a.ghsa_id,
     }));
 }
 
-/** Its list, from GitHub. A run there has a token, since many machines share one address and its limit. */
-export async function relaysAdvisories(): Promise<string> {
+/** The list of one of its repositories. A run at GitHub has a token, since many machines share one address and its limit. */
+async function makersAdvisories(repository: string): Promise<string> {
   const token = process.env['GITHUB_TOKEN'] ?? '';
   const answer = await fetch(
-    'https://api.github.com/repos/n0-computer/iroh/security-advisories?state=published&per_page=100',
+    `https://api.github.com/repos/n0-computer/${repository}/security-advisories?state=published&per_page=100`,
     {
       headers: {
         accept: 'application/vnd.github+json',
@@ -108,18 +118,36 @@ export async function relaysAdvisories(): Promise<string> {
       signal: AbortSignal.timeout(30_000),
     },
   );
-  if (!answer.ok) throw new Error(`the relay's advisories were not given: ${String(answer.status)}`);
+  if (!answer.ok) throw new Error(`the advisories of ${repository} were not given: ${String(answer.status)}`);
   return answer.text();
 }
 
+/** What the maker published about our relay and about the library, each at the version that we have. */
+export async function makersFindings(
+  read: (path: string) => string,
+  exceptions: readonly Exception[],
+  day: string,
+): Promise<Finding[]> {
+  const link = linkVersions(read('apps/shared/Packages/XinuLink/Package.swift'));
+  const [iroh, noq, ffi] = await Promise.all([
+    makersAdvisories('iroh'),
+    makersAdvisories('noq'),
+    makersAdvisories('iroh-ffi'),
+  ]);
+  return [
+    ...checkMaker('iroh-relay', iroh, relayVersion(read('relay/Dockerfile')), exceptions, day),
+    ...checkMaker('iroh', iroh, link.iroh, exceptions, day),
+    ...checkMaker('noq', noq, link.noq, exceptions, day),
+    ...checkMaker('iroh-ffi', ffi, link.ffi, exceptions, day),
+  ];
+}
+
 if (isMain(import.meta.url)) {
-  const exceptions = JSON.parse(
-    readFileSync(join(ROOT, 'tools/vuln-exceptions.json'), 'utf8'),
-  ) as Exception[];
+  const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+  const exceptions = JSON.parse(read('tools/vuln-exceptions.json')) as Exception[];
   const run = spawnSync('pnpm', ['audit', '--prod', '--json'], { cwd: ROOT, encoding: 'utf8' });
-  const relay = relayVersion(readFileSync(join(ROOT, 'relay/Dockerfile'), 'utf8'));
   report('check:vulns', [
     ...checkAudit(run.stdout, exceptions, today()),
-    ...checkRelay(await relaysAdvisories(), relay, exceptions, today()),
+    ...(await makersFindings(read, exceptions, today())),
   ]);
 }

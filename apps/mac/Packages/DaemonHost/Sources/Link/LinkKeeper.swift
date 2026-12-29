@@ -63,7 +63,7 @@ public actor LinkKeeper {
   }
 
   private enum Build {
-    case unknown, with, without, blocked
+    case unknown, with, without
     /// The program gave no answer yet, or a file of the app was changed. It is asked again.
     case silent
   }
@@ -132,7 +132,7 @@ public actor LinkKeeper {
     seen.withLock { seen in
       switch seen.build {
       case .with: seen.health
-      case .silent, .blocked: seen.health == .isolated ? .isolated : .blocked
+      case .silent: seen.health == .isolated ? .isolated : .blocked
       case .unknown, .without: nil
       }
     }
@@ -163,7 +163,6 @@ public actor LinkKeeper {
     let build: Build? =
       switch answer?.status {
       case LinkExit.done: .with
-      case LinkExit.blocked: .blocked
       case LinkExit.notBuilt: .without
       default: nil
       }
@@ -376,7 +375,8 @@ public actor LinkKeeper {
     }
   }
 
-  /// Until the program has ended. False when there was none: the Keychain is locked, or a file of the app was changed.
+  /// Until the program has ended. False when there was none: the Keychain is locked, a file of the app was changed, or the
+  /// program was not in its sandbox and did nothing (R-716).
   private func runOnce() async -> Bool {
     guard parts.isOurs(), let key = try? parts.secrets.linkKey() else { return false }
     forgetOldStarts()
@@ -407,7 +407,7 @@ public actor LinkKeeper {
     for answer in dials.values { answer.set(false) }
     tell()
     if let record { parts.run.settle(record, parts.table) }
-    return true
+    return await process.ended().code != LinkExit.blocked
   }
 
   /// One that hangs still has its process and its channel, and nobody gets through. Its end brings the next start.

@@ -69,17 +69,25 @@ private func offered(_ relay: LinkRelay) -> OfferedRelay {
 }
 
 @Suite("link.orders") struct OrderTests {
-  @Test func aCarrierAloneDoesNotPermitNetworkAccess() {
-    for arguments in [["xinu-link"], ["xinu-link", LinkExit.check]] {
-      #expect(LinkMain.exitBeforeStart(arguments, built: true) == LinkExit.blocked)
-      #expect(LinkMain.exitBeforeStart(arguments, built: false) == LinkExit.notBuilt)
+  @Test("a build with the library starts in its sandbox alone, and one without it in no release")
+  func whoMayStart() {
+    func status(
+      _ words: [String], built: Bool, confined: Bool = true, fixtures: Bool = false
+    ) -> Int32? {
+      LinkMain.exitBeforeStart(
+        ["xinu-link"] + words, built: built, isConfined: confined, fixtures: fixtures)
     }
-    #expect(LinkMain.exitBeforeStart(["xinu-link", "--other"], built: true) == LinkExit.badOrder)
-    #expect(LinkMain.exitBeforeStart(["xinu-link"], built: false, fixtures: true) == nil)
-    #expect(
-      LinkMain.exitBeforeStart(["xinu-link"], built: true, fixtures: true) == LinkExit.blocked)
-    let check = ["xinu-link", LinkExit.check]
-    #expect(LinkMain.exitBeforeStart(check, built: false, fixtures: true) == LinkExit.notBuilt)
+    #expect(status([], built: true) == nil)
+    #expect(status([], built: true, confined: false) == LinkExit.blocked)
+    #expect(status([], built: true, confined: false, fixtures: true) == LinkExit.blocked)
+    #expect(status([], built: false) == LinkExit.notBuilt)
+    #expect(status([], built: false, confined: false, fixtures: true) == nil)
+    // Xinu Host asks this outside the sandbox.
+    #expect(status([LinkExit.check], built: true, confined: false) == LinkExit.done)
+    #expect(status([LinkExit.check], built: false, fixtures: true) == LinkExit.notBuilt)
+    #expect(status(["--other"], built: true) == LinkExit.badOrder)
+    // The tests run in no sandbox, so what a start asks says no here.
+    #expect(!Confinement.holds)
   }
 
   @Test func readyIsSaidOnceWithTheListAndAPlace() async throws {

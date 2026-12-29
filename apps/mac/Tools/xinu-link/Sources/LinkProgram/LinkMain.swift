@@ -6,15 +6,16 @@ import XinuProtocol
 import XinuSigning
 
 public enum LinkMain {
-  /// The check runs outside the sandbox. Decide before constructing either network client.
-  /// L88, change 1253: the real carrier needs independent destination enforcement first.
-  static func exitBeforeStart(_ arguments: [String], built: Bool, fixtures: Bool = false) -> Int32?
-  {
-    guard arguments.count == 1 || arguments.dropFirst() == [LinkExit.check] else {
-      return LinkExit.badOrder
+  /// The check runs outside the sandbox and only says whether there is a library. A start with the library needs the
+  /// sandbox, and that is asked before anything here has a socket of its own (R-716).
+  static func exitBeforeStart(
+    _ arguments: [String], built: Bool, isConfined: @autoclosure () -> Bool, fixtures: Bool = false
+  ) -> Int32? {
+    switch Array(arguments.dropFirst()) {
+    case [LinkExit.check]: built ? LinkExit.done : LinkExit.notBuilt
+    case []: built ? isConfined() ? nil : LinkExit.blocked : fixtures ? nil : LinkExit.notBuilt
+    default: LinkExit.badOrder
     }
-    if built { return LinkExit.blocked }
-    return fixtures && arguments.count == 1 ? nil : LinkExit.notBuilt
   }
 
   public static func run(_ arguments: [String]) async {
@@ -23,7 +24,9 @@ public enum LinkMain {
     #else
       let fixtures = false
     #endif
-    if let status = exitBeforeStart(arguments, built: RealCarrier.isBuilt, fixtures: fixtures) {
+    if let status = exitBeforeStart(
+      arguments, built: RealCarrier.isBuilt, isConfined: Confinement.holds, fixtures: fixtures)
+    {
       exit(status)
     }
     let carrier: (any LinkCarrier)?

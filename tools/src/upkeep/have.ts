@@ -2,7 +2,7 @@ import { globSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { directDependencies } from '../deps.ts';
 import type { PinnedTool } from '../fetch-tools.ts';
-import { relayVersion } from '../vulns.ts';
+import { linkVersions, relayVersion } from '../vulns.ts';
 
 /** Something of a repository at GitHub, at the version that we have. */
 export interface Pinned {
@@ -96,6 +96,11 @@ export function haveOf(root: string): Have {
     programs: [
       ...unique(tools, (p) => p.name),
       { name: 'iroh-relay', repository: 'n0-computer/iroh', have: relayVersion(text('relay/Dockerfile')) },
+      {
+        name: 'iroh-ffi',
+        repository: 'n0-computer/iroh-ffi',
+        have: linkVersions(text('apps/shared/Packages/XinuLink/Package.swift')).ffi,
+      },
     ],
     packages: unique(
       [

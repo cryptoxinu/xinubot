@@ -65,7 +65,8 @@ targets:
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: When you ask for the weather or for a place near you, your bot needs to know where you are. This phone says it for that one question.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        # The link brings encryption that is not the system's own, by published standards (R-359).
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: YES
     info:
       path: Config/XinuPhone-Info.plist
       properties:
@@ -78,6 +79,8 @@ targets:
         # Without it the system sets no alarm at all (AlarmKit). It needs no entitlement.
         NSAlarmKitUsageDescription: A reminder for which you ask for a real alarm sounds also when this phone is silent.
         BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
+        # The sign of the host on the home network, for a direct way without a relay.
+        NSBonjourServices: [_xinu-link._udp]
         XinuSharedGroup: $(XINU_SHARED_GROUP)
         # The workflow for TestFlight writes the moment of the build here. Such a build ends 90 days after it.
         XinuMadeAt: $(XINU_MADE_AT)

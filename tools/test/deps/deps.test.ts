@@ -9,7 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { checkDeps } from '../../src/deps.ts';
 import { type PinnedTool, fetchTool, pinnedTools, toolPath } from '../../src/fetch-tools.ts';
 import { ROOT } from '../../src/lib.ts';
-import { checkAudit, checkRelay, relayVersion } from '../../src/vulns.ts';
+import { checkAudit, checkMaker, linkVersions, relayVersion } from '../../src/vulns.ts';
 import { type Run, cleanEnv, runAsync, scratchDir } from '../helpers.ts';
 
 const DAY = 86_400_000;
@@ -296,7 +296,7 @@ test('deps.vulns: a fault that the maker published about our relay counts for th
     ],
   });
   const finds = (version: string, ...list: object[]) =>
-    checkRelay(JSON.stringify(list), version, [], '2026-12-25').length;
+    checkMaker('iroh-relay', JSON.stringify(list), version, [], '2026-12-25').length;
   const older = advisory('>= 0.91.0, <= 1.4.1', '1.4.2');
   for (const [version, count] of [
     ['1.4.1', 1],
@@ -321,11 +321,29 @@ test('deps.vulns: a fault that the maker published about our relay counts for th
     reason: 'not reachable',
     expires: '2026-12-31',
   };
-  assert.equal(checkRelay(JSON.stringify([older]), '1.4.1', [exception], '2026-12-25').length, 0);
-  assert.throws(() => checkRelay('{"message":"limit"}', '1.7.0', [], '2026-12-25'), /no list/);
+  assert.equal(
+    checkMaker('iroh-relay', JSON.stringify([older]), '1.4.1', [exception], '2026-12-25').length,
+    0,
+  );
+  assert.throws(() => checkMaker('iroh-relay', '{"message":"limit"}', '1.7.0', [], '2026-12-25'), /no list/);
 });
 
 test('deps.vulns: the version of the relay is read from its image', () => {
   assert.match(relayVersion(readFileSync(join(ROOT, 'relay/Dockerfile'), 'utf8')), /^\d+\.\d+\.\d+$/);
   assert.throws(() => relayVersion('FROM scratch\n'), /names no version/);
+});
+
+test('deps.vulns: the library of the link is pinned by revision, and its manifest says which versions it has', () => {
+  const manifest = readFileSync(join(ROOT, 'apps/shared/Packages/XinuLink/Package.swift'), 'utf8');
+  assert.match(manifest, /iroh-ffi\.git",\s+revision: "[0-9a-f]{40}"/);
+  const { ffi, iroh, noq } = linkVersions(manifest);
+  // Up to these any stranger can end a program that listens (GHSA-58v7-prvq-5462).
+  for (const [version, last] of [
+    [ffi, '1.2.0'],
+    [noq, '1.5.9'],
+  ] as const)
+    assert.ok(version.localeCompare(last, 'en', { numeric: true }) > 0, version);
+  // Both ends of one relay are of one version of the maker.
+  assert.equal(iroh, relayVersion(readFileSync(join(ROOT, 'relay/Dockerfile'), 'utf8')));
+  assert.throws(() => linkVersions('let package = Package()'), /does not say which version/);
 });
