@@ -121,8 +121,10 @@ export function readBill({ codes }: BillAsk): RawBill {
   }>;
   const chooser =
     /pay(?:ment)?[ _-]?(?:method|option|type|source|card)|billing[ _-]?method|wallet|(?:^|\s)(?:payment|card)(?:\s|$)|(?:stored|saved)[ _-]?card/i;
-  const optionOfPayment = /\b(?:card|visa|mastercard|amex|paypal|klarna|wallet)\b/i;
-  const entry = /^(?:new|(?:new[ _-]?)?(?:(?:credit|debit)[ _-]?)?card|cc)$/i;
+  const card = /^cc$|\b(?:new|credit|debit)?card\b/i;
+  const stored =
+    /\b(?:ending|stored|saved|existing|on\s*file|last\s*(?:four|4))(?:card)?\b|[•●·.*]{2,}|\b\d{4}\b|^pm\s/i;
+  const other = /\b(?:pay\s*pal|klarna|(?:apple|google|samsung)\s*pay|bank\s*transfer|wallet|gift\s*card)\b/i;
   const controls = Array.from(choices).flatMap((e) => {
     const spoken = e.getAttribute('aria-label')?.trim() ?? '';
     const key = [e.name ?? '', e.id, spoken].join(' ');
@@ -142,20 +144,28 @@ export function readBill({ codes }: BillAsk): RawBill {
       ['aria-checked', 'aria-selected', 'aria-pressed'].some((a) => e.getAttribute(a) === 'true');
     // Digits alone also name a delivery time or a shipping service. Only identify
     // a group by an explicit payment name or by one of its payment options.
+    const parts = [value, label, spoken].map((part) => part.replace(/[_-]+/g, ' '));
+    const words = parts.join(' ');
     const payment =
       chooser.test(key) ||
-      optionOfPayment.test([value, label, spoken].join(' ').replaceAll('_', ' ')) ||
+      parts.some((part) => card.test(part)) ||
+      /\b(?:visa|mastercard|amex)\b/i.test(words) ||
+      other.test(words) ||
       /^pm_/i.test(value) ||
-      (method && /(?:\bending\b|[•*]{2,}|\b(?:stored|saved|existing)\b)/i.test(value + ' ' + label));
+      (method && /\b(?:ending|stored|saved|existing)\b|[•*]{2,}/i.test(words));
     const group = e.type === 'radio' ? e.name : undefined;
-    return [{ key, group, payment, selected, value, label, spoken: list ? '' : spoken }];
+    return [{ key, group, payment, selected, value, label, parts }];
   });
   const groups = new Set(controls.flatMap((c) => (c.payment && c.group ? [c.group] : [])));
-  const selected = controls.flatMap(({ key, group, payment, selected, value, label, spoken }) => {
+  const selected = controls.flatMap(({ key, group, payment, selected, value, label, parts }) => {
     if (!selected || (!payment && (!group || !groups.has(group)))) return [];
-    // A value cannot overrule a different choice printed or spoken to the owner.
-    const parts = [value, label, spoken].filter((part) => part !== '');
-    if (!parts.length || parts.some((part) => !entry.test(part))) page.requiresNewCard = true;
+    // IDs and logo names say nothing either way. A saved card or a different
+    // payment choice contradicts even an explicit card-entry value.
+    if (
+      !parts.some((part) => card.test(part) || /^new$/i.test(part)) ||
+      parts.some((part) => stored.test(part) || other.test(part))
+    )
+      page.requiresNewCard = true;
     return [[key, value, label]];
   });
   if (selected.length > 0) page.method = JSON.stringify(selected);

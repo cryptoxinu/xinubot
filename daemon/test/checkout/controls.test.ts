@@ -66,3 +66,43 @@ test('method.agree: a new card value and a different visible or spoken choice do
   assert.equal(bill(radio('method', 'card', 'Card')).requiresNewCard, undefined);
   assert.equal(bill(radio('payment_method', 'new', 'New card')).requiresNewCard, undefined);
 });
+
+test('method.labels: explanatory wording and logos can accompany a card entry', () => {
+  for (const label of [
+    'Credit or debit card',
+    'Pay by card',
+    'Credit card (Visa, Mastercard)',
+    'Card Visa Mastercard Amex',
+  ]) {
+    const choice = bill(radio('payment_method', 'card', label));
+    assert.ok(choice.method, label);
+    assert.equal(choice.requiresNewCard, undefined, label);
+  }
+  assert.equal(bill(radio('payment_method', 'option_7', 'Pay by card', 'Visa')).requiresNewCard, undefined);
+  assert.equal(bill(radio('payment_method', 'card', 'Visa', 'Mastercard')).requiresNewCard, undefined);
+  assert.equal(bill(radio('payment_method', 'option_7', 'Visa', 'Mastercard')).requiresNewCard, true);
+});
+
+test('method.contradiction: a stored card or another tender overrides a card entry signal', () => {
+  for (const label of [
+    'Visa ending 1234',
+    'Visa ••••',
+    'Visa ****',
+    'Visa 1234',
+    'Stored card',
+    'Saved card',
+    'Existing card',
+    'Card on file',
+    'PayPal',
+    'Klarna',
+    'Apple Pay',
+    'Bank transfer',
+    'Wallet',
+    'Gift card',
+  ]) {
+    assert.equal(bill(radio('payment_method', 'card', label)).requiresNewCard, true, label);
+  }
+  assert.equal(bill(radio('payment_method', 'new', 'PayPal')).requiresNewCard, true);
+  assert.equal(bill(radio('payment_method', 'bank_transfer', 'New card')).requiresNewCard, true);
+  assert.equal(bill(radio('payment_method', 'card', 'Pay by card', 'Apple Pay')).requiresNewCard, true);
+});
