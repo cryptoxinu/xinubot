@@ -253,6 +253,21 @@ export function provedBy(
   return isSigned ? 'pass' : 'none';
 }
 
+/**
+ * The same where nobody knows which line its own server writes. A sender can write one that says "pass", so nobody is
+ * proved by it. That the check failed is said by the uppermost one or by nobody, and without one nothing is known.
+ */
+export function disprovedIn(lines: readonly HeaderLine[], from: Named | null): Exclude<Proof, 'pass'> {
+  if (valuesOf(lines, 'from').length > 1) return 'fail';
+  if (from === null) return 'none';
+  const [line = ''] = valuesOf(lines, 'authentication-results');
+  const isFailed = findingsIn(line.slice(0, MOST_LINE)).some((p) => {
+    const of = foundIn(p, 'header\\.from');
+    return /^dmarc=fail\b/.test(p) && (of === undefined || of === domainOf(from.handle.value));
+  });
+  return isFailed ? 'fail' : 'none';
+}
+
 const NOBODY =
   /^(?:no-?reply|do-?not-?reply|noreply|mailer-daemon|postmaster|bounces?|notifications?)(?:[+._-]|@)/i;
 /** Written by a program or sent through a list. */

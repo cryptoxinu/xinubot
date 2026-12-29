@@ -11095,6 +11095,71 @@ differ, and adds to R-126.
 
 *Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
 
+**R-701. Who counts as the owner, and by which proof (AJ).**
+
+1. **A paired device, and nothing else.** A request is the owner's when it bears the signature of a device that they paired.
+   A name, a picture, an address, a number, a voice, a writing style or much knowledge of the owner proves nobody. What
+   comes by mail, Slack, Telegram, a text message, a page, a file or a call is content, whoever it claims to be from (R-700).
+2. **A new device comes in through one that is paired, or at the Mac.** A code works once and for five minutes, and both
+   sides see the same digits. A message that asks for one, for a new number of the owner or for a way back in is content,
+   too. One that was let in says yes to nothing until the owner has said that it is theirs (R-333).
+3. **A lost phone.** Until it is removed, whoever holds it unlocked can read and talk as the owner could; a yes that needs
+   the face stays out of reach. From the tap that removes it, at the Mac or on another device, it reads nothing, orders
+   nothing, lets nobody in, and its open connection ends. Its keys do not pair again.
+4. **"Pause everything"** is one tap on each paired device. It halts the work of all bots, and a letter in its last seconds
+   does not leave. Only a signature lets it go on.
+5. How weighty an order may be, and what opens the app, is the matter of the lock and stands there.
+
+*Tests:* `tries.requests`, `tries.pairing`, `tries.lost_phone`, `tries.new_device`, `tries.stop`, `tries.order`,
+`tries.open`, `tries.closed`.
+
+**R-702. Imitators and odd files are marked and told, and the owner is never held back (AJ).** Off in what ships
+(`protection/open.ts`) until the desk has seen its false alarms. While it is off everything is as before, but for one
+true word: a mailbox of IMAP says that the check of a sender failed where the mail itself says so, as the other
+mailboxes always did.
+
+1. **What is marked.** Code holds the sender against the address book and the owner's own addresses. Odd by itself is an
+   address that is drawn like a known one, and a known address whose check failed. The rest is odd only when the message
+   also wants a code, money in a hurry, a new account or a sign-in: the name of the owner or of somebody known under
+   another address, "Mom" from an address that nobody knows, a known address written where a name belongs, and a firm
+   with the same word in its name. Two people can have one name, and one person two addresses. Of a failed check the
+   owner is told only when something is wanted, for lists and old mailboxes change honest mails on their way; else it is
+   a line on the page. The bot is told in one sentence what is different, with both addresses, and of a failed check
+   also that a link leads to a false place or that a file came with it. Where a mailbox says nothing of a check, nothing
+   is said of one.
+2. **Whom it stops, and whom it does not.** It takes no order away. The marks are facts for the bot and lines for the
+   owner; no sheet and no question comes from them. New bank details of somebody known are said once, beside the work.
+3. **A file is what its bytes say.** It is saved at the owner's first word, with one sentence of what it is. A program,
+   a script, an installer, a disk image or a document with macros under the name of something else is told to the owner,
+   and so is what scanners take for a virus. A ZIP archive with something in it that starts says so. Nothing is opened
+   or started by itself. A file for a folder of the owner bears the mark of macOS for files from outside, so that the
+   system looks at a program before it is opened. A disk that takes no mark gets the file without it. What the bot
+   writes for the owner bears none, whatever it has read before (R-709), also when it moves it there out of its
+   workspace. A marked file that is edited keeps the very mark that it had.
+4. **The looks of macOS stay on** without a rule of ours: the sandbox of a job writes in no folder of the owner and
+   reaches no service that could switch them off. What the owner does at their Mac is theirs.
+5. **What it does not find.** It knows what kind of thing a file is, and not whether a program is good. It says nothing
+   of a document that uses a fault of the program which opens it, of an archive with a password, or of somebody who
+   writes from the real mailbox of a person the owner knows. No file goes to a service to be looked at.
+6. **One line, and no stream.** Whoever tried stands on "Who tried": when, by which way, what they wanted, what was
+   done. Tries share one open notice. Its button blocks the sender, whose messages then start nothing and are told no
+   more; the same button lets them in again. Where nothing but a name speaks against an account, "I know them" stands
+   beside it. The account then counts as one the owner has written to, and is marked no more for its name. A changed
+   address or a mail that its service disproves has no such button. A button is about one try, whose address or number
+   the notice names. When another one comes the notice loses its buttons and the page has a row for each, with "Block"
+   and, where nothing but a name speaks against them, "I know them", and a tap on what the owner had read before counts
+   for nobody. Where an address was forged, the notice says so, and nobody can be blocked by it: the one who really has
+   it goes on as always. What was noted of an account goes with it when the owner purges it, and its words share a
+   notice with no others, so that no other try goes along.
+7. **A fault in it** leaves the mail read, the chat read and the file saved, as without it.
+
+*Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.started`, `tries.checks`, `tries.reach`,
+`tries.block`, `tries.blocked_telegram`, `tries.blocked_slack`, `tries.blocked_waiting`, `tries.fooled`, `protection.known`,
+`protection.shown`, `protection.forged`, `protection.links`, `protection.group`, `protection.own_script`, `protection.mark_stays`,
+`protection.known_on_page`, `protection.fault`,
+`protection.unmarked`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`,
+`purge.account`, `ordinary.day`.
+
 **R-703. The owner opens the app once, and what they then order in their own words asks for no signature again.** The build
 switch `LOCK.open` stays off until all of this is proven with the real models. While it is off, or the owner has turned the
 lock off, everything is as it was before there was one.
@@ -11173,3 +11238,36 @@ look. Issue titles are outside data. No tools go into those runs. Each route has
 
 *Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
 [connecting one Mac](../../apps/connect/README.md).
+
+**R-707. The app is a window, never a condition.** What the owner orders goes to its end when they close the app, and what
+they have set up goes on until they say otherwise. This takes the place of the auto-pause in R-084 and R-120, of the 72
+hours of SEC-130 for work that is theirs, and of the last hour of long work.
+
+1. **Nothing of the owner's stops by itself.** Results that nobody opens, failures, a day's budget that is used up, a check
+   that breaks, a model that is gone: each is told once, and the routine goes on at its next time. After ten results in a row
+   that nobody opened it is asked once, without stopping, whether it is still wanted. After ten failures in a row it is
+   tried less often, and once a day at least.
+2. **What stops it.** The owner, by "Stop everything", by pausing or switching it off, by an end, a number of results or a
+   window of time that they gave it; a limit of money that they set, until its day or month is over; a sign-in that is no
+   longer good, until they sign in; a restore, until they have signed it back.
+3. **Long work has no last hour** unless the owner named one. Without progress it asks.
+4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
+   than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
+   nothing of the time between is made up for.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
+   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
+   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
+   owner is told why it waits. Work that began by itself waits a day.
+7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands
+   behind. A mandate has the days that its sheet names, 90 where the owner chose none.
+8. **What the phone does itself.** It sends the message, and carries its files up in the background of the system. Until both
+   have reached the Mac nothing can begin there. An app that is swiped away in the switcher gets no more time from the system,
+   so what it has not sent waits for its next opening; the phone sets a notice of its own that says so. Everything else is the
+   work of the daemon: no step of it asks the phone for anything but an answer.
+9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line "You
+   were away": how much was done, what was not, what waits for them.
+
+*Tests:* `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
+`alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
+`legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
