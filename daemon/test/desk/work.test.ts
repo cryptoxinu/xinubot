@@ -127,6 +127,12 @@ test('shell.repository_asks: under full access the code of others still waits fo
 
   assert.equal(await x.d.settled(await sent(x.d, await x.d.thread(), REPO)), 'needs_owner');
   assert.deepEqual([x.d.rows(cards).length, x.work.jobs.size], [1, 1], 'nothing was fetched before the yes');
+  const [act] = x.d.rows(
+    "SELECT facts FROM actions WHERE tool = 'own_mac' AND operation = 'open' AND json_extract(target, '$.repository') IS NOT NULL",
+  );
+  assert.deepEqual((JSON.parse(String(act?.['facts'])) as { installs?: unknown }).installs, [
+    { manager: 'git', name: 'https://github.com/example/clock', version: '' },
+  ]);
 });
 
 test('shell.guest_nowhere_else: without a Mac that may start nothing begins, there or on this one', async (t) => {
@@ -380,6 +386,7 @@ async function claudeWaits(t: TestContext) {
     d.rows("SELECT id, state, body FROM cards WHERE kind = 'secret_form'")[0];
   await until('the form is there', () => form() !== undefined, 60_000);
   assert.equal(await d.settled(runId), 'needs_owner');
+  assert.equal(d.rows('SELECT wait_ref FROM runs WHERE id = ?', runId)[0]?.['wait_ref'], form()?.['id']);
   return { ...x, runId, form, path: `/secrets/once/${String(form()?.['id'])}` };
 }
 

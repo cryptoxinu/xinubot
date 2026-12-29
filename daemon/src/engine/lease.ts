@@ -1,6 +1,7 @@
 import { XinuError, errorFields } from '../errors.ts';
 import { readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { letGoOfHealth } from '../tools/labels.ts';
 import { isAskedToGoOn, laneAfterBreak, wordToGoOn } from './after-break.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
@@ -158,6 +159,7 @@ export class Workers {
           return null;
         }
       }
+      letGoOfHealth(t, queued);
       const plan = e.planner.planFor(t, queued);
       const inLegs = plan.inLegs === true;
       const time = inLegs
@@ -259,7 +261,7 @@ export class Workers {
   /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
   #laneOn(t: Tx, run: Run, w: Pick<Wait, 'needs' | 'ref'>, by: ResumedBy): 'stop' | Run['lane'] {
     const now = this.#e.clock.now();
-    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, by, now);
+    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, { cardId: w.ref, by, now });
     if (w.needs === 'owner_takeover') return run.lane;
     return laneAfterBreak(t, run, { lane: run.lane, now, since: waitsSince(t, run.id) });
   }

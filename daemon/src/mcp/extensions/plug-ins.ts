@@ -18,6 +18,7 @@ import type { PinnedCopies, PinnedFile } from '../pinned-copy.ts';
 import { CATALOGUES, readCatalogue } from './catalogue.ts';
 import { type GitAt, type GitWish, requireNoKey } from './git/address.ts';
 import { DAMAGED, type Fetched, type GitFetcher } from './git/fetch.ts';
+import { type LinkSource, meantBy } from './git/link.ts';
 import { Line } from './line.ts';
 import { layoutOf, readManifest } from './manifest.ts';
 import {
@@ -50,9 +51,9 @@ import {
   stageEntry,
   stageFetched,
 } from './source.ts';
-import { type Version, changesOf, installText } from './text.ts';
+import { type Version, changesOf, installText, linkWords } from './text.ts';
 import { inspect, localServerIn, nameIn } from './trust.ts';
-import { type Clean, type ImportSource, type TrustReport, notNow } from './types.ts';
+import { type Clean, type ImportSource, type MeaningsReport, type TrustReport, notNow } from './types.ts';
 import { outsideName } from '../../policy/outside-name.ts';
 
 FAULT: defineFaultPoints('plug-ins', ['plug_in_unpacked', 'plug_in_copied', 'plug_in_told']);
@@ -68,6 +69,15 @@ interface Change {
   base: string | null;
   toldBy: string;
 }
+interface Chat {
+  threadId: string;
+  bot: string;
+  runId: string;
+  /** Who named the link, for `linkWords`. */
+  link: string | null;
+  /** What was asked for, by which the tool knows the same wish again. */
+  wish: string;
+}
 type Why = 'install' | 'update' | 'back' | 'again';
 
 export interface PlugInParts extends SourceParts {
@@ -80,12 +90,24 @@ export interface PlugInParts extends SourceParts {
   proposals: () => Proposals | null;
   audit: () => AuditSink;
   ids: Pick<ServerIds, 'isTaken' | 'isBegun' | 'hold'>;
+  /** What the owner calls this bot. */
+  nameOf: (r: Reader, bot: string) => string;
   clean: Clean;
   /** Ends the connections of the servers that came with this plug-in. */
   disconnect: (t: Tx, id: string) => void;
-  git: Pick<GitFetcher, 'fetch' | 'commitOf'>;
+  git: Pick<GitFetcher, 'fetch' | 'commitOf' | 'meanings' | 'newest'>;
 }
+/** The reason of an error: what was fetched is whole, and holds nothing that a bot could use. */
+const NOTHING = 'no_plug_in';
 const LABELS: Labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
+/** What the tool of a bot has written beside the import. */
+const chatOf = ({ threadId, bot, runId, link, wish }: JsonObject): Chat | null =>
+  typeof threadId === 'string' &&
+  typeof bot === 'string' &&
+  typeof runId === 'string' &&
+  typeof wish === 'string'
+    ? { threadId, bot, runId, wish, link: typeof link === 'string' ? link : null }
+    : null;
 export const changeOf = (p: Pick<Proposal, 'change'>): Change => p.change as unknown as Change;
 const skillKeys = (r: Reader, id: string): string[] => settingKeysOf(r, `skill:${id}`);
 
@@ -223,27 +245,61 @@ export class PlugIns implements PlugInServers {
     const input = inputOf(body);
     const { source } = input;
     if (source.kind === 'previous') return await this.#turn(() => this.#goBack(source.id, job));
-    const wish = source.kind === 'git' ? source : await this.#importFiles(input, job);
-    if (wish === null) return;
+    const inLine = (work: () => Promise<void>): Promise<void> =>
+      this.#line.run(work, { signal: job.signal, ended: stoppedImport });
+    if (source.kind === 'link') return await inLine(() => this.#importLink(source, job));
+    const wish = source.kind === 'git' ? source : await this.#importFiles({ ...input, source }, job);
+    if (wish !== null) await inLine(() => this.#importWish(wish, source, job));
+  }
+  /** `isLink`: nobody has said that a plug-in is there, so a list of them is shown as one to choose from. */
+  async #importWish(wish: GitWish, source: ImportSource, job: ImportJob, isLink = false): Promise<void> {
+    const { clean } = this.#p;
     // An entry of a catalogue can name one too.
-    requireNoKey(wish, this.#p.clean);
-    const work = async (): Promise<void> => {
-      // It has no turn while it is fetched, so a slow server keeps nobody waiting but other repositories.
-      const got = await this.#p.git.fetch(wish, job.signal);
-      await this.#turn(async () => {
-        requireGoing(job);
-        const staged = await stageFetched(this.#p, got);
-        try {
-          await this.#offerStaged(staged, source, job, got);
-        } finally {
-          await staged.done();
-        }
-      });
-    };
-    await this.#line.run(work, { signal: job.signal, ended: stoppedImport });
+    requireNoKey(wish, clean);
+    // It has no turn while it is fetched, so a slow server keeps nobody waiting but other repositories.
+    const got = await this.#p.git.fetch(wish, job.signal);
+    await this.#turn(async () => {
+      requireGoing(job);
+      const staged = await stageFetched(this.#p, got);
+      try {
+        if (isLink && (await this.#isCatalogue(staged.root)))
+          return job.report(
+            (await readCatalogue(staged.root, hasIn(staged.root), clean, got.at)) as unknown as JsonObject,
+            'ready',
+          );
+        await this.#offerStaged(staged, source, job, got);
+      } finally {
+        await staged.done();
+      }
+    });
+  }
+  async #importLink(link: LinkSource, job: ImportJob): Promise<void> {
+    const { git } = this.#p;
+    const meant = meantBy(link);
+    if (meant.is === 'path') {
+      const all = await git.meanings(meant, job.signal);
+      const [only] = all;
+      if (only !== undefined && all.length === 1) return await this.#importGit(only, job);
+      const report: MeaningsReport = { meanings: all.map((w) => ({ kind: 'git', ...w })) };
+      for (const w of all) requireNoKey(w, this.#p.clean);
+      return job.report(report as unknown as JsonObject, 'ready');
+    }
+    if (meant.is === 'known') return await this.#importGit(meant.wish, job);
+    const [first, next] = await git.newest(meant.url, job.signal);
+    if (first === undefined) return;
+    try {
+      await this.#importGit(first, job);
+    } catch (e) {
+      // The last finished version can be from before the repository was a plug-in.
+      if (next === undefined || !(e instanceof XinuError) || e.details?.['reason'] !== NOTHING) throw e;
+      await this.#importGit(next, job);
+    }
+  }
+  #importGit(wish: GitWish, job: ImportJob): Promise<void> {
+    return this.#importWish(wish, { kind: 'git', ...wish }, job, true);
   }
   /** What lies on this Mac. Gives the repository when that is where the entry of a catalogue lies. */
-  #importFiles(input: PlugInInput, job: ImportJob): Promise<GitWish | null> {
+  #importFiles(input: PlugInInput & { source: ImportSource }, job: ImportJob): Promise<GitWish | null> {
     return this.#turn(async () => {
       requireGoing(job);
       const { source } = input;
@@ -268,7 +324,7 @@ export class PlugIns implements PlugInServers {
     });
   }
   async #offerStaged(staged: Staged, source: ImportSource, job: ImportJob, got?: Fetched): Promise<void> {
-    const isCatalogue = CATALOGUES.some(hasIn(staged.root)) && !(await this.#holdsParts(staged.root));
+    const isCatalogue = await this.#isCatalogue(staged.root);
     // An entry can be the folder of its own catalogue, and never another catalogue on the web.
     if (isCatalogue && (source.kind !== 'catalogue' || got !== undefined))
       throw new XinuError(
@@ -280,13 +336,16 @@ export class PlugIns implements PlugInServers {
       );
     await this.#offerNew(staged, source, job, got);
   }
+  async #isCatalogue(root: string): Promise<boolean> {
+    return CATALOGUES.some(hasIn(root)) && !(await this.#holdsParts(root));
+  }
   async #holdsParts(root: string): Promise<boolean> {
     return (
       ['skills', 'commands', 'SKILL.md'].some(hasIn(root)) ||
       (await readManifest(root, hasIn(root))).path !== null
     );
   }
-  async #stage({ source, space }: PlugInInput): Promise<Staged | GitWish> {
+  async #stage({ source, space }: PlugInInput & { source: ImportSource }): Promise<Staged | GitWish> {
     const files = filesOfSource(source);
     if (files === null) throw new XinuError('invalid_argument', 'this source has no files of its own');
     const all = await stage(this.#p, files, space);
@@ -332,6 +391,10 @@ export class PlugIns implements PlugInServers {
         notes: got?.notes ?? [],
         clean,
       });
+      if (got !== undefined && report.items.length === 0)
+        throw new XinuError('invalid_argument', 'there is nothing in this repository that a bot can use', {
+          ...{ field: 'url', reason: NOTHING },
+        });
       const whole = await this.#against(current, { root, files, hooks }, report);
       requireGoing(job);
       // What was read is what the digest says.
@@ -342,7 +405,7 @@ export class PlugIns implements PlugInServers {
         also: (t) => {
           if (current === null && this.#idFor(t, name, id) !== id) throw changedMeanwhile();
           offerPlugIn(t, { id, digest, importId: job.importId, skills }, this.#p.clock.now());
-          const from = { importId: job.importId, toldBy: job.importId };
+          const from = { importId: job.importId, toldBy: job.importId, chat: chatOf(job.more) };
           report.proposalId = this.#ask(t, { report, ...from, why, whole, base: current });
         },
       });
@@ -399,6 +462,8 @@ export class PlugIns implements PlugInServers {
       whole: string;
       base: PlugIn | null;
       again?: number;
+      /** Where a bot was asked for it. The question then stands there too. */
+      chat?: Chat | null;
     },
   ): string {
     const { report, importId, toldBy, why, whole, base } = o;
@@ -411,15 +476,19 @@ export class PlugIns implements PlugInServers {
     this.#lapse(t, id);
     dropOffered(t, id, digest);
     const change: Change = { id, digest, importId, toldBy, base: base?.digest ?? null };
+    // What the owner brings in on their own page needs no word about it.
+    const { chat = null } = o;
+    const named = chat === null ? '' : linkWords(chat.link, outsideName(this.#p.nameOf(t, chat.bot)));
     return (this.#p.proposals() ?? notNow('proposals')).queue(t, {
       ...{ kind: 'extension', target: `extensions/${id}`, origin: 'imported', tainted: true, labels: LABELS },
       // Each part was cleaned by itself. Side by side two of them can look like a secret.
-      ...{ diff: clean(installText(report, why, whole)), short: clean(installText(report, why, '')) },
-      source: { import: 'extension', importId, plugIn: id },
+      diff: clean(installText(report, why, whole, named)),
+      short: clean(installText(report, why, '', named)),
+      source: { import: 'extension', importId, plugIn: id, ...chat },
       change: change as unknown as Json,
       // A new import of the same files is a new question.
       same: { id, digest, importId, why, again: o.again ?? 0 },
-      oneLine: `${why === 'update' ? 'Update' : 'Install'} the plug-in "${outsideName(name)}"? This turns nothing on.`,
+      oneLine: `${why === 'update' ? 'Update' : 'Install'} the plug-in "${outsideName(name)}"? This turns nothing on.${named === '' ? '' : ` ${clean(named)}`}`,
     });
   }
   #lapse(t: Tx, id: string): void {

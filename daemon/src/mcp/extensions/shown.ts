@@ -11,8 +11,10 @@ import type {
 } from '@xinu/proto';
 import type { Proposal, Proposals } from '../../bots/proposals.ts';
 import { WORK } from '../../desk/work-open.ts';
+import type { HomeRepo } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { settingsOf } from '../../skills/settings.ts';
+import { connectionsWith, routinesWith } from './leans.ts';
 import { changeOf } from './plug-ins.ts';
 import { whyNotThere } from '../guest-start.ts';
 import { type Server, allServers } from '../rows.ts';
@@ -50,6 +52,7 @@ export function shownPlugIns(
   r: Reader,
   proposals: Proposals | null,
   foundOf: (r: Reader, p: PlugIn) => ExtensionOff['found'],
+  to: { deviceId: string; home: HomeRepo | null },
 ): ExtensionShown[] {
   const all = allPlugIns(r);
   const settings = settingsOf(r);
@@ -68,6 +71,9 @@ export function shownPlugIns(
     const report = reportOf(r, one.importId);
     const found = one.state === 'files_changed' ? foundOf(r, one) : undefined;
     const isOnNow: IsOn = (key, digest) => one.state === 'installed' && isOn(key, digest);
+    const isHere = one.state !== 'offered';
+    const routines = isHere ? routinesWith(r, id, to) : [];
+    const connections = isHere ? connectionsWith(r, report) : [];
     const update = asked === undefined ? null : updateOf(r, asked, { one, report, isOn: isOnNow });
     return [
       {
@@ -79,6 +85,8 @@ export function shownPlugIns(
         ...(asked === undefined ? {} : { proposalId: asked.id }),
         ...(update === null ? {} : { update }),
         ...(found === undefined ? {} : { off: { since: one.changedAt ?? one.createdAt, found } }),
+        ...(routines.length === 0 ? {} : { routines }),
+        ...(connections.length === 0 ? {} : { connections }),
       },
     ];
   });

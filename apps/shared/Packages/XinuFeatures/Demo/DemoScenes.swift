@@ -88,7 +88,7 @@
         await daemon.turn { $0.plugIns.all = [FakePlugIns.garden] }
       case "plug_ins.update":
         await quiet()
-        await daemon.turn { $0.plugIns.all = [FakePlugIns.withUpdate] }
+        await daemon.turn { $0.plugIns.all = [FakePlugIns.leanedOn] }
       case "plug_ins.programs":
         await quiet()
         await daemon.turn { $0.plugIns.all = [FakePlugIns.withPrograms] }

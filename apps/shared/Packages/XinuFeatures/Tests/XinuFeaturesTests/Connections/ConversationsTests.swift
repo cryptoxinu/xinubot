@@ -55,41 +55,91 @@ import XinuSync
     #expect(!choices.canGoOn && choices.isTooMuch)
   }
 
-  @Test func onlyAnExactIDSettlesALookupOnAPartialList() {
-    let room = DemoConnections.conversation("C1", "#team-c42")
-    let choices = Choices([room], incomplete: true)
-    #expect(choices.lookupID(for: " c42\n") == "C42")
-    #expect(choices.places(now: .read, named: " c42\n").map(\.id) == ["C1"])
-    #expect(choices.lookupID(for: "c1") == nil)
-    #expect(choices.lookupID(for: "C-42") == nil)
-    #expect(choices.lookupID(for: "team") == nil)
-    #expect(choices.lookupID(for: "d9") == "D9")
-    #expect(choices.lookupID(for: "G8") == "G8")
-    #expect(Choices([room]).lookupID(for: "C42") == nil)
+  /// "Copy link" in Slack, the address in a browser and the link of its own app.
+  @Test func aLinkOfSlackNamesItsConversation() {
+    for link in [
+      " https://garden.slack.com/archives/C42/p1700000000000000?thread_ts=1.2&cid=C42\n",
+      "https://garden.slack.com/archives/C42", "garden.slack.com/archives/C42/",
+      "https://garden.enterprise.slack.com/archives/C42",
+      "https://app.slack.com/client/T1/C42",
+      "https://app.slack.com/client/T1/C42/thread/C42-1.2",
+      "slack://channel?team=T1&id=C42",
+    ] {
+      #expect(Choices.linked(link) == "C42", "\(link)")
+    }
+    for other in [
+      "", "C42", "garden", "https://slack.example/archives/C42",
+      "https://notslack.com/archives/C42", "https://garden.slack.com/archives",
+      "https://garden.slack.com/archives/c042&x=1", "https://app.slack.com/client/T1",
+      "http://garden.slack.com/archives/C42", "slack://open",
+    ] {
+      #expect(Choices.linked(other) == nil, "\(other)")
+    }
   }
 
-  @Test func anExactIDStaysAboveTheRowLimitWithoutLosingTitleMatches() {
+  @Test func onlyAListThatIsNotWholeIsSearchedInSlack() {
+    let room = DemoConnections.conversation("C1", "#team-c42")
+    let choices = Choices([room], incomplete: true)
+    #expect(choices.search(for: " garden\n") == "garden")
+    #expect(choices.search(for: "g") == nil && choices.search(for: " ") == nil)
+    #expect(choices.search(for: "C42") == "C42" && choices.search(for: "C1") == nil)
+    #expect(choices.search(for: "https://garden.slack.com/archives/C42") == "C42")
+    #expect(choices.search(for: "garden.slack.com/archives/C1") == nil)
+    #expect(choices.search(for: String(repeating: "a", count: 200))?.count == 80)
+    let whole = Choices([room])
+    #expect(whole.search(for: "garden") == nil)
+    #expect(whole.places(now: .read, named: "garden.slack.com/archives/C1/p1").map(\.id) == ["C1"])
+    // A link means one conversation, and not another whose name holds its id.
+    #expect(whole.places(now: .read, named: "garden.slack.com/archives/C42").isEmpty)
+
+    #expect(whole.isAnswered("garden", by: nil))
+    #expect(!choices.isAnswered("garden", by: nil) && !choices.isAnswered("garden", by: "gar"))
+    #expect(choices.isAnswered(" garden", by: "garden"))
+  }
+
+  @Test func aPersonIsFoundWithAnAtBeforeTheName() {
+    let dana = DemoConnections.conversation("D7", "Dana Reyes", "dm")
+    let choices = Choices([dana, DemoConnections.conversation("C1", "#garden")], incomplete: true)
+    for words in ["@dana", " @Dana Reyes ", "dana"] {
+      #expect(choices.places(now: .read, named: words).map(\.id) == ["D7"], "\(words)")
+    }
+    #expect(choices.search(for: "@dana") == "dana" && choices.search(for: "@d") == nil)
+    #expect(choices.isAnswered("@dana", by: "dana"))
+  }
+
+  /// "No conversation has this name" would be untrue where the Mac has not gone through all of them.
+  @Test func aSearchThatIsCutOffSaysSo() async throws {
+    let scene = try await partialScene(isCut: true)
+    let flow = scene.flow(.detail, id: DemoConnections.chat)
+    await flow.lookAtConversations()
+    await flow.search("zoo garden", after: .zero)
+    #expect(flow.searched == "zoo garden" && flow.isSearchCut)
+    await flow.search("z", after: .zero)
+    #expect(!flow.isSearchCut)
+  }
+
+  @Test func theOneThatIsMeantStaysAboveTheRowLimitWithoutLosingTitleMatches() {
     let rooms = (1...41).map { DemoConnections.conversation("C\($0)", "#c99-\($0)") }
-    let choices = Choices(rooms + [DemoConnections.conversation("C99", "#zoo")], incomplete: true)
+    var choices = Choices(rooms + [DemoConnections.conversation("C99", "#zoo")], incomplete: true)
     let matches = choices.places(now: .read, named: " c99 ")
     #expect(matches.first?.id == "C99")
     #expect(matches.dropFirst().map(\.id) == choices.places(now: .read, named: "c99-").map(\.id))
-    #expect(matches.count == 42)
-    #expect(choices.lookupID(for: "c99") == nil)
-    #expect(choices.places.last?.id == "C99")
+    #expect(matches.count == 42 && choices.places.last?.id == "C99")
+    choices.add(Choices([DemoConnections.conversation("C100", "#C99")]).places)
+    #expect(choices.places(now: .read, named: "#c99").first?.id == "C100")
   }
 
   private let list = "/accounts?choices=\(DemoConnections.chat)"
-  private let lookup = "/accounts?choices=\(DemoConnections.chat)&conversation=C42"
+  private let lookup = "/accounts?choices=\(DemoConnections.chat)&conversation=zoo%20garden"
 
-  private func partialScene() async throws -> ConnectionsScene {
+  private func partialScene(isCut: Bool = false) async throws -> ConnectionsScene {
     let scene = try await ConnectionsScene(in: .scene("connections_chat"))
     var answer = try #require(scene.model.answer)
     answer.choicesIncomplete = true
     answer.choices = [DemoConnections.conversation("C1", "#team-c42")]
     let partial = try JSONEncoder().encode(answer)
-    answer.choicesIncomplete = nil
-    answer.choices = [DemoConnections.conversation("C42", "#zoo")]
+    answer.choicesIncomplete = isCut ? true : nil
+    answer.choices = [DemoConnections.conversation("C42", "#zoo garden")]
     let exact = try JSONEncoder().encode(answer)
     await scene.demo.daemon.turn { [list, lookup] daemon in
       let beside = daemon.beside
@@ -102,32 +152,52 @@ import XinuSync
     return scene
   }
 
-  @Test func lookingUpAnIDKeepsAnEditMadeWhileSlackAnswers() async throws {
+  @Test func aSearchKeepsAnEditMadeWhileSlackAnswers() async throws {
     let scene = try await partialScene()
     let flow = scene.flow(.detail, id: DemoConnections.chat)
     await flow.lookAtConversations()
-    let id = try #require(flow.conversations?.lookupID(for: " c42 "))
     await scene.demo.daemon.turn { [lookup] daemon in
       daemon.refusals[lookup] = ErrorBody(code: .providerError, message: "", retryable: false)
     }
-    await flow.findConversation(id)
-    #expect(flow.missing != nil && flow.conversations?.lookupID(for: id) == id)
+    await flow.search(" zoo garden", after: .zero)
+    #expect(flow.searchProblem != nil && flow.searched == nil && !flow.isSearching)
     await scene.demo.daemon.turn { [lookup] daemon in
       daemon.refusals[lookup] = nil
       daemon.holdsAnswer = lookup
     }
-    let search = Task { await flow.findConversation(id) }
-    try await eventually("Slack has the exact answer") { await scene.demo.daemon.waiting == 1 }
+    let search = Task { await flow.search("zoo garden ", after: .zero) }
+    try await eventually("Slack has the answer") { await scene.demo.daemon.waiting == 1 }
+    #expect(flow.isSearching && flow.searchProblem == nil)
     flow.conversations?.choose(.closed, in: "C1")
     await scene.demo.daemon.letGo()
     await search.value
 
     let choices = try #require(flow.conversations)
-    #expect(choices.places(now: .read, named: "c42").map(\.id) == ["C42", "C1"])
-    #expect(choices.lookupID(for: "c42") == nil)
+    #expect(!flow.isSearching && choices.isAnswered("zoo garden", by: flow.searched))
+    #expect(choices.places(now: .read, named: "zoo garden").map(\.id) == ["C42"])
+    #expect(choices.places(now: .read, named: "https://x.slack.com/archives/C42").count == 1)
     #expect(choices.items.map(\.key) == ["slack:acc_chat:conversation:C1"])
     #expect(choices.items.map(\.value) == [.string("none")])
-    #expect(flow.missing == nil)
+  }
+
+  /// Slack answers one question for a word that is typed in one go, and the answer to an earlier word is for nobody.
+  @Test func onlyTheLastWordsAreSearched() async throws {
+    let scene = try await partialScene()
+    let flow = scene.flow(.detail, id: DemoConnections.chat)
+    await flow.lookAtConversations()
+    let first = Task { await flow.search("zoo gar", after: .seconds(600)) }
+    try await eventually("it waits for the next letter") { flow.isSearching }
+    let last = Task { await flow.search("zoo garden", after: .zero) }
+    await last.value
+    #expect(flow.searched == "zoo garden" && !flow.isSearching)
+    first.cancel()
+    await first.value
+    #expect(flow.searched == "zoo garden" && flow.searchProblem == nil)
+    let asked = await scene.demo.daemon.seen.map(\.path).filter { $0.contains("&conversation=") }
+    #expect(asked == [lookup])
+
+    await flow.search("z", after: .zero)
+    #expect(flow.searched == nil && !flow.isSearching)
   }
 
   enum Earlier: CaseIterable { case list, lookup, failedList, failedLookup }
@@ -145,7 +215,11 @@ import XinuSync
       if fails { $0.holds = path } else { $0.holdsAnswer = path }
     }
     let old = Task {
-      if searching { await flow.findConversation("C42") } else { await flow.lookAtConversations() }
+      if searching {
+        await flow.search("zoo garden", after: .zero)
+      } else {
+        await flow.lookAtConversations()
+      }
     }
     try await eventually("the first visit is waiting for Slack") { await daemon.waiting == 1 }
     await daemon.turn {
@@ -178,7 +252,7 @@ import XinuSync
     await daemon.letGo()
     await old.value
     #expect(flow.conversations == current)
-    #expect(flow.missing == nil)
+    #expect(flow.missing == nil && flow.searchProblem == nil && flow.searched == nil)
   }
 
   @Test func slackLoadsChoicesOnlyWhenConversationsOpens() async throws {

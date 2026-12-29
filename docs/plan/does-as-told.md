@@ -115,11 +115,12 @@ permission that they signed says that it covers text from outside.
 | Door | What holds there |
 |---|---|
 | A package for a command | The act states what is really put in after resolving: manager, own name and version, with what comes along. The owner's order for exactly that (the port `ownerOrder`), or their yes to that list on one card. Without the port it is the card. No permission, mode or full access answers it (`floor.install`) |
-| Code of others in the bot's own Mac (`own_mac.open` with a repository) | One sheet that names the repository and each place that it may reach. No permission, mode or full access answers it (`floor.install`). What it fetches there stays in that Mac, which holds nothing of the owner's |
+| Code of others in the bot's own Mac (`own_mac.open` with a repository) | `ownerOrder` checks the whole repository address or GitHub owner/name against the owner's proved words. Otherwise, or with extra hosts, one sheet names the repository and each place that it may reach. No permission, mode or full access answers it (`floor.install`). What it fetches stays in that Mac |
 | A server that came with a plug-in | The plug-in's own signature, and then a sheet of its own with what it starts, where it runs and where it may go. It runs in the bot's own Mac or not at all, and each further place is signed anew |
 | A coding agent there | The program of its maker as this project pins it, started in a talk while the owner is there. It is signed in at the maker's own page |
 | A connection | Offered only in a run that the owner began; the card says what was read before, and the taps are theirs |
 | A plug-in, a tool server, its tools and changes of them | A sheet with the digest, signed on a device of the owner |
+| A link to a plug-in that a bot brings (`plug_in`) | The same sheet, which installs nothing before the tap and says who named the link. Only in a run of the owner, and once for the same link until another message of theirs asks again (`link.planted`, `link.alone`) |
 | A skill, a taught task, a change of a bot | A proposal that the owner accepts |
 | A new bot, a mandate, a system | A sheet or card of the owner |
 | Work that begins by itself with a model or a tool | The sheet, each time, also after a change |

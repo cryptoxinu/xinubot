@@ -31,12 +31,11 @@ struct PlugInsPage: View {
         if all.isEmpty {
           Hero(
             .app, title: Text("No plug-ins yet"),
-            line: Text(
-              "A plug-in teaches your bots something new. \(PlugInWords.promise)")
+            line: Text("A plug-in teaches your bots something new.")
           )
           .padding(.top, Space.xxl)
         } else {
-          rows
+          PlugInRows(model: model) { open(PlugInSurface.route($0)) }
         }
       } else if let problem = model.unread {
         Hero(
@@ -59,7 +58,17 @@ struct PlugInsPage: View {
     .task(id: model.isLooking) { await model.follow() }
   }
 
-  private var rows: some View {
+  private func open(_ route: SurfaceRoute) {
+    Task { await model.stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
+  }
+}
+
+/// Each plug-in with what the bots can do with it, and at the end how it is.
+struct PlugInRows: View {
+  let model: PlugInsModel
+  let open: (String) -> Void
+
+  var body: some View {
     LazyVStack(alignment: .leading, spacing: 0) {
       group("Waits for you", model.waiting)
       group("Yours", model.others)
@@ -72,22 +81,20 @@ struct PlugInsPage: View {
       GroupLabel(title)
       ForEach(all, id: \.id) { one in
         Button {
-          open(PlugInSurface.route(one.id))
+          open(one.id)
         } label: {
           ListRow(
             Text(MarkedText.attributed(one.name)).exactly(),
-            line: Text(verbatim: PlugInWords.line(one)), isWhole: true
+            line: Text(MarkedText.attributed(PlugInWords.sentence(one))).exactly(), isWhole: true
           ) {
-            Tile("puzzlepiece.extension")
+            VaultFace(service: one.name)
+          } end: {
+            Text(verbatim: PlugInWords.short(one))
           }
           .multilineTextAlignment(.leading)
         }
         .buttonStyle(RowStyle()).accessibilityIdentifier("plug_ins.\(one.id)")
       }
     }
-  }
-
-  private func open(_ route: SurfaceRoute) {
-    Task { await model.stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
   }
 }

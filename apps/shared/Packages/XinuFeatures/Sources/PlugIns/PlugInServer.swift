@@ -89,9 +89,10 @@ extension PlugInsModel {
         guard let row = made.accounts.first else { throw DaemonError.unreadable }
         await self.open(ConnectionsSurface.repairing(row.id))
       } catch DaemonError.refused(let body)
-        where [.invalidArgument, .notFound, .unsupported].contains(body.code)
+        where [.invalidArgument, .notFound, .unsupported, .tooLarge].contains(body.code)
       {
-        self.problem = "Your Mac did not take this: \(body.message)."
+        self.problem =
+          body.code == .tooLarge ? body.message : "Your Mac did not take this: \(body.message)."
       }
     }
   }

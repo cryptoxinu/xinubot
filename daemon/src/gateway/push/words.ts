@@ -7,6 +7,7 @@ import { readRow } from '../../computers/rows.ts';
 import { WHO_WRITES, askedAs } from '../asked.ts';
 import type { Visibility } from '../private.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
+import { WHILE_CLOSED } from '../../policy/closed-app.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -192,6 +193,10 @@ function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefine
   return find(slug);
 }
 
+const asksWhileClosed = (r: Reader, actionId: string): boolean =>
+  String(r.prepare('SELECT decision FROM actions WHERE id = ?').get([actionId])?.['decision']).includes(
+    `"${WHILE_CLOSED}"`,
+  );
 /** A question that the notice itself can answer: who writes (R-547, point 6). Any other of code is as one of a bot. */
 const askedKind = (r: Reader, card: CardRecord): string | undefined =>
   card.kind === 'question' && askedAs(r, card.id) === WHO_WRITES ? WHO_WRITES : undefined;
@@ -234,6 +239,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
       space: row === undefined ? null : String(row['space']),
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : asked === undefined ? {} : { class: asked }),
+    ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.
     asked: card.kind === 'approval' || run?.['source'] === 'owner',

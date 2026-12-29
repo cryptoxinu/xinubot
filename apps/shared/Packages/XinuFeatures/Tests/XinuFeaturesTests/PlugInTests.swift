@@ -7,7 +7,7 @@ import XinuSync
 @testable import XinuCards
 @testable import XinuFeatures
 
-/// What others wrote: from a link or a file to the switches of its skills (L28b, rule 36).
+/// What others wrote: from a link or a file to what the bots can do with it (L28b, rule 36).
 @MainActor @Suite struct PlugInTests {
   private struct Scene {
     let demo: Demo
@@ -15,8 +15,8 @@ import XinuSync
     let stage: Stage
     let model: PlugInsModel
 
-    @MainActor func adding() -> AddPlugInModel {
-      AddPlugInModel(workspace, pause: .milliseconds(1))
+    @MainActor func adding(patience: Duration = PlugInImport.patience) -> AddPlugInModel {
+      AddPlugInModel(workspace, pause: .milliseconds(1), patience: patience)
     }
     var fake: FakePlugIns { get async { await demo.daemon.plugIns } }
     /// What the owner does on the sheet that the page opens.
@@ -52,67 +52,113 @@ import XinuSync
 
   // MARK: The way in
 
-  @Test func aLinkSaysWhereAndWhich() throws {
-    let sha = String(repeating: "c", count: 40)
-    let tests: [(String, String, String?, String?, String?)] = [
-      ("github.com/example/garden", "https://github.com/example/garden", nil, nil, nil),
-      (
-        " https://github.com/example/garden.git ", "https://github.com/example/garden.git", nil,
-        nil, nil
-      ),
-      (
-        "https://github.com/example/garden/tree/v1.0", "https://github.com/example/garden", nil,
-        "v1.0", nil
-      ),
-      (
-        "https://github.com/example/garden/tree/v1.0/plug/in", "https://github.com/example/garden",
-        nil, "v1.0", "plug/in"
-      ),
-      (
-        "https://github.com/example/garden/commit/\(sha)", "https://github.com/example/garden", sha,
-        nil, nil
-      ),
-      (
-        "https://github.com/example/garden/releases/tag/v2", "https://github.com/example/garden",
-        nil, "v2", nil
-      ),
-      (
-        "https://gitlab.com/example/garden/-/tree/main/in", "https://gitlab.com/example/garden",
-        nil, "main", "in"
-      ),
-    ]
-    for (words, url, commit, version, subdir) in tests {
-      let link = try #require(PlugInLink(words), "\(words)")
-      #expect(link.url == url && link.commit == commit, "\(words)")
-      #expect(link.version == version && link.subdir == subdir, "\(words)")
+  @Test func aLinkIsToldFromOtherWords() {
+    for words in [
+      "github.com/example/garden", " https://github.com/example/garden.git ",
+      "https://github.com/example/garden/tree/feature/beans/plug/in",
+      "https://gitlab.com/example/garden/-/tree/main/in",
+    ] {
+      #expect(PlugInLink.isOne(words), "\(words)")
     }
     for words in ["", "a garden", "http://github.com/a/b", "file:///etc", "github.com/a", "garden"]
     {
-      #expect(PlugInLink(words) == nil, "\(words)")
+      #expect(!PlugInLink.isOne(words), "\(words)")
     }
   }
 
-  /// Nobody could say what would come, so nothing is asked for before a version is named.
-  @Test func withoutAVersionNothingIsAsked() async throws {
+  /// The Mac reads the link and takes the newest version. Only who wants another one names it.
+  @Test func aLinkGoesAsItWasPasted() async throws {
     let scene = try await opened()
     let model = scene.adding()
-    model.link = "github.com/example/garden"
-    #expect(model.needsVersion && model.wish == nil)
-    await model.fetch()
-    #expect(await scene.fake.asked.isEmpty && model.step == .choosing)
-    model.version = "v1.0.0"
+    model.link = " github.com/example/garden\n"
     await model.fetch()
     #expect(model.step == .done("garden-helper"))
-    #expect(
-      await scene.fake.asked == [
-        .object([
-          "kind": .string("git"), "url": .string("https://github.com/example/garden"),
-          "version": .string("v1.0.0"),
-        ])
-      ])
+    let link: JSONObject = [
+      "kind": .string("link"), "link": .string("github.com/example/garden"),
+    ]
+    #expect(await scene.fake.asked == [.object(link)])
     await scene.model.read()
     #expect(scene.model.waiting.map(\.id) == ["garden-helper"])
     #expect(scene.stage.signing == nil, "nothing is signed before the owner has looked at it")
+
+    model.version = " v1.0.0 "
+    #expect(model.wish == .object(link.merging(["version": .string("v1.0.0")]) { $1 }))
+  }
+
+  @Test func aLinkThatFitsTwoVersionsIsAskedAbout() async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn {
+      $0.plugIns.meanings = [("feature/beans", nil), ("feature", "beans")]
+    }
+    let model = scene.adding()
+    model.link = "https://github.com/example/garden/tree/feature/beans"
+    await model.fetch()
+    guard case .which(let meanings) = model.step else {
+      Issue.record("\(model.step)")
+      return
+    }
+    #expect(meanings.map(\.version) == ["feature/beans", "feature"])
+    await model.take(meanings[1])
+    #expect(model.step == .done("garden-helper"))
+    #expect(
+      await scene.fake.asked.last
+        == .object([
+          "kind": .string("git"), "url": .string("https://github.com/example/garden"),
+          "version": .string("feature"), "subdir": .string("beans"),
+        ]))
+  }
+
+  @Test func aListOnTheWebSaysWhereEachOfItIs() async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn { $0.plugIns.isList = true }
+    let model = scene.adding()
+    model.link = "github.com/example/garden"
+    await model.fetch()
+    guard case .list(let list) = model.step, let entry = list.entries.first else {
+      Issue.record("\(model.step)")
+      return
+    }
+    await model.take(entry: entry)
+    #expect(model.step == .done("garden-helper"))
+    #expect(await scene.fake.asked.last == entry.source && entry.source != nil)
+  }
+
+  /// The words that the owner reads name no part of a repository that they have not typed.
+  @Test func aLinkToNothingSaysWhatToCheck() async throws {
+    let scene = try await opened()
+    let model = scene.adding()
+    model.link = "github.com/example/garden"
+    for (code, field, reason, words) in [
+      ("invalid_argument", nil, "no_plug_in", "There is nothing at this link that a bot can use."),
+      (
+        "not_found", "version", nil, "It has no such version. Check the link, or take the newest."
+      ),
+      ("not_found", "subdir", nil, "It has no such folder. Check the link."),
+      (
+        "not_found", "url", nil,
+        "Nothing at this link is open to everybody. Check that it is written right."
+      ),
+    ] as [(String, String?, String?, String)] {
+      await scene.demo.daemon.turn {
+        $0.plugIns.fails = "the repository has said no"
+        $0.plugIns.fault = (code, field, reason)
+      }
+      await model.fetch()
+      #expect(model.step == .failed(words))
+      model.back()
+    }
+  }
+
+  @Test func aBotIsAskedInANewChatAndOnlyTheOwnerSends() async throws {
+    let scene = try await opened()
+    let model = scene.adding()
+    let first = try #require(await model.ask())
+    #expect(first.words == "Find me a plug-in that can " && first.thread != nil)
+    model.link = " github.com/example/garden "
+    let second = try #require(await model.ask())
+    #expect(second.words == "Add this plug-in for me: github.com/example/garden")
+    #expect(second.thread != first.thread && model.problem == nil)
+    #expect(await scene.fake.asked.isEmpty)
   }
 
   @Test func aFolderGoesAsAnArchiveAndCanBeAList() async throws {
@@ -163,21 +209,85 @@ import XinuSync
     model.link = "https://github.com/example/garden/tree/v1"
     let work = Task { await model.fetch() }
     try await eventually("it reads") { await !scene.fake.asked.isEmpty && model.step == .reading }
-    try await eventually("it is stopped") {
-      await model.stop()
-      return await scene.fake.stopped
-    }
+    model.stop()
+    #expect(model.step == .failed(PlugInWords.stopped))
+    try await eventually("it has ended on the Mac") { await scene.fake.stopped }
     await work.value
-    #expect(model.step == .failed("The import was stopped."))
+    #expect(model.step == .failed(PlugInWords.stopped))
     #expect(await scene.fake.all.isEmpty)
+  }
+
+  /// The Mac was done in the moment in which the owner stopped it. What they were told stays.
+  @Test func aLateEndChangesNothingAfterAStop() async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn { $0.holdsAnswer = "/imports/imp_plug_1" }
+    let model = scene.adding()
+    model.link = "github.com/example/garden"
+    let first = Task { await model.fetch() }
+    try await eventually("the Mac has its answer") { await scene.demo.daemon.waiting == 1 }
+    model.stop()
+    await scene.demo.daemon.letGo()
+    await first.value
+    #expect(model.step == .failed(PlugInWords.stopped))
+
+    // Nor does it end the one that has begun since.
+    model.back()
+    await scene.demo.daemon.turn {
+      $0.plugIns.isSlow = true
+      $0.holdsAnswer = "/imports/imp_plug_2"
+    }
+    let second = Task { await model.fetch() }
+    try await eventually("the Mac answers again") { await scene.demo.daemon.waiting == 1 }
+    model.stop()
+    model.back()
+    let third = Task { await model.fetch() }
+    try await eventually("the third is read") { await scene.fake.asked.count == 3 }
+    await scene.demo.daemon.letGo()
+    await second.value
+    #expect(model.step == .reading)
+    model.stop()
+    await third.value
+  }
+
+  @Test func whoLeavesThePageEndsTheImport() async throws {
+    let scene = try await opened([FakePlugIns.off("same_files")])
+    await scene.demo.daemon.turn { $0.plugIns.isSlow = true }
+    let model = scene.adding()
+    model.link = "github.com/example/garden"
+    let adding = Task { await model.fetch() }
+    try await eventually("it reads") { await scene.fake.asked.count == 1 }
+    model.leave()
+    #expect(model.step == .choosing && !model.link.isEmpty)
+    try await eventually("it has ended on the Mac") { await scene.fake.stopped }
+    await adding.value
+
+    // The page of one that is fetched again: no sheet comes up for whoever is gone.
+    let source = try #require(try scene.model.plugIn("garden-helper")?.source?.json())
+    let bringing = Task { await scene.model.bring(source) }
+    try await eventually("it is fetched") { await scene.fake.asked.count == 2 }
+    #expect(await !scene.fake.stopped)
+    scene.model.leave()
+    try await eventually("this one has ended too") { await scene.fake.stopped }
+    await bringing.value
+    #expect(scene.stage.signing == nil && scene.model.problem == nil && !scene.model.isBusy)
+  }
+
+  @Test func anImportWithoutAnEndIsGivenUp() async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn { $0.plugIns.isSlow = true }
+    let model = scene.adding(patience: .milliseconds(50))
+    model.link = "github.com/example/garden"
+    await model.fetch()
+    #expect(model.step == .failed(PlugInWords.problem(PlugInTooSlow())))
+    try await eventually("it has ended on the Mac") { await scene.fake.stopped }
   }
 
   // MARK: Two signatures
 
   @Test func installingTurnsNothingOnAndEachSkillIsSignedByItself() async throws {
     let scene = try await opened([FakePlugIns.garden])
-    #expect(
-      PlugInWords.line(try #require(scene.model.plugIn("garden-helper"))) == "Waits for your yes")
+    let new = try #require(scene.model.plugIn("garden-helper"))
+    #expect(PlugInWords.state(new) == "Waits for your yes" && PlugInWords.short(new) == "New")
     await scene.model.sign(FakePlugIns.question)
     guard case .proposal(let signed) = try await scene.signs() else {
       Issue.record("not the question of the plug-in")
@@ -186,7 +296,7 @@ import XinuSync
     #expect(signed.proposalId == FakePlugIns.question)
     let one = try #require(scene.model.plugIn("garden-helper"))
     #expect(one.state == .installed && one.proposalId == nil)
-    #expect(PlugInWords.line(one) == "Nothing is on")
+    #expect(PlugInWords.state(one) == "Off")
 
     await scene.model.turn([try skill("sowing", scene)], on: true)
     #expect(try !skill("sowing", scene).enabled, "it is on once it is signed")
@@ -196,7 +306,7 @@ import XinuSync
     }
     #expect(try skill("sowing", scene).enabled && !skill("watering", scene).enabled)
     #expect(
-      PlugInWords.line(try #require(scene.model.plugIn("garden-helper"))) == "1 of 3 on")
+      PlugInWords.state(try #require(scene.model.plugIn("garden-helper"))) == "1 of 3 on")
   }
 
   @Test func aNoTakesTheNewOneAwayAndNeedsNoFace() async throws {
@@ -215,18 +325,54 @@ import XinuSync
     #expect(scene.stage.signing == nil)
   }
 
+  @Test func whoRemovesOneHearsWhatReliedOnItAndWhatStays() {
+    var one = FakePlugIns.leanedOn
+    #expect(
+      PlugInWords.removal(one).components(separatedBy: "\n\n").dropFirst() == [
+        "Your routine \"Water the beds\" has used it and goes on without it.",
+        "Seeds stays in Connections with its sign-in, unless you disconnect it too.",
+      ])
+    #expect(PlugInWords.removalToo(one.connections ?? []) == "Remove it and disconnect Seeds")
+    one.routines = (1...6).map { "R\($0)" }
+    #expect(PlugInWords.removal(one).contains("and 2 more have used it"))
+    (one.routines, one.connections) = ([], nil)
+    #expect(!PlugInWords.removal(one).contains("\n"))
+  }
+
+  @Test func aConnectionGoesWithItOnlyWhereTheOwnerSaysSo() async throws {
+    func ended(_ scene: Scene) async -> [String] {
+      await scene.demo.daemon.seen.filter { $0.method == "DELETE" }.map(\.path)
+    }
+    let staying = try await opened([FakePlugIns.leanedOn])
+    await staying.model.remove("garden-helper")
+    #expect(await ended(staying) == ["/extensions/garden-helper"])
+
+    let going = try await opened([FakePlugIns.leanedOn])
+    let account = "/accounts/acc_seeds"
+    await going.demo.daemon.turn {
+      $0.refusals[account] = ErrorBody(code: .providerError, message: "", retryable: false)
+    }
+    let connections = try #require(going.model.plugIn("garden-helper")?.connections)
+    await going.model.remove("garden-helper", disconnecting: connections)
+    #expect(going.model.problem != nil && going.model.plugIn("garden-helper") != nil)
+    #expect(await ended(going) == [account], "the plug-in stays while its connection does")
+    await going.demo.daemon.turn { $0.refusals[account] = nil }
+    await going.model.remove("garden-helper", disconnecting: connections)
+    #expect(await ended(going) == [account, account, "/extensions/garden-helper"])
+    #expect(going.model.problem == nil && going.model.all?.isEmpty == true)
+  }
+
   // MARK: What the owner reads
 
   @Test func anUpdateNamesWhatItBringsAndTakes() async throws {
     let scene = try await opened([FakePlugIns.withUpdate])
     let one = try #require(scene.model.plugIn("garden-helper"))
     let update = try #require(one.update)
-    #expect(PlugInWords.line(one) == "A new version waits")
+    #expect(PlugInWords.state(one) == "A new version waits" && PlugInWords.short(one) == "Update")
     #expect(PlugInWords.way(update) == "New version 2.0.0")
     #expect(
       PlugInWords.changes(update, of: one) == [
-        "New, and off: weeding", "Changed, and off: sowing",
-        "No longer in it: slugs, skills/sowing/scripts/count.sh, beds, seeds",
+        "New, and off: Weeding", "Changed, and off: Sowing", "No longer in it: Slugs, seeds",
       ])
     #expect(PlugInWords.files(update) == "4 files different")
     await scene.model.sign(FakePlugIns.question)
@@ -273,7 +419,7 @@ import XinuSync
     let scene = try await opened([FakePlugIns.garden])
     #expect(
       PlugInWords.notes(try skill("slugs", scene)) == ["Holds 12 characters that nobody sees"])
-    #expect(PlugInWords.notes(try skill("sowing", scene)) == ["1 program in it stays off"])
+    #expect(PlugInWords.notes(try skill("sowing", scene)).isEmpty)
     #expect(PlugInWords.notes(try skill("watering", scene)).isEmpty)
   }
 
@@ -289,6 +435,9 @@ import XinuSync
   @Test func aServerOfItIsAddedAsAConnection() async throws {
     let scene = try await opened([FakePlugIns.withPrograms])
     let server = try beds(scene)
+    let touches = PlugInWords.touches(FakePlugIns.withPrograms)
+    #expect(touches.contains { $0.contains("bot’s own Mac") })
+    #expect(!touches.contains { $0.contains("They stay off") })
     #expect(PlugInWords.runs(.localServer(server)) && server.added == nil)
     let words = PlugInWords.there(server)
     #expect(
@@ -354,9 +503,63 @@ import XinuSync
     #expect(
       PlugInWords.notes(sowing, runsScripts: true) == ["1 program in it runs in the bot’s own Mac"])
     one.items.removeAll { if case .skill = $0 { true } else { false } }
-    #expect(PlugInWords.line(one) == "Its tools can be added")
+    #expect(PlugInWords.state(one) == "Its tools can be added")
     one.items.removeAll { if case .localServer = $0 { true } else { false } }
-    #expect(PlugInWords.line(one) == "Nothing in it can be turned on yet")
+    #expect(PlugInWords.state(one) == "Nothing in it can be turned on yet")
+  }
+
+  @Test func eachSaysInOneSentenceWhatTheBotsCanDo() {
+    var one = FakePlugIns.garden
+    let theirs = "Its maker says: "
+    #expect(
+      PlugInWords.sentence(one)
+        == theirs + "What to sow, when to water, and what to do about slugs.")
+    one.description = "Plans the beds. Written over ten years."
+    #expect(PlugInWords.sentence(one) == theirs + "Plans the beds.")
+    one.description = nil
+    #expect(PlugInWords.sentence(one).hasPrefix("For sowing, watering"))
+    one.items = Array(one.items.prefix(1))
+    #expect(PlugInWords.sentence(one) == theirs + "When each seed goes into the ground")
+    one.items = []
+    #expect(PlugInWords.sentence(one) == "It says nothing about itself.")
+  }
+
+  @Test func whereItCameFromStandsOnThePageItself() {
+    let one = FakePlugIns.garden
+    #expect(
+      PlugInWords.cameFrom(one.source, one.git) == "Came from github.com/example/garden",
+      "its version stands in the technical details")
+    #expect(PlugInWords.from(one.source, one.git) == "github.com/example/garden, v1.0.0")
+    #expect(PlugInWords.cameFrom(nil, nil) == "Nobody knows any more where it came from")
+  }
+
+  @Test func whatItMayTouchIsSaidInPlainWords() {
+    var one = FakePlugIns.garden
+    #expect(PlugInWords.touches(one).count == 2)
+    #expect(PlugInWords.touches(one).last == "It also holds programs. They stay off.")
+    #expect(
+      PlugInWords.servers(one.items).map(PlugInWords.reaches)
+        == ["It wants to reach seeds.example. It cannot until you connect it."])
+    one.items = Array(one.items.prefix(1))
+    one.unsupported = []
+    #expect(PlugInWords.touches(one).count == 1)
+  }
+
+  /// Words of somebody who writes programs stand only under the technical details.
+  @Test func theFirstPageNeedsNoKnowledgeOfPrograms() {
+    for one in [FakePlugIns.garden, FakePlugIns.withUpdate, FakePlugIns.off("same_files")] {
+      var words = [
+        PlugInWords.card, PlugInWords.promise, PlugInWords.state(one), PlugInWords.short(one),
+        PlugInWords.removal(FakePlugIns.leanedOn), PlugInWords.cameFrom(one.source, one.git),
+      ]
+      words += PlugInWords.touches(one)
+      words += PlugInWords.servers(one.items).map(PlugInWords.reaches)
+      if let update = one.update { words += PlugInWords.changes(update, of: one) }
+      if let off = one.off { words.append(PlugInWords.off(off, one.source)) }
+      for word in ["skill", "repository", "commit", "digest", "hook", "script"] {
+        #expect(!words.contains { $0.lowercased().contains(word) }, "\(word): \(words)")
+      }
+    }
   }
 
   // MARK: The sheet

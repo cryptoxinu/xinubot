@@ -81,11 +81,41 @@ const placeOf = ({ url, commit, version, subdir }: GitAt): string =>
     ...(version === undefined ? [] : [`which was called ${version} when it was fetched`]),
     ...(subdir === undefined ? [] : [`the folder ${quoted(subdir)}`]),
   ].join(', ');
-/** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
+const READ: Readonly<Record<string, string>> = {
+  mail: 'in a mail',
+  event: 'in an entry of a calendar',
+  slack: 'in a message in Slack',
+  telegram: 'in a message in Telegram',
+  message: 'in a text that you pasted or passed on',
+  file: 'in a file',
+};
+/**
+ * Who named the link, for the sheet. `from`: as the record of addresses says it, `near` for a page beside one that the
+ * owner named, and null when nothing that was read held it. `bot`: its name.
+ */
+export function linkWords(from: string | null, bot: string): string {
+  if (from === 'owner') return 'You named this link.';
+  if (from === 'near') return `You named another page there, and ${bot} chose this link.`;
+  if (from === null)
+    return `You did not name this link. ${bot} did, and nothing that it has read here holds it.`;
+  const where =
+    from === 'search'
+      ? 'in a search of the web'
+      : /^https?:/.test(from)
+        ? `on ${from}`
+        : (READ[from.split(':', 1)[0] ?? ''] ?? 'in something that it has read');
+  return `${bot} found this link ${where}. You did not name it.`;
+}
+
+/**
+ * What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. `named`: who named
+ * its link, when a bot brought it.
+ */
 export function installText(
   r: TrustReport,
   why: 'install' | 'update' | 'back' | 'again',
   whole: string,
+  named = '',
 ): string {
   const name = outsideName(r.name);
   const title = {
@@ -123,6 +153,7 @@ export function installText(
     title,
     `Its name here: ${r.id}`,
     `Its digest: ${r.digest}`,
+    ...(named === '' ? [] : [named]),
     ...(r.version === undefined ? [] : [`Its version, as it says: ${r.version}`]),
     ...(r.author === undefined ? [] : [`Its author, as it says: ${r.author}`]),
     FROM[r.source.kind],

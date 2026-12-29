@@ -18,7 +18,7 @@ import type { SkillLibrary } from '../../skills/library.ts';
 import { type FileParts, bytes, facts, joined, provably } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
-import { CannotDo } from '../outcome.ts';
+import { CannotDo, cardOf } from '../outcome.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 
 export const OWN_MAC = 'own_mac';
@@ -170,6 +170,10 @@ export function ownMacTool(p: OwnMacParts): Tool {
       // The code of others comes in by the owner's order or by their yes to that very repository (R-700). Which it is, the
       // policy judges, and neither full access nor a permission answers it.
       risks: op === 'open' && repository !== null ? ['install'] : [],
+      // A repository alone names no extra destinations. A separate list of hosts still needs the sheet.
+      ...(op === 'open' && repository !== null && !a.hosts?.length
+        ? { installs: [{ manager: 'git', name: repository, version: '' }] }
+        : {}),
       payload: bytes(lines.join('\n')),
     };
   }
@@ -398,7 +402,7 @@ export function ownMacTool(p: OwnMacParts): Tool {
     const { page, code } = begun;
     if (code !== null) return say(ctx, { needs: 'sign_in', page, code, note: SIGN_IN }, NONE);
     // The page shows a code to the owner. It goes from their device to the program, and never through this talk.
-    ctx.cards.create('secret_form', () => ({
+    const card = ctx.cards.create('secret_form', () => ({
       body: {
         ...{ itemKind: 'code', bot: ctx.bot, once: 'Claude', fields: [{ name: 'code', secret: true }] },
         why: `To sign ${nameOfAgent(program)} in to your plan, in the bot's own Mac.`,
@@ -407,12 +411,12 @@ export function ownMacTool(p: OwnMacParts): Tool {
     }));
     return {
       ...say(ctx, { needs: 'sign_in', status: 'waiting' }, NONE),
-      wait: { needs: 'question', expiresAt: ctx.clock.now() + SIGN_IN_MINUTES * 60_000 },
+      wait: { needs: 'question', card, expiresAt: ctx.clock.now() + SIGN_IN_MINUTES * 60_000 },
     };
   }
 
   /** How the sign-in at that form ended. The agent itself begins with the next call alone, so that none begins twice. */
-  async function signedIn(ctx: ToolContext, by: WaitEnd['by']): Promise<ToolResult> {
+  async function signedIn(ctx: ToolContext, { by, wait }: WaitEnd): Promise<ToolResult> {
     const isGiven = p
       .files()
       .store()
@@ -420,10 +424,9 @@ export function ownMacTool(p: OwnMacParts): Tool {
         const row = t
           .prepare(
             `SELECT id, state, json_extract(body, '$.given') AS given FROM cards
-             WHERE run_id = ? AND thread_id = ? AND kind = 'secret_form' AND json_extract(body, '$.once') IS NOT NULL
-             ORDER BY rowid DESC LIMIT 1`,
+             WHERE id = ? AND run_id = ? AND thread_id = ? AND kind = 'secret_form' AND json_extract(body, '$.once') IS NOT NULL`,
           )
-          .get([ctx.runId, ctx.threadId]);
+          .get([cardOf(wait) ?? '', ctx.runId, ctx.threadId]);
         if (row?.['state'] === 'open')
           t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
         return row?.['given'] === 1;
@@ -527,9 +530,9 @@ export function ownMacTool(p: OwnMacParts): Tool {
         throw new XinuError('invalid_argument', 'name a job or a project');
       return provably(ctx, () => (work[op] ?? look)(a, ctx));
     },
-    resume(op, _, ctx, { by }) {
+    resume(op, _, ctx, end) {
       if (op !== 'agent') throw new XinuError('unsupported', 'it waits for nobody');
-      return signedIn(ctx, by);
+      return signedIn(ctx, end);
     },
     // Whether the project is there and began with this run says all that there is to know.
     lookup: (_, action) =>
