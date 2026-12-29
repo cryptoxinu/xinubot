@@ -107,11 +107,12 @@ test('house.rules.arrival: one that a signature on a list turns on waits for the
     const { waiting, again } = await view();
     const sheet = purpose === 'restore' ? (await list()).resting?.[0] : (waiting ?? again);
     const { ref } = sheet ?? assert.fail('there is nothing to sign');
-    return l.b.signedRoute<{ enabled: unknown[]; waits?: { proposalId: string }[] }>(
+    const said = await l.b.signedRoute(
       'POST /automations/enable',
       { kind: 'automation', items: [ref], purpose } as never,
       { beside: { clientOpId: `op-${String((n += 1))}` } },
     );
+    return said as unknown as { enabled: unknown[]; waits?: { proposalId: string }[] };
   };
   let n = 0;
   assert.equal((await view()).proposal, id);
@@ -131,8 +132,9 @@ test('house.rules.arrival: one that a signature on a list turns on waits for the
   assert.equal((await view()).waits, undefined);
 
   // After a restore the data are of another epoch, and what was signed before opens nothing.
+  (l.b.f.store ?? assert.fail('store missing')).bumpEpoch('restore', 0);
   l.b.tx((x) => {
-    x.prepare("UPDATE meta SET value = value + 1 WHERE key = 'epoch'").run([]);
+    x.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run([]);
     l.b.port('triggerHost').holds.add(x, { bot: 'primary', slug }, 'restore');
   });
   const was = await view();

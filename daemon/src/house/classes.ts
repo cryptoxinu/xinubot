@@ -58,13 +58,6 @@ export function classOf(kind: Kind, ability: Ability, value: Value, limits: Limi
 }
 
 /**
- * An act that closes a way or shuts a thing off. Somebody may go to bed on the word that it is so, so what a thing of
- * these is stands only on its own word: until then it is said to be asked, and after that not to have said so.
- */
-export const isSafer = (kind: Kind, ability: Ability, value: Value, limits: Limits): boolean =>
-  classOf(kind, ability, value, limits) === 'safer';
-
-/**
  * An act that shows nothing as done before the thing itself says so (R-537, rule 61): one that somebody goes to bed on, and
  * one that opens a way or lets something heat.
  */

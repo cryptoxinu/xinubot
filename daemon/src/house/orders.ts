@@ -55,7 +55,8 @@ export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
   if (said.trim() === '') return 'not';
   const names = namesOf(at.house, r);
   const isOfHome = (text: string): boolean => {
-    const words = wordsOf(text);
+    // Quoted with single marks, a word still is that word.
+    const words = wordsOf(text).map((word) => word.replace(/^'+|'+$/g, ''));
     return OF_HOME.isIn(words) || speaksOfHouse(names, words);
   };
   const isMeant = isOfHome(said) || (GOES_ON.isIn(wordsOf(said)) && before(r, at.runId).some(isOfHome));
