@@ -24,6 +24,7 @@ import { leftOver, saysNothingElse } from './items.ts';
 import { MAX_OWN } from '../../skills/library.ts';
 import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wish, known } from './keep.ts';
+import { isAskedFirst } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
 import type { Proposal } from './proposal.ts';
 import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
@@ -162,10 +163,12 @@ export class Teacher {
 
   /**
    * The proposal of the model for each statement that makes a task, all of them asked at once, since the owner waits for
-   * the answer to the whole message. It waits for no longer than the writer may take.
+   * the answer to the whole message. It waits for no longer than the writer may take. What the owner is asked about first
+   * is written up once they have tapped.
    */
   async #written(w: Where, said: readonly Said[], all: readonly Placed[], signal: AbortSignal) {
-    const making = all.filter((s) => s.home === 'task' && s.act === undefined);
+    const tasks = all.filter((s) => s.home === 'task' && s.act === undefined);
+    const making = this.#p.store().readTx((r) => tasks.filter((s) => !isAskedFirst(r, w, s)));
     if (making.length === 0) return new Map<Placed, Proposal | null>();
     const names = await this.#p.names(w.bot, w.space);
     const found = await Promise.all(
