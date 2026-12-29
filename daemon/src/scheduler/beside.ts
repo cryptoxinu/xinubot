@@ -32,7 +32,7 @@ export const freeTalks = (r: Reader, { bot, slug }: AutomationId): string[] =>
     .prepare(
       `SELECT r.thread_id AS id FROM runs r WHERE r.bot = ? AND r.automation = ? AND r.source = 'automation'
          AND r.thread_id NOT IN (SELECT thread_id FROM runs WHERE state IN ('queued', 'running', 'needs_owner'))
-       GROUP BY r.thread_id ORDER BY max(r.id) DESC`,
+       GROUP BY r.thread_id ORDER BY max(r.rowid) DESC`,
     )
     .all([bot, slug])
     .map((row) => String(row['id']));
