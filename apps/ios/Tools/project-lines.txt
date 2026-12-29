@@ -56,7 +56,7 @@ ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuCards; path
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuRooms; path = ../shared/Packages/XinuRooms; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSpeech; path = ../shared/Packages/XinuSpeech; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
-ID = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+ID = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 isa = PBXFrameworksBuildPhase;

@@ -29,7 +29,10 @@ struct Neighbours: Sendable {
   var find: @Sendable (LinkKey) async -> [String]?
 
   static let bonjour = Neighbours(
-    show: { key, sockets in NearSign(of: key, at: sockets).map { sign in { sign.end() } } },
+    show: { key, sockets in
+      guard let sign = NearSign(of: key, at: sockets) else { return nil }
+      return { @Sendable in sign.end() }
+    },
     find: { await NearSearch.addresses(of: $0) })
 }
 
