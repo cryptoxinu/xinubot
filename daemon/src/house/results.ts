@@ -4,6 +4,7 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { setReach } from './adopting.ts';
 import { needsItsWord } from './classes.ts';
+import { takeBack } from './far/waiting.ts';
 import type { Ability, Kind, Limits, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { readPart } from './rows.ts';
@@ -114,10 +115,12 @@ export function recoverActs(t: Tx): CutOff[] {
           : { ability, value: JSON.parse(String(from)) as Value, at: Number(row['at']), source: 'told' };
       putBack(t, part, ability, before);
     }
-    if (there !== null && needsItsWord(there.kind, ability, askedIn(row).asked, there.limits))
-      setReach(t, there.device, 'unconfirmed', Number(row['at']));
     const id = Number(row['id']);
-    t.prepare("UPDATE house_log SET result = 'no_answer' WHERE id = ?").run([id]);
+    // The dispatcher commits t_out before it calls the device. A missing log row never proves non-delivery.
+    const unsent = row['t_out'] === null && takeBack(t, id, part, ability, String(row['cause']));
+    if (!unsent && there !== null && needsItsWord(there.kind, ability, askedIn(row).asked, there.limits))
+      setReach(t, there.device, 'unconfirmed', Number(row['at']));
+    t.prepare('UPDATE house_log SET result = ? WHERE id = ?').run([unsent ? 'replaced' : 'no_answer', id]);
     return { row: id, card: row['card_id'] === null ? null : String(row['card_id']), at: Number(row['at']) };
   });
 }

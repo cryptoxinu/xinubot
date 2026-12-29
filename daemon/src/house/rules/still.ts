@@ -12,7 +12,7 @@ import type { House } from '../house.ts';
 import { type PartRow, readLinks, readPart } from '../rows.ts';
 import { listed } from '../words.ts';
 import { houseOf } from './place.ts';
-import { partsOf } from './reach.ts';
+import { allTargets, partsOf } from './reach.ts';
 import { endWait, ruleIn } from './triggers.ts';
 import { type HouseRule, WINDOW } from './types.ts';
 import { isDanger } from './when.ts';
@@ -98,12 +98,20 @@ export class Still {
     const { house } = this.#p;
     const { keeper } = house;
     // What goes through the account of its maker is reached from anywhere.
-    const local = partsOf(rule, houseOf(house, r))
+    const view = houseOf(house, r);
+    const local = partsOf(rule, view)
       .flatMap((id) => readPart(r, id) ?? [])
       .filter((p) => p.via === undefined || p.via.isNear === true);
     if (local.length === 0) return null;
     // A rule for a house elsewhere alone stands and falls with its Mac. In one for both, what is there is told by itself.
     if (local.every((p) => p.home !== undefined)) return farWhy(house, r, local);
+    // A ready Mac can do its own steps. A sensor or a condition alone is not a step.
+    const far = local.filter((p) => p.home !== undefined);
+    if (far.length > 0) {
+      const targets = allTargets([...rule.do, ...(rule.then?.do ?? [])], rule.except ?? [], view);
+      const there = far.filter((p) => targets.some((x) => x.part === p.id));
+      if (there.length > 0 && farWhy(house, r, there) === null) return null;
+    }
     if (keeper.place === 'away') return AWAY;
     if (keeper.place !== 'here') return 'same';
     const own = local.filter((p) => p.via === undefined && p.home === undefined);

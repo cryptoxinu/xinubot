@@ -537,6 +537,8 @@ public final class RoomsModel {
     let id = part.id
     guard signing == nil else { return }
     guard canAct else { return say(.notSent, of: id) }
+    // This asks for a card on return. Only the tap on that card signs an opening.
+    if part.waitsForMac { return act(id, opener.setting) }
     guard host.canApprove else { return say(.refused(HouseWords.cannotSign), of: id) }
     say(nil, of: id)
     signing = id

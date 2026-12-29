@@ -32,6 +32,7 @@ import {
   isNeverOpened,
   notByProgram,
   leftOut,
+  partName,
   saveLate,
   signFor,
   stillDo,
@@ -166,7 +167,7 @@ export class HouseTalk {
       return this.#guarded(t, at, c, { cause, isSure: isPlain && !isLate });
     const wishes = c.do === 'several' ? c.steps : [c];
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
-    const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
+    const also = leftOut(left.flatMap((id) => readPart(t, id) ?? []).map(partName));
     // On a card that asks stands all that would be asked. Only what is to change makes them too many to do at once.
     const steps = wishes.map((w) => this.#stepOf(w, house)).filter((s) => s.parts.length > 0);
     const parts = new Set(wishes.flatMap((w) => (w.do === 'act' ? w.parts : [])));

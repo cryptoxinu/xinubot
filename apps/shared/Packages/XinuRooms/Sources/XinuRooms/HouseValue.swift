@@ -138,9 +138,15 @@ extension HousePart {
     let setting: HouseSetting
   }
 
-  /// Nil when it is so already, and while nobody knows how it is.
+  /// A lock in another house can take an explicit request without relying on its last reading.
+  var waitsForMac: Bool { kind == .lock && home != nil && reach == .away }
+
   private func act(_ words: String, _ ability: HouseAbility, _ value: JSONValue) -> Act? {
     let setting = HouseSetting(ability: ability, value: value)
+    if waitsForMac, ability == .lock, moves(.lock) {
+      if value == .string("locked") { return Act(words: "Lock when back", setting: setting) }
+      return choice == .never ? nil : Act(words: "Ask to unlock when back", setting: setting)
+    }
     let isSo = told(ability).map(setting.isMet) ?? true
     return moves(ability) && !isSo ? Act(words: words, setting: setting) : nil
   }

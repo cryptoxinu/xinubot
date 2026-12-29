@@ -150,6 +150,33 @@ test('ST-310: a sensor that fires a hundred times a second starts a rule six tim
   assert.equal(l.notices().filter((n) => n.state === 'open').length, 1);
 });
 
+test('house.trouble: an away server holds only its own part of a two-house routine', async (t) => {
+  const l = await rulesLab(t, things, undefined, undefined, (d) => {
+    d.has(11, { name: 'Porch lamp', kind: 'light', told: { power: 'off' } }, THERE);
+  });
+  const slug = await l.on(
+    'Evening',
+    { when: null, do: [power(HALL, 'on'), power(11, 'on')] },
+    every('0 23 * * *'),
+  );
+  const due = l.lab.stored(slug).nextDueAt ?? 0;
+  await l.passes(due - l.b.clock.now() - 5000, 10 * MINUTE);
+  await l.moves('elsewhere');
+  assert.deepEqual(l.holds(slug), []);
+  await l.passes(MINUTE, 1000);
+  assert.deepEqual(
+    l.lake.asked.filter((a) => a.startsWith('act ')),
+    ['act power "on"'],
+  );
+  assert.deepEqual(l.acts(), []);
+  const lines = l
+    .houseCards()
+    .map((c) => c.line)
+    .filter((line) => line.includes('Hall light'));
+  assert.equal(lines.length, 1);
+  assert.match(lines.join(), /server is not at home/);
+});
+
 test('house.trouble: a routine does not repeat a remote send with no answer', async (t) => {
   const l = await rulesLab(t, things, undefined, undefined, (d) => {
     d.has(11, { name: 'Porch lamp', kind: 'light', told: { power: 'off' } }, THERE);

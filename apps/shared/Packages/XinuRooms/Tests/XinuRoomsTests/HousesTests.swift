@@ -18,6 +18,27 @@ import XinuSync
     return (host, rooms)
   }
 
+  @Test func anAwayLockOffersBothOrdersWithoutSigningTheOldReading() async throws {
+    let (host, rooms) = open { $0.homes?[0].place = .away }
+    var door = try #require(
+      rooms.view?.parts.first { $0.home == SampleHouse.lake && $0.kind == .lock })
+    door.reach = .away
+    let lock = try #require(door.safer)
+    #expect(lock.setting.value == .string("locked"))
+    door.state = []
+    let unlock = try #require(door.opener)
+    #expect(unlock.setting.value == .string("unlocked"))
+    host.ending = .success(.away)
+    rooms.open(door, unlock)
+    try await eventually("asked the daemon to wait") { !host.acts.isEmpty || !host.opened.isEmpty }
+    #expect(host.acts.first?.setting == unlock.setting)
+    #expect(host.opened.isEmpty)
+    door.choice = .never
+    #expect(door.opener == nil)
+    door.home = nil
+    #expect(door.safer == nil)
+  }
+
   @Test func anAwayThermostatTakesAnExplicitTemperature() async throws {
     let (host, rooms) = open { $0.homes?[0].place = .away }
     var part = try #require(rooms.view?.parts.first { $0.home == SampleHouse.lake })

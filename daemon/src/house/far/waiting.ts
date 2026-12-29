@@ -6,7 +6,7 @@ import type { Store, Tx } from '../../store/index.ts';
 import type { Acts, Cause, Target } from '../acts.ts';
 import { outcomeLine } from '../cards.ts';
 import { classOf } from '../classes.ts';
-import { type Ability, type Limits, type Value, isAct } from '../model.ts';
+import { type Ability, type Limits, type Value, LIGHT, isAct } from '../model.ts';
 import { readPart } from '../rows.ts';
 import { signFor, wouldDo } from '../words.ts';
 import { isBack, quoted, willDo } from './words.ts';
@@ -83,10 +83,9 @@ export class Waiting {
 
   /** Stop and immediate commands supersede a queued command too. A dispatch still owes its result. */
   replace(t: Tx, target: Target): void {
-    t.prepare("DELETE FROM house_waiting WHERE state = 'waiting' AND part_id = ? AND ability = ?").run([
-      target.part,
-      target.ability,
-    ]);
+    for (const row of waitingFor(t, target.part)) {
+      if (supersedes(target, row.target)) t.prepare('DELETE FROM house_waiting WHERE id = ?').run([row.id]);
+    }
   }
 
   put(t: Tx, home: string, target: Target, cause: Cause): string | null {
@@ -248,10 +247,51 @@ export class Waiting {
   }
 }
 
-/** Whoever asked something else of that value since has the last word. What the thing itself said is no such word. */
-const wasAskedSince = (r: Reader, { target, logId }: Row): boolean =>
-  r
+/** A scene can set colour, brightness and power together. Off contradicts those settings, and white replaces colour. */
+function supersedes(next: Target, old: Target): boolean {
+  if (next.ability === old.ability) return true;
+  if (!LIGHT.includes(next.ability) || !LIGHT.includes(old.ability)) return false;
+  if (next.ability === 'power') return next.value === 'off';
+  if (old.ability === 'power') return old.value === 'off' && !next.quiet;
+  return next.ability !== 'level' && old.ability !== 'level';
+}
+
+const waitingFor = (r: Reader, part: string): Row[] =>
+  r.prepare("SELECT * FROM house_waiting WHERE part_id = ? AND state = 'waiting'").all([part]).map(rowOf);
+
+/** A restart before the send marker leaves the original deadline and the need for a signature intact. */
+export function takeBack(t: Tx, dispatch: number, part: string, ability: Ability, cause: string): boolean {
+  const found = t
     .prepare(
-      "SELECT 1 AS n FROM house_log WHERE part_id = ? AND ability = ? AND id > ? AND cause NOT IN ('switch', 'maker') LIMIT 1",
+      `SELECT * FROM house_waiting WHERE state = 'sent' AND dispatch = ? AND part_id = ? AND ability = ? AND cause = ?`,
     )
-    .get([target.part, target.ability, logId]) !== undefined;
+    .get([dispatch, part, ability, cause]);
+  if (found === undefined) return false;
+  const row = rowOf(found);
+  if (waitingFor(t, part).some((next) => next.id > row.id && supersedes(next.target, row.target)))
+    t.prepare('DELETE FROM house_waiting WHERE id = ?').run([row.id]);
+  else
+    t.prepare(
+      "UPDATE house_waiting SET state = 'waiting', log_id = dispatch, dispatch = NULL WHERE id = ?",
+    ).run([row.id]);
+  return true;
+}
+
+/** A later instruction counts, but not a reading, nor a compatible setting of the same scene. */
+function wasAskedSince(r: Reader, { target, logId }: Row): boolean {
+  const rows = r
+    .prepare(
+      `SELECT ability, value_to FROM house_log WHERE part_id = ? AND id > ? AND cause NOT IN ('switch', 'maker')`,
+    )
+    .all([target.part, logId]);
+  return rows.some((row) =>
+    supersedes(
+      {
+        part: target.part,
+        ability: row['ability'] as Ability,
+        value: JSON.parse(String(row['value_to'])) as Value,
+      },
+      target,
+    ),
+  );
+}

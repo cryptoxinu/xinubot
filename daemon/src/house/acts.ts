@@ -397,6 +397,19 @@ export class Acts {
       return { result: 'refused', words: notByProgram(part.name) };
     // A bot and a rule have their own word for it only where the owner has signed "Always".
     if (classOf(part.kind, ability, value, part.limits) === 'guarded' && authority === undefined) {
+      // An unsigned tap can ask for a signature when the Mac returns. It can never open the door.
+      if (
+        part.kind === 'lock' &&
+        ability === 'lock' &&
+        value === 'unlocked' &&
+        part.home !== undefined &&
+        part.choice !== 'never' &&
+        part.limits.tellsOnly?.includes(ability) !== true &&
+        o.cause.startsWith('you:')
+      ) {
+        const far = this.#o.far?.(part.home);
+        if (far?.reach === 'away') return { result: 'away', words: far.words };
+      }
       const isNever = part.choice === 'never' && !isHis(o.cause);
       return { result: 'refused', words: isNever ? isNeverOpened(part.name) : refusal(part.kind) };
     }

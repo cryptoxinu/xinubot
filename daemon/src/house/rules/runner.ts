@@ -231,9 +231,12 @@ export class Runs {
         ended: started.steps.flatMap(({ target, outcome, row }): Happened[] => {
           const part = readPart(r, target.part);
           const end = outcome ?? (row === null ? null : house.acts.outcomeOf(row, r));
-          return part === null || end === null
-            ? []
-            : [{ part, ability: target.ability, value: target.value, outcome: end }];
+          if (part === null || end === null) return [];
+          const result =
+            end.result === 'away' && end.words !== undefined
+              ? { ...end, words: `Held ${partName(part)}. ${end.words}` }
+              : end;
+          return [{ part, ability: target.ability, value: target.value, outcome: result }];
         }),
         isSkipped: hasSkipped(r, cause, skips),
       }));

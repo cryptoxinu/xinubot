@@ -4,6 +4,7 @@ import { type TestContext, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import type { HouseCard, HousePairAnswer, JsonObject, PartId } from '@xinu/proto';
 import { type SimulatedHouse, simulatedHouse } from '../../../fakes/house/index.ts';
+import { writeLog } from '../../src/house/values.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -201,6 +202,67 @@ test('offline_is_not_host, daemon.house_node: an order waits for a Mac that is a
   assert.equal(isOn(there), false, 'an order of eleven minutes ago was carried out');
 });
 
+test('daemon.house_node: a newer brightness replaces off even when the brightness expires', async (t) => {
+  const { d, lake, laptop } = await twoHouses(t);
+  const lamp = await lake.lamp('Reading lamp');
+  await pairThere(d, laptop, lamp.code);
+  const part = partIn(d, laptop.device.id, 'Reading lamp');
+  await d.thread();
+  await laptop.goes();
+  await until('away', () => placeOf(d) === 'away');
+  await d.phone.change('POST', '/house/act', { part, ability: 'power', value: 'off' });
+  await d.phone.change('POST', '/house/act', { part, ability: 'level', value: 60 });
+  assert.deepEqual(
+    d.rows('SELECT ability FROM house_waiting').map((r) => r['ability']),
+    ['level'],
+  );
+  d.later(11 * 60_000);
+  d.store.tx((x) => d.host.port('house').homes.sweep(x));
+  assert.deepEqual(d.rows('SELECT id FROM house_waiting'), []);
+});
+
+for (const sent of [false, true])
+  test(`daemon.house_node: a restart ${sent ? 'after' : 'before'} the dispatch marker`, async (t) => {
+    const { d, lake, laptop } = await twoHouses(t);
+    const lamp = await lake.lamp('Reading lamp');
+    await pairThere(d, laptop, lamp.code);
+    const part = partIn(d, laptop.device.id, 'Reading lamp');
+    await laptop.goes();
+    await until('away', () => placeOf(d) === 'away');
+    await says(d, await d.thread(), 'Turn on the reading lamp at the lake house');
+    const { acts, homes } = d.host.port('house');
+    await homes.end();
+    // Stop between the commit that reserves the order and the first possible send, or just after it.
+    d.store.tx((x) => {
+      const at = d.host.clock.now();
+      const cause = String(x.prepare('SELECT cause FROM house_waiting').get([])?.['cause']);
+      const id = writeLog(x, {
+        part,
+        ability: 'power',
+        from: 'off',
+        to: 'on',
+        cause,
+        at,
+        tIn: at,
+        result: 'sent',
+      });
+      x.prepare("UPDATE house_waiting SET state='sent', dispatch=?").run([id]);
+      if (sent) x.prepare('UPDATE house_log SET t_out=? WHERE id=?').run([at, id]);
+      acts.recover(x);
+    });
+    await homes.begin();
+    assert.deepEqual(
+      d.rows('SELECT state FROM house_waiting').map((r) => r['state']),
+      sent ? [] : ['waiting'],
+    );
+    if (sent) assert.match(last(d).body.line, /did not send it again/);
+    await laptop.comes();
+    await until('back', () => placeOf(d) === 'here');
+    if (!sent) await until('the order went out', () => lamp.is('onOff')['onOff'] === true, 40_000);
+    assert.equal(lamp.is('onOff')['onOff'], !sent);
+    assert.equal(d.rows('SELECT id FROM house_log WHERE part_id=? AND t_out IS NOT NULL', part).length, 1);
+  });
+
 test('daemon.house_node: a sent order without an answer is reported once and never repeated', async (t) => {
   const { d, lake, laptop } = await twoHouses(t);
   const lamp = await lake.lamp('Reading lamp');
@@ -219,6 +281,31 @@ test('daemon.house_node: a sent order without an answer is reported once and nev
   await until('back', () => placeOf(d) === 'here');
   assert.equal(lamp.is('onOff')['onOff'], false);
   assert.equal(cards(d).length, before);
+});
+
+test('daemon.house_node: an away lock tap waits and an unlock tap only asks on return', async (t) => {
+  const { d, lake, laptop } = await twoHouses(t);
+  const door = await lake.lock('Front door');
+  await pairThere(d, laptop, door.code);
+  const part = partIn(d, laptop.device.id, 'Front door');
+  const tap = (value: string) => d.phone.change('POST', '/house/act', { part, ability: 'lock', value });
+  await d.thread();
+  await laptop.goes();
+  await until('away', () => placeOf(d) === 'away');
+  await tap('locked');
+  await laptop.comes();
+  await until('locked on return', () => door.is('doorLock')['lockState'] === 1, 40_000);
+  await until('lock receipt', () => d.rows('SELECT id FROM house_waiting').length === 0);
+  await laptop.goes();
+  await until('away again', () => placeOf(d) === 'away');
+  const reply = await tap('unlocked');
+  assert.match(String((reply['outcomes'] as JsonObject[])[0]?.['words']), /ask for your signature/);
+  await laptop.comes();
+  await until('fresh request', () => cards(d).at(-1)?.body.ask?.kind === 'sign', 40_000);
+  assert.equal(door.is('doorLock')['lockState'], 1);
+  const here = await tap('unlocked');
+  assert.equal((here['outcomes'] as JsonObject[])[0]?.['result'], 'refused');
+  assert.equal(door.is('doorLock')['lockState'], 1);
 });
 
 test('daemon.house_node: a door waits for a new signature when its Mac comes back', async (t) => {
