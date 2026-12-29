@@ -4,6 +4,8 @@ name: XinuPhone
 include:
   - path: surfaces.yml
     enable: ${XINU_SURFACES}
+  - path: transfer.yml
+    enable: ${XINU_TRANSFER}
 options:
   bundleIdPrefix: dev.example.xinubot
   deploymentTarget:

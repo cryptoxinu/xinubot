@@ -1,0 +1,47 @@
+# The transfer of chosen logins from the app Passwords (L52b). It is in a build only with XINU_TRANSFER=YES, which is for
+# trial E12: until that has shown that the chosen entries arrive and no others, no build has it, and the settings of the
+# system name Xinu Bot nowhere as a place for passwords. The extension needs a provisioning profile of its own.
+targets:
+  XinuPhone:
+    dependencies:
+      - target: XinuCredentials
+    info:
+      properties:
+        # `BringOver.isOn` reads this.
+        XinuTakesLogins: true
+        NSUserActivityTypes: [ASCredentialExchangeActivityType]
+    entitlements:
+      properties:
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+  XinuCredentials:
+    type: app-extension
+    platform: iOS
+    sources: [../shared/Credentials]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_CREDENTIALS_ID)
+        PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_CREDENTIALS_PROFILE)
+        PRODUCT_NAME: XinuCredentials
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/XinuCredentials-Info.plist
+      properties:
+        CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: CredentialDoor
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ['1.0']
+              # It fills nothing in anywhere. Trial E12 says whether the system still offers the app then.
+              ProvidesPasswords: false
+              ProvidesPasskeys: false
+    entitlements:
+      path: Config/XinuCredentials.entitlements
+      properties:
+        com.apple.developer.authentication-services.autofill-credential-provider: true

@@ -8,8 +8,10 @@ import XinuSync
 /// what is not to come along.
 public enum BringOver {
   /// What opens it: trial E12, which shows on a real iPhone and a real Mac that only the entries that were chosen arrive.
-  /// The system offers Xinu Bot there only once the app has an extension that says so, which comes with that trial.
-  public static let isOn = false
+  /// The system offers Xinu Bot there only with the extension of `transfer.yml`. A build has both or neither, and only one
+  /// that was made with XINU_TRANSFER=YES has them.
+  public static let isOn =
+    Bundle.main.object(forInfoDictionaryKey: "XinuTakesLogins") as? Bool ?? false
 }
 
 /// One entry that is to become an item of the vault. It is in memory only.

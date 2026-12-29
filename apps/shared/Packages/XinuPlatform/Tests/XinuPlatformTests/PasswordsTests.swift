@@ -18,6 +18,11 @@ import Testing
       credentials: credentials)
   }
 
+  /// `transfer.yml` of both apps names it so. With another name the system would not open the app.
+  @Test func theActivityIsTheOneThatTheAppDeclares() {
+    #expect(PasswordsTransfer.activity == "ASCredentialExchangeActivityType")
+  }
+
   @Test func onlyLoginsWithAPasswordAreTaken() {
     let login = ASImportableCredential.basicAuthentication(
       .init(userName: field("robin"), password: field("canary-1")))
