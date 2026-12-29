@@ -165,8 +165,20 @@ test('sheet.along: a form with the key of its own mailbox is laid out and sent, 
   await signsForm(d, thread);
   await until('it is sent', () => formState(d, id) === 'accepted');
   assert.equal(d.forms.sent.length, 1);
+  const page = await d.phone.call('GET', '/errands?sent=all');
+  assert.deepEqual(
+    (page['sent'] as JsonObject[]).map((row) => row['id']),
+    [id],
+  );
   assert.deepEqual(finds(MAILBOX, await everywhere(d)), []);
   assert.equal(isKept(d, sha256Hex(MAILBOX)), false, 'the key can be guessed by its digest');
+  d.store.tx((tx) =>
+    tx
+      .prepare("UPDATE errands SET state='refused_by_site', step='refused', pressed_at=NULL WHERE id=?")
+      .run([id]),
+  );
+  const refused = await d.phone.call('GET', '/errands?sent=all');
+  assert.equal((refused['sent'] as JsonObject[])[0]?.['result'], 'Declined by the site');
 });
 
 test('errand.purge: a form that is forgotten leaves none of its words, and the same request is still known', async (t) => {
@@ -269,4 +281,5 @@ test('errand.list: "What I sent" goes on page by page, also through forms of one
     query = `?limit=1&before=${one?.at}&beforeId=${one?.errandId}`;
   }
   assert.equal(new Set(seen).size, 3);
+  assert.deepEqual((await d.phone.call('GET', '/errands?sent=all'))['sent'], []);
 });

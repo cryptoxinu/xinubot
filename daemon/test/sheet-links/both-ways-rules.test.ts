@@ -187,6 +187,7 @@ test('both.refused: what a file has against one value stops no other, what passe
   /** An editor that says this of each plan with the second cell in it. */
   const writes = (cells: OneCell[], code: ErrorCode): Promise<Written> => {
     const editor = {
+      isSignedUnasked: () => false,
       plan({ changes }: { changes: SetCells[] }) {
         if (changes.some((c) => c.cells.some((o) => o.ref === bad.ref)))
           return Promise.reject(new XinuError(code, 'not this one'));

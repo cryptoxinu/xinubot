@@ -102,6 +102,7 @@ public final class HelperService: Sendable {
   /// The epoch that the daemon which runs now has named. Nil before that.
   private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
+  public var chosenFolders: ChosenFolders { ChosenFolders(state: parts.state) }
   public var mac: any MacFacts { parts.mac }
   public var installation: ThisInstallation { parts.installation }
   public var appVersion: String { parts.appVersion }

@@ -5,6 +5,7 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
+import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
@@ -12,7 +13,7 @@ import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { findRows } from '../../finders/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
-import { FACTS_ASKED_BY, GOES_WITH_IMPORT, bringBackReplaced } from '../../bots/import/brought.ts';
+import { FACTS_ASKED_BY, GOES_WITH_IMPORT } from '../../bots/import/brought.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
@@ -66,8 +67,8 @@ export interface Others {
   rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
   mandate(t: Tx, what: 'mandate' | 'draft', id: string, tombstoneId: string): void;
-  newFact: () => string;
-  now: () => number;
+  /** Only a live purge can restore what an import replaced. A backup copy only loses rows. */
+  restoreFacts?(t: Tx, held: readonly string[], tombstoneId: string): void;
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -106,7 +107,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
       const go = t.prepare('DELETE FROM facts WHERE id = ?');
       for (const key of keys) go.run([key]);
       const held = rows.flatMap((x) => (x['valid_to'] === null ? [String(x['id'])] : []));
-      bringBackReplaced(t, held, { tombstoneId, newId: o.newFact, now: o.now() });
+      o.restoreFacts?.(t, held, tombstoneId);
     },
   },
   {
@@ -470,6 +471,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...composeRows,
   ...systemRows,
   ...foundRows,
   ...pictureRows,

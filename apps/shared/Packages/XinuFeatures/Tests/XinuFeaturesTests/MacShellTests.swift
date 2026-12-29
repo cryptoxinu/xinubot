@@ -45,8 +45,10 @@
       #expect(desk.sidebarFloats && !desk.isSearching)
       desk.search()
       #expect(desk.sidebarFloats && desk.isSearching)
+      let asked = desk.searches
       desk.search()
       #expect(desk.sidebarFloats && desk.isSearching)
+      #expect(desk.searches == asked + 1, "the field gets the keyboard again")
       shell.leave()
       #expect(!desk.sidebarFloats && !desk.isSearching && desk.panel != nil)
     }

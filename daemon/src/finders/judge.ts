@@ -183,15 +183,30 @@ export function judgeBy(h: Host, call: WriterParts, finds: Finds): Judge {
       ...{ spaces: [space], private: true, untrusted: true, privateSources: [] },
     };
     try {
-      const answer = await askOnce(
-        parts,
-        of,
-        {
-          ...{ system: SYSTEM, body: askedAs(items), output: OUTPUT, labels },
-          ...{ maxOutputTokens: MOST_OUTPUT, ms: JUDGE_MS },
-        },
+      const body = askedAs(items);
+      const planned = await h.optional('noticeOnPlan')?.({
+        threadId: of.threadId,
+        bot: of.bot,
+        space,
         signal,
-      );
+        system: SYSTEM,
+        body,
+        ms: JUDGE_MS,
+      });
+      const answer =
+        planned !== undefined
+          ? planned
+          : signal.aborted
+            ? null
+            : await askOnce(
+                parts,
+                of,
+                {
+                  ...{ system: SYSTEM, body, output: OUTPUT, labels },
+                  ...{ maxOutputTokens: MOST_OUTPUT, ms: JUDGE_MS },
+                },
+                signal,
+              );
       return answer === null ? nobody : verdictsIn(answer, items);
     } catch (e) {
       // What is sure is told without it, and the rest is asked again later.

@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, describe, it, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
-import { systemClock } from '../../src/clock.ts';
+import type { JsonObject, RedactReviewCard } from '@xinu/proto';
 import { openPdf } from '../../src/documents/pdf/read.ts';
 import { withWords } from '../../src/documents/pdf/words.ts';
 import { DocFault } from '../../src/documents/limits.ts';
@@ -14,20 +13,25 @@ import type { JobParts } from '../../src/file-jobs/job.ts';
 import { compare } from '../../src/file-jobs/kinds/compare.ts';
 import { ocr } from '../../src/file-jobs/kinds/ocr.ts';
 import { pages } from '../../src/file-jobs/kinds/pages.ts';
+import { redact } from '../../src/file-jobs/kinds/redact.ts';
 import { toImages } from '../../src/file-jobs/kinds/to-images.ts';
+import { toWord } from '../../src/file-jobs/kinds/to-word.ts';
+import { toWorkbook } from '../../src/file-jobs/kinds/to-workbook.ts';
 import { ROUTES, SAME_BYTES } from '../../src/file-jobs/routes.ts';
 import { HOLD_MS } from '../../src/file-jobs/tool.ts';
-import type { JobWork, Made } from '../../src/file-jobs/types.ts';
+import type { Found, JobWork, Made } from '../../src/file-jobs/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
+import { ownerRoot } from '../support/folders.ts';
 import { asks } from '../documents/support/hands.ts';
 import { signedForm, signer } from '../documents/support/signed.ts';
 import { line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
 import { encrypted, reachingOut, scanPdf, textPdf } from './support/pdfs.ts';
+import { watchTimers } from './support/timers.ts';
 
 const PAGES = (...take: JsonObject[]): JsonObject => ({ kind: 'pdf.pages', take });
 const FIRST = { input: 1, pages: '1' };
@@ -386,8 +390,11 @@ describe('pdf.compare', () => {
 });
 
 test('declined.nothing_out: a failed check and one that did not answer leave nothing, for every kind', async (t) => {
-  const file = await scanPdf([1, 2]);
-  const real = { 'pdf.pages': pages, 'pdf.ocr': ocr, 'pdf.to_images': toImages, 'pdf.compare': compare };
+  const [file, text] = [await scanPdf([1, 2]), await textPdf(['rent 900', 'rent 950'])];
+  const real = {
+    ...{ 'pdf.pages': pages, 'pdf.ocr': ocr, 'pdf.to_images': toImages, 'pdf.compare': compare },
+    ...{ 'pdf.redact': redact, 'pdf.to_word': toWord, 'pdf.to_workbook': toWorkbook },
+  };
   const ways: [string, (m: Made, name: string) => Made][] = [
     [
       'failed',
@@ -400,17 +407,23 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
     'pdf.ocr': [{ kind: 'pdf.ocr' }, 1],
     'pdf.to_images': [{ kind: 'pdf.to_images', pages: '1', maxEdge: 100 }, 1],
     'pdf.compare': [{ kind: 'pdf.compare' }, 2],
+    'pdf.redact': [{ kind: 'pdf.redact', targets: [{ page: 1, rect: [0.1, 0.1, 0.5, 0.2] }] }, 1],
+    'pdf.to_word': [{ kind: 'pdf.to_word' }, 1],
+    'pdf.to_workbook': [{ kind: 'pdf.to_workbook' }, 1],
   };
   const now = { spoil: (m: Made): Made => m };
   const kinds = Object.fromEntries(
     Object.entries(real).map(([k, fn]) => [
       k,
-      async (job: JobWork) => now.spoil(await (fn as (j: JobWork) => Promise<Made>)(job)),
+      async (job: JobWork) => {
+        const made = await (fn as (j: JobWork) => Promise<Made | Found>)(job);
+        return 'places' in made ? made : now.spoil(made);
+      },
     ]),
   ) as JobParts['kinds'];
   const x = await jobLab(t, { kinds: kinds ?? {} });
   x.desk.words = () => [line('found')];
-  const before = x.blobs();
+  let seen = x.blobs();
   for (const row of ROUTES)
     for (const name of row.checks)
       for (const [way, spoil] of ways) {
@@ -418,11 +431,20 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
         const [options, count] = asked[row.kind] ?? assert.fail(row.kind);
         // Each in a run of its own, as a run ends that asks for the same thing over and over.
         const w = await x.p.atWork();
-        const c = await x.job(
+        // A draft is made of words, and the others of any page.
+        const source = row.kind.startsWith('pdf.to_wor') ? text : file;
+        let c = await x.job(
           w,
-          Array.from({ length: count }, () => file),
+          Array.from({ length: count }, () => source),
           options,
         );
+        if (row.kind === 'pdf.redact') {
+          const { body } = x.asked('redact_review');
+          x.replies('redact_review', { action: 'all', digest: (body as RedactReviewCard).digest });
+          // The pictures of the review are the owner's to see, and are not what came of it.
+          seen = x.blobs();
+          c = await x.goOn(w, c);
+        }
         assert.deepEqual(
           [answerOf(c)['state'], failedIn(c)],
           ['declined', [name]],
@@ -430,7 +452,7 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
         );
         await w.end();
       }
-  nothingOut(x, before);
+  nothingOut(x, seen);
 });
 
 test('an encrypted file is refused by every kind, with a password and without', async (t) => {
@@ -516,14 +538,8 @@ test('a link that a worker has left in the place of a file is not followed', asy
   }
 });
 
-test('publish.once: a crash at each step between the check and the end leaves the checked file or nothing', async (t) => {
-  for (const [point, state] of [
-    ['job_made', 'failed'],
-    ['job_checked', 'failed'],
-    ['job_giving', 'unknown'],
-    ['job_kept', 'unknown'],
-    ['job_given', 'done'],
-  ] as const)
+test('publish.once: a crash at any step leaves the file once: what was cut off is made anew, and nothing is given out twice', async (t) => {
+  for (const point of ['job_made', 'job_checked', 'job_giving', 'job_kept', 'job_given'])
     await t.test(point, async (t) => {
       const x = await jobLab(t);
       const timers = watchTimers(t);
@@ -545,12 +561,13 @@ test('publish.once: a crash at each step between the check and the end leaves th
       watchFaults(null);
       await x.p.crash();
       assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+      await until('it is over', () => x.rows()[0]?.['state'] === 'done');
       const [row] = x.rows();
-      assert.equal(row?.['state'], state);
       const { files } = JSON.parse(String(row?.['outputs'])) as { files: { sha256: string; blob: string }[] };
-      assert.equal(files.length, state === 'done' ? 1 : 0);
+      assert.equal(files.length, 1);
       for (const f of files) assert.equal(sha256(await x.bytes(f.blob)), f.sha256);
-      assert.equal(x.p.cards('notice').length, state === 'unknown' ? 1 : 0, 'the owner is told once');
+      const lost = x.p.cards('notice').filter((c) => c.body['code'] === 'file_job_unknown');
+      assert.deepEqual(lost, []);
       await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
       const again = answerOf(await x.job(await x.p.atWork(), [await textPdf(['one'])], PAGES(FIRST)));
       assert.equal(again['state'], 'done', 'the next job runs');
@@ -574,11 +591,14 @@ test('save: the checked bytes go to a new place of the owner, judged at that mom
   const again = await save();
   assert.equal(again.isError, true, words(again));
   assert.equal(sha256(readFileSync(to)), file?.sha256);
-  // A folder that the owner has opened for reading alone: nobody writes there without a yes.
-  const other = join(x.owner, '..', 'nowhere.pdf');
+  // Around this place no folder is open: the yes of the owner opens it for this one file.
+  const other = join(ownerRoot(t), 'nowhere.pdf');
   const outside = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to: other });
+  assert.equal(outside.wait?.needs, 'approval', words(outside));
   assert.ok(!existsSync(other));
-  assert.ok(outside.isError === true || outside.wait !== undefined, words(outside));
+  const done = await x.answer(w, outside);
+  assert.notEqual(done.isError, true, words(done));
+  assert.equal(sha256(readFileSync(other)), file?.sha256);
 });
 
 describe('stop.fence', () => {
@@ -614,7 +634,31 @@ describe('stop.fence', () => {
     assert.equal(c['state'], 'cancelled');
     await until('the first is done', () => x.jobs.rows.read(a['jobId'] as string)?.state === 'done');
   });
-  it('the end of its run and the pause stop it as well', async (t) => {
+  for (const by of ['power', 'restart', 'update'])
+    for (const ended of [false, true])
+      it(`file hold: ${by} while the run is ${ended ? 'over' : 'open'}`, async (t) => {
+        const x = await jobLab(t, { holdMs: { start: 20 } });
+        x.desk.isStuck = true;
+        const w = await x.p.atWork();
+        const id = answerOf(await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST)))['jobId'] as string;
+        await until('the worker starts', () => x.desk.of('docs.start').length === 1);
+        if (ended) await w.end();
+        x.p.tx((tx) => {
+          tx.prepare("UPDATE meta SET value = '1' WHERE key = 'paused'").run([]);
+          tx.append({ type: 'system.paused', payload: { by } });
+        });
+        await until('the worker stops', () => !x.jobs.isOpen(id));
+        assert.equal(x.jobs.rows.read(id)?.state, 'queued');
+        if (!ended) await w.end();
+        x.desk.isStuck = false;
+        x.p.tx((tx) => {
+          tx.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run([]);
+          tx.append({ type: 'system.resumed', payload: { by } });
+        });
+        await until('the file comes back', () => x.shown().length === 1);
+        assert.equal(x.jobs.rows.read(id)?.state, 'done');
+      });
+  it('the owner can stop it by pausing or by stopping its run', async (t) => {
     const x = await jobLab(t, { holdMs: { start: 20 } });
     x.desk.isStuck = true;
     const w = await x.p.atWork();
@@ -623,9 +667,13 @@ describe('stop.fence', () => {
     x.p.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'owner' } }));
     await until('it is over', () => x.jobs.rows.read(first)?.state === 'cancelled');
     const second = answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId'] as string;
-    const { id: runId, threadId } = w.run;
-    x.p.tx((tx) => tx.append({ type: 'run.state', threadId, payload: { runId, state: 'cancelled' } }));
+    x.p.port('engine').cancel(w.run.id, x.p.phone.deviceId);
+    await w.end();
     await until('it is over', () => x.jobs.rows.read(second)?.state === 'cancelled');
+    assert.deepEqual(
+      x.p.cards('notice').filter((c) => c.body['code'] === 'file_job_ended'),
+      [],
+    );
   });
 });
 
@@ -657,28 +705,85 @@ test('idle.zero: with no job nothing is asked, no timer waits and no process is 
   await new Promise((done) => setTimeout(done, 1500));
   assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timers.set], [calls, jobs, set]);
 });
-type Timer = ReturnType<typeof systemClock.setTimer>;
-/** The timers of the clock that the module has, and which of them still wait. */
-function watchTimers(t: TestContext): { set: number; open: Set<Timer> } {
-  const all = { set: 0, open: new Set<Timer>() };
-  const own = systemClock.setTimer.bind(systemClock);
-  t.mock.method(systemClock, 'setTimer', (ms: number, fn: () => void) => {
-    all.set += 1;
-    const timer = own(ms, () => {
-      all.open.delete(one);
-      fn();
+
+describe('job.goes_on: a job is no part of the run that asked for it', () => {
+  const codes = (x: JobLab): unknown[] => x.p.cards('notice').map((c) => c.body['code']);
+  /** The job at work never gets behind this point, as in a process that is gone. Settles once it is there. */
+  const standsStill = (t: TestContext): Promise<void> => {
+    const timers = watchTimers(t);
+    const reached = Promise.withResolvers<void>();
+    t.after(() => {
+      watchFaults(null);
+      for (const timer of timers.open) timer.cancel();
     });
-    const one: Timer = {
-      cancel: () => {
-        all.open.delete(one);
-        timer.cancel();
-      },
-    };
-    all.open.add(one);
-    return one;
+    watchFaults((point) => {
+      if (point !== 'job_made') return;
+      reached.resolve();
+      return new Promise(() => undefined);
+    });
+    return reached.promise;
+  };
+  const slow = async (t: TestContext) => {
+    const x = await jobLab(t, { holdMs: { start: 50 } });
+    x.desk.stepMs = 400;
+    const w = await x.p.atWork();
+    const started = answerOf(await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST)));
+    assert.notEqual(started['state'], 'done');
+    return { x, w };
+  };
+  it('its run ends while it is at work: the file is shown in the conversation, with a word', async (t) => {
+    const { x, w } = await slow(t);
+    await w.end();
+    assert.deepEqual([x.p.run(w.run.id).state, x.shown()], ['succeeded', []]);
+    await until('the file is there', () => x.shown().length === 1);
+    assert.deepEqual(codes(x), ['file_job_ready']);
+    assert.equal(x.rows()[0]?.['state'], 'done');
   });
-  return all;
-}
+  it('a check fails after its run: the owner is told that there is no file, and which check it was', async (t) => {
+    const { x, w } = await slow(t);
+    x.desk.after = (_, folder) => {
+      for (const name of readdirSync(folder)) writeFileSync(join(folder, name), 'nothing');
+    };
+    await w.end();
+    await until('the owner is told', () => codes(x).length === 1);
+    assert.deepEqual([codes(x), x.shown()], [['file_job_ended'], []]);
+    assert.match(JSON.stringify(x.p.cards('notice')[0]?.body), /There is no new file of/);
+  });
+  it('the daemon ends while it is at work or in line: the next one does both', async (t) => {
+    const x = await jobLab(t, { holdMs: { start: 50 } });
+    const isMade = standsStill(t);
+    const w = await x.p.atWork();
+    await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST));
+    await isMade;
+    const file = await textPdf(['three', 'four']);
+    await x.placed(w, 'z.pdf', file, { origin: 'owner' });
+    await x.call(w, 'file_job', { op: 'start', inputs: [{ path: 'z.pdf' }], options: PAGES(FIRST) });
+    assert.deepEqual(
+      x.rows().map((r) => r['state']),
+      ['running', 'queued'],
+    );
+    await w.end();
+    watchFaults(null);
+    await x.p.crash();
+    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+    await until('both files are there', () => x.shown().length === 2);
+    assert.deepEqual(codes(x), ['file_job_ready', 'file_job_ready']);
+  });
+  it('one that ends the daemon each time is not begun for ever', async (t) => {
+    const x = await jobLab(t, { holdMs: { start: 50 } });
+    const isMade = standsStill(t);
+    const w = await x.p.atWork();
+    await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST));
+    await isMade;
+    watchFaults(null);
+    await w.end();
+    x.p.tx((tx) => tx.prepare("UPDATE file_jobs SET args = json_set(args, '$.tries', 3)").run([]));
+    await x.p.crash();
+    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+    await until('it is over', () => x.rows()[0]?.['state'] === 'failed');
+    assert.deepEqual([codes(x), x.shown()], [['file_job_ended'], []]);
+  });
+});
 
 describe('job.says_why', () => {
   const start = async (x: JobLab, more: JsonObject) => {
@@ -691,25 +796,92 @@ describe('job.says_why', () => {
       ...more,
     });
   };
-  for (const [what, more, kind, says] of [
-    ['a kind of L50b', { options: { kind: 'pdf.to_word' } }, 'not_built', /Word file yet/],
-    ['a program of a vendor', { app: 'acrobat' }, 'not_allowed', /Adobe allows no program/],
-  ] as const)
-    it(`${what}: the row says it, no job is there and the Mac is asked nothing`, async (t) => {
-      const x = await jobLab(t);
+  for (const [what, state, more] of [
+    ['a Mac that nobody is signed in to', { loggedIn: false, locked: true }, {}],
+    ['a Mac with another account at its locked screen', { onConsole: false, locked: true }, {}],
+    [
+      'a locked Mac, for a kind that nobody has measured there',
+      { locked: true },
+      { options: { kind: 'pdf.redact', targets: [{ text: 'one' }] } },
+    ],
+  ] as [string, Partial<JobLab['desk']>, JsonObject][])
+    it(`${what}: it is said, and the job begins by itself once somebody has unlocked it`, async (t) => {
+      const x = await jobLab(t, { lookMs: 20 });
+      Object.assign(x.desk, state);
       const c = await start(x, more);
-      assert.equal(c.unsupported?.kind, kind, words(c));
-      assert.match(words(c), says);
-      if (kind === 'not_built') assert.equal(c.unsupported?.lane, 'L50b');
-      assert.deepEqual([x.rows(), x.desk.calls], [[], []]);
+      assert.equal(answerOf(c)['state'], 'queued', words(c));
+      assert.match(words(c), /is locked. The work goes on by itself once it is unlocked/);
+      assert.deepEqual(x.desk.of('docs.start'), []);
+      Object.assign(x.desk, { loggedIn: true, onConsole: true, locked: false });
+      const next = 'options' in more ? 'review' : 'done';
+      await until('it was done', () => x.rows()[0]?.['state'] === next);
     });
-  it('a locked Mac: the one thing that the owner has to do', async (t) => {
+});
+
+describe('locked: a job and the screen of the Mac', () => {
+  const KINDS: readonly (readonly [string, JsonObject])[] = [
+    ['pdf.pages', PAGES({ input: 1, pages: '1-2' })],
+    ['pdf.ocr', { kind: 'pdf.ocr' }],
+    ['pdf.to_images', { kind: 'pdf.to_images', pages: '1-2', maxEdge: 640 }],
+    ['pdf.compare', { kind: 'pdf.compare' }],
+  ];
+  /** Each kind on its own files. `before` and `after`: the state at its start, and from the end of its first step on. */
+  const runs = async (t: TestContext, options: JsonObject, [before, after]: readonly [boolean, boolean]) => {
     const x = await jobLab(t);
-    x.desk.locked = true;
-    const c = await start(x, {});
-    assert.equal(c.unsupported?.kind, 'needs_you', words(c));
-    assert.match(words(c), /Unlock the Mac/);
-    assert.deepEqual([x.rows(), x.desk.calls.map((k) => k.method)], [[], ['system.session_state']]);
+    x.desk.words = (_, page) => [line(`Rechnung ${page}`)];
+    x.desk.locked = before;
+    x.desk.after = () => {
+      x.desk.locked = after;
+    };
+    const [was, now] = [await scanPdf([1, 2]), await scanPdf([1, 3])];
+    const files = options['kind'] === 'pdf.compare' ? [was, now] : [was];
+    return { x, c: await x.job(await x.p.atWork(), files, options) };
+  };
+  for (const [what, states] of [
+    ['with the screen open', [false, false]],
+    ['behind the lock', [true, true]],
+    ['that is locked in the middle', [false, true]],
+    ['that is unlocked in the middle', [true, false]],
+  ] as const)
+    for (const [kind, options] of KINDS)
+      it(`locked.${kind}: ${what} it is done, with every check`, async (t) => {
+        const { x, c } = await runs(t, options, states);
+        assert.equal(answerOf(c)['state'], 'done', words(c));
+        assert.deepEqual(failedIn(c), []);
+        if (kind === 'pdf.compare') {
+          // It makes no file. The second page of the two scans is another one.
+          const { changed, unchanged } = answerOf(c)['report'] as {
+            changed: { now: number }[];
+            unchanged: number;
+          };
+          assert.deepEqual([changed.map((page) => page.now), unchanged], [[2], 1], words(c));
+        } else assert.ok(x.shown().length > 0, 'the owner sees what came of it');
+        assert.equal(x.desk.locked, states[1], 'the screen was changed before the end');
+      });
+
+  it('a step that the lock has broken gives nothing out, and the same job works afterwards', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const file = await scanPdf([1, 2]);
+    const before = x.blobs();
+    let steps = 0;
+    x.desk.after = () => {
+      steps++;
+      if (steps < 2) return;
+      x.desk.locked = true;
+      throw new Error('the Mac was locked');
+    };
+    const c = await x.job(w, [file], PAGES({ input: 1, pages: '1-2' }));
+    assert.notEqual(answerOf(c)['state'], 'done', words(c));
+    assert.equal(steps, 2, 'it was in the middle');
+    nothingOut(x, before);
+    x.desk.after = () => undefined;
+    const again = await x.call(w, 'file_job', {
+      ...{ op: 'start', inputs: [{ path: 'a.pdf' }] },
+      options: PAGES({ input: 1, pages: '2, 1' }),
+    });
+    assert.equal(answerOf(again)['state'], 'done', words(again));
+    assert.equal(x.shown().length, 1);
   });
 });
 

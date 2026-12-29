@@ -99,7 +99,7 @@ import { isCurrency, same, shown } from '../../trackers/values.ts';
 import type { RatesFound, RatesPort } from '../../lookups/rates.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
-import { forAnswer } from '../cards/ask-owner.ts';
+import { forAnswer } from '../cards/for-answer.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';

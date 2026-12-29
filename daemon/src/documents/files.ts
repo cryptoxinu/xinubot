@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { XinuError } from '../errors.ts';
 import { isForeign } from '../store/guests.ts';
+import { fromHost, placeOf } from '../tools/files/host-folder.ts';
 import { heldFile } from '../tools/files/attachments.ts';
 import { type FileParts, type Known, knownAt, labelsOutside, nameOf, ownIn } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
@@ -134,7 +135,14 @@ export async function docFile(p: FileParts, path: string, ctx: ReadFor): Promise
   const name = nameOf(at);
   return {
     name,
-    copy: (to) => copyReal(at.real, name, to),
+    async copy(to) {
+      if (!at.hostChoice) return copyReal(at.real, name, to);
+      const now = await lookAt(p, path, ctx);
+      if (now.folderId !== at.folderId || now.real !== at.real || !p.host)
+        throw new XinuError('permission_missing', 'This folder was closed.');
+      const file = await fromHost(p.host, placeOf(now), LIMITS.placeBytes);
+      return copied(Readable.from([file.data]), to, LIMITS.placeBytes);
+    },
     knownOf: (tag) => knownAt(p, at, tag, ctx.runId),
     reference: (tag) => referenceOf(p, at, tag, ctx),
     ...placeIn(p, at, ctx.space),
@@ -148,14 +156,34 @@ function placeIn(p: FileParts, { folderId, real }: Resolved, space: string): { p
 /** `away`: its folder is open and not there now, as on a disk that was taken out. `closed`: nobody may read it any more. */
 export type Looked = { real: string; size: number; writtenAt: number } | 'away' | 'closed' | 'gone';
 /** The facts of such a file. Nothing of it is read. */
-export function lookIn(p: Pick<FileParts, 'folders'>, space: string, at: FolderPlace): Looked {
+export async function lookIn(
+  p: Pick<FileParts, 'guard' | 'folders' | 'host'>,
+  space: string,
+  at: FolderPlace,
+): Promise<Looked> {
+  await p.folders.refresh?.();
   const folder = p.folders.list(space).find((f) => f.id === at.folderId);
   if (folder === undefined) return p.folders.isAway(at.folderId) ? 'away' : 'closed';
   try {
+    const selected = p.guard.chosenInSpace?.(join(folder.path, at.relPath), space);
+    if (folder.hostChoice || selected) {
+      if (!selected || selected.folderId !== at.folderId || selected.relPath !== at.relPath) return 'closed';
+      if (!p.host) return 'away';
+      const info = await p
+        .host()
+        .call('files.stat', { place: placeOf(selected) })
+        .catch((e: unknown) =>
+          e instanceof XinuError && e.code === 'not_found' ? ('gone' as const) : ('away' as const),
+        );
+      if (typeof info === 'string') return info;
+      if (info.kind !== 'file') return 'gone';
+      return { real: selected.real, size: info.size, writtenAt: info.modifiedAt };
+    }
     const real = realpathSync.native(join(folder.path, at.relPath));
     // A link may lead out of the folder by now, or into one that is closed.
     const last = p.folders.layers(space).findLast((l) => isIn(real, l.path));
     if (!isIn(real, folder.path) || last?.folder == null || isSensitive(real)) return 'closed';
+    if (last.folder.hostChoice) return 'closed';
     const { size, mtimeMs } = statSync(real);
     return { real, size, writtenAt: Math.floor(mtimeMs) };
   } catch {
@@ -163,13 +191,27 @@ export function lookIn(p: Pick<FileParts, 'folders'>, space: string, at: FolderP
   }
 }
 /** The same file for a reader. Null when it cannot be read now. */
-export function folderFile(p: FileParts, space: string, at: FolderPlace): DocFile | null {
-  const found = lookIn(p, space, at);
+export async function folderFile(p: FileParts, space: string, at: FolderPlace): Promise<DocFile | null> {
+  const found = await lookIn(p, space, at);
   if (typeof found === 'string') return null;
   const { real } = found;
   return {
     name: real,
-    copy: (to) => copyReal(real, real, to),
+    async copy(to) {
+      const now = await lookIn(p, space, at);
+      if (typeof now === 'string' || now.real !== real)
+        throw new XinuError('permission_missing', 'This folder was closed.');
+      const folder = p.folders.list(space).find((f) => f.id === at.folderId);
+      if (!folder) throw new XinuError('permission_missing', 'This folder was closed.');
+      if (!folder.hostChoice) return copyReal(real, real, to);
+      if (!p.host) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
+      const file = await fromHost(
+        p.host,
+        { folderId: folder.hostChoice, relPath: at.relPath },
+        LIMITS.placeBytes,
+      );
+      return copied(Readable.from([file.data]), to, LIMITS.placeBytes);
+    },
     async knownOf(tag) {
       const labels = labelsOutside(at);
       return {

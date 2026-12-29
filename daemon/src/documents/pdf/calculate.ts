@@ -118,7 +118,7 @@ export function workOut(
     const look = lookAt(fields.get(name) as PDFField);
     // Given just now it is typed, and what can mean two numbers was refused.
     return isGiven(name) || (look == null && !own.has(name))
-      ? typedIn(text, look)
+      ? typedIn(text, look, isGiven(name))
       : (heldIn(text) ?? typedIn(text, look));
   };
   /** Written by this edit as a program for forms would do it. */

@@ -35,7 +35,7 @@ import {
 } from './kinds/mail.ts';
 import { type Looked, type Later, againAt, keepLook, lookedAt } from './looked.ts';
 import { IS_OPEN, OPEN, findsWhere, openOf, readFind } from './rows.ts';
-import type { Candidate, Find } from './types.ts';
+import type { Candidate, Fields, Find, NoticedKind } from './types.ts';
 import { dayWords } from './words.ts';
 import { without } from '../voices/without.ts';
 
@@ -98,11 +98,35 @@ interface Gathered {
 }
 type Item = { of: Seen; asked: Asked; promise?: string };
 
-/**
- * Goes through what is new in the mail of the owner, with no change to any of it. Code reads the mails and finds what each
- * could be about, a model says which of these are really there, in one request for all mailboxes of a space, and code makes
- * the cards from what stands in the source.
- */
+/** A shared thread alone never proves who answered. */
+export function answeredBy(h: Head, kind: NoticedKind, fields: Fields): boolean {
+  if (h.draft || h.away || h.automatic || h.date <= (fields.askedAt ?? 0)) return false;
+  const who = fields.handles ?? [fields.handle ?? ''];
+  if (kind === 'waits_for_you') return h.sent && [...h.to, ...h.cc].some((p) => who.includes(p.handle.value));
+  return !h.sent && h.authenticated === 'pass' && h.from !== null && who.includes(h.from.handle.value);
+}
+export const possibleReply = (h: Head, kind: NoticedKind, fields: Fields): boolean =>
+  kind === 'no_answer' &&
+  h.authenticated === 'none' &&
+  answeredBy({ ...h, authenticated: 'pass' }, kind, fields);
+export function withdraw(
+  t: Tx,
+  finds: Finds,
+  space: string,
+  account: string,
+  id: string,
+  kinds: NoticedKind[],
+): void {
+  for (const kind of kinds)
+    for (const f of openOf(t, space, kind))
+      if (
+        f.state !== 'yes' &&
+        ((f.accountId === account && f.fields.messageId === id) ||
+          f.from.some((s) => s.accountId === account && s.messageId === id))
+      )
+        finds.drop(t, f);
+}
+/** Read what is new, then judge the uncertain cases together, once per space. */
 export class MailLook {
   readonly #p: MailLookParts;
   constructor(p: MailLookParts) {
@@ -283,10 +307,7 @@ export class MailLook {
         if (!this.#p.isOn() || !isThere(t, a.id)) throw new WasStopped();
         this.#closes(t, s.r, s.kept);
         // What was told of it for want of a judge, and is nothing after all.
-        for (const kind of denied)
-          for (const f of openOf(t, a.space, kind))
-            if (f.state === 'found' && f.accountId === a.id && f.fields.messageId === s.r.w.id)
-              this.#p.finds.drop(t, f);
+        withdraw(t, this.#p.finds, a.space, a.id, s.r.w.id, denied);
         for (const c of made) {
           const late = s.isLate && !isOfPeople(c.kind);
           this.#offer(t, late ? { ...c, fields: { ...c.fields, needsSince: true } } : c);
@@ -329,7 +350,7 @@ export class MailLook {
     const newer = heads.filter((h) => h.date > askedAt && !h.sent).slice(0, MOST_SINCE);
     for (const h of newer) {
       const w = await optionalMail(mail.at(a, (b, c) => b.message(c, h.id)));
-      if (w === null) continue;
+      if (w === null || w.spam || w.draft) continue;
       this.#p.store().tx((t) => {
         if (!this.#p.isOn() || !isThere(t, a.id)) throw new WasStopped();
         this.#closes(t, this.#readOf(mail, a, w), new Map());
@@ -357,11 +378,9 @@ export class MailLook {
     const { w, space, accountId } = r;
     const when = dayWords(r.day, r.today);
     if (w.sent) {
-      const to = new Set([...w.to, ...w.cc].map((p) => p.handle.value));
       for (const f of openOf(t, space, 'waits_for_you')) {
-        const { handle = '', askedAt = 0, threadId } = f.fields;
-        const isAnswer = to.has(handle) || (f.accountId === accountId && threadId === w.threadId);
-        if (isAnswer && w.date > askedAt)
+        const { askedAt = 0 } = f.fields;
+        if (answeredBy(w, f.kind, f.fields))
           finds.close(t, f, `You wrote to them on ${when}.`, { answeredMs: w.date - askedAt });
       }
       for (const f of openOf(t, space, 'promise')) this.#keeps(t, r, f, kept.get(f.id));
@@ -369,8 +388,11 @@ export class MailLook {
     }
     if (!w.automatic && !r.own.includes(w.from?.handle.value ?? ''))
       for (const f of openOf(t, space, 'no_answer'))
-        if (f.accountId === accountId && f.fields.threadId === w.threadId && w.date > (f.fields.askedAt ?? 0))
-          finds.close(t, f, `${f.fields.who ?? 'Somebody'} answered on ${when}.`);
+        if (f.from.some((s) => s.accountId === accountId && s.threadId === w.threadId)) {
+          if (answeredBy(w, f.kind, f.fields))
+            finds.close(t, f, `${f.fields.who ?? 'Somebody'} answered on ${when}.`);
+          else if (possibleReply(w, f.kind, f.fields)) finds.uncertainReply(t, f);
+        }
     const after = (f: Find): boolean => w.date > (f.fields.askedAt ?? 0);
     // One receipt is for one bill: where the same number stands on the bills of two months, for the earlier one.
     const [paid] = openOf(t, space, 'bill')
@@ -379,8 +401,9 @@ export class MailLook {
     if (paid !== undefined) finds.close(t, paid, `They wrote on ${when} that it is paid.`);
     for (const f of openOf(t, space, 'renewal').filter(after))
       if (isCancelled(r, f)) finds.close(t, f, `They wrote on ${when} that it is cancelled.`);
-    for (const f of openOf(t, space, 'delivery').filter(after))
-      if (hasArrived(r, f)) finds.close(t, f, `They wrote on ${when} that it was delivered.`);
+    const delivered = openOf(t, space, 'delivery').filter((f) => after(f) && hasArrived(r, f));
+    const [one] = delivered;
+    if (one && delivered.length === 1) finds.close(t, one, `They wrote on ${when} that it was delivered.`);
   }
   /** A later mail of the owner's own to whom something was promised. True: nothing more is to be looked at for it. */
   #keeps(t: Tx, r: Read, f: Find, judged: boolean | undefined): boolean {
@@ -448,20 +471,24 @@ export class MailLook {
     const { handle = '', askedAt = 0, threadId = '' } = f.fields;
     const answer = await mail.at(a, async (b, c) => {
       const thread = await b.thread(c, threadId, 30);
-      const isIt = (h: Head): boolean =>
-        h.date > askedAt && !h.automatic && (f.kind === 'waits_for_you' ? h.sent : !h.sent);
+      const isIt = (h: Head): boolean => answeredBy(h, f.kind, f.fields);
       const inside = thread.find(isIt);
       if (inside !== undefined) return inside;
       const heads =
         f.kind === 'waits_for_you'
           ? await b.sentTo(c, handle, askedAt, 5)
           : [await b.newestFrom(c, handle, askedAt)];
-      return heads.find((h) => h !== null && h.date > askedAt && !h.automatic) ?? null;
+      return (
+        heads.find((h) => h !== null && isIt(h)) ??
+        [...thread, ...heads].find((h) => h !== null && possibleReply(h, f.kind, f.fields)) ??
+        null
+      );
     });
     store().tx((t) => {
       const current = this.#current(t, a, f);
       if (current === null) return;
       if (answer === null) finds.mark(t, current, { checkedAt: now, failedAt: 0 });
+      else if (possibleReply(answer, f.kind, f.fields)) finds.uncertainReply(t, current);
       else if (f.kind === 'waits_for_you')
         finds.close(t, current, 'You have written to them since.', { answeredMs: answer.date - askedAt });
       else finds.close(t, current, `${f.fields.who ?? 'Somebody'} has written since.`);
@@ -497,7 +524,7 @@ export class MailLook {
 }
 
 // A later mail may itself have gone away. Only a missing conversation ends the find.
-async function optionalMail(read: Promise<Whole>): Promise<Whole | null> {
+export async function optionalMail(read: Promise<Whole>): Promise<Whole | null> {
   try {
     return await read;
   } catch (e) {
@@ -534,12 +561,16 @@ interface Decided {
 /** Without a judge only what is sure counts. A whole bill stands whatever a judge says of it. */
 export function decided({ guesses, verdict }: Pick<Seen, 'guesses' | 'verdict'>): Decided {
   const isWhole = (g: Guess): boolean => g.isSure && g.kind === 'bill';
-  if (verdict === null || !('kinds' in verdict))
+  if (verdict === null || !('kinds' in verdict)) {
+    const first = guesses.find((g) => g.isSure && !isOfPeople(g.kind));
     return {
-      chosen: guesses.filter((g) => g.isSure).map((guess) => ({ guess, line: null })),
+      chosen: guesses
+        .filter((g) => g.isSure && (isOfPeople(g.kind) || g === first))
+        .map((guess) => ({ guess, line: null })),
       isOpen: guesses.some((g) => !isWhole(g)),
       denied: [],
     };
+  }
   const all = guesses.flatMap((guess) => {
     const said = verdict.kinds.find((k) => k.is === guess.kind);
     return said === undefined && !isWhole(guess) ? [] : [{ guess, line: said?.line ?? null }];

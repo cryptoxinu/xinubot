@@ -14,14 +14,21 @@ const isAble = (f: Find, able: Able, { act }: NoticedChoice): boolean =>
     (act === 'draft'
       ? able.draft && f.fields.threadId !== undefined
       : act === 'hold'
-        ? able.hold
+        ? able.hold && (f.kind !== 'change' || f.fields.proposal !== undefined)
         : able.remind));
 export const KIND_OF: Readonly<Record<NoticedAct, 'draft' | 'reminder' | 'hold' | null>> = {
   ...{ draft: 'draft', remind: 'reminder', hold: 'hold', done: null },
 };
 /** Two on the card and the rest behind it. When the first cannot be done, what stood behind moves up. */
 export function choicesOf(f: Find, able: Able): { choices: NoticedChoice[]; extra: NoticedChoice[] } {
+  if (f.kind === 'repeat' && f.prepared.length) return { choices: [], extra: [] };
   const { choices, extra } = OFFERS[f.kind];
+  if (f.kind === 'change') {
+    const repairs = (f.fields.repairs ?? []).filter(
+      (r) => able[r.act] && !f.prepared.some((p) => p.line === r.line && p.hold?.state !== 'gone'),
+    );
+    return { choices: [...choices], extra: repairs.map(({ act, line, label }) => ({ act, line, label })) };
+  }
   const all = [...choices, ...extra].filter((c) => isAble(f, able, c));
   const done = all.filter((c) => c.act === 'done');
   const rest = all.filter((c) => c.act !== 'done');

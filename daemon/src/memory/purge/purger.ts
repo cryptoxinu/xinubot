@@ -49,7 +49,7 @@ import {
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { withoutKnown } from '../wanted.ts';
-import { saidBesides } from '../../bots/import/brought.ts';
+import { bringBackReplaced, saidBesides } from '../../bots/import/brought.ts';
 import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
 import {
   accountsIn,
@@ -123,7 +123,7 @@ export interface PurgerParts {
   engine: () => EngineControl | null;
   states: () => ActionStates;
   actions: () => ActionPurge;
-  others: Omit<Others, 'action' | 'newFact' | 'now'> & {
+  others: Omit<Others, 'action' | 'restoreFacts'> & {
     told: (t: Tx, o: { tombstoneId: string; things: number }) => void;
   };
   revocations: () => RevocationLedger | null;
@@ -236,8 +236,8 @@ export class DataPurger implements Purger {
     this.#rows = rowPlaces({
       ...p.others,
       action: (t, id, tombstoneId) => void p.actions().blank(t, id, tombstoneId),
-      newFact: () => p.newId('fct'),
-      now: () => p.clock.now(),
+      restoreFacts: (t, held, tombstoneId) =>
+        bringBackReplaced(t, held, { tombstoneId, newId: () => p.newId('fct'), now: p.clock.now() }),
     });
   }
 
