@@ -1,5 +1,5 @@
 import SwiftUI
-import XinuSync
+import XinuCompat
 
 struct TodayChoices: View {
   let day: MacDay
