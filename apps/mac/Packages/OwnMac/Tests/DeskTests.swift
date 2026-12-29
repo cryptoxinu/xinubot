@@ -1,5 +1,4 @@
 import CoreGraphics
-import CryptoKit
 import Foundation
 import HelperTestSupport
 import ImageIO
@@ -12,6 +11,7 @@ import Testing
 @MainActor final class FakeScreen: GuestScreen {
   var mark: UInt64? = 1
   var grey: CGFloat = 0.2
+  var caret = false
   private(set) var draws = 0
   private(set) var steps: [ScreenStep] = []
   private(set) var isClosed = false
@@ -31,6 +31,10 @@ import Testing
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
     context?.setFillColor(gray: grey, alpha: 1)
     context?.fill(CGRect(x: 0, y: 0, width: 1440, height: 900))
+    if caret {
+      context?.setFillColor(gray: 0, alpha: 1)
+      context?.fill(CGRect(x: 90, y: 815, width: 2, height: 16))
+    }
     return context?.makeImage()
   }
   func take(_ step: ScreenStep) { steps.append(step) }
@@ -632,7 +636,10 @@ private func size(of jpeg: Data) -> CGSize? {
       ref: 1, role: "text", label: "$10", x: 80, y: 60, width: 45, height: 18)
     let seen = InsideSight(
       number: 1, app: app, window: "Order", elements: [buy, price], isCut: false)
-    let form = InsideSight(number: 1, app: app, window: "Order", elements: [price], isCut: false)
+    let photo = InsideElement(
+      ref: 2, role: "image", label: "", x: 200, y: 80, width: 96, height: 64)
+    let form = InsideSight(
+      number: 1, app: app, window: "Order", elements: [price, photo], isCut: false)
     let live = Kept(form)
     let aim = InsideAim(element: buy, app: "Notes", window: "Order")
     lab.machine.inside = { ask in
@@ -648,25 +655,63 @@ private func size(of jpeg: Data) -> CGSize? {
     }
     _ = await lab.ask(.bot(gen: 0, ask: .sight))
     let preview = await lab.ask(.bot(gen: 0, ask: .confirm(sight: 1, ref: 3)))
-    guard case .says(.sight(let shown)) = preview, let picture = shown.picture else {
-      Issue.record("No preview")
+    guard case .says(.sight(let shown)) = preview, let digest = shown.regionDigest else {
+      Issue.record("No content digest")
       return
     }
     var act = press("Buy")
     act.approved = form
+    act.regionDigest = digest
     let before = lab.machine.written.count
     var changed = form
     changed.elements[0].label = "$100"
     live.value = changed
     #expect(await lab.ask(.bot(gen: 0, ask: .act(act))) == .refused(.conflict))
     live.value = form
-    act.regionDigest = SHA256.hash(data: picture).map { String(format: "%02x", $0) }.joined()
-    lab.screen?.change()
-    #expect(await lab.ask(.bot(gen: 0, ask: .act(act))) == .refused(.conflict))
-    #expect(lab.screen?.steps.isEmpty == true)
-    act.regionDigest = nil
+    lab.screen?.caret = true
     #expect(await lab.ask(.bot(gen: 0, ask: .act(act))) == .says(.aimed(aim)))
-    #expect(lab.machine.written.count == before + 3)
+    #expect(lab.machine.written.count == before + 2)
+    #expect(lab.screen?.steps.count == 3)
+    lab.screen?.change()
+    let result = Kept<DeskAnswer?>(nil)
+    lab.desk.take(.bot(gen: 0, ask: .act(act))) { result.value = $0 }
+    await lab.inTime { result.value != nil }
+    #expect(result.value == .refused(.conflict))
+    #expect(lab.machine.written.count > before + 3)
+    #expect(lab.screen?.steps.count == 3)
+  }
+
+  @Test func blinkingCaretRepeatsTheWholeCheckBeforeOneClick() async {
+    let app = InsideProgram(id: "example.notes", name: "Notes", isRunning: true)
+    let buy = button("Buy")
+    let form = InsideSight(number: 1, app: app, window: "Order", elements: [buy], isCut: true)
+    let aim = InsideAim(element: buy, app: "Notes", window: "Order")
+    let checks = Kept(0)
+    lab.machine.inside = { [weak lab] ask in
+      switch ask {
+      case .sight, .confirm: return .sight(form)
+      case .front: return .front(app: "Notes", isSecret: false)
+      case .check:
+        checks.value += 1
+        lab?.screen?.caret = checks.value == 1
+        return .checked(form, aim)
+      default: return .refused(.invalid)
+      }
+    }
+    _ = await lab.ask(.bot(gen: 0, ask: .sight))
+    let preview = await lab.ask(.bot(gen: 0, ask: .confirm(sight: 1, ref: 3)))
+    guard case .says(.sight(let shown)) = preview, let digest = shown.regionDigest else {
+      Issue.record("No region digest")
+      return
+    }
+    var act = press("Buy")
+    act.approved = form
+    act.regionDigest = digest
+    let result = Kept<DeskAnswer?>(nil)
+    lab.desk.take(.bot(gen: 0, ask: .act(act))) { result.value = $0 }
+    await lab.inTime { result.value != nil }
+    #expect(result.value == .says(.aimed(aim)))
+    #expect(checks.value == 2)
     #expect(lab.screen?.steps.count == 3)
   }
 

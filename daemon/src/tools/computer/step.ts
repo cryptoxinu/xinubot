@@ -95,7 +95,7 @@ const NAMED: Readonly<Record<string, string>> = {
 const MOST_KEYS = 5;
 const PUSH = new Set(['button', 'menu item', 'image']);
 export const pictureOnly = (e: VmElement | null): boolean =>
-  e === null || e.role === 'image' || (PUSH.has(e.role) && !e.label.trim());
+  e === null || (PUSH.has(e.role) && !e.label.trim());
 
 /** `cmd+shift+s` as the web names those keys. */
 export function keysIn(text: string): string[] {

@@ -229,6 +229,13 @@ export function answerOf(c: Case): OrderAnswer {
   if (c.a.desktopRead === true && c.a.target['kind'] === 'pay' && pays === undefined) return NOT;
   // It is an order of this work: an older one of the talk only says what "it" is.
   if (!said.some((m) => m.isHere && m.id === own.message)) return NOT;
+  const program = c.a.target['pictureWork'];
+  if (
+    c.a.desktopRead === true &&
+    typeof program === 'string' &&
+    !said.some((m) => m.isHere && stands(m.text, program))
+  )
+    return NOT;
   const words = wordsOf(said);
   // "Yes, do that": whom the bot had named to them. An address counts only in their own words or by a person they know.
   const agreed =

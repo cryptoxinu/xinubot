@@ -469,8 +469,13 @@ import MacCore
       let item = sight?.elements.first { $0.ref == ref }
       let center = item.map { ScreenPoint(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2) }
       form.picture = nil
-      if await inFront().isSecret == false, let x = center?.x ?? x, let y = center?.y ?? y {
-        form.picture = region(ScreenPoint(x: x, y: y))
+      form.regionDigest = nil
+      if await inFront().isSecret == false, let x = center?.x ?? x, let y = center?.y ?? y,
+        let image = open()?.draw()
+      {
+        let point = ScreenPoint(x: x, y: y)
+        form.picture = region(point, in: image)
+        form.regionDigest = digest(form, at: item, point: point, in: image, preview: form.picture)
       }
       return .says(.sight(form))
     case .programs: return await inside(.programs)
@@ -513,8 +518,40 @@ import MacCore
     return Jpeg.pack(part, longest: 21, quality: 0.8)
   }
 
-  private func region(_ center: ScreenPoint) -> Data? {
-    guard let image = open()?.draw() else { return nil }
+  /// An unnamed picture smaller than this on either side is an icon or avatar.
+  private static let contentSide = 64.0
+
+  private func digest(
+    _ form: InsideSight, at control: InsideElement?, point: ScreenPoint, in image: CGImage,
+    preview: Data? = nil
+  ) -> String? {
+    var hash = SHA256()
+    if form.isCut || control == nil
+      || (["button", "menu item", "image"].contains(control?.role ?? "")
+        && control?.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true)
+    {
+      guard let picture = preview ?? region(point, in: image) else { return nil }
+      hash.update(data: picture)
+    } else {
+      let pictures = form.elements.filter {
+        $0.role == "image" && $0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          && min($0.width, $0.height) >= Self.contentSide
+      }
+      guard !pictures.isEmpty else { return nil }
+      let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+      for item in pictures {
+        let rect = CGRect(x: item.x, y: item.y, width: item.width, height: item.height)
+          .intersection(bounds)
+        guard !rect.isEmpty, let crop = image.cropping(to: rect),
+          let bytes = Jpeg.pack(crop, longest: max(crop.width, crop.height), quality: 0.9)
+        else { return nil }
+        hash.update(data: bytes)
+      }
+    }
+    return hash.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+
+  private func region(_ center: ScreenPoint, in image: CGImage) -> Data? {
     let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
     let width = InsideElement.regionWidth
     let height = InsideElement.regionHeight
@@ -563,7 +600,10 @@ import MacCore
 
   /// A single guest request reads the entire form and hit-tests. Only this actor has the
   /// VM framebuffer and input device. From the final comparison to input there is no suspension.
-  private func commit(_ given: BotAct, approved: InsideSight, until: Int, unless cut: Int) async
+  private func commit(
+    _ given: BotAct, approved: InsideSight, until: Int, unless cut: Int, retries: Int = 3,
+    retryUntil: Int? = nil
+  ) async
     -> DeskAnswer
   {
     guard let sight, approved.number == sight.number, approved.app == sight.app,
@@ -583,12 +623,14 @@ import MacCore
       act.doing = .click(.left, count: 1)
     default: return .refused(.invalid)
     }
-    let answer = await inside(.check(act), by: until)
+    let answer = await inside(.check(act), by: retryUntil ?? until)
     guard case .says(.checked(let live, let aim)) = answer else {
+      if retryUntil != nil, case .refused(.timeout) = answer { return .refused(.conflict) }
       if case .refused = answer { return answer }
       return .refused(.conflict)
     }
-    guard cut == cuts, !isFrozen, self.sight?.number == approved.number, approved.matches(live),
+    guard cut == cuts, !isFrozen, clock.millis() < (retryUntil ?? until),
+      self.sight?.number == approved.number, approved.matches(live),
       aim.app == approved.app?.name, aim.window == approved.window,
       let point = act.place(as: aim, on: Self.size), let screen = open()
     else { return .refused(.conflict) }
@@ -603,10 +645,21 @@ import MacCore
       guard aim.element == nil, act.regionDigest != nil else { return .refused(.conflict) }
     case nil: return .refused(.invalid)
     }
-    if let digest = act.regionDigest {
-      guard let picture = region(point),
-        SHA256.hash(data: picture).map({ String(format: "%02x", $0) }).joined() == digest
+    if let expected = act.regionDigest {
+      guard let image = screen.draw(),
+        let actual = digest(live, at: aim.element, point: point, in: image)
       else { return .refused(.conflict) }
+      if actual != expected {
+        // A caret may be in the other phase. Never reuse a hit across the wait.
+        let end = retryUntil ?? min(until, clock.millis() + 1500)
+        guard retries > 0, seconds(until: end) > 0.35,
+          (try? await clock.sleep(seconds: 0.35)) != nil,
+          cut == cuts, !isFrozen, clock.millis() < end
+        else { return .refused(.conflict) }
+        return await commit(
+          given, approved: approved, until: until, unless: cut,
+          retries: retries - 1, retryUntil: end)
+      }
     }
     var next = hands
     var steps: [ScreenStep] = []

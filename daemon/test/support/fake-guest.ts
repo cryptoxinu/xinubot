@@ -264,11 +264,16 @@ export class FakeGuest implements Helper {
         if (confirm !== undefined) {
           this.confirmations++;
           const { app, window } = this.front;
+          const elements = structuredClone(this.#fields(confirm.ref));
+          const content = elements.some(
+            (e) => e.role === 'image' && !e.label && Math.min(e.width, e.height) >= 64,
+          );
           return {
             number: this.#looks,
             app,
             window,
-            elements: structuredClone(this.#fields(confirm.ref)),
+            elements,
+            ...(content ? { regionDigest: wholeOf(Buffer.from(this.preview, 'base64')).sha256 } : {}),
             picture: this.preview,
             cut: false,
           } as unknown as Json;

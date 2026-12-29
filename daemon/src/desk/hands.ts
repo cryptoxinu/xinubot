@@ -71,7 +71,7 @@ interface AtWork {
   seen: Seen | null;
   progress: Progress;
   baseline?: Promise<unknown>;
-  /** The guarded programs that the owner has let it use. */
+  /** Programs approved for guarded use or, for other apps, ordinary picture clicks. */
   allowed: Set<string>;
 }
 
@@ -115,6 +115,9 @@ export class Hands {
   /** Whether the owner has to be asked before this run uses the program. */
   asksFor(runId: string, program: string): boolean {
     return isGuarded(program) && this.#allowed(runId)?.has(program.toLowerCase()) !== true;
+  }
+  allowsPictures(runId: string, program: string): boolean {
+    return !isGuarded(program) && this.#allowed(runId)?.has(program.toLowerCase()) === true;
   }
   allow(runId: string, program: string): void {
     this.#allowed(runId)?.add(program.toLowerCase());

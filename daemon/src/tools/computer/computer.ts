@@ -22,7 +22,7 @@ import { nameInWorkspace } from '../files/parts.ts';
 import { requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
-import { readAction, readSend, type MailHeaders } from './send.ts';
+import { contentPicture, readAction, readSend, type MailHeaders } from './send.ts';
 import { ACT, type ActArgs, type Outside, type Step, stepOf, pictureOnly } from './step.ts';
 
 export const COMPUTER_TOOL = 'computer';
@@ -130,7 +130,7 @@ export function computerTool(p: ComputerToolParts): Tool {
   // -- What the owner is asked about
 
   // An approval can outlive the lease. Its evidence belongs to this look alone.
-  const approvedForms = new WeakMap<VmSight, { form: VmSight; control: string }>();
+  const approvedForms = new WeakMap<VmSight, { form: VmSight; control: string; stepId: string }>();
   const identity = (step: Step): string =>
     JSON.stringify([step.element?.ref, step.target?.x, step.target?.y, step.words]);
   const formOf = (who: Caller, step: Step, sight: number): Promise<VmSight> =>
@@ -149,14 +149,16 @@ export function computerTool(p: ComputerToolParts): Tool {
   ): Promise<{ form: VmSight; weight: Weight | null | undefined }> {
     const { runId, bot, space, threadId, stepId } = ctx;
     const form = await formOf(whoOf(ctx), step, seen.sight.number);
-    const visual = pictureOnly(step.element) || form.cut || form.elements.some((e) => e.role === 'image');
-    if (visual) {
+    if (pictureOnly(step.element) || form.cut) {
       if (!form.picture) throw new XinuError('conflict', 'look again: the control has no picture');
-      form.regionDigest = createHash('sha256').update(Buffer.from(form.picture, 'base64')).digest('hex');
+      form.regionDigest ??= createHash('sha256').update(Buffer.from(form.picture, 'base64')).digest('hex');
+    } else if (form.elements.some(contentPicture) && (!form.regionDigest || !form.picture)) {
+      throw new XinuError('conflict', 'look again: the picture could not be checked');
     }
     if (
       form.number !== seen.sight.number ||
       form.app?.id !== seen.sight.app?.id ||
+      form.app?.name !== seen.sight.app?.name ||
       form.window !== seen.sight.window
     )
       throw new XinuError('conflict', 'look again: the window changed');
@@ -209,14 +211,44 @@ export function computerTool(p: ComputerToolParts): Tool {
     step: Step,
     args: ActArgs,
     space: string,
-    weight?: Weight,
+    weight: Weight | null | undefined,
   ): Commit => {
     const { app, window } = form;
     const program = app?.id ?? '';
+    if (
+      weight === null &&
+      app?.name.trim() &&
+      program.trim() &&
+      !isGuarded(program) &&
+      isOwnMac(idOf(space)) &&
+      step.acts[0]?.kind === 'click' &&
+      form.picture
+    ) {
+      return {
+        program,
+        desktopRead: true,
+        target: {
+          app: program,
+          nodeId: idOf(space),
+          recipients: [],
+          attachments: [],
+          deletes: [],
+          control: step.words.slice(0, 500),
+          view: viewOf(form),
+          screenPicture: form.picture,
+          pictureWork: app.name,
+        },
+        payload: new TextEncoder().encode(
+          `In ${app.name}, ${JSON.stringify(window)}: ${step.words}. Allow ordinary picture clicks in this program for this task. Each click is still checked for actions like sending or paying.`,
+        ),
+      };
+    }
     const details: Outside = args.outside ?? {
       kind: weight ?? 'agree',
       what:
-        weight === undefined ? 'Check this action before it goes ahead' : `This step ${WEIGHT_WORDS[weight]}`,
+        weight === null || weight === undefined
+          ? 'Check this action before it goes ahead'
+          : `This step ${WEIGHT_WORDS[weight]}`,
     };
     const { kind, what, to = [], account, attachments = [], text } = details;
     const values = form.elements
@@ -227,7 +259,7 @@ export function computerTool(p: ComputerToolParts): Tool {
     const desktopRead =
       headers !== null ||
       (isOwnMac(idOf(space)) &&
-        (args.outside !== undefined || weight !== undefined) &&
+        (args.outside !== undefined || (weight !== null && weight !== undefined)) &&
         readAction(seen, form, step, details));
     const from = headers?.from ?? account;
     const missing: string[] = [];
@@ -348,8 +380,9 @@ export function computerTool(p: ComputerToolParts): Tool {
     if (args.step === 'type' && step.element?.states.includes('secret')) return undone(ctx, SECRET);
     if (hands.isInVain(ctx.runId, step.words))
       return undone(ctx, 'this step changed nothing twice: take another way');
-    const proof = ctx.approved === undefined ? undefined : approvedForms.get(seen.sight);
-    const approved = proof?.form;
+    const proof = approvedForms.get(seen.sight);
+    // A later ordinary picture click still rechecks the precise picture the reader classified.
+    const approved = ctx.approved !== undefined || proof?.stepId === ctx.stepId ? proof?.form : undefined;
     if (ctx.approved !== undefined) {
       const signed = ctx.approved.target;
       if (
@@ -399,7 +432,11 @@ export function computerTool(p: ComputerToolParts): Tool {
       const now = await shows(ctx, await hands.see(who), { facts: { done: false, why: whyNot(e) } });
       return { ...now, isError: true, applied: false };
     }
-    if (ctx.approved !== undefined) hands.allow(ctx.runId, program);
+    if (
+      ctx.approved !== undefined &&
+      (isGuarded(program) || ctx.approved.target['pictureWork'] !== undefined)
+    )
+      hands.allow(ctx.runId, program);
     const after = await seenAfter(() => hands.after(who, step.words));
     if (after === null) {
       hands.forget(ctx.runId);
@@ -594,10 +631,16 @@ export function computerTool(p: ComputerToolParts): Tool {
       plans.delete(seen.sight);
       const { form, weight } =
         plan?.id === ctx.stepId ? plan.prepared : await prepare(ctx, seen, step, given);
-      if (weight === null) return own;
+      if (weight === null && !pictureOnly(step.element)) return own;
       const evidence = { ...form };
       delete evidence.picture;
-      approvedForms.set(seen.sight, { form: evidence, control: identity(step) });
+      approvedForms.set(seen.sight, { form: evidence, control: identity(step), stepId: ctx.stepId });
+      if (
+        weight === null &&
+        step.acts[0]?.kind === 'click' &&
+        hands.allowsPictures(ctx.runId, form.app?.id ?? '')
+      )
+        return own;
       return factsOf(commitOf(seen.sight, form, step, given, ctx.space, weight), ctx.space);
     },
 
@@ -647,7 +690,8 @@ interface Commit {
   desktopRead?: true;
   program: string;
   windowText?: string;
-  target: DesktopCommit & MailHeaders & { view?: string; kind?: Weight; screenPicture?: string };
+  target: DesktopCommit &
+    MailHeaders & { view?: string; kind?: Weight; screenPicture?: string; pictureWork?: string };
   payload: Uint8Array;
 }
 

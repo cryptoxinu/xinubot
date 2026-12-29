@@ -63,10 +63,11 @@ function around({ elements, app, window }: VmSight, element: VmElement | null): 
 }
 const far = (a: VmElement, b: VmElement): number => Math.abs(a.y - b.y) + Math.abs(a.x - b.x) / 4;
 
-/** One question about one step, without tools and without the conversation. The same step in the same window is asked once. */
+/** One question about one step, without tools and without the conversation. Only a named control can be recognised on another look. */
 export function pressReader(p: WriterParts): ReadPress {
   const visits = new WeakMap<object, Map<string, Promise<Weight | null | undefined>>>();
   return (press, signal) => {
+    if (press.pictureOnly) return classify(press, signal);
     const known = visits.get(press.visit) ?? new Map<string, Promise<Weight | null | undefined>>();
     visits.set(press.visit, known);
     const previous = known.get(press.control);
@@ -89,8 +90,7 @@ export function pressReader(p: WriterParts): ReadPress {
       ...{ maxOutputTokens: MOST_OUTPUT, ms: MOST_MS },
     };
     const answer = await inTime(p, of, order, signal);
-    const weight = answer === null ? undefined : weightIn(answer);
-    return weight === null && press.pictureOnly ? undefined : weight;
+    return answer === null ? undefined : weightIn(answer);
   }
 }
 

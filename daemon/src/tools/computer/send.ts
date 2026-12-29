@@ -7,6 +7,11 @@ export interface MailHeaders {
   from?: string;
 }
 
+/** Same point measure as GuestDesk. Small unnamed images decorate the form. */
+const CONTENT_SIDE = 64;
+export const contentPicture = (e: VmElement): boolean =>
+  e.role === 'image' && !e.label.trim() && Math.min(e.width, e.height) >= CONTENT_SIDE;
+
 /** Only a complete form at this control can stand in for the owner's second look. */
 function readable(seen: VmSight, form: VmSight, step: Step): boolean {
   return (
@@ -59,6 +64,7 @@ export function readSend(seen: VmSight, form: VmSight, step: Step, details: Outs
   const fields: VmElement[] = [];
   for (const e of form.elements) {
     if (e.role === 'button' || e.role === 'text') continue;
+    if (e.role === 'image' && !e.label.trim() && !e.value && !contentPicture(e)) continue;
     const name = e.label.trim().replace(/:$/, '').trimEnd().toLowerCase();
     if (e.role === 'field' && name === 'subject') {
       if (headers.subject !== undefined) return null;

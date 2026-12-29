@@ -216,7 +216,7 @@ export interface StoredFacts extends EffectFacts {
   ownRecords?: string[];
   /** The bundle ids touched: the target, the window under the pointer and the key window. */
   apps?: string[];
-  /** The guest identified the act and its destination in this control’s form. */
+  /** The guest identified the act and destination, or the program for ordinary picture clicks. */
   desktopRead?: true;
   /** Only an exact `false` says that nothing in the app shares or sends (R-271). */
   canShare?: boolean;

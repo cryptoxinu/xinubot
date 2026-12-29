@@ -38,7 +38,12 @@ interface Lab {
 async function lab(
   t: TestContext,
   plays: Play[],
-  o: { isOpen?: boolean; weight?: string; order?: (body: string) => Turn; hold?: () => Promise<void> } = {},
+  o: {
+    isOpen?: boolean;
+    weight?: string | ((step: string) => string);
+    order?: (body: string) => Turn;
+    hold?: () => Promise<void>;
+  } = {},
 ): Promise<Lab> {
   const vm = new VmHost();
   vm.about = { guestSpace: 'personal', guestOs: '27.0' };
@@ -61,7 +66,8 @@ async function lab(
       if (step !== undefined) {
         read.push(step);
         if (o.weight === 'slow') return { events: [{ stall_ms: 15000 }, { text: '{"does":"nothing"}' }] };
-        return says(JSON.stringify({ does: step.startsWith('type ') ? 'nothing' : (o.weight ?? 'nothing') }));
+        const weight = typeof o.weight === 'function' ? o.weight(step) : o.weight;
+        return says(JSON.stringify({ does: step.startsWith('type ') ? 'nothing' : (weight ?? 'nothing') }));
       }
       if (seen.model === BACKGROUND && o.order !== undefined) {
         const body = said(seen);
@@ -73,6 +79,7 @@ async function lab(
     {
       sees: true,
       background: o.order !== undefined,
+      backgroundSees: true,
       tools: [hold],
       fixtures: { ...vm.fixtures, ...guest.fixtures },
       swap: (m, folder) =>
@@ -586,6 +593,7 @@ for (const how of [
     const things = guest.front.things;
     things[1]!.value = TEXT;
     if (mail) {
+      things.push(thing('image', '', { width: 36, height: 36 }));
       things.splice(
         1,
         0,
@@ -643,7 +651,7 @@ for (const which of ['recipient', 'price', 'image']) {
       thing('field', 'Recipient', { value: 'Anna' }),
       thing('text', '$10'),
       thing('button', 'Buy'),
-      thing('image', 'Item'),
+      thing('image', '', { width: 96, height: 64 }),
     ];
     guest.beforeInput = () => {
       if (which === 'image') guest.preview = jpeg('another');
@@ -692,21 +700,73 @@ test('hands.reader: outside words cannot order a press, the reader gets the pict
   assert.equal(said(request).split('<owner_order>').length, 2);
   assert.ok(request.blocks.some((b) => b.type === 'image'));
 });
-test('hands.unknown: a picture alone cannot be cleared by nothing', async (t) => {
-  const x = await lab(t, [
-    () => mac('see'),
-    () => mac('act', { step: 'click', x: 500, y: 400 }),
-    () => says('Done.'),
-  ]);
+test('hands.unknown: one card for ten ordinary canvas clicks, then a separate decision for a send', async (t) => {
+  let presses = 0;
+  const x = await lab(
+    t,
+    [
+      () => mac('see'),
+      ...Array.from({ length: 10 }, (_, n) => () => mac('act', { step: 'click', x: 500 + n, y: 400 })),
+      () => mac('act', { step: 'click', x: 500, y: 400 }),
+      () => says('Done.'),
+    ],
+    { weight: () => (++presses === 11 ? 'send' : 'nothing') },
+  );
   const { guest, d } = x;
   guest.front.things = [thing('button', 'Back'), thing('button', 'Next'), thing('field', 'Name')];
+  guest.does = () => {
+    guest.front.things[2]!.value = String(guest.steps.length);
+  };
   const { runId } = await d.phone.send(await d.thread(), 'Use the picture.');
   assert.ok(typeof runId === 'string');
   await reachesDesktop(x);
   assert.equal(await d.settled(runId), 'needs_owner');
   assert.deepEqual(guest.steps, []);
   assert.equal(d.rows("SELECT id FROM cards WHERE kind='approval'").length, 1);
+  await d.approve();
+  assert.equal(await d.settled(runId), 'needs_owner');
+  assert.equal(guest.steps.length, 10);
+  assert.equal(x.read.length, 11);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind='approval'").length, 2);
 });
+
+for (const named of [true, false]) {
+  test(`hands.picture: ordinary first click when the owner ${named ? 'names' : 'omits'} the program`, async (t) => {
+    const wasOpen = LOCK.open;
+    const { OpenApp } = await import('../../support/open-app.ts');
+    LOCK.open = true;
+    t.after(() => {
+      LOCK.open = wasOpen;
+    });
+    const questions: string[] = [];
+    const x = await lab(
+      t,
+      [() => mac('see'), () => mac('act', { step: 'click', x: 500, y: 400 }), () => says('Done.')],
+      {
+        order(body) {
+          questions.push(body);
+          const message = /id: (\S+) \(new\)/.exec(body)?.[1] ?? '';
+          return says(JSON.stringify({ ordered: 'yes', message, receivers: [], time: 'now', is_set: false }));
+        },
+      },
+    );
+    const { guest, d } = x;
+    guest.front.things = [thing('button', 'Back'), thing('button', 'Next'), thing('field', 'Name')];
+    const app = new OpenApp(d.phone, () => d.host.clock.now());
+    await app.open();
+    const { runId } = await app.say(
+      await d.thread(),
+      named ? 'Select the drawing in TextEdit.' : 'Select the drawing.',
+    );
+    assert.ok(typeof runId === 'string');
+    await reachesDesktop(x);
+    assert.equal(await d.settled(runId), named ? 'succeeded' : 'needs_owner');
+    assert.equal(questions.length, 1);
+    assert.match(questions[0]!, /pictureWork/);
+    assert.deepEqual(guest.steps, named ? ['click'] : []);
+    assert.equal(d.rows("SELECT id FROM cards WHERE kind='approval'").length, named ? 0 : 1);
+  });
+}
 for (const kind of ['delete', 'agree', 'sign_in', 'post', 'pay']) {
   test(`hands.order_all: the owner reader sees what and where for ${kind}`, async (t) => {
     const wasOpen = LOCK.open;
@@ -729,6 +789,8 @@ for (const kind of ['delete', 'agree', 'sign_in', 'post', 'pay']) {
       thing('text', 'Blue notebook'),
       thing('button', 'Confirm'),
       thing('button', 'Cancel'),
+      thing('image', '', { width: 32, height: 32 }),
+      thing('image', 'Profile', { width: 96, height: 96 }),
       ...(kind === 'post' ? [thing('text area', 'Body', { value: TEXT })] : []),
     ];
     const app = new OpenApp(d.phone, () => d.host.clock.now());

@@ -110,7 +110,8 @@ extension VmSight {
   public init(_ sight: InsideSight) {
     self.init(
       number: sight.number, app: sight.app.map(VmProgram.init), window: sight.window,
-      elements: sight.elements.map(VmElement.init), picture: sight.picture?.base64EncodedString(),
+      elements: sight.elements.map(VmElement.init), regionDigest: sight.regionDigest,
+      picture: sight.picture?.base64EncodedString(),
       cut: sight.isCut)
   }
 }

@@ -172,6 +172,7 @@ export async function wholeDaemon(
     background?: boolean;
     /** The model `main` can see pictures. */
     sees?: true;
+    backgroundSees?: true;
     /** `turns` answers also what is asked about an answer that may turn the order down. */
     judge?: true;
     /** `turns` answers also what the finders ask about new mail. */
@@ -292,7 +293,9 @@ export async function wholeDaemon(
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
     ...{ ...main, provider: 'fake', model },
     capabilities:
-      o.sees === true && model === 'main' ? ['cache' as const, 'images' as const] : ['cache' as const],
+      (model === 'main' ? o.sees : o.backgroundSees) === true
+        ? ['cache' as const, 'images' as const]
+        : ['cache' as const],
   }));
   const script = new ScriptedProvider(
     {

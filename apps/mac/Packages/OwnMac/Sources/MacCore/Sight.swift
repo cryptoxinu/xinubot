@@ -69,6 +69,8 @@ public struct InsideSight: Codable, Equatable, Sendable {
   /// There was more than fits.
   public var isCut: Bool
   public var picture: Data?
+  /// Filled by the VM host from the frame used for confirmation.
+  public var regionDigest: String?
 
   public init(
     number: Int, app: InsideProgram?, window: String, elements: [InsideElement], isCut: Bool
