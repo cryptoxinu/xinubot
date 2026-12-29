@@ -5,6 +5,7 @@ import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { readAction } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
+import { isLockOn } from '../unlock/settings.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -185,6 +186,8 @@ export class StoredPolicy implements Policy, OwnerOrder {
   /** The question to a model has what is left of the time. Without an answer in it the act is judged as one that nobody read. */
   async #inTime(until: number, { p, keys }: Prepared): Promise<AsRead> {
     const { clock } = this.#o;
+    // Without the lock the original reader has its own eight seconds after preparation.
+    if (!this.#o.store().readTx(isLockOn)) return this.#asOrdered(p, keys);
     const late = new Error('the order was not read in time');
     try {
       return await withDeadline(clock, until - clock.elapsed(), this.#asOrdered(p, keys), () => late);
