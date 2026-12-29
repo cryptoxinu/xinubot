@@ -3,6 +3,7 @@ import type {
   MessageBlock,
   Operation,
   QuestionCard,
+  VaultEdgeRequest,
   VaultForgetAnswer,
   VaultPutBackAnswer,
   VaultPutBackRequest,
@@ -16,7 +17,7 @@ import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
-import { type TextRange, placesOf, without } from '../../vault/chip.ts';
+import { type TextRange, placesOf, settledIn, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { tellOwnAgain, tellReplaced } from '../../vault/replaced.ts';
 import {
@@ -29,6 +30,7 @@ import {
   mustShow,
   noteKept,
   putBack,
+  readAs,
   readTake,
   sinceOf,
   sourceId,
@@ -256,6 +258,32 @@ export function mountVault(p: Parts): void {
       const threadId = threadIn(t, source, c.deviceId);
       const used = useOffered(t, item, source, { audit: h().port('audit'), clock: h().clock });
       tellReplaced(t, { source, threadId, items: [used] });
+      p.devices.ownerActed(t, c.deviceId);
+      return { status: 200, response: { threadId } };
+    },
+    present: () => ({}),
+  });
+
+  mount<RouteInput<VaultEdgeRequest>, { threadId: string }>('POST /vault/items/{id}/edge', {
+    handle(t, { params, body }, c) {
+      const item = params['id'] ?? '';
+      const source = sourceOf(body);
+      const threadId = threadIn(t, source, c.deviceId);
+      readAs(t, item, source, body.reads, { audit: h().port('audit'), clock: h().clock });
+      // The bot that reads the message has nothing to ask about it any more.
+      if ('messageId' in source) {
+        const { blocks } = ownMessage(t, source.messageId, c.deviceId);
+        const next = blocks.map((b) =>
+          b.type === 'text' && b.ranges !== undefined ? { ...b, ...settledIn(b.text, b.ranges, item) } : b,
+        );
+        t.rewriteMessage(source.messageId, next);
+      } else {
+        const card = visibleCard(t, source.cardId, c.deviceId);
+        if (card.kind === 'question') {
+          const { text, ranges } = settledIn(card.body.answer ?? '', card.body.answerRanges ?? [], item);
+          t.updateCard(card.id, { body: { ...card.body, answer: text, answerRanges: ranges } });
+        }
+      }
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { threadId } };
     },

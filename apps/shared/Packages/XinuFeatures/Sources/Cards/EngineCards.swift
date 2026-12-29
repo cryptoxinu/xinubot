@@ -520,6 +520,12 @@ public enum NoticeModule: CardModule {
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
     case .vaultItem: return place.id.map { open(VaultItemSheet.route($0)) }
+    case .wiki:
+      guard case .string(let space)? = place.values?["space"] else { return nil }
+      guard case .string(let page)? = place.values?["page"] else {
+        return open(WikiSurface.route(space))
+      }
+      return open(WikiPageSurface.route(page, in: space))
     // Their pages come with the lane of the PIN. Until then the notice has no button, and says so.
     case .closedRequests, .attempts, .routines, .unknown: return nil
     }

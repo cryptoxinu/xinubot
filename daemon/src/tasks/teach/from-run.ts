@@ -8,6 +8,7 @@ import type { Day } from '../../memory/dates.ts';
 import { siteKey } from '../../policy/named-sites.ts';
 import type { BlobStore } from '../../store/index.ts';
 import { BROWSER_TOOL } from '../../tools/browser/browser-tool.ts';
+import { HEALTH_RUN } from '../../tools/labels.ts';
 import type { StoredCall } from '../../tools/stored.ts';
 import { FETCH_TOOL } from '../../tools/web/fetch-tool.ts';
 import { citedIn } from '../../web/results.ts';
@@ -116,7 +117,7 @@ export function didBefore(r: Reader, blobs: Blobs, threadId: string, messageId: 
   const runs = r
     .prepare(
       `SELECT x.id FROM runs x WHERE x.thread_id = ?1 AND x.source = 'owner' AND x.parent_id IS NULL
-         AND x.automation IS NULL AND x.state = 'succeeded'
+         AND x.automation IS NULL AND x.state = 'succeeded' AND NOT ${HEALTH_RUN('x.id')}
          AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = x.id AND m.n > ${atReset('?1')}
            AND m.n < (SELECT n FROM messages WHERE id = ?2))
          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = ?2 AND m.run_id = x.id)

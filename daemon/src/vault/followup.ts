@@ -76,8 +76,7 @@ export function contextOf(text: string, gave: readonly { kind: Kind; field: stri
   if (end === undefined || list.length > MOST_BEFORE || isOfAClock(text)) return undefined;
   for (let i = list.length - 1; i >= 0; i--) {
     const word = bare(list[i]!.text);
-    const cue =
-      cueOf(word) ?? (MEMBER.test(word) ? { kind: 'membership' as const, field: 'number' } : undefined);
+    const cue = cueOf(word);
     if (cue === undefined || ('linked' in cue && list.length > 6)) continue;
     const rest = list.slice(i + 1);
     const open = isOpenFor(text) ? { open: true as const } : {};
@@ -97,12 +96,6 @@ export function contextOf(text: string, gave: readonly { kind: Kind; field: stri
         ...{ gave: false, ...open, ...(isNew ? { isNew } : {}) },
       };
   }
-  // "My Hilton Honors number is": a number that has a name.
-  if (
-    LINK.test(bare(end.text)) &&
-    list.slice(-3).some((t) => /(?:number|nummer|número|numéro|numero)$/.test(bare(t.text)))
-  )
-    return { kind: 'membership', field: 'number', gave: false };
   // "netflix, sam@example.com": the rest of a login may come next.
   if (list.length <= 5 && list.some((t) => isAddress(t.text)))
     return { kind: 'login', field: 'password', gave: false };
@@ -121,7 +114,6 @@ function partOf(text: string): Before | undefined {
   }
   return undefined;
 }
-const MEMBER = /^(?:member|membership|loyalty|library|mitglieds\p{L}*|socio|tessera)$/u;
 const MOST_BEFORE = 40;
 function ofKind(list: readonly Token[], i: number, kind: Kind, field: string): { kind: Kind; field: string } {
   const says = (form: RegExp): boolean => list.some((t) => form.test(bare(t.text)));
@@ -277,8 +269,7 @@ const isFigure = (t: Token, before: Before): boolean =>
   isNumber(t.text) && canOpen(plainText(t), before, false);
 /** A date is none, wherever it stands. "2027" and "1200" are a year and a sum, unless a value was to come. */
 const canOpen = (said: string, before: Before, isCorrected: boolean): boolean =>
-  (before.kind === 'membership' && before.open === true) ||
-  (!isOtherFigure(said) && (before.open === true || isCorrected || !isRound(said)));
+  !isOtherFigure(said) && (before.open === true || isCorrected || !isRound(said));
 
 function following(text: string, before: Before, isMeantAnyway = false): Found[] {
   const list = tokens(text);

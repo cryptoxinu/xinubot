@@ -30,6 +30,7 @@ import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { ReadOrder } from '../../src/policy/order-reader.ts';
 import type { ReadOwner } from '../../src/policy/owner-reader.ts';
+import type { SecondLook } from '../../src/policy/second-look.ts';
 import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
@@ -222,6 +223,8 @@ export async function policyStart(
     readOrder?: ReadOrder;
     /** The same for what they order in their open app. */
     readOwner?: ReadOwner;
+    /** Plays the second model that looks at an act before it goes. */
+    secondLook?: SecondLook;
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t, { dir: o.dir, open: quickStore });
@@ -295,6 +298,7 @@ export async function policyStart(
           dir: f.dir,
           ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
           ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
+          ...(o.secondLook === undefined ? {} : { secondLook: o.secondLook }),
         }),
         whenPaused: true,
       },

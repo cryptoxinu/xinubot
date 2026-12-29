@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { shownTo } from '../../src/memory/purge/shown.ts';
+import { digests } from '../../src/memory/tombstones.ts';
 import { laterEnd } from '../../src/engine/registry.ts';
 import { readAction } from '../../src/engine/rows.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
@@ -24,7 +26,11 @@ interface Lab extends Paired {
   /** The sheets that were taken away. */
   ended: string[];
   /** Somebody asks with the app closed, and the work comes to an act that has a sheet. */
-  asks: (words: string, thread?: string) => Promise<{ id: string; run: string; act: string; thread: string }>;
+  asks: (
+    words: string,
+    thread?: string,
+    root?: string,
+  ) => Promise<{ id: string; run: string; act: string; thread: string }>;
   waiting: (device?: Paired['phone']) => Promise<JsonObject[]>;
   notices: (code: string) => { text: string; state: string }[];
   end: (act: string, state: string) => void;
@@ -48,11 +54,14 @@ async function lab(t: TestContext): Promise<Lab> {
   return {
     ...{ ...p, ended },
     app: new OpenApp(p.phone, () => g.clock.now()),
-    async asks(words, thread = g.thread()) {
+    async asks(words, thread = g.thread(), root) {
       const { messageId, runId } = await p.phone.send(thread, words, { way: 'siri' });
       g.host.store.tx((x) => {
         x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId as string, messageId as string]);
-        x.prepare("UPDATE runs SET state = 'needs_owner' WHERE id = ?").run([runId as string]);
+        x.prepare("UPDATE runs SET state = 'needs_owner', root_id = coalesce(?, root_id) WHERE id = ?").run([
+          root ?? null,
+          runId as string,
+        ]);
       });
       const { actionId } = putAction(g, thread, runId as string, { decision: DECISION, at: g.clock.now() });
       await g.clock.advance(0);
@@ -135,8 +144,8 @@ test('unlock.requests: nothing is lost when its sheet has ended, and a late yes 
   assert.equal((await waiting())[0]?.['id'], q.id, 'also a week later');
   await app.open();
   await app.mine(q.id, 'send Anna the times');
-  const said = g.rows("SELECT id, proof, run_id FROM messages WHERE role = 'owner'");
-  assert.deepEqual(said, [{ id: q.id, proof: `held:${app.id}:siri`, run_id: null }]);
+  const said = g.rows("SELECT id, proof, run_id, read_before FROM messages WHERE role = 'owner'");
+  assert.deepEqual(said, [{ id: q.id, proof: `held:${app.id}:siri`, run_id: null, read_before: null }]);
   const told = g.rows("SELECT blocks FROM messages WHERE role = 'system' AND thread_id = ?", q.thread);
   assert.match(String(told.at(-1)?.['blocks']), /what is done already stays done/);
   assert.ok(g.engine.told.includes(`notify ${q.thread}`));
@@ -236,6 +245,26 @@ test('unlock.requests: switching the lock off takes its notices away and leaves 
   assert.match(notices('lock_changed')[0]?.text ?? '', /switched off on “/);
 });
 
+test('unlock.requests: a shared talk that continues private work keeps its request private', async (t) => {
+  const { add, app, asks, waiting, phone, g, notices } = await lab(t);
+  const mac = await add('mac');
+  isMine({ g }, mac);
+  await app.open();
+  const parent = await app.say(g.thread({ privateTo: phone.id }), 'private work');
+  const root = parent['runId'];
+  assert.ok(typeof root === 'string');
+  const q = await asks('continue it', g.thread(), root);
+  assert.deepEqual(
+    (await waiting()).map((item) => item['id']),
+    [q.id],
+  );
+  assert.deepEqual(await waiting(mac), []);
+  await assert.rejects(mac.change('POST', '/lock/requests/' + q.id, { isMine: false }), { code: 'conflict' });
+  const notice = notices('while_closed')[0];
+  assert.ok(notice);
+  assert.doesNotMatch(notice.text, /private work|continue it/);
+});
+
 test('unlock.requests: a private talk shows its request to its own device alone, and no words of it in the notice', async (t) => {
   const { add, asks, waiting, notices, phone, g } = await lab(t);
   const mac = await add('mac');
@@ -245,4 +274,18 @@ test('unlock.requests: a private talk shows its request to its own device alone,
   assert.deepEqual(await waiting(mac), []);
   await assert.rejects(mac.change('POST', `/lock/requests/${q.id}`, { isMine: false }), { code: 'conflict' });
   assert.ok(!(notices('while_closed')[0]?.text ?? 'clinic').includes('clinic'));
+  await phone.change('POST', '/lock/requests/' + q.id, { isMine: false });
+  const mine = await phone.call('GET', '/lock/attempts');
+  assert.match(JSON.stringify(mine), /mail the clinic/);
+  assert.doesNotMatch(JSON.stringify(await mac.call('GET', '/lock/attempts')), /mail the clinic/);
+  const row = g.rows('SELECT id FROM owner_attempts WHERE message_id = ?', q.id)[0];
+  assert.ok(row);
+  const { store } = g.host;
+  const shown = (deviceId: string) =>
+    store.readTx((r) =>
+      shownTo(r, { store, root: g.dir.root, deviceId, now: g.clock.now(), digest: digests(r) })(
+        String(row['id']),
+      ),
+    );
+  assert.deepEqual([shown(phone.id), shown(mac.id)], [true, false]);
 });

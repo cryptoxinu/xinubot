@@ -24,6 +24,7 @@ import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { MacNotes } from './notes.ts';
+import { PlacePermission } from './place-permission.ts';
 import { PhonePlace } from './place.ts';
 import { PresenceBook } from './presence.ts';
 import { mountBlobs } from './routes/blobs.ts';
@@ -116,6 +117,7 @@ export function gatewayModule(o: {
           closeSync();
           closeLate();
           parts.intake.holding.stop();
+          late.stop();
           closeNewcomers();
           closeOffered();
         });
@@ -162,10 +164,10 @@ export function gatewayModule(o: {
           }),
       });
       const owners = new Owners(h);
+      const placePermission = new PlacePermission({ clock: host.clock, audit: () => host.port('audit') });
       place = new PhonePlace({
-        ...{ host: h, devices: () => devices, presence },
-        tell: (deviceId, askId) =>
-          serving?.streams.ask(deviceId, { type: 'place.asked', payload: { askId } }),
+        ...{ host: h, permission: placePermission, presence },
+        tell: (deviceId, asked) => serving?.streams.ask(deviceId, { type: 'place.asked', payload: asked }),
       });
       notes = new MacNotes({
         ...{ host: h, devices: () => devices, presence },
@@ -174,6 +176,11 @@ export function gatewayModule(o: {
       });
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });
+      // With the key or the device goes what it has signed.
+      devices.onRevoked((t, id) => {
+        placePermission.takeBack(t, id, id);
+        place.drop(id);
+      });
       newcomers = new Newcomers({ host: h, devices });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string | null => o.listener.address;
@@ -295,7 +302,7 @@ export function gatewayModule(o: {
       mountDevices(parts);
       mountSystem(parts);
       mountLink(parts);
-      mountPlace(place);
+      mountPlace(place, placePermission);
       mountNotes(notes);
     },
     /**
@@ -306,6 +313,7 @@ export function gatewayModule(o: {
       host.store.tx((t) => newcomers.payTakingBack(t));
       offers.settle();
       devices.dropLate();
+      late.wake();
       return Promise.resolve();
     },
     /** The first part to begin after the door is open: what waits for the owner is told at once and not in its turn. */

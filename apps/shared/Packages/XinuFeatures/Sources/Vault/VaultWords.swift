@@ -64,6 +64,8 @@ enum VaultWords {
   static func field(_ name: String) -> String {
     switch name {
     case "password": "Password"
+    // The end of the password was in doubt, and this is the other reading of it.
+    case "longer": "Password, longer reading"
     // With a hyphen that does not break.
     case "seed": "Sign\u{2011}in code"
     case "recovery", "codes": "Recovery codes"

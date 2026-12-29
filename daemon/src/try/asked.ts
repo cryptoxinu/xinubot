@@ -77,7 +77,7 @@ const toolsOf = (v: unknown): ToolSchema[] =>
  */
 export function rebuilt(v: unknown): Asked {
   const q = object(v, 'form');
-  const { spaces, dataClass, private: isPrivate } = object(q['policy'], 'label');
+  const { spaces, dataClass, private: isPrivate, health } = object(q['policy'], 'label');
   const { effort, output, maxOutputTokens } = q;
   const cls = CLASSES.find((c) => c === dataClass) ?? no('label');
   const most = Number.isSafeInteger(maxOutputTokens) ? Number(maxOutputTokens) : no('length');
@@ -89,6 +89,8 @@ export function rebuilt(v: unknown): Asked {
       ...{ spaces: list(spaces, 'label').map((s) => text(s, 'label')), dataClass: cls },
       // What does not say that it is for everybody is not.
       private: isPrivate !== false,
+      // No number from Apple Health is in a copy. A question that does not say so stays on this Mac all the same.
+      health: health !== false,
     },
     tools: toolsOf(q['tools']),
     system: list(q['system'], 'text').map((s) => {

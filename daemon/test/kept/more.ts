@@ -9,6 +9,7 @@ import {
   validateSecondOpinionAsked,
 } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { switchOff, withSteps } from '../health-days/support/lab.ts';
 import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
@@ -50,6 +51,8 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
+  'PUT /owner-place': NEEDS_OTHER,
+  'DELETE /owner-place': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
   'POST /host/readiness/{id}/leave': 'only for a row that is wrong, and here none was read',
   'POST /host/restart/prepare': 'it stops everything until the Mac was restarted',
@@ -58,10 +61,8 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
   'POST /entities/{id}/voice': NOT_DONE,
-  'POST /wiki/{space}/pages': NOT_DONE,
-  'POST /wiki/{space}/sources': NOT_DONE,
-  'PUT /wiki/{space}/pages/{id}/lines/{line}': NOT_DONE,
   'POST /vault/items/{id}/use': NOT_DONE,
+  'POST /vault/items/{id}/edge': 'only for a password whose end is in doubt, and here each is sure',
   'POST /vault/save': NOT_DONE,
   'POST /vault/ask': 'only a device that approves, once the vault has a key of the owner',
   'POST /house/act': NOT_DONE,
@@ -231,6 +232,10 @@ async function doesMore(w: World): Promise<void> {
       );
       await app.enable(ref);
       await phone.change('POST', '/automations/primary/parcel/hooks/parcel/key');
+    },
+    async numbers() {
+      await withSteps(d);
+      await switchOff(d);
     },
     async models() {
       const profile = only("SELECT id FROM accounts WHERE kind = 'provider'");

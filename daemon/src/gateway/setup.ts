@@ -145,7 +145,7 @@ function modelKey(h: Host): Read {
   }
   const missing = [...talks].filter(([space, chain]) => {
     const dataClass = space === 'work' ? ('work' as const) : ('personal' as const);
-    return allowed(chain, { spaces: [space], dataClass, private: false }).length === 0;
+    return allowed(chain, { spaces: [space], dataClass, private: false, health: false }).length === 0;
   });
   return missing.length === 0
     ? DONE

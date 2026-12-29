@@ -85,9 +85,6 @@ export class Picks {
   byId = (r: Reader, id: string): Search | null => one(r, 'WHERE p.id = ?', id);
   ofCard = (r: Reader, cardId: string): Search | null =>
     one(r, 'WHERE p.card_id = ? ORDER BY p.id DESC LIMIT 1', cardId);
-  /** The last search of a run in this conversation, whatever became of it. */
-  lastOf = (r: Reader, runId: string, threadId: string): Search | null =>
-    one(r, 'WHERE p.run_id = ? AND p.thread_id = ? ORDER BY p.id DESC LIMIT 1', runId, threadId);
   /** The search whose card this run still shows. */
   openOf = (r: Reader, runId: string): Search | null =>
     one(

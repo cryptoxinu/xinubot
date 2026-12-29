@@ -1,7 +1,7 @@
-import { orderedRoutine, orderedWork } from '../unlock/ordered-work.ts';
 import type { MandateLeft, NoticeAction, UsageQuery } from '@xinu/proto';
 import { randomUUID } from 'node:crypto';
 import { XinuError } from '../errors.ts';
+import { clockStopsRoutine, clockStopsWork } from '../policy/closed-app.ts';
 import { isSilent } from '../policy/host-view.ts';
 import { inForce, readMandate } from '../policy/mandates/rows.ts';
 import { ceilingOf, findItem, runLimit } from '../policy/signed-items.ts';
@@ -37,7 +37,6 @@ import {
   type StoredPeriod,
   attendedTime,
   beganBoth,
-  isSetBack,
   openPeriods,
   periodAt,
   periodsNow,
@@ -205,7 +204,7 @@ export function waitsFor(
   a: { bot: string; slug: string; mandateId: string | null; priority: string },
   now: number,
 ): LimitName | 'clock' | null {
-  if (isSetBack(r, now) && !orderedRoutine(r, a.bot, a.slug)) return 'clock';
+  if (clockStopsRoutine(r, now, a.bot, a.slug)) return 'clock';
   const { day, month } = periodsNow(r, now, false);
   for (const name of ['day', 'month'] as const) if (ceilingOf(r, name) === null) return name;
   const all = [
@@ -293,7 +292,7 @@ export class Budgets implements Budget {
     // the day they say it, or never as well.
     const here = run.attended;
     // What depends on the time waits until it is known (rule 26 of L42).
-    if (!here && isSetBack(r, this.#e.clock.now()) && !orderedWork(r, run))
+    if (!here && clockStopsWork(r, this.#e.clock.now(), run))
       return [{ ok: false, limit: 'unattended_day', scope: CLOCK, spent: 0, ceiling: 0 }];
     // Work of a mandate that was stopped, or has ended, asks nobody for anything more, free or not.
     if (run.mandate !== undefined && !quiet && !inForce(r, run.mandate, at))

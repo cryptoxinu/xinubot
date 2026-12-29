@@ -350,6 +350,7 @@ function outlineOf(
     ...(brand === undefined ? {} : { brand }),
     ...(isEnding ? { ending: number.slice(-4) } : {}),
     ...(g.isDoubtful === true ? { doubtful: true } : {}),
+    ...(g.edge === undefined ? {} : { edge: g.edge }),
   };
   const site =
     g.kind === 'login' || g.kind === 'membership' ? (g.site ?? siteFor(g.title, sites)) : undefined;
