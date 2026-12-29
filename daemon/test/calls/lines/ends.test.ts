@@ -127,3 +127,49 @@ test('lines.found_late: the answer to the order is lost and the call shows only 
   assert.equal(x.body()['outcome'], 'done');
   assert.equal(telnyx.calls.length, n, 'nobody was rung twice');
 });
+
+test('lines.carrier_deadline: the answering service ends the call even when only its own clock runs', async (t) => {
+  const x = await real(t);
+  await answers(x.d);
+  const c = await x.telnyx.rings(CALLER);
+  await isPlayed(() => c);
+  await x.carrierClock.advance(299_999);
+  assert.equal(c.isOver, false);
+  await x.carrierClock.advance(1);
+  assert.equal(c.isOver, true);
+  assert.ok(!c.actions.includes('hangup'));
+  await x.telnyx.tells('call.hangup', { call_control_id: c.id, hangup_cause: 'timeout' });
+});
+
+test('lines.no_deadline: an outbound limit alone does not allow answering', async (t) => {
+  const x = await real(t, 'gemini', false);
+  const view = await x.d.phone.call('GET', '/calls');
+  assert.deepEqual([view['canCall'], view['canAnswer']], [true, false]);
+  await assert.rejects(answers(x.d));
+});
+
+test('lines.owner_media: losing only the owner sound ends that leg and leaves room for another', async (t) => {
+  const x = await real(t);
+  const { telnyx, d } = x;
+  const c = await x.calls();
+  await telnyx.picksUp(c);
+  telnyx.speaks(c);
+  await isPlayed(() => c);
+  await d.phone.answer(cardId(x), { kind: 'take' });
+  await until('their telephone rings', () => telnyx.newest().to === OWNERS);
+  const first = telnyx.newest();
+  await telnyx.picksUp(first);
+  await isPlayed(() => first);
+  telnyx.presses(first, '1');
+  await until('they take over', () => owner(x) === 'on');
+  first.ws?.terminate();
+  await until('the bot resumes', () => owner(x) === null);
+  await d.phone.answer(cardId(x), { kind: 'take' });
+  await until('the first leg ends and the next rings', () => first.actions.includes('hangup') && telnyx.newest() !== first)
+    .catch(() => assert.fail('the lost leg still occupies the phone'));
+  await telnyx.picksUp(telnyx.newest());
+  await isPlayed(() => telnyx.newest());
+  telnyx.presses(telnyx.newest(), '1');
+  await until('they take over again', () => owner(x) === 'on');
+  await telnyx.hangsUp(c);
+});

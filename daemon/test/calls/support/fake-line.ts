@@ -160,6 +160,7 @@ const soundAt = async (url: string, id: string): Promise<LineSound> => {
 /** The same line for a daemon in this process and for one in a process of its own. */
 export const phoneAt = (url: string): Phone => ({
   line: {
+    canAnswer: true,
     accounts: () => [{ accountId: SERVICE.accountId, label: 'The line of the test' }],
     service: (signal) => ask(url, 'service', null, signal),
     lookUp: (number, signal) => ask(url, 'lookUp', number, signal),

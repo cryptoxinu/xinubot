@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { callsModule } from '../../../src/calls/module.ts';
 import type { TestContext } from 'node:test';
 import type { AnsweringSheet, CallCard, Json, JsonObject } from '@xinu/proto';
 import { systemClock } from '../../../src/clock.ts';
@@ -50,7 +51,10 @@ export async function desk(t: TestContext): Promise<Desk> {
   const line = await startLine(t);
   line.way = 'stays';
   const talk = plays({ [LOOKS]: [finds('contacts', 'search', { query: 'vale' }), says('Found.')] });
-  const d = await wholeDaemon(t, talk, { web, phone: line.phone, rules: mayConnect });
+  const d = await wholeDaemon(t, talk, {
+    web, phone: line.phone, rules: mayConnect,
+    swap: (m) => m.name === 'calls' ? callsModule({ phone: line.phone, answering: true }) : m,
+  });
   for (const name of ['calls', 'connections', 'calendar-contacts'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   d.store.tx((tx) => tx.prepare('UPDATE devices SET time_zone = ?').run([ZONE]));

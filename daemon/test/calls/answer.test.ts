@@ -295,3 +295,44 @@ test('answer.month: nobody is answered beyond the sum that was signed for a mont
   await x.d.waited(60_000);
   assert.equal(x.line.takes.length, 2, 'the month has no room for another one');
 });
+
+test('answer.saved_time: the card, calendar and note use the saved time alone', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  const [first = ''] = await x.free();
+  const wrong = 'Tuesday at 11:59 PM';
+  x.line.thinks = () => ({
+    say: 'Good.', caller: { name: 'Ash Bell' },
+    promise: { kind: 'appointment', what: wrong, slot: 1 }, ends: true,
+  });
+  x.line.they('The first one, please.');
+  const body = await x.over();
+  assert.equal(body.promises?.[0]?.what, `Appointment: ${first}`);
+  assert.ok(!notes(x.d).join().includes(wrong));
+  assert.ok(!x.calendars.book(sam).entries.some((e) => e.title.includes(wrong)));
+});
+
+test('answer.build_off: a signed line still calls but a pending calendar undo stays untouched', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  x.line.thinks = () => ({ say: 'Good.', promise: { kind: 'appointment', what: 'A visit', slot: 1 }, ends: true });
+  x.line.they('The first one, please.');
+  assert.equal((await x.over()).promises?.[0]?.state, 'made');
+  x.d.store.tx((tx) => tx.prepare("UPDATE call_promises SET state = 'undoing'").run([]));
+  await x.d.stop();
+  const d = await wholeDaemon(t, plays({}), {
+    web: x.web, phone: x.line.phone, rules: mayConnect,
+    again: { root: x.d.root, secrets: Object.fromEntries(x.d.mac.secrets) },
+  });
+  assert.equal(await d.host.need('calls'), 'ready');
+  await d.waited(60_000);
+  const view = await d.phone.call('GET', '/calls');
+  assert.deepEqual(d.rows('SELECT state FROM call_promises').map((r) => r['state']), ['undoing']);
+  assert.deepEqual([view['canCall'], view['canAnswer'], view['answers']], [true, false, false]);
+  await assert.rejects(d.phone.change('POST', '/calls/answering/offer', { minutes: 5, monthMicro: 100_000_000 }));
+});

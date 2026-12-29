@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CallLine, CallNow, CallText } from '@xinu/proto';
 import { until } from '../../support/model-lab.ts';
-import { type Office, dialled, office, soon } from '../support/office.ts';
+import { type Office, RATES, dialled, office, soon } from '../support/office.ts';
 import { SoundApp } from '../support/sound-app.ts';
 
 const NEVER = /assistant|robot|machine|human|person|automated|behalf/i;
@@ -605,4 +605,52 @@ test('talk.closed_at_the_dial: the account is closed right after the signature, 
   assert.equal((await x.shows('over', id)).body.outcome, 'failed');
   dialled(x, 0);
   assert.equal(notices(x, 'phone_line_closed').length, 1);
+});
+
+test('talk.fragment: a broken sentence is not a menu or an answer', async (t) => {
+  const x = await talking(t);
+  x.line.thinks = () => ({ keys: '2' });
+  x.line.tells({ is: 'heard', who: 'them', key: 'm', text: 'For tables, press two', whole: true, broken: true });
+  await until('it asks again or tries to act', () => x.line.now().said.length > 1 || x.line.thoughts.length > 0);
+  assert.equal(x.line.thoughts.length, 0);
+  assert.match(x.line.now().said.at(-1) ?? '', /didn't catch that/);
+  assert.deepEqual(x.line.now().pressed, []);
+  assert.equal((await x.text()).lines.find((l) => l.who === 'them')?.state, 'cut');
+});
+
+test('talk.key_failed: a rejected menu press never reads as successful', async (t) => {
+  const x = await talking(t);
+  x.line.phone.line.press = () => Promise.reject(new Error('not sent'));
+  x.line.thinks = () => ({ keys: '2' });
+  x.line.they('For tables, press two.');
+  await until('a note about the key', () => x.d.rows("SELECT 1 FROM call_lines_now WHERE who = 'note'").length > 0);
+  const lines = await x.lines();
+  assert.ok(!lines.includes('note: Pressed 2'));
+  assert.ok(lines.some((s) => /could not confirm.*2/i.test(s)));
+});
+
+test('talk.callback: the owner sees the callback promised when nobody took over', async (t) => {
+  const x = await talking(t);
+  x.line.they('Am I talking to a robot?');
+  await x.says(/^One moment/);
+  await x.d.waited(20_000);
+  const { body } = await x.over();
+  assert.match((body.left ?? []).join(), /Get back to them/);
+});
+
+test('talk.owner_cost: a second line that answers but never presses a key still costs a minute', async (t) => {
+  const x = await talking(t);
+  await x.answer(x.card(), { kind: 'take' });
+  await until('it rings', () => x.line.now().owner === 'rings');
+  x.line.tells({ is: 'owner_connected' });
+  x.line.tells({ is: 'music', on: true });
+  await until('the connection is processed', () => live(x)?.['waits'] === true);
+  assert.equal(live(x)?.['owner'], 'called');
+  await x.d.waited(3000);
+  x.line.owner(false);
+  await until('the phone is gone', () => live(x)?.['owner'] === undefined);
+  x.line.pass(10);
+  x.line.now().isOver = true;
+  const { body } = await x.over();
+  assert.equal(body.costs?.lineMicro, 2 * RATES.minute);
 });

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { callsModule } from '../../../src/calls/module.ts';
+import { telnyx as carrierOf } from '../../../src/calls/lines/telnyx.ts';
+import { FakeClock } from '../../support/fake-clock.ts';
 import type { TestContext } from 'node:test';
 import type { CallSheet, CallVoice, Json, JsonObject, PhoneLineSheet, SignInAnswer } from '@xinu/proto';
 import { finds, plays, says } from '../../kept/talk.ts';
@@ -17,6 +20,7 @@ export const KEY = 'a-made-up-key';
 
 export interface Real {
   d: WholeDaemon;
+  carrierClock: FakeClock;
   telnyx: FakeTelnyx;
   voices: FakeVoices;
   line: PhoneLineSheet;
@@ -27,7 +31,7 @@ export interface Real {
   lines(): Promise<string[]>;
 }
 /** The daemon with the adapters of the build, on services that this test plays by their documents. */
-export async function real(t: TestContext, voice: CallVoice = 'gemini'): Promise<Real> {
+export async function real(t: TestContext, voice: CallVoice = 'gemini', timed = true): Promise<Real> {
   const web = await startFixtureWeb(t);
   web.set(`${HOST}${PATH}`, page());
   const port = await freePort();
@@ -35,7 +39,29 @@ export async function real(t: TestContext, voice: CallVoice = 'gemini'): Promise
   const voices = fakeVoices(web);
   let asks: JsonObject = {};
   const talk = plays({ ' ': [() => finds('call', 'propose', asks), says('It is with you now.')] });
-  const d = await wholeDaemon(t, talk, { web, rules: mayConnect, calls: { port } });
+  // The test service can enforce a deadline at pickup without the daemon's clock or a hangup request.
+  const carrierClock = new FakeClock();
+  const d = await wholeDaemon(t, talk, {
+    web, rules: mayConnect, calls: { port },
+    swap: (m) => m.name !== 'calls' ? m : callsModule({
+      isOpen: true, answering: true, port, ca: web.ca,
+      carrier: (http) => {
+        const carrier = carrierOf(http);
+        if (!timed) return carrier;
+        return {
+          ...carrier, keepsAnswerTime: true,
+          answer(l, id, o) {
+            const c = telnyx.calls.find((item) => item.id === id);
+            if (c !== undefined) carrierClock.setTimer(o.mostSeconds * 1000, () => {
+              c.isOver = true;
+              c.ws?.close();
+            });
+            return carrier.answer(l, id, o);
+          },
+        };
+      },
+    }),
+  });
   for (const name of ['calls', 'connections'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   const accounts = accountsApp(d.phone);
@@ -70,7 +96,7 @@ export async function real(t: TestContext, voice: CallVoice = 'gemini'): Promise
 
   const card = () => d.rows("SELECT id, body FROM cards WHERE kind = 'call' ORDER BY rowid DESC")[0] ?? {};
   const x: Real = {
-    ...{ d, telnyx, voices, line: sheet as unknown as PhoneLineSheet },
+    ...{ d, carrierClock, telnyx, voices, line: sheet as unknown as PhoneLineSheet },
     row: () => d.rows('SELECT * FROM calls ORDER BY rowid DESC')[0] ?? {},
     body: () => JSON.parse(String(card()['body'])) as JsonObject,
     async calls() {

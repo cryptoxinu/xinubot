@@ -68,7 +68,7 @@ interface Lab {
   /** The lines as they are now: who, how, and what. */
   lines(): Promise<string[]>;
 }
-function lab(): Lab {
+function lab(greets = false): Lab {
   const clock = new FakeClock();
   const turn: OneTurn = {
     ask: (text) =>
@@ -91,7 +91,7 @@ function lab(): Lab {
           return Promise.resolve({ begins: nothing, hears: nothing, ends: nothing, close: nothing });
         },
       },
-      { callId: 'act_1', first: 'Hi there.', greets: false, names: [] },
+      { callId: 'act_1', first: 'Hi there.', greets, names: [] },
     ),
     async heard() {
       await clock.advance(0);
@@ -238,4 +238,28 @@ test('room.last_words: what was said right before the end is still written down'
   await y.clock.advance(3000);
   assert.deepEqual(await y.lines(), ['them cut: Done, see']);
   assert.match((await y.room.note()) ?? '', /not heard to its end/);
+});
+
+test('room.deleted_voice: a forgotten room cannot replay even a previously cached sentence', async () => {
+  const x = lab();
+  await talks(x);
+  const text = 'I have the details.';
+  await x.room.reads(text);
+  x.room.forget();
+  await assert.rejects(x.room.reads(text));
+  await assert.rejects(x.room.reads('Hi there.'));
+});
+
+test('room.opening: the first pause is not permission to talk over an unrecognised menu', async () => {
+  const x = lab(true);
+  const them = await talks(x);
+  them.speaks(VOICE, NOTHING);
+  await x.clock.advance(3000);
+  const began = async (): Promise<boolean> =>
+    (await x.room.news(0, AbortSignal.abort())).some((n) => n.is === 'begins');
+  assert.equal(await began(), false);
+  x.ears[0]?.heard('For tables, press two.', true);
+  await x.clock.advance(9000);
+  assert.equal(await began(), false);
+  assert.deepEqual(await x.lines(), ['them said: For tables, press two.']);
 });
