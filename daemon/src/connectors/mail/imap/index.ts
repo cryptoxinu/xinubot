@@ -4,6 +4,7 @@ import type { Credentials } from '../../../connections/types.ts';
 import { EffectNotApplied } from '../../../engine/types.ts';
 import { XinuError } from '../../../errors.ts';
 import { domainOf, parseHandle } from '../../shared/handles.ts';
+import { RecentLook } from '../../shared/recent-look.ts';
 import { nameless, wordsOf } from '../gmail.ts';
 import {
   HEAD_LINES,
@@ -266,7 +267,7 @@ export class Imap implements MailBackend {
       } catch (e) {
         const isBroken = e instanceof XinuError && (e.code === 'timeout' || e.code === 'tool_failed');
         if (!isBroken || c.signal?.aborted === true || e instanceof ConnectionError) throw e;
-        const wait = AGAIN_MS[n];
+        const wait = c instanceof RecentLook ? undefined : AGAIN_MS[n];
         if (wait === undefined) throw new ConnectionError('server_unreachable');
         await this.#pause(wait, c.signal);
       } finally {
@@ -276,6 +277,7 @@ export class Imap implements MailBackend {
   }
   #open(c: Credentials, entered: Entered): Promise<Session> {
     return Session.open(this.#p, {
+      ...(c instanceof RecentLook ? { beforeCommand: () => c.take() } : {}),
       ...{ host: entered.host, names: namesFor(entered), password: entered.password },
       ...(c.signal === undefined ? {} : { signal: c.signal }),
     });
@@ -314,12 +316,41 @@ export class Imap implements MailBackend {
     // The server knows no other address of the owner, and says none.
     return this.#at(c, () => Promise.resolve({ address, own: [address] }));
   }
-  async *fromHeads(c: Credentials, from: string): AsyncGenerator<Head> {
-    // IMAP names all matches in SEARCH. #heads fetches their headers in pieces, without asking for snippets.
-    yield* await this.#at(c, (s, boxes) => this.#matching(s, boxes, { from }, Number.MAX_SAFE_INTEGER));
+  async *fromHeads(c: Credentials, from: string, since: number): AsyncGenerator<Head> {
+    // SEARCH gives all matching UIDs. Take just the newest piece of headers in each mailbox at a time.
+    const pending = new Map<string, { validity: string; uids: number[] }>();
+    let first = true;
+    do {
+      const page = await this.#at(c, async (s, boxes) => {
+        const heads: Head[] = [];
+        for (const box of readBoxes(boxes)) {
+          if (!first && !pending.has(box.raw)) continue;
+          const at = await opened(s, box);
+          if (at === null || at.count === 0) {
+            pending.delete(box.raw);
+            continue;
+          }
+          const left = pending.get(box.raw) ?? {
+            validity: at.validity,
+            uids: await s.search(['FROM', { text: from }, 'SINCE', sinceDay(since), 'UNDELETED']),
+          };
+          if (left.validity !== at.validity) throw noMail();
+          const uids = left.uids.splice(-PIECE);
+          if (left.uids.length === 0) pending.delete(box.raw);
+          else pending.set(box.raw, left);
+          if (uids.length > 0) heads.push(...(await this.#heads(s, box, at, uids)));
+        }
+        return once(newest(heads));
+      });
+      yield* page;
+      first = false;
+    } while (pending.size > 0);
   }
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
-    return this.#at(c, async (s, boxes) => this.#withSnippets(s, await this.#matching(s, boxes, q, limit)));
+    return this.#at(c, async (s, boxes) => {
+      const heads = await this.#matching(s, boxes, q, limit);
+      return c instanceof RecentLook ? heads : this.#withSnippets(s, heads);
+    });
   }
   files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
     return this.#at(c, async (s, boxes) => {
@@ -458,8 +489,7 @@ export class Imap implements MailBackend {
     ];
     return this.#at(c, async (s, boxes) => {
       const all: Head[] = [];
-      for (const box of readBoxes(boxes))
-        all.push(...(await this.#found(s, box, criteria, Number.MAX_SAFE_INTEGER)));
+      for (const box of readBoxes(boxes)) all.push(...(await this.#found(s, box, criteria, LOOKED_AT)));
       // A server finds a part of an id as well, and a mail can name this one and belong to another thread.
       const own = once(newest(all.filter((h) => h.threadId === id && !h.draft && !h.away)));
       if (own.length === 0) throw noMail();

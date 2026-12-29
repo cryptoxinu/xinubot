@@ -14,6 +14,7 @@ import type {
 import { unanswered } from '../../voices/unanswered.ts';
 import { confirmedAudience, parseHandle, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { Readings, RecentLook } from '../shared/recent-look.ts';
 import { asSent } from './as-sent.ts';
 import { pickAccount } from './from-account.ts';
 import { type MailConnector, configOf, mailRow, ownOf, reasonIn } from './index.ts';
@@ -22,7 +23,7 @@ import { ownLastTo } from './own-last.ts';
 import { mostWrittenTo } from './people.ts';
 import { samplesByAudience } from './sampler.ts';
 import { plainBlock } from './signature.ts';
-import type { Head, MailBackend, MailRef, Whole } from './types.ts';
+import type { MailBackend, MailRef, Whole } from './types.ts';
 
 // What the writer of drafts (L13a) asks of a channel, answered for mail.
 
@@ -52,7 +53,11 @@ const refOf = (thread: ThreadRef): MailRef => {
 const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().readTx((r) => mailRow(r, id));
 
 /** Reads the thread that a draft answers, and how the owner wrote to the same people before (rule 18). */
-export const mailThreads = (p: VoiceParts): ThreadSource => ({
+type Timed = { at: number; message: Waiting };
+const HTTP_REQUESTS = 96;
+const IMAP_COMMANDS = 160;
+const allowance = (b: MailBackend): number => (b.id === 'imap' ? IMAP_COMMANDS : HTTP_REQUESTS);
+export const mailThreads = (p: VoiceParts, kept = new Readings<Timed[]>()): ThreadSource => ({
   async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
     const ref = refOf(thread);
     const a = rowOf(p, ref.account);
@@ -70,8 +75,14 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
     });
     let questions = unanswered(all, isOwn).map(asQuestion);
     if (questions.length === MOST_IN_THREAD) {
-      const older = await p.mail.at(a, (b, c) => waitingIn(b, c, ref.threadId, asQuestion, all[0]?.id));
-      questions = older.concat(questions);
+      await p.mail.at(a, async (b, c) => {
+        const look = new RecentLook(c, p.clock, allowance(b));
+        look.hasNewest = true;
+        await look.read(async () => {
+          for await (const page of waitingIn(b, look, ref.threadId, all[0]?.id))
+            questions = page.map(asQuestion).concat(questions);
+        });
+      });
     }
     return {
       text: within(
@@ -115,58 +126,103 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
     const people = new Set(
       to.map((h) => parseHandle('email', h)?.value ?? h).filter((h) => !own.includes(h)),
     );
-    const theirs = (h: Head): boolean =>
-      !h.sent && !h.draft && !h.away && h.from !== null && people.has(h.from.handle.value);
+    const skip = thread?.account === a.id ? thread.threadId : undefined;
     return p.mail.at(a, async (b, c) => {
-      // The named thread was read with its writers in excerpt. A conversation shared by several people is read once.
-      const seen = new Set<string>();
-      if (thread?.threadId !== undefined && thread.account === a.id) seen.add(thread.threadId);
-      type Timed = { at: number; message: Waiting };
+      const look = new RecentLook(c, p.clock, allowance(b));
+      const now = p.clock.now();
       const found: Timed[] = [];
-      for (const from of people) {
-        for await (const h of b.fromHeads(c, from)) {
-          if (!theirs(h) || seen.has(h.threadId)) continue;
-          seen.add(h.threadId);
-          const messages = await waitingIn<Timed | null>(b, c, h.threadId, (w) => {
-            if (!theirs(w) || w.from === null) return null;
-            return {
-              at: w.date,
-              message: {
-                text: p.mail.message(a, w).text,
-                thread: { channel: 'mail', account: a.id, threadId: w.threadId, messageId: w.id },
-                from: w.from.handle.value,
-              },
-            };
-          });
-          for (const m of messages) if (m !== null) found.push(m);
+      const seen = new Map<string, Timed[]>();
+      await look.read(async () => {
+        // When only the owner's send has come between two looks, it settles just that thread.
+        const after = new Date(look.since).toISOString().slice(0, 'YYYY-MM-DD'.length);
+        const [latest, previous] = await b.search(look, { after }, 2);
+        const stamp = latest?.id ?? '';
+        for (const from of people) {
+          const key = JSON.stringify([a.id, a.binding, a.generation, from, skip]);
+          const hit =
+            kept.get(key, stamp, now) ??
+            (latest?.sent && !latest.draft && !latest.away
+              ? kept.change(key, previous?.id ?? '', stamp, now, (all) =>
+                  all.filter((m) => m.message.thread.threadId !== latest.threadId),
+                )
+              : undefined);
+          if (hit !== undefined) {
+            found.push(...hit);
+            continue;
+          }
+          look.hasNewest = false;
+          const first = found.length;
+          const used = new Set<string>();
+          try {
+            for await (const h of b.fromHeads(look, from, look.since)) {
+              if (
+                h.date < look.since ||
+                h.sent ||
+                h.draft ||
+                h.away ||
+                h.from?.handle.value !== from ||
+                h.threadId === skip ||
+                used.has(h.threadId)
+              )
+                continue;
+              used.add(h.threadId);
+              // Read a shared conversation once, keeping each writer's own words.
+              const earlier = seen.get(h.threadId);
+              if (earlier !== undefined) {
+                found.push(...earlier.filter((m) => m.message.from === from));
+                look.hasNewest = true;
+                continue;
+              }
+              const messages: Timed[] = [];
+              seen.set(h.threadId, messages);
+              for await (const page of waitingIn(b, look, h.threadId)) {
+                for (const w of page) {
+                  const writer = w.from?.handle.value;
+                  if (w.draft || w.away || writer === undefined || !people.has(writer)) continue;
+                  const m: Timed = {
+                    at: w.date,
+                    message: {
+                      text: p.mail.message(a, w).text,
+                      thread: { channel: 'mail', account: a.id, threadId: w.threadId, messageId: w.id },
+                      from: writer,
+                    },
+                  };
+                  messages.push(m);
+                  if (writer === from) found.push(m);
+                }
+                look.hasNewest = true;
+              }
+            }
+            look.hasNewest = true;
+          } finally {
+            if (look.hasNewest && c.signal?.aborted !== true) kept.put(key, stamp, now, found.slice(first));
+          }
         }
-      }
+      });
       return found.sort((x, y) => x.at - y.at).map((m) => m.message);
     });
   },
 });
 
-/** Read back to the owner's last reply. Only the masked words, never the raw bodies, survive each page. */
-async function waitingIn<T>(
+/** Read back to the owner's last reply. Only the masked words survive each page. */
+async function* waitingIn(
   b: MailBackend,
   c: Credentials,
   id: string,
-  read: (w: Whole) => T,
   before?: string,
-): Promise<T[]> {
-  const pages: T[][] = [];
+): AsyncGenerator<Whole[]> {
   const seen = new Set<string>();
+  const size = 12;
   for (;;) {
-    const page = await b.thread(c, id, MOST_IN_THREAD, before);
+    const page = await b.thread(c, id, size, before);
     const waiting = unanswered(page, (w) => w.sent);
-    pages.push(waiting.map(read));
+    yield waiting;
     const first = waiting[0];
-    if (first === undefined || waiting.length < MOST_IN_THREAD) break;
+    if (first === undefined || waiting.length < size) return;
     if (seen.has(first.id)) throw new XinuError('provider_error', 'The same page of mail came back twice.');
     seen.add(first.id);
     before = first.id;
   }
-  return pages.reverse().flat();
 }
 /** Of a mail that names no address of somebody else nobody knows who wrote it. */
 function writerOf(a: Account, { from, replyTo }: Whole): { from?: string[] } {

@@ -183,7 +183,7 @@ export interface MailBackend {
     found: (id: string, m: Whole | null) => void,
   ): Promise<void>;
   /** The headers that match a sender, following the provider's pages. Check the exact address before use. */
-  fromHeads(c: Credentials, from: string): AsyncIterable<Head>;
+  fromHeads(c: Credentials, from: string, since: number): AsyncIterable<Head>;
   /** The newest page of a thread, oldest first, ending before the named mail when given. */
   thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]>;
   attachment(c: Credentials, messageId: string, attachmentId: string, maxBytes: number): Promise<Uint8Array>;

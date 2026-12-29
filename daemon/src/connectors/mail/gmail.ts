@@ -117,8 +117,13 @@ export class Gmail implements MailBackend {
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
     return this.#found(c, { q: queryOf(q) }, limit);
   }
-  async *fromHeads(c: Credentials, from: string): AsyncGenerator<Head> {
-    for await (const ids of this.#pages(c, { q: queryOf({ from }) }, PAGE)) yield* await this.#heads(c, ids);
+  async *fromHeads(c: Credentials, from: string, since: number): AsyncGenerator<Head> {
+    for await (const ids of this.#pages(
+      c,
+      { q: `${queryOf({ from })} after:${Math.floor(since / 1000)}` },
+      AT_ONCE,
+    ))
+      yield* await this.#heads(c, ids);
   }
   async #found(c: Credentials, query: Record<string, string>, limit: number): Promise<Head[]> {
     return this.#heads(c, await this.#ids(c, query, limit));

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { tsAt } from '../../src/connectors/slack/types.ts';
 import type { Post } from '../support/fake-slack/index.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { slackDaemon } from '../support/slack-daemon.ts';
@@ -206,6 +207,45 @@ test('slack.waiting_pages: older messages and replies beyond ten threads still c
   assert.equal(all.filter((m) => m.text === 'Are you a bot?').length, 1);
   x.there.say('D0DANA', OWNER, 'It is me.', { at: now });
   assert.deepEqual(await waiting(), []);
+});
+
+test('slack.waiting_window: twenty thousand messages take only a few requests', async (t) => {
+  const { x, account } = await linked(t);
+  const now = x.clock.now();
+  const posts = x.there.rooms.get('D0DANA')?.posts ?? assert.fail();
+  for (let n = 0; n < 19799; n += 1)
+    posts.push({ ts: tsAt(now - 120 * DAY + n * 1000), user: DANA, text: 'Old.' });
+  posts.push({ ts: tsAt(now - 60 * DAY), user: DANA, text: 'Are you a bot?' });
+  for (let n = 0; n < 200; n += 1)
+    posts.push({ ts: tsAt(now - HOUR + n * 1000), user: DANA, text: 'Recent.' });
+  const of = { id: account, kind: 'slack', label: 'Slack' };
+  const waiting = async () =>
+    (await x.soon(Promise.resolve(x.slackPort.threads.waiting?.(of, ['D0DANA'])))) ?? [];
+  const before = x.there.asked.length;
+  const all = await waiting();
+  assert.equal(all.length, 201);
+  assert.equal(all[0]?.text, 'Are you a bot?');
+  const asked = x.there.asked.slice(before);
+  assert.ok(asked.length <= 6);
+  assert.ok(asked.some((r) => r.method === 'conversations.history' && r.args['oldest'] !== undefined));
+  const again = x.there.asked.length;
+  assert.deepEqual(await waiting(), all);
+  assert.equal(x.there.asked.length - again, 1);
+});
+
+test('slack.waiting_limit: in a busy room the newest reply survives the cutoff', async (t) => {
+  const { x, account } = await linked(t);
+  const now = x.clock.now();
+  for (let n = 0; n < 80; n += 1) {
+    const at = now - HOUR + n * 2000;
+    const root = x.there.say('D0DANA', DANA, 'A note.', { at });
+    x.there.say('D0DANA', DANA, n === 79 ? 'Are you a bot?' : 'Thanks.', { at: at + 1000, thread: root.ts });
+  }
+  const of = { id: account, kind: 'slack', label: 'Slack' };
+  const before = x.there.asked.length;
+  const found = await x.soon(Promise.resolve(x.slackPort.threads.waiting?.(of, ['D0DANA'])));
+  assert.equal(found?.at(-1)?.text, 'Are you a bot?');
+  assert.ok(x.there.asked.length - before <= 32);
 });
 
 test('slack.one_reading: all that a draft asks of its thread costs one reading, and whatever comes after is seen', async (t) => {

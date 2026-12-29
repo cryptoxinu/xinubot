@@ -7886,7 +7886,12 @@ L42e builds and measures it; every lane holds it.
    being a program and makes no claim of its own. The question goes to the owner at once, with a field for an answer that
    is sent as written, and "Take over" beside it. Until then the bot goes on with the matter. If the other side will not
    go on without an answer, it waits for the owner. A message that would go out under a permission is held for this at the
-   one place that all of them pass (`keptFor`, `sia.who_writes`): while the question is unanswered in the thread, only the
+   one place that all of them pass (`keptFor`, `sia.who_writes`). For mail and Slack the bot looks through the last 90 days
+   for other messages from the same people, newest first. In a thread it reads back to the owner's last answer.
+   It keeps a reading for three minutes per account and correspondent and checks for new messages each time.
+   One look lasts at most 3.5 seconds and asks at most 96 times for mail over the web, 160 commands over IMAP or
+   32 times for Slack. At either limit it judges by what it has read. A failure of the service in the newest part
+   leaves the message on its card. While the question is unanswered in the thread, only the
    owner's Send sends an answer there, and the card quotes the question. The question is a card of its own, one for each
    conversation, and an urgent notice that can be answered on a locked phone once it is unlocked. What the owner types
    there is sent to who asked, in the conversation where they asked, word for word and with no signature block, after the

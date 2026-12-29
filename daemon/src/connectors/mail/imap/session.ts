@@ -65,6 +65,7 @@ export class Session {
   readonly #reader: Reader;
   readonly #clock: Clock;
   readonly #signal: AbortSignal | undefined;
+  #beforeCommand: (() => void) | undefined;
   #n = 0;
   #isLate = false;
 
@@ -80,7 +81,13 @@ export class Session {
   /** Connects and signs in. `names`: the forms in which this server may want the name; the first that works counts. */
   static async open(
     p: SessionParts,
-    a: { host: string; names: readonly string[]; password: string; signal?: AbortSignal },
+    a: {
+      host: string;
+      names: readonly string[];
+      password: string;
+      beforeCommand?: () => void;
+      signal?: AbortSignal;
+    },
   ): Promise<Session> {
     const { host, names, password, signal } = a;
     const socket = await p.dialer().connect(host, PORT, {
@@ -92,6 +99,7 @@ export class Session {
     tls.on('error', () => undefined);
     socket.on('error', () => tls.destroy());
     const s = new Session(tls, p.clock, signal);
+    s.#beforeCommand = a.beforeCommand;
     try {
       await s.#timed(async () => {
         const hello = textOf(await s.#reader.answer());
@@ -225,6 +233,7 @@ export class Session {
     each: (v: Value[]) => void = () => undefined,
     status: (line: string) => void = () => undefined,
   ): Promise<void> {
+    this.#beforeCommand?.();
     const tag = `x${(this.#n += 1)}`;
     await this.#timed(async () => {
       const [first, ...rest] = piecesOf(tag, verb, args);

@@ -131,9 +131,14 @@ export class Graph implements MailBackend {
   }
 
   /** The ids of the folders are asked for with each piece of work: nothing of an account is kept between two. */
+  readonly #known = new WeakMap<Credentials, Folders>();
   async #folders(c: Credentials): Promise<Folders> {
+    const known = this.#known.get(c);
+    if (known !== undefined) return known;
     const ids = await Promise.all(FOLDERS.map((f) => this.#folder(c, f)));
-    return Object.fromEntries(FOLDERS.map((f, i) => [f, ids[i] ?? ''])) as unknown as Folders;
+    const folders = Object.fromEntries(FOLDERS.map((f, i) => [f, ids[i] ?? ''])) as unknown as Folders;
+    this.#known.set(c, folders);
+    return folders;
   }
   /** Empty when this mailbox has none of this name. */
   async #folder(c: Credentials, name: string): Promise<string> {
@@ -148,8 +153,15 @@ export class Graph implements MailBackend {
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
     return this.#found(c, queryOf(q), limit);
   }
-  fromHeads(c: Credentials, from: string): AsyncIterable<Head> {
-    return this.#matching(c, queryOf({ from }), PAGE);
+  async *fromHeads(c: Credentials, from: string, since: number): AsyncIterable<Head> {
+    const folders = await this.#folders(c);
+    const query = {
+      $filter: `receivedDateTime ge ${timeOf(since)} and from/emailAddress/address eq '${from.replaceAll("'", "''")}'`,
+      $orderby: 'receivedDateTime desc',
+      $select: HEADS,
+      $top: PAGE,
+    };
+    for await (const m of this.#all(c, `${ME}/messages`, query)) yield headOf(m, folders);
   }
   async #found(c: Credentials, words: string, limit: number): Promise<Head[]> {
     const found: Head[] = [];
