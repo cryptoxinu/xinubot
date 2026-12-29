@@ -16,17 +16,26 @@ public struct Pose: Equatable, Sendable {
   var eyeHeight = 1.0
   /// How far each eye is open, along its own slant.
   var lid = 1.0
+  /// Around the owner's picture, which has neither a shape nor eyes: how strong the ring is, how many degrees are open
+  /// in each quarter of it, and the dot that asks for the owner.
+  var ring = 0.0
+  var gap = 0.0
+  var dot = 0.0
 
   /// The pose where nothing moves: in a widget, in a list, with less movement asked for.
   public static func still(_ state: AvatarState) -> Pose {
     var pose = Pose()
     switch state {
     case .idle: break
-    case .heard: (pose.eyeY, pose.eyeHeight) = (-2, 1.12)
-    case .working: (pose.turn, pose.eyeY, pose.eyeHeight) = (rocking, 5, 0.8)
-    case .waiting: (pose.eyeX, pose.eyeY) = (5, -4)
-    case .needs: (pose.turn, pose.eyeX, pose.eyeY, pose.eyeHeight) = (-8, 1, -5, 1.15)
-    case .done: (pose.eyeY, pose.lid) = (-2, 0.4)
+    case .heard: (pose.eyeY, pose.eyeHeight, pose.ring) = (-2, 1.12, 0.6)
+    case .working:
+      (pose.turn, pose.eyeY, pose.eyeHeight) = (rocking, 5, 0.8)
+      (pose.ring, pose.gap) = (1, 26)
+    case .waiting: (pose.eyeX, pose.eyeY, pose.ring, pose.gap) = (5, -4, 1, 66)
+    case .needs:
+      (pose.turn, pose.eyeX, pose.eyeY, pose.eyeHeight) = (-8, 1, -5, 1.15)
+      (pose.ring, pose.dot) = (1, 1)
+    case .done: (pose.eyeY, pose.lid, pose.ring) = (-2, 0.4, 1)
     case .asleep: (pose.eyeY, pose.lid) = (3, 0.14)
     }
     return pose
@@ -90,7 +99,7 @@ public struct Pose: Equatable, Sendable {
     return Pose(
       lift: mix(\.lift), width: mix(\.width), height: mix(\.height), turn: mix(\.turn),
       growth: mix(\.growth), eyeX: mix(\.eyeX), eyeY: mix(\.eyeY), eyeHeight: mix(\.eyeHeight),
-      lid: mix(\.lid))
+      lid: mix(\.lid), ring: mix(\.ring), gap: mix(\.gap), dot: mix(\.dot))
   }
 
   /// The same angle without whole steps, which nobody can see.

@@ -93,6 +93,7 @@ struct MacCommands: Commands {
       return
     // It may be the menu of an app without a window, and a meeting needs none.
     case .meeting: return startOrEndMeeting()
+    case .find, .findNext: if !desk.isOwnInFront { showMain() }
     default: showMain()
     }
     switch command {
@@ -110,6 +111,9 @@ struct MacCommands: Commands {
     case .sidebar: desk.toggleSidebar()
     case .computer: if isComputerOpen { desk.closePanel() } else { toggleComputer?() }
     case .closePanel: desk.closePanel()
+    case .pinBot: desk.pinOpenBot()
+    case .botUp: desk.moveOpenBot(-1)
+    case .botDown: desk.moveOpenBot(1)
     case .inbox: desk.go(.inbox)
     case .rooms: desk.go(to: .rooms)
     case .write: desk.write()

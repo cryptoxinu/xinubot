@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HelperCore
+import Installations
 import LinkCore
 import MacCore
 import Synchronization
@@ -40,6 +41,8 @@ public actor MachineKeeper: NamespaceHandling {
     var kit: @Sendable (_ vm: URL) async -> URL?
     /// Keeps the password of the guest's account, or takes it away.
     var keepLogin: @Sendable (_ space: String, _ password: String?) throws -> Void
+    /// What the host says of others at work here. Nil: there is nobody else (R-246).
+    var host: @Sendable () -> HostNotice?
     /// Another launcher, in tests only.
     var launcher: (@Sendable (MachineSandbox) -> any DaemonLaunching)?
 
@@ -47,7 +50,8 @@ public actor MachineKeeper: NamespaceHandling {
       program: String, data: URL, isOurs: @escaping @Sendable () -> Bool, run: RunFolder,
       table: any ProcessTable, clock: any HostClock,
       kit: @escaping @Sendable (_ vm: URL) async -> URL?,
-      keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void
+      keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void,
+      host: @escaping @Sendable () -> HostNotice? = { nil }
     ) {
       self.program = program
       self.data = data
@@ -57,6 +61,7 @@ public actor MachineKeeper: NamespaceHandling {
       self.clock = clock
       self.kit = kit
       self.keepLogin = keepLogin
+      self.host = host
       place = { DataRoot.machines(of: data) }
     }
 
@@ -219,8 +224,8 @@ public actor MachineKeeper: NamespaceHandling {
     let kit = await parts.kit(first.files.root.deletingLastPathComponent())
     // Meanwhile a Stop, a Pause or the end of the daemon may have come.
     let guest = try Self.guest(of: p.space, in: placeForStart(of: ask))
-    guard let os = guest.files.runningOS, GuestFolder.supports(os, on: parts.hostOS) else {
-      throw HelperFailure(.unsupported, "check the guest’s macOS version or use Set Back")
+    guard let os = guest.files.runningOS, guest.files.mayRun(os, on: parts.hostOS) else {
+      throw HelperFailure(.unsupported, Self.tooNew)
     }
     let (process, record) = try launch(
       as: .machine,
@@ -241,6 +246,10 @@ public actor MachineKeeper: NamespaceHandling {
       softening.cancel()
     }
   }
+
+  /// Its macOS updated itself. Apple's framework answers for an image and for a kind of Mac, and not for that.
+  private static let tooNew =
+    "the macOS in the guest is newer than this Mac’s and than the one it was made with, and nobody can say whether it runs here. Update this Mac or use Set Back"
 
   private static func guest(of space: String, in place: MachinePlace) throws -> MachinePlace.Guest {
     guard let guest = place.guest else { throw HelperFailure(.notFound, "there is no Mac here") }
@@ -348,7 +357,7 @@ public actor MachineKeeper: NamespaceHandling {
       throw HelperFailure(.toolFailed, "its program did not start")
     }
     // Without its record Stop would not find it, so it gets no order and no guest.
-    guard let record = parts.run.add(child, process, parts.table) else {
+    guard let record = try? parts.run.add(child, process, parts.table) else {
       process.signal(SIGKILL)
       throw HelperFailure(.toolFailed, "its program could not be written down")
     }
@@ -450,8 +459,12 @@ public actor MachineKeeper: NamespaceHandling {
       desk.asked[number]?.set(answer)
       return
     case .picture(attempt, let picture): return pass(picture, of: attempt)
-    case .refused(attempt, let shares, _):
+    case .refused(attempt, let shares, let words):
       self.shares = shares.map { VmHost.Shares(rawValue: $0.rawValue) }
+      // This start is over, so no later report takes the reason away.
+      run?.hasFailed = true
+      // Of what would be shared the checks speak.
+      if shares.isEmpty { warning = words }
     case .stage(attempt, let stage, let os, let helper, let isResting, let inside):
       if let os, let files = run?.files, run?.observed != os {
         run?.observed = os
@@ -461,8 +474,8 @@ public actor MachineKeeper: NamespaceHandling {
           stop(attempt, byForce: false)
           return
         }
-        if !GuestFolder.supports(os, on: parts.hostOS) {
-          warning = "The guest needs a newer macOS on this Mac. Update this Mac or use Set Back."
+        if !files.mayRun(os, on: parts.hostOS) {
+          warning = "\(Self.tooNew.prefix(1).uppercased())\(Self.tooNew.dropFirst())."
           run?.hasFailed = true
           if run?.mayEnd == false { stop(attempt, byForce: false) }
           return
@@ -539,7 +552,7 @@ public actor MachineKeeper: NamespaceHandling {
     // Its place and its memory are free only once the process has ended, so until then it is not off.
     return VmStatus(
       attempt: run.attempt, stage: run.stage, volumeFree: free, resting: run.isResting,
-      inside: run.inside)
+      inside: run.inside, hostInUse: parts.host().map(\.inUse))
   }
 
   private func facts() throws -> VmHost {
@@ -549,7 +562,7 @@ public actor MachineKeeper: NamespaceHandling {
       guard let used = Disk.used(at: disk), let free = Disk.free(at: disk) else {
         throw HelperFailure(.toolFailed, "the volume of this Mac does not say how full it is")
       }
-      volume = VmVolume(used: used, free: free)
+      volume = VmVolume(used: used, free: free, reserved: Disk.reserved(at: disk))
     }
     guard let startFree = Disk.free(at: Disk.start) else {
       throw HelperFailure(.toolFailed, "the start disk does not say how full it is")
@@ -557,16 +570,21 @@ public actor MachineKeeper: NamespaceHandling {
     let (guest, info) = (place.guest, ProcessInfo.processInfo)
     let os = parts.hostOS
     let image = image.flatMap { isFresh($0.at) ? $0.os : nil }
+    // Each by itself: in one expression the compiler gives up on their types.
+    let attempt: Int? = run?.attempt ?? asked?.attempt ?? (isAnyLeft() ? 0 : nil)
+    let copies: [VmHost.Copies] = (guest?.files.kept ?? []).map { .init(rawValue: $0.rawValue) }
+    let guestFits: Bool? = guest?.files.runningOS.map { guest?.files.mayRun($0, on: os) == true }
+    let hostInUse: Bool? = parts.host().map { !$0.guestMayRun }
     return VmHost(
-      // Nothing sets Xinu Bot up for another person than the owner of the Mac yet.
-      role: .operator, guestSpace: guest?.space,
-      attempt: run?.attempt ?? asked?.attempt ?? (isAnyLeft() ? 0 : nil),
+      // On the computer of another person nothing of a guest is answered at all, so this one is the operator's own.
+      role: .operator, guestSpace: guest?.space, attempt: attempt,
       memoryMb: Int(info.physicalMemory / (1024 * 1024)), place: place.kind,
-      startDiskFree: startFree, volume: volume, liveHeld: guest?.files.held ?? 0,
-      copies: (guest?.files.kept ?? []).map { VmHost.Copies(rawValue: $0.rawValue) },
+      startDiskFree: startFree, volume: volume, diskBytes: guest?.files.diskBytes,
+      liveHeld: guest?.files.held ?? 0,
+      copies: copies,
       hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
       guestOs: guest?.files.runningOS,
-      shares: shares)
+      guestFits: guestFits, hostInUse: hostInUse, shares: shares)
   }
 }
 

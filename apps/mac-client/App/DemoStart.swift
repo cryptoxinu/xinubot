@@ -29,6 +29,8 @@
     /// The microphone hears these words. Without them there is no button to talk.
     let hears: String?
     let showsFacts: Bool
+    /// What stands outside of the window too, with commas between them: "item", "keys", and at once "menu" or "quick".
+    let around: Set<String>
     let picture: WindowPicture?
     static let go = Notification.Name("dev.example.xinubot.demo.go")
     static let there = Notification.Name("dev.example.xinubot.demo.there")
@@ -47,13 +49,16 @@
         place: environment["XINU_PLACE"],
         layers: (environment["XINU_LAYER"] ?? "").split(separator: ","),
         hears: environment["XINU_HEARS"], showsFacts: environment["XINU_FACTS"] == "1",
+        around: Set(
+          (environment["XINU_AROUND"] ?? "").split(separator: ",").map(String.init)),
         picture: WindowPicture(environment))
     }()
   }
 
   struct DemoRoot: View {
     let start: DemoStart
-    let desk: Desk
+    let delegate: MacDelegate
+    private var desk: Desk { delegate.window }
     @State private var demo: Demo?
     @State private var windows = KeptWindows(defaults: nil)
     @State private var meetings: MeetingDesk?
@@ -66,8 +71,14 @@
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
         .environment(\.openKeptWindow, { [windows] in windows.open($0) })
+        .environment(
+          \.macOptions, start.around.isEmpty ? nil : delegate.presence.around.options
+        )
+        .environment(\.saidHere, { [delegate] in delegate.presence.said($0) })
+        .environment(\.takesFile, { [delegate] in delegate.presence.take(files: [$0]) })
         .onAppear {
           windows.start(client: demo.client, desk: desk) { [openWindow] in openWindow(id: "main") }
+          standAround(demo)
         }
         .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
         // For what is drawn with a line instead of glass. The colours have a switch of their own.
@@ -90,6 +101,29 @@
       }
     }
 
+    /// The item, the quick question and the windows of their own, with the invented talks in them.
+    private func standAround(_ demo: Demo) {
+      guard !start.around.isEmpty, delegate.presence.around.client !== demo.client else { return }
+      let presence = MacPresence(
+        client: demo.client, desk: desk, options: MacOptions(defaults: nil, login: .none),
+        keepsWindows: false)
+      delegate.show(presence)
+      presence.mainWindow { [openWindow] in openWindow(id: "main") }
+      presence.start(holdsKeys: start.around.contains("keys"))
+      if start.around.contains("item") { presence.menuBar.start() }
+    }
+
+    private func open(around part: String) async {
+      let presence = delegate.presence
+      switch part {
+      case "menu": presence.menuBar.show()
+      case "quick": await presence.quick.open()
+      default:
+        presence.menuBar.close()
+        presence.quick.close()
+      }
+    }
+
     private func arrange() async {
       await wait { desk.spot != nil || [.empty, .unpaired].contains(start.scenario) }
       let pairs = [["offer"], ["digits-here"]].contains(start.layers)
@@ -108,12 +142,16 @@
       }
       if start.layers.contains("wake") { wake?.set(all: true) }
       for layer in start.layers where !pairs && !tries { desk.show(layer: String(layer)) }
+      for part in start.around.sorted() where ["menu", "quick"].contains(part) {
+        await open(around: part)
+      }
       await start.picture?.take()
       await follow()
     }
 
     /// A test looks at one page after the other: "bot.mara+sign@2" is a page, what lies beside it or over it, and the
-    /// size of the letters. The same words come back once it stands there, and "ready" when the first one may come.
+    /// size of the letters. "around.quick" opens what stands outside of the window. The same words come back once it
+    /// stands there, and "ready" when the first one may come.
     private func follow() async {
       let center = DistributedNotificationCenter.default()
       let (orders, send) = AsyncStream<String>.makeStream()
@@ -124,6 +162,12 @@
       center.postNotificationName(
         DemoStart.there, object: "ready", userInfo: nil, deliverImmediately: true)
       for await order in orders {
+        if order.hasPrefix("around.") {
+          await open(around: String(order.dropFirst(7)))
+          center.postNotificationName(
+            DemoStart.there, object: order, userInfo: nil, deliverImmediately: true)
+          continue
+        }
         let (page, size) = Self.halves(order, "@")
         let (place, layer) = Self.halves(page, "+")
         desk.clear()

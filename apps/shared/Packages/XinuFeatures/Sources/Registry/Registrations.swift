@@ -27,6 +27,7 @@ public let registrations: [Registration] = [
   .card(HouseModule.self),
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),
+  .surface(VaultUnseenSheet.self),
   .surface(VaultCopy.self),
   .card(MandateModule.self),
   .card(ReminderModule.self),
@@ -39,6 +40,7 @@ public let registrations: [Registration] = [
   .notices(ResultNotices.self),
   .notices(QuestionNotices.self),
   .notices(ReminderNotices.self),
+  .notices(WhoWritesNotices.self),
   .wake(HeldReminders.self),
   .surface(UpdateSurface.self),
   .surface(OfferSurface.self),
@@ -77,4 +79,6 @@ public let registrations: [Registration] = [
   .surface(HostSurface.self),
   .surface(MeetingsSurface.self),
   .surface(MeetingSurface.self),
+  .surface(HostedSurface.self),
+  .surface(RecoverySurface.self),
 ]

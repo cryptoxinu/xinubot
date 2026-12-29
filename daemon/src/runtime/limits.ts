@@ -33,15 +33,19 @@ const FULL = 0.7;
 /** Of what the prefix leaves below the threshold, so that a small window is not full again at once. */
 const KEPT = 0.6;
 
-/** The one place that decides when a context is compacted and how far (rules 28 to 30). */
+/**
+ * The one place that decides when a context is compacted and how far (rules 28 to 30). `prefix`: what the fixed part of this
+ * session takes, which long texts of the owner make larger than the usual one.
+ */
 export function contextLimits(
   model: Pick<ModelInfo, 'contextTokens' | 'maxOutputTokens'>,
   kind: RunKind,
+  prefix = PREFIX_CAP,
 ): ContextLimits {
   const full = Math.floor(model.contextTokens * FULL);
   const betweenTurns = Math.min(BETWEEN_TURNS, full);
   const output = Math.min(OUTPUT[kind], model.maxOutputTokens, model.contextTokens - full);
-  const room = Math.max(0, betweenTurns - PREFIX_CAP) * KEPT;
+  const room = Math.max(0, betweenTurns - Math.max(PREFIX_CAP, prefix)) * KEPT;
   const share = Math.min(1, room / (LOG + OWNER + RECENT));
   return {
     ...{ output, betweenTurns, withinRun: Math.min(WITHIN_RUN, full) },

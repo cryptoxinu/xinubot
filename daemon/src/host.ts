@@ -72,10 +72,13 @@ export interface DaemonModule {
 /**
  * `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do.
  * `stopMs`: the least that its `stop` is given, however many modules have a turn and whatever hangs before it.
+ * `atOnce`: it begins right behind the core modules and not somewhere in the first minute, as something outside may still
+ * run that the last process has left.
  */
 export interface ModuleEntry {
   module: DaemonModule;
   whenPaused?: true;
+  atOnce?: true;
   stopMs?: number;
 }
 

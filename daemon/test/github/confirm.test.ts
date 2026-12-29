@@ -42,6 +42,7 @@ const run = {
   head_repository: { id: 11 },
   actor: { id: 7 },
   head_branch: 'topic/&status=queued',
+  event: 'push',
   created_at: '2026-12-24T09:00:00Z',
   status: 'completed',
   conclusion: 'failure',
@@ -53,7 +54,8 @@ function keysFromLook() {
   const empty = { items: [], etag: null, more: false };
   const start = { failure: empty, reviews: { ownerId: 7, page: empty } };
   const { state } = githubLook(watch, null, { [repo]: start }, 100);
-  const failure = { id: 50, attempt: 2, workflowId: 8, headRepoId: 11, actorId: 7, branch: run.head_branch };
+  const placed = { headRepoId: 11, actorId: 7, branch: run.head_branch, event: run.event };
+  const failure = { id: 50, attempt: 2, workflowId: 8, ...placed };
   const page = { ...empty, items: [{ id: 31, number: 4, insider: true }] };
   const next = { failure: { ...empty, items: [failure] }, reviews: { ownerId: 7, page } };
   const { firings, state: position } = githubLook(watch, state, { [repo]: next }, 200);
@@ -141,6 +143,51 @@ test('github.options: the failed check of a colleague goes on only where the che
   assert.deepEqual(await of({ everyonesChecks: true }, colleague), { keys: [check] });
   const fork = { ...colleague, head_repository: { id: 12 } };
   assert.deepEqual(await of({ everyonesChecks: true }, fork), { keys: [] });
+});
+
+/** What anybody can cause in a public repository, although it runs on the default branch. */
+const STRANGE = [
+  ...['issue_comment', 'issues', 'workflow_run', 'pull_request_target', 'pull_request_review'],
+  ...['dynamic', 'an_event_of_tomorrow', '', undefined],
+];
+
+test('github.event: a run on the default branch that a stranger can cause does not hold, and one of the owner does', async () => {
+  const of = async (isEveryones: boolean, change: object) => {
+    const signed: GitHubWatch = { ...watch, ...(isEveryones ? { everyonesChecks: true } : {}) };
+    const { client, clock } = start({ ...run, head_branch: 'main', ...change }, successes());
+    return (await githubConfirm(client, c, signed, [check], position, clock)).keys;
+  };
+  const stranger = { actor: { id: 9 } };
+  for (const event of STRANGE)
+    for (const isEveryones of [false, true]) {
+      assert.deepEqual(
+        await of(isEveryones, { ...stranger, event }),
+        [],
+        JSON.stringify([event, isEveryones]),
+      );
+      assert.deepEqual(await of(isEveryones, { event }), [check], event);
+    }
+  for (const event of ['push', 'schedule', 'merge_group', 'workflow_dispatch'])
+    assert.deepEqual(await of(false, { ...stranger, event }), [check], event);
+  // A branch of the repository can only be offered from inside, but its name says nothing about the default branch.
+  assert.deepEqual(await of(false, { ...stranger, event: 'pull_request' }), []);
+  assert.deepEqual(await of(true, { ...stranger, event: 'pull_request' }), [check]);
+});
+
+test('github.event: a green run that a stranger can cause takes back no failure', async () => {
+  const on = { ...run, head_branch: 'main' };
+  const later = { ...green, head_branch: 'main' };
+  for (const event of STRANGE) {
+    const theirs = { ...later, actor: { id: 9 }, event };
+    assert.deepEqual(await start(on, successes(theirs)).confirm(check), { keys: [check] }, event);
+    // One of whoever caused the failure does, such as the next comment of the owner.
+    assert.deepEqual(await start(on, successes({ ...later, event })).confirm(check), { keys: [] }, event);
+  }
+  const unknown = { ...on, actor: null, event: 'push' };
+  const nobody = { ...later, actor: null, event: 'issues' };
+  assert.deepEqual(await start(unknown, successes(nobody)).confirm(check), { keys: [check] });
+  const merged = { ...later, actor: { id: 9 }, event: 'push' };
+  assert.deepEqual(await start(on, successes(merged)).confirm(check), { keys: [] });
 });
 
 test('github.stale: a later green run drops just that check, even with a lower run id', async () => {

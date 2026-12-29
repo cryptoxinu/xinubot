@@ -9,6 +9,7 @@ import { CALENDAR_TOOL, calendarTool } from '../../tools/calendar/index.ts';
 import { registerCalendarPolicy } from '../../tools/calendar/policy.ts';
 import { dropSpent } from '../../tools/calendar/number.ts';
 import { CALENDAR_CHANGED, CalendarUndo } from '../../tools/calendar/undo.ts';
+import { forgetAudienceNotices } from '../../tools/contacts/said-audience.ts';
 import { registerBriefSection } from '../../scheduler/brief.ts';
 import { registerBehindKey, registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
@@ -120,6 +121,7 @@ export function calendarModule(o: {
           h.store.tx((t) => {
             dropSpent(t, clock.now());
             dropStarts(t, clock.now());
+            forgetAudienceNotices(t);
           });
         }),
       );

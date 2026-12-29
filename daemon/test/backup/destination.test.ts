@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync }
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { FolderDestination } from '../support/folder-destination.ts';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { BackupRunner } from '../../src/backup/service.ts';
 import { metaOf } from '../../src/backup/claim.ts';

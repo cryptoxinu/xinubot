@@ -214,6 +214,12 @@
       "maxLength": 30,
       "examples": ["pic_01JZ0000000000000000000000"]
     },
+    "MadePictureId": {
+      "type": "string",
+      "pattern": "^mpc_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["mpc_01JZ0000000000000000000000"]
+    },
     "ExportId": {
       "type": "string",
       "pattern": "^exp_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -407,6 +413,11 @@
         "max": { "type": "integer", "minimum": 0 }
       }
     },
+    "NoticeState": {
+      "description": "Whether the person has signed what the one who runs the computer could do (R-247). none: it is their own.",
+      "type": "string",
+      "enum": ["none", "pending", "signed"]
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -459,6 +470,7 @@
         "needs_app",
         "route_unavailable",
         "client_too_old",
+        "notice_pending",
         "daemon_too_old",
         "house_away",
         "house_no_answer",

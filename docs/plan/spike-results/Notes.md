@@ -14,9 +14,23 @@ script can prove that a folder is the owner's alone or see who reads it. A share
 | May a sandboxed, signed app ask for the folders | **Yes** | With the two entitlements below, and after the question |
 | Read one note | **Yes** | Its text, or its body as HTML |
 | Make one | **Yes** | In a folder that is named by its id |
-| A locked note | **Unknown** | None could be locked in time on the runner. Each note does tell `password protected`, and it was `false` for all of these. What text a locked one gives, open or closed, was not seen |
+| A locked note, closed | **Its title only** | `password protected` is yes; name, `shared` and date of change come. Text and body come back **empty, without an error** |
+| A locked note that is open in Notes at that moment | **Everything** | `password protected` is yes just the same, and the whole text is handed out |
 | A shared note | **Unknown** | It needs an iCloud account, and a runner has none |
 | 5,000 notes | **Fast enough** | Below |
+
+## A locked note
+
+One note was locked at the window of Notes with a password of its own, and read twice: while it was still open, and after
+Notes had been ended and started again.
+
+- **The mark is asked first, each time.** At yes no text is asked for, since an open one would give it all. The lock guards
+  the text from a script only while the note is closed.
+- **Empty is not "nothing in it".** With the mark at yes, the words for the owner are "This note is locked", never "it is empty".
+- **An id does not outlive the lock for certain.** The id that the note had when it was made gave -1728 after it was locked and
+  Notes was started again, while the note stood there under its name. Which of the two changed it was not seen. A note that is
+  not found by its id is therefore **unknown**, not gone.
+- Only a password of its own was tried. A lock with the password of the Mac was not seen.
 
 ## Which entitlement, and what macOS asks
 
@@ -63,7 +77,7 @@ bot does not write by itself: it hands over the text with the share sheet, as no
 
 | Question | | What was seen |
 |---|---|---|
-| Lasting ids for account, folder and note | **Yes, on one Mac** | `x-coredata://<store>/ICFolder/p5`. The folder kept it when it was renamed; notes kept it over a new start of Notes. The store is that Mac's own copy, so another Mac is expected to give another id, and so may a new set-up: **not seen** |
+| Lasting ids for account, folder and note | **Yes, on one Mac** | `x-coredata://<store>/ICFolder/p5`. The folder kept it when it was renamed; notes that are not locked kept it over a new start of Notes. The store is that Mac's own copy, so another Mac is expected to give another id, and so may a new set-up: **not seen** |
 | Can they be read right before | **Yes** | Id, name and `shared` in 6 to 24 ms |
 | Is what was read still true when the note is made | **Not certain** | They are two requests. A change that comes from iCloud in between is not seen |
 | A folder that is gone | **Safe** | Its id gives -1728 and nothing is made |
@@ -100,12 +114,11 @@ still fetching from iCloud were not measured.
 |---|---|
 | 52144452509 | The entitlements, the question both ways, folders, reading, making, ids, marks, 5,000 notes |
 | 52148669564 | `scripting-targets` after "Allow", the folder of a note, what is thrown away |
-| 52151713399, 52156416540, 52168156506 | The way to a locked note at the window of Notes. The last one reached the window for the password, and a question before it had taken the typed words. No note was locked |
+| 52187932761 | The locked note, open and closed |
+| 52151713399, 52156416540, 52168156506 | The way there at the window of Notes. No note was locked yet |
 | 52141238230, 52142879855 | Red: faults of the script, before Notes was asked anything |
 
 The scripts are in `spikes/Notes`.
-`lock.sh` answers that question now, but this last change has **not run**: no Mac of GitHub's was free.
-`trial.sh <folder> short` is the run that is left.
 
 ## What waits for the owner
 
@@ -113,14 +126,15 @@ On their own Mac, signed in to iCloud, with a test folder "Trial" and nothing pr
 connection is built, or with a signed copy of the small app of `spikes/Notes`:
 
 1. Say yes to macOS's question. Does the list of folders come?
-2. Lock a note with the words "green kettle". Ask for it: only its title may come. Open it in Notes and ask again.
+2. Lock a note with the words "green kettle". Ask for it: only its title may come. Open it in Notes and ask again: still only
+   its title.
 3. Share "Trial" with a second person. Is it now "shared"? And a folder inside it, and a note in it?
 4. Add a third person. Nothing should look different; if something does, this page is wrong.
 5. Stop sharing. Does "shared" go back to no?
 
 ## What follows
 
-- Until a locked note was seen, the connection asks for `password protected` first and, at yes, asks for no text at all.
+- The connection asks for `password protected` first and, at yes, asks for no text at all.
 - **The connection can be built** (L23, on the way of L91b): search, read and make, in folders that say they are not shared.
 - The share sheet is the way for a shared folder, for one of which `shared` cannot be read, and for a note that exists.
 - An answer that was lost leaves the note **unknown**. If that is too weak, the note carries a short visible line or link with

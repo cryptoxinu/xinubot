@@ -279,6 +279,17 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
   );
 }
 
+/** The text with this picture, or with none. Every other line of it stays. */
+export function withPicture(text: string, sha: string | null): string {
+  const { file } = readBot(text);
+  if ((file.look?.picture ?? null) === sha) return text;
+  const { doc } = plainDocument(text);
+  if (sha !== null) doc.setIn(['look', 'picture'], sha);
+  else if (Object.keys(file.look ?? {}).length > 1) doc.deleteIn(['look', 'picture']);
+  else doc.deleteIn(['look']);
+  return doc.toString({ lineWidth: 0 });
+}
+
 /** The fields of `model` that say this of a role; null takes one away. */
 export function modelFields(role: ModelRole, choice: OwnChoice | null): Record<string, Json> {
   const texts = choice?.automatic === true ? [AUTOMATIC] : (choice?.refs.map(modelText) ?? []);

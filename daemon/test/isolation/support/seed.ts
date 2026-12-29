@@ -47,6 +47,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   file_jobs: { state: 'done', ended_at: 8e15 },
   // One that is still open would be taken for a Mac that listens now.
   meetings: { state: 'written', told: 0 },
+  made_pictures: { op: 'make', shape: 'wide', state: 'made' },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
   // One that is over, and nothing of it is looked up at the start.

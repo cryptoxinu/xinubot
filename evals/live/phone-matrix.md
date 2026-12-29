@@ -13,6 +13,10 @@ Apple's page for identifiers and profiles, as no key of Apple's interface can ma
 3. At GitHub the secrets `XINU_SHARE_PROFILE` and `XINU_WIDGETS_PROFILE`, the new `XINU_PHONE_PROFILE`, and then the variable
    `XINU_SURFACES` with the value `YES`. For a build on the Mac both names go into `Identity.local.xcconfig`.
 
+`scripts/owner-setup.sh`, or its word `renew` where it has ended before, does the first two and the secrets of the third with the
+owner: it opens Apple's pages for the group and says what to choose. The variable stays to be set by hand, as it switches the
+three things on. Until then only the tables of the pushes and the line about "near me" can be tried.
+
 The app for an Apple Watch is the same kind of thing, and only for an owner who wears one. It costs nothing:
 
 1. On Apple's page for identifiers: a new App ID, "App", with the bundle ID `<prefix>.phone.watchkitapp`. No tick is needed.
@@ -20,8 +24,6 @@ The app for an Apple Watch is the same kind of thing, and only for an owner who 
    iPhone's app has. Download it.
 3. At GitHub the secret `XINU_WATCH_PROFILE` with that file as base64, as the other profiles are, and the variable
    `XINU_WATCH` with the value `YES`. For a build on the Mac the name of the profile goes into `Identity.local.xcconfig`.
-
-`scripts/owner-setup.sh` does not do this yet. Without it only the tables of the pushes and the line about "near me" can be tried.
 
 ## Pushes
 
@@ -47,12 +49,20 @@ written down and fails nothing.
 | Try                                                                   | Passes when                                                                     | Result |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------ |
 | Share a page, a picture and a file of 10 MB, the phone in flight mode | the app shows each one later and sends nothing before the tap                   |        |
+| Lock while a share loads, shows an error or has a comment in progress | The cover hides the content. VoiceOver cannot read it and Save does nothing     |        |
+| Switch away from the host while editing, then return with it locked   | No preview or comment appears before both unlock and host activation            |        |
+| Unlock and return to the same share sheet                             | Editing and VoiceOver resume with the comment intact. Save adds one item        |        |
 | Share, and force-quit the app before it opens                         | the next start shows it, and the talk has it once                               |        |
 | Share a file of more than 50 MB                                       | the page says that it is too large                                              |        |
 | Place each widget, then lock the phone                                | no name, no place and no title can be read; at most "Open Xinu Bot to see this" |        |
 | Take a widget away and open the app                                   | placed again without opening the app, it is empty                               |        |
 | Follow a task and lock the phone                                      | the lock screen shows the state and the steps, no title and no button           |        |
-| Follow a task that then asks for an approval                          | it says "Needs you"; a tap opens the talk, and Face ID is asked for there       |        |
+| Follow a task with two approvals in its talk. Tap on the Lock Screen  | after unlock only its card opens. No decision is sent or signed                 |        |
+| Tap "Needs you" in the Dynamic Island for the same task               | the same card opens. Approving still requires Face ID in the app                |        |
+| Answer that card elsewhere or let the activity go stale, then tap it  | the talk opens without selecting the other waiting card                         |        |
+| Share a photo that the camera took, and look at it in the talk        | the app says once what happens to photos; the copy names no place and no camera |        |
+| Choose "Show in Widgets" for a view you kept, and place its widget    | the widget offers this view and no other; "Take out of Widgets" empties it      |        |
+| Follow a task, end the app, and swipe the task off the lock screen    | after the next start of the app the Mac sends nothing more for it               |        |
 | Stop following                                                        | it is gone at once, and the task goes on                                        |        |
 | Ask a bot through Siri while the phone is locked                      | the phone has to be unlocked first                                              |        |
 | Ask "coffee near me", first allowing it once, then not allowing it    | an answer near you; then the question "Near which place?"                       |        |

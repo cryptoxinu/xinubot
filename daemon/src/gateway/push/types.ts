@@ -27,7 +27,7 @@ export interface AttentionItem {
   space: string | null;
   /** The kind of the card, `answer`, `result` of work that nobody asked for just now, `hand_back` or `device`. */
   kind: string;
-  /** Of a notice: its code. */
+  /** Of a notice: its code. Of a question of code whose notice can be answered: its kind. */
   class?: string;
   /** `card:<id>`, `run:<id>`, `computer:<id>:<gen>` or `device:<id>:<what>`. */
   subject: string;
@@ -53,7 +53,7 @@ export type PushGate = (item: AttentionItem, wanted: PushLevel, now: number) => 
 /** The one place that decides whether anything speaks. */
 export interface Attention {
   offer(item: AttentionItem): AttentionDecision;
-  /** In `wire`, through `Host.extend`, once: L19a puts its quiet hours and its cap in the place of the default. */
+  /** In `wire`, through `Host.extend`, once: the quiet hours and the cap (L19a). Without it only what nothing holds back goes out. */
   install(gate: PushGate): void;
   /** In `wire`, through `Host.extend`, once: what the owner has said is asked before the gate (L91a). */
   lower(by: Lowers): void;

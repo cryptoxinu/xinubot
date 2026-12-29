@@ -3,7 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { setReach } from './adopting.ts';
-import { isSafer } from './classes.ts';
+import { needsItsWord } from './classes.ts';
 import type { Ability, Kind, Limits, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { readPart } from './rows.ts';
@@ -71,7 +71,7 @@ function outcomeIn(r: Reader, id: number): HouseActOutcome | null {
   const [name, kind] = [String(row['name']), row['kind'] as Kind];
   const limits = JSON.parse(String(row['limits'])) as Limits;
   const words = didNot(
-    { name, kind, ability, value: asked, isSafer: isSafer(kind, ability, asked, limits) },
+    { name, kind, ability, value: asked, isWatched: needsItsWord(kind, ability, asked, limits) },
     result,
   );
   return {
@@ -107,7 +107,7 @@ export function recoverActs(t: Tx): CutOff[] {
           : { ability, value: JSON.parse(String(from)) as Value, at: Number(row['at']), source: 'told' };
       putBack(t, part, ability, before);
     }
-    if (there !== null && isSafer(there.kind, ability, askedIn(row).asked, there.limits))
+    if (there !== null && needsItsWord(there.kind, ability, askedIn(row).asked, there.limits))
       setReach(t, there.device, 'unconfirmed', Number(row['at']));
     const id = Number(row['id']);
     t.prepare("UPDATE house_log SET result = 'no_answer' WHERE id = ?").run([id]);

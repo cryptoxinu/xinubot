@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Look
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 import XinuDemo
 import XinuFeatures
 import XinuPlatform
@@ -13,12 +14,12 @@ import XinuSync
 /// The app outside its main window. Nothing of it is seen on the screen, and the keys and the Services menu of the Mac that
 /// runs the tests stay as they are.
 extension WindowTests {
-  private func presence(_ app: TestWindow) async throws -> MacPresence {
-    FloatingPanel.isUnseen = true
+  func presence(_ app: TestWindow, isUnseen: Bool = true) async throws -> MacPresence {
+    FloatingPanel.isUnseen = isUnseen
     let presence = MacPresence(
       client: app.demo.client, desk: app.desk, options: MacOptions(defaults: nil, login: .none))
     presence.start(holdsKeys: false)
-    try await app.wait("the open app is known") { presence.around.needsCount > 0 }
+    try await app.wait("the open app is known") { presence.around.open?.isKnown == true }
     return presence
   }
 
@@ -97,6 +98,63 @@ extension WindowTests {
     #expect(presence.menuBar.panel.isShown && presence.around.options.asksLogin)
   }
 
+  // MARK: The Dock icon
+
+  /// The system tells the app and its window of the same files. They stand in one question, each once.
+  @Test func filesOnTheDockIconStandInOneQuestion() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let files = ["One.txt", "Two.txt"].map { folder.appending(path: $0) }
+    for file in files { try Data("Words".utf8).write(to: file) }
+    let talks = await app.demo.daemon.threads.count
+    presence.take(files: files)
+    for file in files { presence.take(files: [file]) }
+    presence.take(files: [URL(string: "https://example.com")!])
+    try await app.wait("both are there") {
+      presence.around.open?.quick.fileNames == ["One.txt", "Two.txt"]
+    }
+    #expect(presence.quick.panel.isShown)
+    #expect(await app.demo.daemon.threads.count == talks, "nothing is sent")
+  }
+
+  /// They came while the app was locked, and the owner opens it by the window.
+  @Test func filesWaitForTheOwner() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    app.session.send(.locked)
+    try await app.wait("locked") { presence.around.open == nil }
+    app.session.set(opens: false)
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).txt")
+    try Data("Words".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    presence.take(files: [file])
+    try await app.wait("they wait") { presence.around.hasArrivals }
+    #expect(!presence.quick.panel.isShown)
+    app.session.set(opens: true)
+    await app.demo.client.unlock()
+    try await app.wait("the question is there") { presence.quick.panel.isShown }
+    try await app.wait("with its file") { presence.around.open?.quick.fileNames.count == 1 }
+  }
+
+  /// Files are taken, and the system never opens one with this app by itself.
+  @Test func theAppIsOfferedForNoFile() throws {
+    let all = try #require(
+      Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]])
+    #expect(all.count == 1 && all.first?["LSHandlerRank"] as? String == "None")
+    #expect(all.first?["LSItemContentTypes"] as? [String] == ["public.data"])
+  }
+
+  /// Else a bot that is let go over a field would be taken for a file.
+  @Test func aDraggedBotIsNoFile() throws {
+    let bot = try #require(UTType("dev.example.xinubot.dragged-bot"))
+    #expect(!bot.conforms(to: .item) && !bot.conforms(to: .data) && !bot.conforms(to: .content))
+  }
+
   // MARK: ServicesTests
 
   @Test func theServiceTakesTheWordsAndGivesNothingBack() throws {
@@ -167,10 +225,12 @@ extension WindowTests {
     #expect(own.windows.count == 2 && own.windows[talk] === first, "one for each")
     #expect(!first.isRestorable && first.title == XinuMacApp.title)
     let saved = String(describing: defaults.dictionary(forKey: OwnWindows.key))
+    own.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: first))
+    #expect(app.desk.isOwnInFront, "the keys of a talk go there")
     #expect(saved.contains(talk.id) && !saved.contains("Groceries") && !saved.contains("Mara"))
 
     own.turn(to: .rest)
-    #expect(own.windows.isEmpty && first.contentView == nil)
+    #expect(own.windows.isEmpty && first.contentView == nil && !app.desk.isOwnInFront)
     let next = windows()
     next.turn(to: WindowSession(app.demo.client))
     #expect(Set(next.windows.keys) == [talk, .inbox], "ids alone bring them back")

@@ -13,6 +13,7 @@ public final class StateBox: Sendable {
 
   private let storage: any StateStorage
   private let state: Mutex<HelperState>
+  private let heard = Mutex<[@Sendable () -> Void]>([])
 
   public init(storage: any StateStorage) throws {
     self.storage = storage
@@ -37,10 +38,18 @@ public final class StateBox: Sendable {
 
   public var now: HelperState { state.withLock { $0 } }
 
+  /// Tells after each change that was kept. Who hears of it reads `now`.
+  public func onChange(_ tell: @escaping @Sendable () -> Void) {
+    heard.withLock { $0.append(tell) }
+  }
+
   /// Changes the state in one step, or not at all when `change` throws or the write fails.
   @discardableResult
   public func change<T>(_ change: (inout HelperState) throws -> T) throws -> T {
-    try state.withLock { current in
+    var isOther = false
+    // After the lock is open again, for they read the state.
+    defer { if isOther { for tell in heard.withLock({ $0 }) { tell() } } }
+    return try state.withLock { current in
       var next = current
       let result = try change(&next)
       // The memory of the rules begins with the first key that can sign one.
@@ -50,6 +59,7 @@ public final class StateBox: Sendable {
       if next != current {
         try storage.save(JSONEncoder().encode(next))
         current = next
+        isOther = true
       }
       return result
     }

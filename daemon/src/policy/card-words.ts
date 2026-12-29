@@ -1,4 +1,4 @@
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { JsonObject, Labels, VaultPlace } from '@xinu/proto';
 import { SPACE_NAMES } from '../bots/names.ts';
 import { shownHandle } from '../connectors/shared/handles.ts';
 import { depthOf } from '../engine/links.ts';
@@ -15,6 +15,7 @@ import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
+import { elsewhere, placeWords } from '../vault/use/elsewhere.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 
 /** Words of a tool, a server or a sender are cut here in a sentence of the card. */
@@ -29,6 +30,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
+  'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
@@ -87,8 +89,14 @@ function toolIn(r: Reader, tool: string): string {
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
 
-/** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
-const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows']);
+/**
+ * What a file would do, or what a picture costs, that no word given before answers. The card says that, and what the run
+ * has read beside it.
+ */
+const OF_ITSELF = new Set([
+  ...['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows'],
+  'picture.unasked',
+]);
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
@@ -101,7 +109,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
       ...shared,
     ];
   const first =
-    rules.find((r) => OF_THE_FILE.has(r.ruleId)) ??
+    rules.find((r) => OF_ITSELF.has(r.ruleId)) ??
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
@@ -224,19 +232,22 @@ export function wordsFor(
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
   const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
+  const kept = keptThing(r, a, nameOf(o.botName));
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
       isErrand
         ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
-        : a.operation === 'call' && mcpServer(a.tool) !== null
-          ? `${toolIn(r, a.tool)}.`
-          : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
+        : kept !== null
+          ? kept
+          : a.operation === 'call' && mcpServer(a.tool) !== null
+            ? `${toolIn(r, a.tool)}.`
+            : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
       ...givenBy(r, a),
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
-      ...(o.text === null || isErrand ? [] : [sizeOf(o.text)]),
+      ...(o.text === null || isErrand || kept !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [
@@ -247,6 +258,29 @@ export function wordsFor(
     ...taintIn(r, a.labels, o.sources),
     ...disclosureOf(r, a),
   };
+}
+
+/** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
+function keptThing(r: Reader, { tool, target }: Action, bot: string): string | null {
+  const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };
+  if ((tool !== 'sign_in' && tool !== 'vault') || typeof item !== 'string' || place === undefined)
+    return null;
+  const { origin, prefix } = place;
+  const more = keptFor(r, item, place as unknown as VaultPlace);
+  if (Array.isArray(prefix))
+    return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it. The bot hears only how it ended: what it prints or writes is thrown away.${more}`;
+  if (typeof origin !== 'string') return null;
+  const at = nameOf(URL.parse(origin)?.host ?? origin);
+  return tool === 'sign_in'
+    ? `Let ${bot} sign in to ${at} with the login that you keep? The bot never sees it.${more}`
+    : `Let ${bot} send something out of your vault to ${at}? The bot never sees it.${more}`;
+}
+/** Two addresses can look the same in plain letters, so the one that the owner keeps it for stands beside this one. */
+function keptFor(r: Reader, item: string, place: VaultPlace): string {
+  const places = r.prepare('SELECT places FROM vault_items WHERE id = ?').get([item])?.['places'];
+  const others = elsewhere(JSON.parse(String(places ?? '[]')) as VaultPlace[], place);
+  if (others.length === 0) return '';
+  return ` You keep it for ${firstOf(others.map((p) => nameOf(placeWords(p))))}. This is another place.`;
 }
 
 /** What brought text from outside, before what was only read in the owner's own folders. */

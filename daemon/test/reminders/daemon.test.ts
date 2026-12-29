@@ -30,7 +30,7 @@ test('reminders.said: made, moved, put off and done in the owner’s own words, 
   const { x, app, thread } = await start(t);
   assert.equal(await x.ask(thread, 'Remind me in 20 minutes to water the plants'), 'succeeded');
   assert.equal(last(x).code, 'reminder_made');
-  assert.match(last(x).text, /^Reminder set for /);
+  assert.match(last(x).text, /^Reminder set for .+ It says: “Water the plants”\.$/);
   const [first] = await app.upcoming();
   assert.equal(first?.text, 'Water the plants');
 
@@ -56,6 +56,19 @@ test('reminders.said: made, moved, put off and done in the owner’s own words, 
   assert.equal(last(x).text, '“Water the plants” is done.');
   assert.deepEqual([await app.upcoming(), open(x)], [[], 0]);
   assert.equal(x.script.seen.length, 0, 'no model was asked');
+});
+
+test('reminders.whole: a second order behind a reminder is heard by the model, and code makes none of the two', async (t) => {
+  const { x, app, thread } = await start(t, [says('Both, one after the other.'), says('And these.')]);
+  for (const [n, words] of [
+    'Remind me tomorrow at 9 to call the bank and book a table for two tonight',
+    'Remind me tomorrow at 9 to send Sam the contract and draft it for me',
+  ].entries()) {
+    assert.equal(await x.ask(thread, words), 'succeeded');
+    assert.equal(x.script.seen.length, n + 1, words);
+    assert.ok(JSON.stringify(x.script.seen.at(-1)).includes(words), 'the whole sentence is in the request');
+  }
+  assert.deepEqual([await app.upcoming(), notices(x)], [[], []]);
 });
 
 test('reminders.said: found by its words and cancelled, and what is not sure goes to the model', async (t) => {

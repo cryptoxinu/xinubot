@@ -50,6 +50,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
   case newTalk, newWindow, newBot, addDevice, goTo
   case find, findNext, stop, notNow, pause
   case bigger, smaller, usualSize, unread, sidebar, computer, closePanel
+  case pinBot, botUp, botDown
   case inbox, rooms, write, talk, liveTalk, meeting, nextBot, previousBot
 
   public enum Menu: CaseIterable, Sendable {
@@ -75,6 +76,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .newTalk, .newWindow, .newBot, .addDevice, .goTo: .file
     case .find, .findNext, .stop, .notNow, .pause: .edit
     case .bigger, .smaller, .usualSize, .unread, .sidebar, .computer, .closePanel: .view
+    case .pinBot, .botUp, .botDown: .view
     case .inbox, .rooms, .write, .talk, .liveTalk, .meeting, .nextBot, .previousBot: .go
     }
   }
@@ -99,6 +101,9 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .sidebar: "Show or Hide Sidebar"
     case .computer: "Computer"
     case .closePanel: "Close Panel"
+    case .pinBot: "Pin or Unpin Bot"
+    case .botUp: "Move Bot Up"
+    case .botDown: "Move Bot Down"
     case .inbox: "Needs You"
     case .rooms: "Rooms"
     case .write: "Write"
@@ -131,6 +136,9 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .sidebar: MacKey("s", [.command, .control])
     case .computer: MacKey("i", [.command, .option])
     case .closePanel: MacKey("w", [.command, .option])
+    case .pinBot: MacKey("p", [.command, .option])
+    case .botUp: MacKey(KeyEquivalent.upArrow.character, [.command, .control])
+    case .botDown: MacKey(KeyEquivalent.downArrow.character, [.command, .control])
     case .inbox: MacKey("j")
     case .rooms: MacKey("r")
     case .write: MacKey("l")
@@ -178,12 +186,14 @@ extension Desk {
   public func reason(against command: MacCommand) -> LocalizedStringResource? {
     // The letters can grow on a sheet too.
     if isSigning, command.needsOpenApp { return "Answer the open request first" }
+    // A window of its own may stand there without the main one.
+    if isOwnInFront, command == .find || command == .findNext { return reasonNotToFind(command) }
     guard roster != nil, spot != nil else {
       return command.needsOpenApp ? "Xinu Bot is not open" : nil
     }
     switch command {
-    case .newTalk, .write, .talk, .liveTalk, .find: return isInTalk ? nil : "Open a talk first"
-    case .findNext: return isInTalk && !find.words.isEmpty ? nil : "Nothing is looked for"
+    case .newTalk, .write, .talk, .liveTalk: return isInTalk ? nil : "Open a talk first"
+    case .find, .findNext: return reasonNotToFind(command)
     case .newWindow: return ownWindow == nil ? "Open a talk or Needs You first" : nil
     case .addDevice, .rooms: return hasRooms ? nil : "There are no rooms yet"
     case .stop: return runToStop == nil ? "Nothing is at work here" : nil
@@ -195,8 +205,16 @@ extension Desk {
     case .computer:
       return isInTalk && hasScreen(Self.computer) ? nil : "Open a talk first"
     case .closePanel: return isPlain ? "No panel is open" : nil
+    case .pinBot: return bot == nil ? "Open a talk first" : nil
+    case .botUp: return reasonNotToMove(-1)
+    case .botDown: return reasonNotToMove(1)
     default: return nil
     }
+  }
+
+  private func reasonNotToFind(_ command: MacCommand) -> LocalizedStringResource? {
+    guard let find = findInFront else { return "Open a talk first" }
+    return command == .findNext && find.words.isEmpty ? "Nothing is looked for" : nil
   }
 
   /// What the middle shows, when it can have a window of its own. A kept view has another one, with its own way in.

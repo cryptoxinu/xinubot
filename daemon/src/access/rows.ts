@@ -69,6 +69,9 @@ const ON: OnRow[] = [
   op('sheets.query', 'sheet.query', 'by_call', 'L45a'),
   op('sheets.find', 'sheet.find', 'by_call', 'L45a'),
   op('pictures.look', 'look.at', 'by_call', 'L48b'),
+  // One that the owner did not ask for in their own words asks each time, whatever was signed (X57).
+  op('pictures.make', 'picture.make', 'by_call', 'L48'),
+  op('pictures.change', 'picture.change', 'by_call', 'L48'),
   op('docs.edit_online', 'doc.edit', 'by_call', 'L45b'),
   op('docs.create', 'doc.create', 'by_call', 'L45b'),
   op('docs.pdf', 'doc.pdf', 'by_call', 'L45b'),
@@ -138,14 +141,17 @@ const ON: OnRow[] = [
   op('skills.learn', 'skill_admin.learn', 'internal_write', 'L27b'),
   op('bots.read', 'bot_admin.read', 'read', 'L11'),
   op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
+  op('bots.picture', 'bot_admin.set_picture', 'internal_write', 'W48'),
   op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
   op('bots.design', 'bot_admin.design', 'internal_write', 'L27b'),
   op('memory.search', 'memory.search', 'read', 'L12'),
   op('memory.save', 'memory.save', 'internal_write', 'L12'),
   op('memory.forget', 'memory.forget_request', 'internal_write', 'L12'),
+  op('memory.risk', 'memory.risk', 'internal_write', 'L42'),
   op('memory.chats', 'session_search.search', 'read', 'L12'),
   op('memory.chat', 'session_search.around', 'read', 'L12'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
+  op('vault.find', 'vault.find', 'read', 'L82b'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
@@ -204,6 +210,7 @@ const NEVER: NeverRow[] = [
   { what: 'money', rule: 'R-154' },
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
+  { what: 'vault.use', rule: 'R-195' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
   // It is made and deleted at the Mac, and the owner signs that it may start. No tool has a way there.

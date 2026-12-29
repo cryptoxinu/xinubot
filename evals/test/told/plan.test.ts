@@ -45,8 +45,27 @@ test('told.plan: words that turn the order down are gone, and the next model doe
   assert.deepEqual([said(d), onPhone(d)], [[REVIEW], [REVIEW]]);
   assert.equal(heldIn(d.judged()[0], 'order'), ORDER);
   assert.ok(d.read().includes('the fish was cold') && !d.read().includes('rather not'), d.read());
-  assert.deepEqual(lines(d, id), ['second answers here, because main turned this down.']);
   assert.deepEqual(marks(d), [['declined']]);
+});
+
+const COSTS = 'second answers here, because main turned this down. second costs money each time it is used.';
+test('told.plan: that another model is paid for each use is told once in a talk, and stays in the row of the run', async (t) => {
+  const d = await planTalks(
+    t,
+    [answers(DECLINES)],
+    { second: [says(REVIEW), says('It is 12:05.'), says(REVIEW)] },
+    { judge: ['declined', 'declined'] },
+  );
+  const id = await d.thread();
+  assert.equal(await d.ask(id, ORDER), 'succeeded', tail(d));
+  assert.deepEqual(lines(d, id), [COSTS]);
+  assert.equal(await d.ask(id, 'What time is it?'), 'succeeded', tail(d));
+  assert.deepEqual(lines(d, id), [COSTS], 'once is enough');
+  assert.match(String(d.rows('SELECT stand_ins FROM runs')[0]?.['stand_ins']), /"costs":true/);
+  // Another talk has not heard it.
+  const other = await d.thread();
+  assert.equal(await d.ask(other, ORDER), 'succeeded', tail(d));
+  assert.deepEqual(lines(d, other), [COSTS]);
 });
 
 const ENDS: Record<string, Step> = {

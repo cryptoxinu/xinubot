@@ -2,6 +2,7 @@ import type { Json, JsonObject, ModelAllowRequest } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { NOT_HERE, isPaidFor, isPlanOffered, withPaid } from '../installation/payer.ts';
 import { type Allowed, entryWith, entryWithout, givesTo } from '../models/entry.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { itemsInForce, signedItem } from '../policy/signed-items.ts';
@@ -15,9 +16,11 @@ export function allowItems(
   facts: ModelFacts,
   q: Omit<ModelAllowRequest, 'clientOpId'>,
   now: number,
+  /** On the computer of another person: the account that the service reports, null when it does not say (R-248). */
+  hosted?: { account: string | null },
 ): Json[] {
   const { profile, spaces, without = [], every, models = [], automatic } = q;
-  const { trainsNot, trainsNotIn, noExtraUse } = q;
+  const { trainsNot, trainsNotIn, noExtraUse, payer } = q;
   const wrong = (why: string, field: string): never => {
     throw new XinuError('invalid_argument', why, { field });
   };
@@ -47,6 +50,12 @@ export function allowItems(
     ...(noExtraUse === true ? { noExtraUseAt: now } : {}),
   };
   const signedAt = (space: string) => signedItem(r, 'provider_entry', `${space}/${p.provider}`);
+  if (payer !== undefined && hosted === undefined) wrong('on your own computer nobody else pays', 'payer');
+  if (hosted !== undefined && p.kind === 'plan_login' && !isPlanOffered(p.runtime) && spaces.length > 0)
+    throw new XinuError('unsupported', NOT_HERE);
+  const lacks = (space: string): boolean => !isPaidFor(r, signedAt(space), profile);
+  if (hosted !== undefined && payer === undefined && spaces.some(lacks))
+    wrong('say whether this account is yours, and who pays for it', 'payer');
   const uses = (space: string): boolean => givesTo(signedAt(space), space, profile);
   // What is paid beside a plan is said of the account, so the word counts in every space, with what it says of training.
   const others = noExtraUse === true ? spacesOf(r, p.provider).filter(uses) : [];
@@ -59,7 +68,10 @@ export function allowItems(
     ...others.map((space) => [space, entryWith(signedAt(space), p, space, told)] as const),
     ...spaces.map((space) => {
       const said = trainsNotIn === undefined ? {} : { trainsNot: trainsNotIn.includes(space) };
-      return [space, entryWith(signedAt(space), p, space, { ...allowed, ...said })] as const;
+      const entry = entryWith(signedAt(space), p, space, { ...allowed, ...said });
+      if (hosted === undefined || payer === undefined) return [space, entry] as const;
+      const { account } = hosted;
+      return [space, withPaid(entry, profile, { by: payer, account, at: now })] as const;
     }),
     ...without.filter(uses).map((space) => [space, entryWithout(signedAt(space) as JsonObject, p)] as const),
   ]);

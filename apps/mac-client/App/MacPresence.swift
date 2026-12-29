@@ -11,7 +11,10 @@ final class MacPresence {
   let meetings: MeetingDesk?
   let wake: WakeDesk?
   let kept = KeptWindows()
-  private(set) lazy var own: OwnWindows = OwnWindows(around: around) { [weak self] in
+  private let keepsWindows: Bool
+  private(set) lazy var own: OwnWindows = OwnWindows(
+    around: around, defaults: keepsWindows ? .standard : nil
+  ) { [weak self] in
     self?.showMain()
   }
   private(set) lazy var menuBar: MenuBar = MenuBar(around: around) { [weak self] _ in
@@ -37,10 +40,12 @@ final class MacPresence {
   /// SwiftUI alone can bring the main window back. It says how when that window is there for the first time.
   private var openMain: (@MainActor () -> Void)?
 
+  /// `keepsWindows`: which windows are open is written down for the next start.
   init(
     client: Client, desk: Desk, meetings: MeetingDesk? = nil, wake: WakeDesk? = nil,
-    options: MacOptions
+    options: MacOptions, keepsWindows: Bool = true
   ) {
+    self.keepsWindows = keepsWindows
     around = MacAround(client: client, desk: desk, options: options)
     (self.meetings, self.wake) = (meetings, wake)
   }
@@ -111,6 +116,25 @@ final class MacPresence {
     }
     around.turn(to: session)
     own.turn(to: session)
+    // It came before the owner said yes, or it started the app.
+    if around.open != nil, around.hasArrivals { Task { await quick.open() } }
+  }
+
+  // MARK: Files on the Dock icon
+
+  private var arriving: [URL] = []
+
+  /// The system may tell the app and its window of the same files, and of each by itself. So they are gathered until
+  /// all of this event is told, and then they stand in one quick question.
+  func take(files: [URL]) {
+    let isFirst = arriving.isEmpty
+    for file in files where file.isFileURL && !arriving.contains(file) { arriving.append(file) }
+    guard isFirst, !arriving.isEmpty else { return }
+    Task {
+      let files = arriving
+      arriving = []
+      await quick.open(with: .files(at: files))
+    }
   }
 
   // MARK: The main window

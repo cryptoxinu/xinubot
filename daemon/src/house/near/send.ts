@@ -1,5 +1,6 @@
 import { type IncomingMessage, request } from 'node:http';
 import { type Socket, connect } from 'node:net';
+import { type TLSSocket, connect as connectSealed } from 'node:tls';
 import type { Clock } from '../../ports.ts';
 import { readAddress } from '../local/address.ts';
 import { type Answer, LONGEST_TYPE, MOST_BYTES, MOST_MS, type Send, type Why } from './wire.ts';
@@ -23,15 +24,16 @@ class Refused extends Error {
 }
 
 /**
- * One request to the device over plain HTTP. The address is judged before the dial, and once more as the open connection
+ * One request to the device over plain HTTP, or over TLS where it speaks that. The address is judged before the dial, and once more as the open connection
  * tells it, and that connection has to have left through the interface on which the device was heard: with a second way to
  * the same numbers, such as a VPN, another machine would answer there. Only then, and only while its time is not over, the
- * first byte goes out, and with it the key. No name is looked up and no redirect is followed.
+ * first byte goes out, and with it the key. Over TLS its certificate is looked at before that too. No name is looked up and no redirect is followed.
  */
 export async function send(q: Send, o: Sending): Promise<Answer> {
   const late = new AbortController();
   const timer = o.clock.setTimer(q.ms ?? MOST_MS, () => late.abort());
   let socket: Socket | null = null;
+  let sealed: TLSSocket | null = null;
   // Whoever asked has given up at that moment, and would be told of something else than what the device then does.
   const needTime = (): void => {
     if (late.signal.aborted || o.clock.now() >= q.by) throw new Error('its time is over');
@@ -44,11 +46,16 @@ export async function send(q: Send, o: Sending): Promise<Answer> {
     need(q, o, socket.remoteAddress ?? '');
     if (!o.isFrom(socket.localAddress ?? '', q.interface)) throw new Refused('not_home');
     needTime();
-    return { id: q.id, ...(await answered(q, to, socket)) };
+    if (q.cert === undefined) return { id: q.id, ...(await answered(q, to, socket)) };
+    sealed = connectSealed({ socket, servername: q.cert.name, rejectUnauthorized: false });
+    const seal = await sealOf(sealed, q.cert, late.signal);
+    needTime();
+    return { id: q.id, ...(await answered(q, to, sealed)), seal };
   } catch (e) {
     return { id: q.id, failed: e instanceof Refused ? e.why : isParse(e) ? 'not_http' : 'no_answer' };
   } finally {
     timer.cancel();
+    sealed?.destroy();
     socket?.destroy();
   }
 }
@@ -74,6 +81,29 @@ const opened = ({ host, port }: To, signal: AbortSignal): Promise<Socket> =>
     // It stays, for an error after the end: nobody waits then, and it would end the program.
     s.on('error', reject);
     s.once('connect', () => resolve(s));
+  });
+
+/**
+ * No authority stands behind the certificate of a device, so it is not asked for one: what counts is that the device is
+ * the one of before. The first time only its name is known, and somebody who has pressed its button.
+ */
+const sealOf = (
+  sealed: TLSSocket,
+  { name, pin }: NonNullable<Send['cert']>,
+  signal: AbortSignal,
+): Promise<string> =>
+  new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('its time is over')), { once: true });
+    sealed.on('error', reject);
+    // It may close the connection in the middle of the first words, which is no error of the socket.
+    sealed.once('close', () => reject(new Error('it closed the connection')));
+    sealed.once('secureConnect', () => {
+      const its = sealed.getPeerX509Certificate();
+      const seal = its?.fingerprint256.replaceAll(':', '').toLowerCase() ?? '';
+      const named = /^CN=(.*)$/m.exec(its?.subject ?? '')?.[1]?.toLowerCase();
+      if (named !== name.toLowerCase() || (pin !== null && pin !== seal)) reject(new Refused('stranger'));
+      else resolve(seal);
+    });
   });
 
 function answered(q: Send, to: To, socket: Socket): Promise<Omit<Extract<Answer, { status: number }>, 'id'>> {

@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 import XinuCards
 import XinuFeatures
@@ -7,7 +8,7 @@ import XinuPlatform
 import XinuSync
 
 /// The app goes on without its window, so that notices still come. A click in the Dock brings the window back.
-@MainActor
+@MainActor @Observable
 final class MacDelegate: NSObject, NSApplicationDelegate {
   let client: Client
   /// Nil in a test and in a demo, which hear nothing of this Mac.
@@ -15,13 +16,16 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   let wake: MacWake?
   /// What the window shows. It is here because the menu bar and the quick question lead there without a window too.
   let window = Desk()
-  private(set) lazy var presence = MacPresence(
+  /// Of the demo, which has a client of its own.
+  private var shown: MacPresence?
+  var presence: MacPresence { shown ?? standing }
+  @ObservationIgnored private lazy var standing: MacPresence = MacPresence(
     client: client, desk: window, meetings: meetings?.desk, wake: wake?.desk,
     options: Self.isOnlyShown
       ? MacOptions(defaults: nil, login: .none) : MacOptions(defaults: .standard, login: .system))
   private let desk: NoticeDesk
   private let catalog = Catalog(registrations)
-  private let refresh = NSBackgroundActivityScheduler(
+  @ObservationIgnored private let refresh = NSBackgroundActivityScheduler(
     identifier: "\(Bundle.main.bundleIdentifier ?? "").refresh")
   /// Around this, when the system finds a good moment.
   private static let refreshPause: TimeInterval = 60 * 60
@@ -45,6 +49,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   }
 
   #if DEBUG
+    func show(_ presence: MacPresence) { shown = presence }
+
     /// An app that only takes a picture of itself or runs tests has no place in the Dock and never comes to the front.
     func applicationWillFinishLaunching(_ notification: Notification) {
       guard Self.isTested || DemoStart.asked?.picture != nil else { return }
@@ -70,6 +76,12 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     Task { [meetings, client] in await meetings?.desk.start(with: client) }
     // Opened by the login, it waits in the menu bar.
     if Self.isOpenedByLogin, presence.around.options.showsItem { NSApp.hide(nil) }
+  }
+
+  /// Files on the Dock icon, and addresses of the app.
+  func application(_ application: NSApplication, open urls: [URL]) {
+    client.destination = urls.compactMap { AppLink($0) }.last ?? client.destination
+    presence.take(files: urls.filter(\.isFileURL))
   }
 
   /// The system says so in the event that opens the app.

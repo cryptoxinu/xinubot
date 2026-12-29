@@ -23,6 +23,11 @@ export interface RouteHandler<Q, R> {
    * error stands. `prepared`: what the try that failed was made with.
    */
   again?(e: unknown, q: Q, c: CallContext, prepared: unknown): Promise<unknown> | null;
+  /**
+   * What the client gets when no try could be stored and what it asked for stands all the same, as a pause does on a full
+   * disk. Null: it does not stand, and the error goes out. Nothing remembers this answer, so a repeat asks anew.
+   */
+  unstored?(e: unknown, c: CallContext): { status: number; response: R } | null;
   /** What the client gets for a stored response, at the first answer and at each repeat. It only reads. */
   present?(t: Tx, r: R, c: CallContext): Json;
   /** After the commit. The answer waits for it, a repeated one too, so it does nothing when its work is done. */
@@ -95,7 +100,11 @@ export class Mutations {
         if (before !== null) throw e;
         await h.undo?.(prepared, c, tries < TRIES ? e : undefined);
         const next = tries < TRIES ? (h.again?.(e, q, c, prepared) ?? null) : null;
-        if (next === null) throw e;
+        if (next === null) {
+          const stands = h.unstored?.(e, c) ?? null;
+          if (stands === null) throw e;
+          return { status: stands.status, response: stands.response as Json, blind: false, repeated: false };
+        }
         prepared = await next;
       }
     }

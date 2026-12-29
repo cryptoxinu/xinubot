@@ -23,7 +23,7 @@ struct XinuMacApp: App {
 
   var body: some Scene {
     Window(Self.title, id: "main") {
-      MacRoot(client: delegate.client, desk: desk, presence: presence)
+      MacRoot(delegate: delegate)
         .frame(
           minWidth: Size.Mac.smallestWindow.width, minHeight: Size.Mac.smallestWindow.height
         )
@@ -61,14 +61,15 @@ private struct PlusKey: View {
 }
 
 private struct MacRoot: View {
-  let client: Client
-  let desk: Desk
-  let presence: MacPresence
+  let delegate: MacDelegate
   @Environment(\.openWindow) private var openWindow
+  private var client: Client { delegate.client }
+  private var desk: Desk { delegate.window }
+  private var presence: MacPresence { delegate.presence }
 
   var body: some View {
     #if DEBUG
-      if let start = DemoStart.asked { DemoRoot(start: start, desk: desk) } else { app }
+      if let start = DemoStart.asked { DemoRoot(start: start, delegate: delegate) } else { app }
     #else
       app
     #endif
@@ -83,6 +84,7 @@ private struct MacRoot: View {
       .environment(\.talkGear, .mac)
       .environment(\.meetingDesk, presence.meetings)
       .environment(\.wakeDesk, presence.wake)
+      .environment(\.takesFile, { [presence] in presence.take(files: [$0]) })
       .onAppear {
         presence.mainWindow { [openWindow] in openWindow(id: "main") }
         presence.kept.start(client: client, desk: desk) { [presence] in presence.showMain() }

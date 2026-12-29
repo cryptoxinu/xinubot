@@ -18,10 +18,12 @@ import { house } from './house.ts';
 import { imports } from './imports.ts';
 import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
+import { madePictures } from './made-pictures.ts';
 import { mail } from './mail.ts';
 import { meetings } from './meetings.ts';
 import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
+import { people } from './people.ts';
 import { pictures } from './pictures.ts';
 import { reminders } from './reminders.ts';
 import { rules } from './rules.ts';
@@ -48,11 +50,13 @@ export const PARTS: readonly Part[] = [
     choices,
     memory,
     rivals,
+    people,
     told,
     tasks,
     files,
     found,
     pictures,
+    madePictures,
     sheets,
     onlineSheets,
     views,

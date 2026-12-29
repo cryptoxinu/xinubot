@@ -4,11 +4,14 @@ import { dirname } from 'node:path';
 import { toolPath } from './fetch-tools.ts';
 import { ROOT } from './lib.ts';
 
-// The parts of `apps/ios/surfaces.yml` are in every build but those that say NO, as they need profiles of their own.
-// The app for the Watch (`apps/ios/watch.yml`) is only in those that say YES, as nobody needs one.
+// The parts of `apps/ios/surfaces.yml` need profiles of their own, and the owner switches them on. So only this one word
+// takes them in, and a slip of the hand leaves the app as it is without them.
+// That of `apps/ios/pairing.yml` is in none but those that say YES, until its trial on a real phone was passed.
+const surfaces = process.env['XINU_SURFACES'] === 'YES' ? 'YES' : 'NO';
 const env = {
   ...process.env,
-  XINU_SURFACES: process.env['XINU_SURFACES'] ?? 'YES',
+  XINU_SURFACES: surfaces,
+  XINU_HOUSE_PAIRING: process.env['XINU_HOUSE_PAIRING'] ?? 'NO',
   XINU_WATCH: process.env['XINU_WATCH'] ?? 'NO',
 };
 const xcodegen = toolPath('xcodegen');
@@ -20,3 +23,4 @@ for (const spec of globSync('apps/*/project.yml', { cwd: ROOT }).sort()) {
   });
   console.log(`generated the project of ${dirname(spec)}`);
 }
+console.log(`the parts of the phone app outside itself: ${surfaces}`);

@@ -82,10 +82,10 @@ test('house.fresh: smoke and gas are watched like a window, and wait for their o
   const reaches = () => h.view().parts.map((p) => p.reach);
   assert.deepEqual(reaches(), ['lost', 'lost', 'lost', 'sleeping']);
   // It is waited for once more, and another part of it answers: neither is a word of the sensor.
-  for (const n of [1, 2, 3]) h.driver.isNow(n, 'sleeping', true);
+  for (const n of [1, 2, 3]) h.driver.isNow(n, 'sleeping', { isAwaited: true });
   await h.clock.advance(1);
   assert.deepEqual(reaches(), ['lost', 'lost', 'lost', 'sleeping']);
-  for (const n of [1, 2, 3]) h.driver.isNow(n, 'ok', true);
+  for (const n of [1, 2, 3]) h.driver.isNow(n, 'ok', { isAwaited: true });
   await h.clock.advance(1);
   assert.deepEqual(reaches(), ['lost', 'lost', 'lost', 'sleeping']);
   h.driver.tells(1, 'sensor', { smoke: false });

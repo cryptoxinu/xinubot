@@ -15,7 +15,12 @@ import type { RouteInput } from '../routes.ts';
 export type Way = 'back' | 'own' | 'named' | 'refused' | 'kept';
 
 /** These come before a device is known, or from a service. */
-type Unpaired = 'POST /pair/complete' | 'POST /hello' | 'POST /pair/successor' | 'POST /hooks/{hook}';
+type Unpaired =
+  | 'POST /pair/complete'
+  | 'POST /hello'
+  | 'POST /pair/successor'
+  | 'POST /recovery/proof'
+  | 'POST /hooks/{hook}';
 /** What only reads is a GET. */
 export type Changing = Exclude<RouteId, `GET ${string}` | Unpaired>;
 
@@ -113,6 +118,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
+  'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',
   'POST /vault/setup': 'refused',
   'POST /vault/device': 'refused',
@@ -120,6 +126,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/ask': 'refused',
   'POST /vault/locks': 'refused',
   'POST /vault/rekey': 'refused',
+  'POST /vault/show': 'refused',
   'POST /secrets/vault': 'refused',
   // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
   'POST /trackers/{space}/{slug}/records': 'refused',
@@ -132,6 +139,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
+  'POST /push/unfollow': 'own',
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
@@ -162,6 +170,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /secrets/stage/{stageId}/{field}': 'refused',
   'DELETE /secrets/stage/{stageId}': 'refused',
   'POST /accounts/{id}/fill': 'refused',
+  'POST /accounts/{id}/code-source': 'refused',
+  'DELETE /accounts/{id}/code-source': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
   // The house: what was switched is named. How it is set up waits.
@@ -171,6 +181,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/pair': 'refused',
   'DELETE /house/devices/{id}': 'refused',
   'POST /house/scenes': 'refused',
+  // What a camera sees is for the owner's eyes. That a view has closed is said by whoever had it open.
+  'POST /house/look': 'refused',
+  'POST /house/look/{id}/open': 'refused',
+  'DELETE /house/look/{id}': 'own',
+  'POST /house/act/signed': 'refused',
+  'POST /house/parts/{id}/choice': 'refused',
+  'POST /house/parts/{id}/camera': 'refused',
   // Who is home, what a rule says and a try of it are the owner's own.
   'POST /house/presence': 'refused',
   'PATCH /house/rules/{bot}/{slug}': 'refused',
@@ -180,6 +197,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PATCH /house/parts/{id}': 'refused',
   'PATCH /house/rooms/{id}': 'refused',
   'PATCH /house/groups/{id}': 'refused',
+  'DELETE /house/groups/{id}': 'refused',
   'PATCH /house/candidates/{id}': 'refused',
   // The way to this Mac for every device, and what it costs. How it stands can be read.
   'PUT /link/choice': 'refused',
@@ -189,6 +207,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /exports': 'refused',
   'POST /exports/{id}/saved': 'refused',
   'DELETE /exports/{id}': 'refused',
+  // On whose computer all of this runs, and whether the owner leaves it.
+  'POST /installation/notice': 'refused',
+  'POST /installation/ready': 'refused',
+  'POST /installation/retire': 'refused',
+  'POST /backup/relay/carried': 'refused',
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
@@ -236,6 +259,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
 const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>([
   'GET /restore',
   ...(['GET /exports', 'GET /exports/preview', 'GET /exports/{id}', 'GET /exports/{id}/file'] as const),
+  // All of the owner's data, sealed as it is.
+  ...(['GET /backup/relay', 'GET /backup/relay/{name}'] as const),
 ]);
 
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */
