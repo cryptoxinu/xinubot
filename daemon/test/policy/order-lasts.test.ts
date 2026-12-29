@@ -6,6 +6,7 @@ import { setAutomationGate } from '../../src/engine/registry.ts';
 import type { AutomationWork } from '../../src/engine/types.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { registerFacts, registerStoreAccess } from '../../src/policy/index.ts';
+import { hideInOrder } from '../../src/policy/standing-marks.ts';
 import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
@@ -71,6 +72,17 @@ async function lab(t: TestContext) {
   const to = (who: string, text = 'The summary'): Call => send(mail(p.mail, { to: [who] }), text);
   return { p, model, to, ticket: mcp(p.server, { do: 'create' }) };
 }
+/** These turned out to be values for the vault, so they go out of what the routines may do. */
+const hides = (p: Awaited<ReturnType<typeof lab>>['p'], values: readonly string[]): void => {
+  p.tx((x) => {
+    for (const row of x.prepare('SELECT rowid AS n FROM standing_orders').all())
+      hideInOrder(x, Number(row['n']), (text) => values.includes(text));
+  });
+  const left = JSON.stringify(
+    p.read((r) => r.prepare('SELECT people, only_this FROM standing_orders').all()),
+  );
+  for (const value of values) assert.ok(!left.includes(value), value);
+};
 const rule = (d: { answer: string; rules: { ruleId: string }[] }): string =>
   `${d.answer} ${d.rules.map((r) => r.ruleId).join(' ')}`;
 
@@ -458,6 +470,14 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
     p.tx((x) => x.prepare(sql).run());
   };
   assert.equal(await may(), true);
+  // Her address went into the vault. Nobody reads it there any more, and the routine still writes to her and to nobody else.
+  hides(p, ['mira@example.com']);
+  assert.equal(await may(), true);
+  assert.equal((await p.judge(next.ctx, to('sam@known.example'))).answer, 'ask');
+  assert.deepEqual(
+    p.read((r) => standingOf(r, routine)),
+    [{ ...acts[0], people: ['[removed: password]'] }],
+  );
   set("UPDATE automations SET approved_digest = 'plan-2'");
   assert.equal(await may(), false, 'another plan');
   set("UPDATE automations SET approved_digest = 'plan-1'");
@@ -552,12 +572,24 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
     ['other', { pays: { ...pays, minor: 90_000 } }, 'ask'],
     ['there', at('https://other.example'), 'ask'],
   ];
-  const wrong: string[] = [];
-  for (const [tool, more, answer] of rows) {
-    const got = await asks(tool, more);
-    if (got !== answer) wrong.push(`${tool} ${JSON.stringify(more)}: ${got}`);
-  }
-  assert.deepEqual(wrong, []);
+  const isAsRight = async (): Promise<void> => {
+    const wrong: string[] = [];
+    for (const [tool, more, answer] of rows) {
+      const got = await asks(tool, more);
+      if (got !== answer) wrong.push(`${tool} ${JSON.stringify(more)}: ${got}`);
+    }
+    assert.deepEqual(wrong, []);
+  };
+  await isAsRight();
+  // With these in the vault it does the same as before, and the page of the routine shows none of them.
+  hides(p, ['City Power', 'tidy', 'shop.example', 'helper']);
+  await isAsRight();
+  assert.deepEqual(
+    p
+      .read((r) => standingOf(r, routine))
+      .map((a) => a.only?.site ?? a.only?.tells?.bot ?? a.only?.pays?.names[0]),
+    ['[removed: password]', undefined, '[removed: password]', '[removed: password]'],
+  );
 
   // Once in each run, whatever a page makes the routine write.
   const w = await p.atWork({ words: 'x', mode: 'ask' });

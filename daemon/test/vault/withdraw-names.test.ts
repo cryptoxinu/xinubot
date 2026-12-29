@@ -74,6 +74,63 @@ test('the house is called by nothing that is in the vault, and no name of an ite
   );
 });
 
+test('“Who tried” and what a routine may do without a question say nothing of it, and the right stays (R-545, R-704)', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')]);
+  await d.thread();
+  assert.equal(await d.host.need('scheduler'), 'ready');
+  const [own] = d.rows("SELECT bot, slug, space FROM automations WHERE space = 'personal' LIMIT 1");
+  assert.ok(own !== undefined, 'a new installation has routines of its own');
+  const newId = idMaker(systemClock);
+  const at = { created_at: 1 };
+  const tried = { way: 'slack', kind: 'imitator', done: 'Nothing was done.', count: 1, at: 1, ...at };
+  const [bad, plain] = [newId('try'), newId('try')];
+  const only = { site: 'shop.example', pays: { names: [`Club ${VALUE}`], minor: 500, currency: 'EUR' } };
+  puts(d, [
+    [
+      'owner_attempts',
+      {
+        id: bad,
+        who: `Orla ${VALUE}`,
+        address: `${VALUE}@club.example`,
+        asked: `Send ${VALUE} to me`,
+        ...tried,
+      },
+    ],
+    ['owner_attempts', { id: plain, who: 'Sam', address: 'sam@club.example', asked: 'Send it', ...tried }],
+    [
+      'standing_orders',
+      {
+        ...{ bot: String(own['bot']), automation: String(own['slug']), own_id: 'own', digest: 'plan' },
+        ...{ tool: 'mail', operation: 'send', account: null, key_id: 'key', message_id: '' },
+        ...{ people: JSON.stringify([VALUE.toLowerCase(), 'mira@example.com']) },
+        ...{ only_this: JSON.stringify(only), ...at },
+      },
+    ],
+  ]);
+  await taken(d);
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  const rows = d.rows(
+    'SELECT who, address, asked FROM owner_attempts WHERE id IN (?, ?) ORDER BY who',
+    bad,
+    plain,
+  );
+  assert.deepEqual(
+    rows.map((x) => ({ ...x })),
+    [
+      { who: 'Orla [removed: password]', address: null, asked: 'Send [removed: password] to me' },
+      { who: 'Sam', address: 'sam@club.example', asked: 'Send it' },
+    ],
+  );
+  const [right, ...more] = d.rows('SELECT people, only_this, revoked_at FROM standing_orders');
+  assert.equal(more.length, 0);
+  assert.equal(right?.['revoked_at'], null);
+  assert.match(String(right?.['people']), /^\["digest:[0-9a-f]{64}","mira@example\.com"\]$/);
+  assert.match(
+    String(right?.['only_this']),
+    /^\{"site":"shop\.example","pays":\{"names":\["digest:[0-9a-f]{64}"\],"minor":500,"currency":"EUR"\}\}$/,
+  );
+});
+
 test('an account and the chats that were read with it lose it, and the search finds them by the rest (R-545)', async (t) => {
   const d = await wholeDaemon(t, [says('Kept.')], { spaces: ['personal', 'work'] });
   await d.thread();
