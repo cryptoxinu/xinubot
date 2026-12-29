@@ -69,6 +69,9 @@ for (const words of [
     await tell(s, '5 mg of ramipril is right', first);
     assert.equal(s.cards().length, 0);
     assert.equal(rows(s).length, 1);
+    const { items } = await s.find('What is my ramipril dose?');
+    assert.ok(items.some((i) => i.value === '5 mg'));
+    assert.ok(items.every((i) => !i.earlier?.some((x) => x.value === '10 mg')));
   });
 }
 

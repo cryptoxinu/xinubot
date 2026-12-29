@@ -172,7 +172,14 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   const options: Record<string, Act[]> = Object.fromEntries(
     shown.map(({ label, fact, over }) => [label, [{ fact, over }]]),
   );
-  if (shown.length > 1 && areApart(shown)) options[ALL] = Object.values(options).flat();
+  // Alternative readings of one statement are choices, even if they name different medicines.
+  if (
+    shown.length > 1 &&
+    areApart(shown) &&
+    said.every(({ plan }) => actsOf(plan).length <= 1) &&
+    new Set(said.map(({ d }) => d)).size >= shown.length
+  )
+    options[ALL] = Object.values(options).flat();
   const no = shown.length > 1 ? NEITHER : NO;
   const prompt = `You said: "${words.slice(0, 200)}". What is right?`;
   question(t, ledger, g, prompt, [...Object.keys(options), no], {
@@ -316,7 +323,9 @@ function writes(s: Scene, c: Care, instead?: Fact, isAlso = false): Proposal {
       knownTo: scope.startsWith('space:') ? fact.knownTo : null,
     },
     over: [instead.id],
-    label: `${isKnown ? thingOf(c) : capital(thing)}: ${before === '' ? '' : `${before} → `}${value}`,
+    label: isKnown
+      ? `${thingOf(c)}: ${before === '' ? '' : `${before} → `}${value}`
+      : `${capital(thing)}: ${inWords(c)}`,
   };
 }
 const WHOLE = { at: null, place: null };
@@ -326,8 +335,9 @@ function again(s: Scene, row: Fact, rivals: readonly Fact[]): Proposal {
   const { kind, scope, space, subject, predicate, value, sensitive } = row;
   const base = { ...d.base, subject, predicate, value };
   const fact = { ...factOf(t, ledger, g, base, m), kind, scope, space, sensitive, alone: true as const };
-  const [{ thing } = { thing: '' }] = thingsOf([row], g.bot);
-  return { fact, over: rivals.map((f) => f.id), label: `${capital(thing)}: only ${inWords(doseOf(row))}` };
+  const [{ thing, isKnown } = { thing: '', isKnown: false }] = thingsOf([row], g.bot);
+  const label = isKnown ? `${capital(thing)}: only ${inWords(doseOf(row))}` : capital(thing);
+  return { fact, over: rivals.map((f) => f.id), label };
 }
 /** `among`: where another one has the same name, the dose tells them apart. */
 function ends({ g }: Scene, rows: readonly Fact[], among: readonly Fact[]): Proposal {
