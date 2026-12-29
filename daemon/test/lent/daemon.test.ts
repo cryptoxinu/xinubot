@@ -8,7 +8,6 @@ import { Line } from '../support/computer-line.ts';
 import { thing } from '../support/fake-guest.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { codeIs } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { type LentMac, lendKey, lentMac } from './fake-lent.ts';
@@ -172,7 +171,14 @@ test('lent.owner_wins: somebody types at that Mac in the middle, nothing more go
   assert.match((await nodeOf(d, mac.node)).line, /Somebody is at it/);
   const looks = mac.node.asked.filter((m) => m === 'node.desk_sight').length;
   held.resolve(undefined);
-  await until('the step waits', () => d.rows("SELECT id FROM steps WHERE state = 'running'").length > 0);
+  await until(
+    'the click waits for the owner',
+    () =>
+      d.rows(
+        "SELECT id FROM steps WHERE run_id = ? AND tool = 'other_mac' AND operation = 'act' AND status = 'started'",
+        runId as string,
+      ).length === 1,
+  );
   assert.deepEqual(mac.guest.steps, []);
   assert.equal(mac.node.asked.filter((m) => m === 'node.desk_sight').length, looks, 'nor does it look');
 
@@ -344,8 +350,13 @@ test('lent.off: a build that ships offers no bot the tool, lets nobody sign for 
   const d = await wholeDaemon(t, [], { helpers: true });
   const tools = d.host.port('toolRegistry').all();
   assert.ok(tools.every((x) => x.name !== 'other_mac'));
-  const key = 'node:dev_00000000000000000000000001:ns:desk';
-  await assert.rejects(signs(d, key, { v: 1 }), codeIs('unsupported'));
+  for (const namespace of ['desk', 'shell']) {
+    const key = `node:dev_00000000000000000000000001:ns:${namespace}`;
+    await assert.rejects(signs(d, key, { v: 1 }), {
+      code: 'unsupported',
+      message: /Lending an app, screen or folder is not available yet/,
+    });
+  }
   const present = JSON.stringify(PRESENT);
   for (const r of LENT_MANIFEST.on) assert.ok(!present.includes(`"${r.rowId}"`), r.rowId);
 });

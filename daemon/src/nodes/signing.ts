@@ -38,9 +38,11 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
     if (of === null) throw refused('there is no such setting');
     if (value === null) return;
     if (!registry.isOpen) throw new XinuError('unsupported', 'a further Mac cannot help yet');
+    const lending = isLending(of.namespace);
+    if (lending && !registry.desks.isOpen)
+      throw new XinuError('unsupported', 'Lending an app, screen or folder is not available yet.');
     if (nameOf(r, of.device) === null) throw refused('there is no such Mac');
-    if (isLending(of.namespace)) {
-      if (!registry.desks.isOpen) throw new XinuError('unsupported', 'a further Mac cannot be lent yet');
+    if (lending) {
       if (!mayLendIn(value)) throw refused('this is not what that Mac can be lent for');
       return;
     }

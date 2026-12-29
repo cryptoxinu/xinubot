@@ -35,7 +35,11 @@ function line() {
     ...{ deviceId: 'dev_x', socket, clock },
     log: { info: () => undefined, error: () => undefined },
     heard: {
-      ...{ 'node.desk_held': ok, 'node.desk_frame': ok, 'node.desk_over': ok },
+      ...{ 'node.desk_held': ok, 'node.desk_over': ok },
+      'node.desk_frame': (p) => {
+        heard.push(p);
+        return { wanted: false };
+      },
       'node.hello': () => ({ epoch: 1, approved: {}, approvers: [] }),
       ...{ 'node.house_said': ok, 'node.house_ended': ok, 'node.house_moved': ok },
     },
@@ -61,6 +65,15 @@ test('daemon.nodes: a Mac that does not say who it is loses its line, and nothin
   known.greets();
   await known.clock.advance(60_000);
   assert.deepEqual([known.closed(), known.ends()], [null, 0]);
+});
+
+test('daemon.nodes: the reply to a frame says whether to send another', () => {
+  const l = line();
+  l.greets();
+  const params = { lend: 1, look: 1, data: 'AA==' };
+  l.says({ id: 2, method: 'node.desk_frame', params });
+  assert.deepEqual(l.heard, [params]);
+  assert.deepEqual(l.sent.at(-1)?.['result'], { wanted: false });
 });
 
 test('three_gates: an answer after its time changes nothing, and what it may have done is said to be unknown', async () => {
