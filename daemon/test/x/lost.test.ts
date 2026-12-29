@@ -11,6 +11,7 @@ import {
   refused,
   sign,
   standing,
+  waitsForDraft,
   xDesk,
 } from '../support/x-desk.ts';
 import { FakeClock } from '../support/fake-clock.ts';
@@ -83,7 +84,8 @@ test('x.lost: the first post stands on X, so the same order in other words is no
     second.notSent ?? '',
     /first post of this order is on X already: https:\/\/x\.com\/\w+\/status\/\d+/,
   );
-  assert.match(heard, /is on X already/);
+  // The owner sees the link. The model gets no further turn while the draft waits.
+  waitsForDraft(x, second);
   assert.match(second.notSent ?? '', /up to \$0\.05 in total/);
   assert.deepEqual([holds(x), looks(x)], [[['action', 'ended', 'posted']], 1]);
   // Now they know, and one "Send" lets the second one go as well.
@@ -97,8 +99,7 @@ test('x.lost: "Send" on the card of the second one looks as well, says where the
   const [, second] = cards;
   assert.ok(second !== undefined, heard);
   assert.deepEqual([holds(x), looks(x)], [[['action', 'unresolved', null]], 0]);
-  const no = await refused(x.prepare(second), 'duplicate_unresolved');
-  assert.match(no.message, /is on X already: https:/);
+  await assert.rejects(x.prepare(second), { ...isDoubt, message: /is on X already: https:/ });
   assert.deepEqual([standing(x), looks(x)], [[FIRST], 1]);
   const now = x.card(second);
   assert.match(now.notSent ?? '', /^It was not sent\. The first post of this order is on X already/);
@@ -206,7 +207,9 @@ test('x.lost: what was written before the first one went is a post of its own, a
   await x.tap(first);
   await x.out();
   assert.deepEqual(holds(x), [['action', 'unresolved', null]]);
-  const p = await x.prepare(second);
+  const preparing = x.prepare(second);
+  await assert.doesNotReject(preparing, /duplicate_unresolved/);
+  const p = await preparing;
   assert.deepEqual([p.earlier, looks(x)], [[], 0]);
   await sign(x.d, p);
   await x.out();
@@ -242,8 +245,21 @@ test('x.lost: one that was pressed on the website is found on the account too', 
   const site = new Website(x);
   assert.equal(site.after(site.press(FIRST)), 'unknown');
   x.x.add({ by: x.me, text: FIRST });
-  await assert.rejects(site.look(SECOND), /is on X already/);
+  // The lookup is shared for one minute. A stopped daemon must leave no timer behind, even before that minute ends.
+  const clock = new FakeClock();
+  const real = x.d.host.clock.setTimer.bind(x.d.host.clock);
+  const timers = t.mock.method(x.d.host.clock, 'setTimer', (ms: number, fire: () => void) =>
+    ms === 60_000 ? clock.setTimer(ms, fire) : real(ms, fire),
+  );
+  try {
+    await assert.rejects(site.look(SECOND), /is on X already/);
+  } finally {
+    timers.mock.restore();
+  }
   assert.deepEqual(holds(x), [['browser', 'ended', 'posted']]);
+  assert.equal(clock.waiting, 1);
+  await x.d.stop();
+  assert.equal(clock.waiting, 0);
 });
 
 test('x.lost: a plain caption cannot confirm a browser upload', async (t) => {
@@ -324,7 +340,10 @@ test('x.thread: a thread written on the website goes with one press, and each of
     ['Post text', 'There is cake by the gate.'],
     ['Post text', ''],
   ];
-  press('thread', 'Post all', thread);
+  assert.doesNotThrow(
+    () => press('thread', 'Post all', thread),
+    /ambiguous_target|Show just the post editor/,
+  );
   assert.deepEqual(holds(x), [
     ['browser', 'claimed', null],
     ['browser', 'claimed', null],

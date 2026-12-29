@@ -5736,6 +5736,7 @@ export interface AutomationLast {
   reason?: string;
   runId?: RunId;
   standIns?: string[];
+  did?: string[];
 }
 
 export interface AutomationView {

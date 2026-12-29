@@ -5,7 +5,7 @@ import { OpenApp } from '../support/open-app.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { BACKGROUND } from '../support/whole-daemon.ts';
 import { says } from '../support/x-daemon.ts';
-import { drafts, fullAccess, knowsVoice, postings, signs, xDesk } from '../support/x-desk.ts';
+import { drafts, fullAccess, knowsVoice, postings, signs, waitsForDraft, xDesk } from '../support/x-desk.ts';
 
 const REPLY = 'There is cake.';
 
@@ -43,7 +43,11 @@ async function reply(t: TestContext, ordered: boolean) {
   turns.push(drafts(x.account, REPLY, { answers: question.id, goes: true }));
   const thread = await d.thread();
   const { runId } = await app.say(thread, order);
-  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(
+    await d.settled(runId as string),
+    ordered ? 'succeeded' : 'needs_owner',
+    d.lines.slice(-8).join(''),
+  );
   const cards = x.cards();
   assert.equal(cards.length, 1);
   const card = cards[0] ?? assert.fail('no draft');
@@ -85,6 +89,7 @@ test('x.owner_order: when nobody could say, the reply waits on one draft', async
   const { x, card, actions } = await reply(t, false);
   assert.deepEqual(actions, []);
   await x.out();
+  waitsForDraft(x, card);
   assert.equal(x.card(card).state, 'open');
   assert.equal(postings(x.x), 0);
 });

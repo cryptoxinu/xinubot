@@ -6,6 +6,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
+import { actsOf } from './acts.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
 import { dayWords, hadItsDay } from './daily-cap.ts';
@@ -125,12 +126,14 @@ function lastOf(r: Reader, s: Stored): { last?: AutomationLast } {
     (x) =>
       `${x.ref.model} answered in the place of ${x.wanted.model}${x.why === undefined ? '' : `, which ${reasonOf(x.why)}`}.`,
   );
+  const did = o.runId === undefined ? [] : actsOf(r, o.runId);
   return {
     last: {
       ...{ at: o.endedAt ?? o.startedAt ?? o.dueAt, state: o.state },
       ...(o.reason === undefined ? {} : { reason: o.reason }),
       ...(o.runId === undefined ? {} : { runId: o.runId }),
       ...(standIns.length === 0 ? {} : { standIns }),
+      ...(did.length === 0 ? {} : { did }),
     },
   };
 }

@@ -59,3 +59,9 @@ export const longestOf = (
 /** Whether one of these phrases stands anywhere in it. */
 export const holds = (all: readonly Token[], phrases: readonly string[]): boolean =>
   all.some((_, i) => endsOf(all, i, all.length, phrases).length > 0);
+
+/** A word that says which half of the day a bare hour is in. With one of each nothing is said. */
+export function halfWord(all: readonly Token[]): 'am' | 'pm' | null {
+  const [am, pm] = [holds(all, HALVES.morning), holds(all, HALVES.evening)];
+  return am === pm ? null : am ? 'am' : 'pm';
+}

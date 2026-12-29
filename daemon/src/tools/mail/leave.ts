@@ -191,7 +191,11 @@ export async function leaveList(p: MailToolParts, ctx: ToolContext): Promise<Too
       },
     ],
     ...{ origin: 'system', labels: ownWords(ctx, seen) },
-    receipt: { level: 'submitted', ref: { host: seen.host, status }, at: ctx.clock.now() },
+    // No look can show it: whether mail of the list still comes is seen in weeks.
+    receipt: {
+      ...{ level: 'submitted', at: ctx.clock.now() },
+      ref: { host: seen.host, status, outcome: 'asked' },
+    },
   };
 }
 

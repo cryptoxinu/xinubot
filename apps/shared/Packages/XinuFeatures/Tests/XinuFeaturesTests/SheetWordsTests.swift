@@ -240,6 +240,23 @@ import XinuProtocol
     #expect(everyone.words == "a@one.example\nb@two.example")
   }
 
+  @Test func aMessageToManyIsOneYesAndNamesEverybody() {
+    let all = (1...12).map { "person\($0)@one.example" }
+    let target: JSONObject = [
+      "to": .array(all.map(JSONValue.string)), "cc": .array([.string("copy@one.example")]),
+      "subject": .string("Lunch"),
+    ]
+    #expect(ActionWords.people(target, in: "to") == all)
+    #expect(ActionWords.people(target, in: "subject").isEmpty)
+    #expect(ActionWords.oneYes(target) == "One yes sends it to all 13 of them.")
+    #expect(ActionWords.oneYes(["to": .array([.string("a@one.example")])]) == nil)
+    let few = FirstOfMany.lines(all, isWhole: false)
+    #expect(few.hasPrefix("12 people\nperson1@") && !few.contains("person7@"))
+    let whole = FirstOfMany.lines(all, isWhole: true)
+    #expect(all.allSatisfy(whole.contains))
+    #expect(!FirstOfMany.isLong(Array(all.prefix(6))) && FirstOfMany.isLong(all))
+  }
+
   @Test func aPermissionNamesItsExactConversation() {
     let subject = Subject.conversation(
       ConversationSubject(

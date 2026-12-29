@@ -290,7 +290,8 @@ export function systemTool(p: SystemToolParts): Tool {
     }));
 
   const op = (schema: JsonObject, effect: Operation['effect'], more: Partial<Operation> = {}): Operation => ({
-    ...{ schema, effect, labels: OWN, ...more },
+    // Every version stays, and what is stopped can start again.
+    ...{ schema, effect, deletes: false, labels: OWN, ...more },
   });
   const outsideText: Partial<Operation> = { labels: 'per_result', maxChars: MOST_CHARS };
   return {
@@ -340,7 +341,7 @@ export function systemTool(p: SystemToolParts): Tool {
       run_step: op(only({ slug: SLUG, step: text(20) }, 'slug', 'step'), 'internal_write'),
       pause: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
       rollback: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
-      remove: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
+      remove: op(only({ slug: SLUG }, 'slug'), 'internal_write', { deletes: true }),
       propose: op(only({ slug: SLUG, digest: DIGEST }, 'slug'), (args, ctx) =>
         read((r) => (asked(r, args as Named, ctx).right === null ? 'external_effect' : 'internal_write')),
       ),

@@ -76,7 +76,7 @@ public struct PinLayer: ViewModifier {
     content
       .onAppear { presenter.appear() }
       .onDisappear { presenter.disappear() }
-      .sheet(item: question) { PinSheet(question: $0).sheetLook() }
+      .asksForPin(question)
   }
 
   private var question: Binding<PinQuestion?> {

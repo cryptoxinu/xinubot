@@ -35,7 +35,7 @@ export const findsTool = (o: { store: () => Store; finds: Finds; settle: (t: Tx)
     list: { effect: 'read', labels: 'per_result', schema: object({ all: { type: 'boolean' } }) },
     why: { effect: 'read', labels: 'per_result', schema: object({ id }, ['id']) },
     act: {
-      ...{ effect: 'internal_write', labels: 'per_result' },
+      ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       schema: object(
         {
           id,

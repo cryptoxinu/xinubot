@@ -219,6 +219,16 @@ export const postings = (x: Pick<FakeX, 'requests'>): number => x.requests.filte
 /** What stands on the owner's account, the oldest first. */
 export const standing = (x: Pick<XDesk, 'x' | 'me'>): string[] =>
   x.x.standing(x.me).map((p: FakePost) => p.text);
+/** A run that paused for this draft cannot take another turn until the owner deals with it. */
+export function waitsForDraft({ d }: XDesk, { draftId }: Shown): void {
+  const run = d.host.port('drafts').get(draftId).runId;
+  const [row] = d.rows('SELECT state, needs, wait_ref FROM runs WHERE id = ?', run);
+  assert.deepEqual(
+    [row?.['state'], row?.['needs'], row?.['wait_ref']],
+    ['needs_owner', 'draft_review', draftId],
+  );
+}
+
 /** It is refused with this code, and the refusal is given back. */
 export async function refused(work: Promise<unknown>, code: string): Promise<Refused> {
   const e: unknown = await work.then(
