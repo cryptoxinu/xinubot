@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Browser } from '../../src/browser/service.ts';
 import { browser, cardComes, cards } from '../support/browser-turns.ts';
 import { CODE, NUMBER, buys } from '../support/checkout-lab.ts';
 import { noChrome } from '../support/chrome-lab.ts';
@@ -275,7 +276,6 @@ test(
   { skip: noChrome },
   async (t) => {
     const web = await startFixtureWeb(t);
-    let isContent = false;
     const creq = Buffer.from(
       JSON.stringify({
         messageType: 'CReq',
@@ -289,11 +289,12 @@ test(
     web.set('/pay', {
       body: `<title>Bank</title><form method=post action="${FRAMES}/3ds"><input type=hidden name=creq value="${creq}"></form><script>document.forms[0].submit()</script>`,
     });
-    web.set('/3ds', () => ({
-      body: isContent
-        ? `<script>location.href = '${SHOP}/thanks'</script>`
-        : '<title>Your bank</title><h1>Confirm this payment in the app of your bank</h1><script>setTimeout(() => location.replace("/3ds"), 1500)</script>',
-    }));
+    web.set('/3ds', {
+      body: '<title>Your bank</title><form method=post action="/verify"><button name=choice value=yes>Confirm at bank</button></form>',
+    });
+    web.set('/verify', {
+      body: `<form method=post action="${SHOP}/thanks"><input type=hidden name=result value=confirmed></form><script>document.forms[0].submit()</script>`,
+    });
     web.set('/thanks', { body: THANKS });
     const lab = await start(t, web, (x) => [
       browser({ op: 'open', url: `${SHOP}/checkout` }),
@@ -307,9 +308,20 @@ test(
     await cardComes(d, 'challenge', () => lab.heard().slice(-400));
     const sent = web.asked.find((r) => r.path === '/3ds');
     assert.deepEqual([sent?.method, sent?.body], ['POST', 'creq=' + creq]);
-    isContent = true;
+    const bank = (d.host.port('browser') as Browser).tabs.all.find((o) => o.hold === 'owner_sign_in')?.page;
+    assert.ok(bank);
+    await bank.page.getByRole('button', { name: 'Confirm at bank' }).click({ timeout: 5000 });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     assert.match(lab.heard(), /A-10294/);
+    assert.deepEqual(
+      web.asked
+        .filter((r) => r.path === '/verify' || r.path === '/thanks')
+        .map((r) => [r.method, r.path, r.body]),
+      [
+        ['POST', '/verify', 'choice=yes'],
+        ['POST', '/thanks', 'result=confirmed'],
+      ],
+    );
     assert.equal(web.hits('/pay'), 1);
   },
 );

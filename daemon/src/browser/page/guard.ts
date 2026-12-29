@@ -13,6 +13,8 @@ export interface Going {
   hasBody: boolean;
   /** It is the page itself, and nothing inside it. */
   isTop: boolean;
+  /** This frame has committed the approved challenge and is posting back to its own origin. */
+  inChallenge?: true;
   /** Missing when Chrome does not tell it. */
   body?: string;
 }
@@ -37,7 +39,9 @@ export class Guard {
   #refused: Refusal | null = null;
   #askedToSignIn = false;
   /** While a form is filled in or sent: whether something may go where it is going. */
-  #mayGo: ((r: Going) => boolean) | null = null;
+  #mayGo: ((r: Going) => boolean | 'challenge') | null = null;
+  #challenge: { frame: string; origin: string; arrived: boolean } | null = null;
+  #watchingFrames = false;
 
   private constructor(page: Page, rules: GuardRules) {
     [this.#page, this.#rules] = [page, rules];
@@ -60,13 +64,24 @@ export class Guard {
       const { url, method, postData: body, hasPostData } = request;
       const isTop = isDocument && frameId === top;
       const isRefused = isTop && this.#judge(url) !== null;
+      const bank = this.#challenge;
+      const inChallenge =
+        bank?.arrived === true &&
+        bank.frame === frameId &&
+        isDocument &&
+        method === 'POST' &&
+        URL.parse(url)?.origin === bank.origin &&
+        (request.headers['Origin'] ?? request.headers['origin']) === bank.origin;
       const mayGo =
         isRefused ||
         this.#mayGo === null ||
         this.#mayGo({
           ...{ url, method, isDocument, isTop, hasBody: hasPostData === true },
           ...(body === undefined ? {} : { body }),
+          ...(inChallenge ? { inChallenge: true as const } : {}),
         });
+      if (mayGo === 'challenge')
+        this.#challenge = { frame: frameId, origin: new URL(url).origin, arrived: false };
       const go = isRefused
         ? cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
         : mayGo
@@ -95,7 +110,23 @@ export class Guard {
     await this.#cdp?.send('Fetch.enable', { handleAuthRequests: true, patterns: [pattern] });
   }
   /** From now on `mayGo` is asked of everything that leaves, also of a redirect, until `letGo`. */
-  async hold(mayGo: (r: Going) => boolean): Promise<void> {
+  async hold(mayGo: (r: Going) => boolean | 'challenge', watchChallenge = false): Promise<void> {
+    this.#challenge = null;
+    if (watchChallenge && !this.#watchingFrames && this.#cdp !== null) {
+      const cdp = this.#cdp;
+      await cdp.send('Page.enable');
+      this.#watchingFrames = true;
+      // Starting a navigation does not give the preceding document any new destination.
+      cdp.on('Page.frameNavigated', ({ frame }) => {
+        const bank = this.#challenge;
+        if (bank === null) return;
+        if (frame.id === bank.frame && URL.parse(frame.url)?.origin === bank.origin) bank.arrived = true;
+        else if (frame.id === bank.frame || frame.id === this.#frame) this.#challenge = null;
+      });
+      cdp.on('Page.frameDetached', ({ frameId }) => {
+        if (this.#challenge?.frame === frameId) this.#challenge = null;
+      });
+    }
     const isNew = this.#mayGo === null;
     this.#mayGo = mayGo;
     if (isNew) await this.#watch({ urlPattern: '*' });
@@ -103,6 +134,7 @@ export class Guard {
   async letGo(): Promise<void> {
     if (this.#mayGo === null) return;
     this.#mayGo = null;
+    this.#challenge = null;
     await this.#watch({ urlPattern: '*', resourceType: 'Document' });
   }
   /** A form is filled in or sent here. */

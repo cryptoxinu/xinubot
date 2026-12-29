@@ -265,10 +265,9 @@ export const peopleOf = (
 };
 
 /** The whole address or name, not the end of a longer one. */
-const stands = (words: string, name: string): boolean =>
-  new RegExp(`(?<![\\p{L}\\p{N}._%+@/-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`, 'iu').test(
-    words,
-  );
+const wholeName = (name: string): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}._%+@/-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`, 'iu');
+const stands = (words: string, name: string): boolean => wholeName(name).test(words);
 
 /**
  * Null: everybody is the one they meant. Else two people who fit, or that somebody else is among them. Whoever is in the
@@ -426,13 +425,18 @@ function hasItems(words: string, names: string[], quantities?: number[]): boolea
     if (!name || n === undefined || !Number.isSafeInteger(n) || n < 1) return false;
     counts.set(name, (counts.get(name) ?? 0) + n);
   }
-  for (const [name, total] of counts) {
+  // Claim a longer name before any name contained in it, regardless of the shop's row order.
+  // Keep a boundary in the consumed span so the two sides never join into a new phrase.
+  let left = words;
+  for (const [name, total] of [...counts].sort(([a], [b]) => b.length - a.length)) {
     const item = RegExp.escape(name);
     const said = new RegExp(
       '(?<![\\p{L}\\p{N}.,$€£])([0-9]+)(?:\\s*[×x]\\s*|\\s+)' + item + 's?(?![\\p{L}\\p{N}_/-]|\\.\\p{L})',
       'iu',
-    ).exec(words);
-    if (said === null ? total !== 1 || !stands(words, name) : Number(said[1]) !== total) return false;
+    ).exec(left);
+    const found = said ?? (total === 1 ? wholeName(name).exec(left) : null);
+    if (found === null || (said !== null && Number(said[1]) !== total)) return false;
+    left = left.slice(0, found.index) + '\u0000' + left.slice(found.index + found[0].length);
   }
   return true;
 }

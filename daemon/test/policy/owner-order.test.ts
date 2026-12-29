@@ -1125,6 +1125,20 @@ test('policy.checkout: one owner order binds shop, items and sum even after outs
   const split = { ...call, pays: { ...pair.pays, names: ['Blue mug', 'Blue mug'], quantities: [1, 1] } };
   assert.equal((await judge(words, split, says('$80'))).answer, 'ask');
   assert.equal((await judge(words.replace('a blue mug', '2 blue mugs'), split, says('$80'))).answer, 'allow');
+  for (const names of [
+    ['Mug', 'Blue mug'],
+    ['Blue mug', 'Mug'],
+  ]) {
+    const overlap = { ...call, pays: { ...split.pays, names } };
+    assert.equal((await judge(words, overlap, says('$80'))).answer, 'ask', 'each line needs its own words');
+    const both = words.replace('a blue mug', 'a blue mug and a mug');
+    assert.equal((await judge(both, overlap, says('$80'))).answer, 'allow', both);
+    const many = {
+      ...call,
+      pays: { ...split.pays, names, quantities: names.map((n) => (n === 'Mug' ? 1 : 2)) },
+    };
+    assert.equal((await judge(words.replace('a blue', '2 × blue'), many, says('$80'))).answer, 'ask');
+  }
   assert.equal((await judge('Buy this up to $80', call, says('$80'), { more })).answer, 'ask');
   const ordered = await judge(words, call, says('$80'), { more });
   assert.equal(ordered.answer, 'allow', JSON.stringify(ordered.rules));

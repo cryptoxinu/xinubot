@@ -441,6 +441,55 @@ test('unknown.orders: the shop’s own page of orders settles it, and an order t
       cut ? 'cut mail' : 'unavailable mail',
     );
   }
+  const receipt = (id: string) => ({
+    id,
+    date: Number(x.purchases()[0]?.['created_at']),
+    authenticated: 'pass',
+    sent: false,
+    draft: false,
+    spam: false,
+    from: { handle: { value: 'orders@example.com' } },
+    subject: 'Your order',
+    body: {
+      text: 'Thank you for your order.\nOrder number: ' + id + '\nTotal €18.40',
+      html: null,
+      cut: false,
+    },
+  });
+  const afterMail = async (numbers: string[], cut = false) => {
+    const mail = {
+      accounts: () => [numbers, 'unavailable'],
+      at: (account: string[] | string, read: (box: object, c: object) => unknown) => {
+        if (typeof account === 'string') return Promise.reject(new Error('Mailbox unavailable'));
+        return read(
+          {
+            search: () => Promise.resolve([...account.map(receipt), ...(cut ? [receipt('cut')] : [])]),
+            message: (_c: unknown, id: string) =>
+              Promise.resolve(id === 'cut' ? { ...receipt(id), body: { cut: true } } : receipt(id)),
+          },
+          {},
+        );
+      },
+    } as unknown as MailToRead;
+    const result = await lookupPurchase(
+      { clock, store: () => x.d.store, mail: () => mail, till, looked: new Map(), log: () => x.d.host.log },
+      action,
+    );
+    return typeof result === 'object' ? result.state : result;
+  };
+  assert.equal(
+    await afterMail(['A-10294', 'A-99999']),
+    'unsure',
+    'a later mailbox failure cannot erase competing orders',
+  );
+  assert.equal(
+    await afterMail(['A-10294', 'A-99999'], true),
+    'unsure',
+    'cut mail cannot erase competing orders',
+  );
+  assert.equal(await afterMail(['A-99999']), 'unsure', 'the shop and the readable mailbox disagree');
+  assert.equal(await afterMail(['A-10294']), 'applied', 'the shop corroborates the readable mailbox');
+
   const found = await look();
   assert.ok(typeof found === 'object' && found.state === 'applied');
   assert.deepEqual(found.ref, { shop: SHOP, total: '18.40 EUR', order: 'A-10294' });
