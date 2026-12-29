@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ASK_FIRST, FULL_ACCESS, SEND_KEY, botOfAccess, isAccessKey, isWideAccess } from './access-items.ts';
-import { SETTING_KEY, isLocalOnlyKey } from './host-view.ts';
+import { SETTING_KEY, isBrake } from './host-view.ts';
 import {
   MODES,
   isSetting,
@@ -12,7 +12,7 @@ import {
   toolsOf,
   toolsUnset,
 } from './settings.ts';
-import { MAIL_KEYS } from './mail-items.ts';
+import { MAIL_KEYS, mailboxIn } from './mail-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
 import { TELEGRAM_KEYS } from './telegram-items.ts';
 import { SLACK_KEYS } from './slack-items.ts';
@@ -26,6 +26,7 @@ import {
   countingItems,
   countingValue,
 } from './signed-items.ts';
+import { WIKI_KEYS, readsMore } from './wiki-items.ts';
 
 export { SETTING_KEY };
 export const TOOLS_KEY = /^[\w-]{1,64}\.tools\.allow$/;
@@ -105,10 +106,13 @@ function isLooser({ kind, key, value: after }: Change, before: unknown, ofAll: (
   if (key === 'undo_seconds')
     return Number(after ?? DEFAULT_UNDO_SECONDS) < Number(before ?? DEFAULT_UNDO_SECONDS);
   if (key === REPLIES_PER_DAY) return Number(after ?? DEFAULT_REPLIES) > Number(before ?? DEFAULT_REPLIES);
-  if (isLocalOnlyKey(key)) return after !== true && before === true;
+  if (isBrake(key)) return after !== true && before === true;
+  // With whom a mailbox is changes what counts as the owner's, either way.
+  if (mailboxIn(key) !== null) return true;
   // Switching it off holds at once, also while Xinu Host is silent.
   if ([MAIL_KEYS, TELEGRAM_KEYS, SHEET_KEYS, NOTES_KEYS].some((keys) => key.startsWith(keys)))
     return after !== null;
+  if (key.startsWith(WIKI_KEYS)) return readsMore(before, after);
   if (key.startsWith(SLACK_KEYS)) return after === null ? before === 'none' : after !== 'none';
   if (key.startsWith('mcp:')) return serverToolsRule()?.loosens(key, after) ?? true;
   return true;

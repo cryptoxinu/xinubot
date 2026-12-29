@@ -141,7 +141,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'the state of this installation'),
   ),
   ...all(
-    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
     out(
       'working_copies',
       'what a system keeps for its steps; its code is in Notes, and its results stand in the chat',

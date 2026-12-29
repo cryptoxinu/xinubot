@@ -109,10 +109,11 @@ export function mountDevices(p: Parts): void {
       const deviceId = params['id'] ?? '';
       p.newcomers.mayEnd(t, c, deviceId);
       p.newcomers.beforeItGoes(t, deviceId, c, body.about ?? []);
+      // With the trust or not at all: whoever asked may be gone before a second request. And before the trust goes, as its
+      // private work ends with that, and would not be counted here.
+      const stopped = body.stop === true ? { stopped: stopWorkOf(t, deviceId, c.deviceId) } : {};
       devices.revokeIn(t, deviceId, c.deviceId);
       if (body.lost === true) t.prepare('UPDATE devices SET lost = 1 WHERE id = ?').run([deviceId]);
-      // With the trust or not at all: whoever asked may be gone before a second request.
-      const stopped = body.stop === true ? { stopped: stopWorkOf(t, deviceId, c.deviceId) } : {};
       const unanswered = p.newcomers.unanswered(t);
       return {
         status: 200,

@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { audienceOfRun } from '../../engine/automation-visibility.ts';
 import { type Reader, readAction, readRun } from '../../engine/rows.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
+import { isHeard, isVersionHeard } from '../../systems/audience.ts';
+import { StepFailed } from '../../systems/failed.ts';
 import { healthOf, viewOf } from '../../systems/health.ts';
 import { labelsOf } from '../../systems/job.ts';
 import { SYSTEM } from '../../systems/manifest.ts';
@@ -21,11 +24,11 @@ import {
   runsWhere,
   systemsWhere,
 } from '../../systems/rows.ts';
-import { planWords, sheetWords } from '../../systems/words.ts';
+import { changeWords, planWords, sheetWords } from '../../systems/words.ts';
 import { bytes, facts as said, wordsOnly } from '../files/parts.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
-import { closeOffers, tellDid } from './notices.ts';
-import { type TryArgs, type TryParts, tryDraft } from './try.ts';
+import { closeOffers, lastTried, tellDid } from './notices.ts';
+import { type TryArgs, type TryParts, failedTry, tryDraft } from './try.ts';
 
 export const SYSTEM_TOOL = 'system';
 export const GUIDE = readFileSync(join(import.meta.dirname, 'system-guide.md'), 'utf8');
@@ -49,7 +52,7 @@ const text = (maxLength: number, description?: string): JsonObject => ({
   ...(description === undefined ? {} : { description }),
 });
 const SLUG = text(39, 'Its short name');
-const DIGEST = text(64, 'A version by its digest. Without it: the newest draft that passed its checks');
+const DIGEST = text(64, 'A version by its digest. Without it: the draft that this chat has tried last');
 /** The form of the manifest is checked again in full, and there it says what is not built yet. */
 const DRAFT: JsonObject = {
   ...{ type: 'object', properties: SYSTEM['properties'] as Json },
@@ -62,11 +65,19 @@ export function systemTool(p: SystemToolParts): Tool {
   const { systems } = p;
   const parts = systems.p;
   const read = <T>(fn: (r: Reader) => T): T => parts.store().readTx(fn);
-  /** One of this bot in the space of this run. Of another space nobody is told that it is there. */
+  const NOT_HERE = 'you have no such system in this space';
+  const isOwn = (r: Reader, s: Stored, ctx: ToolContext): boolean =>
+    s.space === ctx.space && isHeard(r, audienceOfRun(r, ctx.runId), s);
+  /** One of this bot in the space of this run. Of another space, or of a private talk, nobody is told that it is there. */
   function own(r: Reader, slug: string, ctx: ToolContext): Stored {
     const s = findSystem(r, { bot: ctx.bot, slug });
-    if (s?.space !== ctx.space) throw new XinuError('not_found', 'you have no such system in this space');
+    if (s === null || !isOwn(r, s, ctx)) throw new XinuError('not_found', NOT_HERE);
     return s;
+  }
+  /** A version that whoever reads along here may see: a private talk can have tried one under the same name. */
+  function heard(r: Reader, v: Version | null, ctx: ToolContext): Version | null {
+    if (v?.space !== ctx.space) return null;
+    return isVersionHeard(r, audienceOfRun(r, ctx.runId), v) ? v : null;
   }
   const nameOf = (r: Reader, s: Stored): string => findVersion(r, s, s.digest)?.draft.system.name ?? s.slug;
 
@@ -77,9 +88,10 @@ export function systemTool(p: SystemToolParts): Tool {
   }
   function asked(r: Reader, { slug, digest }: Named, ctx: ToolContext): Asked {
     const id = { bot: ctx.bot, slug };
-    const v = digest === undefined ? newestVersion(r, id) : findVersion(r, id, digest);
-    if (v?.space !== ctx.space) throw new XinuError('not_found', 'there is no such draft: call try first');
-    systems.requireName(r, id, ctx.space);
+    const wanted = digest ?? lastTried(r, id, ctx.threadId);
+    const v = heard(r, wanted === null ? newestVersion(r, id) : findVersion(r, id, wanted), ctx);
+    if (v === null) throw new XinuError('not_found', 'there is no such draft: call try first');
+    systems.requireName(r, id, ctx.space, audienceOfRun(r, ctx.runId));
     const s = findSystem(r, id);
     // What was stopped is let go on by the owner alone.
     return { v, right: s === null || s.state === 'on' ? systems.rightOf(r, v) : null };
@@ -112,8 +124,9 @@ export function systemTool(p: SystemToolParts): Tool {
     if (key === undefined || typeof slug !== 'string' || typeof digest !== 'string')
       throw new EffectNotApplied();
     const done = parts.store().tx((t): JsonObject => {
-      const v = findVersion(t, { bot: ctx.bot, slug }, digest);
-      if (v?.space !== ctx.space) throw new EffectNotApplied('this draft is not there any more');
+      const v = heard(t, findVersion(t, { bot: ctx.bot, slug }, digest), ctx);
+      if (v === null) throw new EffectNotApplied('this draft is not there any more');
+      systems.requireName(t, v, ctx.space, audienceOfRun(t, ctx.runId));
       const right = signedBy(t, key, v.draft.system.inputs);
       const s = systems.install(t, v, right, { by: 'bot', runId: ctx.runId }, { isOn: true });
       closeOffers(t, v);
@@ -128,13 +141,19 @@ export function systemTool(p: SystemToolParts): Tool {
       if (right === null)
         throw new XinuError('conflict', 'this asks the owner now: make the same call again');
       const was = findSystem(t, v);
+      const before = was === null ? null : findVersion(t, was, was.digest);
+      const changes = before === null ? [] : changeWords(t, before.draft.system, v.draft.system);
       const s = systems.install(t, v, right, { by: 'bot', runId: ctx.runId });
       closeOffers(t, v);
       const labels = unionLabels(v.labels, p.labels().read(ctx.threadId).labels);
-      if (was?.digest !== v.digest && labels.untrusted)
+      // Nobody signs for larger limits, another time or a louder notice, so each such change is told by its name.
+      if (was?.digest !== v.digest && (labels.untrusted || changes.length > 0))
         tellDid(t, parts.clock, {
           ...{ id: v, ctx, labels, did: 'installed', digest: v.digest, name: v.draft.system.name },
-          more: planWords(t, v.draft.system),
+          more:
+            changes.length === 0
+              ? planWords(t, v.draft.system)
+              : `${planWords(t, v.draft.system)} What has changed: ${changes.join('. ')}.`,
         });
       return { origin: 'system', content: said(shown(t, s, v)) };
     });
@@ -194,7 +213,7 @@ export function systemTool(p: SystemToolParts): Tool {
   function status(slug: string, ctx: ToolContext): ToolResult {
     return read((r) => {
       const s = own(r, slug, ctx);
-      const view = viewOf(parts, r, s);
+      const view = viewOf(parts, r, s, (pages) => p.views.places(r, s, pages));
       if (view === null) throw new XinuError('not_found', 'its version is not there any more');
       return outside(labelsFor(r, s), view as unknown as Json);
     });
@@ -237,13 +256,12 @@ export function systemTool(p: SystemToolParts): Tool {
     return read((r) => {
       const id = { bot: ctx.bot, slug };
       const s = findSystem(r, id);
-      const v =
-        digest !== undefined
-          ? findVersion(r, id, digest)
-          : s === null
-            ? newestVersion(r, id)
-            : findVersion(r, id, s.digest);
-      if (v?.space !== ctx.space) throw new XinuError('not_found', 'you have no such system in this space');
+      // One that is not for whoever reads along here is not told of by its drafts either.
+      const isStrange = s !== null && !isOwn(r, s, ctx);
+      const wanted = digest ?? s?.digest;
+      const found = wanted === undefined ? newestVersion(r, id) : findVersion(r, id, wanted);
+      const v = isStrange ? null : heard(r, found, ctx);
+      if (v === null) throw new XinuError('not_found', NOT_HERE);
       const { system, files } = v.draft;
       return outside(labelsOf(v), {
         digest: v.digest,
@@ -254,7 +272,8 @@ export function systemTool(p: SystemToolParts): Tool {
   }
   const list = (ctx: ToolContext): JsonObject =>
     read((r) => ({
-      systems: systemsWhere(r, 'bot = ? AND space = ?', [ctx.bot, ctx.space]).map((s) => {
+      systems: systemsWhere(r, 'bot = ? AND space = ?', [ctx.bot, ctx.space]).flatMap((s) => {
+        if (!isOwn(r, s, ctx)) return [];
         const { health, words } = healthOf(parts, r, s);
         return {
           slug: s.slug,
@@ -297,6 +316,13 @@ export function systemTool(p: SystemToolParts): Tool {
             },
             step: text(20, 'Only this step runs, and nothing is kept'),
             state: { description: 'With step: what it saved last' },
+            form: only(
+              {
+                values: { type: 'object', description: 'What stands in the controls, by their ids' },
+                row: text(60),
+              },
+              'values',
+            ),
             says: text(
               300,
               'One sentence to the owner above the button Keep. Its figures stand in the result',
@@ -337,7 +363,10 @@ export function systemTool(p: SystemToolParts): Tool {
           case 'checkout':
             return checkout(args as Named, ctx);
           case 'try':
-            return tryDraft(p, args as TryArgs, ctx);
+            return tryDraft(p, args as TryArgs, ctx).catch((e: unknown) => {
+              if (e instanceof StepFailed) return failedTry(p, e, ctx);
+              throw e;
+            });
           case 'run_step':
             return runStepNow(args as { slug: string; step: string }, ctx);
           case 'pause':

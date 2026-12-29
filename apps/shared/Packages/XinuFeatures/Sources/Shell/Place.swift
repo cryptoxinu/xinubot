@@ -133,6 +133,11 @@ struct PhoneShell: View {
       stage.page = nil
       go(.card(card))
     }
+    .onChange(of: stage.pageView) { _, view in
+      guard let view else { return }
+      stage.pageView = nil
+      if path.last != .view(view) { go(.view(view)) }
+    }
     .onChange(of: stage.pageSurface) { _, route in
       guard let route else { return }
       stage.pageSurface = nil

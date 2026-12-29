@@ -255,12 +255,85 @@ struct BotRights: View {
           }
           Text(verbatim: Self.tools(rights)).font(Letters.second).foregroundStyle(Tint.text2)
             .accessibilityIdentifier("rules.tools")
+          mailbox(rights)
           first
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, Space.page).padding(.top, Space.xl)
     }
+  }
+
+  /// A mailbox that the owner made for the bot. It reads what comes from the addresses that they name, and does nothing with
+  /// it before they say so. None of it is their own mail.
+  @ViewBuilder private func mailbox(_ rights: BotDetail.Rights) -> some View {
+    let own = model.ownMailboxes
+    let free = model.freeMailboxes(in: rights.spaces)
+    if !own.isEmpty || !free.isEmpty {
+      Sentence {
+        Text("Its own mailbox is").font(Letters.message).foregroundStyle(Tint.ink)
+        InlinePill(
+          own.isEmpty ? "none" : own.map(\.name).joined(separator: ", "), id: "rules.mailbox"
+        ) {
+          ForEach(own) { box in
+            Button("Not \(box.name) any more") { give(box, nil) }
+          }
+          ForEach(free) { choice(of: $0) }
+        }
+      }
+      ForEach(own) { box in
+        if let owner = model.owner(of: box) { senders(box, owner, isOnly: own.count == 1) }
+      }
+    }
+  }
+
+  /// One signature says both: whose it is, and from where only the owner writes.
+  @ViewBuilder private func choice(of box: RulesModel.Mailbox) -> some View {
+    let addresses = model.addresses(for: box)
+    let nobody = RulesModel.Owner(bot: bot, from: [])
+    if addresses.isEmpty {
+      Button(box.name) { give(box, nobody) }
+    } else {
+      Menu(box.name) {
+        ForEach(addresses, id: \.self) { address in
+          Button("Only I write from \(address)") { give(box, nobody.turning(address)) }
+        }
+        Button("Name an address later") { give(box, nobody) }
+      }
+    }
+  }
+
+  @ViewBuilder private func senders(
+    _ box: RulesModel.Mailbox, _ owner: RulesModel.Owner, isOnly: Bool
+  ) -> some View {
+    let addresses = model.addresses(for: box)
+    if !addresses.isEmpty {
+      Sentence {
+        Text(verbatim: isOnly ? "It reads mail from" : "In \(box.name) it reads mail from")
+          .font(Letters.message).foregroundStyle(Tint.ink)
+        InlinePill(
+          owner.from.isEmpty ? "no address yet" : owner.from.joined(separator: ", "),
+          id: "rules.mailbox.from"
+        ) {
+          ForEach(addresses, id: \.self) { address in
+            Button(
+              owner.from.contains(address)
+                ? "No longer from \(address)" : "Only I write from \(address)"
+            ) { give(box, owner.turning(address)) }
+          }
+        }
+      }
+    }
+    Text(
+      addresses.isEmpty
+        ? "Connect the mailbox you write from, then name its address here."
+        : "Name only an address from which nobody else writes. No mail is an order: it tells you what it could do."
+    )
+    .font(Letters.second).foregroundStyle(Tint.text2)
+  }
+
+  private func give(_ box: RulesModel.Mailbox, _ owner: RulesModel.Owner?) {
+    Task { await model.change("thing_setting", box.key, owner?.value ?? .null) }
   }
 
   @ViewBuilder private var first: some View {
@@ -353,6 +426,14 @@ private struct General: View {
         Text("so that you can call it back.")
       }
       RepliesSentence(model: model)
+      Sentence {
+        Text("What goes to others without your OK")
+        InlinePill(RuleWords.look(model.looksTwice), id: "rules.look") {
+          Button(RuleWords.look(!model.looksTwice)) {
+            set("second_look", model.looksTwice ? .null : .bool(true))
+          }
+        }
+      }
       ForEach(spaces, id: \.self) { space in
         let stays = model.staysHere(space)
         Sentence {

@@ -118,6 +118,9 @@ struct TodayPage: View {
     case .inbox: return { go(.inbox) }
     case .heldBack: return { go(.heldBack) }
     case .activity: return { go(.activity) }
+    case .wiki:
+      guard let space = on.itemId else { return nil }
+      return { go(.surface(WikiSurface.route(space))) }
     case .unknown, nil: break
     }
     if let card = on.cardId { return { stage.open(card, in: on.threadId) } }

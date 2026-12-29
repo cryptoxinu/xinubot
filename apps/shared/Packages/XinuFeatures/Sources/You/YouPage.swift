@@ -63,6 +63,9 @@ struct YouPage: View {
             "eye", "What your bots notice", line: "Bills, promises and who waits for you",
             id: "you.noticing"
           ) { go(.surface(SurfaceRoute(surface: NoticingSurface.id))) }
+          PageCard(SystemWords.symbol, "Systems", line: SystemWords.card, id: "you.systems") {
+            go(.surface(SystemsSurface.route()))
+          }
           PageCard("lightbulb", "Ideas", line: IdeaWords.card, id: "you.ideas") {
             go(.surface(IdeasSurface.route()))
           }

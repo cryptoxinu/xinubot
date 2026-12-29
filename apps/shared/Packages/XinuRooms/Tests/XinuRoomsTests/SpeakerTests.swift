@@ -119,7 +119,7 @@ import XinuSync
     #expect(house.model.plays(part(house, kitchen), with: part(house, bedroom)))
   }
 
-  @Test func theVolumeStopsAtItsLimit() async throws {
+  @Test func theVolumeGoesWhereTheFingerPutsIt() async throws {
     var sample = SampleHouse.speakers()
     sample.change(living) { $0.limits.loudest = 70 }
     let house = try await open(sample)
@@ -128,9 +128,9 @@ import XinuSync
     try await eventually("both were asked") { house.host.acts.count == 2 }
     let asked = Dictionary(
       uniqueKeysWithValues: house.host.acts.map { ($0.part, $0.setting) })
-    #expect(asked[house.id(kitchen)] == media(.object(["volume": .integer(50)])))
+    #expect(asked[house.id(kitchen)] == media(.object(["volume": .integer(90)])))
     #expect(asked[house.id(living)] == media(.object(["volume": .integer(65)])))
-    #expect(house.look(kitchen).line == "Volume to 50%")
+    #expect(house.look(kitchen).line == "Volume to 90%")
     house.model.setLoudest(house.id(kitchen), 30)
     try await eventually("the limit was sent") { house.host.changes.count == 1 }
     #expect(house.host.changes[0].body == ["loudest": .integer(30)])
@@ -210,6 +210,44 @@ import XinuSync
     house.model.tap(id)
     #expect(house.look(bedroom).line == "Starting")
     try await eventually("the next tap ended") { house.model.asked[id] == nil }
+    #expect(house.look(bedroom).look == .on)
+  }
+
+  @Test func aPlayThatWasDoneSaysWhatElseCameOfIt() async throws {
+    let house = try await open()
+    let id = house.id(bedroom)
+    let words = "I couldn't check how loud Bath speaker is."
+    house.host.answer = HouseActAnswer(outcomes: [
+      HouseActOutcome(
+        part: id, result: .confirmed, at: SampleHouse.evening + 500, words: words)
+    ])
+    house.model.tap(id)
+    try await eventually("the tap ended") { house.model.asked[id] == nil }
+    #expect(house.look(bedroom).line == words)
+    #expect(house.look(bedroom).look == .on)
+    // The speaker tells what it plays right after the answer.
+    house.host.tell(id) { sounds(&$0, ["play": .string("playing"), "title": .string("Song")]) }
+    try await eventually("the title is here") {
+      part(house, bedroom).sound["title"] == .string("Song")
+    }
+    #expect(house.look(bedroom).line == words)
+  }
+
+  @Test func whatElseCameOfAPlayIsSaidAlsoWhenTheSpeakerWasFaster() async throws {
+    let house = try await open()
+    let id = house.id(bedroom)
+    let words = "Bath speaker turned down to 50."
+    house.host.answer = nil
+    house.host.ending = nil
+    house.model.tap(id)
+    house.host.tell(id) { sounds(&$0, ["play": .string("playing"), "title": .string("Song")]) }
+    try await eventually("the speaker ended the tap") { house.model.asked[id] == nil }
+    #expect(!house.look(bedroom).isNote)
+    house.host.answer = HouseActAnswer(outcomes: [
+      HouseActOutcome(
+        part: id, result: .confirmed, at: SampleHouse.evening + 500, words: words)
+    ])
+    try await eventually("the words are there") { house.look(bedroom).line == words }
     #expect(house.look(bedroom).look == .on)
   }
 

@@ -60,6 +60,8 @@ public final class News {
   public private(set) var automations = 0
   /// What a row of the day can come from. There is no event for the day itself.
   public private(set) var today = 0
+  /// A system ran, changed or drew a page.
+  public private(set) var systems = 0
   /// Rows of a tracker that were added, changed or removed, by the space and the name of the tracker.
   public private(set) var records: [String: Int] = [:]
   /// How far an update is, and a new version that can be had.
@@ -135,6 +137,7 @@ public final class News {
       case .computerChanged: computers += 1
       case .exportState: exports += 1
       case .automationChanged: automations += 1
+      case .systemChanged: systems += 1
       case .recordChanged(let change):
         records["\(change.space)/\(change.collection)", default: 0] += 1
       case .updateState: updates += 1

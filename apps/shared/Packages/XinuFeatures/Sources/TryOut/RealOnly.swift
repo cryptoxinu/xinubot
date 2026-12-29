@@ -24,6 +24,7 @@ extension SurfaceRoute {
   private static let realOnly: Set<String> = [
     UpdateSurface.id, OfferSurface.id, ConnectionsSurface.id, SignInsSurface.id, PutBackSurface.id,
     ComputersSurface.id, ImportSurface.id, Desk.vault, Desk.computer,
+    SystemsSurface.id, SystemSurface.id,
     HostedSurface.id, RecoverySurface.id,
   ]
   var isRealOnly: Bool { Self.realOnly.contains(surface) }

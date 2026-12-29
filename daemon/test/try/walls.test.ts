@@ -175,11 +175,11 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
     [
       // They reach a page, an account, a service, the house or the owner's devices.
       ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'push'],
-      ...['house', 'houseRules'],
+      ...['house', 'houseRules', 'more-connections'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
       ...['calls', 'call-stops'],
       // They read the mailboxes and the calendars, and a try-out has neither.
-      'finders',
+      ...['finders', 'ways', 'wiki'],
       ...['telegram', 'apple-notes', 'slack', 'github-notices', 'x'],
       // They read the code of a sign-in, and give out what the owner keeps.
       ...['credentials_codes', 'vault_use'],
