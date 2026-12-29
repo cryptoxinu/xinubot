@@ -23,7 +23,7 @@ test('skills.live_set: a model that finds each skill passes, and what it gets is
     );
   }
   assert.ok(calls.every((c) => c.body.includes('Ways to do things, written for you')));
-  assert.ok(calls.some((c) => c.body.includes('Perhaps meant: award-fares')));
+  assert.ok(calls.every((c) => !c.body.includes('Perhaps meant')));
   console.log(`the live set sends about ${await tokensOf()} tokens to each model`);
 });
 

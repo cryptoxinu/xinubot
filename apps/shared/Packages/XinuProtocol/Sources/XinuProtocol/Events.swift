@@ -1002,6 +1002,76 @@ public struct HouseNow: Codable, Sendable, Equatable {
   }
 }
 
+/// One piece of a look at a camera, sent live to the device that looks and to no other. look: its id. n: rises by one with each piece of this look. picture: a JPEG in base64. sound: in base64, 16 bits a sample, little-endian, one channel, 16,000 samples a second. over: it has ended, and nothing of this look follows. time: its end time has come. unseen: the device did not say in time that the view is still open. closed: the device closed it or opened another in the same view. device: the app is no longer in front. changed: the camera or a switch of it is another now. camera: it did not answer, or stopped. away: the server is not at home, or what speaks with the camera has ended.
+public struct HouseFrame: Codable, Sendable, Equatable {
+  public var look: String
+  public var n: Int
+  public var picture: String?
+  public var sound: String?
+  public var over: Over?
+
+  public init(look: String, n: Int, picture: String? = nil, sound: String? = nil, over: Over? = nil) {
+    self.look = look
+    self.n = n
+    self.picture = picture
+    self.sound = sound
+    self.over = over
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case look, n, picture, sound, over
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.look = try values.decode(String.self, forKey: .look)
+    self.n = try values.decode(Int.self, forKey: .n)
+    self.picture = try values.decodeIfPresent(String.self, forKey: .picture)
+    self.sound = try values.decodeIfPresent(String.self, forKey: .sound)
+    self.over = try values.decodeIfPresent(Over.self, forKey: .over)
+    try decoder.require([self.picture != nil, self.sound != nil, self.over != nil].count { $0 } == 1, "not exactly one of picture, sound, over")
+  }
+
+  public enum Over: OpenEnum {
+    case time
+    case unseen
+    case closed
+    case device
+    case changed
+    case camera
+    case away
+    case unknown(String)
+
+    public static let known: [Self] = [.time, .unseen, .closed, .device, .changed, .camera, .away]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "time": self = .time
+      case "unseen": self = .unseen
+      case "closed": self = .closed
+      case "device": self = .device
+      case "changed": self = .changed
+      case "camera": self = .camera
+      case "away": self = .away
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .time: "time"
+      case .unseen: "unseen"
+      case .closed: "closed"
+      case .device: "device"
+      case .changed: "changed"
+      case .camera: "camera"
+      case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.
 public struct PlaceAsked: Codable, Sendable, Equatable {
   public var askId: String
@@ -1404,6 +1474,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case messageDelta(MessageDelta)
     case stateChanged(OwnerStateEntry)
     case houseNow(HouseNow)
+    case houseFrame(HouseFrame)
     case placeAsked(PlaceAsked)
     case notesAsked(NotesAsked)
     case unknown(String, JSONValue)
@@ -1413,6 +1484,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
       case .messageDelta: "message.delta"
       case .stateChanged: "state.changed"
       case .houseNow: "house.now"
+      case .houseFrame: "house.frame"
       case .placeAsked: "place.asked"
       case .notesAsked: "notes.asked"
       case .unknown(let tag, _): tag
@@ -1439,6 +1511,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case "message.delta": self.payload = .messageDelta(try values.decode(MessageDelta.self, forKey: .payload))
     case "state.changed": self.payload = .stateChanged(try values.decode(OwnerStateEntry.self, forKey: .payload))
     case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
+    case "house.frame": self.payload = .houseFrame(try values.decode(HouseFrame.self, forKey: .payload))
     case "place.asked": self.payload = .placeAsked(try values.decode(PlaceAsked.self, forKey: .payload))
     case "notes.asked": self.payload = .notesAsked(try values.decode(NotesAsked.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
@@ -1454,6 +1527,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case .messageDelta(let value): try values.encode(value, forKey: .payload)
     case .stateChanged(let value): try values.encode(value, forKey: .payload)
     case .houseNow(let value): try values.encode(value, forKey: .payload)
+    case .houseFrame(let value): try values.encode(value, forKey: .payload)
     case .placeAsked(let value): try values.encode(value, forKey: .payload)
     case .notesAsked(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)

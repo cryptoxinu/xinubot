@@ -64,6 +64,9 @@ public final class Client {
   /// What the Mac said of the one that was opened last. It stays after its end, which is of that one alone.
   public private(set) var tryOutStatus: TryStatus?
 
+  /// Whether the owner is home, as this phone tells it. Nil on a device that stays where it is.
+  public private(set) var home: HomeDesk?
+
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let transport: Ways
@@ -126,6 +129,12 @@ public final class Client {
     self.clock = clock
     self.now = now
     self.setsUpVault = setsUpVault
+    home = platform.home.map { watch in
+      HomeDesk(watch, clock: clock, now: now) { [weak self] said in
+        guard let self else { throw CancellationError() }
+        try await tell(said)
+      }
+    }
   }
 
   public func start() async {
@@ -317,6 +326,36 @@ public final class Client {
         from: before.pairing, device: identity.deviceId, epoch: identity.epoch, isProven: isProven))
     try identities.save(.paired(identity))
     return store
+  }
+
+  /// Whether the owner is home, which a phone says also when it is locked.
+  private func tell(_ said: HomeBook.Said) async throws {
+    let body: JSONObject = [
+      "clientOpId": .string(UUID().uuidString.lowercased()), "state": .string(said.word.rawValue),
+      "at": .integer(Int64(said.at.millis)),
+    ]
+    try await direct { let _: Done = try await $0.call("POST", "/house/presence", body) }
+  }
+
+  /// Whether this device belongs to a server at all, which can be told without opening anything.
+  var isPairedOutside: Bool { (try? identities.identity())?.isBound == true }
+
+  /// Speaks to the server without the store, which a locked phone cannot read: that is how it is when its owner leaves,
+  /// and when they touch a control on the locked screen.
+  func direct<Answer: Sendable>(
+    _ work: @MainActor (Daemon) async throws -> Answer
+  ) async throws -> Answer {
+    guard let identity = try identities.identity(), identity.isBound else {
+      throw KeyVaultError.noKeys
+    }
+    let open = present
+    let way = open?.way ?? self.way(of: identity)
+    defer { if open == nil { Task { await way.close() } } }
+    var daemon = Daemon(
+      transport: way, signer: try platform.keys.signers(identity.keys).device,
+      deviceId: identity.deviceId, daemonPub: identity.daemonPub, epoch: identity.epoch, now: now)
+    daemon.spoken.max = try await daemon.hello()
+    return try await work(daemon)
   }
 
   /// One after the other: two that open the store at the same moment would each see half of what the other does.
@@ -892,6 +931,7 @@ public final class Client {
       try identities.save(.paired(identity))
     }
     await begin(identity, former: former)
+    home?.tellAnew()
   }
 
   /// The identity counts already. What is left can be done again at the next start.
@@ -1025,6 +1065,7 @@ public final class Client {
     let failed = steps.count { (try? $0()) == nil }
     await carrier.drop()
     await platform.alarms?.forget()
+    home?.forget()
     await removeNotices()
     guard failed == 0, (try? identities.clear()) != nil else {
       phase = .notRemoved

@@ -134,6 +134,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
+  'POST /push/unfollow': 'own',
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
@@ -159,6 +160,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /secrets/stage/{stageId}/{field}': 'refused',
   'DELETE /secrets/stage/{stageId}': 'refused',
   'POST /accounts/{id}/fill': 'refused',
+  'POST /accounts/{id}/code-source': 'refused',
+  'DELETE /accounts/{id}/code-source': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
   // The house: what was switched is named. How it is set up waits.
@@ -168,6 +171,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/pair': 'refused',
   'DELETE /house/devices/{id}': 'refused',
   'POST /house/scenes': 'refused',
+  // What a camera sees is for the owner's eyes. That a view has closed is said by whoever had it open.
+  'POST /house/look': 'refused',
+  'POST /house/look/{id}/open': 'refused',
+  'DELETE /house/look/{id}': 'own',
+  'POST /house/act/signed': 'refused',
+  'POST /house/parts/{id}/choice': 'refused',
+  'POST /house/parts/{id}/camera': 'refused',
   // Who is home, what a rule says and a try of it are the owner's own.
   'POST /house/presence': 'refused',
   'PATCH /house/rules/{bot}/{slug}': 'refused',
@@ -177,6 +187,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PATCH /house/parts/{id}': 'refused',
   'PATCH /house/rooms/{id}': 'refused',
   'PATCH /house/groups/{id}': 'refused',
+  'DELETE /house/groups/{id}': 'refused',
   'PATCH /house/candidates/{id}': 'refused',
   // The way to this Mac for every device, and what it costs. How it stands can be read.
   'PUT /link/choice': 'refused',

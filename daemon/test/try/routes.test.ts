@@ -78,6 +78,8 @@ const CLOSED: readonly string[] = [
     'POST /secrets/stage/{stageId}/{field}',
     'DELETE /secrets/stage/{stageId}',
     'POST /accounts/{id}/fill',
+    'POST /accounts/{id}/code-source',
+    'DELETE /accounts/{id}/code-source',
   ],
   // The real installation, its files and its pause.
   ...[
@@ -149,9 +151,16 @@ const CLOSED: readonly string[] = [
     'POST /house/scenes',
     'POST /house/remove',
     'POST /house/parts/{id}/no-heat',
+    'POST /house/act/signed',
+    'POST /house/parts/{id}/choice',
+    'POST /house/parts/{id}/camera',
+    'POST /house/look',
+    'POST /house/look/{id}/open',
+    'DELETE /house/look/{id}',
     'PATCH /house/parts/{id}',
     'PATCH /house/rooms/{id}',
     'PATCH /house/groups/{id}',
+    'DELETE /house/groups/{id}',
     'PATCH /house/candidates/{id}',
   ],
 ];

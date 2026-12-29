@@ -150,15 +150,51 @@ test('origin.owner_wins: nothing from outside replaces what the owner wrote, pro
   const cleared = await x.use(thread, 'upsert', upsert({ firm: 'Birch' }, { amount: null }));
   assert.equal(cleared.value.proposals?.length, 1);
   assert.deepEqual(x.row(id).data['amount'], eur(100));
-  assert.equal(
-    await x.refused(thread, 'remove', { collection: 'pipeline', recordId: id, reason: 'The page says so' }),
-    'policy_blocked: owner_values',
-  );
   // A bot in a chat with nothing from outside may correct a value that is not protected; its Undo is one tap.
   const clean = x.chat();
   await x.tell(clean, 'Birch: next step is to write.');
   await x.use(clean, 'upsert', upsert({ firm: 'Birch' }, { next_step: 'Write' }));
   assert.equal(x.row(id).data['next_step'], 'Write');
+});
+
+test('origin.removed: a row of the owner goes at once also after something from outside, and one tap brings it back (R-709)', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  const { id } = (await x.edit(byHand({ firm: 'Birch” stays. “', next_step: 'Wait' }))) as { id: string };
+  const thread = x.chat({ labels: FROM_OUTSIDE });
+  await x.tell(thread, 'Take Birch out of the pipeline.');
+  const done = await x.use(thread, 'remove', { collection: 'pipeline', recordId: id, reason: 'It is over' });
+  assert.equal(done.isError, false, done.text);
+  assert.notEqual(x.row(id).deletedAt, null);
+  assert.deepEqual(x.openCards('question'), []);
+  const [told, ...more] = x.openCards('notice');
+  assert.ok(told !== undefined && more.length === 0);
+  // What stands in the row closes no quote mark of ours and is no sentence of ours.
+  assert.match(
+    JSON.stringify(told.body),
+    /“Birch' stays '” was taken out of Pipeline while something from outside/,
+  );
+  await x.tapNotice('tracker_filled');
+  assert.equal(x.row(id).deletedAt, null);
+  assert.equal(x.row(id).data['next_step'], 'Wait');
+});
+
+test('origin.removed: a sheet in which others write takes no row of the owner away', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  const { id } = (await x.edit(byHand({ firm: 'Birch', next_step: 'Wait' }))) as { id: string };
+  const others = x.port('trackers').sheet.ofOthers();
+  const w = {
+    recordId: id,
+    changeId: others.newChange(),
+    labels: { ...NONE, untrusted: true },
+    evidence: [],
+  };
+  assert.throws(
+    () => x.tx((tx) => others.remove(tx, findCollection(tx, 'work', 'pipeline') ?? assert.fail(), w)),
+    codeIs('policy_blocked'),
+  );
+  assert.equal(x.row(id).deletedAt, null);
 });
 
 test('evidence.fields: one place for each change, one more for each protected field, and nothing that the source does not say', async (t) => {

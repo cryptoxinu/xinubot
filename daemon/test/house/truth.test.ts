@@ -182,7 +182,7 @@ test('house.truth: the words for one and for many read like sentences', async (t
     for (let n = 4; n < 13; n++) d.has(n, light(`Lamp ${'abcdefghi'[n - 4]}`, { power: 'off', level: 5 }));
   });
   const asked = async (parts: number[], ability: string, value: unknown): Promise<string> => {
-    await h.calls('act', { parts: parts.map(prt), ability, value }, { said: 'I am home' });
+    await h.calls('act', { parts: parts.map(prt), ability, value }, { said: 'I am home', reads: 'web' });
     return h.last().body.line;
   };
   assert.equal(await asked([1], 'power', 'on'), 'Turn on Coffee corner?');
@@ -213,8 +213,7 @@ test('house.truth: a card says which text from outside led a bot to it', async (
   const off = { parts: [prt(1)], ability: 'power', value: 'off' };
   await h.calls('act', off, { said: 'read that page' });
   assert.equal(h.last().body.taintSource, undefined);
-  h.hasRead([{ label: 'untrusted', tool: 'web.fetch', stepId: 'stp_1' }]);
-  await h.calls('act', off, { said: 'read that page' });
+  await h.calls('act', off, { said: 'read that page', reads: 'web.fetch' });
   const { id, body, labels } = h.last();
   assert.match(body.taintSource ?? '', /web\.fetch/);
   assert.equal(labels.untrusted, true);
@@ -241,11 +240,11 @@ test('house.truth: what he says a plug runs decides, and in doubt it needs a sig
   }
   const guarded = ['guarded', 'string'];
   assert.deepEqual(classes, [['open', 'undefined'], guarded, guarded, guarded, guarded, guarded]);
-  assert.equal(h.says('turn on the shelf plug'), false, 'a model is asked, and it cannot');
-  await assert.rejects(
-    h.calls('act', { parts: [prt(2)], ability: 'power', value: 'on' }, { said: 'turn on shelf' }),
-    codeIs('house_refused'),
-  );
+  assert.equal(h.says('turn on the shelf plug'), true);
+  assert.equal(h.last().body.ask?.kind, 'sign');
+  const shelf = { parts: [prt(2)], ability: 'power', value: 'on' };
+  assert.equal((await h.calls('act', shelf, { said: 'turn on shelf' })).json['asked'], true);
+  assert.equal(h.last().body.ask?.kind, 'sign');
   // His words, not those of a page.
   await assert.rejects(
     h.calls('runs', { part: prt(7), runs: 'a radio' }, { said: 'what is there?' }),

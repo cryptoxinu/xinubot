@@ -98,7 +98,9 @@ struct Assembly {
     let house = HouseKeeper(
       .init(
         plan: { housePlan }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
-        clock: clock, network: { network.now() }, log: { log.write($0) }))
+        clock: clock, network: { network.now() }, approvals: { HouseApprovals(state.now) },
+        log: { log.write($0) }))
+    state.onChange { Task { await house.approvalsChanged() } }
     // Off until the sitting of E25 has said yes three times (`L92-near-seam.md`). It needs the network read as well. On the
     // day it is turned on: a switch of its own, so that a release can take it back alone, and its file among those that
     // `isOurs` checks.

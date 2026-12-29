@@ -1718,6 +1718,97 @@
         "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettled" } }
       }
     },
+    "VaultOfferParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "digest"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "digest": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "VaultOfferResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offer"],
+      "properties": { "offer": { "$ref": "signing.json#/$defs/VaultWord" } }
+    },
+    "VaultReleaseParams": {
+      "description": "One use of an item. `content` and `payload` (base64) are of the action, whose target is a `VaultUseTarget`. With \"Ask me\" `authority` is the owner's approval of it and `wrap` the item's key, wrapped by their device for the key of the offer; with \"Always\" `hostWrap` is the way in of this Mac. `origin` and `root` say where the run comes from and which bot began it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "payload", "envelope", "run", "origin", "root"],
+      "properties": {
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "payload": { "type": "string", "maxLength": 65536 },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "run": { "$ref": "common.json#/$defs/RunId" },
+        "origin": { "type": "string", "enum": ["owner", "job_fired", "other"] },
+        "root": { "type": "string", "maxLength": 64 },
+        "authority": { "$ref": "signing.json#/$defs/SignedAuthority" },
+        "wrap": { "$ref": "#/$defs/VaultWrap" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "hold": {
+          "description": "The work goes on after Xinu Host was started again: it looks for the values in what the work reads, and `fields` is empty.",
+          "type": "boolean"
+        }
+      }
+    },
+    "VaultReleasedField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": { "name": { "type": "string", "maxLength": 64 }, "value": { "type": "string" } }
+    },
+    "VaultReleaseResult": {
+      "description": "The only answer that holds values of the vault for a bot. The daemon hands them to the one place and drops them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultReleasedField" } } }
+    },
+    "VaultCodeParams": {
+      "description": "The code of the sign-in whose password was released for this action in the last 5 minutes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "run"],
+      "properties": {
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "run": { "$ref": "common.json#/$defs/RunId" }
+      }
+    },
+    "VaultCodeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": { "code": { "type": "string", "maxLength": 16 } }
+    },
+    "VaultScrubParams": {
+      "description": "Texts that a run is about to read. Each value that the run was given is taken out of them (R-319).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "texts"],
+      "properties": {
+        "run": { "$ref": "common.json#/$defs/RunId" },
+        "texts": { "type": "array", "items": { "type": "string", "maxLength": 2000000 }, "maxItems": 500 }
+      }
+    },
+    "VaultScrubResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["texts", "found"],
+      "properties": {
+        "texts": { "type": "array", "items": { "type": "string" } },
+        "found": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultRunEndParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run"],
+      "properties": { "run": { "$ref": "common.json#/$defs/RunId" } }
+    },
     "VaultSettleParams": {
       "description": "Provisional versions, sealed again under new keys for the owner alone.",
       "type": "object",
@@ -2138,7 +2229,12 @@
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
         "most": { "type": "integer", "minimum": 1 }
       }
     },
@@ -2160,7 +2256,12 @@
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
         "bytes": { "type": "integer", "minimum": 0 },
         "sha256": { "$ref": "common.json#/$defs/Sha256" }
       }
@@ -2585,6 +2686,36 @@
       "changes": true,
       "params": { "$ref": "#/$defs/VaultChooseParams" },
       "result": { "$ref": "#/$defs/VaultChooseResult" }
+    },
+    "vault.offer": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultOfferParams" },
+      "result": { "$ref": "#/$defs/VaultOfferResult" }
+    },
+    "vault.release": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VaultReleaseParams" },
+      "result": { "$ref": "#/$defs/VaultReleaseResult" }
+    },
+    "vault.code": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultCodeParams" },
+      "result": { "$ref": "#/$defs/VaultCodeResult" }
+    },
+    "vault.scrub": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultScrubParams" },
+      "result": { "$ref": "#/$defs/VaultScrubResult" }
+    },
+    "vault.run_end": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultRunEndParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "vault.settle": {
       "from": "daemon",

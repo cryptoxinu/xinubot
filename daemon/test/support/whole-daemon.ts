@@ -100,6 +100,8 @@ export interface WholeDaemon {
   later(ms: number): void;
   /** So much time has passed at once, and what waited for a moment in it is called, as the timers of a computer do. */
   waited(ms: number): Promise<void>;
+  /** When each thing that waits goes on, by the clock of the host that nobody can set. */
+  due(): number[];
   /** The owner, or a time server, sets the time of day. No time passes. */
   setClock(by: number): void;
   /** Waits until a run has ended or waits for the owner, and gives its state. One that waits for another run goes on. */
@@ -202,6 +204,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
+    vaultUse?: true;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
     /** GitHub may start work, whatever the switch of the build says. */
@@ -312,6 +316,7 @@ export async function wholeDaemon(
   });
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
+  mac.vault.releases.now = () => clock.now();
   mac.memory.bootTime = o.bootTime ?? mac.memory.bootTime;
   macs.set(root, mac.memory);
   let link!: HelperLink;
@@ -396,6 +401,7 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
@@ -541,6 +547,7 @@ export async function wholeDaemon(
         await Promise.resolve();
       }
     },
+    due: () => [...timers].map((x) => x.at),
     setClock: (by) => void (off += by),
     stop,
     signIn: () =>
