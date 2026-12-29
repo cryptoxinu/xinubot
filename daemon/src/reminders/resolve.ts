@@ -137,13 +137,15 @@ function timeOn(said: Said, day: 'none' | 'today' | 'other', m: Moment): TimeFou
       const minutes = minutesOf(dayAloneTime(m.parts, m.space));
       return day === 'other' ? { minutes } : null;
     }
-    if (day === 'other') return { minutes: minutesOf(m.parts.times[part]) };
+    if (day === 'other')
+      return said.isThis === true || part === 'tonight' ? null : { minutes: minutesOf(m.parts.times[part]) };
     if (day === 'today' && at > windowOf(part, m.parts).to) return null;
     return { minutes: partFromNow(part, m.parts, { minutes: at, seconds: now.second }) };
   }
   if (part !== undefined) {
     const minutes = clockInPart(clock, part);
-    if (minutes === null) return null;
+    // "Tomorrow at 9 ... tonight" speaks of two times.
+    if (minutes === null || (day === 'other' && (said.isThis === true || part === 'tonight'))) return null;
     if (day === 'other') return minutes >= DAY_MINUTES || isSmallHours(minutes) ? null : { minutes };
     // "At 2 at night", said at one: the same night.
     if (part === 'night' && minutes - DAY_MINUTES > at) return { minutes: minutes - DAY_MINUTES };

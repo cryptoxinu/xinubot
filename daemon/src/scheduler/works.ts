@@ -19,6 +19,7 @@ import {
   type StillTrue,
   confirm,
   gateOf,
+  isOnlyCode,
   jobOf,
   recheck,
 } from './registries.ts';
@@ -76,6 +77,9 @@ type Answer =
   | { is: 'gone' }
   // Whoever has to be asked for that did not answer, so nothing starts.
   | { is: 'unknown' }
+  // The sandbox in which its code runs is off just now: not tried yet on a Mac that has just started, or held by a job
+  // that does not end. Nothing of it has run, so its turn is not used up.
+  | { is: 'unknown'; noSandbox: true }
   | {
       is: 'gate';
       wake: boolean;
@@ -89,6 +93,9 @@ type Answer =
   | ({ is: 'job' } & JobOutput);
 const FROM_OUTSIDE: Labels = { ...NONE, untrusted: true };
 
+/** The code that was to run has not begun. */
+export const hasNoSandbox = (e: unknown): boolean =>
+  e instanceof XinuError && e.code === 'sandbox_unavailable';
 const failed = (what: string, reason: string): XinuError => new XinuError('tool_failed', what, { reason });
 
 interface ConfirmedEvent {
@@ -209,6 +216,10 @@ export async function doWork(
   try {
     found = await answerOf(p, s, a, { input, forJob }, signal);
   } catch (error) {
+    if (hasNoSandbox(error) && isOnlyCode(a)) {
+      p.log().error('scheduler.no_sandbox', error, { automation: nameOf(s) });
+      return { is: 'unknown', noSandbox: true };
+    }
     return { is: 'failed', error, ...batch };
   }
   const labels = [asked.labels, still.labels].filter((l) => l !== undefined);

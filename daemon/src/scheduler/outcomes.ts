@@ -12,7 +12,7 @@ import { waitsFor } from '../engine/budget.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
-import { count, deliver, deliveredBy, openResults } from './delivery.ts';
+import { count, deliver, deliveredBy, leftWaiting, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
@@ -71,6 +71,9 @@ import type { Found, WorkKeys } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
+/** So long code waits for its sandbox when a model has the money to do its work in its place. */
+const HANDED_AFTER_MS = 60 * 60_000;
+const NO_SANDBOX = 'sandbox_unavailable';
 const MOST_NAMES = 3;
 const LONGEST_ANSWER = 20_000;
 const BUDGET_HITS = 2;
@@ -292,6 +295,31 @@ export class Outcomes {
     this.#unconfirmed(t, { ...f, all: over });
     return false;
   }
+  /**
+   * There is no sandbox for its code. That is tried again and again, so this waits for it, and what fires meanwhile is
+   * one with it. False: that is over, and the owner has been told or a model does the work this once.
+   */
+  noSandbox(t: Tx, f: Fired, tried: Tried): boolean {
+    const { now } = tried;
+    // It has nothing to do with the network.
+    const all = markUnknown(t, f.all, { ...tried, isOffline: false });
+    if (hasModel(f.a) && !wasHanded(t, f.s, now)) {
+      if (all.every((o) => now - (o.unknownSince ?? now) < HANDED_AFTER_MS)) return true;
+      this.failed(t, f, NO_SANDBOX, tried);
+      return false;
+    }
+    if (!all.some((o) => isUnknownTooLong(o, now))) return true;
+    this.withoutSandbox(t, f);
+    return false;
+  }
+  /** It waited for its sandbox until it was too late. Nobody would miss a report that they do not know of. */
+  withoutSandbox(t: Tx, f: Fired): void {
+    this.tell(
+      ...([t, f.s, 'automation_failed'] as const),
+      `“${f.a.name}” did not run: the sandbox of this Mac, in which its code runs, was off for too long. It is tried again at its next time.`,
+    );
+    this.#badly(t, f, NO_SANDBOX, { isTold: true });
+  }
   #unconfirmed(t: Tx, f: Fired): void {
     const [o] = f.all;
     const hasBegun = o !== undefined && findJob(f.a.job?.runner ?? '')?.hasBegun?.(t, o) === true;
@@ -362,16 +390,12 @@ export class Outcomes {
         'automation_failed',
         `To let ${s.bot} update the pipeline, add it to writers in spaces/${s.space}/trackers/pipeline.yaml and confirm the edit.`,
       );
-    if ((a.script === undefined && a.task === undefined) || a.budget.perRunMicro === 0) {
+    if (!hasModel(a)) {
       this.#badly(t, f, reason);
       return null;
     }
-    const at = [stateAccount(s), REPAIR];
-    const last = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at)?.[
-      'position'
-    ];
     const now = this.#p.clock.now();
-    if (last !== undefined && now - Number(last) < REPAIR_EVERY_MS) {
+    if (wasHanded(t, s, now)) {
       move(this.#p, t, o.id, 'failed', { reason });
       patchStored(t, s, { failures: s.failures + 1 });
       this.#holds.add(t, s, 'check_failed');
@@ -379,7 +403,7 @@ export class Outcomes {
     }
     t.prepare(
       'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-    ).run([...[...at, String(now), now]]);
+    ).run([stateAccount(s), REPAIR, String(now), now]);
     const code =
       a.script === undefined ? `The task “${a.task?.name ?? ''}”` : `This script:\n${a.script.source}\n\n`;
     return queueRun(this.#p, t, f, {
@@ -535,7 +559,10 @@ export class Outcomes {
         if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
         // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
-        return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
+        return this.#well(
+          ...([t, f, results > 0 || leftWaiting(t, e.runId) ? 'done' : 'nothing_to_do'] as const),
+          ...([results, pending] as const),
+        );
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.
@@ -607,6 +634,16 @@ export class Outcomes {
   }
 }
 
+/** When its code cannot do the work, a model may do it in its place. */
+const hasModel = (a: Automation): boolean =>
+  (a.script !== undefined || a.task !== undefined) && a.budget.perRunMicro > 0;
+/** That happens once a day. */
+function wasHanded(t: Tx, s: Stored, now: number): boolean {
+  const last = t
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([stateAccount(s), REPAIR])?.['position'];
+  return last !== undefined && now - Number(last) < REPAIR_EVERY_MS;
+}
 /** Why the owner does not get what some work has found. */
 const UNTOLD = {
   part: 'part of what started it is gone since',

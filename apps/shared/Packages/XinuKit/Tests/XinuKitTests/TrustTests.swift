@@ -388,6 +388,33 @@ import XinuProtocol
     }
   }
 
+  // MARK: The largest letters
+
+  /// "Changed" beside a flight was pressed to a line that nobody could read.
+  @Test func aMarkKeepsItsHeightWhereRoomIsShort() {
+    let mark = Tag("A mark of several words")
+    let (whole, short) = (size(of: mark, width: 70), size(of: Pressed { mark }, width: 70))
+    #expect(whole.height > KitSize.tag + 5)
+    #expect(abs(short.height - whole.height) < 1, "\(short.height) of \(whole.height)")
+  }
+
+  @Test func aNumberDoesNotBreakInItself() {
+    #expect(Figure.parts("250,000.00 EUR") == ["250,000.00", "EUR"])
+    #expect(Figure.parts("130 + 0 fees") == ["130 + 0", "fees"])
+    #expect(Figure.parts("EUR 12") == ["EUR 12"] && Figure.parts("12%") == ["12%"])
+    func room(_ view: some View, _ width: CGFloat, _ letters: DynamicTypeSize = .accessibility5)
+      -> CGSize
+    { size(of: view.letters(.rowEnd), width: width, size: letters) }
+    let number = Text(verbatim: "250,000.00")
+    let (figure, plain) = (Figure(words: "250,000.00 EUR"), Text(verbatim: "250,000.00 EUR"))
+    let whole = room(number, 2000)
+    #expect(room(figure, 2000).height < whole.height * 1.5)
+    #expect(room(figure, whole.width + 4).height > whole.height * 1.5)
+    // The Mac has one size of letters, and nothing smaller to go to.
+    guard room(number, 2000, .accessibility3).width < whole.width - 8 else { return }
+    #expect(room(figure, whole.width - 8).height < room(plain, whole.width - 8).height - 8)
+  }
+
   // MARK: Sums
 
   private static let costs = """
@@ -768,5 +795,18 @@ import XinuProtocol
         time { model?.set("f", to: .string(String(repeating: "a", count: count + 1))) }
       }.min() ?? 0
     #expect(letter < whole / 20, "\(letter) ms for a letter, \(whole) ms for the view")
+  }
+}
+
+/// Offers what is in it hardly any height, as a stack does that has given its room away.
+private struct Pressed: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: 1)) ?? .zero
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
 }

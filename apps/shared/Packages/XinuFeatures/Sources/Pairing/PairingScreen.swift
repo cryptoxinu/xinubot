@@ -57,10 +57,16 @@ public struct PairingScreen: View {
 
   @ViewBuilder private var step: some View {
     switch pairing.step {
+    case .notice(let notice): JoiningNotice(notice: notice) { pairing.hasRead() }
+    case .recovery(let fault):
+      RecoveryQuestion(fault: fault) { key in Task { await pairing.prove(typed: key) } }
     case .scan: if isRefused { Color.clear } else { hint }
     case .claiming:
       Steps {
-        Hero(.app, state: .working, title: Text("Checking that this is your Mac"))
+        Hero(
+          .app, state: .working,
+          title: pairing.host == nil
+            ? Text("Checking that this is your Mac") : Text("Checking that this is your bot"))
       } buttons: {
       }
     case .unproven: unproven
@@ -68,7 +74,9 @@ public struct PairingScreen: View {
     case .waiting:
       Steps {
         Hero(
-          .app, state: .waiting, title: Text("Now confirm on your Mac"),
+          .app, state: .waiting,
+          title: pairing.host == nil
+            ? Text("Now confirm on your Mac") : Text("Now confirm on the computer of your bot"),
           line: Text("Nothing is paired until both sides have said yes."))
       } buttons: {
       }
@@ -94,7 +102,10 @@ public struct PairingScreen: View {
   }
 
   private var hint: some View {
-    CameraHint(title: "Point at the code on your Mac", line: "Xinu Host › Pair a phone")
+    CameraHint(
+      title: pairing.host == nil
+        ? "Point at the code on your Mac" : "Point at the code on the computer of your bot",
+      line: "Xinu Host › Pair a phone")
   }
 
   private func match(_ digits: String) -> some View {
@@ -122,9 +133,13 @@ public struct PairingScreen: View {
 
   private func number(_ digits: String) -> some View {
     VStack(spacing: Corner.menu) {
-      Text("Same number on your Mac?").font(Letters.message).foregroundStyle(Tint.text2)
+      (pairing.host == nil
+        ? Text("Same number on your Mac?") : Text("Same number on that computer?"))
+        .font(Letters.message).foregroundStyle(Tint.text2)
         .accessibilityAddTraits(.isHeader)
       SixDigits(digits, id: "pairing.digits")
+      Text(verbatim: Self.role(pairing.host)).font(Letters.second).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("pairing.role")
       if pairing.reason == .afterRestore { restored }
       if pairing.hasNewSigningKey {
         Text(
@@ -137,6 +152,11 @@ public struct PairingScreen: View {
     }
     .multilineTextAlignment(.center).padding(.horizontal, Space.xl)
     .frame(maxWidth: .infinity)
+  }
+
+  /// Whose bot the code belongs to. The computer shows the same beside its digits (R-255).
+  static func role(_ host: String?) -> String {
+    host.map { "A bot that \($0) hosts for you" } ?? "Your own bot"
   }
 
   /// What the restored Mac changes on this device, before the owner says yes (L34 rule 32).
@@ -247,6 +267,10 @@ public struct PairingScreen: View {
     case .tooOld(.app): "This app is too old for your bot’s computer. Update it first."
     case .tooOld(.daemon):
       "Xinu Host on your bot’s computer is too old for this app. Update it there first."
+    case .notInvited:
+      "This code is not of the bot that you were invited to, or somebody has it already. Nothing was paired. Ask the one who sent the invitation."
+    case .noRecoveryKey:
+      "This bot has an owner and no recovery key yet, so it lets no new device in. Make the key on the \(Compat.deviceWord) that has it now."
     case .refused: "Your Mac did not take this code. Show a new one and try again."
     }
   }

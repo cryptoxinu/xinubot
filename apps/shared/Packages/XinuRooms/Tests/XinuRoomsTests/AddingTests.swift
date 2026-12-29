@@ -52,6 +52,55 @@ import XinuSync
     }
   }
 
+  /// The pages of the system, which give a code or none.
+  private struct Pages: NewDevices {
+    var code: String?
+    var fails = false
+    let heard = Heard()
+    @MainActor final class Heard {
+      var isAdded: Bool?
+      var times = 0
+    }
+    struct Closed: Error {}
+    func take(_ add: @escaping @MainActor (String) async -> Bool) async throws {
+      heard.times += 1
+      if let code { heard.isAdded = await add(code) }
+      if fails { throw Closed() }
+    }
+  }
+
+  @Test func whatTheIPhoneTakesInIsAddedByTheServer() async throws {
+    let (host, rooms, adding) = open()
+    defer { withExtendedLifetime(rooms) {} }
+    plug(in: &host.view)
+    let pages = Pages(code: "MT:Y.K9042C00KA0648G00")
+    adding.takeNew(pages)
+    try await eventually("added") { pages.heard.isAdded != nil }
+    #expect(pages.heard.isAdded == true && adding.step == .added && adding.isByPhone)
+    #expect(host.codes == ["MT:Y.K9042C00KA0648G00"])
+
+    // The page of the system hears that the server did not join, and the reason stands on ours.
+    host.pairing = HousePairAnswer(state: .wrongCode, words: "That code did not work.")
+    let second = Pages(code: "MT:Y.K9042C00KA0648G00", fails: true)
+    adding.takeNew(second)
+    try await eventually("said") { second.heard.isAdded != nil }
+    #expect(second.heard.isAdded == false)
+    #expect(adding.step == .failed("That code did not work.", nil, nil))
+  }
+
+  @Test func withTheServerAwayTheIPhoneTakesNothingIn() async throws {
+    let (_, rooms, adding) = open()
+    let pages = Pages(fails: true)
+    adding.takeNew(pages)
+    try await eventually("closed") { adding.problem != nil }
+    #expect(adding.step == .list && pages.heard.times == 1)
+    var away = try #require(rooms.view)
+    (away.place, away.line) = (.away, "The server is not at home.")
+    rooms.show(away)
+    adding.takeNew(pages)
+    #expect(adding.problem == "The server is not at home." && pages.heard.times == 1)
+  }
+
   @Test func whatWentWrongIsSaidAndTheSameThingCanBeTriedAgain() async throws {
     let (host, rooms, adding) = open()
     defer { withExtendedLifetime(rooms) {} }

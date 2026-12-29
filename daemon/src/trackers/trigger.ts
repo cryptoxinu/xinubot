@@ -22,7 +22,7 @@ import {
 import { fieldIn } from './schema.ts';
 import { requireSight } from './store.ts';
 import { type Collection, type RowOf, isEmpty } from './types.ts';
-import { folded, shown } from './values.ts';
+import { folded, same, shown } from './values.ts';
 
 type TrackerTrigger = Extract<Trigger, { kind: 'tracker' }>;
 type When = TrackerTrigger['when'];
@@ -167,11 +167,18 @@ function opOf(x: Revision): When['op'] | null {
 function fits(r: Reader, x: Revision, when: When): boolean {
   if (opOf(x) !== when.op) return false;
   const { field } = when;
+  if (when.op === 'updated' && !changes(x, field)) return false;
   if (field === undefined) return true;
   if (when.op === 'updated' && !Object.hasOwn(x.after ?? {}, field)) return false;
   const then = deciders(revisionsOf(r, x.recordId).filter((y) => y.rev <= x.rev));
   return hasValue(then.get(field)?.after?.[field], when);
 }
+/** Whether it did more than make a value that stood there already the word of the owner. */
+const changes = (x: Revision, field: string | undefined): boolean =>
+  isBlank(x) ||
+  Object.entries(x.after ?? {}).some(
+    ([f, v]) => (field === undefined || f === field) && (isGone(v) || !same(x.before?.[f] ?? null, v)),
+  );
 /** Of a changed field any value will do, an empty one too, unless one is named. */
 function hasValue(v: Json | undefined, { op, equals }: When): boolean {
   if (isGone(v)) return false;

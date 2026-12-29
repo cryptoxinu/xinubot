@@ -5,7 +5,7 @@ import { handleOf } from '../../policy/case.ts';
 import { isKnown } from '../../policy/correspondents.ts';
 import type { Tx } from '../../store/index.ts';
 import { numbersOf } from '../../tools/calendar/number.ts';
-import { idOf, nameFor } from '../dav/calendar.ts';
+import { idOf, namesFor } from '../dav/calendar.ts';
 import { idFrom } from './google.ts';
 import { type CalendarEvent, type EventChanges, tagOf } from './index.ts';
 import { isSameTime, localIn } from './time.ts';
@@ -103,8 +103,8 @@ function madeBy(r: Reader, e: Behind): (string | null)[] {
 }
 /** What each service makes of a number of ours: the id at Google, the file and what stands in it at a DAV server. */
 function namesOf(number: string): string[] {
-  const file = nameFor(number);
-  return [idFrom(number), idOf(file), file.replace(/\.ics$/, ''), number];
+  const files = namesFor(number).flatMap((file) => [idOf(file), file.replace(/\.ics$/, '')]);
+  return [idFrom(number), ...files, number];
 }
 
 /**

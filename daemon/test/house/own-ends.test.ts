@@ -68,6 +68,11 @@ test('daemon.house_own: one tap takes the connector away with its key and the ro
   assert.deepEqual([holdsKey(), await x.tap('on'), rooms()], [true, 'confirmed', ['Hall', 'Attic']]);
   await until('both rooms are in home/', () => readFileSync(file, 'utf8').includes('Attic'));
   assert.match(readFileSync(file, 'utf8'), /Hall/);
+  const [last] = d.rows(
+    `SELECT c.origin FROM home_changes c JOIN home_paths p ON p.n = c.n WHERE p.path = 'house/rooms.json'
+     ORDER BY c.n DESC LIMIT 1`,
+  );
+  assert.equal(last?.['origin'], 'untrusted', 'the maker has named one of them');
   await takesAway(d, x.id);
   assert.equal(holdsKey(), false);
   assert.deepEqual([await services(d), now(d).parts, keptIn(d)], [[], [], []]);
@@ -326,6 +331,7 @@ test('daemon.house_own: full access asks for this signature too, and a no keeps 
     redactor: () => assert.fail('nothing is asked'),
     copy: () => assert.fail('no copy of what is not kept'),
     thingAtHome: () => Promise.resolve({ shown: '' }),
+    code: () => null,
   });
   const payload = new TextEncoder().encode(textOfOwn(ownDescription(HALDEN)));
   const ctx = { key: action, approved: { target: {}, payload }, clock: d.host.clock };

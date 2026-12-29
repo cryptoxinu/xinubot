@@ -1,6 +1,6 @@
 import type { Labels, SendTarget } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import type { TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type {
   Account as VoiceAccount,
   Attachment,
@@ -8,6 +8,7 @@ import type {
   Recipient,
   ThreadRef,
 } from '../../voices/types.ts';
+import { unanswered } from '../../voices/unanswered.ts';
 import { sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { TelegramMessage } from './backend.ts';
@@ -59,6 +60,10 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       },
       newest: { id: newest.id, own: newest.sender === 'owner', at: newest.at, text: newest.text },
       newestIncomingId: items.find((m) => m.sender !== 'owner')?.id ?? null,
+      unanswered: unanswered(items.toReversed(), (m) => m.sender === 'owner').map(({ id, text }) => ({
+        id,
+        text,
+      })),
     };
   },
   async ownLast(account: VoiceAccount, to: string[]): Promise<string[]> {
@@ -76,6 +81,19 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       if (e instanceof XinuError && e.code === 'not_found') return [];
       throw e;
     }
+  },
+  async waiting(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<Waiting[]> {
+    // One chat is one talk, and `excerpt` has read it.
+    if (thread !== undefined) return [];
+    const a = telegram.row(account.id);
+    const found: Waiting[] = [];
+    for (const chat of new Set(to)) {
+      const { items } = await telegram.of(a).history(a, chat, null, MOST_READ);
+      const ref: ThreadRef = { channel: 'text', account: account.id, chat };
+      const theirs = unanswered(items.toReversed(), (m) => m.sender === 'owner');
+      found.push(...theirs.map(({ text }) => ({ text, thread: ref })));
+    }
+    return found;
   },
   // Anybody can write to the bot under the name of the owner's account, and what stands there came from outside (rule 4).
   ownLabels: (account: VoiceAccount, to: string[]): Labels => ({

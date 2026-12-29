@@ -44,6 +44,8 @@ export class FakeMac implements MacMachine {
   volumeFree = 30e9;
   /** What its helper says of memory and disk inside. */
   inside: MacInside | null = null;
+  /** Another installation on this host is at work. */
+  hostInUse = false;
   /** The answer to a rest never comes. */
   restHangs = false;
   /** It wakes and its helper says nothing. */
@@ -128,6 +130,7 @@ export class FakeMac implements MacMachine {
             ...{ attempt: this.guest.attempt, stage: this.guest.stage, volumeFree: this.volumeFree },
             isResting: this.guest.isStill,
             ...(this.inside === null ? {} : { inside: this.inside }),
+            ...(this.hostInUse ? { hostInUse: true } : {}),
           },
     );
   }

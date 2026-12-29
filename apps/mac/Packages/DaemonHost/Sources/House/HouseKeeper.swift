@@ -26,6 +26,8 @@ public actor HouseKeeper: NamespaceHandling {
     var clock: any HostClock
     /// The network as it is now.
     var network: @Sendable () -> NetworkNow
+    /// The keys with which the owner signs, as this app knows them.
+    var approvals: @Sendable () -> HouseApprovals
     /// Another one in tests only.
     var launcher: any HouseLaunching
     var log: @Sendable (Data) -> Void
@@ -33,7 +35,9 @@ public actor HouseKeeper: NamespaceHandling {
     public init(
       plan: @escaping @Sendable () throws -> LaunchPlan?, isOurs: @escaping @Sendable () -> Bool,
       secrets: Secrets, run: RunFolder, table: any ProcessTable, clock: any HostClock,
-      network: @escaping @Sendable () -> NetworkNow, log: @escaping @Sendable (Data) -> Void
+      network: @escaping @Sendable () -> NetworkNow,
+      approvals: @escaping @Sendable () -> HouseApprovals,
+      log: @escaping @Sendable (Data) -> Void
     ) {
       self.plan = plan
       self.isOurs = isOurs
@@ -42,6 +46,7 @@ public actor HouseKeeper: NamespaceHandling {
       self.table = table
       self.clock = clock
       self.network = network
+      self.approvals = approvals
       self.log = log
       launcher = HouseLauncher(log: log)
     }
@@ -95,6 +100,16 @@ public actor HouseKeeper: NamespaceHandling {
     guard let line = try? JSONEncoder().encode(JSONValue.object(["waysOut": all])) else { return }
     process.channel.send(line)
   }
+  /// Which signatures the program believes before it opens a way (R-477). The daemon does not say it, for whoever had the
+  /// daemon would then have the door.
+  private func sayApprovals(_ process: any RunningDaemon) {
+    guard let line = try? JSONEncoder().encode(["approvals": parts.approvals()]) else { return }
+    process.channel.send(line)
+  }
+  /// A key came or went. One that was taken away opens nothing from now on.
+  public func approvalsChanged() {
+    if let process { sayApprovals(process) }
+  }
   /// What the program may reach, for the next 45 seconds. It believes no older word, so one that hears nothing more reaches
   /// nothing. The mark and the home are of one look: in any other network than the one the owner has confirmed there is
   /// nothing, and the program ends. While nobody can tell which one it is, it stays and reaches nothing.
@@ -127,7 +142,10 @@ public actor HouseKeeper: NamespaceHandling {
     parts.log(Data(#"{"event":"house.networks_left_out","count":\#(leftOut)}\#n"#.utf8))
   }
   private func keepsSayingHome(_ process: any RunningDaemon) async {
-    while (try? await parts.clock.sleep(seconds: Self.sayHome)) != nil { sayHome(process) }
+    while (try? await parts.clock.sleep(seconds: Self.sayHome)) != nil {
+      sayApprovals(process)
+      sayHome(process)
+    }
   }
 
   /// This is the daemon that runs from now on.
@@ -184,6 +202,7 @@ public actor HouseKeeper: NamespaceHandling {
     self.process = process
     (homeMark, isLeaving) = (mark, false)
     sayWaysOut(process)
+    sayApprovals(process)
     sayHome(process)
     Task { await self.serve(process, record) }
     if record == nil {
