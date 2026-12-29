@@ -34,6 +34,7 @@ const WORDS = {
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
+  messages: 'apple messages imessage sms texts conversation chat mac read search',
   notes: 'note notes apple write down jot save idea',
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:

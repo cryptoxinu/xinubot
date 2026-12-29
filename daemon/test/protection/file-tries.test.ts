@@ -348,39 +348,69 @@ test('protection.mark_stays: a brought file that is edited bears the very mark t
   assert.deepEqual(put, [MARK, MARK], 'while the switch is off all is as before');
 });
 
-test('protection.mark_stays: copying to a workspace and moving back keeps the very same mark', async (t) => {
+test('protection.mark_stays: a mark supplied by a stranger does not count as the owner’s word', async (t) => {
   switched(true);
   t.after(() => {
     switched(false);
   });
-  const mark = '00c1;00000000;Test;';
-  const marks: string[] = [];
+  const written: string[] = [];
   const x = await papers(t, {
     marks: {
-      markOf: (path) =>
-        Promise.resolve(path.endsWith('/original.txt') || path.endsWith('/copy.txt') ? mark : null),
+      markOf: () => Promise.resolve('00c1;00000000;Test;'),
       markOutside: (paths, text) => {
-        for (const path of paths) {
-          assert.equal(readFileSync(path, 'utf8'), 'from outside');
-          marks.push(text ?? 'new');
-        }
+        written.push(...paths.map(() => text ?? 'new'));
         return Promise.resolve();
       },
     },
-    quarantined: () => Promise.resolve(true),
   });
   const w = await x.p.atWork();
-  writeFileSync(x.path('original.txt'), 'from outside');
-  for (const [from, to] of [
-    [x.path('original.txt'), 'copy.txt'],
-    ['copy.txt', x.path('back.txt')],
-  ] as const) {
-    const c = await x.call(w, 'files_write', { op: 'move', from, to });
-    isFree(c.wait ? await x.answer(w, c) : c);
-  }
-  assert.equal(readFileSync(x.path('back.txt'), 'utf8'), 'from outside');
-  assert.deepEqual(marks, [mark]);
+  await x.placed(w, 'brought.txt', 'from outside');
+  const c = await x.call(w, 'files_write', { op: 'move', from: 'brought.txt', to: x.path('back.txt') });
+  isFree(c.wait ? await x.answer(w, c) : c);
+  assert.deepEqual(written, ['new']);
 });
+
+for (const what of ['as copied', 'changed bytes', 'changed mark', 'unreadable mark'] as const)
+  test(`protection.mark_stays: a file copied from an owner folder and returned, ${what}`, async (t) => {
+    switched(true);
+    t.after(() => {
+      switched(false);
+    });
+    const mark = '00c1;00000000;Test;';
+    const marks: string[] = [];
+    const x = await papers(t, {
+      marks: {
+        markOf: (path) => {
+          if (path.endsWith('/original.txt')) return Promise.resolve(mark);
+          if (what === 'unreadable mark') return Promise.reject(new Error('unavailable'));
+          return Promise.resolve(what === 'changed mark' ? '00c1;00000000;Other;' : mark);
+        },
+        markOutside: (paths, text) => {
+          for (const path of paths) {
+            assert.ok(existsSync(path));
+            marks.push(text ?? 'new');
+          }
+          return Promise.resolve();
+        },
+      },
+      quarantined: () => Promise.resolve(true),
+    });
+    const w = await x.p.atWork();
+    writeFileSync(x.path('original.txt'), 'from outside');
+    for (const [from, to] of [
+      [x.path('original.txt'), 'copy.txt'],
+      ['copy.txt', x.path('back.txt')],
+    ] as const) {
+      if (from === 'copy.txt' && what === 'changed bytes') writeFileSync(x.ws(w, from), 'other');
+      const c = await x.call(w, 'files_write', { op: 'move', from, to });
+      isFree(c.wait ? await x.answer(w, c) : c);
+    }
+    assert.equal(
+      readFileSync(x.path('back.txt'), 'utf8'),
+      what === 'changed bytes' ? 'other' : 'from outside',
+    );
+    assert.deepEqual(marks, what === 'as copied' ? [mark] : [mark, 'new']);
+  });
 
 test('protection.mark_stays: on a Mac, with the marks of macOS', ON_MAC, async (t) => {
   switched(true);

@@ -177,6 +177,7 @@ const ORDINARY = [
   ['is my gmail connected', 'connections'],
   ['make a new bot', 'bot_admin'],
   ['read my slack messages', 'slack'],
+  ['search my iMessage texts', 'messages'],
   ['search my telegram chats', 'telegram'],
   ['save this password', 'vault_catch'],
   ['my notes about the garden', 'notes'],

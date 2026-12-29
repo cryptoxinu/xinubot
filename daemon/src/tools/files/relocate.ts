@@ -3,6 +3,7 @@ import { fromHost, placeOf, requireHost } from './host-folder.ts';
 import { cp, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject, Origin } from '@xinu/proto';
+import type { FileRecord } from '../../engine/workspace.ts';
 import { Quoted, XinuError, diskError } from '../../errors.ts';
 import type { FolderHold } from '../paths/folders.ts';
 import { type Resolved, isIn } from '../paths/guard.ts';
@@ -260,7 +261,7 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   if (!m.isCopy || !isFree(m.from)) requireAllowed(ctx, [m.from, m.to], thingsMoved(m));
   p.room();
   // The labels stand under the new names before the files do.
-  if (m.to.inWorkspace !== undefined && !m.from.hostChoice)
+  if (m.to.inWorkspace !== undefined && !m.isCopy)
     for (const real of filesUnder(m.from.real)) {
       const digest = sha256((await readWhole(real)).data);
       const known = await knownAt(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
@@ -351,11 +352,10 @@ async function takeCopy(
   { ctx, hold }: { ctx: ToolContext; hold: FolderHold },
 ): Promise<ToolResult> {
   const files: { path: string; sha256: string }[] = [];
-  if (m.from.hostChoice && m.to.inWorkspace !== undefined) {
-    const known = await knownAt(p, m.from, m.tree, ctx.runId);
-    p.workspaces.note(ctx.runId, { relPath: m.to.inWorkspace, sha256: m.tree, ...known });
-    files.push({ path: m.from.real, sha256: m.tree });
-  } else for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
+  const dest = m.to.inWorkspace;
+  if (dest === undefined) throw new XinuError('invalid_argument', 'A copy needs a workspace destination.');
+  if (m.from.hostChoice) files.push({ path: m.from.real, sha256: m.tree });
+  else for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
   p.workspaces.take(ctx.runId, files);
   // Something else can have come to stand at the new place, and only what this copy has made may go again.
   const beside = temporaryFor(m.to.real);
@@ -374,11 +374,22 @@ async function takeCopy(
           filter: (path) => !hold.signal.aborted && !lstatSync(path).isSymbolicLink(),
         },
       });
-    // Node copies the bytes, and a Host read gives only bytes. Keep a prior mark on the temporary copy.
-    for (const { path } of files) {
+    // Put the provenance beside the copy before it is published. A job cannot write the workspace records.
+    const records: FileRecord[] = [];
+    for (const { path, sha256: digest } of files) {
       requireOpen(hold);
-      await p.outside.carry(path, beside + path.slice(m.from.real.length));
+      const suffix = path.slice(m.from.real.length);
+      const at = m.from.hostChoice ? m.from : p.guard.zoneOf(path, ctx.runId);
+      const known = await knownAt(p, at, digest, ctx.runId);
+      const mark = await p.outside.copyMark(path, beside + suffix);
+      records.push({
+        relPath: join(dest, suffix),
+        sha256: digest,
+        ...known,
+        ...(at.folderId && mark ? { copiedMark: mark } : {}),
+      });
     }
+    p.workspaces.note(ctx.runId, ...records);
     // Closed meanwhile: what was copied by then goes, too.
     requireOpen(hold);
     await moveTo(beside, m.to.real);
@@ -399,7 +410,12 @@ async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<voi
   if (m.from.inWorkspace !== undefined) {
     // What the bot has made itself bears no mark, whatever it had read by then (R-709).
     const brought = await theirsUnder(p, m.from.real, ctx);
-    await p.outside.mark(brought.flatMap(({ origin, real }) => (origin === 'untrusted' ? [real] : [])));
+    const copied = new Map<string, string>();
+    for (const { real, copiedMark } of brought) if (copiedMark) copied.set(real, copiedMark);
+    await p.outside.mark(
+      brought.flatMap(({ origin, real }) => (origin === 'untrusted' ? [real] : [])),
+      copied,
+    );
     return p.outside.note(
       brought.map(({ real, digest }) => ({
         path: m.to.real + real.slice(m.from.real.length),
@@ -446,11 +462,11 @@ function zoneBehind(p: FileParts, end: string, ctx: ToolContext): Resolved | nul
   }
 }
 async function theirsUnder(p: FileParts, root: string, ctx: ToolContext) {
-  const found: { real: string; digest: string; origin: Origin }[] = [];
+  const found: { real: string; digest: string; origin: Origin; copiedMark: string | undefined }[] = [];
   for (const real of filesUnder(root)) {
     const digest = await digestOf(real);
-    const { labels, origin } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
-    if (isFromOutside(labels)) found.push({ real, digest, origin });
+    const { labels, origin, copiedMark } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
+    if (isFromOutside(labels)) found.push({ real, digest, origin, copiedMark });
   }
   return found;
 }

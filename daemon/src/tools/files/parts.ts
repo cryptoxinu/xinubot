@@ -2,7 +2,7 @@ import { isAbsolute, normalize } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Helper } from '../../helper/client.ts';
 import { XinuError } from '../../errors.ts';
-import type { Workspace } from '../../engine/workspace.ts';
+import type { FileRecord, Workspace } from '../../engine/workspace.ts';
 import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
@@ -92,18 +92,26 @@ export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
  * Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). A file
  * on the Mac is what it is: that the owner has sent the same bytes once says nothing of who put them there (R-583).
  */
-export function knownOf(p: FileParts, at: Resolved, digest: string, runId: string): Known {
+export function knownOf(
+  p: FileParts,
+  at: Resolved,
+  digest: string,
+  runId: string,
+): Known & Pick<FileRecord, 'copiedMark'> {
   if (at.inWorkspace === undefined) return { origin: 'untrusted', labels: labelsOutside(at) };
-  const { sha256, origin, labels } = p.workspaces.labelsOf(runId, at.inWorkspace);
+  const { sha256, origin, labels, copiedMark } = p.workspaces.labelsOf(runId, at.inWorkspace);
   // It was changed between the two looks, so nothing is known of what was read.
-  if (sha256 === digest) return { origin, labels };
+  if (sha256 === digest) return { origin, labels, ...(copiedMark && { copiedMark }) };
   return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
 }
 
 /** The same, and whether it is text from outside as far as acts on the owner's own files go (R-535). */
 export async function knownAt(p: FileParts, at: Resolved, digest: string, runId: string): Promise<Known> {
   const known = knownOf(p, at, digest, runId);
-  return { ...known, labels: await ownIn(p, at, known.labels, { paths: [at.real], digests: [digest] }) };
+  return {
+    origin: known.origin,
+    labels: await ownIn(p, at, known.labels, { paths: [at.real], digests: [digest] }),
+  };
 }
 /** Says of what was read in a folder that the owner opened that it is the owner's own, unless any of it came from outside. */
 export async function ownIn(
