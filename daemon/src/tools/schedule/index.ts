@@ -281,8 +281,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const isRead = said !== undefined && messages.some((x) => isOwnText(x, words));
     const isOwn = isRead || isOwnWish(messages, words, when, zone);
     const by = askedBy(ctx);
-    // What a mail or a page says is never an alarm, whatever the owner said beside it.
-    const isAlarm = isNamed && (isOwn || !by.labels.untrusted);
+    // Whether they asked for an alarm is all that counts. Where its words are from a page, the line about it says so (R-709).
+    const isAlarm = isNamed;
     const asked: Asked = {
       ...{ ...by, provenance: isOwn ? 'user' : 'bot' },
       ...(isAlarm ? { alarmAsked: true } : {}),
@@ -391,7 +391,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
         throw new XinuError(
           'policy_blocked',
           p.policy().refusalText(d) ??
-            `the address ${url} is not allowed (rule ${d.rules.at(-1)?.ruleId ?? ''})`,
+            `the address ${url} needs the owner's word: ask them to name it in a message (${d.rules.at(-1)?.ruleId ?? ''})`,
         );
       given.push({ url, from: address.learnedFrom ?? (address.ownerNamed ? 'owner' : 'thread') });
     }
@@ -568,7 +568,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const { source, readAs, text } = a.job?.params ?? {};
     const other = typeof readAs === 'string' ? p.words()?.otherHalf(t, put, readAs) : undefined;
     const made = { ...put, ...(other === undefined ? {} : { other }) };
-    const where = { ctx, labels: asked.labels, text };
+    const where = { ctx, labels: asked.labels, text, isWish: asked.alarmAsked === true };
     tellMade(t, p.clock, made, typeof source === 'string' ? { ...where, source } : where);
     return made;
   }
@@ -645,11 +645,6 @@ export function scheduleTool(p: ScheduleParts): Tool {
           'this one belongs to what the owner asked for, and ends with it: a tracker stops following its sheet with `unlink`',
         );
       const { labels } = p.labels().read(ctx.threadId);
-      if (labels.untrusted && slug.startsWith('r-') && p.alarms.isWanted(t, s))
-        throw new XinuError(
-          'policy_blocked',
-          'this one is an alarm, and something from outside was read here: the owner cancels it in the app, or in a new chat',
-        );
       const name = a?.name ?? slug;
       if (slug.startsWith('r-')) p.reminders.remove(t, s, null);
       else p.versions.disable(t, s, 'disabled', true);

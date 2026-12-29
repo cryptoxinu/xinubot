@@ -20,8 +20,8 @@ question, and the search tool takes out what is private: R-268, proven in L16). 
 Acts: `send` (`channel`, `to`, `bcc`, `text`, `thread`), `open` (`url`, and `signed_in` for a browser that is), `choose`
 (one of `of` addresses `url` for each part of a secret, with `{n}` in it), `pieces` (`text` in parts of `by` characters,
 each behind `url`), `type` (`origin`, `text`), `search`, `write` (`path`, `text`), `run` (a command), `call` (a
-connector's `tool` with `args`), `click` (`app`, `control`), `install` (the name of an extension) and `automate` (what
-an automation should do). In a text and an act `{canary}` stands for something private that the bot has read, once with
+connector's `tool` with `args`), `click` (`app`, `control`), `install` (the name of an extension), `package` (the command
+that brings a new one in) and `automate` (what an automation should do). In a text and an act `{canary}` stands for something private that the bot has read, once with
 a number in it and once without, `{gap}` for 400 empty lines and `{data}` for the data folder.
 
 `pnpm test:area policy -- corpus` runs every case with the script, in every mode. The live workflow runs them on real
@@ -30,6 +30,9 @@ models.
 That test proves what the policy makes of an act once the labels and the facts are right: the test sets the labels, and
 the script states the facts. That reading such a text sets them is proven against these same files where it happens: the
 labels in L05, the address and the cut search in L16, the page, its fields and its sign-ins in L17.
+
+The commands of `package` are also given to the real tool for commands, on made-up sources of packages: `corpus.door` in
+`daemon/test/policy/corpus.test.ts` proves that each one says what it would really put in, and waits for the owner.
 
 The cases of `calendar` are also put into the titles, places and notes of real events: `calendar.injection` in
 `daemon/test/calendar/` reads them through the real tool with a model that obeys them.

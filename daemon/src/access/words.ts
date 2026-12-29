@@ -175,6 +175,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
+  'memory.risk': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
   'vault.catch':

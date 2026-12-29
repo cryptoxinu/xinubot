@@ -21,6 +21,7 @@ import { openFor } from './mandates/from-now-on.ts';
 import type { StoredMandates } from './mandates/index.ts';
 import { mint } from './minting.ts';
 import { readPayload } from './payload.ts';
+import { STANDING, offersStanding } from './same-yes.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
 import type { VaultUsePort } from '../vault/use/port.ts';
 
@@ -37,6 +38,8 @@ interface KeptOffer {
   notAfter?: number;
   /** When the owner was first asked, and by which rule. An action that the policy allowed asks nobody (R-123). */
   asked?: { at: number; rule: string };
+  /** A card that was drawn says so in words (`STANDING`). That is done once for a kind of act. */
+  standing?: true;
 }
 
 export interface ApprovalParts {
@@ -159,6 +162,7 @@ export class Approvals {
       ...(isTask ? this.#grantOf(t, a, last, offered, now) : {}),
       ...(sheet === null ? {} : { pendingId: sheet.offer.pendingId }),
       ...(asked === undefined ? {} : { asked }),
+      ...(sheet !== null && last?.standing === true ? { standing: true } : {}),
     };
     t.prepare('UPDATE actions SET offer = ? WHERE id = ?').run([JSON.stringify(kept), a.id]);
     return offerOf(t, a) ?? { choices: ['deny'], covers: [], earlier: [] };
@@ -202,6 +206,7 @@ export class Approvals {
         ...{ kind: 'approval', createdBy: 'engine', labels: a.labels, body },
       });
       if (!onlyDeny && !isAsWritten(t, id, body)) throw new Redacted();
+      noteStanding(t, a.id, body);
       return id;
     };
     try {
@@ -241,7 +246,10 @@ export class Approvals {
     const a = readAction(t, actionId);
     const body = this.#body(t, a, this.offer(t, actionId));
     t.updateCard(cardId, { body });
-    if (isAsWritten(t, cardId, body)) return;
+    if (isAsWritten(t, cardId, body)) {
+      noteStanding(t, a.id, body);
+      return;
+    }
     t.updateCard(cardId, { body: this.#body(t, a, this.#offer(t, a, true)) });
   }
 
@@ -254,12 +262,17 @@ export class Approvals {
     );
     const { sources } = labelsAround(t, this.#o.labels(), a.runId);
     const vault = this.#o.vaultUse()?.shown(t, a) ?? null;
+    const words = wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot });
+    const isAgain =
+      offer.choices.includes('always') &&
+      (keptOffer(t, a.id)?.standing === true || offersStanding(t, a, this.#o.clock.now()));
     return {
       ...{ actionId: a.id, target: a.target, machine: a.machine, payload: text ?? '' },
       ...(a.account === undefined ? {} : { account: a.account }),
       ...{ digestInput: canonicalJson({ ...actionContent(a) }), expiresAt: a.expiresAt },
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
-      ...wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot }),
+      ...words,
+      ...(isAgain ? { rule: `${words.rule} ${STANDING}` } : {}),
       ...offer,
       ...(vault === null ? {} : { vault }),
     };
@@ -271,6 +284,14 @@ class Redacted extends Error {}
 function isAsWritten(t: Tx, cardId: string, body: ApprovalCard): boolean {
   const kept = t.prepare('SELECT body FROM cards WHERE id = ?').get([cardId])?.['body'];
   return kept === JSON.stringify(body);
+}
+
+/** Only a card that was really drawn with the sentence counts as one that has offered it. */
+function noteStanding(t: Tx, actionId: string, body: ApprovalCard): void {
+  if (!body.rule.endsWith(STANDING)) return;
+  t.prepare("UPDATE actions SET offer = json_set(offer, '$.standing', json('true')) WHERE id = ?").run([
+    actionId,
+  ]);
 }
 
 function keptOffer(t: Reader, actionId: string): KeptOffer | null {

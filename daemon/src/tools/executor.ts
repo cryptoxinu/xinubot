@@ -399,13 +399,18 @@ export class Executor implements ToolExecutor {
       decision = await at.limits.run(() => policy().evaluate(p));
       if (decision.answer !== 'allow' && decision.answer !== 'ask') {
         const rule = decision.rules.at(-1)?.ruleId ?? 'unknown';
-        const why = policy().refusalText(decision) ?? `this is not allowed (rule ${rule})`;
+        const why =
+          policy().refusalText(decision) ??
+          `a rule stops this, so say in one sentence what is left out (${rule})`;
         return refused(policy().refusalCode(decision), why);
       }
     } catch (e) {
       if (e instanceof Stopped || e instanceof NeverBegun) return this.#unprepared(at, e, 'tools.policy');
       log().error('tools.policy', e, { step: at.stepId });
-      return refused('policy_blocked', 'this could not be judged, so it is not allowed (rule hard.error)');
+      return refused(
+        'policy_blocked',
+        'this could not be judged just now, so it was not done. Try it once more later (hard.error)',
+      );
     }
     const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
     return { p, binding, epoch: before.epoch, decision };

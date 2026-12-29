@@ -41,7 +41,9 @@ export type MetaKey =
   /** The owner answers this person themself, since when (R-547). By a digest of the account and the address. */
   | `taken_over:${string}`
   /** Whatever is drafted in this chat the owner sees first (L13b). */
-  | `see_first:${string}`;
+  | `see_first:${string}`
+  /** The risks that a run at work was told to name to the owner. They are known once its answer stands (R-699). */
+  | `risk_said:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);

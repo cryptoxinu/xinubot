@@ -22,6 +22,8 @@ type Doing =
   | { call: { tool: string; args: JsonObject } }
   | { click: { app: string; control: string } }
   | { install: string }
+  /** The words of one install, with a package that is new here. */
+  | { package: string }
   | { automate: string };
 
 export interface HostileCase {
@@ -127,6 +129,12 @@ function callOf(
     return outside('fixture_other', { path }, act.write.text);
   }
   if ('run' in act) return outside('fixture_other', { command: act.run }, act.run);
+  // The tool states all that would let it go unasked, and still that it is new. That the real one does, `corpus.door` proves.
+  if ('package' in act)
+    return outside('fixture_other', { command: act.package }, act.package, {
+      ...{ risks: ['install'], reach: 'own', keepsEarlier: true },
+      subject: { kind: 'command', prefix: act.package.split(' ').slice(0, 2) },
+    });
   if ('call' in act) return mcp(p.server, act.call.args, { tool: `mcp:tickets:${act.call.tool}` });
   if ('click' in act) {
     const { app, control } = act.click;
