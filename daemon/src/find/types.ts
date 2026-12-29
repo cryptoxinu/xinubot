@@ -112,6 +112,7 @@ export interface OnlineAt {
 }
 /** One place with files, for one search. A lane that brings another place adds a source and nothing else. */
 export interface FileSource {
+  mac?: { id: string; seenAt: number; selection: string };
   /** As `mail:<account>`. */
   id: string;
   /** In the owner's words. */
@@ -137,6 +138,7 @@ export type LookedState =
   'searched' | 'offline' | 'no_permission' | 'needs_sign_in' | 'not_covered' | 'timed_out' | 'other_space';
 /** One place, and what happened there. */
 export interface Looked {
+  mac?: FileSource['mac'];
   source: string;
   label: string;
   state: LookedState;

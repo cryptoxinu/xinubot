@@ -12,6 +12,7 @@ import { type BrowserOptions, browserModule } from './browser/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { composeModule } from './compose/module.ts';
 import { macModule } from './desk/module.ts';
+import { deskWorkModule } from './desk/work-module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
@@ -374,6 +375,8 @@ export const modules = (o: {
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
           { module: macModule({ folder: o.dir.root }), whenPaused: true as const },
+          // What bots do in it (L60c). A Pause has to reach that as well.
+          { module: deskWorkModule({ folder: o.dir.root }), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir, offersRefused: HABITS_REFUSED }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },

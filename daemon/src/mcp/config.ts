@@ -9,9 +9,11 @@ import {
   isRefusedEnv,
   isRefusedHeader,
   isRefusedProgram,
+  isRefusedThere,
   isSecretName,
   looksLikeKey,
 } from './env-policy.ts';
+import { MOST_ARGS, PLACES_THERE, whyNotThere } from './guest-start.ts';
 
 /** A row of the folders table, and a path in it. */
 export interface Place {
@@ -24,7 +26,7 @@ interface Common {
   startupTimeoutSec: number;
   toolTimeoutSec: number;
 }
-/** A server that runs on this Mac as a child of the daemon. */
+/** A server that runs on this Mac as a child of the daemon, or in the bot's own Mac when it came with a plug-in. */
 export interface LocalServer extends Common {
   kind: 'local';
   /** `node`, `python3`, or a file of the pinned folder. */
@@ -36,8 +38,18 @@ export interface LocalServer extends Common {
   networkHosts: string[];
   readPaths: Place[];
   writePaths: Place[];
-  /** Where the owner keeps it. The daemon runs its own copy. */
-  folder: Place;
+  /** Where the owner keeps it. The daemon runs its own copy. One that came with a plug-in has none. */
+  folder?: Place;
+  /** It came with this plug-in, so it runs in the bot's own Mac and never on this one (R-729). */
+  plugIn?: PlugInPart;
+}
+/** Which part of which plug-in a server is. Its files are those of this one version. */
+export interface PlugInPart {
+  id: string;
+  /** What the plug-in and the server call themselves. */
+  name: string;
+  server: string;
+  digest: string;
 }
 export interface RemoteServer extends Common {
   kind: 'remote';
@@ -72,6 +84,8 @@ export interface ReadOptions {
   /** Whether this is a path in a folder that the owner has opened, which is no key whatever its folders are called. */
   isOpen?: (value: string) => boolean;
   folder?: Place;
+  /** The server came with this plug-in, so it starts by the rules of the bot's own Mac. `hosts`: what the owner adds. */
+  guest?: { plugIn: PlugInPart; hosts: readonly string[] };
   /** Values that the owner typed for `${NAME}`, and the names of those that are secret. */
   variables?: Record<string, string>;
   secrets?: readonly string[];
@@ -146,6 +160,7 @@ export function readServer(name: string, given: Json, o: ReadOptions): ReadServe
 function localOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadOptions): LocalServer {
   const { command } = given;
   if (typeof command !== 'string' || command === '') return wrong('a local server names its command');
+  if (o.guest !== undefined) return guestOf(given, command, common, asks, o, o.guest);
   if (isRefusedProgram(command))
     wrong(
       `${command} runs more than the files you approve. Install the server into a folder and name its file`,
@@ -156,27 +171,82 @@ function localOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadOp
   const args = texts(given['args'], 'args').map((a) => plain(a, 'args', o));
   if (args.some((a, i) => hidesSecret(a, args[i - 1], o)))
     wrong('a secret does not stand among the arguments, where every program of the Mac can read it');
-  const env = pairs(given['env'], 'env');
-  const envSecretKeys = new Set(texts(given['envSecretKeys'], 'envSecretKeys'));
-  for (const name of [...Object.keys(env), ...envSecretKeys]) {
-    if (!isEnvName(name)) wrong('this is no name of the environment', { name });
-    if (isRefusedEnv(name)) wrong(`${name} cannot be set for a server`, { name });
-  }
+  const { env, envSecretKeys } = environmentOf(given, isRefusedEnv);
   const values = split(env, envSecretKeys, 'env', asks, o);
   const sandbox = given['sandbox'] ?? {};
   if (!isObject(sandbox)) return wrong('sandbox says what the server may reach');
-  const networkHosts = [
-    ...new Set(texts(sandbox['networkHosts'], 'networkHosts').map((h) => h.toLowerCase())),
-  ];
-  for (const host of networkHosts)
-    if (isIP(host) !== 0 || !HOST.test(host))
-      wrong('each host is one full name, without * and without a bare address', { host });
+  const networkHosts = hostsOf(texts(sandbox['networkHosts'], 'networkHosts'));
   return {
     ...{ kind: 'local', command, args, env: values, envSecretKeys: [...envSecretKeys].sort(), networkHosts },
     ...{ readPaths: places(sandbox['readPaths']), writePaths: places(sandbox['writePaths']) },
     ...{ folder: checkPlace(o.folder), ...common },
   };
 }
+
+function environmentOf(
+  given: JsonObject,
+  isRefused: (name: string) => boolean,
+): { env: Record<string, string>; envSecretKeys: Set<string> } {
+  const env = pairs(given['env'], 'env');
+  const envSecretKeys = new Set(texts(given['envSecretKeys'], 'envSecretKeys'));
+  for (const name of [...Object.keys(env), ...envSecretKeys]) {
+    if (!isEnvName(name)) wrong('this is no name of the environment', { name });
+    if (isRefused(name)) wrong(`${name} cannot be set for a server`, { name });
+  }
+  return { env, envSecretKeys };
+}
+function hostsOf(names: readonly string[]): string[] {
+  const all = [...new Set(names.map((h) => h.toLowerCase()))];
+  for (const host of all)
+    if (isIP(host) !== 0 || !HOST.test(host))
+      wrong('each host is one full name, without * and without a bare address', { host });
+  return all;
+}
+
+/**
+ * One that came with a plug-in. Its set-up was written for the Mac of whoever uses it, so what it asks of that Mac is left
+ * out: it gets no folder of the owner, and a value that it takes from their surroundings is asked for in the secure form.
+ */
+function guestOf(
+  given: JsonObject,
+  command: string,
+  common: Common,
+  asks: Set<string>,
+  o: ReadOptions,
+  { plugIn, hosts }: NonNullable<ReadOptions['guest']>,
+): LocalServer {
+  const why = whyNotThere(command);
+  if (why !== null) throw new XinuError('unsupported', why, { reason: 'not_supported' });
+  const { env, envSecretKeys } = environmentOf(given, isRefusedThere);
+  const named = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, withUsual(v)]));
+  for (const [name, value] of Object.entries(named))
+    if ([...value.matchAll(VARIABLE)].some(([, v = '']) => !Object.hasOwn(PLACES_THERE, v)))
+      envSecretKeys.add(name);
+  const here = { ...o, variables: PLACES_THERE };
+  const values = split(named, envSecretKeys, 'env', asks, here);
+  const args = texts(given['args'], 'args').map((a) => plain(withUsual(a), 'args', here));
+  if (args.length > MOST_ARGS) wrong(`it has more than ${MOST_ARGS} arguments`);
+  if (args.some((a, i) => hidesSecret(a, args[i - 1], here)))
+    wrong('a secret does not stand among the arguments. The plug-in has to take it from its surroundings');
+  const sandbox = isObject(given['sandbox']) ? given['sandbox'] : {};
+  const said = texts(sandbox['networkHosts'], 'networkHosts');
+  const found = [...args, ...Object.values(values)].flatMap(hostsIn);
+  return {
+    ...{ kind: 'local', command, args, env: values, envSecretKeys: [...envSecretKeys].sort() },
+    ...{ networkHosts: hostsOf([...said, ...found, ...hosts]), readPaths: [], writePaths: [], plugIn },
+    ...{ disabledTools: common.disabledTools, toolTimeoutSec: common.toolTimeoutSec },
+    // Its program may have to be fetched first.
+    startupTimeoutSec: MAX_STARTUP_SEC,
+  };
+}
+/** `${NAME:-usual}` has its value with it. */
+const withUsual = (text: string): string => text.replaceAll(/\$\{[^}:]*:-([^}]*)\}/g, '$1');
+/** The addresses on the web that its set-up names. One in numbers or of this network is none. */
+const hostsIn = (text: string): string[] =>
+  [...text.matchAll(/https?:\/\/[^\s"'<>,]+/gi)].flatMap(([address]) => {
+    const host = URL.canParse(address) ? new URL(address).hostname.toLowerCase() : '';
+    return HOST.test(host) ? [host] : [];
+  });
 
 function remoteOf(
   given: JsonObject,

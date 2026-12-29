@@ -13,6 +13,8 @@ struct PlugInParts: View {
   private var skills: [ExtensionSkill] { PlugInWords.skills(one.items) }
 
   var body: some View {
+    let programs = one.items.filter(PlugInWords.runs)
+    let runsScripts = programs.contains { if case .script = $0 { true } else { false } }
     if !skills.isEmpty {
       GroupLabel("Your bots can")
       if skills.contains(where: { !$0.description.isEmpty }) {
@@ -21,7 +23,7 @@ struct PlugInParts: View {
       }
       ForEach(skills, id: \.id) { skill in
         SkillRow(
-          skill: skill,
+          skill: skill, runsScripts: runsScripts,
           // Before the signature, and while its files are not the signed ones, nothing of it can be turned on.
           hasChoice: one.state == .installed,
           canTurn: model.canAct && model.workspace.canApprove
@@ -47,11 +49,39 @@ struct PlugInParts: View {
       .padding(.horizontal, Space.page).padding(.top, Space.xs)
       .accessibilityElement(children: .contain).accessibilityIdentifier("plug_in.touches")
     }
+    if !programs.isEmpty {
+      GroupLabel("In the bot’s own Mac")
+      ForEach(programs, id: \.id) { item in
+        if case .localServer(let server) = item {
+          PlugInServer(
+            server: server, plugIn: one.id, isInstalled: one.state == .installed, model: model)
+        } else if case .script(let script) = item {
+          PartRow(symbol: "terminal", title: script.path, lines: [PlugInWords.program(script)])
+        }
+      }
+    }
+  }
+}
+
+/// Words of somebody else, each letter as it is.
+struct PartRow: View {
+  let symbol: String
+  let title: String
+  let lines: [String]
+
+  var body: some View {
+    TileRow(
+      symbol, title: Text(MarkedText.attributed(title)).exactly(),
+      line: Text(MarkedText.attributed(lines.filter { !$0.isEmpty }.joined(separator: "\n")))
+        .exactly()
+    )
+    .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
   }
 }
 
 private struct SkillRow: View {
   let skill: ExtensionSkill
+  let runsScripts: Bool
   let hasChoice: Bool
   let canTurn: Bool
   let turn: (Bool) -> Void
@@ -94,7 +124,7 @@ private struct SkillRow: View {
         Text(MarkedText.attributed(skill.description)).exactly().font(Letters.second)
           .foregroundStyle(Tint.text2)
       }
-      ForEach(PlugInWords.notes(skill), id: \.self) { note in
+      ForEach(PlugInWords.notes(skill, runsScripts: runsScripts), id: \.self) { note in
         Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.ink)
       }
     }

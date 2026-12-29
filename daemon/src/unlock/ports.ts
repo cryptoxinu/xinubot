@@ -31,6 +31,7 @@ export type OrderProof = `session:${string}` | `held:${string}` | `closed:${Requ
 
 /** The owner's sessions (R-703). */
 export interface OwnerSessions {
+  isOn(r: Reader): boolean;
   /** Whether work that goes on alone rests now, because no app is open and the owner chose that. */
   isPaused(r: Reader, run: Run): boolean;
   /** The owner is told that something rested, once until they open an app. */

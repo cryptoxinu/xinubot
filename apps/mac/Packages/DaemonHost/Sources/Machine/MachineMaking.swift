@@ -220,12 +220,12 @@ extension MachineKeeper {
     if let run, run.making != nil { stop(run.attempt, byForce: false) }
   }
 
-  /// Everything in the guest since it was set up is lost.
-  public func goBack() async throws {
+  /// Everything in the guest since that copy is lost.
+  public func goBack(to copy: CopyName = .setup) async throws {
     try await change { guest in
-      guard guest.files.kept.contains(.setup) else { throw CopyFault.notWhole }
+      guard guest.files.kept.contains(copy) else { throw CopyFault.notWhole }
       try guest.files.clean()
-      try guest.files.goBack(to: .setup)
+      try guest.files.goBack(to: copy)
     }
     warning = nil
   }

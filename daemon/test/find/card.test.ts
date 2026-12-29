@@ -74,6 +74,11 @@ test('find.card.not_found:that nothing was found stands there with every place, 
   const got = await f.finds(chat, ['orchid'], { for: { kind: 'work' } });
   assert.equal(got.value['found'], false);
   assert.equal(got.wait, undefined, 'there is nothing to choose, so the run goes on');
+  assert.deepEqual(
+    f.x.store.readTx((r) => r.prepare('SELECT id FROM devices WHERE file_offer_at IS NOT NULL').all()),
+    [],
+    'a daemon without a Mac file connection cannot spend a folder invitation',
+  );
   const [card] = f.cards(chat);
   assert.deepEqual([card?.body.candidates, card?.body.waits], [[], undefined]);
   assert.deepEqual(
