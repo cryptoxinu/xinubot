@@ -25,6 +25,8 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 const SHOP = 'https://shop.example.com';
 const NAME = 'canary-robin@example.com';
 const PASSWORD = 'canary-7312-Quill&x';
+/** So long the app asks for the page (`Workspace.openSite`). */
+const PATIENCE_MS = 100_000;
 const LOGIN = `<title>Login</title><form method=post action="/session">
   <label>Mail <input name=mail type=email autocomplete=username></label>
   <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`;
@@ -62,13 +64,20 @@ test(
       ...{ service: SITE, space: 'personal', label: 'Mine', definition: { address: SHOP } },
     });
     const account = accounts[0]?.id ?? assert.fail('nothing was made');
-    /** One tap. The app asks again with the same id for as long as nobody answers. */
+    /** One tap. A Chrome that has to start takes longer than one request lasts, so the app asks again with the same id. */
     const tap = () => {
-      const clientOpId = randomUUID();
-      return async (): Promise<SignInAnswer> =>
-        (await phone.call('POST', `/accounts/${account}/reauth`, {
-          ...{ clientOpId, mode: 'sign_in' },
-        })) as unknown as SignInAnswer;
+      const body = { clientOpId: randomUUID(), mode: 'sign_in' };
+      return async (): Promise<SignInAnswer> => {
+        const end = performance.now() + PATIENCE_MS;
+        for (;;) {
+          try {
+            return (await phone.call('POST', `/accounts/${account}/reauth`, body)) as unknown as SignInAnswer;
+          } catch (e) {
+            const isSilent = e instanceof Error && e.message.startsWith('no answer');
+            if (!isSilent || performance.now() > end) throw e;
+          }
+        }
+      };
     };
     const tabs = (): number => d.host.port('signInBrowser').tabs.all.length;
     const stands = () => {
