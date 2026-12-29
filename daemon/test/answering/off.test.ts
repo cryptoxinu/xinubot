@@ -28,7 +28,7 @@ test('answers.off: while the switch is off no bot is offered it, and Permissions
 });
 
 test('answers.switch: each operation of the tool has its row, which stands on the sheet only with the switch', async (t) => {
-  const d = await wholeDaemon(t, [], { answers: true });
+  const d = await wholeDaemon(t, [], { answersAlone: true });
   const operations = Object.keys(toolOf(d)?.operations ?? {}).map((x) => `keep_answering.${x}`);
   const rows = ANSWER_MANIFEST.on.map((r) => (r.kind === 'operation' ? `${r.tool}.${r.operation}` : r.rowId));
   assert.deepEqual(operations, rows);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels, MandateDraft, MandateOffer } from '@xinu/proto';
 import { busyRef } from '../../src/connections/registry.ts';
+import { registerFacts } from '../../src/policy/index.ts';
 import { joinLabels } from '../../src/policy/labels.ts';
 import type { Sink } from '../../src/policy/types.ts';
 import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
@@ -194,7 +195,7 @@ test('reply_grant.elsewhere', async (t) => {
 });
 
 test('reply_grant.free_busy: whoever is answered may hear when the owner is free, and nothing more of a calendar', async (t) => {
-  const { p, judge } = await table(t);
+  const { p, judge } = await table(t, { wire: () => registerFacts('draft_message', 'send', []) });
   const call: Call = {
     ...send(post(p.slack), 'Tuesday suits me', { tool: 'draft_message' }),
     destination: 'slack:C1',

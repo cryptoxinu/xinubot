@@ -41,7 +41,7 @@ export interface Talk extends MailDaemon {
 }
 
 /** The owner has a mail of Dana at work, whom their voice for customers knows. Nothing has been signed for a bot. */
-export async function talk(t: TestContext, o: { answers?: true } = { answers: true }): Promise<Talk> {
+export async function talk(t: TestContext): Promise<Talk> {
   const turns: Turn[] = [];
   const words: string[] = [];
   const x = await mailDaemon(
@@ -50,7 +50,7 @@ export async function talk(t: TestContext, o: { answers?: true } = { answers: tr
       /^BRIEF /m.test(textOf(seen))
         ? says(JSON.stringify({ text: words.shift() ?? WROTE, missing: [] }))
         : (turns.shift() ?? says('Done.')),
-    { spaces: ['personal', 'work'], ...o },
+    { spaces: ['personal', 'work'], answersAlone: true },
   );
   const { d, mails } = x;
   const log = (): string => d.lines.slice(-12).join('');
