@@ -117,7 +117,10 @@ test('slack.long_thread: a draft of an answer has the first message, the one it 
 
   // One in the middle, which neither the first page nor the newest have.
   const named = replies[700];
+  const before = repliesAsked(x);
   const answer = await x.soon(threads.excerpt(ref(named?.ts ?? ''), TOKENS));
+  assert.equal(answer.unanswered.length, 1501);
+  assert.ok(repliesAsked(x) - before <= 2, 'the first and newest pages suffice for an unchanged thread');
   assert.match(
     answer.text,
     /meet\?\n\n\[[^\n]*left out here\]\n\n\[[^\n]*\]\nReply 700\.\n\n\[[^\n]*left out here\]\n\n/,
@@ -125,6 +128,10 @@ test('slack.long_thread: a draft of an answer has the first message, the one it 
   assert.match(answer.text, /Reply 1499\.$/);
   const other = x.there.say('C0TEAM', DANA, 'Something else', { at: x.clock.now() - DAY });
   await assert.rejects(x.soon(threads.excerpt(ref(other.ts), TOKENS)), /no such message/);
+  const mine = x.there.say('C0TEAM', OWNER, 'Here is my answer.', { thread: root.ts, at: x.clock.now() });
+  const fresh = await x.soon(threads.excerpt(ref(mine.ts), TOKENS));
+  assert.equal(fresh.newest.id, mine.ts);
+  assert.deepEqual(fresh.unanswered, []);
 });
 
 test('slack.long_thread: without its first message, which was deleted, a draft still has what it answers and the newest', async (t) => {

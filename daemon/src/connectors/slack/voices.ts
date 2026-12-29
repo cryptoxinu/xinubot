@@ -88,10 +88,28 @@ class Threads {
     onNewest?: (all: Read[]) => void,
   ): Promise<{ all: Read[]; leftOut: number | null; complete: Read[] }> {
     const now = this.#p.clock.now();
-    const got = await this.#p.slack.threadOf(c, a, of, ts);
     for (const [key, { at }] of this.#kept) if (now - at >= KEPT_MS) this.#kept.delete(key);
+    const key = this.#key(a, of, ts);
+    const kept = this.#kept.get(key);
+    const got = await this.#p.slack.threadOf(c, a, of, ts, kept?.all);
     // Keep the newest replies even if time runs out while reading the gap in the excerpt.
     const all = new Map(got.all.map((m) => [m.ts, m]));
+    const first = got.all[0];
+    // Reuse only a complete middle, with the same root, count and newest reply. Keep its original expiry.
+    if (
+      got.leftOut !== 0 &&
+      kept !== undefined &&
+      first?.ts === ts &&
+      kept.all[0]?.ts === ts &&
+      first.replyCount === kept.all.length - 1 &&
+      first.latestReply === kept.all.at(-1)?.ts &&
+      got.all.at(-1)?.ts === first.latestReply
+    ) {
+      for (const m of kept.all) if (!all.has(m.ts)) all.set(m.ts, m);
+      const complete = inOrder(all);
+      this.#kept.set(key, { at: kept.at, all: complete });
+      return { ...got, complete };
+    }
     if (got.leftOut !== 0) {
       onNewest?.(got.all);
       const look = c instanceof RecentLook ? c : new RecentLook(c, this.#p.clock, SLACK_REQUESTS);
@@ -106,7 +124,7 @@ class Threads {
       }
     }
     const complete = inOrder(all);
-    this.#kept.set(this.#key(a, of, ts), { at: now, all: complete });
+    this.#kept.set(key, { at: now, all: complete });
     return { ...got, complete };
   }
   /** `latest`: the newest reply that has to be in it. Null: any reading of a moment ago will do. */
@@ -212,7 +230,7 @@ export const slackThreads = (
         const found = ref === null ? [] : own(await threads.recent(c, a, of, ref.threadTs, null));
         if (found.length < MOST_OWN) {
           const page = await p.slack.historyPage(c, a, {
-            ...{ channel: id, limit: LOOKED_AT },
+            ...{ channel: id, limit: HISTORY_PAGE },
           });
           const before = own(await p.slack.read(c, a, of, listIn(page, 'messages')));
           found.push(...before.filter((m) => !found.some((x) => x.ts === m.ts)));

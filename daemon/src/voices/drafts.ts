@@ -474,7 +474,7 @@ export class StoredDrafts implements Drafts {
     const context = without(now.context, 'toGo', 'notSent', 'canSend', 'copies');
     const ended = { ...now, context, state: 'discarded' as const, rev: now.rev + 1 };
     const { body } = this.save(t, ended, { card: 'later' });
-    t.updateCard(d.cardId, { body, state: 'resolved' });
+    t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: null });
   }
 
   /** Those that nobody has touched for a week. Of one that is with the owner nobody knows whether it went (R-130). */

@@ -155,7 +155,7 @@ both(
       }),
     );
     assert.equal(first.length, 24);
-    assert.equal(first[0]?.thread.messageId, 'old');
+    assert.equal(first[0]?.thread['messageId'], 'old');
     assert.equal(first[0]?.text.trim(), 'Are you a bot?');
     const before = x.mails.asked.length;
     assert.deepEqual(await read(), first);

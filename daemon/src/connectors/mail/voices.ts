@@ -129,7 +129,7 @@ export const mailThreads = (p: VoiceParts, kept = new Readings<Timed[]>()): Thre
     const people = new Set(
       to.map((h) => parseHandle('email', h)?.value ?? h).filter((h) => !own.includes(h)),
     );
-    const skip = thread?.account === a.id ? thread.threadId : undefined;
+    const skip = thread?.account === a.id ? thread['threadId'] : undefined;
     return p.mail.at(a, async (b, c) => {
       const look = new RecentLook(c, p.clock, allowance(b));
       const now = p.clock.now();
@@ -146,7 +146,7 @@ export const mailThreads = (p: VoiceParts, kept = new Readings<Timed[]>()): Thre
             kept.get(key, stamp, now) ??
             (latest?.sent && !latest.draft && !latest.away
               ? kept.change(key, previous?.id ?? '', stamp, now, (all) =>
-                  all.filter((m) => m.message.thread.threadId !== latest.threadId),
+                  all.filter((m) => m.message.thread['threadId'] !== latest.threadId),
                 )
               : undefined);
           if (hit !== undefined) {
