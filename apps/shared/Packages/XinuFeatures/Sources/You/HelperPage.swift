@@ -237,7 +237,7 @@ struct HelperPage: View {
     }
     .rereads(workspace, stage, on: workspace.news.devices) { await model.read() }
     .task { await model.follow() }
-    .removes(removal, roster, gone: close)
+    .asksToRemoveDevice(removal, gone: close) { roster.entry($0)?.face }
   }
 
   private var removal: Binding<DeviceRemoval?> {

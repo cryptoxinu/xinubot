@@ -52,7 +52,7 @@ struct OtherDevices: View {
       }
     }
     .rereads(workspace, stage, on: workspace.news.devices) { await read() }
-    .removes($removal, roster) {}
+    .asksToRemoveDevice($removal) { roster.entry($0)?.face }
   }
 
   private func read() async { await answer.read("/devices", of: workspace) }
@@ -88,16 +88,16 @@ struct OtherDevices: View {
 }
 
 extension View {
-  /// The sheet that asks before a device goes. `gone` once it has.
-  func removes(
-    _ removal: Binding<DeviceRemoval?>, _ roster: RosterModel, gone: @escaping () -> Void
+  /// Call `gone` only after removal succeeds.
+  func asksToRemoveDevice(
+    _ selection: Binding<DeviceRemoval?>, gone: (() -> Void)? = nil,
+    face: @escaping (Slug) -> BotFace?
   ) -> some View {
-    sheet(item: removal) { model in
-      RemoveDevicePage(model: model, face: { roster.entry($0)?.face }) {
-        removal.wrappedValue = nil
-        if model.isOver { gone() }
-      }
-      .sheetLook()
+    self.sheet(item: selection) { removal in
+      RemoveDevicePage(model: removal, face: face) {
+        selection.wrappedValue = nil
+        if removal.isOver { gone?() }
+      }.sheetLook()
     }
   }
 }
