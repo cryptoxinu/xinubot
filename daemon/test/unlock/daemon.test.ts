@@ -69,11 +69,11 @@ test('unlock.daemon: an order in the open app is done without a sheet', async (t
   assert.match(String(a?.['decision']), /order\.session/);
 });
 
-test('unlock.daemon: with the app closed the same order waits on a sheet, and “It was me” with one yes has it done', async (t) => {
+async function waitsForThem(t: TestContext, way: string, by: string): Promise<void> {
   const { d, app, routines } = await lab(t);
   await app.open();
   const thread = await d.thread();
-  const { runId, threadId } = await d.phone.send(thread, ORDER, { way: 'siri' });
+  const { runId, threadId } = await d.phone.send(thread, ORDER, { way });
   assert.equal(threadId, undefined, 'nothing is at work there, so it stays in its talk');
   assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-8).join(''));
   assert.deepEqual(routines(), []);
@@ -81,7 +81,14 @@ test('unlock.daemon: with the app closed the same order waits on a sheet, and �
     (await d.phone.call('GET', '/lock/requests'))['requests'] as JsonObject[];
   const [one, ...more] = await waiting();
   assert.equal(more.length, 0);
-  assert.deepEqual([one?.['asks'], one?.['way'], (one?.['actions'] as string[]).length], [ORDER, 'siri', 1]);
+  assert.deepEqual([one?.['asks'], one?.['way'], (one?.['actions'] as string[]).length], [ORDER, way, 1]);
+  const notices = (): string[] =>
+    d.rows("SELECT body FROM cards WHERE body ->> '$.code' = 'while_closed'").map((r) => String(r['body']));
+  await until(() => notices().length > 0, 'the notice');
+  assert.deepEqual(
+    notices().map((x) => x.includes(`asked ${by}`)),
+    [true],
+  );
   const again = new OpenApp(d.phone, () => d.host.clock.now());
   await again.open();
   assert.deepEqual(await again.mine(one?.['id'] as string, ORDER), { threadId: thread });
@@ -89,6 +96,17 @@ test('unlock.daemon: with the app closed the same order waits on a sheet, and �
   assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual(routines(), ['page']);
   assert.deepEqual(await waiting(), []);
+}
+test('unlock.daemon: with the app closed the same order waits on a sheet, and “It was me” with one yes has it done', (t) =>
+  waitsForThem(t, 'siri', 'by Siri'));
+test('unlock.daemon: an order from the Watch waits as one from Siri does, and goes on by itself after the face', (t) =>
+  waitsForThem(t, 'watch', 'on your Watch'));
+test('unlock.daemon: a question from the Watch is answered at once', async (t) => {
+  const { d, app } = await lab(t);
+  await app.open();
+  const { runId } = await d.phone.send(await d.thread(), 'How are you?', { way: 'watch' });
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual((await d.phone.call('GET', '/lock/requests'))['requests'], []);
 });
 
 test('unlock.daemon: with “Pause these too” nothing goes out alone while no app is open', async (t) => {

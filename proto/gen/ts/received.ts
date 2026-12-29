@@ -3683,8 +3683,8 @@ export interface SessionProof {
   signature: string;
 }
 
-/** By which way a request came. */
-export type RequestWay = "app" | "siri" | "shortcut" | "widget" | "share" | "notice" | "telegram" | "slack" | "mail" | "text" | "device" | "unknown";
+/** By which way a request came. One from the `watch` never counts as said in the open app, whatever comes with it. */
+export type RequestWay = "app" | "siri" | "watch" | "shortcut" | "widget" | "share" | "notice" | "telegram" | "slack" | "mail" | "text" | "device" | "unknown";
 
 /** `opened`: the signed `unlock`. Without it the PIN opens, and `session` names the key. */
 export interface UnlockRequest {

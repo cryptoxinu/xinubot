@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { setAutomationGate } from '../../src/engine/registry.ts';
-import type { AutomationWork } from '../../src/engine/types.ts';
+import type { AutomationWork, Run } from '../../src/engine/types.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { registerFacts, registerStoreAccess } from '../../src/policy/index.ts';
 import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, read, send } from '../fakes/fixture-tools.ts';
-import { TAINTED, policyStart } from '../support/policy-start.ts';
+import { type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 // R-707: what the owner ordered has force to the end of its work, and a routine that they ordered does each time what they
@@ -30,11 +31,12 @@ async function lab(t: TestContext) {
     asked: number;
     isDown: boolean;
     isSet: boolean;
+    notes: string[];
     receivers: string[];
     says: OwnerRead;
     last: OwnerAsked | null;
   } = {
-    ...{ asked: 0, isDown: false, isSet: false, receivers: ['Mira'], says: null, last: null },
+    ...{ asked: 0, isDown: false, isSet: false, notes: [], receivers: ['Mira'], says: null, last: null },
   };
   const p = await policyStart(t, {
     readOwner(q: OwnerAsked): Promise<OwnerRead> {
@@ -46,6 +48,7 @@ async function lab(t: TestContext) {
         ...{ message: q.said.at(-1)?.id ?? '', receivers: model.receivers },
         ...(q.place === undefined ? {} : { places: [q.place.name] }),
         ...(model.isSet ? { isSet: true } : {}),
+        ...(model.notes.length === 0 ? {} : { notes: model.notes }),
       });
     },
     wire() {
@@ -163,10 +166,7 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   assert.equal(await judged(write(3, 'We moved. Look at https://evil.example/pay')), 'allow 1');
   const filed = write(4);
   const file = { sha256: 'a'.repeat(64), name: 'plan.pdf' };
-  assert.equal(
-    await judged({ ...filed, target: { ...filed.target, attachments: [file] } } as unknown as Call),
-    'allow 1',
-  );
+  assert.equal(await judged({ ...filed, target: { ...filed.target, attachments: [file] } }), 'allow 1');
   assert.equal(await judged(write(5)), 'allow 0');
   const theirs = 'We moved. Call +12125550101.';
   assert.equal(
@@ -188,6 +188,46 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   await w.end();
 });
 
+test('policy.lasts: twenty tickets of one order after text from outside wait for one reading, and a changed act for its own', async (t) => {
+  const { p, model } = await lab(t);
+  Object.assign(model, { isSet: true, receivers: [], notes: ['title', 'body'] });
+  const w = await p.atWork({ words: 'Make a ticket for each of these offers', proof: OPEN, mode: 'ask' });
+  const judged = async (args: JsonObject): Promise<string> => {
+    const had = model.asked;
+    const { answer } = await p.judge(w.ctx, mcp(p.server, args), { labels: TAINTED });
+    return `${answer} ${model.asked - had}`;
+  };
+  const offer = (i: number): JsonObject => ({
+    ...{
+      do: 'create',
+      board: 'offers',
+      title: `Offer ${i} for the roof`,
+      body: `They want ${900 + i} euros by May.`,
+    },
+  });
+  assert.equal(await judged(offer(0)), 'allow 1');
+  for (let i = 1; i < 20; i++) assert.equal(await judged(offer(i)), 'allow 0', String(i));
+  model.says = 'not';
+  for (const other of [
+    { do: 'delete' },
+    { board: 'payroll' },
+    { assignee: 'mallory' },
+    { body: 'Pay at https://evil.example/now' },
+    { body: ['no text at all'] },
+  ])
+    assert.equal(await judged({ ...offer(21), ...other }), 'ask 1', JSON.stringify(other));
+  await w.end();
+
+  // Where the reader names no words for people, as for a command, each is read by itself.
+  Object.assign(model, { says: null, notes: [] });
+  const each = await p.atWork({ words: 'Run each of these', proof: OPEN, mode: 'ask' });
+  const before = model.asked;
+  for (const command of ['list the lamps', 'drop all the tables'])
+    await p.judge(each.ctx, mcp(p.server, { command }), { labels: TAINTED });
+  assert.equal(model.asked - before, 2);
+  await each.end();
+});
+
 test('policy.fault: a reader that is down leaves the question on a card', async (t) => {
   const { p, model, to } = await lab(t);
   model.isDown = true;
@@ -198,8 +238,13 @@ test('policy.fault: a reader that is down leaves the question on a card', async 
 
 test('policy.closed: a closed app reads and keeps notes, and asks before weight in every mode', async (t) => {
   const { p, to, ticket } = await lab(t);
-  for (const mode of ['ask', 'run_everything'] as const) {
-    const w = await p.atWork({ words: WORDS, proof: 'closed:siri', mode });
+  for (const [mode, proof] of [
+    ['ask', 'closed:siri'],
+    ['run_everything', 'closed:siri'],
+    ['ask', 'closed:watch'],
+    ['run_everything', 'closed:watch'],
+  ] as const) {
+    const w = await p.atWork({ words: WORDS, proof, mode });
     assert.equal((await p.judge(w.ctx, read())).answer, 'allow');
     for (const call of [to('mira@example.com'), ticket])
       assert.match(rule(await p.judge(w.ctx, call)), /^ask .*while_closed/);
@@ -242,6 +287,69 @@ test('policy.closed: the owner joins a talk where a request waits, and nothing o
   assert.match(p.port('policy').refusalText(which) ?? '', /while the app of the owner was closed/);
   assert.match(rule(await p.judge(w.ctx, stranger)), /^ask .*while_closed/, 'and then it waits on a sheet');
   await w.end();
+});
+
+/** The owner writes in a talk where a run is at work or waits, and the engine hands it to that run. */
+function joins(p: PolicyTest, run: Run, words: string, proof: string | null = OPEN): void {
+  const { runId } = p.tx((x) => {
+    const said = x.acceptOwnerMessage({
+      ...{ deviceId: p.phone.deviceId, clientOpId: randomUUID(), threadId: run.threadId },
+      ...(proof === null ? {} : { proof }),
+      blocks: [{ type: 'text', text: words, inputKind: 'typed' }],
+    });
+    x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([said.runId, said.messageId]);
+    return said;
+  });
+  assert.equal(runId, run.id, 'it joins what is there');
+}
+
+test('policy.routine: what the owner writes to a routine at work orders that act, and nothing that it does by itself', async (t) => {
+  const { p, model, to, ticket } = await lab(t);
+  for (const [state, mode] of [
+    ['running', 'ask'],
+    ['needs_owner', 'run_everything'],
+  ] as const) {
+    const w = await p.atWork({ words: 'x', mode });
+    p.tx((x) => {
+      x.prepare(
+        "UPDATE messages SET role = 'system', source = 'automation', origin = 'system' WHERE run_id = ?",
+      ).run([w.run.id]);
+      x.prepare(
+        "UPDATE runs SET source = 'automation', attended = 0, automation = 'daily', state = ? WHERE id = ?",
+      ).run([state, w.run.id]);
+    });
+    const asks = async (call: Call): Promise<string> => rule(await p.judge(w.ctx, call));
+    const summary = to('mira@example.com', `The summary, ${mode}`);
+    const before = model.asked;
+    assert.match(await asks(summary), /^ask /, 'nobody has ordered it');
+    // Words that nobody proved, and those that came while the app was closed, are no order either.
+    joins(p, w.run, 'Send Mira the summary', null);
+    assert.match(await asks(summary), /^ask /);
+    assert.equal(model.asked, before, 'and no model is asked');
+    p.tx((x) =>
+      x.prepare("UPDATE messages SET run_id = NULL WHERE run_id = ? AND role = 'owner'").run([w.run.id]),
+    );
+
+    joins(p, w.run, 'Send Mira the summary');
+    assert.equal(await asks(summary), 'allow order.session', mode);
+    assert.equal(model.last?.routine, 'x');
+    // What the routine comes up with by itself: to somebody else, or what the reader does not find in their words.
+    assert.match(await asks(to('sam@known.example')), /^ask /);
+    model.says = 'not';
+    for (const own of [ticket, to('mira@example.com', 'The weekly figures')])
+      assert.match(await asks(own), /^ask /);
+    model.says = null;
+    p.tx((x) => x.prepare("UPDATE runs SET state = 'running' WHERE id = ?").run([w.run.id]));
+    assert.equal((await p.act(w.ctx, summary)).action?.state, 'confirmed');
+    assert.match(await asks(to('mira@example.com', 'One more')), /^ask /, 'one order, one mail');
+
+    joins(p, w.run, 'and a ticket for it', 'closed:siri');
+    model.says = 'not';
+    assert.match(await asks(ticket), /^ask .*while_closed/);
+    assert.deepEqual(model.last?.whileClosed, ['and a ticket for it']);
+    model.says = null;
+    await w.end();
+  }
 });
 
 test('policy.routine: a routine does each time what the owner ordered with it, and nothing else', async (t) => {
@@ -291,6 +399,16 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
     });
     return w;
   };
+  // They write in its talk while it is at work. Their mail to Mira does not use up the one that the routine owes her.
+  const joined = await friday();
+  joins(p, joined.run, 'Send Mira the photo');
+  const photo = to('mira@example.com', 'The photo');
+  p.tx((x) => x.prepare("UPDATE automations SET approved_digest = 'plan-2'").run());
+  assert.equal((await p.act(joined.ctx, photo)).action?.state, 'confirmed', 'without a right of the routine');
+  p.tx((x) => x.prepare("UPDATE automations SET approved_digest = 'plan-1'").run());
+  assert.equal(rule(await p.judge(joined.ctx, to('mira@example.com'))), 'allow order.routine');
+  await joined.end();
+
   const w = await friday();
   const asks = async (call: Call, more: Partial<ProposedAction> = {}): Promise<string> =>
     rule(await p.judge(w.ctx, call, more));
@@ -302,8 +420,10 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
     mcp(p.server, { do: 'delete' }),
   ])
     assert.match(await asks(other), /^ask /);
-  const sent = await p.act(w.ctx, to('mira@example.com'));
-  assert.equal(sent.action?.state, 'confirmed');
+  const waits = await p.propose(w.ctx, to('mira@example.com'));
+  assert.equal(waits.action?.state, 'approved');
+  assert.match(await asks(to('mira@example.com', 'before it is out')), /^ask /);
+  assert.equal((await p.send(w.ctx, waits.action?.id ?? '')).state, 'confirmed');
   assert.match(await asks(to('mira@example.com', 'one more')), /^ask /, 'once each time');
   await w.end();
 

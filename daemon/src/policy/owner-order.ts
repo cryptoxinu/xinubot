@@ -1,5 +1,5 @@
-import type { JsonObject } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
+import type { Json, JsonObject } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { isTelling, specificsOf, statedIn } from '../voices/specifics.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
@@ -12,7 +12,7 @@ import { isWithin } from './ordered-sum.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import { BACK_MS, MOST_SAID, type Said, botSaidBefore, ownerSaid } from './owner-said.ts';
+import { BACK_MS, MOST_SAID, type Said, botSaidBefore, isOfRoutine, ownerSaid } from './owner-said.ts';
 import type { Installed, KeptUse, OrderAnswer, OwnOrder, Place, ProposedAction, Which } from './types.ts';
 import { type Meant, Whom, groupOf, holds } from './whom.ts';
 
@@ -33,7 +33,9 @@ import { type Meant, Whom, groupOf, holds } from './whom.ts';
 /** The owner's proved words, oldest first. Null: some of this work are not proved, or are not theirs alone. */
 export function provenSaid(c: Case): Said[] | null {
   const { run, t } = c;
-  if (!isLockOn(t) || !run.attended || c.isLeftBehind || run.mandate !== undefined) return null;
+  if (!isLockOn(t) || c.isLeftBehind || run.mandate !== undefined) return null;
+  // They have written in the talk of a routine at work. That orders what they ask for, and nothing that it does by itself.
+  if (!run.attended && !isOfRoutine(t, run)) return null;
   const all = ownerSaid(t, run, c.now);
   if (all === null || !all.every((m) => m.isProved || !m.isHere)) return null;
   const said = all.filter((m) => m.isProved);
@@ -52,7 +54,7 @@ const ANSWERS: ReadonlySet<string> = new Set([
 const ANSWERS_AT_SITE: ReadonlySet<string> = new Set(['new_site', 'ends_login']);
 const ANSWERS_TO_BOT: ReadonlySet<string> = new Set(['sensitive', 'crossing']);
 const ANSWERS_START: ReadonlySet<string> = new Set([
-  ...['mode.ask', 'mode.run_everything', 'ask_first', 'calendar.many'],
+  ...['mode.ask', 'mode.run_everything', 'unattended_cap', 'ask_first', 'calendar.many'],
   ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', 'picture.unasked'],
   WHILE_CLOSED,
 ]);
@@ -118,25 +120,50 @@ export interface ReadSet {
 export interface Letter {
   /** Null: nobody can read it. */
   text: string | null;
-  /** The files that go with it. */
-  files: string;
+  /** What goes with it and has to be the same: the files, or whatever else an act on a server is given. */
+  rest: string;
 }
+/** An act on a server: the words for people, by the names that the reader gave, apart from all that says what is done. */
+export function noteOf(target: JsonObject, payload: string | null, notes: readonly string[]): Letter {
+  const args = payload === null ? null : objectIn(payload);
+  if (args === null) return { text: null, rest: '' };
+  const wordsIn = ([name, value]: [string, Json]): string[] =>
+    typeof value === 'string' && notes.includes(name) ? [value] : [];
+  const all = Object.entries(args);
+  const rest = all.filter((x) => wordsIn(x).length === 0);
+  return {
+    text: all.flatMap(wordsIn).join('\n'),
+    rest: canonicalJson([target, ...rest.sort(([a], [b]) => (a < b ? -1 : 1))]),
+  };
+}
+const objectIn = (text: string): JsonObject | null => {
+  try {
+    const v = JSON.parse(text) as Json;
+    return typeof v === 'object' && v !== null && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+};
+/** By these somebody could be led or reached. */
+const LEADS: ReadonlySet<string> = new Set(['link', 'mail', 'phone']);
 /**
  * Whether this act is one of those that were ordered together, so that no model has to read the order again: a job over
- * twenty of them waits once. After text from outside that holds for a message alone, and only for one to people whom the
- * owner's words mean, without a day, a number, a sum, an address or a file that neither they nor a letter that was read has.
+ * twenty of them waits once. After text from outside that holds for a message to people whom the owner's words mean, without
+ * a day, a number, a sum, an address or a file that neither they nor a letter that was read has. It holds for a note on a
+ * server too that differs in its words for people alone. Those may have a day or a sum of their own, and no new address.
  */
-export function isOfSet(c: Case, { letters }: ReadSet, { text, files }: Letter): boolean {
+export function isOfSet(c: Case, { own, letters }: ReadSet, { text, rest }: Letter): boolean {
   if (isReadEach(c)) return false;
   if (!isAfterOutside(c)) return answerOf(c).answer === 'ordered';
   // Whoever wrote or is in the talk is not known from the owner.
   const named = { ...c, a: { ...c.a, repliedTo: [], threadPeople: [] } };
-  if (!c.sends || answerOf(named).answer !== 'ordered') return false;
-  if (text === null || !letters.some((l) => l.files === files)) return false;
+  const isNote = own.notes !== undefined && mcpServer(c.a.tool) !== null;
+  if (!(c.sends || isNote) || answerOf(named).answer !== 'ordered') return false;
+  if (text === null || !letters.some((l) => l.rest === rest)) return false;
   const said = (provenSaid(c) ?? []).map((m) => m.text);
   const known = statedIn([...said, ...letters.flatMap((l) => l.text ?? [])]);
   return specificsOf(text)
-    .filter(isTelling)
+    .filter((s) => (isNote ? LEADS.has(s.kind) : isTelling(s)))
     .every(({ keys }) => keys.some((k) => known.has(k)));
 }
 

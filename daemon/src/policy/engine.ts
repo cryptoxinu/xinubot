@@ -33,6 +33,7 @@ import {
   deletes,
   isAnswered,
   isOfSet,
+  noteOf,
   peopleOf,
   provenSaid,
   wasAskedWhich,
@@ -41,7 +42,7 @@ import {
   placeOf,
   refusedSince,
 } from './owner-order.ts';
-import { MOST_SAID, type Said, botSaidBefore, ownerSaid, saidWhileClosed } from './owner-said.ts';
+import { MOST_SAID, type Said, botSaidBefore, ownerSaid, routineOf, saidWhileClosed } from './owner-said.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
 import { Whom, groupOf } from './whom.ts';
@@ -62,6 +63,7 @@ import type {
   StoreAccess,
 } from './types.ts';
 import { readGroups } from './mandates/groups.ts';
+import { mcpServer } from './settings.ts';
 import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
@@ -93,12 +95,13 @@ const kindOf = (q: OwnerAsked, account: string | null): string => {
   const site = q.place?.others.length === 0 ? q.place.name : '';
   return [newest, q.tool, q.operation, account ?? '', site].join('\n');
 };
-const letterOf = ({ target, payload }: ProposedAction): Letter => {
+const letterOf = ({ tool, target, payload }: ProposedAction, { notes = [] }: OwnOrder): Letter => {
   const text = shownText(payload);
+  if (mcpServer(tool) !== null) return noteOf(target, text, notes);
   const { subject, attachments = [] } = target;
   return {
     text: text === null ? null : `${typeof subject === 'string' ? subject : ''}\n${text}`,
-    files: canonicalJson(attachments),
+    rest: canonicalJson(attachments),
   };
 };
 
@@ -272,14 +275,14 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const { answer } = this.#o.store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
     if (answer !== 'ordered') return own;
     if (this.#sets.size >= MOST_ORDERS) this.#sets.clear();
-    this.#sets.set(kind, { own, letters: [...(this.#sets.get(kind)?.letters ?? []), letterOf(p)] });
+    this.#sets.set(kind, { own, letters: [...(this.#sets.get(kind)?.letters ?? []), letterOf(p, own)] });
     return own;
   }
   /** The order for many such acts that has been read, where this act is one of them. */
   #ofSet(t: Tx, p: ProposedAction, keys: SendKeys | null, q: OwnerAsked): OwnOrder | null {
     const set = this.#sets.get(kindOf(q, p.account));
     if (set === undefined || q.refusedId !== undefined) return null;
-    return isOfSet(this.#caseOf(t, { ...p, own: set.own }, keys), set, letterOf(p)) ? set.own : null;
+    return isOfSet(this.#caseOf(t, { ...p, own: set.own }, keys), set, letterOf(p, set.own)) ? set.own : null;
   }
 
   #ownQuestionOf(
@@ -314,6 +317,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const [refused, ...before] = refusedSince(c, newest);
     const isThere = new Set((p.threadPeople ?? []).map(handleOf));
     const group = groupOf(c)?.name ?? null;
+    const routine = routineOf(t, c.run);
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
       ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
@@ -324,9 +328,11 @@ export class StoredPolicy implements Policy, OwnerOrder {
         ...(isThere.has(address) ? { isThere: true as const } : {}),
       })),
       ...(group === null ? {} : { group }),
+      ...(routine === null ? {} : { routine }),
       ...(kept === undefined ? {} : { signsInAt: kept.at }),
       ...(installs === undefined ? {} : { installs }),
       ...(place === null ? {} : { place }),
+      ...(mcpServer(p.tool) === null ? {} : { isOnServer: true as const }),
       ...(tells === undefined ? {} : { tells }),
       ...(figures.length === 0 ? {} : { figures }),
       ...(refused === undefined

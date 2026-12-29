@@ -98293,7 +98293,7 @@ return errors === 0;
 }
 
 const checkRequestWay = validate2326;
-const schema773 = {"type":"string","enum":["app","siri","shortcut","widget","share","notice","telegram","slack","mail","text","device"]};
+const schema773 = {"type":"string","enum":["app","siri","watch","shortcut","widget","share","notice","telegram","slack","mail","text","device"]};
 
 function validate2326(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -98302,7 +98302,7 @@ if(typeof data !== "string"){
 validate2326.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((((((data === "app") || (data === "siri")) || (data === "shortcut")) || (data === "widget")) || (data === "share")) || (data === "notice")) || (data === "telegram")) || (data === "slack")) || (data === "mail")) || (data === "text")) || (data === "device"))){
+if(!((((((((((((data === "app") || (data === "siri")) || (data === "watch")) || (data === "shortcut")) || (data === "widget")) || (data === "share")) || (data === "notice")) || (data === "telegram")) || (data === "slack")) || (data === "mail")) || (data === "text")) || (data === "device"))){
 validate2326.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema773.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

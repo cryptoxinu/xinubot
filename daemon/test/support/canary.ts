@@ -49,6 +49,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   mandates: { state: 'stopped', purpose_by: 'owner', report: 'each', away_days: 3, version: 1, revision: 1 },
   mandate_drafts: { why: 'new', state: 'open' },
   automations: { bot: 'primary', slug: 'planted', priority: 'normal', provenance: 'user' },
+  owner_attempts: { id: 'try_1', way: 'siri', kind: 'while_closed', count: 1 },
   standing_orders: { bot: 'primary', automation: 'planted', people: JSON.stringify([CANARY]) },
   watches: { bot: 'primary', automation: 'planted' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },

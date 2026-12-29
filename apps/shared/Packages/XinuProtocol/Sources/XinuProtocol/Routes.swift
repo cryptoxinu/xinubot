@@ -2134,10 +2134,11 @@ public struct SessionProof: Codable, Sendable, Equatable {
   }
 }
 
-/// By which way a request came.
+/// By which way a request came. One from the `watch` never counts as said in the open app, whatever comes with it.
 public enum RequestWay: OpenEnum {
   case app
   case siri
+  case watch
   case shortcut
   case widget
   case share
@@ -2149,12 +2150,13 @@ public enum RequestWay: OpenEnum {
   case device
   case unknown(String)
 
-  public static let known: [Self] = [.app, .siri, .shortcut, .widget, .share, .notice, .telegram, .slack, .mail, .text, .device]
+  public static let known: [Self] = [.app, .siri, .watch, .shortcut, .widget, .share, .notice, .telegram, .slack, .mail, .text, .device]
 
   public init(rawValue: String) {
     switch rawValue {
     case "app": self = .app
     case "siri": self = .siri
+    case "watch": self = .watch
     case "shortcut": self = .shortcut
     case "widget": self = .widget
     case "share": self = .share
@@ -2172,6 +2174,7 @@ public enum RequestWay: OpenEnum {
     switch self {
     case .app: "app"
     case .siri: "siri"
+    case .watch: "watch"
     case .shortcut: "shortcut"
     case .widget: "widget"
     case .share: "share"

@@ -88,7 +88,9 @@ export class Sessions {
   }
 
   proofOf(t: Tx, o: GivenOrder): OrderProof {
-    if (o.session === undefined) return this.#proves(t, o.deviceId) ? `closed:${o.way ?? 'app'}` : null;
+    // The iPhone hands on what was said to the Watch, and its own open app says nothing about who wears that (R-704).
+    if (o.session === undefined || o.way === 'watch')
+      return this.#proves(t, o.deviceId) ? `closed:${o.way ?? 'app'}` : null;
     const s = this.#find(t, o.deviceId, o.session.id);
     if (s === null) throw appClosed();
     if (!this.#holds(s, o, o.session))

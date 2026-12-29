@@ -1,9 +1,9 @@
 import type { MessageBlock } from '@xinu/proto';
-import { type Reader, atReset } from '../engine/rows.ts';
+import { type Reader, atReset, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
-import { isFromOwner } from './steps.ts';
+import { doubtOf, isBegunByOwner } from './steps.ts';
 
 // Who said it (R-700, R-708): the one function that answers whether words are the owner's own.
 
@@ -47,14 +47,29 @@ const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
     .all([run.id, run.rootId, run.threadId, now - BACK_MS])
     .reverse();
 
+/** A routine began this work. What the owner writes in its talk meanwhile joins it. */
+export const isOfRoutine = (r: Reader, run: Run): boolean => readRun(r, run.rootId).automation !== undefined;
+/** What the routine of this work does by itself. Null: none began it. */
+export function routineOf(r: Reader, run: Run): string | null {
+  if (!isOfRoutine(r, run)) return null;
+  const row = r
+    .prepare(
+      `SELECT blocks FROM messages WHERE run_id = ? AND role = 'system' AND source = 'automation' AND origin = 'system'
+       ORDER BY n LIMIT 1`,
+    )
+    .get([run.rootId]);
+  return row === undefined ? '' : plainOf(row);
+}
+
 /**
  * What the owner has said themself for this work, and in the day before it in its talk, oldest first: from a device that is
  * theirs and still trusted, without what they pasted, quoted or forwarded, and without what came while their app was closed.
- * Null: the work is not theirs, or somebody else has a word in it, as a time, a mail, a view, a command line or a device
- * that they have not called theirs. A run of another bot counts by the work that it belongs to.
+ * Null: neither they nor a routine began it, or somebody else has a word in it, as a view, a command line or a device that
+ * they have not called theirs. A run of another bot counts by the work that it belongs to.
  */
 export function ownerSaid(r: Reader, run: Run, now: number): Said[] | null {
-  if (!isFromOwner(r, run)) return null;
+  if (!isOfRoutine(r, run) && !isBegunByOwner(r, readRun(r, run.rootId))) return null;
+  if (doubtOf(r, run) !== null) return null;
   const rows = rowsOf(r, run, now).filter((m) => !isClosed(m));
   const isTheirs = (m: Row): boolean => m['theirs'] === 1;
   const here = rows.filter((m) => m['here'] === 1);
