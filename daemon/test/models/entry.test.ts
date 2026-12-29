@@ -105,7 +105,7 @@ test('plan.assumed: a limit that the program of a plan does not tell is a low on
           { ...told, id: 'half', contextTokens: 300_000 },
           { ...told, id: 'little-1' },
         ],
-        ...{ room: () => null, training: { ask: '', where: '' } },
+        ...{ room: () => null, training: { ask: '', where: '' }, unasked: '' },
       }),
   });
   const checked = { on: '2026-12-01', sources: [] };

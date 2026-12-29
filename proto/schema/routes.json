@@ -6146,6 +6146,78 @@
         "address": { "type": "string" }
       }
     },
+    "ModelLeave": {
+      "description": "Work in the background that may use a plan, as the owner has signed it (R-637). `turnsPerDay` 0: it stands and allows nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work", "turnsPerDay", "usedToday"],
+      "properties": {
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "name": { "description": "Of the one routine, as its owner knows it.", "type": "string" },
+        "turnsPerDay": { "type": "integer", "minimum": 0 },
+        "usedToday": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ModelLeaveFallback": {
+      "description": "A model that can take over for this scope now. A paid key is named as such.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work", "next"],
+      "properties": {
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "next": { "type": "string" }
+      }
+    },
+    "ModelLeavePlan": {
+      "description": "A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `fallbacks`: known alternatives per scope. No entry makes no prediction. `next` is for older replies. `not`: why it cannot be used for this now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "label", "says", "leaves"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "label": { "type": "string" },
+        "says": { "type": "string" },
+        "next": { "type": "string" },
+        "fallbacks": { "type": "array", "items": { "$ref": "#/$defs/ModelLeaveFallback" } },
+        "not": { "type": "string" },
+        "leaves": { "type": "array", "items": { "$ref": "#/$defs/ModelLeave" } }
+      }
+    },
+    "ModelLeaveRoutine": {
+      "description": "A routine that can be allowed by itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "name"],
+      "properties": {
+        "bot": { "type": "string" },
+        "slug": { "type": "string" },
+        "name": { "type": "string" }
+      }
+    },
+    "ModelLeavesAnswer": {
+      "description": "`suggested`: the turns a day that the sheet offers first. `newDayAt`: when what is used counts from nothing again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plans", "routines", "suggested", "newDayAt"],
+      "properties": {
+        "plans": { "type": "array", "items": { "$ref": "#/$defs/ModelLeavePlan" } },
+        "routines": { "type": "array", "items": { "$ref": "#/$defs/ModelLeaveRoutine" } },
+        "suggested": { "type": "integer", "minimum": 1 },
+        "newDayAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ModelLeaveLessRequest": {
+      "description": "Fewer turns than were signed, or with 0 none any more: that needs no signature.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "account", "work", "turnsPerDay"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "turnsPerDay": { "type": "integer", "minimum": 0, "maximum": 1000 }
+      }
+    },
     "ModelDoorsAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -8663,6 +8735,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/ModelAllowRequest" },
       "response": { "$ref": "#/$defs/ModelAllowAnswer" }
+    },
+    "GET /models/leaves": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
+    },
+    "PUT /models/leaves": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["plan_leave"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
+    },
+    "POST /models/leaves/less": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelLeaveLessRequest" },
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
     },
     "GET /models/doors": {
       "auth": "device",

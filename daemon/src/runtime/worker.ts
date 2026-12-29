@@ -2,7 +2,8 @@ import type { ErrorBody, Labels } from '@xinu/proto';
 import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
-import { findRun } from '../engine/rows.ts';
+import { PLAN_BUSY, PLAN_QUOTA, quotaRetry } from '../engine/plan-busy.ts';
+import { findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
 import { putNotice } from '../engine/health.ts';
@@ -107,6 +108,8 @@ export interface WorkerParts extends OpeningParts {
   allowed?: () => AllowedChain;
   /** What code says of the numbers that a run has asked for, when no model may go on with them. */
   healthWords?: () => ((r: Pick<Tx, 'prepare'>, run: Run) => string) | null;
+  /** No model answers this work of the owner's but a plan that it cannot have now: until when it waits for that (R-718). */
+  waitsForPlan?: (run: Run) => { until: number } | null;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
 }
@@ -430,12 +433,13 @@ export class Worker implements RunWorker {
           // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
           // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
           // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
-          if (o.fellBackFrom !== undefined && !hasActed && !this.#mayNotRead(run, err))
-            return this.#ended(
-              ctx,
-              screen,
-              err.code === 'provider_auth' || err.code === 'out_of_budget' ? err : o.fellBackFrom,
-            );
+          // A leave that gives no turn is no such cause, so what the next model said counts, unless there was none (R-718).
+          const isSaid =
+            err.code === 'provider_auth' ||
+            err.code === 'out_of_budget' ||
+            (o.fellBackFrom !== undefined && isLeaveRefusal(o.fellBackFrom) && !NOBODY.has(err.code));
+          if (o.fellBackFrom !== undefined && !hasActed && !isSaid && !this.#mayNotRead(run, err))
+            return this.#ended(ctx, screen, o.fellBackFrom);
           return this.#ended(ctx, screen, err);
         }
         begun = true;
@@ -579,6 +583,17 @@ export class Worker implements RunWorker {
     if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return this.#plainNumbers(ctx, screen);
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
+    // The owner has let it use a plan, and nothing else can go on in its place: it waits for that one (R-718).
+    if (code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run))
+      return {
+        state: 'needs_owner',
+        needs: 'limit',
+        ref: PLAN_QUOTA,
+        until: quotaRetry(this.#p.clock.now(), details['resetsAt']),
+      };
+    const waits =
+      NOBODY.has(code) && !loginChanged(details?.['reason']) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
+    if (waits !== null) return { state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until: waits.until };
     // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.
     if ((AWAY.has(code) || (code === 'provider_error' && retryable)) && this.#isLong(run)) {
       const at = details?.['resetsAt'];
@@ -823,12 +838,26 @@ export class Worker implements RunWorker {
 /**
  * Whether a plan-lane error is a reached plan limit — the budget reserve was refused (`out_of_budget`), or the vendor
  * reported the included plan exhausted or in need of bought credits (`provider_quota` with the lane's own wording).
- * These are the errors that a fall to the owner's next model forestalls (LN-6); any other error is shown as it is.
+ * These are the errors that a fall to the owner's next model forestalls (LN-6); any other error is shown as it is. A leave
+ * that gives this turn nothing is one of them: its share is used up, it was taken back, or the owner is on the plan (R-637).
  */
 function isPlanLimit(err: ErrorBody): boolean {
-  if (err.code === 'out_of_budget') return true;
-  return err.code === 'provider_quota' && err.details?.['ownText'] === true;
+  if (err.code === 'out_of_budget' || isLeaveRefusal(err)) return true;
+  return (
+    (err.code === 'provider_quota' ||
+      (err.code === 'provider_auth' && loginChanged(err.details?.['reason']))) &&
+    err.details?.['ownText'] === true
+  );
 }
+
+const loginChanged = (reason: unknown): boolean => reason === 'plan_signed_out' || reason === 'plan_changed';
+
+const isLeaveRefusal = (err: ErrorBody): boolean =>
+  err.code === 'provider_not_allowed' && err.details?.['leave'] !== undefined;
+/** None of the models of a run may or can answer it, now or a moment later. */
+const NOBODY: ReadonlySet<string> = new Set([
+  ...['provider_not_allowed', 'unsupported', 'provider_auth', 'price_unknown'],
+]);
 
 const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
 const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;

@@ -18,6 +18,7 @@ import { answeredBy, shownName } from './automatic-words.ts';
 import { takeBackBounds } from './bounds.ts';
 import { Changes } from './changes.ts';
 import { chosenAt } from './chosen-at.ts';
+import { mountLeaveRoutes } from './leaves.ts';
 import { registerModelCard } from './for-bots.ts';
 import { namedOfSignIns } from './disowned.ts';
 import { Places } from './places.ts';
@@ -79,7 +80,8 @@ export function modelControlModule(): DaemonModule {
       const roster = () => h.optional('roster');
       const facts = (): ModelFacts | null => h.optional('modelFacts');
       const policy = () => h.port('policyChanges');
-      const places = new Places({ clock, home: () => h.optional('homeRepo'), roster });
+      const wake = (): void => h.optional('signals')?.limitChanged();
+      const places = new Places({ clock, home: () => h.optional('homeRepo'), roster, wake });
       // R-637: the one place that decides whether a leave covers a run. The gates and the resolver only ask it; its
       // `look` reads through the caller's own reader and writes nothing.
       const planLeaves = new PlanLeaves({ store: () => h.store, clock, isHosted: () => isHosted(h) });
@@ -141,6 +143,13 @@ export function modelControlModule(): DaemonModule {
         log: () => h.log,
         plansKnown,
       });
+      mountLeaveRoutes({
+        ...{ clock, control, facts: need, resolver, planLeaves, plansKnown },
+        labels: () => h.port('labels'),
+        automations: () => h.optional('automations'),
+        isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
+        wake,
+      });
       mountProgramRoutes({ plansKnown, audit: () => h.optional('audit') });
       registerConnectionSource(
         'provider',
@@ -155,6 +164,7 @@ export function modelControlModule(): DaemonModule {
         d.onDisowned((t, gone) => [
           ...changes.takeBack(t, gone),
           ...takeBackBounds(t, gone, clock.now()),
+          ...planLeaves.takeBackIn(t, gone.devices),
           ...namedOfSignIns(t, gone.devices),
         ]),
       );

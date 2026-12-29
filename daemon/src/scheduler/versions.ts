@@ -9,6 +9,7 @@ import {
   mayHear,
   markPriorRuns,
 } from '../engine/automation-visibility.ts';
+import { originOf } from '../engine/origin.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -45,7 +46,16 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isOwnersJob, isStrangers, isWanted, takesTap } from './right.ts';
-import { type Lack, type OffersRefused, findJob, gateOf, jobOf, timesOf, triggerOf } from './registries.ts';
+import {
+  type Lack,
+  type OffersRefused,
+  causeOf,
+  findJob,
+  gateOf,
+  jobOf,
+  timesOf,
+  triggerOf,
+} from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
@@ -121,6 +131,13 @@ export type ShowsTalk = (threadId: string) => boolean;
  */
 export type OnAutomationEnded = (t: Tx, id: AutomationId, reason: 'removed' | 'bot_edit') => void;
 
+export interface OwnRoutine {
+  bot: string;
+  slug: string;
+  name: string;
+  threadId: string | null;
+  choice: Pick<Automation, 'model' | 'models' | 'budget' | 'delivery'>;
+}
 export interface Automations {
   propose(t: Tx, a: Automation, from: Asked): Proposed;
   install(t: Tx, id: AutomationId, version: number, why: Authority): void;
@@ -142,6 +159,11 @@ export interface Automations {
   end(t: Tx, id: AutomationId): void;
   /** The version that waits for the owner, if `shows` its talk, or else the one in force. */
   latest(r: Reader, id: AutomationId, shows: ShowsTalk): { a: Automation; version: number } | null;
+  /**
+   * The routines that the owner can let use a plan by themselves (R-718): in force, asking a model, and the owner's own
+   * work, which one that somebody else's mail or call begins is not. Only those whose talks `shows` lets through.
+   */
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[];
   /** The owner changes one thing of that version. */
   edit(
     t: Tx,
@@ -225,6 +247,17 @@ export class Versions implements Automations, AutomationDigests {
     this.#proposals = o.proposals;
     this.#holds = o.holds;
     this.#tools = o.tools;
+  }
+
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[] {
+    return automationsWhere(r, 'TRUE').flatMap((s) => {
+      const { bot, slug } = s;
+      if (![s.threadId, s.originThread].every((x) => x === null || shows(x))) return [];
+      const a = inForce(this.#p, r, { bot, slug });
+      if (a === null || isOurs(a) || originOf(causeOf(a.trigger)) !== 'owner') return [];
+      const asks = a.prompt !== undefined || a.budget.perDayMicro > 0;
+      return asks ? [{ bot, slug, name: a.name, threadId: s.threadId, choice: a }] : [];
+    });
   }
 
   onEnded(fn: OnAutomationEnded): void {

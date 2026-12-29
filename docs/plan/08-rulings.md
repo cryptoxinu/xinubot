@@ -2996,12 +2996,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
    which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
    error leave them rivals.
-4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
-   is every kind that `predicates.yaml` marks so. What holds one at a time, a doctor of one kind or a blood type, is the
-   exception where the owner says it of themself: point 3 settles it, and one line tells it with an undo (1742). Of medicines,
-   allergies and illnesses several hold at once, so a new amount can be another medicine, and one that ended by mistake
-   would be missed. There the one card of before asks, once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
-   has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
+4. **Money and health.** Money and protected rows of unknown kinds stay unsettled. What holds one value at a time,
+   such as a doctor of one kind or a blood type, follows point 3. For medicines, allergies and illnesses, a second
+   reading of the owner's message sees the previous reply and the rows this bot may know, without seeing the first
+   reading. Both must agree on the person, kind, name, amount, schedule, what the owner says and which rows change.
+   Code checks the dose against the owner's words. A dose alone needs one possible medicine in the previous question
+   or in memory. Two doses in one message can stand together. A clear change takes effect at once with a line and Undo.
+   Where readings disagree, one falls silent or several rows could be meant, the sentence stays and one card asks
+   about the open facts of that message together. A question by itself adds nothing. A plan or a denial of some
+   other dose keeps the words alone. A denial or past dose matching a current row asks before ending it.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
@@ -3009,15 +3012,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
    An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
    owner's name under a text is the newest one.
-8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
-   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
-   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
-   what it was said of.
+8. **Taken back.** Undo on a change restores the old row as it was, without another question. The value taken
+   back is never told as an earlier fact. If the owner has since said something new, the line explains why it stays.
+   Forgetting or purging the new value brings back what a model had ended for it, unless the owner has said something
+   else since. Taking that forget back leaves both unsettled. With a value go the sentences that say it is over.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `settled.health`, `settled.together`, `now.*`,
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `care.*`, `settled.health`, `settled.together`, `now.*`,
 `tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
@@ -10180,7 +10183,8 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
     leave ends by itself when the sign-in is removed or becomes another account.
 11. **The owner comes first.** One turn by a leave at a time for each sign-in; it waits while a message of the owner is
     answered. The children of that very answer do not wait for it.
-12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits. Never a
+12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits (how:
+    R-718). Never a
     second plan of the same company (R-148), never paid credits or overage.
 13. **Idle costs nothing.** Finders, gates and looks at health use no plan; the still day stays at 0 requests (R-167).
 14. **A no of the company ends the leave,** and the owner is told once.
@@ -11024,6 +11028,46 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-718. The owner lets work in the background use a plan, on the page of the models (lane O2).** R-637 stands. This says
+where the leave is given and taken, and what becomes of the work when its share is used up.
+
+1. **One card for each plan that is signed in,** drawn from its `PlanDoor`, so a plan that comes later has its own by
+   saying one sentence, `unasked`: what its company says of such use. A plan without a leave says "Answers only when you
+   write".
+2. **The sheet asks two things:** what it is for, all work in the background or one routine of the owner's, and how many
+   times a day: 5, 20 or 60 in plain words, 20 picked. It shows the sentence of the company once and refuses nothing.
+   Where the plan cannot be used now (nobody signed in, paused, the word on paid extra use missing) the card says what is
+   missing in place of the button.
+3. **More is signed, less is a tap.** To allow it, or more of it, is a right that lasts beyond an order, so the sheet of
+   the signature always shows (LOCK-DESIGN, sections 1 and 9). Fewer times, or "Stop", holds at once with the device key.
+   A routine whose own share is stopped counts with all the other work where that is allowed, and the app says so.
+4. **When the share is used up** the next model goes on that the owner has allowed: one with a key, or a plan of another
+   company with a leave of its own that covers the work. Each share names a model only if it can take over now.
+   A key that costs money is named as a paid key. Where there is none the run
+   **waits for the next day** and does not fail. It takes no place meanwhile, and nobody waits behind it. One notice for
+   each sign-in says so, and closes by itself when a turn is taken again. More turns, or the leave taken back, wakes it at
+   once.
+5. **A leave that is refused in the middle of a run** is no fault of the run: it goes on with the next model, or waits, by
+   point 4. A message whose turn was refused at the door is not taken as read.
+6. **A leave ends with the device that signed it** when the owner says that the device was never theirs. After a
+   restore the owner gives permission again. Only devices that can see a routine can see or reduce its own allowance.
+7. **A try-out has none of this.** Its routes are closed there.
+8. **A limit at the company** can stop even the first request. When no other model answers, assigned work waits for
+   the reset and tries again. A new sign-in or permission wakes it when a model can answer. Without a credible time
+   it looks again in fifteen minutes.
+9. **Today** can use at most a fifth of a signed share for all work, rounded down. It leaves the last turn for other
+   work, waits behind other requests, and can call no tools. The items to classify never supply an order.
+   Each sign-in that has used its fifth gets one quiet line in Today and Health for the day. No push or message
+   goes out, and ordered work can still run.
+
+The pages of the three companies were read again on 2026-12-28. Nothing in the table of R-637 has changed.
+
+*Tests:* `allowance.signed`, `allowance.codex`, `allowance.next_model`, `allowance.waits`, `allowance.next_day`,
+`allowance.less`, `allowance.taken_back`, `allowance.one`, `allowance.replaced`, `allowance.not_mine`,
+`allowance.no_plan`, `allowance.private`, `allowance.atomic`, `allowance.quota`, `allowance.wake`,
+`allowance.scope`, `allowance.quota_wake`, `allowance.reauth`, `allowance.mail`,
+`allowance.today` (the whole daemon with the stand-ins of both plans); `PlanLeaveTests` in the app.
 
 **R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
 
