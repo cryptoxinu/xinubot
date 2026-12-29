@@ -9426,21 +9426,14 @@ first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the docum
 *Tests:* `daemon/test/runtime/codex-plan/`, against a stand-in that can lie: it says yes to the isolation and still offers a
 tool, adds one later, calls one that was never offered.
 
-**R-584. A run that the owner began stays theirs on a plan for as long as it works.** Legs, tools and children are work, not a
-break. After a break (the daemon was off, a wait has ended, or a message lay unread) the plan is used again only if
+**R-584. Ordered work resumes after a break, however long it lasted (R-707).** A plan limit, a provider or network
+outage, or a restart does not change the owner's order. The run continues by itself when it can, under the same limits
+and permissions. This includes a message that lay unread. The former 30-minute cutoff and “Shall I go on?” no longer
+apply. If the last act may have gone out and repeating it would be unsafe, ask about that act alone.
 
-1. the owner ended the break: a message, a tap, an answer to a card; or
-2. no more than 30 minutes have passed since their last act in that conversation or since the run last worked, whichever is
-   later.
+Work the owner stopped or replaced stays stopped. A missed time follows the late-firing rule in R-707.
 
-Otherwise the same run goes on with the next allowed model that is no plan, with what is left of its budget, and says so in the
-one line. If there is none, it waits with one card: "I was interrupted at 14:10. Shall I go on?" It holds for every plan.
-
-The engine decides it in the commit that takes the run up, so a crash right after it does not turn a long break into a short one.
-Only what a device of the owner's said counts. A run that has gone over to another model stays there to its end. A spending
-limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
-
-*Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
+*Tests:* `daemon/test/engine/after-break.test.ts` and `codex.whole` with an expired approval and a plan alone.
 
 **R-616. What the owner signs for a form is the digest of one record, and code builds that record again before anything leaves.**
 

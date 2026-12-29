@@ -223,6 +223,24 @@ test('alone.mail: a mail that comes starts the work for it, and its result reach
   await x.hears((p) => p.body === 'Dana wants the key.');
 });
 
+test('alone.replaced_provider: a new order while the model is away does not resume the old work', async (t) => {
+  const x = await alone(t, [
+    { events: [{ error: { code: 'provider_capacity', retryAfterMs: 5 * HOUR } }] },
+    says('The old work went on.'),
+  ]);
+  const { d } = x;
+  const app = automationApp(d.phone);
+  await app.on(daily());
+  await x.due('shop');
+  const waiting = () => d.rows("SELECT id FROM runs WHERE needs = 'limit' AND wait_ref = 'provider'");
+  await x.reaches('it waits for the provider', () => waiting().length === 1);
+  const id = String(waiting()[0]?.['id']);
+  await app.on(daily({ prompt: 'Look at the garden.' }));
+  await d.waited(5 * HOUR + MINUTE);
+  await until('it leaves the wait', () => !['running', 'needs_owner'].includes(x.run(id).state));
+  assert.deepEqual([x.run(id).state, x.run(id).reason], ['cancelled', 'outdated']);
+});
+
 test('alone.late_model: a model that is away after a late answer delays the work for hours, and it is done then', async (t) => {
   const show = shows();
   let asked = 0;

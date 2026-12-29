@@ -9,7 +9,6 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 const SRC = join(import.meta.dirname, '../../src');
 /** Each question that code asks by itself: the module that says what ends it, and the file that asks. */
 const BY_CODE: Record<string, [module: string, file: string]> = {
-  after_break: ['agent-loop', 'engine/after-break.ts'],
   capture_where: ['capture', 'capture/talk.ts'],
   draft_figure: ['voices', 'voices/figures.ts'],
   mandate_choice: ['policy', 'policy/mandates/binding.ts'],
@@ -75,10 +74,13 @@ test('asked.ends: every kind that code asks has its rule of what ends it', async
   const named = (call: RegExp, name: RegExp): string[] =>
     files.flatMap(({ text }) => callsIn(text, call).flatMap((args) => name.exec(args)?.[1] ?? [])).sort();
   const asked = named(/(?<!function )\bputQuestion\(/g, /\bkind: ([\w.]+)/);
-  assert.deepEqual(asked, named(/(?<!function )\bonQuestion\(/g, /^\s*([\w.]+)/));
+  // The earlier daemon asked this one. Its registered handler still has to understand answers left on disk.
+  assert.deepEqual([...asked, 'AFTER_BREAK'].sort(), named(/(?<!function )\bonQuestion\(/g, /^\s*([\w.]+)/));
   assert.equal(asked.length, Object.keys(BY_CODE).length);
 
   await wholeDaemon(t, []);
+  assert.equal(typeof questionKinds.get('after_break')?.over, 'function');
+  assert.equal(ownerIn('question of code', 'after_break'), 'agent-loop');
   for (const kind of Object.keys(BY_CODE))
     assert.equal(typeof questionKinds.get(kind)?.over, 'function', kind);
   assert.deepEqual(

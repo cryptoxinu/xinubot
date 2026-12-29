@@ -222,8 +222,9 @@ export function coreToolsModule(o: {
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
       // A stop must close the questions in the same transaction. The periodic sweep also covers older runs.
       onRunOver((t, runId, end) => {
-        if (end.state === 'cancelled') closeQuestions(t, runId);
-      });
+        if (end.state === 'cancelled' || end.state === 'outcome_unknown')
+          closeQuestions(t, runId, end.waitRef);
+      }, 'after');
       onArchive((runId) => workspaces.remove(runId));
       registerSystemJob('workspace-sweep', 'daily@04:20', () =>
         workspaces.sweep((id) => isKept(read, h.clock.now(), id)),

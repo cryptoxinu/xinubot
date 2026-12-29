@@ -441,3 +441,64 @@ test('waiting.question: a word about something else closes the question, and the
     /answer it first and then ask again if you still need to know/,
   );
 });
+
+for (const mode of ['same', 'different', 'one stops'])
+  test(`waiting.helpers: two helpers of one order ask the owner — ${mode}`, async (t) => {
+    const x = await delegationLab(t);
+    const part = (title: string) => ({
+      name: 'spawn_task',
+      args: { op: 'spawn', title, instructions: 'Paint the ' + title, tools: ['ask_owner'] },
+    });
+    x.plays('primary', calls(part('door'), part('gate')), says('Started.'), says('Done.'), says('Done.'));
+    x.plays(
+      'primary/child',
+      ask('Which colour?'),
+      ask(mode === 'different' ? 'Which finish?' : 'Which colour?'),
+      says('Painted.'),
+      says('Painted.'),
+    );
+    await x.talk(x.chat(), 'Paint both.');
+    await x.quiet();
+    const helpers = x.runs("link = 'spawn'");
+    assert.equal(helpers.length, 2);
+    assert.deepEqual(
+      helpers.map((h) => h.needs),
+      ['question', 'question'],
+    );
+    const open = () =>
+      x.store.readTx((r) =>
+        r
+          .prepare(
+            "SELECT id, run_id, body ->> 'prompt' AS prompt FROM cards WHERE kind = 'question' AND state = 'open'",
+          )
+          .all(),
+      );
+    assert.equal(open().length, mode === 'different' ? 2 : 1);
+    const stopped = mode === 'one stops' ? String(open()[0]?.['run_id']) : null;
+    if (stopped !== null) {
+      x.e.cancel(stopped, 'owner');
+      assert.equal(open().length, 1, 'the other helper still waits');
+    }
+    for (const c of open()) {
+      const prompt = String(c['prompt']);
+      x.tx((tx) =>
+        tx.updateCard(String(c['id']), {
+          state: 'resolved',
+          resolvedBy: DEVICE,
+          body: { prompt, allowFreeText: true, answer: prompt === 'Which colour?' ? 'Blue' : 'Gloss' },
+        }),
+      );
+    }
+    await x.quiet();
+    const heard = [];
+    for (const h of helpers) {
+      if (h.id === stopped) continue;
+      assert.equal(x.run(h.id).state, 'succeeded');
+      const [answer] = await x.results(h.id, 'ask_owner');
+      heard.push(answer?.facts['text']);
+    }
+    assert.deepEqual(
+      heard.sort(),
+      mode === 'different' ? ['Blue', 'Gloss'] : stopped === null ? ['Blue', 'Blue'] : ['Blue'],
+    );
+  });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
+import { oldBreakCard } from '../support/asked.ts';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import type { Versions } from '../../src/scheduler/versions.ts';
@@ -295,17 +296,57 @@ test('alone.tapped: the version on an old tap identifies the work at upgrade', a
   assert.equal(work(), first);
 });
 
-test('alone.upgrade: a question with no saved work survives a restart but ends on removal', async (t) => {
+test('alone.upgrade_work: a question recovered without a tap ends when the work changes', async (t) => {
+  const x = await alone(t, (seen) => (result(seen) ? says('Done.') : asks('Which account?')));
+  await automationApp(x.d.phone).on(shop());
+  const id = await desk(x).comes('needs_owner');
+  const work = () => x.d.rows('SELECT begun_as FROM occurrences WHERE run_id = ?', id)[0]?.['begun_as'];
+  const original = work();
+  x.d.store.tx((tx) => tx.prepare('UPDATE occurrences SET begun_as = NULL WHERE run_id = ?').run([id]));
+  await x.restarts(1000);
+  assert.equal(x.run(id).state, 'needs_owner');
+  assert.equal(work(), original, 'the work of a scheduled firing, not only the identity of its routine');
+  await x.d.phone.pair(x.d.host.port('pairing').begin().qr);
+  await x.d.phone.resume();
+  await automationApp(x.d.phone).on(shop({ prompt: 'Look at the garden.' }));
+  await until('the old question ends', () => x.run(id).state === 'cancelled');
+  assert.equal(desk(x).open('question').length, 0);
+});
+
+test('alone.cancel_card: a stop closes even a question whose rule needs the final run state', async (t) => {
+  const x = await alone(t, () => asks('Which account?'));
+  const { d } = x;
+  await automationApp(d.phone).on(shop());
+  const runId = await desk(x).comes('needs_owner');
+  const threadId = String(d.rows('SELECT thread_id FROM runs WHERE id = ?', runId)[0]?.['thread_id']);
+  // A card left by a previous version. Its rule reads ended_at.
+  d.store.tx((tx) => oldBreakCard(tx, { id: runId, threadId }));
+  assert.equal(desk(x).open('question').length, 2);
+  d.host.port('engine').cancel(runId, 'owner');
+  assert.equal(x.run(runId).state, 'cancelled');
+  assert.equal(desk(x).open('question').length, 0, 'no upkeep or clock advance');
+});
+
+test('alone.upgrade: a question with only the identity of the routine survives a restart but ends on removal', async (t) => {
   const x = await alone(t, (seen) => (result(seen) ? says('Done.') : asks('Which account?')));
   await automationApp(x.d.phone).on(shop());
   const first = await desk(x).comes('needs_owner');
-  x.d.store.tx((tx) => tx.prepare('UPDATE occurrences SET begun_as = NULL WHERE run_id = ?').run([first]));
+  const work = () => x.d.rows('SELECT begun_as FROM occurrences WHERE run_id = ?', first)[0]?.['begun_as'];
+  const saved = work();
+  x.d.store.tx((tx) =>
+    tx
+      .prepare(
+        "UPDATE occurrences SET begun_as = 'routine:' || (SELECT own_id FROM automations WHERE slug = 'shop') WHERE run_id = ?",
+      )
+      .run([first]),
+  );
   await x.restarts(1000);
   const { d } = x;
   await d.phone.pair(d.host.port('pairing').begin().qr);
   await d.phone.resume();
   const at = desk(x);
   assert.equal(x.run(first).state, 'needs_owner');
+  assert.equal(work(), saved, 'the identity saved by a previous recovery is upgraded too');
   d.store.tx((tx) =>
     at.versions().remove(tx, ID, { bot: 'primary', by: 'owner', deviceId: d.phone.id, labels: NO_LABELS }),
   );

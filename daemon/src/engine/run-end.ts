@@ -122,11 +122,12 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
   });
   const wasMeant = end !== undefined && (end.state === 'cancelled' || end.reason === RESTORE);
   const state = inDoubt ? 'outcome_unknown' : wasMeant ? end.state : 'failed';
-  lastWords(e, t, run, { state, reason: wasMeant ? end.reason : BROKEN });
+  lastWords(e, t, run, 'before', { state, reason: wasMeant ? end.reason : BROKEN });
   const ended = moveRun(t, run, state, {
     ...(wasMeant ? (end.reason === undefined ? {} : { reason: end.reason }) : { reason: BROKEN }),
     set: { ...OVER, ended_at: e.clock.now() },
   });
+  lastWords(e, t, run, 'after', { state, reason: ended.stateReason });
   tried(() => {
     if (readUpTo(t, run, end?.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq)))
       queueNext(e, t, run.threadId);
@@ -179,12 +180,17 @@ function lastWords(
   e: Engine,
   t: Tx,
   run: Run,
+  when: 'before' | 'after',
   { state, reason }: { state: EndState; reason?: string | undefined },
 ): void {
-  for (const hook of overHooks())
+  for (const hook of overHooks(when))
     try {
       t.savepoint(() => {
-        hook(t, run.id, { state, ...(reason === undefined ? {} : { reason }) });
+        hook(t, run.id, {
+          state,
+          ...(reason === undefined ? {} : { reason }),
+          ...(when === 'after' && run.waitRef !== undefined ? { waitRef: run.waitRef } : {}),
+        });
       });
     } catch (error) {
       if (isElsewhere(error)) throw error;
@@ -228,7 +234,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
   const inputs = storedInputs(t, run.id);
   const news = inputs.filter((i) => isNewsOf(t, i));
-  lastWords(e, t, run, { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
+  lastWords(e, t, run, 'before', { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
   const ended = moveRun(t, run, inDoubt ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
     set: {
@@ -236,6 +242,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
       ...(end.handledBy === undefined ? {} : { handled_by: end.handledBy }),
     },
   });
+  lastWords(e, t, run, 'after', { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
   if (unread) queueNext(e, t, run.threadId);
   dropWordWaits(t, ended.id);
   dropPlanWait(t, ended.id);

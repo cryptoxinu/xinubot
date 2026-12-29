@@ -1,5 +1,4 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
-import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
 import { isBelow } from '../engine/links.ts';
@@ -11,11 +10,10 @@ import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
-import { listed, timeWords } from '../model-control/labels.ts';
+import { listed } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
-import { ONLY_AT_ONCE } from '../models/plan-door.ts';
-import type { AllowedChain, ModelRef, Skipped } from '../models/types.ts';
+import type { AllowedChain, ModelRef } from '../models/types.ts';
 import { automationForbidsTools } from '../policy/settings.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
@@ -100,11 +98,6 @@ export interface WorkerParts extends OpeningParts {
    * registered for the lane is used.
    */
   plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
-  /**
-   * On the lane `native`: the model of a plan that would answer this run of the owner's, had it not come back from a break
-   * (R-584). `isAlone`: no other model can go on in its place.
-   */
-  passedPlan?: (run: Run) => { ref: ModelRef; isAlone: boolean } | null;
   /** The one filter, to know whether a model may read numbers from Apple Health (R-642). */
   allowed?: () => AllowedChain;
   /** What code says of the numbers that a run has asked for, when no model may go on with them. */
@@ -231,7 +224,6 @@ export class Worker implements RunWorker {
       throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    if (this.#passedPlan(run)?.isAlone === true) return this.#askToGoOn(ctx);
     const [talk, vision] = [await pickModels(roleOf(run), run), await pickModels('vision', run)];
     // Without them a mark stays a mark, and that is no reason not to answer.
     await this.#p
@@ -517,8 +509,7 @@ export class Worker implements RunWorker {
   ): AnsweredBy | undefined {
     if (ref === undefined) return undefined;
     try {
-      const why = this.#passed(ctx.run, passed);
-      return this.#p.choice()?.answeredBy({ ref, passed: why, chain, ...(automatic && { automatic }) });
+      return this.#p.choice()?.answeredBy({ ref, passed, chain, ...(automatic && { automatic }) });
     } catch (e) {
       this.#p.log().error('runtime.answered_by', e, { run: ctx.run.id });
       return undefined;
@@ -540,8 +531,7 @@ export class Worker implements RunWorker {
           : own === 'vision'
             ? picked.vision
             : picked.talk;
-      const why = background === true ? passed : this.#passed(ctx.run, passed);
-      this.#p.choice()?.answered(ctx, { role, ref, wanted, passed: why });
+      this.#p.choice()?.answered(ctx, { role, ref, wanted, passed });
     } catch (e) {
       if (e instanceof LeaseLost || ctx.signal.aborted) throw e;
       this.#p.log().error('runtime.stand_in', e, { run: ctx.run.id });
@@ -658,31 +648,6 @@ export class Worker implements RunWorker {
       const said = "SELECT 1 AS n FROM messages WHERE run_id = ? AND thread_id = ? AND role = 'bot' LIMIT 1";
       return r.prepare(said).get([run.id, run.threadId]) !== undefined;
     });
-  }
-
-  // -- After a break
-
-  #passedPlan(run: Run): { ref: ModelRef; isAlone: boolean } | null {
-    return run.lane === 'native' ? (this.#p.passedPlan?.(run) ?? null) : null;
-  }
-
-  /** The plan is not used unasked, and nothing else can go on: the run waits for a word of the owner's. */
-  #askToGoOn(ctx: RunContext): RunOutcome {
-    let ref = '';
-    ctx.commit((t) => {
-      ref = askToGoOn(t, ctx.run, timeWords(lastAtWork(t, ctx.run), this.#p.clock.now(), ownerZone(t)));
-    });
-    return { state: 'needs_owner', needs: 'question', ref, until: null };
-  }
-
-  /** What was passed over, with the plan that was not asked because of a break named as that. */
-  #passed(run: Run, passed: readonly Skipped[]): readonly Skipped[] {
-    const plan = this.#passedPlan(run)?.ref;
-    return plan === undefined
-      ? passed
-      : passed.map((s) =>
-          s.why === 'unsupported' && isSame(s.ref, plan) ? { ...s, detail: ONLY_AT_ONCE } : s,
-        );
   }
 
   // -- Which session

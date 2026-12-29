@@ -351,6 +351,16 @@ test('allowance.atomic: no used turn can commit ahead of its answer and usage', 
   assert.ok(broken.mock.callCount() >= 2);
   assert.equal(sent(d), 1);
   assert.equal(run.state, 'failed');
+  assert.equal(
+    d.rows('SELECT state_reason FROM runs WHERE id = ?', run.id)[0]?.['state_reason'],
+    'answer_not_saved',
+  );
+  assert.deepEqual(
+    d
+      .rows('SELECT s.status FROM steps s JOIN plan_turns p ON p.step_id = s.id WHERE p.run_id = ?', run.id)
+      .map((r) => r['status']),
+    ['failed'],
+  );
   assert.deepEqual(
     d.rows('SELECT state FROM plan_turns').map((r) => r['state']),
     ['used'],

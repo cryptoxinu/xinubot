@@ -2,7 +2,7 @@ import type { CardKind, Needs } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
 import { GO_ON, goOnEnd, isAskedToGoOn } from './after-break.ts';
 import type { Engine } from './engine.ts';
-import { begunBy } from './links.ts';
+import { begunBy, sharesWork } from './links.ts';
 import { PLAN_BUSY, PLAN_QUOTA, planBusyEnd } from './plan-busy.ts';
 import { ACTIVE, CARDS_OF, isActive } from './rows.ts';
 import { storedInputs } from './run-states.ts';
@@ -81,14 +81,26 @@ function answered(
     case 'challenge':
     case 'unlock':
       if (ref.startsWith('acc_')) return signedIn(t, ref);
-      return ref.startsWith('crd_') ? answerOn(t, run, ref) : cardAnswer(t, run, CARDS_OF[needs]);
+      return ref.startsWith('crd_')
+        ? answerOn(t, run, ref, needs === 'question')
+        : cardAnswer(t, run, CARDS_OF[needs]);
   }
 }
 
 /** A wait names its card, and what the owner said on another one of this run is no answer to it. */
-function answerOn(t: Pick<Tx, 'prepare'>, run: Run, cardId: string): ResumedBy | null {
-  const row = t.prepare('SELECT state FROM cards WHERE id = ? AND run_id = ?').get([cardId, run.id]);
+function answerOn(t: Pick<Tx, 'prepare'>, run: Run, cardId: string, question: boolean): ResumedBy | null {
+  const row = t.prepare('SELECT state, run_id, kind, created_by FROM cards WHERE id = ?').get([cardId]);
   if (row === undefined || row['state'] === 'open') return null;
+  if (
+    row['run_id'] !== run.id &&
+    !(
+      question &&
+      row['kind'] === 'question' &&
+      row['created_by'] === 'bot' &&
+      sharesWork(t, run, String(row['run_id']))
+    )
+  )
+    return null;
   return ended(row['state']);
 }
 const ended = (state: unknown): ResumedBy =>

@@ -2,7 +2,7 @@ import { XinuError, errorFields } from '../errors.ts';
 import { readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { letGoOfHealth } from '../tools/labels.ts';
-import { isAskedToGoOn, laneAfterBreak, wordToGoOn } from './after-break.ts';
+import { isAskedToGoOn, wordToGoOn } from './after-break.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
@@ -31,7 +31,7 @@ import { DEVICE_GONE, isLeftRun } from './automation-visibility.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
 import { PLAN_QUOTA, isPlanWait } from './plan-busy.ts';
-import { automationGate, isTakenBack, linkHooks } from './registry.ts';
+import { automationGate, isReplaced, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
@@ -174,7 +174,7 @@ export class Workers {
       // Never past the day on which the mandate behind it ends.
       const ends = queued.mandate === undefined ? Infinity : readMandate(t, queued.mandate).notAfter;
       if (inLegs) openLeg(t, queued.id, 1, now);
-      const lane = laneAfterBreak(t, queued, { lane: plan.lane, now });
+      const { lane } = plan;
       const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
@@ -216,17 +216,16 @@ export class Workers {
       // The wait for a sign-in that the owner uses is the plan's own, also of a run in legs (R-637).
       const isLong = waiting.leg !== undefined && !isPlanWait(wait.ref);
       if (wait.needs === 'limit' && (isLong || wait.ref === PROVIDER)) {
-        // Read first: the word of the owner gives it new time, and that sets when it waited.
-        const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
         if (became === null) return null;
         if ('end' in became) {
           endRun(e, t, readRun(t, runId), became.end);
           return null;
         }
+        if (wait.ref === PROVIDER && isReplaced(t, waiting))
+          return { stopped: cancelTree(e, t, waiting, 'outdated') };
         const { by } = became;
-        const lane = laneAfterBreak(t, waiting, { lane: waiting.lane, now: e.clock.now(), since });
-        return { run: this.#goOn(t, readRun(t, runId), by, lane), resumed: { ref: wait.ref, by } };
+        return { run: this.#goOn(t, readRun(t, runId), by), resumed: { ref: wait.ref, by } };
       }
       const by = waitEnd(e, t, waiting, wait);
       if (by === null) return null;
@@ -234,6 +233,8 @@ export class Workers {
         endRun(e, t, waiting, { state: 'out_of_budget', reason: this.#limitName(t, waiting) });
         return null;
       }
+      if (isPlanWait(wait.ref) && isReplaced(t, waiting))
+        return { stopped: cancelTree(e, t, waiting, 'outdated') };
       const lane = this.#laneOn(t, waiting, wait, by);
       if (lane === 'stop') {
         // What had come before the card is answered with it.
@@ -265,14 +266,10 @@ export class Workers {
     });
   }
 
-  /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
   #laneOn(t: Tx, run: Run, w: Pick<Wait, 'needs' | 'ref'>, by: ResumedBy): 'stop' | Run['lane'] {
-    const now = this.#e.clock.now();
-    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, { cardId: w.ref, by, now });
-    if (w.needs === 'owner_takeover') return run.lane;
+    if (isAskedToGoOn(t, w)) return wordToGoOn(t, w.ref, by);
     // What waited for a plan may have begun without one, when the share of that day was used up already (R-718).
-    const lane = w.needs === 'limit' && isPlanWait(w.ref) ? 'runtime' : run.lane;
-    return laneAfterBreak(t, run, { lane, now, since: waitsSince(t, run.id) });
+    return w.needs === 'limit' && isPlanWait(w.ref) ? 'runtime' : run.lane;
   }
 
   /**
@@ -308,6 +305,7 @@ export class Workers {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
       if (isLeftRun(t, now.id)) return { stopped: cancelTree(e, t, now, DEVICE_GONE) };
+      if (isReplaced(t, now)) return { stopped: cancelTree(e, t, now, 'outdated') };
       if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
       if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));
@@ -912,10 +910,6 @@ function unansweredSince(t: Pick<Tx, 'prepare'>, run: Run): number {
 
 const headOf = (t: Pick<Tx, 'prepare'>): number =>
   Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
-const waitsSince = (t: Pick<Tx, 'prepare'>, runId: string): number | null => {
-  const since = t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([runId])?.['waiting_since'];
-  return typeof since === 'number' ? since : null;
-};
 const nextStep = (t: Pick<Tx, 'prepare'>, runId: string): number =>
   Number(t.prepare('SELECT ifnull(max(n), 0) + 1 AS n FROM steps WHERE run_id = ?').get([runId])?.['n']);
 
