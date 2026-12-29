@@ -20,7 +20,7 @@ struct ComputerView: View {
   @State private var showsSteps = false
   @State private var asks: Asks?
   @State private var isWide = false
-  @State private var still: Still?
+  @Environment(\.showPoint) private var showPoint
   @Environment(\.botFaces) private var faces
   @Environment(\.leavesPage) private var leavesPage
   @Environment(Desk.self) private var desk: Desk?
@@ -29,13 +29,6 @@ struct ComputerView: View {
   @Environment(\.scenePhase) private var scenePhase
 
   private enum Asks { case stop, force }
-
-  /// What stood there when the owner began to point. The screen may go on below their finger, and this does not.
-  private struct Still: Identifiable {
-    let pointing: Pointing
-    let data: Data
-    var id: UUID { pointing.id }
-  }
 
   init(
     _ model: ComputerModel, workspace: Workspace, stage: Stage, thread: ThreadId? = nil
@@ -123,9 +116,6 @@ struct ComputerView: View {
       case .force: Button("Take over") { takeOver(force: true) }
       }
     }
-    .sheet(item: $still) { still in
-      PointSheet(still.pointing) { bring(still.data, $0) }
-    }
     .onChange(of: model.problem) { _, problem in
       guard let problem else { return }
       model.problem = nil
@@ -176,13 +166,12 @@ struct ComputerView: View {
   }
 
   @ViewBuilder private var points: some View {
-    if thread != nil, !model.isMine {
+    if let showPoint, thread != nil, !model.isMine {
       WordButton("Point at something", id: "computer.point") {
-        guard let shown = model.picture else { return }
-        still = Still(
-          pointing: Pointing(
-            image: shown.image, size: CGSize(width: shown.meta.width, height: shown.meta.height)),
-          data: shown.data)
+        guard canPoint, let shown = model.picture else { return }
+        let picture = Pointing(
+          image: shown.image, size: CGSize(width: shown.meta.width, height: shown.meta.height))
+        showPoint(PointRequest(picture: picture) { [data = shown.data] in bring(data, $0) })
       }
       .disabled(!canPoint)
     }

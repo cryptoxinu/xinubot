@@ -38,7 +38,7 @@ struct AttachmentTile: View {
   let index: Int
   let composer: ComposerState
   @State private var image: Image?
-  @State private var pointing: Pointing?
+  @Environment(\.showPoint) private var showPoint
 
   var body: some View {
     Group {
@@ -76,9 +76,6 @@ struct AttachmentTile: View {
     .accessibilityValue(state)
     .accessibilityIdentifier("composer.file.\(index)")
     .overlay(alignment: .topTrailing) { RemoveMark(file.name) { composer.remove(at: index) } }
-    .sheet(item: $pointing) { picture in
-      PointSheet(picture) { composer.mark($0, at: index) }
-    }
     .task(id: file.blob) {
       image = nil
       guard ShownFile(file).isPicture, let data = await composer.workspace.ownFile(file.blob)
@@ -98,22 +95,15 @@ struct AttachmentTile: View {
   }
 
   @ViewBuilder private var points: some View {
-    if image != nil {
-      Button("Point at something", systemImage: "scope") { Task { await point() } }
-        .accessibilityIdentifier("composer.point")
+    if image != nil, let showPoint {
+      Button("Point at something", systemImage: "scope") {
+        Task {
+          if let request = await composer.pointRequest(for: file, at: index) { showPoint(request) }
+        }
+      }
+      .accessibilityIdentifier("composer.point")
     }
   }
-
-  private func point() async {
-    guard let data = await composer.workspace.ownFile(file.blob),
-      let picture = await Compat.talkPicture(data, longest: Self.longest)
-    else { return }
-    pointing = Pointing(
-      image: picture.image,
-      size: CGSize(width: picture.facts.width, height: picture.facts.height),
-      place: file.point.map { CGPoint(x: $0.x, y: $0.y) })
-  }
-  private static let longest = 2048
 
   static let withPlace: LocalizedStringKey = "The place where it was taken goes along."
   static let maybePlace: LocalizedStringKey =
@@ -150,6 +140,25 @@ struct AttachmentTile: View {
 }
 
 extension ComposerState {
+  private static let pointingEdge = 2048
+
+  func pointRequest(for file: AttachmentBlock, at index: Int) async -> PointRequest? {
+    guard let data = await workspace.ownFile(file.blob),
+      let picture = await Compat.talkPicture(data, longest: Self.pointingEdge),
+      attachments.indices.contains(index), attachments[index] == file
+    else { return nil }
+    let pointing = Pointing(
+      image: picture.image,
+      size: CGSize(width: picture.facts.width, height: picture.facts.height),
+      place: file.point.map { CGPoint(x: $0.x, y: $0.y) })
+    return PointRequest(picture: pointing) { [weak self] place in
+      guard let self, attachments.indices.contains(index), attachments[index] == file else {
+        return
+      }
+      mark(place, at: index)
+    }
+  }
+
   /// What is said of the places that go along. That one does comes before that one may.
   var placeNote: LocalizedStringKey? {
     let telling = attachments.indices.filter(goesWithPlace)
