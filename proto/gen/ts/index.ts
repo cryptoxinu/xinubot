@@ -10221,6 +10221,7 @@ export interface VmSight {
   app?: VmProgram;
   window: string;
   elements: VmElement[];
+  regionDigest?: string;
   picture?: string;
   cut: boolean;
 }
@@ -10245,6 +10246,7 @@ export interface VmTarget {
 /** click takes button and count, scroll dx and dy, drag toX and toY, text text and replace, keys the names of keys as the web calls them, all but the last of them held. */
 export interface VmDoing {
   kind: "click" | "hover" | "scroll" | "drag" | "text" | "keys";
+  approved?: VmSight;
   button?: "left" | "right";
   count?: number;
   dx?: number;

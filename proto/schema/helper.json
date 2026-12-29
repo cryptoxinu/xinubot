@@ -2517,6 +2517,7 @@
         "app": { "$ref": "#/$defs/VmProgram" },
         "window": { "type": "string", "maxLength": 1000 },
         "elements": { "type": "array", "items": { "$ref": "#/$defs/VmElement" }, "maxItems": 300 },
+        "regionDigest": { "type": "string", "maxLength": 64 },
         "picture": { "type": "string", "maxLength": 400000 },
         "cut": { "type": "boolean" }
       }
@@ -2552,6 +2553,7 @@
       "required": ["kind"],
       "properties": {
         "kind": { "type": "string", "enum": ["click", "hover", "scroll", "drag", "text", "keys"] },
+        "approved": { "$ref": "#/$defs/VmSight" },
         "button": { "type": "string", "enum": ["left", "right"] },
         "count": { "type": "integer", "minimum": 1, "maximum": 3 },
         "dx": { "type": "number" },

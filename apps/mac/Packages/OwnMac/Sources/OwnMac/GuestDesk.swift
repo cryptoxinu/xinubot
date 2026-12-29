@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Darwin
 import Foundation
 import HostLine
@@ -461,18 +462,15 @@ import MacCore
         keyboard = now.elements.first { $0.states.contains(.focused) }
       }
       return answer
-    case .confirm(let number, let ref):
+    case .confirm(let number, let ref, let x, let y):
       guard sight?.number == number else { return .refused(.conflict) }
       let answer = await inside(.confirm(sight: number, ref: ref))
       guard case .says(.sight(var form)) = answer else { return answer }
+      let item = sight?.elements.first { $0.ref == ref }
+      let center = item.map { ScreenPoint(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2) }
       form.picture = nil
-      if await inFront().isSecret == false, let image = open()?.draw() {
-        for quality in Self.qualities {
-          if let data = Jpeg.pack(image, longest: 1024, quality: quality), data.count <= 300_000 {
-            form.picture = data
-            break
-          }
-        }
+      if await inFront().isSecret == false, let x = center?.x ?? x, let y = center?.y ?? y {
+        form.picture = region(ScreenPoint(x: x, y: y))
       }
       return .says(.sight(form))
     case .programs: return await inside(.programs)
@@ -515,7 +513,27 @@ import MacCore
     return Jpeg.pack(part, longest: 21, quality: 0.8)
   }
 
-  private func write(_ text: String, until: Int, unless cut: Int) async -> DeskAnswer {
+  private func region(_ center: ScreenPoint) -> Data? {
+    guard let image = open()?.draw() else { return nil }
+    let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    let width = InsideElement.regionWidth
+    let height = InsideElement.regionHeight
+    let area = CGRect(
+      x: center.x.rounded() - width / 2, y: center.y.rounded() - height / 2, width: width,
+      height: height
+    ).intersection(bounds)
+    guard !area.isEmpty, let part = image.cropping(to: area) else { return nil }
+    for quality in Self.qualities {
+      if let data = Jpeg.pack(part, longest: 1024, quality: quality), data.count <= 300_000 {
+        return data
+      }
+    }
+    return nil
+  }
+
+  private func write(_ text: String, field: BotAct.Named, until: Int, unless cut: Int) async
+    -> DeskAnswer
+  {
     guard clock.millis() < until, let line = await connect(until: until) else {
       return .refused(.timeout)
     }
@@ -526,13 +544,14 @@ import MacCore
     inputs += 1
     // Leave time for the guest to return the count over this same connection.
     return Self.answer(
-      await line.ask(.write(text: text, until: until - 100), within: seconds(until: until)))
+      await line.ask(
+        .write(text: text, until: until - 100, field: field), within: seconds(until: until)))
   }
 
   private func focused(_ expected: InsideElement, typing: Bool, by until: Int) async -> Bool {
     guard let sight,
       case .says(.aimed(let now)) = await inside(
-        .aim(sight: sight.number, ref: expected.ref), by: until),
+        .focus(sight: sight.number, ref: expected.ref), by: until),
       now.app == sight.app?.name, now.window == sight.window,
       let item = now.element, item.ref == expected.ref, item.label == expected.label,
       item.role == expected.role,
@@ -542,6 +561,69 @@ import MacCore
     return !typing || item.states.contains(.editable)
   }
 
+  /// A single guest request reads the entire form and hit-tests. Only this actor has the
+  /// VM framebuffer and input device. From the final comparison to input there is no suspension.
+  private func commit(_ given: BotAct, approved: InsideSight, until: Int, unless cut: Int) async
+    -> DeskAnswer
+  {
+    guard let sight, approved.number == sight.number, approved.app == sight.app,
+      approved.window == sight.window
+    else { return .refused(.conflict) }
+    var act = given
+    switch act.doing {
+    case .keys(let keys):
+      guard keys.last == "Enter", let keyboard else { return .refused(.conflict) }
+      if case .element(let target) = act.target, target.ref != keyboard.ref {
+        return .refused(.conflict)
+      }
+      act.target = .element(
+        .init(sight: sight.number, ref: keyboard.ref, role: keyboard.role, label: keyboard.label))
+    case .click(.left, _):
+      // A second click after submission would act on an unexamined window.
+      act.doing = .click(.left, count: 1)
+    default: return .refused(.invalid)
+    }
+    let answer = await inside(.check(act), by: until)
+    guard case .says(.checked(let live, let aim)) = answer else {
+      if case .refused = answer { return answer }
+      return .refused(.conflict)
+    }
+    guard cut == cuts, !isFrozen, self.sight?.number == approved.number, approved.matches(live),
+      aim.app == approved.app?.name, aim.window == approved.window,
+      let point = act.place(as: aim, on: Self.size), let screen = open()
+    else { return .refused(.conflict) }
+    switch act.target {
+    case .element(let named):
+      guard let hit = aim.element, hit.ref == named.ref, hit.role == named.role,
+        hit.label == named.label,
+        !hit.states.contains(.secret), !hit.states.contains(.disabled)
+      else { return .refused(.conflict) }
+      if case .keys = act.doing, !hit.states.contains(.focused) { return .refused(.conflict) }
+    case .point:
+      guard aim.element == nil, act.regionDigest != nil else { return .refused(.conflict) }
+    case nil: return .refused(.invalid)
+    }
+    if let digest = act.regionDigest {
+      guard let picture = region(point),
+        SHA256.hash(data: picture).map({ String(format: "%02x", $0) }).joined() == digest
+      else { return .refused(.conflict) }
+    }
+    var next = hands
+    var steps: [ScreenStep] = []
+    do {
+      for touch in try act.touches(at: point) {
+        steps += try next.steps(for: touch, on: Self.size)
+      }
+    } catch { return .refused(error) }
+    guard clock.millis() < until else { return .refused(.timeout) }
+    hands = next
+    for step in steps {
+      screen.take(step)
+      inputs += 1
+    }
+    return .says(.aimed(aim))
+  }
+
   /// Looks up the target once more, and then does it with the hands that the owner has too.
   private func play(_ act: BotAct, unless cut: Int) async -> DeskAnswer {
     guard cut == cuts else { return .refused(.conflict) }
@@ -549,11 +631,20 @@ import MacCore
     if let number = act.sight, number != sight?.number { return .refused(.conflict) }
     let until = act.until ?? (clock.millis() + Int(Self.insideWithin * 1000))
     guard clock.millis() < until else { return .refused(.timeout) }
+    if let approved = act.approved {
+      return await commit(act, approved: approved, until: until, unless: cut)
+    }
     var resolved = act
     var aim: InsideAim?
     switch act.target {
     case .element(let named):
-      let answer = await inside(.aim(sight: named.sight, ref: named.ref), by: until)
+      let request: InsideAsk
+      if case .keys = act.doing {
+        request = .focus(sight: named.sight, ref: named.ref)
+      } else {
+        request = .aim(sight: named.sight, ref: named.ref)
+      }
+      let answer = await inside(request, by: until)
       guard cut == cuts else { return .refused(.conflict) }
       guard case .says(.aimed(let found)) = answer else { return answer }
       guard let now = found.element, now.ref == named.ref, now.role == named.role,
@@ -632,7 +723,10 @@ import MacCore
         return .refused(.timeout)
       }
       if case .text(let text) = touch, act.until != nil {
-        return await write(text, until: until, unless: cut)
+        guard let field, let sight else { return .refused(.conflict) }
+        let named = BotAct.Named(
+          sight: sight.number, ref: field.ref, role: field.role, label: field.label)
+        return await write(text, field: named, until: until, unless: cut)
       }
       let answer = await play(touch, unless: cut)
       guard answer == .done else {

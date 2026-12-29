@@ -46,7 +46,7 @@ test('hands.step: a step names the thing as it was seen, and a ref of an earlier
 
 test('hands.step: only what could do something at once is looked at more closely', () => {
   assert.equal(presses({ step: 'click', ref: '7.1' }), true);
-  assert.equal(presses({ step: 'click', ref: '7.3' }), true);
+  assert.equal(presses({ step: 'click', ref: '7.3' }), false);
   assert.equal(presses({ step: 'click', x: 1400, y: 800 }), true, 'nobody can say what lies there');
   assert.equal(presses({ step: 'keys', keys: 'cmd+enter' }), true);
   assert.equal(presses({ step: 'keys', keys: 'shift+tab' }), false);
@@ -60,13 +60,15 @@ test('hands.type: a line break never sends, and paragraphs press Return between 
     { kind: 'text', text: 'b' },
   ]);
   assert.equal(presses({ step: 'type', text: 'a\nb' }), false);
-  assert.deepEqual(acts({ step: 'type', text: 'a\n\nb', paragraphs: true, replace: true }), [
+  const plain = seen(thing('text area', 'Document', { states: ['focused', 'editable'] }));
+  assert.deepEqual(stepOf(plain, { step: 'type', text: 'a\n\nb', paragraphs: true, replace: true }).acts, [
     { kind: 'text', text: 'a', replace: true },
     { kind: 'keys', keys: ['Enter'] },
     { kind: 'keys', keys: ['Enter'] },
     { kind: 'text', text: 'b' },
   ]);
-  assert.equal(presses({ step: 'type', text: 'a\nb', paragraphs: true }), true);
+  assert.equal(presses({ step: 'type', text: 'a\nb', paragraphs: true }), false);
+  assert.deepEqual(acts({ step: 'type', text: 'a\nb', paragraphs: true })[1]?.keys, ['ShiftLeft', 'Enter']);
 });
 
 test('hands.sight: the outline has a ref for each thing, says where the owner points, and knows when it says little', () => {
@@ -95,8 +97,8 @@ test('hands.weight: only an answer of the given form is one', () => {
 test('hands.effects: a field, a shortcut and both ends of a drag are checked', () => {
   assert.throws(() => acts({ step: 'type', ref: '7.1', text: 'hello' }), { code: 'invalid_argument' });
   assert.throws(() => acts({ step: 'keys', ref: '7.1', keys: 'cmd+s' }), { code: 'stale_reference' });
-  assert.equal(presses({ step: 'keys', keys: 'delete' }), true);
-  assert.equal(presses({ step: 'drag', ref: '7.1', toRef: '7.3' }), true);
+  assert.equal(presses({ step: 'keys', keys: 'delete' }), false);
+  assert.equal(presses({ step: 'drag', ref: '7.1', toRef: '7.3' }), false);
   assert.equal(presses({ step: 'type', ref: '7.2', text: 'hello' }), false);
   assert.equal(stepOf(WINDOW, { step: 'click', x: 20, y: 15 }).target?.sight, 7);
 });
@@ -118,7 +120,16 @@ test('hands.quick: local edits, focus and menus need no reader even when it is s
     { step: 'keys', keys: 'cmd+s' },
   ] as const)
     assert.equal(presses(a), false);
-  for (const role of ['menu button', 'pop-up', 'tab']) {
+  for (const role of [
+    'menu button',
+    'pop-up',
+    'tab',
+    'checkbox',
+    'radio button',
+    'disclosure',
+    'switch',
+    'submenu',
+  ]) {
     const look = seen(thing(role, 'Go'));
     assert.equal(stepOf(look, { step: 'click', ref: '7.1' }).isPress, false);
   }
@@ -169,4 +180,37 @@ test('hands.form: one form must account for every destination, attachment and fi
   // Neither the subject nor an earlier message proves the destination.
   const noTo = [...fields.slice(2), thing('text', 'Greetings')];
   assert.equal(readSend(sight, { ...form, elements: noTo }, send, { ...details, to: ['Greetings'] }), null);
+});
+
+test('hands.replace: a leading break or tab clears the intended field before the key, exactly once', () => {
+  for (const first of ['\n', '\t']) {
+    const parts = acts({ step: 'type', text: first + 'tail', replace: true });
+    assert.deepEqual(parts[0], { kind: 'text', text: '', replace: true });
+    assert.deepEqual(parts[1]?.keys, first === '\t' ? ['Tab'] : ['ShiftLeft', 'Enter']);
+    assert.deepEqual(parts[2], { kind: 'text', text: 'tail' });
+  }
+});
+test('hands.near: only a push, an action in a menu and Return in a form ask the reader', () => {
+  for (const role of [
+    'checkbox',
+    'radio button',
+    'disclosure',
+    'tab',
+    'menu',
+    'submenu',
+    'menu item',
+    'button',
+  ]) {
+    const item = seen(thing(role, 'Go'));
+    assert.equal(
+      stepOf(item, { step: 'click', ref: '7.1' }).isPress,
+      ['menu item', 'button'].includes(role),
+      role,
+    );
+  }
+  const disabled = seen(thing('menu item', 'Save', { states: ['disabled'] }));
+  assert.equal(stepOf(disabled, { step: 'click', ref: '7.1' }).isPress, false);
+  const editor = seen(thing('text area', 'Note', { states: ['focused', 'editable'] }));
+  assert.equal(stepOf(editor, { step: 'keys', keys: 'return' }).isPress, false);
+  assert.equal(presses({ step: 'keys', keys: 'return' }), true);
 });

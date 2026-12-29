@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -114,6 +115,16 @@ export class FakeGuest implements Helper {
   /** Every step of the bot that went in. */
   readonly steps: string[] = [];
   #looks = 0;
+  confirmations = 0;
+  preview = jpeg('preview');
+  beforeInput: () => void = () => undefined;
+  #fields(ref: number | undefined): VmElement[] {
+    const control = this.front.things.find((e) => e.ref === ref);
+    return this.front.things.filter(
+      (e) =>
+        e.role !== 'text' || !control || (Math.abs(e.y - control.y) < 200 && Math.abs(e.x - control.x) < 360),
+    );
+  }
   /** Nobody inside answers. */
   isSilent = false;
   /** No picture can be made of what a capture shows, which Xinu Host says to the next want. */
@@ -251,13 +262,14 @@ export class FakeGuest implements Helper {
       case 'vm.sight': {
         const { confirm }: HelperParams['vm.sight'] = p;
         if (confirm !== undefined) {
-          const { app, window, things } = this.front;
+          this.confirmations++;
+          const { app, window } = this.front;
           return {
             number: this.#looks,
             app,
             window,
-            elements: things.filter((e) => e.role !== 'text'),
-            picture: jpeg('preview'),
+            elements: structuredClone(this.#fields(confirm.ref)),
+            picture: this.preview,
             cut: false,
           } as unknown as Json;
         }
@@ -280,6 +292,21 @@ export class FakeGuest implements Helper {
       case 'vm.act': {
         const { target, act }: HelperParams['vm.act'] = p;
         if (this.isFrozen) throw new XinuError('conflict', 'a step beside the owner');
+        this.beforeInput();
+        if (act.approved) {
+          const { app, window, elements, regionDigest } = act.approved;
+          const fields = this.#fields(
+            target?.ref ?? this.front.things.find((e) => e.states.includes('focused'))?.ref,
+          );
+          if (
+            app?.id !== this.front.app.id ||
+            window !== this.front.window ||
+            !isDeepStrictEqual(elements, fields) ||
+            (regionDigest !== undefined &&
+              regionDigest !== wholeOf(Buffer.from(this.preview, 'base64')).sha256)
+          )
+            throw new XinuError('conflict', 'the approved region changed');
+        }
         const on =
           target?.ref === undefined
             ? this.front.things.find((e) => e.states.includes('focused'))

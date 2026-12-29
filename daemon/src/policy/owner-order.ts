@@ -225,6 +225,8 @@ export function answerOf(c: Case): OrderAnswer {
   const { own, pays, installs = [] } = c.a;
   const said = own === undefined ? null : provenSaid(c);
   if (own === undefined || said === null) return NOBODY;
+  // A model cannot substitute for the signed terms of a payment.
+  if (c.a.desktopRead === true && c.a.target['kind'] === 'pay' && pays === undefined) return NOT;
   // It is an order of this work: an older one of the talk only says what "it" is.
   if (!said.some((m) => m.isHere && m.id === own.message)) return NOT;
   const words = wordsOf(said);
@@ -437,7 +439,11 @@ function hasRefused(c: Case, message: string): boolean {
 function wasDone(c: Case, message: string): boolean {
   const { a } = c;
   const mine = peopleOf(c).sort().join('\n');
-  const isOnce = c.sends || a.pays !== undefined || (a.effect !== 'read' && (mine !== '' || goesOut(c)));
+  const isOnce =
+    a.desktopRead === true ||
+    c.sends ||
+    a.pays !== undefined ||
+    (a.effect !== 'read' && (mine !== '' || goesOut(c)));
   if (!isOnce) return false;
   return c.t
     .prepare(

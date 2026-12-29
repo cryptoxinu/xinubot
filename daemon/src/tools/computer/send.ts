@@ -7,29 +7,51 @@ export interface MailHeaders {
   from?: string;
 }
 
+/** Only a complete form at this control can stand in for the owner's second look. */
+function readable(seen: VmSight, form: VmSight, step: Step): boolean {
+  return (
+    step.isPress &&
+    !!step.element?.label.trim() &&
+    !form.cut &&
+    form.number === seen.number &&
+    form.window === seen.window &&
+    form.app !== undefined &&
+    !!form.app.id.trim() &&
+    !isGuarded(form.app.id) &&
+    !!form.app.name.trim() &&
+    seen.app !== undefined &&
+    form.app.id === seen.app.id &&
+    form.app.name === seen.app.name &&
+    !form.elements.some((e) => e.states.includes('secret'))
+  );
+}
+
+/** A name supplied by the bot cannot substitute for the contents and destination seen in the window. */
+export function readAction(seen: VmSight, form: VmSight, step: Step, details: Outside): boolean {
+  if (details.kind === 'send' || !readable(seen, form, step) || form.regionDigest !== undefined) return false;
+  const fields = form.elements.filter((e) => e.role !== 'button' && e.role !== 'menu item');
+  const values = fields
+    .flatMap((e) => [e.value, ...(e.states.includes('editable') ? [] : [e.label])])
+    .filter(Boolean);
+  const { kind, account, text, to = [], attachments = [] } = details;
+  if (!values.length || (account !== undefined && !values.includes(account))) return false;
+  if (![...to, ...attachments].every((v) => values.includes(v))) return false;
+  if (kind === 'post' && !text?.trim()) return false;
+  return text === undefined || fields.some((e) => e.states.includes('editable') && e.value === text);
+}
+
 // Each field counts once. An address in the message, a button label or a second, unaccounted-for
 // recipient cannot stand in for a readable destination. The owner reader judges the meaning of the fields.
 export function readSend(seen: VmSight, form: VmSight, step: Step, details: Outside): MailHeaders | null {
   const { kind, to = [], text, account, attachments = [] } = details;
   if (
     kind !== 'send' ||
-    !step.isPress ||
-    !step.element?.label.trim() ||
-    form.cut ||
-    form.number !== seen.number ||
-    form.window !== seen.window ||
-    !form.app?.id.trim() ||
-    isGuarded(form.app.id) ||
-    !form.app.name.trim() ||
-    seen.app === undefined ||
-    form.app.id !== seen.app.id ||
-    form.app.name !== seen.app.name ||
+    !readable(seen, form, step) ||
     !text?.trim() ||
     !to.length ||
     to.some((x) => !x.trim())
   )
     return null;
-  if (form.elements.some((e) => e.states.includes('secret'))) return null;
 
   // Use the names on the live controls, never a neighbouring static label. Reserve these
   // before matching values: a subject equal to the addressee or body cannot stand in for it.

@@ -4269,14 +4269,16 @@ public struct VmSight: Codable, Sendable, Equatable {
   public var app: VmProgram?
   public var window: String
   public var elements: [VmElement]
+  public var regionDigest: String?
   public var picture: String?
   public var cut: Bool
 
-  public init(number: Int, app: VmProgram? = nil, window: String, elements: [VmElement], picture: String? = nil, cut: Bool) {
+  public init(number: Int, app: VmProgram? = nil, window: String, elements: [VmElement], regionDigest: String? = nil, picture: String? = nil, cut: Bool) {
     self.number = number
     self.app = app
     self.window = window
     self.elements = elements
+    self.regionDigest = regionDigest
     self.picture = picture
     self.cut = cut
   }
@@ -4317,6 +4319,7 @@ public struct VmTarget: Codable, Sendable, Equatable {
 /// click takes button and count, scroll dx and dy, drag toX and toY, text text and replace, keys the names of keys as the web calls them, all but the last of them held.
 public struct VmDoing: Codable, Sendable, Equatable {
   public var kind: Kind
+  public var approved: VmSight?
   public var button: Button?
   public var count: Int?
   public var dx: Double?
@@ -4329,8 +4332,9 @@ public struct VmDoing: Codable, Sendable, Equatable {
   public var replace: Bool?
   public var keys: [String]?
 
-  public init(kind: Kind, button: Button? = nil, count: Int? = nil, dx: Double? = nil, dy: Double? = nil, toRef: Int? = nil, until: Int? = nil, toX: Double? = nil, toY: Double? = nil, text: String? = nil, replace: Bool? = nil, keys: [String]? = nil) {
+  public init(kind: Kind, approved: VmSight? = nil, button: Button? = nil, count: Int? = nil, dx: Double? = nil, dy: Double? = nil, toRef: Int? = nil, until: Int? = nil, toX: Double? = nil, toY: Double? = nil, text: String? = nil, replace: Bool? = nil, keys: [String]? = nil) {
     self.kind = kind
+    self.approved = approved
     self.button = button
     self.count = count
     self.dx = dx

@@ -258,7 +258,13 @@ export class Hands {
     const sight =
       shot === 'hidden' ? { number: value.sight.number, window: '', elements: [], cut: false } : value.sight;
     const picture = shot === 'hidden' ? null : shot;
-    const seen = { sight, gen, digest: digestOf(sight, picture) };
+    const last = work.seen;
+    const same =
+      last !== null &&
+      last.gen === gen &&
+      last.sight.app?.id === sight.app?.id &&
+      last.sight.window === sight.window;
+    const seen = { sight, gen, digest: digestOf(sight, picture), visit: same ? (last.visit ?? {}) : {} };
     // Whoever had it meanwhile may have changed anything, so what was in vain before may be right now.
     if (work.seen !== null && work.seen.gen !== gen) work.progress.fresh();
     work.seen = shot === 'hidden' ? null : seen;

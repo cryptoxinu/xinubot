@@ -107,7 +107,7 @@ struct SightReader<Node: SeenNode> {
   private static func isWorth(_ facts: SeenFacts, _ kind: SeenRole.Kind, _ label: String) -> Bool {
     switch kind {
     case .control, .field: true
-    case .text, .holder: !label.isEmpty
+    case .text, .holder: !label.isEmpty || facts.role == "AXImage"
     case .layer: false
     }
   }
@@ -189,7 +189,8 @@ enum SeenRole {
     "AXButton": ("button", .control), "AXCheckBox": ("checkbox", .control),
     "AXRadioButton": ("radio button", .control), "AXPopUpButton": ("pop-up", .control),
     "AXMenuButton": ("menu button", .control), "AXMenuItem": ("menu item", .control),
-    "AXMenuBarItem": ("menu", .control), "AXLink": ("link", .control),
+    "AXSubmenu": ("submenu", .control), "AXMenuBarItem": ("menu", .control),
+    "AXLink": ("link", .control),
     "AXSlider": ("slider", .control), "AXIncrementor": ("stepper", .control),
     "AXDisclosureTriangle": ("disclosure", .control), "AXColorWell": ("color", .control),
     "AXRow": ("row", .control), "AXCell": ("cell", .holder), "AXDockItem": ("dock item", .control),

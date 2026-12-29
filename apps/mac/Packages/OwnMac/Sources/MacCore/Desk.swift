@@ -129,7 +129,7 @@ public enum InsideAsk: Codable, Equatable, Sendable {
   /// Characters that no key of the host has. The end of the connection ends the typing: whoever took their hands away has
   /// closed it, and nothing more of the text may come after that.
   case type(String)
-  case write(text: String, until: Int)
+  case write(text: String, until: Int, field: BotAct.Named? = nil)
   case confirm(sight: Int, ref: Int?)
   /// What lies in `~/Xinu`, without what lies in folders there.
   case files
@@ -147,6 +147,9 @@ public enum InsideAsk: Codable, Equatable, Sendable {
   case sight
   /// The element of the last sight, as it is now. Another one in its place is a `conflict`.
   case aim(sight: Int, ref: Int)
+  case focus(sight: Int, ref: Int)
+  /// One read of the approved form and hit at the input boundary.
+  case check(BotAct)
   /// Whatever lies at this point.
   case under(x: Double, y: Double)
   case programs
@@ -189,6 +192,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
   case refused(DeskFault)
   case sight(InsideSight)
   case aimed(InsideAim)
+  case checked(InsideSight, InsideAim)
   case programs([InsideProgram])
 
   /// Whether this answers that, and holds the measures of the contract.
@@ -210,10 +214,12 @@ public enum InsideSays: Codable, Equatable, Sendable {
     case (.closeOwnerItems, .done), (.type, .done), (.open, .done), (.lay, .done), (.piece, .done),
       (.taken, .done), (.launch, .done):
       true
-    case (.write(let text, _), .written(let count)): (0...text.count).contains(count)
+    case (.write(let text, _, _), .written(let count)): (0...text.count).contains(count)
     case (.sight, .sight(let sight)), (.confirm, .sight(let sight)): Self.isMeasured(sight)
     // A missing named element is a stale target. GuestDesk rejects the step as a conflict.
-    case (.aim, .aimed(let aim)), (.under, .aimed(let aim)):
+    case (.check, .checked(let form, let aim)):
+      Self.isMeasured(form) && (aim.element.map(Self.isMeasured) ?? true)
+    case (.focus, .aimed(let aim)), (.aim, .aimed(let aim)), (.under, .aimed(let aim)):
       aim.element.map(Self.isMeasured) ?? true
     case (.programs, .programs(let all)):
       all.count <= InsideSight.mostPrograms

@@ -13,7 +13,7 @@ extension MachineKeeper {
       let p = try fromJSON(VmBot.self, params)
       let request: BotAsk
       if let target = p.confirm, let number = target.sight {
-        request = .confirm(sight: number, ref: target.ref)
+        request = .confirm(sight: number, ref: target.ref, x: target.x, y: target.y)
       } else {
         request = .sight
       }
@@ -35,6 +35,10 @@ extension MachineKeeper {
       var act = BotAct(
         target: try p.target.map(BotAct.Target.init), doing: try .init(p.act),
         sight: p.target?.sight)
+      if let approved = p.act.approved {
+        act.approved = try InsideSight(approved)
+        act.regionDigest = approved.regionDigest
+      }
       act.toRef = p.act.toRef
       let latest = parts.clock.millis() + 8000
       act.until = min(latest, p.act.until ?? latest)
@@ -114,5 +118,22 @@ extension VmSight {
 extension VmAimed {
   public init(_ aim: InsideAim) {
     self.init(element: aim.element.map(VmElement.init), window: aim.window)
+  }
+}
+
+extension InsideSight {
+  fileprivate init(_ approved: VmSight) throws {
+    guard let app = approved.app, approved.picture == nil else { throw unknownAct }
+    let fields = try approved.elements.map { e in
+      let states = e.states.compactMap(InsideElement.State.init(rawValue:))
+      guard states.count == e.states.count else { throw unknownAct }
+      return InsideElement(
+        ref: e.ref, role: e.role, label: e.label, value: e.value, states: states, depth: e.depth,
+        x: e.x, y: e.y, width: e.width, height: e.height)
+    }
+    self.init(
+      number: approved.number,
+      app: InsideProgram(id: app.id, name: app.name, isRunning: app.running),
+      window: approved.window, elements: fields, isCut: approved.cut)
   }
 }

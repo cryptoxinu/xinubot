@@ -132,6 +132,8 @@ public struct BotAct: Codable, Equatable, Sendable {
   public var sight: Int?
   public var toRef: Int?
   public var until: Int?
+  public var approved: InsideSight?
+  public var regionDigest: String?
 
   public init(target: Target?, doing: Doing, sight: Int? = nil) {
     self.sight = sight
@@ -143,8 +145,35 @@ public struct BotAct: Codable, Equatable, Sendable {
 /// What a bot asks of its Mac. All of it ends when the owner takes that Mac.
 public enum BotAsk: Codable, Equatable, Sendable {
   case sight
-  case confirm(sight: Int, ref: Int?)
+  case confirm(sight: Int, ref: Int?, x: Double? = nil, y: Double? = nil)
   case programs
   case launch(id: String)
   case act(BotAct)
+}
+
+extension InsideElement {
+  public static let regionWidth = 720.0
+  public static let regionHeight = 400.0
+  public func near(_ item: InsideElement) -> Bool {
+    let centerX = x + width / 2
+    let centerY = y + height / 2
+    return item.x < centerX + Self.regionWidth / 2
+      && item.x + item.width > centerX - Self.regionWidth / 2
+      && item.y < centerY + Self.regionHeight / 2
+      && item.y + item.height > centerY - Self.regionHeight / 2
+  }
+}
+
+extension InsideSight {
+  /// The look still names the same control. Fields can move, but neither their contents nor
+  /// the nearby visible words may change. Focus is checked separately for keyboard input.
+  public func matches(_ live: InsideSight) -> Bool {
+    guard number == live.number, app == live.app, window == live.window, isCut == live.isCut,
+      elements.count == live.elements.count
+    else { return false }
+    return zip(elements, live.elements).allSatisfy { old, now in
+      old.role == now.role && old.label == now.label && old.value == now.value
+        && old.states.filter { $0 != .focused } == now.states.filter { $0 != .focused }
+    }
+  }
 }

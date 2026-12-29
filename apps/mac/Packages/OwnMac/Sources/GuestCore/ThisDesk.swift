@@ -171,17 +171,24 @@ public final class ThisDesk: DeskSystem {
     let end = Date.now.addingTimeInterval(Self.readsWithin)
     var reader = SightReader<AXNode>(screen: CGDisplayBounds(CGMainDisplayID())) { Date.now < end }
     reader.read(AXNode(form.element, full: true))
+    guard let ref, let control = SightReader.element(snapshot.nodes[ref], ref: ref) else {
+      throw .conflict
+    }
     result.elements = reader.elements.filter { item in
-      item.states.contains(.editable)
+      if ["text", "heading", "cell", "image"].contains(item.role) {
+        return control.near(item)
+      }
+      return item.states.contains(.editable)
         || [
-          "field", "text area", "row", "pop-up", "combo box", "image", "link", "checkbox",
+          "field", "text area", "row", "pop-up", "combo box", "link", "checkbox",
           "radio button",
         ].contains(item.role)
     }
     result.isCut =
       reader.isCut
       || result.elements.contains {
-        ($0.value?.utf16.count ?? 0) >= InsideSight.longestValue && $0.value?.last == "…"
+        (($0.value?.utf16.count ?? 0) >= InsideSight.longestValue && $0.value?.last == "…")
+          || ($0.label.utf16.count >= InsideSight.longestLabel && $0.label.last == "…")
       }
     guard !isSecret(),
       !reader.elements.contains(where: {
@@ -202,10 +209,6 @@ public final class ThisDesk: DeskSystem {
       return last.nodes[ref]
     }
     guard let node, let element = SightReader.element(node, ref: ref) else { throw .conflict }
-    if !element.states.contains(.focused) {
-      let hit = try under(x: element.x + element.width / 2, y: element.y + element.height / 2)
-      guard hit.element?.ref == ref else { throw .conflict }
-    }
     return InsideAim(element: element, app: front?.localizedName, window: Self.window(front))
   }
 
@@ -359,6 +362,11 @@ struct AXNode: SeenNode, @unchecked Sendable {
     facts.title = all[2] as? String
     facts.name = all[3] as? String
     facts.hint = all[4] as? String
+    if role == kAXMenuItemRole
+      && nodes(kAXChildrenAttribute).contains(where: { $0.role == kAXMenuRole })
+    {
+      facts.role = "AXSubmenu"
+    }
     facts.isDisabled = (all[5] as? Bool) == false
     facts.isFocused = (all[6] as? Bool) ?? false
     facts.isSelected = (all[7] as? Bool) ?? false

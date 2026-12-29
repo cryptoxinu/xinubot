@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import HelperTestSupport
 import ImageIO
@@ -624,6 +625,51 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(lab.screen?.steps.last == .button(.left, isDown: false, ScreenPoint(x: 330, y: 50)))
   }
 
+  @Test func approvalTravelsWithTheOnlyRequestAtInput() async throws {
+    let app = InsideProgram(id: "example.notes", name: "Notes", isRunning: true)
+    let buy = button("Buy", [.focused])
+    let price = InsideElement(
+      ref: 1, role: "text", label: "$10", x: 80, y: 60, width: 45, height: 18)
+    let seen = InsideSight(
+      number: 1, app: app, window: "Order", elements: [buy, price], isCut: false)
+    let form = InsideSight(number: 1, app: app, window: "Order", elements: [price], isCut: false)
+    let live = Kept(form)
+    let aim = InsideAim(element: buy, app: "Notes", window: "Order")
+    lab.machine.inside = { ask in
+      switch ask {
+      case .sight: return .sight(seen)
+      case .front: return .front(app: "Notes", isSecret: false)
+      case .confirm: return .sight(form)
+      case .check(let action):
+        #expect(action.approved == form)
+        return .checked(live.value, aim)
+      default: return .refused(.invalid)
+      }
+    }
+    _ = await lab.ask(.bot(gen: 0, ask: .sight))
+    let preview = await lab.ask(.bot(gen: 0, ask: .confirm(sight: 1, ref: 3)))
+    guard case .says(.sight(let shown)) = preview, let picture = shown.picture else {
+      Issue.record("No preview")
+      return
+    }
+    var act = press("Buy")
+    act.approved = form
+    let before = lab.machine.written.count
+    var changed = form
+    changed.elements[0].label = "$100"
+    live.value = changed
+    #expect(await lab.ask(.bot(gen: 0, ask: .act(act))) == .refused(.conflict))
+    live.value = form
+    act.regionDigest = SHA256.hash(data: picture).map { String(format: "%02x", $0) }.joined()
+    lab.screen?.change()
+    #expect(await lab.ask(.bot(gen: 0, ask: .act(act))) == .refused(.conflict))
+    #expect(lab.screen?.steps.isEmpty == true)
+    act.regionDigest = nil
+    #expect(await lab.ask(.bot(gen: 0, ask: .act(act))) == .says(.aimed(aim)))
+    #expect(lab.machine.written.count == before + 3)
+    #expect(lab.screen?.steps.count == 3)
+  }
+
   @Test func tabDoesNotAuthorizeTheNextField() async {
     let app = InsideProgram(id: "example.notes", name: "Notes", isRunning: true)
     var field = button("Body", [.focused, .editable])
@@ -634,7 +680,7 @@ private func size(of jpeg: Data) -> CGSize? {
       switch ask {
       case .sight: return .sight(seen)
       case .front: return .front(app: "Notes", isSecret: false)
-      case .aim:
+      case .focus:
         var now = field
         if tabbed.value { now.states = [.editable] }
         return .aimed(InsideAim(element: now, app: "Notes", window: "Letter"))

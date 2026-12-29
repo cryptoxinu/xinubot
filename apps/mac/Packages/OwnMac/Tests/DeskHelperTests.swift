@@ -12,6 +12,8 @@ private final class FakeDesk: DeskSystem {
   struct State {
     var running: [RunningProgram] = []
     var typed = ""
+    var field: InsideElement?
+    var hit: InsideElement?
     var quits = true
     var launched: [String] = []
   }
@@ -28,10 +30,16 @@ private final class FakeDesk: DeskSystem {
   func canType() -> Bool { true }
   func type(_ letter: Character) { state.withLock { $0.typed.append(letter) } }
   func sight() throws(DeskFault) -> InsideSight { throw .permission }
-  func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight { throw .permission }
-  func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim { throw .notFound }
+  func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight {
+    throw .permission
+  }
+  func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim {
+    guard var field = state.withLock({ $0.field }) else { throw .notFound }
+    if state.withLock({ $0.typed.count >= 32 }) { field.states.removeAll { $0 == .focused } }
+    return InsideAim(element: field, app: "Notes", window: "Letter")
+  }
   func under(x: Double, y: Double) throws(DeskFault) -> InsideAim {
-    InsideAim(element: nil, app: "Notes", window: "Letter")
+    InsideAim(element: state.withLock { $0.hit }, app: "Notes", window: "Letter")
   }
   func programs() -> [InsideProgram] { [] }
   func launch(_ id: String) throws(DeskFault) { state.withLock { $0.launched.append(id) } }
@@ -88,14 +96,54 @@ private let shown = String(repeating: "5e", count: 32)
       AXNode.fieldValue(full: true, visible: { lower }, whole: { whole }) as? NSString == whole)
   }
 
+  @Test func typingStopsAtTheFirstPieceAfterFocusMoves() async throws {
+    defer { clear() }
+    helper.take(shown)
+    let caller = Caller(helper)
+    _ = try #require(await caller.line())
+    system.state.withLock {
+      $0.field = InsideElement(
+        ref: 3, role: "field", label: "To", states: [.focused, .editable], x: 10, y: 10, width: 100,
+        height: 20)
+    }
+    let until = Int(Date.now.timeIntervalSince1970 * 1000) + 4000
+    let wire =
+      #"{"write":{"text":"\#(String(repeating:"a",count:96))","until":\#(until),"field":{"sight":2,"ref":3,"role":"field","label":"To"}}}"#
+    let ask = try JSONDecoder().decode(InsideAsk.self, from: Data(wire.utf8))
+    #expect(try await caller.ask(ask) == .written(32))
+    #expect(system.state.withLock { $0.typed.count } == 32)
+  }
+
+  @Test func aFocusedButtonUnderAnOverlayIsNotAMouseTarget() async throws {
+    defer { clear() }
+    helper.take(shown)
+    let caller = Caller(helper)
+    _ = try #require(await caller.line())
+    let button = InsideElement(
+      ref: 3, role: "button", label: "Pay", states: [.focused], x: 10, y: 10, width: 100, height: 20
+    )
+    system.state.withLock { $0.field = button }
+    #expect(try await caller.ask(.aim(sight: 2, ref: 3)) == .refused(.conflict))
+    system.state.withLock { $0.hit = button }
+    #expect(
+      try await caller.ask(.aim(sight: 2, ref: 3))
+        == .aimed(InsideAim(element: button, app: "Notes", window: "Letter")))
+  }
+
   @Test func aCancelledWriteCanStillReportItsCount() async throws {
     defer { clear() }
     helper.take(shown)
     let caller = Caller(helper)
     _ = try #require(await caller.line())
-    let ask = InsideAsk.write(
-      text: String(repeating: "e", count: 512),
-      until: Int(Date.now.timeIntervalSince1970 * 1000) + 4000)
+    system.state.withLock {
+      $0.field = InsideElement(
+        ref: 3, role: "field", label: "To", states: [.focused, .editable], x: 10, y: 10, width: 100,
+        height: 20)
+    }
+    let until = Int(Date.now.timeIntervalSince1970 * 1000) + 4000
+    let wire =
+      #"{"write":{"text":"\#(String(repeating:"e",count:512))","until":\#(until),"field":{"sight":2,"ref":3,"role":"field","label":"To"}}}"#
+    let ask = try JSONDecoder().decode(InsideAsk.self, from: Data(wire.utf8))
     _ = Wire.send(try JSONEncoder().encode(ask) + [10], to: caller.end)
     shutdown(caller.end, SHUT_WR)
     let line = try #require(await caller.line())

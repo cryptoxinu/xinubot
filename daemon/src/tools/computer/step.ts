@@ -92,36 +92,10 @@ const NAMED: Readonly<Record<string, string>> = {
   ...{ '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash' },
   ...{ ';': 'Semicolon', "'": 'Quote', ',': 'Comma', '.': 'Period', '/': 'Slash', '`': 'Backquote' },
 };
-/** They only move about. */
-const MOVES: ReadonlySet<string> = new Set([
-  ...[
-    'Tab',
-    'Escape',
-    'Home',
-    'End',
-    'PageUp',
-    'PageDown',
-    'ArrowUp',
-    'ArrowDown',
-    'ArrowLeft',
-    'ArrowRight',
-  ],
-]);
 const MOST_KEYS = 5;
-const LOCAL = new Set([
-  'field',
-  'text area',
-  'search field',
-  'password field',
-  'menu button',
-  'menu',
-  'menu bar item',
-  'pop-up',
-  'tab',
-  'scroll bar',
-  'splitter',
-]);
-const EDIT_KEYS = new Set(['KeyA', 'KeyC', 'KeyF', 'KeyS', 'KeyV', 'KeyX', 'KeyZ']);
+const PUSH = new Set(['button', 'menu item', 'image']);
+export const pictureOnly = (e: VmElement | null): boolean =>
+  e === null || e.role === 'image' || (PUSH.has(e.role) && !e.label.trim());
 
 /** `cmd+shift+s` as the web names those keys. */
 export function keysIn(text: string): string[] {
@@ -177,6 +151,8 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
   const target = there?.target;
   const focused = seen.sight.elements.find((e) => e.states.includes('focused')) ?? null;
   const element = there === null ? focused : there.element;
+  const inForm =
+    element?.role === 'field' || seen.sight.elements.some((e) => e.role === 'button' || e.role === 'field');
   const at = named(there?.element ?? null, target);
   const needsPlace = (): void => {
     if (there === null) throw invalid(`\`${args.step}\` needs a \`ref\`, or \`x\` and \`y\` of a picture`);
@@ -192,7 +168,7 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
       return step(
         [{ kind: 'click', count }],
         `${count === 1 ? 'press' : 'press twice'}${at}`,
-        !LOCAL.has(element?.role ?? ''),
+        element === null || (PUSH.has(element.role) && !element.states.includes('disabled')),
       );
     }
     case 'right_click':
@@ -218,25 +194,16 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
         toY: to.at.y,
         ...(to.target.ref === undefined ? {} : { toRef: to.target.ref }),
       };
-      return step([act], `drag${at} to${named(to.element, to.target)}`, true);
+      return step([act], `drag${at} to${named(to.element, to.target)}`, false);
     }
     case 'keys': {
       if (there !== null && (element === null || element !== focused))
         throw new XinuError('stale_reference', 'the keyboard is elsewhere: look again');
       const keys = keysIn(args.keys ?? '');
-      const isMove = keys.every((k) => MOVES.has(k) || k === 'ShiftLeft');
-      const switchesTab =
-        keys.at(-1) === 'Tab' ||
-        (keys.length === 2 && keys[0] === 'MetaLeft' && /^Digit[1-9]$/.test(keys[1] ?? ''));
-      const edit =
-        keys.length === 2 &&
-        keys[0] === 'MetaLeft' &&
-        EDIT_KEYS.has(keys[1] ?? '') &&
-        element?.states.includes('editable');
       return step(
         [{ kind: 'keys', keys }],
         `press the keys ${args.keys ?? ''}${at}`,
-        !isMove && !edit && !switchesTab,
+        keys.at(-1) === 'Enter' && inForm,
       );
     }
     case 'type': {
@@ -246,7 +213,7 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
         (!element?.states.includes('editable') || element.states.includes('disabled'))
       )
         throw invalid('choose a field that takes text');
-      return typed(args, step, at);
+      return typed(inForm ? { ...args, paragraphs: false } : args, step, at);
     }
     case 'wait':
       return step([], 'wait', false);
@@ -261,6 +228,7 @@ function typed(
 ): Step {
   const words = `type ${JSON.stringify(text)}${at}${paragraphs ? ' with Return between paragraphs' : ''}`;
   const acts: VmDoing[] = [];
+  if (replace && /^[\t\r\n]/.test(text)) acts.push({ kind: 'text', text: '', replace: true });
   let part = '';
   const flush = (): void => {
     if (part !== '')
@@ -283,5 +251,5 @@ function typed(
     part += letter;
   }
   flush();
-  return step(acts, words, paragraphs === true && /[\r\n]/.test(text));
+  return step(acts, words, false);
 }

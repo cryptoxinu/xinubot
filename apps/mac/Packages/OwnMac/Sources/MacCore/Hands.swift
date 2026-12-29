@@ -265,6 +265,9 @@ extension BotAct {
     switch doing {
     case .text(let text, let replaces):
       let goThere = place.map { press(.left, $0) } ?? []
+      if replaces && text.isEmpty {
+        return goThere + Self.chord(["MetaLeft", "KeyA"]) + Self.chord(["Backspace"])
+      }
       return goThere + (replaces ? Self.chord(["MetaLeft", "KeyA"]) : []) + [.text(text)]
     case .keys(let names):
       guard (1...Self.mostKeys).contains(names.count) else { throw .invalid }

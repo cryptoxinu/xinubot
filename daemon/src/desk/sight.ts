@@ -8,6 +8,8 @@ export interface Seen {
   gen: number;
   /** Of what is on the screen. Two looks with the same one show nothing new. */
   digest: string;
+  /** Shared only by consecutive looks in the same window. */
+  visit?: object;
 }
 export interface Point {
   x: number;
@@ -58,15 +60,9 @@ export function digestOf(s: VmSight, picture: Uint8Array | null): string {
 
 /** Form values are stable when a control moves or an unrelated clock ticks. */
 export function viewOf(s: VmSight): string {
-  const contents = s.elements.map((e) => [
-    e.role,
-    e.label,
-    e.value,
-    e.states.includes('checked'),
-    e.states.includes('selected'),
-  ]);
+  const contents = s.elements.map((e) => [e.role, e.label, e.value, e.states.filter((x) => x !== 'focused')]);
   return createHash('sha256')
-    .update(JSON.stringify([s.app?.id, s.window, contents, s.cut]))
+    .update(JSON.stringify([s.app?.id, s.window, contents, s.cut, s.regionDigest]))
     .digest('hex');
 }
 
