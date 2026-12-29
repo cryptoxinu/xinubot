@@ -26,11 +26,18 @@
       public var dead: Set<KeyRef> = []
       /// The lid is closed.
       public var isResting = false
+      /// The system lets one look sign once and no more, as some devices may.
+      public var looksEndAtOnce = false
+      /// The looks that were ended.
+      public var endedLooks: Set<UUID> = []
+      /// So many signatures were made with a look that was kept.
+      public var signedByLook = 0
 
       public mutating func changeFaces() { dead.formUnion(approval.keys) }
     }
 
-    public enum Prompt: Sendable { case accept, cancel }
+    /// `fail`: it was not the owner's face.
+    public enum Prompt: Sendable { case accept, cancel, fail }
 
     public let state: Mutex<State>
     public let biometry: Biometry
@@ -151,6 +158,26 @@
       return SoftwareGesture(signer: approval, opener: opening)
     }
 
+    public func look(_ ref: KeyRef, reason: String) async throws -> any KeptLook {
+      guard let approval = state.withLock({ $0.approval[ref] }) else {
+        throw KeyVaultError.approvalKeyDead
+      }
+      try await prompt(ref, reason)
+      return SoftwareLook(signer: approval, ref: ref, vault: self)
+    }
+
+    /// Whether a look may sign now. The first signature always goes, for it comes with the prompt.
+    fileprivate func use(_ look: UUID, _ ref: KeyRef, isFirst: Bool) throws {
+      try state.withLock {
+        guard !$0.endedLooks.contains(look), !$0.dead.contains(ref) else {
+          throw KeyVaultError.cancelled
+        }
+        if isFirst { return }
+        guard !$0.looksEndAtOnce else { throw KeyVaultError.cancelled }
+        $0.signedByLook += 1
+      }
+    }
+
     /// Face ID, as the next one is told to end.
     fileprivate func prompt(_ ref: KeyRef, _ reason: String) async throws {
       try state.withLock {
@@ -159,6 +186,7 @@
         if $0.dead.contains(ref) { throw KeyVaultError.approvalKeyDead }
         if $0.isResting { throw KeyVaultError.sensorResting }
         if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
+        if $0.nextPrompt == .fail { throw KeyVaultError.notRecognised }
       }
       let meanwhile = state.withLock { state in
         defer { state.whileAsked = nil }
@@ -220,6 +248,30 @@
       try await vault.prompt(ref, reason)
       return try XinuSecurity.sign(bodies, with: pair)
     }
+  }
+
+  private final class SoftwareLook: KeptLook {
+    private let id = UUID()
+    private let signer: P256.Signing.PrivateKey
+    private let ref: KeyRef
+    private let vault: SoftwareVault
+    private let wasUsed = Mutex(false)
+    var keyId: String { base64url(Data(SHA256.hash(data: signer.publicKey.x963Representation))) }
+
+    init(signer: P256.Signing.PrivateKey, ref: KeyRef, vault: SoftwareVault) {
+      (self.signer, self.ref, self.vault) = (signer, ref, vault)
+    }
+
+    func sign(_ bodies: [SignedBody]) throws -> [String] {
+      let isFirst = wasUsed.withLock { was in
+        defer { was = true }
+        return !was
+      }
+      try vault.use(id, ref, isFirst: isFirst)
+      return try XinuSecurity.sign(bodies, with: signer)
+    }
+
+    func end() { vault.state.withLock { _ = $0.endedLooks.insert(id) } }
   }
 
   private struct SoftwareGesture: OwnerGesture {

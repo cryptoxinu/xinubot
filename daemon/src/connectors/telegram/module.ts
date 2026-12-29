@@ -7,6 +7,7 @@ import { registerSender } from '../../outbound/senders.ts';
 import { registerFacts, registerFloor, registerSubjectRule, signature } from '../../policy/index.ts';
 import { itemsInForce } from '../../policy/signed-items.ts';
 import { TELEGRAM_KEYS, setupIn } from '../../policy/telegram-items.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { registerDigestGaps } from '../../tools/cards/digest.ts';
@@ -69,7 +70,7 @@ export function telegramModule(o: {
       'revocationLedger',
       'signals',
     ],
-    wants: ['connections', 'guardedDialer', 'protection'],
+    wants: ['connections', 'guardedDialer', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

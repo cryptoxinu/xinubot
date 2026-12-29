@@ -1,3 +1,4 @@
+import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
 import { registerFacts } from '../policy/index.ts';
 import { dataDir } from '../store/datadir.ts';
@@ -17,14 +18,24 @@ export function transcriptsModule(o: { folder: string }): DaemonModule {
   return {
     name: 'transcripts',
     core: false,
-    requires: ['helper', 'toolRegistry', 'fileParts', 'webOpening'],
+    requires: ['helper', 'toolRegistry'],
+    wants: ['fileParts', 'webOpening'],
     wire(h) {
       const listener = new Listener({ helper: () => h.port('helper'), clock: h.clock });
       h.extend('toolRegistry', (r) =>
         r.register(
           transcriptTool({
-            web: () => h.port('webOpening'),
-            files: () => h.port('fileParts'),
+            web: () => {
+              const web = h.optional('webOpening');
+              if (web === null) throw new XinuError('unsupported', 'Transcribing a link needs web access.');
+              return web;
+            },
+            files: () => {
+              const files = h.optional('fileParts');
+              if (files === null)
+                throw new XinuError('unsupported', 'Transcribing a file needs file access.');
+              return files;
+            },
             ...{ listener, folder: dataDir(o.folder).blobs },
           }),
         ),
