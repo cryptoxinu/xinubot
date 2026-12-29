@@ -64,11 +64,11 @@ export async function telegramDesk(
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   return { d, web, api, next, kept, order, phone: app(d.phone) };
 }
-/** The answer to the question whether the newest words of the owner order an act. Null: that is not what is asked. */
+/** The answer to the question whether the newest words of the owner order an act, for Lee. Null: that is not what is asked. */
 function orderIn(asked: string, ordered: 'yes' | 'no' | null): Turn | null {
   const message = /id: (\S+) \(new\)/.exec(asked)?.[1];
   if (ordered === null || message === undefined || !asked.includes('<act>')) return null;
-  return says(JSON.stringify({ ordered, time: 'now', is_set: false, message, receivers: [] }));
+  return says(JSON.stringify({ ordered, time: 'now', is_set: false, message, receivers: [LEE.first_name] }));
 }
 
 export const quiet = (x: Pick<TelegramDesk, 'api'>, bot: FakeBot): Promise<void> =>

@@ -28,6 +28,8 @@ export const EMPTY: Readonly<Record<string, string>> = {
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',
   import_parts: 'only until the report of an import is written',
   extensions: 'only once the owner has imported a plug-in, which the tests of the plug-ins do',
+  task_offers: 'only once a run has compared what the sites of a taught task offer, which needs a browser',
+  site_pace: 'only once a run has looked something up at a site, which needs a browser',
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
   plan_leaves: 'only once the owner signs a leave for a plan, which no kept installation has',
   plan_turns: 'only once a run draws on a signed plan leave, which no kept installation does',

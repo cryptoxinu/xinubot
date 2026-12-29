@@ -66,9 +66,9 @@ async function holds(w: World, found: JsonObject, phones: number): Promise<void>
   const { automatic } = await d.phone.call('GET', '/models/picker?scope=everyone');
   const { askFirst, carefulFromMicro } = automatic as Partial<typeof BOUNDS>;
   assert.deepEqual({ askFirst, carefulFromMicro }, BOUNDS, 'Automatic goes by other bounds');
-  assert.deepEqual(
-    d.rows("SELECT DISTINCT bot FROM kept_back WHERE bot <> ''").map((r) => r['bot']),
-    ['ada'],
+  // Each bot that they have named stands there too: what was allowed before that is asked about again (R-712).
+  assert.ok(
+    d.rows('SELECT DISTINCT bot FROM kept_back').some((r) => r['bot'] === 'ada'),
     'what was to stay from a bot is not known any more',
   );
   assert.equal(d.rows('SELECT 1 FROM push_tokens').length, phones, 'the phone gets no notice any more');

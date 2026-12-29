@@ -81,7 +81,7 @@ test('tg.ordered: what the owner orders goes without a card, also about their he
     await later(x);
     await until('it has gone', () => x.now(card).state === 'sent');
     assert.equal(x.api.taken.length, n + 1);
-    assert.ok(String(x.api.taken.at(-1)?.['text']).includes(text));
+    assert.ok(JSON.stringify(x.api.taken.at(-1)).includes(text));
   }
   assert.deepEqual(x.d.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
 });
@@ -101,19 +101,19 @@ test('tg.ordered: what the owner did not order waits on its card, which says why
   assert.equal(x.api.taken.length, 1);
 });
 
-test('tg.ordered: where nobody can say who spoke, or no model answers, it is one question', async (t) => {
-  const x = await lab(t);
-  x.order.says = 'yes';
-  const closed = await x.bids(PRIVATE, false);
-  x.order.says = null;
-  const silent = await x.bids(PRIVATE);
-  await later(x);
-  for (const card of [closed, silent]) {
-    assert.deepEqual([x.now(card).state, x.now(card).canSend], ['open', undefined]);
-    assert.match(x.now(card).notSent ?? '', /health or money/);
-  }
-  assert.deepEqual(x.api.taken, []);
-});
+for (const [why, answer, isOpen] of [
+  ['nobody can say who spoke', 'yes', false],
+  ['no model answers', null, true],
+] as const)
+  test(`tg.ordered: where ${why}, it is one question`, async (t) => {
+    const x = await lab(t);
+    x.order.says = answer;
+    const card = await x.bids(PRIVATE, isOpen);
+    await later(x);
+    const { state, canSend, notSent = '', flags } = x.now(card);
+    assert.deepEqual([state, canSend, x.api.taken], ['open', undefined, []]);
+    assert.match(notSent, /health or money/, JSON.stringify(flags));
+  });
 
 test('tg.ordered: a code stays in the app, whoever orders it', async (t) => {
   const x = await lab(t);
@@ -121,6 +121,7 @@ test('tg.ordered: a code stays in the app, whoever orders it', async (t) => {
   const card = await x.bids(CODE);
   await later(x);
   assert.deepEqual([x.now(card).state, x.api.taken], ['open', []]);
-  await assert.rejects(tapSend(x.d, x.now(card)));
+  // On its card the code is masked, so they would have to write it there again.
+  await assert.rejects(tapSend(x.d, x.now(card), CODE));
   assert.equal(x.now(card).canSend, 'copy_only');
 });

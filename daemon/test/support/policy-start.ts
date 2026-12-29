@@ -402,8 +402,16 @@ export async function policyStart(
             ...(proof === undefined ? {} : { proof }),
           });
           if (itself !== undefined) {
-            // Only the store says whose a message is, so the run gets one that is not of the owner.
-            t.prepare('UPDATE messages SET run_id = NULL WHERE id = ?').run([made.messageId]);
+            // Only the store says whose a message is, so the run gets one that is not of the owner. Theirs goes to work that
+            // is done: without a run it would wait for this one.
+            const done = newId('run');
+            t.prepare(
+              `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+                 spent_micro, generation, created_at)
+               SELECT ?1, ?1, thread_id, bot, space, 'owner', mode, 1, 'succeeded', '', 'native', 0, 0, 0, created_at
+               FROM runs WHERE id = ?2`,
+            ).run([done, made.runId]);
+            t.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([done, made.messageId]);
             t.putMessage({
               ...{ threadId: thread, runId: made.runId, role: 'system', source: itself, origin: 'system' },
               blocks: typeof words === 'string' ? typed(words) : words,
