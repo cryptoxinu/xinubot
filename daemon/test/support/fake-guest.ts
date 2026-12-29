@@ -55,7 +55,17 @@ export const wholeOf = (data: Uint8Array): VmFileWhole => ({
 
 /** A thing in a window, as far as a test cares about it. */
 export const thing = (role: string, label: string, more: Partial<VmElement> = {}): VmElement => ({
-  ...{ ref: 0, role, label, states: [], depth: 1, x: 100, y: 100, width: 80, height: 20 },
+  ...{
+    ref: 0,
+    role,
+    label,
+    states: role === 'field' || role === 'text area' ? ['editable'] : [],
+    depth: 1,
+    x: 100,
+    y: 100,
+    width: 80,
+    height: 20,
+  },
   ...more,
 });
 export const TEXT_EDIT: VmProgram = { id: 'com.apple.TextEdit', name: 'TextEdit', running: true };

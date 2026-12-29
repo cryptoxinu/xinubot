@@ -58,7 +58,7 @@ async function lab(
       const step = seen.blocks.map((b) => /<step>\n([^]*)\n<\/step>/.exec(b.text ?? '')?.[1]).find(Boolean);
       if (step !== undefined) {
         read.push(step);
-        return says(JSON.stringify({ does: o.weight ?? 'nothing' }));
+        return says(JSON.stringify({ does: step.startsWith('type ') ? 'nothing' : (o.weight ?? 'nothing') }));
       }
       if (seen.tools.length === 0) return says('{}');
       return plays[n++]?.(seen) ?? says('Done.');
@@ -146,7 +146,10 @@ test("hands.order: an order in a program of the bot's Mac runs through, and only
   assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
   // Opening and typing asked nothing. The press was read, and has not been made without the word of the owner.
   assert.deepEqual(guest.steps, ['open Post', `text Message ${TEXT}`]);
-  assert.deepEqual(read, ['press button "Send": button "Send"']);
+  assert.deepEqual(read, [
+    `type "${TEXT}" text area "Message": text area "Message"`,
+    'press button "Send": button "Send"',
+  ]);
   const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval'");
   for (const words of ['Send the message to Ilse Brandt', TEXT, 'New message'])
     assert.ok(String(card?.['body']).includes(words), words);

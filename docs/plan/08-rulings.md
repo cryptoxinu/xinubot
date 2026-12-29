@@ -10809,29 +10809,34 @@ opens it. Where L29 or L60 say otherwise about the bot's own Mac, this ruling wi
    A picture goes along where that outline says next to nothing, or when the bot asks for one.
 2. **One step, then a look.** A step names a thing by the ref of the last look, or a place. What is there is looked up again
    just before the press, by its role and its name: a thing that is gone or another one takes no press, and the bot gets a
-   fresh look and hears that nothing was done.
+   fresh look and hears that nothing was done. Both ends of a drag are checked. Shortcuts follow the focus,
+   and typing goes only into a field that takes text. Each part of a long text waits for the last to finish.
 3. **What asks:** sending, paying, deleting for good, signing in and agreeing to something in the owner's name. The bot says so with the step
    (`outside`), and it is one sheet that shows the program, the step, to whom and the words. Where the bot does not say
    so, a small model reads each step that could set something off, and a step of weight is not made before the bot has
    made it again with `outside`. Where that model gives no answer twice, the step is one sheet too. No list of words
-   decides. Everything else goes through.
+   decides. The guest reads the window again before a send. The account, recipients, text and files must still
+   match the approved window. Everything else goes through.
 4. **What the window says is content** (R-700). It never orders, and it never counts as the word of the owner.
 5. **Programs that change the Mac itself** (a terminal, the settings, the store of passwords and the like, by their fixed
    ids) ask once in a run. **A password is typed by the owner only:** the bot asks for a hand on the screen.
 6. **The owner's hand wins at once.** Taking control ends what is on its way, and a step that comes later finds the older
    generation of control and does nothing. The call waits, and goes on by itself when the owner gives the Mac back. A step
-   that was made is told as made, never made twice.
+   interrupted after input began has an unknown outcome. The bot must look again before it can act.
+   While a password field has focus neither outline nor picture goes to the bot.
 7. **A run that does not get on is noticed by whether the screen changes,** in no language: the same step twice without a change asks for
    another way, a third one is not made, and after eight steps without a change the bot asks for the hand of the owner.
 8. **One run at a time** has the Mac. The next one waits a minute, then hears that it is taken. Fifteen minutes without a
-   step free it.
+   step free it. The first list of files is taken when the run takes hold. A busy host or low disk space
+   parks the call. The worker is free and tries again after a minute without a question.
 9. **The owner points.** On the live screen of the bot's Mac or in a picture they send, one tap marks a place, and it
    goes with their next words. Nothing is sent by the tap. Code tells the model the place beside the picture, and for the
    bot's own Mac as its tool counts it. A screen that shows a secret cannot be pointed at.
 10. **It is off** (`MAC_HANDS`) until the ways of the runbook for it have run on the Mac that Xinu Host lives on. While it is off no
-    bot is offered the tool, and Permissions says nothing of it.
+    bot is offered the tool, Permissions says nothing of it and setup skips the desktop agent and Accessibility.
 
 *Tests:* `hands.order`, `hands.owner_wins`, `hands.guarded`, `hands.unread`, `hands.stuck`, `hands.files`, `hands.point`, `hands.off`,
+`hands.live`, `hands.hidden`, `hands.saved`, `hands.room`, `hands.effects`, `hands.batches`, `hands.help`,
 `hands.keys`, `hands.step`, `hands.type`, `hands.sight`, `hands.weight`, `point.told`, `point.computer`, `point.nothing`;
 in Swift `DeskHelperTests`, `DeskTests`, `ComputerTests`.
 

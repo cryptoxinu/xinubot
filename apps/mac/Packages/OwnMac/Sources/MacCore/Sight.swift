@@ -128,8 +128,10 @@ public struct BotAct: Codable, Equatable, Sendable {
   /// Nil: wherever the keyboard is.
   public var target: Target?
   public var doing: Doing
+  public var sight: Int?
 
-  public init(target: Target?, doing: Doing) {
+  public init(target: Target?, doing: Doing, sight: Int? = nil) {
+    self.sight = sight
     self.target = target
     self.doing = doing
   }

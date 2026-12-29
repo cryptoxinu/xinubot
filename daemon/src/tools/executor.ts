@@ -446,7 +446,13 @@ export class Executor implements ToolExecutor {
   ): Promise<Outcome> {
     const { ctx } = at;
     const { decision, p } = j;
-    if (decision.answer === 'allow' && ready.effect !== 'external_effect') return this.#attempt(at, ready);
+    if (decision.answer === 'allow' && ready.effect !== 'external_effect') {
+      if (ready.tool.ready !== undefined) {
+        const wait = await this.#room(at, ready);
+        if (wait !== null) return wait;
+      }
+      return this.#attempt(at, ready);
+    }
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
     // What came of a read says its result; an effect has a row that does.
@@ -510,8 +516,35 @@ export class Executor implements ToolExecutor {
     return waiting(action.expiresAt);
   }
 
-  /** An approved action. The tool runs inside the dispatch and never beside it, and its row says what came of it. */
+  /** A resource shortage before dispatch can wait without an uncertain outcome. */
+  async #room(at: At, { tool }: Ready): Promise<Outcome | null> {
+    const prepare = tool.ready;
+    if (prepare === undefined) return null;
+    try {
+      await at.limits.run((signal) => prepare(at.operation, this.#context(at, signal)));
+      return null;
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      if (
+        this.#view.flush !== true &&
+        e instanceof XinuError &&
+        (e.code === 'host_busy' || e.code === 'disk_low')
+      )
+        return {
+          content: [],
+          origin: 'system',
+          labels: NONE,
+          wait: { needs: 'limit', shown: 'mac_room', expiresAt: this.#p.clock.now() + 60_000 },
+        };
+      return this.#metOwner(at, e, false) ?? neverRan(e);
+    }
+  }
+
   async #dispatch(at: At, ready: Ready, actionId: string): Promise<Outcome> {
+    if (ready.tool.ready !== undefined) {
+      const parked = await this.#room(at, ready);
+      if (parked !== null) return parked;
+    }
     const { clock, store } = this.#p;
     const row = (id: string): Action => store().readTx((r) => readAction(r, id));
     const outside = ready.effect === 'external_effect';
@@ -813,6 +846,11 @@ export class Executor implements ToolExecutor {
       return this.#settle(at, null, { ...said(''), wait });
     const found = await this.#find(at);
     if (!('tool' in found)) return this.#settle(at, null, found);
+    if (wait.needs === 'limit' && wait.shown === 'mac_room' && by === 'limit') {
+      const ready = { ...found, effect: this.#effectOf(at, found.op) };
+      const judged = await this.#judge(at, ready);
+      return this.#settle(at, ready.op, 'decision' in judged ? await this.#act(at, ready, judged) : judged);
+    }
     const waiter = found.tool;
     if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(at, wait, by));
     const end = { stepId: at.stepId, by, wait };

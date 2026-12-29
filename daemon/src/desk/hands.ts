@@ -5,10 +5,11 @@ import type { ComputerInfo, Viewer } from '../computers/types.ts';
 import type { ResourceLeases } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import type { GuestFiles } from './files.ts';
 import { type GuestNode, SCREEN_SIZE } from './guest-node.ts';
 import type { MacLife } from './lifecycle.ts';
 import { type MacSource, macId } from './source.ts';
-import { type Seen, digestOf, saysLittle } from './sight.ts';
+import { type Seen, digestOf, saysLittle, viewOf } from './sight.ts';
 import { Progress } from './stuck.ts';
 
 /** From an answer of Xinu Host to a desktop (`ready` within 180 seconds). */
@@ -56,6 +57,7 @@ export interface HandsParts {
   node: Pick<GuestNode, 'sight' | 'programs' | 'launch' | 'act'>;
   computers: () => Computers | null;
   leases: () => ResourceLeases;
+  files?: Pick<GuestFiles, 'list'>;
   /** What one run at a time holds, by its name. Without it, the Mac of the bots of its space. */
   resource?: string;
 }
@@ -68,6 +70,7 @@ interface AtWork {
   letGo: () => void;
   seen: Seen | null;
   progress: Progress;
+  baseline?: Promise<unknown>;
   /** The guarded programs that the owner has let it use. */
   allowed: Set<string>;
 }
@@ -182,11 +185,24 @@ export class Hands {
     return this.#look(work, who, false);
   }
   /** Nothing is done when it throws `conflict` or `stale_control`: the thing is another one, or the owner had the Mac. */
-  async act(who: Caller, step: BotStep): Promise<VmAimed> {
+  async act(who: Caller, step: BotStep, expected?: Seen): Promise<VmAimed> {
     const { work, gate, attempt } = await this.#enter(who);
     if (work.seen === null) throw new XinuError('stale_reference', 'look first with `see`');
     const { gen } = work.seen;
-    return gate.agentAct(gen, () => this.#p.node.act(attempt(), gen, step));
+    let checked = step;
+    if (expected !== undefined) {
+      if (gate.state().gen !== gen) throw new XinuError('stale_control', 'the owner has had the Mac');
+      const { value } = await gate.agentObserve(() => this.#p.node.sight(attempt(), gen));
+      if (viewOf(value) !== viewOf(expected.sight) || expected.gen !== gen || work !== this.#work)
+        throw new XinuError('conflict', 'the window has changed');
+      if (step.target !== undefined) checked = { ...step, target: { ...step.target, sight: value.number } };
+    }
+    return gate.agentAct(gen, () => this.#p.node.act(attempt(), gen, checked));
+  }
+
+  forget(runId: string): void {
+    if (this.#work?.runId === runId) this.#work.seen = null;
+    if (this.#left?.runId === runId) this.#left.seen = null;
   }
   /** After a step: what is there now, and whether the run gets on. */
   async after(who: Caller, step: string): Promise<{ shown: Shown; advice: ReturnType<Progress['after']> }> {
@@ -214,15 +230,16 @@ export class Hands {
       const isSecret = sight.elements.some(
         (e) => e.states.includes('secret') && e.states.includes('focused'),
       );
-      if (!wants) return { sight, shot: null };
-      return { sight, shot: isSecret ? ('hidden' as const) : await this.#picture() };
+      return { sight, shot: isSecret ? ('hidden' as const) : wants ? await this.#picture() : null };
     });
-    const { sight, shot } = value;
+    const { shot } = value;
+    const sight =
+      shot === 'hidden' ? { number: value.sight.number, window: '', elements: [], cut: false } : value.sight;
     const picture = shot === 'hidden' ? null : shot;
     const seen = { sight, gen, digest: digestOf(sight, picture) };
     // Whoever had it meanwhile may have changed anything, so what was in vain before may be right now.
     if (work.seen !== null && work.seen.gen !== gen) work.progress.fresh();
-    work.seen = seen;
+    work.seen = shot === 'hidden' ? null : seen;
     return { ...seen, picture, isHidden: shot === 'hidden' };
   }
 
@@ -269,7 +286,17 @@ export class Hands {
     if (gate.isClosed) await gate.agentObserve(() => Promise.resolve());
     const work = await this.#hold(who, info.space);
     this.#p.leases().touch(work.lease);
-    await this.#awake(who, info);
+    try {
+      await this.#awake(who, info);
+      if (this.#p.files !== undefined) {
+        work.baseline ??= this.#p.files.list({ runId: who.runId });
+        await work.baseline;
+      }
+    } catch (e) {
+      if (work === this.#work) this.stop(who.runId);
+      throw e;
+    }
+    if (work !== this.#work) throw new XinuError('stale_control', 'the Mac was given back');
     const attempt = (): number => {
       const there = this.#p.source().attempt;
       if (there === null) throw new XinuError('node_offline', "the bot's Mac is not there now");

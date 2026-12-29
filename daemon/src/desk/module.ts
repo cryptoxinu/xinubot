@@ -161,7 +161,7 @@ export function macModule(o: {
       });
       h.provide('ownMacFiles', files);
       const hands = new Hands({
-        ...{ clock: h.clock, life: () => life, source: () => source, node },
+        ...{ clock: h.clock, life: () => life, source: () => source, node, files },
         ...{ computers: () => h.optional('computers'), leases: () => h.port('leases') },
       });
       const areOpen = o.areHandsOpen ?? MAC_HANDS.open;

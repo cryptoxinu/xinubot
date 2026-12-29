@@ -222,6 +222,8 @@ extension HelperFailure {
     case .timeout: self.init(.timeout, "nobody in this Mac answered in time")
     case .failed: self.init(.toolFailed, "this Mac could not do that")
     case .permission: self.init(.permissionMissing, "the owner has not let our helper read windows")
+    case .unknown:
+      self.init(.outcomeUnknown, "the step was interrupted after input began; look again")
     case .secret: self.init(.policyBlocked, "only the owner fills in this field")
     }
   }

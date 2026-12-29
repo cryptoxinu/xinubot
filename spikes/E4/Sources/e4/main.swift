@@ -1,10 +1,15 @@
 import AppKit
 import ApplicationServices
+import GuestCore
 
 let given = CommandLine.arguments
 guard given.count == 5, let rounds = Int(given[3]) else {
   print("usage: e4 <work folder> <address of the pages> <rounds> <file for the figures>")
   exit(2)
+}
+guard ThisGuest.isVirtual else {
+  print("E4: this experiment runs only inside a virtual guest, so nothing was measured")
+  exit(3)
 }
 guard AXIsProcessTrusted() else {
   print("E4: the switch \"Accessibility\" is off for this program, so nothing was measured")

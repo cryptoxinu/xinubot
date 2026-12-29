@@ -11,6 +11,11 @@ signal(SIGPIPE, SIG_IGN)
 // It sets the clock and shuts down the Mac it runs on, so it runs nowhere but in a virtual one.
 guard ThisGuest.isVirtual else { exit(2) }
 
+let installer = URL(fileURLWithPath: HelperKit.inGuest).deletingLastPathComponent()
+  .appendingPathComponent("install.sh")
+let hands =
+  (try? String(contentsOf: installer, encoding: .utf8))?.split(separator: "\n").contains("hands=on")
+  == true
 if getuid() == 0 {
   let passage = Passage { HostLink.call(LinkPort.relay) }
   guard passage.stand(at: GuestHelper.proxyPort) != nil else { exit(1) }
@@ -18,7 +23,7 @@ if getuid() == 0 {
   let helper = GuestHelper(system: ThisGuest(), clock: SystemClock(), give: { meeting.give($0) })
   Task { for await value in meeting.served { await helper.serves(value) } }
   // Without it the bot has no hands here, and everything else goes on.
-  _ = meeting.stand()
+  if hands { _ = meeting.stand() }
   Thread.detachNewThread {
     HostLink.listen(on: LinkPort.helper) { end in Task { await helper.serve(end) } }
     // Without its link it is of no use.
@@ -30,6 +35,7 @@ if getuid() == 0 {
   }
   dispatchMain()
 } else {
+  guard hands else { exit(0) }
   let folder = DeskFolder()
   folder.prepare()
   let desk = DeskHelper(system: ThisDesk(), folder: folder)

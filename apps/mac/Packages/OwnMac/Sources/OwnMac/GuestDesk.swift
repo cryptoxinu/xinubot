@@ -70,6 +70,9 @@ import MacCore
   private var value: String?
 
   private var hands = Hands()
+  private var sight: InsideSight?
+  private var keyboard: InsideElement?
+  private var inputs = 0
   private var typing: Task<Void, Never>?
   /// Over which the helper types a text now that no key has.
   private var typingLine: InsideLine?
@@ -123,7 +126,15 @@ import MacCore
       let (before, cut) = (typing, cuts)
       typing = Task {
         await before?.value
-        done(await whileItsOwn(gen) { await play(act, unless: cut) })
+        let beforeInput = inputs
+        let answer = await whileItsOwn(gen) { await play(act, unless: cut) }
+        if case .refused = answer, inputs != beforeInput {
+          sight = nil
+          keyboard = nil
+          done(.refused(.unknown))
+        } else {
+          done(answer)
+        }
       }
     case .bot(let gen, let ask): Task { done(await whileItsOwn(gen) { await read(ask) }) }
     }
@@ -134,8 +145,10 @@ import MacCore
   func trust(_ value: String?) {
     guard value != self.value else { return }
     self.value = value
+    sight = nil
+    keyboard = nil
     turns += 1
-    typingLine?.close(.conflict)
+    release()
     closeFront()
     dropFiles()
     dropAsked()
@@ -146,6 +159,8 @@ import MacCore
 
   /// The processors are about to stand still, or the guest ends. What is held is let go before that.
   func rest() {
+    sight = nil
+    keyboard = nil
     turns += 1
     captures = [:]
     release()
@@ -344,9 +359,19 @@ import MacCore
       return .refused(error)
     }
     hands = next
-    for (index, step) in steps.enumerated() {
+    var sent = 0
+    for step in steps {
       screen.take(step)
-      guard index % Self.stepsAtOnce == Self.stepsAtOnce - 1 else { continue }
+      inputs += 1
+      sent += 1
+      guard sent >= Self.stepsAtOnce else { continue }
+      // Text strokes have no entry in hands.release(). Yield only with both the letter and Shift up.
+      switch step {
+      case .key(_, false, _, let flags) where flags.isEmpty: break
+      case .modifier(_, let flags) where flags.isEmpty: break
+      default: continue
+      }
+      sent = 0
       try? await clock.sleep(seconds: Self.stepPause)
       // Whoever let go of everything meanwhile has cut this text short.
       guard cut == cuts else { return .refused(.conflict) }
@@ -368,7 +393,16 @@ import MacCore
     guard let line else { return .refused(.unsupported) }
     typingLine = line
     defer { if typingLine === line { typingLine = nil } }
-    return Self.answer(await line.ask(.type(text), within: seconds(until: until)))
+    var part = text[...]
+    while !part.isEmpty {
+      guard cut == cuts else { return .refused(.conflict) }
+      let piece = part.prefix(512)
+      inputs += 1
+      let result = Self.answer(await line.ask(.type(String(piece)), within: Self.insideWithin))
+      guard result == .done else { return result }
+      part = part[piece.endIndex...]
+    }
+    return .done
   }
 
   /// First the keys go up, then whoever types inside is stopped.
@@ -389,6 +423,8 @@ import MacCore
     release()
     if isFrozen {
       turns += 1
+      sight = nil
+      keyboard = nil
       dropFiles()
       dropAsked()
     }
@@ -411,33 +447,94 @@ import MacCore
 
   private func read(_ ask: BotAsk) async -> DeskAnswer {
     switch ask {
-    case .sight: await inside(.sight)
-    case .programs: await inside(.programs)
-    case .launch(let id): await inside(.launch(id: id))
-    case .act: .refused(.invalid)
+    case .sight:
+      let answer = await inside(.sight)
+      if case .says(.sight(let now)) = answer {
+        sight = now
+        keyboard = now.elements.first { $0.states.contains(.focused) }
+      }
+      return answer
+    case .programs: return await inside(.programs)
+    case .launch(let id):
+      sight = nil
+      keyboard = nil
+      return await inside(.launch(id: id))
+    case .act: return .refused(.invalid)
     }
+  }
+
+  private func under(_ x: Double, _ y: Double) async -> InsideAim? {
+    guard let sight, let app = sight.app,
+      case .says(.aimed(let now)) = await inside(.under(x: x, y: y)),
+      now.app == app.name, now.window == sight.window
+    else { return nil }
+    let expected = sight.elements.filter {
+      x >= $0.x && y >= $0.y && x <= $0.x + $0.width && y <= $0.y + $0.height
+    }.min { $0.width * $0.height < $1.width * $1.height }
+    guard let expected, var hit = now.element else { return nil }
+    hit.depth = expected.depth
+    guard hit == expected else { return nil }
+    return InsideAim(element: expected, app: now.app, window: now.window)
+  }
+
+  private func focused(_ expected: InsideElement, typing: Bool) async -> Bool {
+    guard let sight,
+      case .says(.aimed(let now)) = await inside(.aim(sight: sight.number, ref: expected.ref)),
+      now.app == sight.app?.name, now.window == sight.window,
+      let item = now.element, item.label == expected.label, item.role == expected.role,
+      item.states.contains(.focused), !item.states.contains(.secret),
+      !item.states.contains(.disabled)
+    else { return false }
+    return !typing || item.states.contains(.editable)
   }
 
   /// Looks up the target once more, and then does it with the hands that the owner has too.
   private func play(_ act: BotAct, unless cut: Int) async -> DeskAnswer {
     guard cut == cuts else { return .refused(.conflict) }
     guard open() != nil else { return .refused(.unsupported) }
+    if let number = act.sight, number != sight?.number { return .refused(.conflict) }
     var aim: InsideAim?
-    if let target = act.target {
-      let answer = await inside(Self.ask(for: target))
+    switch act.target {
+    case .element(let named):
+      let answer = await inside(.aim(sight: named.sight, ref: named.ref))
       guard cut == cuts else { return .refused(.conflict) }
       guard case .says(.aimed(let found)) = answer else { return answer }
-      if case .element(let named) = target {
-        guard let now = found.element, now.role == named.role, now.label == named.label else {
+      guard let now = found.element, now.role == named.role, now.label == named.label else {
+        return .refused(.conflict)
+      }
+      if let sight {
+        guard named.sight == sight.number, found.app == sight.app?.name,
+          found.window == sight.window
+        else {
           return .refused(.conflict)
+        }
+        switch act.doing {
+        case .keys: break
+        default:
+          guard let point = act.place(as: found, on: Self.size),
+            let hit = await under(point.x, point.y), hit.element?.ref == named.ref
+          else { return .refused(.conflict) }
         }
       }
       aim = found
+    case .point(let x, let y):
+      guard let found = await under(x, y) else { return .refused(.conflict) }
+      aim = found
+    case nil: break
     }
-    if case .text = act.doing {
-      // A password is the owner's to type, also where only the keyboard says that it goes into such a field.
-      if aim?.element?.states.contains(.secret) == true { return .refused(.secret) }
+    let field = aim?.element ?? keyboard
+    switch act.doing {
+    case .drag(let x, let y):
+      guard await under(x, y) != nil else { return .refused(.conflict) }
+    case .text:
+      if field?.states.contains(.secret) == true { return .refused(.secret) }
       if aim == nil, await inFront().isSecret == true { return .refused(.secret) }
+      guard let field, field.states.contains(.editable), !field.states.contains(.disabled) else {
+        return .refused(.conflict)
+      }
+    case .keys:
+      guard let field, await focused(field, typing: false) else { return .refused(.conflict) }
+    default: break
     }
     let touches: [Touch]
     do { touches = try act.touches(at: act.place(as: aim, on: Self.size)) } catch {
@@ -446,6 +543,20 @@ import MacCore
     for (index, touch) in touches.enumerated() {
       if index > 0 { try? await clock.sleep(seconds: Self.touchPause) }
       guard cut == cuts else { return .refused(.conflict) }
+      if case .text = act.doing {
+        let check: Bool
+        switch touch {
+        case .key(_, true), .text: check = true
+        default: check = false
+        }
+        if check {
+          guard let field, await focused(field, typing: true), cut == cuts else {
+            if cut == cuts { release() }
+            return .refused(.conflict)
+          }
+          keyboard = field
+        }
+      }
       let answer = await play(touch, unless: cut)
       guard answer == .done else {
         if cut == cuts { release() }
@@ -453,13 +564,6 @@ import MacCore
       }
     }
     return aim.map { .says(.aimed($0)) } ?? .done
-  }
-
-  private static func ask(for target: BotAct.Target) -> InsideAsk {
-    switch target {
-    case .element(let one): .aim(sight: one.sight, ref: one.ref)
-    case .point(let x, let y): .under(x: x, y: y)
-    }
   }
 
   // MARK: What only a program inside can do

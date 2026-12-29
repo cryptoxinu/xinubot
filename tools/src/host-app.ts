@@ -27,6 +27,7 @@ import {
   schemaIn,
   sha256,
 } from './host-contents.ts';
+import { MAC_HANDS } from '../../daemon/src/desk/hands-open.ts';
 import { ROOT, isMain } from './lib.ts';
 import { publicSymbolProblems } from './public-symbols.ts';
 import { nameOf, safetyOf, toldBefore, wordsOf } from './release/notes.ts';
@@ -112,6 +113,11 @@ export function nameApp(app: string, o: Identity): void {
 
 /** The daemon, its runtime, the embedder and all files that they read, and nothing that was there before. */
 export function placeDaemon(app: string, from: Parts): void {
+  const install = readFileSync(join(ROOT, 'apps/mac/GuestKit/install.sh'), 'utf8');
+  writeFileSync(
+    join(app, 'Contents/Resources/GuestKit/install.sh'),
+    MAC_HANDS.open ? install.replace(/^hands=off$/m, 'hands=on') : install,
+  );
   const folder = daemonFolder(app);
   rmSync(folder, { recursive: true, force: true });
   for (const [place, file] of daemonParts(from)) {

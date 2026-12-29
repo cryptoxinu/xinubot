@@ -272,7 +272,11 @@ export function withoutWait(out: Outcome): Outcome {
 
 /** What the engine knows a wait by. */
 export const refOf = (stepId: string, w: ToolWait): string =>
-  w.needs === 'draft_review' ? w.draftId : ((w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
+  w.needs === 'limit' && w.shown === 'mac_room'
+    ? `mac_room:${stepId}`
+    : w.needs === 'draft_review'
+      ? w.draftId
+      : ((w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
 
 export const called = (stepId: string, r: StoredResult): Called => ({
   ...{ stepId, isError: r.isError, origin: r.origin, labels: r.labels },

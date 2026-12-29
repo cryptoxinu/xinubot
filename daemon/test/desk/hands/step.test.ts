@@ -13,7 +13,13 @@ const seen = (...things: VmElement[]): Seen => {
 };
 const WINDOW = seen(
   thing('button', 'Send', { x: 10, y: 10 }),
-  thing('text area', 'Body', { y: 60, width: 400, height: 300, states: ['focused'], value: 'Hello' }),
+  thing('text area', 'Body', {
+    y: 60,
+    width: 400,
+    height: 300,
+    states: ['focused', 'editable'],
+    value: 'Hello',
+  }),
   thing('checkbox', 'Copy to me', { y: 400 }),
 );
 const acts = (a: ActArgs) => stepOf(WINDOW, a).acts;
@@ -39,7 +45,7 @@ test('hands.step: a step names the thing as it was seen, and a ref of an earlier
 
 test('hands.step: only what could do something at once is looked at more closely', () => {
   assert.equal(presses({ step: 'click', ref: '7.1' }), true);
-  assert.equal(presses({ step: 'click', ref: '7.3' }), false);
+  assert.equal(presses({ step: 'click', ref: '7.3' }), true);
   assert.equal(presses({ step: 'click', x: 1400, y: 800 }), true, 'nobody can say what lies there');
   assert.equal(presses({ step: 'keys', keys: 'cmd+enter' }), true);
   assert.equal(presses({ step: 'keys', keys: 'shift+tab' }), false);
@@ -48,7 +54,7 @@ test('hands.step: only what could do something at once is looked at more closely
 
 test('hands.type: a line break never sends, and paragraphs press Return between them', () => {
   assert.deepEqual(acts({ step: 'type', text: 'a\nb' }), [{ kind: 'text', text: 'a\nb' }]);
-  assert.equal(presses({ step: 'type', text: 'a\nb' }), false);
+  assert.equal(presses({ step: 'type', text: 'a\nb' }), true);
   assert.deepEqual(acts({ step: 'type', text: 'a\n\nb', paragraphs: true, replace: true }), [
     { kind: 'text', text: 'a', replace: true },
     { kind: 'keys', keys: ['Enter'] },
@@ -62,7 +68,7 @@ test('hands.sight: the outline has a ref for each thing, says where the owner po
   const { sight } = WINDOW;
   const text = outlineOf(sight, { at: { x: 200, y: 200 } });
   assert.match(text, /- button "Send" \[7\.1\]/);
-  assert.match(text, /"Body" \[7\.2\] \(focused\): Hello <- the place that was asked for/);
+  assert.match(text, /"Body" \[7\.2\] \(focused, editable\): Hello <- the place that was asked for/);
   assert.equal(under(sight, { x: 1400, y: 890 }), null);
   assert.deepEqual([saysLittle(sight), saysLittle(seen(thing('group', 'Canvas')).sight)], [false, true]);
   const long = seen(...Array.from({ length: 900 }, (_, i) => thing('row', `Row number ${i}`, { y: i * 20 })));

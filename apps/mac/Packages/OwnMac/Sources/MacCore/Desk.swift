@@ -56,6 +56,7 @@ public enum Touch: Codable, Equatable, Sendable {
 /// Why something was not done.
 public enum DeskFault: String, Codable, Error, Sendable {
   case unsupported, conflict, invalid, timeout, failed
+  case unknown = "outcome_unknown"
   case notFound = "not_found"
   /// macOS inside does not let our helper read windows yet: the owner turns that on once.
   case permission

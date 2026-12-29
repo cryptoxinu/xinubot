@@ -56,6 +56,26 @@ export function digestOf(s: VmSight, picture: Uint8Array | null): string {
   return hash.digest('hex');
 }
 
+/** Bind a decision to all the controls, values, positions and states. Only the look number changes on a reread. */
+export function viewOf(s: VmSight): string {
+  const elements = s.elements.map((e) => [
+    e.ref,
+    e.role,
+    e.label,
+    e.value,
+    e.states,
+    e.depth,
+    e.x,
+    e.y,
+    e.width,
+    e.height,
+  ]);
+  const app = [s.app?.id, s.app?.name, s.app?.running];
+  return createHash('sha256')
+    .update(JSON.stringify([app, s.window, elements, s.cut]))
+    .digest('hex');
+}
+
 /** `12.4`: the fourth thing of the twelfth look. */
 export const refOf = (s: VmSight, e: VmElement): string => `${s.number}.${e.ref}`;
 

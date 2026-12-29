@@ -84,6 +84,8 @@ export interface Tool {
   /** The vendor's own form of this tool, for the providers that have one. */
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
+  /** Acquire a resource before dispatch, while a temporary shortage can still park the call safely. */
+  ready?(op: string, ctx: ToolContext): Promise<void>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
   /**
    * Subject, target, account, risks. A tool without it cannot have an external effect. It throws `CannotDo` for a call that

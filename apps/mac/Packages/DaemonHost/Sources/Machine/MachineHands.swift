@@ -26,7 +26,9 @@ extension MachineKeeper {
       return .object(["ok": .bool(true)])
     case .vmAct:
       let p = try fromJSON(VmActParams.self, params)
-      let act = BotAct(target: try p.target.map(BotAct.Target.init), doing: try .init(p.act))
+      let act = BotAct(
+        target: try p.target.map(BotAct.Target.init), doing: try .init(p.act),
+        sight: p.target?.sight)
       switch try await ask(.bot(gen: p.gen, ask: .act(act)), p.attempt) {
       case .aimed(let aim): return try jsonValue(VmAimed(aim))
       case .done: return try jsonValue(VmAimed(window: ""))

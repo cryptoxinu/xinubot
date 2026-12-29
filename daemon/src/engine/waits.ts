@@ -23,6 +23,9 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // While the owner has the computer nothing else counts: not a message, not a card, not a time.
   if (w.needs === 'owner_takeover')
     return storedInputs(t, run.id).some((i) => i.kind === 'handed_back' && i.past !== true) ? 'answer' : null;
+  // A resource retry uses no budget and asks no question. Only its own timer wakes it.
+  if (w.needs === 'limit' && w.ref.startsWith('mac_room:'))
+    return w.until !== null && w.until <= e.clock.now() ? 'limit' : null;
   if (isAskedToGoOn(t, w)) return goOnEnd(t, run);
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
