@@ -2470,7 +2470,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "read_codes" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "i_know_them" | "read_codes" | "unknown";
 
 export interface NoticeCard {
   code: string;
@@ -3903,6 +3903,7 @@ export interface PinAnswer {
 
 /** `idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
 export interface LockAnswer {
+  rev: number;
   isOn: boolean;
   idleMinutes: number;
   pausesStanding: boolean;
@@ -3951,7 +3952,7 @@ export interface Attempt {
   deviceId?: DeviceId;
   done: string;
   count: number;
-  next: ("block" | "unblock" | "revoke" | "change_pin" | "stop" | "unknown")[];
+  next: ("block" | "unblock" | "i_know_them" | "i_do_not_know_them" | "revoke" | "change_pin" | "stop" | "unknown")[];
 }
 
 export interface AttemptsAnswer {
@@ -3961,6 +3962,12 @@ export interface AttemptsAnswer {
 export interface BlockRequest {
   clientOpId: ClientOpId;
   blocked: boolean;
+}
+
+/** Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702). */
+export interface KnownRequest {
+  clientOpId: ClientOpId;
+  known: boolean;
 }
 
 /** Face ID or Touch ID was refused on this device, `requestId` when it was for that request. */
@@ -9823,6 +9830,7 @@ export interface ReceivedTypes {
   "Attempt": Attempt;
   "AttemptsAnswer": AttemptsAnswer;
   "BlockRequest": BlockRequest;
+  "KnownRequest": KnownRequest;
   "FaceFailedRequest": FaceFailedRequest;
   "MessageRequest": MessageRequest;
   "ViewQuery": ViewQuery;

@@ -510,7 +510,10 @@ extension Store {
   }
 
   public func discard(_ id: String) async throws {
-    try await db.write { try removeWaiting(where: "client_op_id = ?", [id], $0) }
+    try await db.write {
+      try removeWaiting(
+        where: "client_op_id = ? AND state NOT IN ('sending', 'accepted')", [id], $0)
+    }
   }
 
   /// Takes a message back that no try has begun to send, and puts it into the composer in the same step, before what is

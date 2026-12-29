@@ -1,4 +1,5 @@
 import Look
+import Observation
 import SwiftUI
 import XinuCards
 import XinuCompat
@@ -21,18 +22,28 @@ enum LockSurface: Surface {
 }
 
 struct LockPage: View {
-  let workspace: Workspace
   let stage: Stage
-  @State private var lock: LockAnswer?
-  @State private var problem: String?
-  @State private var isBusy = false
+  @State private var model: LockSettingsModel
+  private var workspace: Workspace { model.workspace }
+  private var lock: LockAnswer? { model.lock }
+  private var canChange: Bool { model.canChange }
+
+  init(workspace: Workspace, stage: Stage) {
+    self.stage = stage
+    _model = State(initialValue: LockSettingsModel(workspace))
+  }
 
   var body: some View {
     SidePage("Lock", id: "app_lock") {
       VStack(alignment: .leading, spacing: 0) {
         head
-        if let problem {
+        if let problem = model.problem {
           note(problem, Tint.danger).accessibilityIdentifier("app_lock.problem")
+        }
+        if let retry = model.retry {
+          WordButton(title(retry), .ink, id: "app_lock.retry") { set(retry) }
+            .padding(.horizontal, Space.page)
+            .disabled(!canChange)
         }
         if let hint, lock != nil { note(hint, Tint.text2) }
         if let lock {
@@ -51,7 +62,7 @@ struct LockPage: View {
         .disabled(!canChange)
       }
     }
-    .rereads(workspace, stage) { await read() }
+    .rereads(workspace, stage) { await model.read() }
   }
 
   @ViewBuilder private var head: some View {
@@ -67,7 +78,7 @@ struct LockPage: View {
         ))
     } else {
       Hero(
-        .app, state: .waiting, title: Text(problem == nil ? "One moment" : "No answer"),
+        .app, state: .waiting, title: Text(model.problem == nil ? "One moment" : "No answer"),
         line: Text("Your Mac says how the lock is set."))
     }
   }
@@ -181,35 +192,75 @@ struct LockPage: View {
 
   // MARK: Acting
 
-  private var canChange: Bool { workspace.canApprove && workspace.link.isLive && !isBusy }
   private var hint: String? { workspace.approving.hint.map { String(localized: $0) } }
 
-  private func read() async {
-    do {
-      lock = try await workspace.readLock()
-      problem = nil
-    } catch is CancellationError {} catch { problem = Words.problem(error) }
+  private func title(_ change: LockChange) -> LocalizedStringKey {
+    switch change {
+    case .enabled(let on): on ? "Turn the lock on" : "Turn the lock off"
+    case .idle(let minutes): "Set the wait to \(LockWords.idle(minutes))"
+    case .pauseRoutines(let pause): pause ? "Pause routines while closed" : "Keep routines running"
+    }
   }
 
   private func set(_ change: LockChange) {
-    guard lock != nil, canChange else { return }
+    Task { await model.set(change) }
+  }
+}
+
+@MainActor @Observable
+final class LockSettingsModel {
+  let workspace: Workspace
+  private(set) var lock: LockAnswer?
+  private(set) var problem: String?
+  private(set) var retry: LockChange?
+  private var isBusy = false
+  var canChange: Bool { workspace.canApprove && workspace.link.isLive && !isBusy }
+
+  init(_ workspace: Workspace) { self.workspace = workspace }
+
+  func read() async {
+    do {
+      let latest = try await workspace.readLock()
+      if let lock, latest.rev < lock.rev { return }
+      lock = latest
+      problem = retry == nil ? nil : "The lock settings changed on another device."
+    } catch is CancellationError {} catch { problem = Words.problem(error) }
+  }
+
+  func set(_ change: LockChange) async {
+    guard let shown = lock, canChange else { return }
     isBusy = true
+    defer { isBusy = false }
     let reason: String
     switch change {
     case .enabled(let on): reason = on ? "Turn the lock on" : "Turn the lock off"
     case .idle, .pauseRoutines: reason = "Change the lock"
     }
-    Task {
-      defer { isBusy = false }
-      do {
-        self.lock = try await workspace.setLock(change, reason: reason)
-        problem = nil
-      } catch WorkspaceError.notSigned {
-        // A closed Face ID changes nothing.
-      } catch WorkspaceError.askedNoLonger {
-        await read()
-        problem = "The settings changed on another device. Check them and try again."
-      } catch { problem = Words.problem(error) }
-    }
+    do {
+      lock = try await workspace.setLock(change, shown: shown, reason: reason)
+      retry = nil
+      problem = nil
+    } catch WorkspaceError.notSigned {
+      // A closed Face ID changes nothing.
+    } catch WorkspaceError.askedNoLonger {
+      retry = change
+      await read()
+    } catch DaemonError.refused(let body) where body.code == .conflict {
+      retry = change
+      // The reply has the new settings even if the connection goes away before the next read.
+      if var latest = lock, let details = body.details,
+        case .integer(let rev) = details["rev"], rev > latest.rev,
+        case .bool(let on) = details["isOn"],
+        case .integer(let minutes) = details["idleMinutes"], (1...240).contains(minutes),
+        case .bool(let pauses) = details["pausesStanding"]
+      {
+        latest.rev = Int(rev)
+        latest.isOn = on
+        latest.idleMinutes = Int(minutes)
+        latest.pausesStanding = pauses
+        lock = latest
+      }
+      await read()
+    } catch { problem = Words.problem(error) }
   }
 }

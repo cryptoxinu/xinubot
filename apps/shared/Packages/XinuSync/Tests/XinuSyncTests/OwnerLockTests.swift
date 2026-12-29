@@ -401,8 +401,9 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
-  /// The owner does not want to open it. The bot gets the words all the same.
-  @Test func whatWaitsCanGoWithoutAProof() async throws {
+  @Test(arguments: [true, false]) func whatWaitsCanBeDeletedOrGoWithoutAProof(delete: Bool)
+    async throws
+  {
     let device = try await phone()
     device.vault.state.withLock { $0.looksEndAtOnce = true }
     let workspace = try await device.open()
@@ -414,9 +415,17 @@ private let route = "/threads/\(thread)/messages"
       try await workspace.store.outbox().map(\.waitsForOwner) == [true]
     }
     let waiting = try #require(try await workspace.store.outbox().first)
-    try await workspace.sendUnproved(waiting.id)
-    try await arrives(["one"], workspace)
-    #expect(await proofs == ["closed:app"])
+    if delete {
+      try await workspace.outbox.discard(waiting.id)
+      device.vault.state.withLock { $0.nextPrompt = .accept }
+      try await order("two", workspace)
+      try await arrives(["two"], workspace)
+      #expect(await proofs.count == 1)
+    } else {
+      try await workspace.sendUnproved(waiting.id)
+      try await arrives(["one"], workspace)
+      #expect(await proofs == ["closed:app"])
+    }
     await workspace.close()
   }
 
@@ -696,6 +705,29 @@ private let route = "/threads/\(thread)/messages"
     let tried = try #require(try await workspace.attempts().first)
     try await workspace.block(tried, true)
     #expect(try await workspace.attempts().first?.next == [.unblock])
+    await workspace.close()
+  }
+
+  @Test func whoTriedCanBeRecognizedAndTheChoiceUndone() async throws {
+    let device = try await phone {
+      $0.attempts = [
+        Attempt(
+          id: "att_1", at: 1, way: .mail, kind: .lookAlike, who: "Somebody", done: "Nothing.",
+          count: 1, next: [.iKnowThem, .block])
+      ]
+    }
+    let workspace = try await device.open()
+    let tried = try #require(try await workspace.attempts().first)
+    try await workspace.setKnown(tried, true)
+    let known = try #require(try await workspace.attempts().first)
+    #expect(known.next == [.iDoNotKnowThem, .block])
+    try await workspace.setKnown(known, false)
+    #expect(try await workspace.attempts().first?.next == tried.next)
+    let posts = await daemon.seen.filter {
+      $0.method == "POST" && $0.path == "/lock/attempts/att_1/known"
+    }
+    let choices = try posts.map { try JSONDecoder().decode(KnownRequest.self, from: $0.body) }
+    #expect(choices.map(\.known) == [true, false])
     await workspace.close()
   }
 

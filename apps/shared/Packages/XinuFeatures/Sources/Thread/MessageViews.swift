@@ -234,6 +234,11 @@ struct WaitingMessage: View {
         }
         if item.state == .queued {
           Button("Take back", systemImage: "arrow.uturn.backward", action: takeBack)
+          if item.waitsForOwner {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+              act { try await outbox.discard(item.id) }
+            }
+          }
         }
       }
       if let words {

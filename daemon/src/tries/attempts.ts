@@ -153,7 +153,12 @@ export class Attempts implements OwnerAttempts {
   }
 
   /** One sentence for the last, and how many there were since the owner looked. */
-  #tell(t: Tx, id: string, { who, kind, way, asked, done, line, address }: Tried, count: number): void {
+  #tell(
+    t: Tx,
+    id: string,
+    { who, kind, way, asked, done, line, address, account }: Tried,
+    count: number,
+  ): void {
     const open = t
       .prepare(
         `SELECT created_at FROM cards WHERE kind = 'notice' AND state = 'open'
@@ -176,6 +181,7 @@ export class Attempts implements OwnerAttempts {
     const text = `${first}${more} “Who tried” shows it all, and what you can do.`;
     const isIn = address === undefined || !this.isBlocked(t, way, address);
     tell(t, this.#h, 'who_tried', text, {
+      from: account === undefined ? [] : [account],
       ...{ id, ...(address === undefined ? {} : { button: isIn ? BLOCK : UNBLOCK }) },
     });
   }

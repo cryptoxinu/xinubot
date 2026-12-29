@@ -10,6 +10,8 @@ import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { PROTECTION } from '../protection/open.ts';
+import { likeKnown } from '../protection/who-writes.ts';
 import { OUTSIDE } from '../tools/labels.ts';
 import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
@@ -166,6 +168,18 @@ function receiversOf(r: Reader, a: Action): Receiver[] {
 const shown = ({ handle, fields }: Receiver): string =>
   fields.length === 0 ? visible(handle) : `${visible(handle)} (${fields.join(', ')})`;
 
+/** A new address that looks like one the owner knows stands beside that one. */
+function takenFor(r: Reader, a: Action, strangers: readonly Receiver[]): string[] {
+  const space = findRun(r, a.runId)?.space;
+  if (space === undefined || !PROTECTION.open) return [];
+  return strangers.flatMap((x) => {
+    const like = likeKnown(r, space, x.handle);
+    return like === null
+      ? []
+      : [`${visible(x.handle)} looks like ${visible(like)}, whom you know, and it is another address.`];
+  });
+}
+
 /** Those to whom nothing was ever sent stand first and are never cut (SEC-036). */
 function peopleIn(receivers: readonly Receiver[]): string[] {
   const strangers = receivers.filter((x) => x.isNew);
@@ -258,6 +272,7 @@ export function wordsFor(
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
+      ...takenFor(r, a, strangers),
       ...(o.text === null || isErrand || kept !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),

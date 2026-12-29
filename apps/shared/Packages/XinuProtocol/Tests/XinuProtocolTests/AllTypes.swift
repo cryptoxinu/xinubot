@@ -677,6 +677,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "Attempt": Attempt.self,
   "AttemptsAnswer": AttemptsAnswer.self,
   "BlockRequest": BlockRequest.self,
+  "KnownRequest": KnownRequest.self,
   "FaceFailedRequest": FaceFailedRequest.self,
   "MessageRequest": MessageRequest.self,
   "ViewQuery": ViewQuery.self,

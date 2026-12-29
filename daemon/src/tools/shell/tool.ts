@@ -325,7 +325,7 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
       },
       strangers: {
         kind: 'not_built',
-        what: 'Xinu Bot does not run the code of others on this Mac before it has containers.',
+        what: 'Xinu Bot does not start what comes from outside as it is before it has containers. What a command itself makes runs only in the closed sandbox.',
         nearest: 'It reads that code and writes what is needed itself.',
         lane: 'L31',
       },

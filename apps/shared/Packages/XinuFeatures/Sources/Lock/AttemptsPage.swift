@@ -136,7 +136,13 @@ struct AttemptsPage: View {
 
   /// This device is the one that the owner holds now, so it is not offered to be removed from here.
   @ViewBuilder private func acts(_ attempt: Attempt) -> some View {
-    HStack(spacing: Space.l) {
+    Sentence(gap: Space.l, line: 0) {
+      if attempt.next.contains(.iKnowThem) {
+        WordButton("I know them", .ink, id: "attempts.known") { known(attempt, true) }
+      }
+      if attempt.next.contains(.iDoNotKnowThem) {
+        WordButton("I don’t know them", .ink, id: "attempts.unknown") { known(attempt, false) }
+      }
       if attempt.next.contains(.block) {
         WordButton("Block", .danger, id: "attempts.block") { block(attempt, true) }
       }
@@ -182,6 +188,13 @@ struct AttemptsPage: View {
   private func block(_ attempt: Attempt, _ isBlocked: Bool) {
     act(attempt.id) {
       try await workspace.block(attempt, isBlocked)
+      attempts = try await workspace.attempts()
+    }
+  }
+
+  private func known(_ attempt: Attempt, _ isKnown: Bool) {
+    act(attempt.id) {
+      try await workspace.setKnown(attempt, isKnown)
       attempts = try await workspace.attempts()
     }
   }

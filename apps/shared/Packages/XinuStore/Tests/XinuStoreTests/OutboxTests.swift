@@ -77,6 +77,9 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     try await store.ownerIsHere()
     let again = try #require(try await store.nextToSend(at: 4))
     #expect(again.id == first.id && !again.waitsForOwner)
+    // A menu left open on the waiting message cannot take it out from under the sender.
+    try await store.discard(first.id)
+    #expect(try await store.outbox().first?.state == .sending)
     try await store.settle(again.id, .accepted)
     #expect(try await store.nextToSend(at: 5)?.id == later)
   }

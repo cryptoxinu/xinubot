@@ -79,6 +79,26 @@ cloudTest('imap.search: by each field, over the mailboxes that are read', async 
 });
 
 cloudTest(
+  'imap.checked: that a check failed is told where the mail itself says so, and nobody is proved',
+  async ({ x, box }, id) => {
+    const at = x.clock.now() - DAY;
+    const result = (said: string): [string, string][] => [
+      ['Authentication-Results', `mx.mail.example; dmarc=${said} header.from=firm.example`],
+    ];
+    box.put({ subject: 'Failed', at, headers: result('fail') });
+    // Whoever sends a mail can write this line, too.
+    box.put({ subject: 'Passed', at, headers: result('pass') });
+    box.put({ subject: 'Unsaid', at });
+    const w = await x.atWork();
+    for (const [subject, proved] of Object.entries({ Failed: 'fail', Passed: 'none', Unsaid: 'none' })) {
+      const [m] = mailsOf(await x.tool(w, 'search', { account: id, query: { subject } }));
+      const one = await x.tool(w, 'read', { ref: refOf(m) });
+      assert.equal((factsOf(one)['mail'] as JsonObject)['senderProved'], proved, subject);
+    }
+  },
+);
+
+cloudTest(
   'imap.thread: a mail, its thread over two mailboxes, and its files',
   async ({ x, box, imap }, id) => {
     const now = x.clock.now();

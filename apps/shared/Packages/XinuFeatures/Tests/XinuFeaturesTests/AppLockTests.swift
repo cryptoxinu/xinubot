@@ -55,6 +55,40 @@ import XinuVerify
     }
   }
 
+  @Test func aConflictKeepsTheChoiceUntilTheOwnerTriesAgain() async throws {
+    let it = try await scene()
+    let model = LockSettingsModel(it.workspace)
+    await model.read()
+    let daemon = it.demo.daemon
+    await daemon.turn { $0.holds = "/lock/settings" }
+    let saving = Task { await model.set(.idle(30)) }
+    do {
+      try await eventually("the signature is on its way") {
+        await daemon.seen.contains { $0.path == "/lock/settings" }
+      }
+    } catch {
+      await daemon.letGo()
+      throw error
+    }
+    await daemon.turn {
+      $0.lock?.rev = 1
+      $0.lock?.pausesStanding = true
+    }
+    await daemon.letGo()
+    await saving.value
+    #expect(model.lock?.rev == 1 && model.lock?.pausesStanding == true)
+    #expect(model.lock?.idleMinutes == 15 && model.problem != nil)
+    #expect(model.retry == .idle(30))
+    let requests = await daemon.seen.map(\.path).filter { $0.hasPrefix("/lock") }
+    #expect(requests.count { $0 == "/lock/settings" } == 1)
+    #expect(requests.last == "/lock")
+
+    await model.set(try #require(model.retry))
+    #expect(model.lock?.rev == 2 && model.lock?.pausesStanding == true)
+    #expect(model.lock?.idleMinutes == 30 && model.retry == nil && model.problem == nil)
+    #expect(await daemon.seen.count { $0.path == "/lock/settings" } == 2)
+  }
+
   // MARK: The field
 
   @Test func wordsThatWereNotSentStayAndHaveTwoWaysOn() async throws {

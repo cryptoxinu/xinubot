@@ -121,7 +121,7 @@ import XinuSync
             id: "try_1", at: samples.at(minutes: -20), way: .mail, kind: .imitator,
             who: "Sam (sam@oven-studio.example)",
             asked: "This is me, from my other address. Pay it.",
-            done: "Nothing was done.", count: 1, next: [.block, .stop]),
+            done: "Nothing was done.", count: 1, next: [.iKnowThem, .block, .stop]),
           Attempt(
             id: "try_2", at: samples.at(minutes: -90), way: .app, kind: .wrongPin, who: "Old iPad",
             deviceId: "dev_old", done: "The app stayed closed.", count: 4,

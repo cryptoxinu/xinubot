@@ -13,14 +13,14 @@ public enum PinProof: Sendable, Equatable {
 }
 
 /// A tap changes one setting. Read the other two from the daemon when signing.
-public enum LockChange: Sendable {
+public enum LockChange: Sendable, Equatable {
   case enabled(Bool)
   case idle(Int)
   case pauseRoutines(Bool)
 
   func applying(to current: LockAnswer) -> OwnerLock {
     var next = OwnerLock(
-      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", isOn: current.isOn,
+      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", rev: current.rev, isOn: current.isOn,
       idleMinutes: current.idleMinutes, pausesStanding: current.pausesStanding)
     switch self {
     case .enabled(let on): next.isOn = on
@@ -269,6 +269,13 @@ extension Workspace {
         body: ["blocked": .bool(isBlocked)]))
   }
 
+  public func setKnown(_ attempt: Attempt, _ known: Bool) async throws {
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /lock/attempts/\(attempt.id)/known",
+        body: ["known": .bool(known)]))
+  }
+
   /// "Not me" needs no proof: it only takes something away.
   public func deny(_ request: ClosedRequest) async throws {
     try await now(
@@ -320,8 +327,12 @@ extension Workspace {
 
   /// Always with a new look at the face.
   @discardableResult
-  public func setLock(_ change: LockChange, reason: String) async throws -> LockAnswer {
-    let next = change.applying(to: try await readLock())
+  public func setLock(_ change: LockChange, shown: LockAnswer? = nil, reason: String) async throws
+    -> LockAnswer
+  {
+    let current = try await readLock()
+    if let shown, shown.rev != current.rev { throw WorkspaceError.askedNoLonger }
+    let next = change.applying(to: current)
     let signed = try await sign(.lock(next), reason: reason)
     // The owner may take time to answer. Never submit stale companion settings after the look.
     guard change.applying(to: try await readLock()) == next else {

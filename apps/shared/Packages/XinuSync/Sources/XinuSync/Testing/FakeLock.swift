@@ -6,6 +6,7 @@
 
   /// The lock as `daemon/src/unlock` has it. Nil in `FakeDaemon.lock`: that daemon has none, as an older one.
   public struct FakeLock: Sendable {
+    public var rev = 0
     public var isOn = true
     public var idleMinutes = 15
     public var pausesStanding = false
@@ -80,7 +81,8 @@
       case nil:
         return try json(
           LockAnswer(
-            isOn: lock.isOn, idleMinutes: lock.idleMinutes, pausesStanding: lock.pausesStanding,
+            rev: lock.rev, isOn: lock.isOn, idleMinutes: lock.idleMinutes,
+            pausesStanding: lock.pausesStanding,
             hasPin: lock.pin != nil,
             pinRests: lock.wrongPins[device, default: 0] >= FakeLock.mostWrong,
             waitUntil: lock.waitUntil, harmless: Self.harmless, goesOn: Self.goesOn))
@@ -112,6 +114,16 @@
         guard case .lock(let new) = try owner(fields, [.lock], device) else {
           throw refusal(.approvalMismatch)
         }
+        if let lock, new.rev != lock.rev {
+          throw refusal(
+            .conflict,
+            [
+              "rev": .integer(Int64(lock.rev)), "isOn": .bool(lock.isOn),
+              "idleMinutes": .integer(Int64(lock.idleMinutes)),
+              "pausesStanding": .bool(lock.pausesStanding),
+            ])
+        }
+        lock?.rev += 1
         lock?.isOn = new.isOn
         lock?.idleMinutes = new.idleMinutes
         lock?.pausesStanding = new.pausesStanding
@@ -121,12 +133,22 @@
       case "requests" where words.count == 3:
         return try json(answer(words[2], read(ClosedAnswerRequest.self, body), device, op))
       case "attempts" where words.count == 4:
-        let blocked = try read(BlockRequest.self, body).blocked
         guard let at = lock?.attempts.firstIndex(where: { $0.id == words[2] }) else {
           throw refusal(.notFound)
         }
-        lock?.attempts[at].next = (lock?.attempts[at].next ?? []).map {
-          $0 == .block && blocked ? .unblock : $0 == .unblock && !blocked ? .block : $0
+        let next = lock?.attempts[at].next ?? []
+        switch words[3] {
+        case "known":
+          let known = try read(KnownRequest.self, body).known
+          lock?.attempts[at].next = next.map {
+            $0 == .iKnowThem || $0 == .iDoNotKnowThem ? (known ? .iDoNotKnowThem : .iKnowThem) : $0
+          }
+        case "block":
+          let blocked = try read(BlockRequest.self, body).blocked
+          lock?.attempts[at].next = next.map {
+            $0 == .block && blocked ? .unblock : $0 == .unblock && !blocked ? .block : $0
+          }
+        default: throw refusal(.notFound)
         }
       default: throw refusal(.notFound)
       }
