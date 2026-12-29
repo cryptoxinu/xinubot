@@ -20,7 +20,7 @@
 
     public init(
       _ permission: HomePermission = .always, answers: HomePermission = .always,
-      here: Here? = Here(lat: 51.5, lon: -0.14)
+      here: Here? = Here(lat: 51.5, lon: -0.14, accuracy: 40)
     ) {
       self.permission = permission
       self.answers = answers

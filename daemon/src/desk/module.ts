@@ -153,8 +153,11 @@ export function macModule(o: {
           else home.stop();
           if (facts !== null) sawOs(store(), h.clock, facts);
           // Keeping a guest ready asks for facts itself. Only a change needs another decision.
-          if (changed) ready.goOn();
-          else if (previous !== guestSpace) ready.look();
+          if (changed) {
+            // Making or resetting a guest is a new owner request after Shut Down.
+            if (hasGuest) life.wanted();
+            ready.goOn();
+          } else if (previous !== guestSpace) ready.look();
         },
         onState: () => source.look(),
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),

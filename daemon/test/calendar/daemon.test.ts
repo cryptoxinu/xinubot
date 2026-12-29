@@ -506,6 +506,53 @@ test('daemon.calendar_names: the phone reads where a name comes from and which o
   );
 });
 
+test('daemon.audience_moved: yes after an address changed hands asks again about its present holder', async (t) => {
+  const x = await played(t);
+  const { d, next } = x;
+  assert.equal(await d.host.need('voices'), 'ready');
+  await x.book('google', sam);
+  const people = d.host.port('people');
+  const ctx = { space: 'personal' };
+  const address = handleFrom('first@post.example');
+  const [first, second] = d.store.tx((tx) => {
+    const make = (mail: string) =>
+      people.ensure(tx, ctx, handleFrom(mail), 'Dana Reed', 'owner')?.entityId ?? assert.fail('nobody');
+    const one = make(address.value);
+    people.give(tx, one, handleFrom('other@post.example'));
+    return [one, make('second@post.example')] as const;
+  });
+  next.push(
+    () =>
+      use('contacts', 'set_audience_proposal', {
+        entityId: first,
+        audience: 'friend',
+        reason: 'The owner mentioned a friend',
+      }),
+    () => says('I have put it to you.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'Ask me about Dana Reed.'), 'succeeded');
+  const open = async (moved = false) => {
+    const all = (await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[];
+    const [one, ...more] = all.filter((p) => p['kind'] === 'audience' && p['state'] === 'open');
+    assert.deepEqual(more, []);
+    assert.ok(one, x.heard());
+    assert.match(one['diff'] as string, /Dana Reed, first@post\.example/);
+    if (moved) assert.match(one['diff'] as string, /now belongs to someone else/);
+    return one['id'] as string;
+  };
+  const yes = (id: string) => d.phone.change('POST', `/proposals/${id}/resolve`, { decision: 'accept' });
+  const answers = () =>
+    d.store.readTx((r) => [first, second].map((id) => people.get(r, ctx, id)?.audienceConfirmed));
+  const old = await open();
+  d.store.tx((tx) => people.give(tx, second, address));
+  await yes(old);
+  assert.deepEqual(answers(), [false, false]);
+  const fresh = await open(true);
+  assert.notEqual(fresh, old);
+  await yes(fresh);
+  assert.deepEqual(answers(), [false, true]);
+});
+
 test('daemon.calendar_audience: a bot suggests who somebody is, and it holds once the owner says yes', async (t) => {
   const x = await played(t);
   const { d, calendars, next } = x;
@@ -570,9 +617,14 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   next.push(
     () => use('contacts', 'search', { query: 'dana' }),
     () => suggests('family', { ownerWords: 'We are married' }),
+    // The second reader, who hears what the owner wrote and nothing of what the bot makes of it.
+    () => says(JSON.stringify({ states: true, words: 'We are married since May' })),
     () => says('Noted.'),
   );
   assert.equal(await d.ask(await d.thread(), 'Dana? We are married since May'), 'succeeded');
+  const reader = textOf(d.script.seen.at(-2));
+  assert.match(reader, /<owner_said>\s*Dana\? We are married since May\s*<\/owner_said>/);
+  assert.doesNotMatch(reader, /You said so/);
   assert.deepEqual(await dana(), ['family', true, 0], x.heard());
 
   // Taken back, the same question is open again, on a card that the owner can answer.

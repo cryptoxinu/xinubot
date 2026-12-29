@@ -364,6 +364,8 @@ export class MacLife {
     if (o.owner) {
       this.#p.onShutdown?.();
       this.#shutdowns++;
+      // Late facts may still update discovery, but an earlier reset cannot wake the guest now.
+      this.#pendingChange = null;
     }
     this.#copyNext = false;
     this.#cut(refuse('superseded', 'it was stopped'));

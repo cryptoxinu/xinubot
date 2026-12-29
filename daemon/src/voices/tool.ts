@@ -12,7 +12,7 @@ import { isOwners } from './drafts.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import type { Draft } from './types.ts';
-import { Ambiguous } from './who.ts';
+import { Ambiguous, withChosen } from './who.ts';
 import { isAsked } from './who-asks.ts';
 
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
@@ -163,14 +163,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
             'an address that the address book has no more is chosen in the app, and not on a command line',
           );
         if (one.isOld === true) tapped.push(one.handle);
-        args = {
-          ...args,
-          recipients: args.recipients.map((r) =>
-            r.entity === e.of.entity && r.handle === e.of.handle
-              ? { handle: one.handle, ...(r.kind === undefined ? {} : { kind: r.kind }) }
-              : r,
-          ),
-        };
+        args = { ...args, recipients: withChosen(args.recipients, e.of, one.handle) };
       }
     }
   }

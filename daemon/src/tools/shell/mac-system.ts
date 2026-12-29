@@ -14,11 +14,18 @@ const UID_ONLY = 4;
 const BSD_INFO = { flavor: 3, bytes: 136 };
 const TASK_INFO = { flavor: 4, bytes: 96 };
 const ZOMBIE = 5;
+/** The long form of a name, which can be empty, and the short one. */
+const NAMES = [
+  [64, 96],
+  [48, 64],
+] as const;
 /** The filter of the sandbox for the name of a service, and "write nothing into the log". */
 const SERVICE_NAME = 0x40000002;
 const MOST = 32_768;
 
 const text = (s: string): Buffer => Buffer.from(`${s}\0`);
+const nameIn = (info: Buffer): string =>
+  NAMES.map(([from, to]) => info.toString('utf8', from, to).split('\0')[0] ?? '').find(Boolean) ?? '';
 
 /**
  * The processes of this Mac, asked of the system itself. `mark` is a name that the sandbox of one job alone lets its
@@ -60,7 +67,7 @@ export function macSystem(mark: string): System {
     if (info.readUInt32LE(4) === ZOMBIE || info.readUInt32LE(20) !== uid) return null;
     call('proc_pidinfo', of, TASK_INFO.flavor, 0n, task, task.length);
     return {
-      ...{ pid: of, ppid: info.readUInt32LE(16) },
+      ...{ pid: of, ppid: info.readUInt32LE(16), name: nameIn(info) },
       started: `${info.readBigUInt64LE(120)}.${String(info.readBigUInt64LE(128)).padStart(6, '0')}`,
       memory: Number(task.readBigUInt64LE(8)),
       cpu: Number(task.readBigUInt64LE(16) + task.readBigUInt64LE(24)) / ticksInMs,

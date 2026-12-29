@@ -228,11 +228,16 @@ export class LocalServers {
     let credential: string | null = null;
     let child: ServerChild | null = null;
     let folders: FolderHold | null = null;
-    const clear = async (): Promise<void> => {
+    let cleared: Promise<void> | null = null;
+    const clear = (): Promise<void> => (cleared ??= clearOnce());
+    const clearOnce = async (): Promise<void> => {
       folders?.release();
       if (credential !== null) this.#p.proxy().revoke(credential);
       credential = null;
-      if (this.#p.sandbox()?.isAlive(folder) !== true)
+      const sandbox = this.#p.sandbox();
+      // The note in the folder is how a later look finds what could not be ended. It then takes the folder away.
+      if (sandbox?.isAlive(folder) === true) sandbox.leave(folder);
+      else
         await rm(folder, { recursive: true, force: true }).catch((e: unknown) => log.error('mcp.clear', e));
       leave();
     };

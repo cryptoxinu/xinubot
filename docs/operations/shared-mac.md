@@ -111,6 +111,8 @@ names what will be gone, with what lies in the home folder, and asks you to type
 changes nothing. The key goes last, when the volumes are seen to be gone.
 
 **What stays:** the reader (2.7 GB in `/Library/Application Support/Xinu Bot/models`), because every Xinu Bot of this Mac shares it.
-The command says so at the end, with the line that takes it away. If macOS does not let even root delete some of the temporary
-files, it names their folder. The home folders of others stay closed as you closed them: `sudo chmod o+x <folder>` takes a
-`chmod o-x` back, and `sudo chmod -a` with the same words a `chmod +a`.
+The command says so at the end, with the line that takes it away. If some of the temporary files could not be deleted, it names
+their folder. The home folders of others stay closed as you closed them. `sudo chmod o+x <folder>` takes a `chmod o-x` back.
+`sudo chmod -a` with the same words takes a `chmod +a` back, but only **before** `--remove`: once the user is gone macOS does not
+know the name any more. Afterwards look for the line with `ls -lde <folder>`, and take it away by the number in front of it:
+`sudo chmod -a# <number> <folder>`. macOS often has a line of its own there, which stays.

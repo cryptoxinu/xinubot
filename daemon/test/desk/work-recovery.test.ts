@@ -134,16 +134,21 @@ test('work.order: a job alone identifies its project for a look and a stop', asy
       Clock: [
         does('open', { project: 'clock' }),
         does('run', { project: 'clock', command: 'sleep 9000' }),
-        (seen: Parameters<typeof jobIn>[0]) => does('look', { job: jobIn(seen), from: 0 }),
+        (seen: Parameters<typeof jobIn>[0]) => does('look', { job: jobIn(seen), from: 4 }),
         (seen: Parameters<typeof jobIn>[0]) => does('stop', { job: jobIn(seen) }),
         says('Stopped.'),
       ],
     },
     { start: 100 },
   );
+  x.work.plays = (j) => {
+    j.out = 'old.tick';
+  };
   await x.d.ask(await x.d.thread(), 'Clock');
   assert.equal(x.work.last.state, 'over');
-  assert.match(answersIn(x.d.script.seen.at(-2) ?? assert.fail()), /"bytes"/);
+  const look = x.d.script.seen.at(-2)?.blocks.findLast((b) => b.type === 'tool_result') ?? assert.fail();
+  assert.match(look.body, /tick/);
+  assert.doesNotMatch(look.body, /old\.tick/);
 });
 
 test('work.order: stop still reaches a job after its turn has ended', async (t) => {

@@ -1,8 +1,11 @@
+import AVFAudio
 import AppKit
+import CoreMedia
 import CryptoKit
 import Foundation
 import ImageIO
 import MediaWork
+import Speech
 import Synchronization
 import Testing
 import XinuProtocol
@@ -100,6 +103,48 @@ enum Fixture {
     }
     file.closePDF()
     return out as Data
+  }
+}
+
+/// Invented recordings.
+private enum Recording {
+  /// A tone in the left channel alone, loud for its first second and silent after it.
+  static func tone(_ seconds: Int, as settings: [String: Any], _ name: String) throws -> Data {
+    let folder = URL.temporaryDirectory.appending(path: "sound-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let place = folder.appending(path: name)
+    let rate = 44_100
+    try autoreleasepool {
+      let file = try AVAudioFile(forWriting: place, settings: settings)
+      let buffer = AVAudioPCMBuffer(
+        pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(rate * seconds))!
+      buffer.frameLength = buffer.frameCapacity
+      for n in 0..<rate * seconds {
+        let sample = n < rate ? sin(Float(n) * 2 * .pi * 440 / Float(rate)) * 0.8 : 0
+        buffer.floatChannelData![0][n] = sample
+        buffer.floatChannelData![1][n] = 0
+      }
+      try file.write(from: buffer)
+    }
+    return try Data(contentsOf: place)
+  }
+  static var kinds: [(String, [String: Any])] {
+    [
+      ("a.wav", common(kAudioFormatLinearPCM)), ("a.caf", common(kAudioFormatLinearPCM)),
+      ("a.m4a", common(kAudioFormatMPEG4AAC)), ("b.m4a", common(kAudioFormatAppleLossless)),
+      ("a.flac", common(kAudioFormatFLAC)),
+    ]
+  }
+  private static func common(_ format: AudioFormatID) -> [String: Any] {
+    [AVFormatIDKey: format, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2]
+  }
+  /// How loud a part of the samples is, from 0 to 1.
+  static func loudness(_ samples: Data, _ seconds: Range<Double>) -> Double {
+    let all = samples.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+    let part = all[
+      Int(seconds.lowerBound * 16_000)..<min(all.count, Int(seconds.upperBound * 16_000))]
+    return part.map { abs(Double($0)) / 32_767 }.reduce(0, +) / Double(max(1, part.count))
   }
 }
 
@@ -261,7 +306,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
       // Its upper fifth is red once it is upright.
       let photo = Fixture.photo(width: height, height: width)
       let drawn = try jpeg(open(photo, page: nil, for: .photo).image)
-      let said = try #require(await tool.run(.middle, page: nil, input: .data(drawn)))
+      let said = try #require(await tool.run(.middle, with: [], input: .data(drawn)))
       let end = try #require(said.firstIndex(of: 10))
       return (
         try JSONDecoder().decode(MediaFacts.self, from: said[..<end]),
@@ -289,7 +334,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let tool = MediaTool(path: Lab.tool)
     // On a Mac that has no room for such a look there is nothing to compare: the middle is cut then.
     let input = MediaInput.data(try jpeg(field))
-    guard let said = await tool.run(.frame, page: nil, input: input) else { return }
+    guard let said = await tool.run(.frame, with: [], input: input) else { return }
     let end = try #require(said.firstIndex(of: 10))
     let made = try JSONDecoder().decode(MediaFacts.self, from: said[..<end])
     let picture = Data(said[said.index(after: end)...]).prefix(try #require(made.split))
@@ -403,7 +448,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     #expect(steps.ran.withLock { $0.map(\.0) } == [.draw, .read, .skim])
     let own = Fixture.encoded([Fixture.receipt()], as: "public.jpeg")
     let tool = MediaTool(path: Lab.tool)
-    let said = await tool.run(.skim, page: nil, input: .data(own)) ?? Data()
+    let said = await tool.run(.skim, with: [], input: .data(own)) ?? Data()
     #expect(String(decoding: said, as: UTF8.self).contains("10.70"))
   }
 
@@ -427,7 +472,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let tool = MediaTool(path: Lab.tool)
     // The last one begins as a JPEG does and is none.
     for data in [Fixture.scan(), png, Data([0xff, 0xd8, 0xff]) + png] {
-      let said = await tool.run(step, page: nil, input: .data(data)) ?? Data()
+      let said = await tool.run(step, with: [], input: .data(data)) ?? Data()
       let words = String(decoding: said, as: UTF8.self)
       #expect(words.contains("invalid_file") && !words.contains("BAKERY"), "\(words)")
     }
@@ -614,14 +659,139 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     #expect(spared.contains("arguments"), "the test would not see it")
   }
 
+  /// What the step `sound` gives: a line of facts and the samples.
+  private func cut(_ data: Data, from: Int, most: Int) async throws -> (String, Data) {
+    let lab = try Lab()
+    let path = lab.blobs.appending(path: try lab.put(data))
+    let file = try FileHandle(forReadingFrom: path)
+    let said = try #require(
+      await MediaTool(path: Lab.tool).run(
+        .sound, with: [String(from), String(most)], input: .file(file)))
+    let end = try #require(said.firstIndex(of: 10))
+    return (String(decoding: said[..<end], as: UTF8.self), Data(said[(end + 1)...]))
+  }
+
+  @Test("a piece of a recording comes out of the sandbox as plain samples, whatever its kind")
+  func sound() async throws {
+    for (name, settings) in Recording.kinds {
+      let data = try Recording.tone(3, as: settings, name)
+      let (facts, whole) = try await cut(data, from: 0, most: 60_000)
+      #expect(
+        facts.contains("\"length\":30") || facts.contains("\"length\":31"), "\(name) \(facts)")
+      #expect(abs(whole.count - 3 * 32_000) < 6_000, "\(name) \(whole.count)")
+      // The tone stands in one channel of two, so half of it is left.
+      #expect(Recording.loudness(whole, 0.2..<0.8) > 0.2, "\(name)")
+      #expect(Recording.loudness(whole, 1.5..<2.5) < 0.01, "\(name)")
+      let (_, part) = try await cut(data, from: 500, most: 1_000)
+      #expect(part.count == 32_000, "\(name) \(part.count)")
+      #expect(Recording.loudness(part, 0.1..<0.4) > 0.2 && Recording.loudness(part, 0.7..<1) < 0.01)
+      let (_, after) = try await cut(data, from: 9_000, most: 1_000)
+      #expect(after.isEmpty)
+    }
+  }
+
+  @Test("what holds no sound is refused, and nothing of it reaches the recogniser")
+  func noSound() async throws {
+    let picture = Fixture.encoded([Fixture.receipt()], as: "public.png")
+    let wav = try Recording.tone(1, as: Recording.kinds[0].1, "a.wav")
+    for data in [picture, Data("ID3 made up".utf8), Data(), wav.prefix(30)] {
+      let (facts, samples) = try await cut(Data(data), from: 0, most: 1_000)
+      #expect(facts.contains("invalid_file") && samples.isEmpty, "\(facts)")
+    }
+  }
+
+  @Test("the lines of a piece get their place in the whole recording, and a missing model is said")
+  func hearing() async throws {
+    let line =
+      "{\"state\":\"heard\",\"language\":\"de-DE\",\"lines\":[{\"at\":10,\"end\":900,\"text\":\"Hallo.\"}]}\n"
+    let steps = Steps([.sound: "{\"length\":700000}\nsamples", .hear: line])
+    let lab = try Lab(steps)
+    let blob = try lab.put(Data("x".utf8))
+    func hear(_ more: JSONObject = [:]) async throws -> MediaHeard {
+      let params = JSONValue.object(
+        ["blob": .string(blob), "from": .integer(300_000), "most": .integer(300_000)]
+          .merging(more) { $1 })
+      try HelperSchema.shared.check(.mediaHear, from: "daemon", params: params)
+      let found = try await lab.desk.handle(.mediaHear, params)
+      try HelperSchema.shared.check(.mediaHear, result: found)
+      return try fromJSON(MediaHeard.self, found)
+    }
+    let heard = try await hear(["language": .string("de-DE"), "load": .bool(true)])
+    #expect(heard.state == .heard && heard.length == 700_000 && heard.language == "de-DE")
+    #expect(heard.lines == [MediaLine(at: 300_010, end: 300_900, text: "Hallo.")])
+    #expect(steps.ran.withLock { $0.map(\.0) } == [.sound, .hear])
+    #expect(steps.ran.withLock { $0.map(\.isFile) } == [true, false], "it gets samples, no file")
+    #expect(steps.words.withLock { $0 } == [["300000", "300000"], ["de-DE", "load"]])
+    let none = try Lab(
+      Steps([
+        .sound: "{\"length\":9000}\nsamples",
+        .hear: "{\"state\":\"no_model\",\"language\":\"fr-FR\"}\n",
+      ]))
+    let other = try none.put(Data("x".utf8))
+    let said = try await none.desk.handle(
+      .mediaHear,
+      .object(["blob": .string(other), "from": .integer(0), "most": .integer(300_000)]))
+    #expect(try fromJSON(MediaHeard.self, said).lines.isEmpty)
+  }
+
+  @Test("sentences get their times, and a long one without an end is cut where a word begins")
+  func times() {
+    func part(_ text: String, _ from: Double, _ to: Double) -> AttributedString {
+      var one = AttributedString(text)
+      one.audioTimeRange = CMTimeRange(
+        start: CMTime(seconds: from, preferredTimescale: 1000),
+        end: CMTime(seconds: to, preferredTimescale: 1000))
+      return one
+    }
+    let text =
+      part("The river", 1, 2) + AttributedString(" ") + part("rose.", 2, 3) + part(" Then", 4, 5)
+      + part(" it", 12, 13) + part(" fell", 21, 22)
+    let all = CMTimeRange(
+      start: CMTime(seconds: 1, preferredTimescale: 1000),
+      end: CMTime(seconds: 22, preferredTimescale: 1000))
+    #expect(
+      linesOf(text, in: all) == [
+        HeardLine(at: 1000, end: 3000, text: "The river rose."),
+        HeardLine(at: 4000, end: 13_000, text: "Then it"),
+        HeardLine(at: 21_000, end: 22_000, text: "fell"),
+      ])
+    #expect(
+      linesOf(AttributedString("Hello"), in: all) == [
+        HeardLine(at: 1000, end: 22_000, text: "Hello")
+      ])
+  }
+
+  /// The real recogniser, where this Mac has its model. It is a large download, so a Mac without it says so and no more.
+  @Test("a voice of the system is written down with its times")
+  func realVoice() async throws {
+    let lab = try Lab()
+    let place = lab.folder.appending(path: "voice.aiff").path(percentEncoded: false)
+    let words = "The river rose by two metres last night. The bridge is closed until Friday."
+    let spoken = RunningCommand("/usr/bin/say", ["-v", "Samantha", "-o", place, words], grace: 0)
+    guard await spoken.result(patience: 60)?.status == 0 else { return print("HEARING: no voice") }
+    let blob = try lab.put(try Data(contentsOf: URL(filePath: place)))
+    let params = JSONValue.object([
+      "blob": .string(blob), "from": .integer(0), "most": .integer(60_000),
+      "language": .string("en-US"),
+    ])
+    let heard = try fromJSON(MediaHeard.self, try await lab.desk.handle(.mediaHear, params))
+    print("HEARING: \(heard.state) \(heard.lines)")
+    guard heard.state == .heard else { return }
+    let all = heard.lines.map(\.text).joined(separator: " ").lowercased()
+    #expect(all.contains("river") && all.contains("bridge"))
+    #expect(heard.lines.allSatisfy { $0.at < $0.end && $0.end <= heard.length + 500 })
+  }
+
   /// Notes what each step was given.
   private final class Steps: MediaSteps {
     let ran = Mutex<[(MediaStep, isFile: Bool)]>([])
+    let words = Mutex<[[String]]>([])
     let answers: [MediaStep: String]
     init(_ answers: [MediaStep: String]) { self.answers = answers }
-    func run(_ step: MediaStep, page: Int?, input: MediaInput) async -> Data? {
+    func run(_ step: MediaStep, with words: [String], input: MediaInput) async -> Data? {
       let isFile = if case .file = input { true } else { false }
       ran.withLock { $0.append((step, isFile)) }
+      self.words.withLock { $0.append(words) }
       return answers[step].map { Data($0.utf8) }
     }
   }
@@ -645,7 +815,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let blob = try lab.put(Data("x".utf8))
     #expect(await lab.code { _ = try await lab.convert(blob) } == .toolFailed)
     let slow = MediaTool(path: "/bin/sleep", patience: 0.2)
-    #expect(await slow.run(.read, page: 30, input: .data(Data())) == nil)
+    #expect(await slow.run(.read, with: ["30"], input: .data(Data())) == nil)
   }
 
   @Test("no switch stands before it, as it needs no right")
