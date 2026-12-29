@@ -273,9 +273,12 @@ test('antigravity.whole: with no other model the owner reads why, and not that a
       .prepare("UPDATE accounts SET paused = 1 WHERE json_extract(config, '$.provider.slug') = 'other'")
       .run(),
   );
-  const { state, said } = await send(d, 'Hello');
+  const { run, state } = await send(d, 'Hello');
   assert.equal(state, 'failed');
-  assert.match(said, /the program of Google gave no answer/);
+  const told = d.rows("SELECT blocks FROM messages WHERE role = 'system' AND run_id = ?", run);
+  assert.equal(told.length, 1, JSON.stringify(told));
+  assert.match(String(told[0]?.['blocks']), /the program of Google gave no answer/);
+  assert.doesNotMatch(String(told[0]?.['blocks']), /limit|used up/);
 });
 
 test('antigravity.whole: one that does something of its own is off until it is installed again', async (t) => {
