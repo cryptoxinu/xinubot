@@ -33,7 +33,7 @@ import {
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
-import { awayOf, findJob, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
+import { type Over, awayOf, findJob, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
 import { isExtra } from './reminder-form.ts';
 import { type Refusal, isBotThere, judge } from './right.ts';
 import {
@@ -455,7 +455,7 @@ export class Scheduler {
       return stale.length < all.length ? this.#look(t, occurrence) : { go: false, why: CHANGED_SINCE };
     }
     const j = judge(this.#p, t, s, { isExtra: all.some((x) => isExtra(x.key)) });
-    if (!j.ok) return this.#mayNot(t, s, o, j.why, j.digest);
+    if (!j.ok) return this.#mayNot(t, s, all, j.why, j.digest);
     const { a } = j;
     // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.
     if (isClosedSpace(a.delivery.space))
@@ -554,10 +554,16 @@ export class Scheduler {
     return at(last.dueAt).add({ days: 1 }).epochMilliseconds > dueAt;
   }
 
-  #mayNot(t: Tx, s: Stored, o: Occurrence, why: Refusal, digest?: string): Verdict {
-    // What fired it is kept until the hold ends, or its bot is back (rule 14).
-    if (why === 'held' || why === 'archived') return { go: false };
-    move(this.#p, t, o.id, 'skipped', { reason: why });
+  #mayNot(t: Tx, s: Stored, all: readonly Occurrence[], why: Refusal, digest?: string): Verdict {
+    const [o] = all;
+    if (o === undefined) return { go: false };
+    const waits = why === 'held' || why === 'archived';
+    // Of one that a restart had cut off the owner hears now what may stand open, however long this lasts.
+    const a = inForce(this.#p, t, s);
+    const isTold = a !== null && this.#cutOff(t, { s, a, all }, waits ? 'held' : 'refused');
+    // What fired any other is kept until the hold ends, or its bot is back (rule 14).
+    if (waits) return { go: false };
+    if (!isTold) move(this.#p, t, o.id, 'skipped', { reason: why });
     this.#outcomes.refused(t, s, why, digest);
     return { go: false };
   }
@@ -610,6 +616,8 @@ export class Scheduler {
       const s = findAutomation(t, f.s);
       // Of one that somebody stopped meanwhile nothing is told.
       const isOn = s?.enabled === true && s.holds.length === 0;
+      // One that a restart had cut off does not wait a day with a door that may stand open.
+      if (this.#cutOff(t, { ...f, s: s ?? f.s }, 'not_known')) return false;
       if (isOn && !this.#outcomes.notKnown(t, { ...f, s }, tried)) return false;
       giveBack(t, occurrence);
       return true;
@@ -635,8 +643,9 @@ export class Scheduler {
     const isUnsafe = found.is === 'job' && found.toldIfStopped === true;
     if (found.is === 'held' || (signal.aborted && !isUnsafe))
       return void store.tx((t) => {
-        // After a pause nobody may be there who goes on with it, so what may stand open is told now.
-        if (!signal.aborted || !isPaused(t) || !this.#cutOff(t, f, 'held')) giveBack(t, occurrence);
+        // After a pause or a hold nobody may be there who goes on with it, so what may stand open is told now.
+        const isStopped = found.is === 'held' || isPaused(t);
+        if (!isStopped || !this.#cutOff(t, f, 'held')) giveBack(t, occurrence);
       });
     if (found.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
@@ -650,6 +659,7 @@ export class Scheduler {
         const over = s === null ? 'removed' : s.enabled ? 'held' : 'disabled';
         if (found.is === 'job' && found.toldIfStopped === true)
           return this.#outcomes.found(t, { ...f, s: s ?? f.s }, { ...found, over }, tried);
+        if (this.#cutOff(t, { ...f, s: s ?? f.s }, over, found.later)) return null;
         if (s?.enabled === true && s.holds.every((h) => isOfAccount(h.cause)) && hasNews(found))
           return this.#outcomes.heldMeanwhile(t, { ...f, s }, found, tried);
         // A hold after the work began must not replay it. Only the keys it left out still wait.
@@ -658,6 +668,9 @@ export class Scheduler {
         return null;
       }
       const now = { ...f, s };
+      // It had asked for something before a restart, or before it broke, and has no word of its own on that.
+      if (found.is === 'gone' && this.#cutOff(t, now, 'changed', found.later)) return null;
+      if (found.is === 'failed' && this.#cutOff(t, now, 'failed', found.later)) return null;
       const runId =
         found.is === 'failed'
           ? this.#outcomes.failed(t, now, reasonOf(found.error), tried, found)
@@ -668,12 +681,15 @@ export class Scheduler {
     if (threadId !== null) this.#p.notify(threadId);
   }
 
-  /** What had begun and does not go on leaves word of what is not safe because of that. False: there is nothing to say. */
-  #cutOff(t: Tx, f: Fired, over: 'held' | 'missed'): boolean {
+  /**
+   * What had begun and does not go on leaves word of what is not safe because of that. False: there is nothing to say.
+   * `later`: the keys that wait for themselves.
+   */
+  #cutOff(t: Tx, f: Fired, over: Over, later: readonly string[] = []): boolean {
     const [o] = f.all;
     const left = o === undefined ? null : (findJob(f.a.job?.runner ?? '')?.cutOff?.(t, o) ?? null);
     if (left === null) return false;
-    this.#outcomes.found(t, f, { is: 'job', ...left, toldIfStopped: true, over }, this.#tried());
+    this.#outcomes.found(t, f, { is: 'job', ...left, toldIfStopped: true, over, later }, this.#tried());
     return true;
   }
 

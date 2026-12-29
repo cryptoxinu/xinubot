@@ -83,6 +83,7 @@ export class Runs {
             { text: 'At home: ' },
             { name: textOf(sentence(params as unknown as HouseRule, houseOf(this.#p.house, r))) },
           ],
+    hasBegun: (r, o) => idsOf(r, [`rule:${o.id}`]) !== null,
     cutOff: (r, o) => {
       const left = this.#unsaid(r, o.id).filter(isWatched);
       return left.length === 0 ? null : report(this.#toldOf(r, { bot: o.bot, automation: o.slug }, left));
@@ -111,10 +112,12 @@ export class Runs {
     const first = firstOf(i.key);
     const acts = first === null ? rule.do : (rule.then?.do ?? []);
     const asked = first === null && isByHand(i.key);
-    // One that a restart cut off goes on. What it did already was right to do.
+    // One that a restart cut off goes on, as what it did already was right to do. After its window nobody wants the rest.
     const hasBegun = store().readTx((r) => idsOf(r, [cause]) !== null);
+    const isLate = i.now - i.dueAt > (rule.window ?? WINDOW) * 1000;
+    if (hasBegun && isLate) return this.#told(i, store().readTx((r) => this.#unsaid(r, i.occurrenceId)));
     if (!hasBegun && !asked) {
-      if (i.now - i.dueAt > (rule.window ?? WINDOW) * 1000) return this.#missed(i);
+      if (isLate) return this.#missed(i);
       const isFit = store().readTx((r) => {
         const now = momentOf(houseOf(house, r), r, i.now);
         return first !== null || (rule.onlyIf ?? []).every((c) => holds(c, now));
@@ -166,14 +169,17 @@ export class Runs {
       again = new Set(silent.map((h) => keyOf({ part: h.part.id, ability: h.ability })));
       if (left > 0) await pause(clock, left, signal);
     }
+    return this.#told(i, failed);
+  };
+  #told(i: Named, failed: readonly Happened[]): JobOutput {
     if (failed.length === 0) return { result: 'nothing' };
     return {
-      ...report(store().readTx((r) => this.#toldOf(r, i, failed))),
+      ...report(this.#p.store().readTx((r) => this.#toldOf(r, i, failed))),
       ...(failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
     };
-  };
+  }
 
-  /** What this start has asked of things, as far as nobody knows that it is so. */
+  /** What this start has asked of things, as far as nobody knows that it is so. Their own later word says it. */
   #unsaid(r: Reader, occurrence: string): Happened[] {
     const { acts } = this.#p.house;
     return r
@@ -186,6 +192,7 @@ export class Runs {
         const part = readPart(r, String(row['part_id']));
         if (part === null) return [];
         const { ability, asked: value } = askedIn(row);
+        if (acts.hasSaid(part, { ability, value }, Number(row['at']))) return [];
         const { name, kind, limits } = part;
         const words = didNot({ name, kind, ability, value, isSafer: isSafer(kind, ability, value, limits) });
         const outcome = acts.outcomeOf(Number(row['id']), r) ?? {
