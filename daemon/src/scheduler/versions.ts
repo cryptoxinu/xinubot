@@ -45,7 +45,7 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isOwnersJob, isStrangers, isWanted, takesTap } from './right.ts';
-import { type Lack, type OffersRefused, findJob, gateOf, jobOf, triggerOf } from './registries.ts';
+import { type Lack, type OffersRefused, findJob, gateOf, jobOf, timesOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
@@ -474,7 +474,7 @@ export class Versions implements Automations, AutomationDigests {
       ref: this.#ref(r, { bot, slug: a.slug }, version, a, 'signed'),
       automation: a as unknown as AutomationSheet['automation'],
       ...{ cost: this.costLine(a, bot), when: whenWords(a.trigger, owner, r), addresses: addressesOf(a) },
-      next: isTimed(a.trigger) ? nextTimes(a.trigger, owner, this.#p.clock.now()) : [],
+      next: isTimed(a.trigger) ? nextTimes(timesOf(a, a.trigger), owner, this.#p.clock.now()) : [],
       text: '',
     };
   }
@@ -586,7 +586,7 @@ export class Versions implements Automations, AutomationDigests {
       if (before !== null && !isTimed(before.trigger))
         triggerOf(before.trigger.kind).disarm(t, readStored(t, id), before.trigger);
       // What fired up to now has its row already, so an old time that is written again does not come twice.
-      setNext(t, id, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
+      setNext(t, id, a, nextFiring(timesOf(a, a.trigger), ownerZone(t), this.#p.clock.now()));
     } else {
       setNext(t, id, a, null);
       triggerOf(a.trigger.kind).arm(t, readStored(t, id), a.trigger, a);

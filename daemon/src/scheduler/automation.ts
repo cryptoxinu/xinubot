@@ -366,7 +366,7 @@ export const folderOf = ({ bot, slug: name }: AutomationId): string => `bots/${b
 export const fileOf = (id: AutomationId): string => `${folderOf(id)}/automation.json`;
 export const nameOf = ({ bot, slug: name }: AutomationId): string => `${bot}/${name}`;
 
-/** Every address that it reads, in the check, the script and the trigger. */
+/** Every address that it reads, in the check, the script, the job and the trigger. */
 export function addressesOf(a: Automation): string[] {
   const inTrigger = (t: Trigger): string[] =>
     t.kind === 'group'
@@ -375,7 +375,9 @@ export function addressesOf(a: Automation): string[] {
         ? [t.source.url]
         : [];
   const reads = [a.script, isScript(a.gate) ? a.gate : undefined].flatMap((s) => s?.reads ?? []);
-  return [...new Set([...reads, ...inTrigger(a.trigger)])];
+  const ofJob = a.job?.params['reads'];
+  const named = (Array.isArray(ofJob) ? ofJob : []).filter((x) => typeof x === 'string');
+  return [...new Set([...reads, ...named, ...inTrigger(a.trigger)])];
 }
 /** The connection behind a trigger. A registered source is given it in its parameters, always as `account`. */
 export function accountOf(t: Trigger): string | null {

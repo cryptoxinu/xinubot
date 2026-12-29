@@ -93,7 +93,7 @@ extension View {
     _ removal: Binding<DeviceRemoval?>, _ roster: RosterModel, gone: @escaping () -> Void
   ) -> some View {
     sheet(item: removal) { model in
-      RemoveDevicePage(model: model, roster: roster) {
+      RemoveDevicePage(model: model, face: { roster.entry($0)?.face }) {
         removal.wrappedValue = nil
         if model.isOver { gone() }
       }
@@ -105,12 +105,12 @@ extension View {
 /// Asks why a device goes, and says what it leaves at work.
 struct RemoveDevicePage: View {
   let model: DeviceRemoval
-  let roster: RosterModel
+  let face: (Slug) -> BotFace?
   let close: () -> Void
 
   var body: some View {
     Steps {
-      RemoveDeviceContent(model: model) { roster.entry($0)?.face }
+      RemoveDeviceContent(model: model, face: face)
     } buttons: {
       Pill("Remove", .danger, size: .large, id: "remove.do") {
         Task { await model.remove() }

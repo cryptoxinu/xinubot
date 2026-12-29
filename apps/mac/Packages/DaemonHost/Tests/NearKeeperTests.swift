@@ -20,6 +20,7 @@ private struct Bench {
   let now = Now()
   final class Now: Sendable {
     let isOurs = Mutex(true)
+    let checks = Mutex(0)
     let isBuilt = Mutex(true)
     let network = Mutex(NetworkNow(mark: Bench.mark))
   }
@@ -35,7 +36,11 @@ private struct Bench {
       plan: { port in
         now.isBuilt.withLock { $0 }
           ? LaunchPlan(near: ["/bin/x", String(port)], profile: "(version 1)", data: data) : nil
-      }, isOurs: { now.isOurs.withLock { $0 } }, run: run, table: launcher.table, clock: clock,
+      },
+      isOurs: {
+        now.checks.withLock { $0 += 1 }
+        return now.isOurs.withLock { $0 }
+      }, run: run, table: launcher.table, clock: clock,
       network: { now.network.withLock { $0 } }, log: { _ in })
     parts.launcher = launcher
     keeper = NearKeeper(parts)
@@ -164,6 +169,24 @@ private func value(_ line: Data?) throws -> JSONValue {
     #expect(await b.fault { try await b.start(2) } == .conflict)
     #expect(b.launcher.count == 1)
     await b.keeper.stop()
+  }
+
+  /// It reads every file of the app, and what counts is how they are when the program starts.
+  @Test func theSignatureIsCheckedOnceForEachStart() async throws {
+    let b = try await Bench(obeys: [SIGKILL])
+    let checks = { b.now.checks.withLock { $0 } }
+    try await b.start(1)
+    #expect(checks() == 1)
+    let next = Task { await b.fault { try await b.start(1) } }
+    await until { b.clock.waits(NearKeeper.orderly) }
+    #expect(checks() == 1, "the one before has not ended")
+    b.now.isOurs.withLock { $0 = false }
+    b.clock.advance(NearKeeper.orderly)
+    #expect(await next.value == .toolFailed)
+    #expect(checks() == 2 && b.launcher.count == 1)
+    // What is refused for another reason costs no check.
+    #expect(await b.fault { try await b.start(1, in: Bench.other) } == .conflict)
+    #expect(checks() == 2)
   }
 
   @Test func withoutADaemonThatWaitsNothingStarts() async throws {

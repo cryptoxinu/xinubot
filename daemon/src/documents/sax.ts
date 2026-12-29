@@ -17,6 +17,8 @@ interface Parser {
   oncdata: (text: string) => void;
   ondoctype: (text: string) => void;
   onerror: (e: Error) => void;
+  /** The last fault. Whoever takes it away in `onerror` goes on behind it. */
+  error: Error | null;
   write(chunk: string): Parser;
   close(): Parser;
 }

@@ -9,7 +9,7 @@ import { type MailSwitch, mailSwitchIn, mailboxIn, mailboxOf } from './mail-item
 import { replacedBy } from './own-mailboxes.ts';
 import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn, nameOfBot } from './registries.ts';
-import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
+import { DEFAULT_REPLIES, DEFAULT_UNDO_SECONDS, HOST_APPROVAL, REPLIES_PER_DAY } from './signed-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { SECOND_LOOK, isLocalOnlyKey, mcpServer } from './settings.ts';
 import { LENDING_WORDS, houseIn, houseWords, isLending, mayLendIn, nodeIn } from './node-items.ts';
@@ -70,6 +70,13 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   if (key === 'undo_seconds') {
     if (value === 0) return ['What is sent goes at once, with no time for Undo.'];
     return [`What is sent waits ${Number(value ?? DEFAULT_UNDO_SECONDS)} seconds, so that you can undo it.`];
+  }
+  if (key === REPLIES_PER_DAY) {
+    const most = Number(value ?? DEFAULT_REPLIES);
+    if (most === 0) return ['No message goes out by your rules alone. You see every one first.'];
+    return [
+      `By your rules alone, at most ${most} ${most === 1 ? 'message goes' : 'messages go'} out in a day without being shown to you, from all bots together.`,
+    ];
   }
   if (isLocalOnlyKey(key)) {
     const space = capital(key.slice(key.indexOf('.') + 1));
@@ -142,7 +149,8 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
       ? null
       : [
           `A tracker may follow a sheet that these people can open too: ${listed(people)}.`,
-          'It ends by itself when anybody else can open the sheet.',
+          'It ends by itself when anybody else can open the sheet. That is asked each time the sheet has changed, and a change is looked for every five minutes.',
+          'Somebody who is let in and out again in between is noticed only at Google, and only where its list of versions names them as a writer.',
         ];
   }
   // What one is that comes or stays, only its own lane can say.

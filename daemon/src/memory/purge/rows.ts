@@ -5,11 +5,12 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
-import { documentRows } from '../../documents/purge.ts';
+import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
+import { findRows } from '../../finders/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
@@ -120,7 +121,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     // A question to the owner, and the line that says what was settled, keep what they are about.
     goes: `SELECT id AS ref FROM memory_audit a WHERE (op IN ('asked', 'settled') AND ${ABOUT})
              OR (op IN ('people_join', 'people_split') AND (target IN ${REFS}
-               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}))`,
+               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}
+               OR iif(json_valid(after), after ->> '$.other', NULL) IN ${REFS}))`,
     remove: "UPDATE memory_audit SET target = '', before = NULL, after = NULL WHERE id = :key",
   },
   {
@@ -185,6 +187,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'digest' AND EXISTS (
                SELECT 1 FROM json_each(body, '$.items') i WHERE i.value ->> '$.source.kind' = 'tracker'
                  AND i.value ->> '$.source.ref' IN (SELECT id FROM records WHERE id IN ${ROWS})))
+             OR (kind = 'find' AND body ->> 'findId' IN ${REFS})
+             OR (kind = 'digest' AND EXISTS (
+               SELECT 1 FROM json_each(body, '$.items') i WHERE i.value ->> '$.source.kind' = 'find'
+                 AND i.value ->> '$.source.ref' IN ${REFS}))
              OR (kind = 'question' AND id IN (
                SELECT substr(q.stream, 6) FROM cursors q, json_tree(iif(json_valid(q.position), q.position, '{}')) j
                WHERE q.account_id = 'question:trips.which' AND j.atom IN ${ROWS}))
@@ -215,7 +221,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
-             OR run_id IN ${RUNS}`,
+             OR run_id IN ${RUNS} OR run_id IN ${RUNS_OF_ROWS}`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
@@ -347,6 +353,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
   ...trackerRows,
+  ...findRows,
   ...sheetLinkRows,
   ...triedRows,
   ...orderRows,

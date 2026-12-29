@@ -88,6 +88,11 @@ export interface CloudFiles {
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen>;
   /** Who they are, each time asked anew as well. */
   people(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<NamedReaders>;
+  /**
+   * Who beside the owner has written a version of it after the state `since`, as `stateIn` says that. A service that keeps
+   * no such list, or none with addresses, answers `unknown`, and so does one that has not kept that state.
+   */
+  writers(a: CloudAccount, fileId: string, since: string, signal?: AbortSignal): Promise<NamedReaders>;
   /** The same of a new file that `upload` puts beside this one: it takes the rights of the folder that it comes into. */
   accessBeside(a: CloudAccount, file: CloudFile, signal?: AbortSignal): Promise<WhoCanOpen>;
   /** The file that a call names by its id or a link, and the account that can open it. */
@@ -174,6 +179,7 @@ export interface Drive {
   meta(line: Line, fileId: string): Promise<CloudFile>;
   access(line: Line, fileId: string): Promise<WhoCanOpen>;
   people(line: Line, fileId: string): Promise<NamedReaders>;
+  writers?(line: Line, fileId: string, since: string): Promise<NamedReaders>;
   bytes(line: Line, fileId: string, o: Taking): Promise<void>;
   /** What exists at this service alone, as far as it can be read. Null: it cannot. */
   own?(line: Line, file: CloudFile, o: Taking): Promise<Omit<Content, 'bytes'> | null>;
@@ -271,6 +277,11 @@ export const stateIn = (f: CloudFile): string =>
   f.version === '' || (f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.'))
     ? `changed ${f.dates.changed}`
     : f.version;
+/** The time that such a state has in the place of a version. */
+export function changedIn(state: string): number | null {
+  const at = /^changed (\d+)$/.exec(state)?.[1];
+  return at === undefined ? null : Number(at);
+}
 
 const FILE_ID = /^[A-Za-z0-9!_-]{1,200}$/;
 export const isFileId = (id: string): boolean => FILE_ID.test(id);

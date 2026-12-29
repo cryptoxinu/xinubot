@@ -135,7 +135,7 @@ test('unlock.daemon: with “Pause these too” nothing goes out alone while no 
   assert.equal(rests(), false, 'the owner has chosen nothing');
   await d.phone.change('POST', '/lock/settings', {
     authority: d.phone.own({
-      ...{ kind: 'lock', isOn: true, idleMinutes: 15, pausesStanding: true },
+      ...{ kind: 'lock', rev: 0, isOn: true, idleMinutes: 15, pausesStanding: true },
     }) as unknown as JsonObject,
   });
   assert.equal(rests(), true);

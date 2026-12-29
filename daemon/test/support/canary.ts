@@ -75,6 +75,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok' },
   collections: { space: 'work', slug: 'planted' },
+  finds: { kind: 'bill', state: 'told', stage: 'found' },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
   model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },
@@ -196,6 +197,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     doc_edits: 'dce',
     file_jobs: 'fjb',
     find_picks: 'fpk',
+    finds: 'fnd',
     wishes: 'wsh',
   },
 };

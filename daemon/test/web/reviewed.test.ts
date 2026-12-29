@@ -33,9 +33,10 @@ test('origins.file: it ships with the rows that were read, and every row must be
       'forecast https://api.open-meteo.com',
       'towns https://geocoding-api.open-meteo.com',
       'places https://nominatim.openstreetmap.org',
+      'rates https://www.ecb.europa.eu',
     ],
   );
-  assert.equal(checkRows(origins as unknown as ReviewedOrigin[]).size, 3);
+  assert.equal(checkRows(origins as unknown as ReviewedOrigin[]).size, 4);
   assert.equal(checkRows([ROW]).size, 1);
   for (const more of [
     { origin: 'http://example.com' },

@@ -142,6 +142,18 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// The day as it puts it together, and what it held back. Nil: it is too old to have one.
+    public var today: Today?
+    public var heldBack: [HeldBackRow] = []
+    /// What bots did without asking.
+    public var activity: [ActivityRow] = []
+    /// What the owner said about the things that nobody asked for.
+    public internal(set) var attention: [AttentionLessRequest] = []
+    /// What the owner said to a reminder.
+    public internal(set) var reminded: [ReminderStateRequest] = []
+    /// What the owner said to a thing that a bot noticed.
+    public internal(set) var noticed: [FindStateRequest] = []
+    var todayBefore: Today?
     /// Which phones may say where they are.
     public var ownerPlace = FakeOwnerPlace()
     /// The computers of the bots.
@@ -150,7 +162,13 @@
     /// The pages of sites at which the owner signs a bot in.
     public var sites = FakeSites()
     /// It came back from a backup. While nobody has read this, no resume is taken.
-    public internal(set) var restored: RestoreView?
+    /// Whether all is paused is said in one place, `settings`, as in the daemon.
+    public var restored: RestoreView? {
+      var view = lastRestore
+      view?.paused = settings.isPaused
+      return view
+    }
+    private var lastRestore: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
@@ -200,6 +218,8 @@
     public var falseProof: FalseProof?
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
+    /// Nil: it has none, as while the lock is not open to anybody.
+    public var lock: FakeLock?
     var room = FakeVault()
     /// The changes of the choice "Full access" that wait for a signature.
     var accessWaiting: [FakeAccess] = []
@@ -473,7 +493,7 @@
 
     /// What a restore left for the owner. A device that pairs later hears of the pause from its first snapshot too.
     public func cameBack(_ view: RestoreView) {
-      (restored, settings.isPaused) = (view, view.paused)
+      (lastRestore, settings.isPaused) = (view, view.paused)
     }
 
     /// What a backup holds.
@@ -739,7 +759,7 @@
       append(.inboxChanged(inbox), in: nil)
     }
 
-    private var inbox: InboxChanged {
+    var inbox: InboxChanged {
       let open = cards.filter { $0.state == .open }
       return InboxChanged(
         counts: ["cards": .integer(Int64(open.count))], badge: open.count)
@@ -976,6 +996,7 @@
       case (_, "computers", _): return try answerComputers(method, words)
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
+      case ("GET", "lock", _): return try readLock(words, device)
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
@@ -1055,6 +1076,12 @@
           state: .making, limitMicro: 1_000_000, version: version, model: model)
         if let copyToTry { await tries(on: copyToTry, model: model, version: version) }
         return try json(tryStatus)
+      case ("GET", "today", 1):
+        guard var today else { throw refusal(.notFound) }
+        today.asOf = now().millis
+        return try json(today)
+      case ("GET", "attention", 2): return try json(HeldBackAnswer(rows: heldBack))
+      case ("GET", "activity", 1): return try json(ActivityAnswer(rows: activity))
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "alarms", 1): return try json(AlarmsAnswer.demo(at: now().millis))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
@@ -1198,6 +1225,7 @@
         guard let done = ideas?.act(words[2], request) else { throw refusal(.notFound) }
         return try json(done)
       }
+      if words[0] == "lock" { return try changeLock(words, fields, body, device, op) }
       switch (words[0], words.last ?? "") {
       case ("trackers", "records")
       where words == ["trackers", "work", "company-metrics", "records"]:
@@ -1264,6 +1292,7 @@
         for case .attachment(let file) in request.blocks where blobs[file.blob] == nil {
           throw refusal(.notFound)
         }
+        try prove(request, in: words[1], device, op)
         return try accept(request, in: words[1], device, op)
       case ("views", "act"):
         guard let shown = views[words[1]]?.view else { throw refusal(.notFound) }
@@ -1290,8 +1319,16 @@
         return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        if case .question = card.body, fields["session"] != nil {
+          let reply = try read(CardAnswerRequest.self, body)
+          if let proof = reply.session {
+            try check(proof, op: op, thread: card.id, words: reply.answer, device)
+          }
+        }
         if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
+        if putAway(card, fields["answer"], by: device) { break }
+        if takeBack(card, fields["answer"]) { break }
         if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],
           let done = try byHand(card, draft, answer, device)
         {
@@ -1302,6 +1339,17 @@
           break
         }
         try answered(card, fields["answer"], device)
+      case ("attention", "less"):
+        let request = try read(AttentionLessRequest.self, body)
+        attention.append(request)
+        return try json(AttentionLessAnswer(word: request.word))
+      case ("reminders", "dayparts"): return try json(hour(read(DayPartRequest.self, body), device))
+      case ("reminders", "state"):
+        return try json(remind(words, read(ReminderStateRequest.self, body), device))
+      case ("finds", "noticing"):
+        return try json(noticing(read(NoticingRequest.self, body), device))
+      case ("finds", _) where words.count == 3:
+        return try json(notice(words[1], read(FindStateRequest.self, body), device))
       case ("cards", "notify"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
@@ -1379,7 +1427,7 @@
         let request = try read(RestoreSeenRequest.self, body)
         guard let restored else { throw refusal(.notFound) }
         guard restored.id == request.restore else { throw refusal(.conflict) }
-        self.restored?.seen = true
+        lastRestore?.seen = true
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))

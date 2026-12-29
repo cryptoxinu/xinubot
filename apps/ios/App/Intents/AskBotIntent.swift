@@ -37,7 +37,9 @@
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String?> & ProvidesDialog {
       let words: TextBlock
-      if let text, !text.isBlank {
+      // A previous action may have filled the field. Only the answer to our own question is known to be spoken here.
+      let isHanded = text?.isBlank == false
+      if let text, isHanded {
         words = TextBlock(text: text, inputKind: .typed)
       } else {
         words = TextBlock(
@@ -46,7 +48,7 @@
       guard !words.text.isBlank else {
         return .result(value: String?.none, dialog: "Nothing was sent.")
       }
-      let reply = await desk.ask(words, quoted: quoted, of: bot?.id)
+      let reply = await desk.ask(words, quoted: quoted, of: bot?.id, isHanded: isHanded)
       if let link = reply.link {
         do {
           try await continueInForeground("\(reply.words)", alwaysConfirm: false)

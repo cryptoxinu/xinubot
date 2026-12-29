@@ -248,8 +248,18 @@ export const OF_SPACE = {
            LEFT JOIN threads th ON th.id = r.thread_id`,
     ...{ space: 'k.space', at: 'x.at', change: changeRevision },
   },
+  // It is read out of a mail, which still has it, and is not made once more.
+  finds: {
+    columns: ['title', 'why', 'quote', 'fields', 'evidence', 'prepared'],
+    ...{ from: `finds x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x) => void t.prepare('DELETE FROM finds WHERE rowid = ?').run([Number(x['n'])]),
+  },
   sheet_base: {
-    ...{ columns: ['key', 'data', 'was'], from: `sheet_base x ${NO_TALK}`, space: 'x.space' },
+    ...{
+      columns: ['key', 'data', 'was', 'sent', 'marks'],
+      from: `sheet_base x ${NO_TALK}`,
+      space: 'x.space',
+    },
     ...{ at: 'x.created_at', change: endsLink },
   },
   sheet_links: {

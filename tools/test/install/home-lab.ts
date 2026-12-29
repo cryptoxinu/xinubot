@@ -267,7 +267,10 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
 # Whether it would ask at all: not where administrators need no password.
 if [ "$*" = '-k -n -v' ]; then [ -e '${at('no-password')}' ]; exit; fi
 # What keeps the password known while the app comes runs beside the steps, and is none of them.
-[ "$1" != -n ] || exit 0
+if [ "$1" = -n ]; then
+  touch '${at('awake')}'
+  exit 0
+fi
 tr '\\n' ' ' <<< "$*" >> '${at('sudo.log')}'
 echo >> '${at('sudo.log')}'
 nr=$(grep -c '' '${at('sudo.log')}')

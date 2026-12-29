@@ -8,6 +8,7 @@ import type { Clock } from '../../ports.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import type { Protection } from '../../protection/module.ts';
 import type { Store } from '../../store/index.ts';
 import { partBehind } from '../shared/account-work.ts';
 import { bookingFile } from '../shared/booking-files.ts';
@@ -79,6 +80,8 @@ export interface MailSourceParts {
   clock: Clock;
   store: () => Store;
   mail: MailConnector;
+  /** Null while that part is off. */
+  protection?: () => Protection | null;
 }
 
 /** The row of mail behind the account that a trigger names, which may be the whole connection that it is a part of. */
@@ -221,15 +224,26 @@ export class MailSource implements TriggerSource<ByMessage> {
       mustBeSignIn(r, a, signIn);
       // It was switched off while the service was asked, and maybe on again.
       if (activationIn(r, w)?.name !== activation) return null;
-      // Into the own address of a bot anybody can write. It looks only at what comes from where the owner has named.
       const isOfBot = botOf(r, a.id) !== null;
-      return all
-        .filter(({ verdict: { is } }) => is === 'news' || is === 'in_doubt')
-        .filter(({ m }) => !isOfBot || isFromNamed(r, a.id, m))
-        .map(({ m, verdict }) => ({ m, verdict, item: this.#itemOf(r, a, activation, m) }))
-        .filter(({ m, item }) => matches(filter, item.facts, isFromSelf(a, m)));
+      return (
+        all
+          .filter(({ verdict: { is } }) => is === 'news' || is === 'in_doubt')
+          .filter(({ m }) => !isOfBot || isFromNamed(r, a.id, m))
+          .map(({ m, verdict }) => ({ m, verdict, item: this.#itemOf(r, a, activation, m) }))
+          .filter(({ m, item }) => matches(filter, item.facts, isFromSelf(a, m)))
+          // Whoever was blocked starts nothing, whatever a filter says.
+          .filter(
+            ({ m }) => this.#p.protection?.()?.isBlocked(r, 'mail', m.from?.handle.value ?? '') !== true,
+          )
+      );
     });
     if (found === null) return { firings: [], state: armedOf(known.armed) };
+    // Also of a mail that starts nothing here: the owner hears of it before they read it.
+    const came = all.filter(({ verdict: { is } }) => is === 'news').map(({ m }) => m);
+    this.#p.protection?.()?.mails(
+      a,
+      came.map((w) => ({ w, m: this.#p.mail.message(a, w) })),
+    );
     const firings = found.flatMap(({ verdict, item }) => (verdict.is === 'news' ? [firingOf(a, item)] : []));
     const doubtful = found.flatMap(({ m, verdict }) =>
       verdict.is === 'in_doubt' ? [doubtOf(m, verdict.why)] : [],

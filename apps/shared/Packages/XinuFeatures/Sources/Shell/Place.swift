@@ -17,6 +17,10 @@ public enum Place: Hashable, Sendable {
   /// A view that the owner keeps.
   case view(ViewId)
   case inbox
+  /// The day on one screen, what made no sound, and what was done without asking.
+  case today
+  case heldBack
+  case activity
   /// The owner's devices at home.
   case rooms
   case you
@@ -229,6 +233,9 @@ struct PhoneShell: View {
       let name = Self.signs(asked) ?? asked
       switch name {
       case "inbox": return .inbox
+      case "today": return .today
+      case "held_back": return .heldBack
+      case "activity": return .activity
       case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mandates": return .mandates
@@ -284,8 +291,8 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "from_phone", "near_me",
-    /// "device", "vault",
+    /// "today", "held_back", "activity", "you", "mandates", "mac", "log", "connection",
+    /// "relay", "from_phone", "near_me", "device", "vault",
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "ways", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
@@ -363,6 +370,9 @@ struct PlaceView: View {
     case .view(let id):
       KeptViewPage(id: id, workspace: workspace, stage: stage, roster: roster, close: back).id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
+    case .today: TodayPage(roster: roster, stage: stage, go: go)
+    case .heldBack: HeldBackPage(roster: roster, stage: stage, go: go)
+    case .activity: DoneForYouPage(roster: roster, stage: stage, go: go)
     case .rooms:
       let keeper = roster.keeper
       // In a try-out the phone goes on telling the real house.
