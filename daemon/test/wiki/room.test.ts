@@ -126,7 +126,7 @@ test('night.dear: a page that is too dear for any request waits, and the others 
 test('night.limit: a limit of the owner that is reached is called by its name, and not the share of the wiki', async (t) => {
   const x = await nightLab(t, { price: () => 1000 });
   const page = x.page('Harbour', 'The crane is green.');
-  x.limits.refusal = { ok: false, limit: 'unattended_day', spent: 5, ceiling: 5 } as Refusal;
+  x.limits.refusal = { ok: false, limit: 'unattended_day', spent: 5, ceiling: 5 };
   const report = await x.night();
   assert.match(report.held ?? '', /^The daily limit for work without you is reached/);
   assert.deepEqual([x.sent, report.dear], [[], 0]);

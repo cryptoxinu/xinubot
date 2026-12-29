@@ -147,7 +147,8 @@ test('mail.own_post: only a proved mail from an address that the owner named is 
 });
 
 test('mail.own_post_moves: the sheet of a new mailbox carries the work over to it, and no second one is asked for', async (t) => {
-  const x = await mailDaemon(t, () => says('Seen.'));
+  const turns: Turn[] = [];
+  const x = await mailDaemon(t, () => turns.shift() ?? says('Seen.'));
   const { d, mails } = x;
   for (const part of ['scheduler', 'triggers', 'mail'])
     assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
@@ -180,10 +181,14 @@ test('mail.own_post_moves: the sheet of a new mailbox carries the work over to i
   mails.box(alex).put(mail('To the old one'));
   await look();
   assert.deepEqual(states(), [], 'the old mailbox still starts work');
+  turns.push(call('send_card', { op: 'text', markdown: 'It is about the crane.' }));
   mails.box(second).put(mail('To the new one'));
   await look();
-  await until('the work is over', () => states()[0] === 'done');
-  assert.equal(states().length, 1);
+  await until(
+    'the work is over',
+    () => states().length > 0 && !['due', 'running'].includes(String(states()[0])),
+  );
+  assert.deepEqual(states(), ['done'], d.lines.slice(-8).join(''));
 });
 
 test('mail.own_post_unsent: whom a bot writes to from its own mailbox is nobody whom the owner knows', async (t) => {

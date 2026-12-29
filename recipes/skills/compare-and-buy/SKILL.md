@@ -56,6 +56,6 @@ Afterwards offer a reminder for the last day on which it can be sent back.
 
 ## Never
 
-- Never add what they did not ask for: an account, a plan that renews by itself, an insurance.
+- Never add what they did not ask for: an account, or a plan that renews by itself.
 - Never say that it is ordered before the shop has confirmed it.
 - Never hide that an offer pays for being shown.

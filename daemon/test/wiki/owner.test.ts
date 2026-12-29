@@ -179,7 +179,7 @@ test('said.owner_only: what the owner says of a page is kept for it, not what is
   await wikiDesk(x);
   await signWiki(x.d, [...ALL]);
   const thread = await x.d.thread();
-  await x.does(thread, 'Start a page on Harbor', ['start', { name: 'Harbor' }]);
+  await x.does(thread, 'Please begin that page', ['start', { name: 'Harbor' }]);
   const said = (): Record<string, unknown>[] =>
     x.d.rows("SELECT id, ref FROM wiki_sources WHERE kind = 'said' AND state = 'present'");
   await x.send(thread, 'For Harbor we take the green crane.');
