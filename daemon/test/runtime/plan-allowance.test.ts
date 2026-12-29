@@ -13,7 +13,7 @@ import { Contexts } from '../../src/runtime/context.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
-import { lab, signIn } from '../support/codex-lab.ts';
+import { asClaudePlan, lab, signIn } from '../support/codex-lab.ts';
 import { until } from '../support/engine-start.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { connectMail, mailWorld, mayConnect } from '../support/mail-daemon.ts';
@@ -93,31 +93,41 @@ async function withPlan(
   const d = await planDaemon(t, steps, { force: false, ...o });
   await d.host.need('scheduler');
   const account = planSignIn(d);
+  const fire = await routines(d, o.signIns === undefined ? undefined : [main, second]);
+  return { d, account, fire };
+}
+
+// A vendor limit cannot be passed on to another login of the same vendor (R-148).
+// Have both programs signed in before the owner chooses the models for each routine.
+async function twoPlans(t: Parameters<typeof lab>[0], first: Step, spare?: typeof SECOND) {
+  const d = await lab(t, {}, { claude: [first], ...(spare === undefined ? {} : { third: spare }) });
+  await signIn(d);
+  const account = asClaudePlan(d);
+  await d.host.need('scheduler');
+  const models = [second, main];
+  if (spare !== undefined) models.push({ provider: spare.slug, model: spare.model });
+  const fire = await routines(d, models);
+  return { d, account, other: d.account, fire };
+}
+
+async function routines(d: WholeDaemon, models?: (typeof main)[]) {
   const app = automationApp(d.phone);
   const trigger = { kind: 'once' as const, at: d.host.clock.now() + 48 * HOUR };
   for (const slug of ['shop', 'post', 'garden'])
     await app.on(
       automation({
         ...{ slug, name: `The ${slug}`, prompt: `Look at the ${slug}.`, why: WHY, trigger },
-        ...(o.signIns === undefined
-          ? {}
-          : {
-              models: [
-                main,
-                second,
-                ...o.signIns.slice(1).map(({ slug, model }) => ({ provider: slug, model })),
-              ],
-            }),
+        ...(models === undefined ? {} : { models }),
       }),
     );
   const fire = async (slug = 'shop'): Promise<RunRow> => {
     const before = runsOf(d).length;
     const fired = await app.run(slug);
-    assert.notEqual(fired['state'], 'not', String(fired['why']));
+    assert.notEqual(fired['state'], 'not', JSON.stringify(fired));
     await until('the routine rests', () => runsOf(d).length > before && isResting(runsOf(d).at(-1)), 20_000);
     return runsOf(d).at(-1) ?? assert.fail('no run');
   };
-  return { d, account, fire };
+  return fire;
 }
 
 test('allowance.signed: with one signature a routine runs on the Claude plan, and the page says what is used', async (t) => {
@@ -183,8 +193,7 @@ test('allowance.next_model: when the turns of the day are used up, the next mode
 
 test('allowance.scope: each routine sees its actual next model, passing over a spent plan to a paid key', async (t) => {
   const spare = { ...SECOND, id: 'C', slug: 'spare', model: 'third' };
-  const { d, account, fire } = await withPlan(t, { signIns: [BEHIND, spare] });
-  const other = planSignIn(d, { account: accountId(BEHIND.id), slug: 'other', model: 'second' });
+  const { d, account, other, fire } = await twoPlans(t, answers('From Claude.'), spare);
   const next = (page: ModelLeavesAnswer, slug: string): string | undefined =>
     page.plans
       .find((plan) => plan.account === account)
@@ -359,11 +368,7 @@ const limited: Step = () =>
     resultOk(),
   ]);
 test('allowance.quota_wake: another allowed plan ends a vendor wait at once', async (t) => {
-  const { d, account, fire } = await withPlan(t, { signIns: [BEHIND] }, [
-    limited,
-    answers('From the other plan.'),
-  ]);
-  const other = planSignIn(d, { account: accountId(BEHIND.id), slug: 'other', model: 'second' });
+  const { d, account, other, fire } = await twoPlans(t, limited);
   await allow(d, account, 5);
   assert.equal((await fire()).ref, 'plan_quota');
   await allow(d, other, 5, only('shop'));
@@ -405,8 +410,7 @@ test('allowance.quota: a first vendor limit leaves an ordinary routine waiting f
 });
 
 test('allowance.wake: signing another plan wakes work waiting on the first one', async (t) => {
-  const { d, account, fire } = await withPlan(t, { signIns: [BEHIND] });
-  const other = planSignIn(d, { account: accountId(BEHIND.id), slug: 'other', model: 'second' });
+  const { d, account, other, fire } = await twoPlans(t, answers('From Claude.'));
   await allow(d, account, 1);
   assert.equal((await fire()).state, QUIET);
   assert.equal((await fire('post')).state, 'needs_owner');

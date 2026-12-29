@@ -66,7 +66,10 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
  * account, so it has to be signed anew (LN-4).
  */
 export function signedInAs(
-  o: Pick<ClaudeDoorParts, 'store' | 'provider' | 'holds'> & { clock: Clock },
+  o: Pick<ClaudeDoorParts, 'store' | 'provider'> & {
+    clock: Clock;
+    holds: Pick<PlanHolds, 'signInOk' | 'heardSignIn'>;
+  },
   profile: string,
   { wasThere, ...who }: Who & { wasThere: boolean },
 ): void {
