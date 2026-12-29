@@ -36,7 +36,8 @@ struct YouPage: View {
           }
           if let next = roster.setUp.next, roster.setUp.isUnfinished {
             PageCard(
-              "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
+              "checklist", "Set up", line: SetUpWords(next, host: workspace.hostedBy).title,
+              id: "you.setup"
             ) { go(.setUp) }
           }
           PageCard(
@@ -54,6 +55,9 @@ struct YouPage: View {
           }
           PageCard("repeat", "Routines", line: RoutineWords.card, id: "you.routines") {
             go(.surface(RoutinesSurface.route()))
+          }
+          PageCard(SystemWords.symbol, "Systems", line: SystemWords.card, id: "you.systems") {
+            go(.surface(SystemsSurface.route()))
           }
           PageCard("lightbulb", "Ideas", line: IdeaWords.card, id: "you.ideas") {
             go(.surface(IdeasSurface.route()))
@@ -115,6 +119,11 @@ struct YouPage: View {
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }
+          if let host = workspace.hostedBy, !isTryOut {
+            PageCard(
+              "person.2", "Whose computer", line: "\(host) runs it", id: "you.hosted"
+            ) { go(.surface(HostedSurface.page)) }
+          }
           if !isTryOut {
             PageCard(
               Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
@@ -175,7 +184,8 @@ struct YouPage: View {
     case .live: "Connected"
     case .connecting: "Connecting"
     case .paused: "Paused"
-    case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
+    case .tooOld, .updateWaits, .noticeWaits, .clock, .notVerified, .notListed, .revoked:
+      "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
   }

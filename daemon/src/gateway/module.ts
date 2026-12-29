@@ -115,6 +115,7 @@ export function gatewayModule(o: {
           closeSync();
           closeLate();
           parts.intake.holding.stop();
+          late.stop();
           closeNewcomers();
           closeOffered();
         });
@@ -253,6 +254,7 @@ export function gatewayModule(o: {
         restart: (d) => serving?.streams.restart(d),
         house: (key, make) => serving?.streams.house(key, make),
         call: (threadId, now, o) => serving?.streams.call(threadId, now, o),
+        lookScreen: (deviceId) => serving?.streams.lookScreen(deviceId),
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
@@ -297,6 +299,7 @@ export function gatewayModule(o: {
       host.store.tx((t) => newcomers.payTakingBack(t));
       offers.settle();
       devices.dropLate();
+      late.wake();
       return Promise.resolve();
     },
     /** The first part to begin after the door is open: what waits for the owner is told at once and not in its turn. */

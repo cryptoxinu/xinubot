@@ -84,6 +84,11 @@ enum RuleWords {
     stays ? "go into no web search" : "may go into a web search"
   }
 
+  /// After "What goes to others without your OK".
+  static func look(_ isOn: Bool) -> String {
+    isOn ? "is first looked at by a second model" : "goes at once"
+  }
+
   /// Why a rule or a permission is shown and gives nobody anything.
   static func why(notCounting reason: String?) -> String {
     switch reason {
@@ -173,7 +178,10 @@ enum RuleWords {
       default: "This needs a permission of its own"
       }
     case .refusal: "You said never to this"
-    case .fixed: isOff(id) ? "This stays off" : "This always asks you"
+    case .fixed:
+      id.hasPrefix("look.")
+        ? "The second look was not sure"
+        : isOff(id) ? "This stays off" : "This always asks you"
     }
   }
 
@@ -251,6 +259,10 @@ enum RuleWords {
     (
       ["cli_cap", "device_cap", "device_gone"],
       "Somebody other than you could have written in this chat, so your rules do not count in it. Begin a new talk, and they count again."
+    ),
+    (
+      ["look."],
+      "It could have gone without your OK. You have a second model look at what goes to others, and it wants you to see this one. You choose that under Rules."
     ),
     (["hard."], "Xinu Bot never does this, whoever asks."),
   ]

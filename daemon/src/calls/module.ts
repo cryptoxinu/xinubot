@@ -15,7 +15,9 @@ import type { Phone } from './line.ts';
 import { STOP_MS } from './lines/exchange.ts';
 import { CALLS } from './open.ts';
 import { CallsPage } from './page.ts';
-import type { CallParts } from './parts.ts';
+import type { Prices } from '../models/types.ts';
+import { PARTS } from '../parts.ts';
+import { type CallParts, NotCallable } from './parts.ts';
 import { mountCalls } from './routes.ts';
 import { Calls } from './service.ts';
 import { callSocket } from './sound.ts';
@@ -38,6 +40,13 @@ const WANTS: NonNullable<DaemonModule['wants']> = ['connections', 'guardedDialer
 const personAt = (h: Host, r: Reader, space: string, number: string): string | null =>
   h.optional('people')?.byHandle(r, { space }, { kind: 'phone', value: number })?.name ?? null;
 
+/** No call is prepared or dialled while this part of the daemon is off. */
+const without = (part: 'models' | 'web'): never => {
+  throw new NotCallable(
+    `the part “${PARTS[part] ?? part}” is off, and nothing is called without it: Health says why`,
+  );
+};
+
 /**
  * Calls to businesses, up to one dialling for one signed sheet, and the owner's telephone (L97). `phone`: a test gives one,
  * and `adapters.ts` makes the real one once `open.ts` lets it. Without it no bot has the tool and nothing can be signed, while what is kept is
@@ -53,15 +62,16 @@ export function callsModule({
   return {
     name: 'calls',
     core: false,
-    requires: ['toolRegistry', 'budget', 'prices', 'revocationLedger', 'addressRecord'],
-    ...(isOpen && given === undefined ? { wants: WANTS } : {}),
+    requires: ['toolRegistry', 'budget', 'revocationLedger'],
+    wants: ['prices', 'addressRecord', ...(isOpen && given === undefined ? WANTS : [])],
     wire(h) {
       const { clock } = h;
+      const prices = (): Prices => h.optional('prices') ?? without('models');
       const real = isOpen && given === undefined ? adapters(h, { port: null, ...way }) : null;
       const phone = given ?? real?.phone;
       const p: CallParts = {
         ...{ clock, newId: idMaker(clock), phone: phone ?? null, log: () => h.log, store: () => h.store },
-        ...{ budget: () => h.port('budget'), prices: () => h.port('prices') },
+        ...{ budget: () => h.port('budget'), prices },
         ...{ ledger: () => h.port('revocationLedger'), fetchPage: () => h.optional('fetchPage') },
         ...{ deltas: () => h.optional('deltas'), followed: () => h.optional('pushStatus')?.look() },
         forgotten: new Set(),
@@ -107,7 +117,7 @@ export function callsModule({
         h.extend('toolRegistry', (r) =>
           r.register(
             callTool({
-              ...{ parts: p, addresses: () => h.port('addressRecord') },
+              ...{ parts: p, addresses: () => h.optional('addressRecord') ?? without('web') },
               goByOrder: (id, stepId) => calls.goByOrder(id, stepId),
             }),
           ),
@@ -149,10 +159,13 @@ export function callsModule({
   };
 }
 
-/** Who does not want to be called is known again from the ledger in every start, also in one that does no other work. */
+/**
+ * Who does not want to be called is known again from the ledger in every start, also in one that does no other work. It is a
+ * core part: without it the ledger could not do these lines again, and somebody would be called who had said no.
+ */
 export function callStopsModule(): DaemonModule {
   return {
-    ...{ name: 'call-stops', core: false, requires: ['revocationLedger'] },
+    ...{ name: 'call-stops', core: true, requires: ['revocationLedger'] },
     wire(h) {
       h.extend('revocationLedger', (l) =>
         l.onStopped(CALL_STOP, (t, line) => stopAgain(t, line, h.clock.now())),

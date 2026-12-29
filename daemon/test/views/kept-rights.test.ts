@@ -113,6 +113,11 @@ test('view.kept_rights: a part of the work, and later the bot itself, read of a 
     await until('nothing runs', () => d.rows('SELECT 1 FROM runs WHERE ended_at IS NULL').length === 0);
     return given(newest("link = 'spawn'"));
   };
+  /** Every block that is not held back: those of this answer, and those that did not fit in it. */
+  const shownIn = (facts: JsonObject | undefined): unknown[] => [
+    ...idsIn(facts, 'blocks'),
+    ...((facts?.['notHere'] ?? []) as string[]),
+  ];
   const idsIn = (facts: JsonObject | undefined, name: string): unknown[] =>
     ((facts?.[name] ?? []) as JsonObject[]).map((b) => b['id']);
 
@@ -139,7 +144,7 @@ test('view.kept_rights: a part of the work, and later the bot itself, read of a 
   };
   const all = ['note', ...OF_TRIPS, ...OF_STATE];
   const whole = await readBy('primary');
-  assert.deepEqual(idsIn(whole, 'blocks'), all);
+  assert.deepEqual(shownIn(whole), all);
   assert.equal(whole?.['mayNotShow'], undefined);
 
   // Another bot has a view of the same tracker, which is the first bot's alone from then on.
@@ -160,5 +165,5 @@ test('view.kept_rights: a part of the work, and later the bot itself, read of a 
   const app = (await d.phone.call('GET', `/views/${hers}`)) as unknown as { view: View; unread?: string[] };
   assert.deepEqual(app.unread, ['trips']);
   assert.match(JSON.stringify(app.view), /Quokkatown/);
-  assert.deepEqual(idsIn(await readBy('primary'), 'blocks'), all);
+  assert.deepEqual(shownIn(await readBy('primary')), all);
 });

@@ -43,6 +43,7 @@ public struct ThreadScreen: View {
   @Environment(\.dismiss) private var dismiss
   /// The window of the Mac.
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(\.ownFind) private var ownFind
   @Environment(KeptViewsModel.self) private var keptViews: KeptViewsModel?
   @State private var dropped: [URL] = []
   /// The talk that is being saved as a file.
@@ -56,9 +57,9 @@ public struct ThreadScreen: View {
     openThread: @escaping (ThreadId) -> Void, go: @escaping (Place) -> Void = { _ in },
     openBot: @escaping () -> Void
   ) {
-    _model = State(
-      initialValue: ThreadModel(
-        id, workspace: workspace, catalog: stage.catalog, reach: reading?.reach ?? 0))
+    let model = ThreadModel(
+      id, workspace: workspace, catalog: stage.catalog, reach: reading?.reach ?? 0)
+    _model = State(initialValue: model)
     _wanted = State(initialValue: reading)
     _end = State(initialValue: KeptEnd(follows: reading == nil))
     _position = State(
@@ -66,7 +67,9 @@ public struct ThreadScreen: View {
         ? ScrollPosition(edge: .bottom) : ScrollPosition(idType: String.self))
     let handle = ScrollHandle()
     _handle = State(initialValue: handle)
-    _inView = State(initialValue: RowsInView(handle))
+    let inView = RowsInView(handle)
+    model.pageComes = { [line = inView.line] in line.comes($0) }
+    _inView = State(initialValue: inView)
     self.bot = bot
     self.state = state
     self.openBot = openBot
@@ -87,8 +90,10 @@ public struct ThreadScreen: View {
       .safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: Space.ten) {
           header
-          if let desk, desk.find.isOpen {
-            FindBar(find: desk.find, thread: model.id, workspace: workspace) { desk.write() }
+          if let find, find.isOpen {
+            FindBar(find: find, thread: model.id, workspace: workspace) {
+              if let desk { desk.write() } else { find.giveBack() }
+            }
           }
           LinkBanner(workspace: workspace, stage: stage)
           if !isBlocked { modelPill }
@@ -191,6 +196,8 @@ public struct ThreadScreen: View {
     let seq: Int?
   }
 
+  private var find: TalkFind? { desk?.find ?? ownFind }
+
   private var live: LiveText? { workspace.live.byThread[model.id] }
 
   // MARK: The timeline
@@ -200,7 +207,7 @@ public struct ThreadScreen: View {
       // After a lock the first read can precede the snapshot. It cannot say that the saved row is gone.
       let isKnown = model.content.isKnown
       rows(scroll).task(id: isKnown) { if isKnown { await bringBack(scroll) } }
-        .task(id: desk?.find.hit) { await show(desk?.find.hit, scroll) }
+        .task(id: find?.hit) { await show(find?.hit, scroll) }
         .task(id: model.sought) {
           guard let sought = model.sought else { return }
           await show(sought, scroll)
@@ -227,7 +234,7 @@ public struct ThreadScreen: View {
             item: item, model: model, bot: bot, stage: stage, live: item.own(live),
             face: face, goOn: goOn
           )
-          .background { if (model.sought ?? desk?.find.hit)?.row == item.id { FoundMark() } }
+          .background { if (model.sought ?? find?.hit)?.row == item.id { FoundMark() } }
           .told(as: item.id, stays: !item.row.isMoment, page: page, to: inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
@@ -311,6 +318,7 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
+      inView.line.isMoved = phase == .interacting || phase == .decelerating
       if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
     }
@@ -326,7 +334,7 @@ public struct ThreadScreen: View {
         page: page, grew: edges.length - old.length, room: edges.room, inset: edges.top,
         isHeld: wanted == nil && seeks == 0 && !follows && scroll != .animating
       ) { inView.inView(room: edges.room) }
-      if hasToWait { find(reader) }
+      if hasToWait { fetchRow(reader) }
       isAtEnd = edges.isAtEnd
       isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
@@ -373,7 +381,7 @@ public struct ThreadScreen: View {
 
   /// The lengths have brought the talk close to where it was read. If that was not close enough for the row to be drawn,
   /// it is looked for by its name.
-  private func find(_ reader: ScrollViewProxy) {
+  private func fetchRow(_ reader: ScrollViewProxy) {
     Task {
       for _ in 0..<6 {
         try? await Task.sleep(for: .milliseconds(100))

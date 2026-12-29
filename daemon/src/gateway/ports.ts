@@ -11,6 +11,7 @@ import type {
   HealthComponent,
   HealthResult,
   CallNow,
+  HouseFrame,
   HouseNow,
   Json,
   JsonObject,
@@ -24,10 +25,13 @@ import type {
   OwnerSigned,
   PairingOffer,
   Proof,
+  RecoveryProofAnswer,
+  RecoveryProofRequest,
   RouteId,
   SetupRow,
   SignedAuthority,
   SignedPairing,
+  VaultWrap,
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { LateWords } from './late-words.ts';
@@ -173,6 +177,11 @@ export interface PairingService {
    * It counts by the signature of the offered key alone. A claim of a code does not come in this way.
    */
   answer(signed: SignedPairing): void;
+  /**
+   * Of a new device that nobody but the owner could let in (R-252): without a proof it hears the challenge, and with the
+   * right one the host is asked. Nothing is asked there before.
+   */
+  prove(o: RecoveryProofRequest): Promise<RecoveryProofAnswer>;
   /** Null: the owner declined. */
   confirmOffer(pairingId: string, hostTag: string | null): Promise<'active' | 'declined'>;
 }
@@ -189,6 +198,8 @@ export interface DecisionPort {
       grant?: SignedAuthority;
       /** Of `always`: the everyday mandate with the new term (R-162). */
       selection?: MandateSelection;
+      /** The key of the item that the action uses, for the offer on its card (R-672). */
+      vaultWrap?: VaultWrap;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
@@ -250,7 +261,12 @@ export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
  * It may hear of the same device again, and after a restore before its own module has begun its work. It must not throw:
  * that would keep the device, or stop the start.
  */
-export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
+/** `isDisowned`: `onDisowned` follows in the same transaction, and says what of its work was stopped. */
+export type OnRevoked = (
+  t: Tx,
+  deviceId: string,
+  o: { approvalOnly: boolean; keyIds: string[]; isDisowned?: boolean },
+) => void;
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
   list(): DeviceRecord[];
@@ -375,6 +391,13 @@ export interface HealthParts {
   components(): HealthComponent[];
   dates(): DateRow[];
 }
+/** One uninterrupted stretch in the foreground, on one socket. */
+export interface LookScreen {
+  id: string;
+  signal: AbortSignal;
+  show(frame: HouseFrame): void;
+}
+
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
@@ -384,6 +407,7 @@ export interface DeltaSink {
   house(key: string, make: () => HouseNow | null): void;
   /** What has just been said in a call, to every app that may see its thread. It is stored nowhere on this way. */
   call(threadId: string, now: CallNow, o?: 'always'): void;
+  lookScreen(deviceId: string): LookScreen | undefined;
 }
 /**
  * How a call stands that a phone follows by a run of its own (R-697). It stands in for that run on the lock screen and
@@ -452,9 +476,14 @@ export type Acknowledged = (t: Tx, card: CardRecord) => void;
 
 /**
  * Looked at before every request, upload and stream, after its device is known and before a body is read; `device` is
- * null on a route that is open to strangers. It throws what the caller is told (R-245).
+ * null on a route that is open to strangers, and `params` are those of its address. It throws what the caller is told
+ * (R-245).
  */
-export type RequestCheck = (id: RouteId, device: Device | null) => void;
+export type RequestCheck = (
+  id: RouteId,
+  device: Device | null,
+  params: Readonly<Record<string, string>>,
+) => void;
 
 export const transients = new Registry<string, TransientHandler<unknown>>('transient route');
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');

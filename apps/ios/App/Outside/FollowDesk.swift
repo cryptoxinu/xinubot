@@ -287,6 +287,7 @@ enum OutsideApp {
     let visible = Set(Activity<TaskActivityAttributes>.activities.map(\.id))
     clear(defaults: .standard, screen: .system, visible: visible)
     WidgetCenter.shared.reloadAllTimelines()
+    ControlCenter.shared.reloadAllControls()
   }
 
   @discardableResult

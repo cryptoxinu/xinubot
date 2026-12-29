@@ -4,7 +4,7 @@ import { ownerZone } from '../engine/zone.ts';
 import type { Tx } from '../store/index.ts';
 import { UNKNOWN } from '../runtime/history.ts';
 import { dayIn } from './dates.ts';
-import { spoken } from './predicates.ts';
+import { spoken, spokenToOwner } from './predicates.ts';
 import { type Stems, isStop, wordsOf } from './retrieve/stems.ts';
 import type { Reader, SpaceContext } from './types.ts';
 
@@ -127,7 +127,7 @@ function lineOf(t: Reader, p: Record<string, unknown>): string {
   const from = `${FROM[String(p['origin'])] ?? 'Noted by the bot'} on ${day}`;
   if (p['kind'] !== 'fact') return `${from}, for its notes: ${String(p['diff']).slice(0, 200)} Keep?`;
   const { subject = '', predicate = '' } = JSON.parse(String(p['target'])) as Record<string, string>;
-  const about = `${subject === 'owner' ? 'your' : `${subject},`} ${spoken(predicate)}`;
+  const about = `${subject === 'owner' ? 'your' : `${subject},`} ${spokenToOwner(predicate)}`;
   const known = believed(t, p);
   return known === null
     ? `${from}: ${about}: ${String(p['diff'])}. Keep?`

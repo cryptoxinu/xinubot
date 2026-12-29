@@ -243,14 +243,13 @@ extension Store {
   }
 
   /// The newest messages of a thread. A cache that goes from one page to the next keeps a long thread from being
-  /// decoded again with every change. Where the first message stays, new ones make the page longer and take none away
-  /// at its start.
+  /// decoded again with every change. With a `start`, new messages make the page longer and take none away at its
+  /// beginning, also when the talk was not looked at for a while.
   public func observeThread(
     _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [],
-    cache: ThreadCache = ThreadCache(), keepsFirst: Bool = false
+    cache: ThreadCache = ThreadCache(), from start: PageStart? = nil
   ) -> AsyncStream<ThreadContent> {
-    let start = keepsFirst ? PageStart() : nil
-    return stream {
+    stream {
       let limit = max(limit, try start?.reach(in: id, $0) ?? 0)
       let page = try content(id, limit: limit, card: card, notes: notes, $0, cache)
       start?.keep(page.all.first)
@@ -523,13 +522,16 @@ public final class ThreadCache: Sendable {
 }
 
 /// The message with which a page of a talk begins, from one look at the store to the next.
-private final class PageStart: Sendable {
+/// Whoever shows the talk has it.
+public final class PageStart: Sendable {
   private let first = Mutex<MessageRecord?>(nil)
 
-  func keep(_ message: MessageRecord?) { first.withLock { $0 = message } }
+  public init() {}
+
+  fileprivate func keep(_ message: MessageRecord?) { first.withLock { $0 = message } }
 
   /// How many messages there are from it on, also when it was said in a thread that this one goes on from.
-  func reach(in id: ThreadId, _ db: Database) throws -> Int {
+  fileprivate func reach(in id: ThreadId, _ db: Database) throws -> Int {
     guard let first = first.withLock({ $0 }) else { return 0 }
     var seen: Set<ThreadId> = []
     var (thread, end, count) = (id, String?.none, 0)

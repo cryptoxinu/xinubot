@@ -507,6 +507,14 @@ test('the page in the share menu may use the app group and no Keychain of the ap
   assert.deepEqual(surfaces.targets['XinuShare']?.dependencies, [{ package: 'XinuShared' }]);
 });
 
+test('no build takes in new devices with the iPhone unless it says so, and the one for TestFlight cannot', () => {
+  const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
+  assert.match(read('tools/src/xcode-generate.ts'), /XINU_HOUSE_PAIRING'\] \?\? 'NO'/);
+  assert.match(read('apps/ios/project.yml'), /path: pairing\.yml\n {4}enable: \$\{XINU_HOUSE_PAIRING\}/);
+  assert.doesNotMatch(read('.github/workflows/testflight.yml'), /XINU_HOUSE_PAIRING/);
+  assert.doesNotMatch(read('apps/ios/Tools/take-project.sh'), /HousePairing/);
+});
+
 test('what it prints holds no team, no prefix and no phone, also when Xcode fails', (t) => {
   const fails = place(t, {
     names: LOCAL,

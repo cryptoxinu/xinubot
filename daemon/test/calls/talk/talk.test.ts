@@ -18,10 +18,14 @@ interface Talking extends Office {
   over(): ReturnType<Office['shows']>;
 }
 /** A call to the business that goes on until somebody ends it, right after the first sentences. */
-async function talking(t: TestContext, o: { slow?: true; keeps?: true } = {}): Promise<Talking> {
+async function talking(
+  t: TestContext,
+  o: { slow?: true; keeps?: true; follows?: true } = {},
+): Promise<Talking> {
   const x = await office(t);
   x.line.way = 'stays';
   x.line.isSlow = o.slow === true;
+  if (o.follows === true) await x.d.phone.resume();
   if (o.keeps === true) await x.d.phone.change('POST', '/calls/choice', { keepText: true });
   const { sheet, id } = await x.sheet();
   await x.sign(sheet);
@@ -456,9 +460,8 @@ function follows(x: Talking): { lines(): CallLine[]; gaps: number; isOver: boole
 const plain = (lines: readonly CallLine[]): string[] => lines.map((l) => `${l.who} ${l.state}: ${l.text}`);
 
 test('talk.stream: whoever looks on has each line as it is said, and the whole text at the end though none is kept', async (t) => {
-  const x = await talking(t);
+  const x = await talking(t, { follows: true });
   x.line.thinks = () => ({});
-  await x.d.phone.resume();
   const app = follows(x);
   x.line.they('We have', { whole: false, key: 'one' });
   await soon('it comes while it is said', () =>
@@ -496,6 +499,8 @@ test('talk.long: of a very long call no line is left out, live, read and at the 
   x.line.thinks = () => ({ waits: true });
   await x.d.phone.resume();
   const app = follows(x);
+  const { voice } = x.line.phone;
+  const think = t.mock.method(voice, 'think');
   const many = 2300;
   for (let n = 0; n < many; n += 1) x.line.they(`Line ${String(n)}.`, { key: `k${String(n)}` });
   const reads = async (): Promise<Map<number, CallLine>> => {
@@ -509,7 +514,9 @@ test('talk.long: of a very long call no line is left out, live, read and at the 
     return mine;
   };
   const theirs = (all: Iterable<CallLine>): number => [...all].filter((l) => l.who === 'them').length;
-  await soon('all are written', async () => theirs((await reads()).values()) === many);
+  await until('the whole batch is heard', () => x.line.thoughts.length > 0);
+  assert.equal(think.mock.callCount(), 1, 'one answer to the batch, not one per line');
+  assert.equal(theirs((await reads()).values()), many, 'the live text spans more than one page');
   x.line.now().isOver = true;
   x.line.tells({ is: 'tone' });
   await x.over();

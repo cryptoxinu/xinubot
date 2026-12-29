@@ -306,6 +306,11 @@ public final class RosterModel {
     }
   }
 
+  func place(_ bot: Slug, at target: Slug) async {
+    guard canPlace(bot, at: target) else { return }
+    await change { $0.place(bot, at: target) }
+  }
+
   func hide(_ bot: Slug, _ on: Bool) async {
     await change { roster in
       roster.hidden.removeAll { $0 == bot }

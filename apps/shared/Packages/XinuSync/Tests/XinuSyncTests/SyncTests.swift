@@ -1053,15 +1053,22 @@ import XinuVerify
   @Test func aViewThatWasOnItsWayIsAskedForAgain() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
-    let workspace = try await Device(daemon, id: "dev_1").open()
     let id = "vw_01JZ0000000000000000000001"
+    let path = "/views/\(id)"
+    let reads = { await daemon.seen.count { $0.method == "GET" && $0.path == path } }
     let titled = { @Sendable (title: String) in KitView(id: id, rev: 1, title: title, blocks: []) }
+    // Set the hold before opening to prove that the initial GET /views can still finish.
     await daemon.turn {
       $0.show(titled("before"), card: "crd_1", in: thread)
-      $0.holdsAnswer = "/views"
+      $0.holdsAnswer = path
     }
+    let workspace = try await Device(daemon, id: "dev_1").open()
     let asked = Task { try await workspace.view(id, rev: nil, in: thread) }
-    try await eventually("the answer waits") { await daemon.waiting == 1 }
+    try await eventually("only the view answer waits") {
+      guard await daemon.waiting == 1 else { return false }
+      return try await workspace.store.keptViews() != nil
+    }
+    #expect(await reads() == 1)
     await daemon.turn {
       $0.show(titled("after"), card: "crd_1", in: thread)
       $0.append(
@@ -1073,6 +1080,7 @@ import XinuVerify
     try await eventually("told") { try await workspace.store.link().ledgerN == 1 }
     await daemon.letGo()
     #expect(try await asked.value.view.title == "after")
+    #expect(await reads() == 2)
     #expect(try await workspace.store.view(id)?.view.title == "after")
     await workspace.close()
   }

@@ -575,6 +575,12 @@ export class Talk {
     const own = new AbortController();
     this.#thinking = own;
     this.#clear('silence');
+    // A batch may hold several sentences. Handle every one before reading the whole text for the one reply still wanted.
+    this.#do(() => {
+      if (this.#thinking === own && !own.signal.aborted) this.#ask(own, not);
+    });
+  }
+  #ask(own: AbortController, not?: string): void {
     const thought = this.#thought(not);
     if (thought === null) return;
     if (not === undefined && this.#fillers === 0)

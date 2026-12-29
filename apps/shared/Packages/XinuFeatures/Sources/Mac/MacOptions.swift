@@ -180,6 +180,8 @@ enum LoginWords {
 extension EnvironmentValues {
   /// Only the Mac app has them.
   @Entry public var macOptions: MacOptions?
+  /// A file that the system gave the window for the Dock icon.
+  @Entry public var takesFile: (@MainActor (URL) -> Void)?
   /// What the owner sent from this device, right after they did.
   @Entry public var saidHere: (@MainActor (String) -> Void)?
 }

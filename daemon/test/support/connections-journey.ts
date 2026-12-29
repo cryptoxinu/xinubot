@@ -66,7 +66,11 @@ export interface Journey {
 export async function journey(
   t: TestContext,
   turns: Turn[] = [],
-  o: { tools?: (port: () => Connections) => Tool[]; spaces?: string[] } = {},
+  o: {
+    tools?: (port: () => Connections) => Tool[];
+    spaces?: string[];
+    swap?: NonNullable<Parameters<typeof wholeDaemon>[2]>['swap'];
+  } = {},
 ): Promise<Journey> {
   const web = await startFixtureWeb(t);
   const google = startAuth(web, systemClock, PROFILES.google);
@@ -80,6 +84,7 @@ export async function journey(
     without: ['cloud-files', 'mail', 'calendar-contacts', 'slack'],
     tools: o.tools?.(port) ?? [],
     ...(o.spaces === undefined ? {} : { spaces: o.spaces }),
+    ...(o.swap === undefined ? {} : { swap: o.swap }),
     rules() {
       registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });
       registerConnectGuard('test', () => null);

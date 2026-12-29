@@ -365,7 +365,7 @@ test('call.cost: the signed sum is the look-up, the line and the voice at its de
     used.map((u) => [String(u['step']).split(':')[0], u['state'], u['cost']]),
     [
       ['call_lookup', 'settled', dear.lookUp],
-      ['call_code', 'settled', dear.minute],
+      ['call_code', 'settled', dear.minute + 60 * dear.second],
       ['call', 'settled', costMicro],
     ],
   );

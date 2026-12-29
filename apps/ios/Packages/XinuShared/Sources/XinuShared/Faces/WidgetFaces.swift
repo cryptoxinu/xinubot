@@ -1,5 +1,7 @@
 import Look
 import SwiftUI
+import UIKit
+import WidgetKit
 import XinuProtocol
 
 /// The frame of each widget. Whatever is private in it gives way to one general line while the phone is locked.
@@ -63,6 +65,35 @@ struct QuietFace: View {
   }
 }
 
+extension EnvironmentValues {
+  /// Where the pictures of the bots lie.
+  @Entry var pictureFolder: SharedFolder? = SharedFolder.standard
+}
+
+/// The face of a bot in a widget: the owner's picture where the app laid it there, else the drawn one. On a Home Screen
+/// with one colour a photo would be a plain disc, and the drawn face still has its shape.
+struct ShownFace: View {
+  private let bot: ShownBot
+  private let state: AvatarState
+  private let side: CGFloat
+  @Environment(\.widgetRenderingMode) private var mode
+  @Environment(\.pictureFolder) private var folder
+
+  init(_ bot: ShownBot, state: AvatarState, side: CGFloat) {
+    (self.bot, self.state, self.side) = (bot, state, side)
+  }
+
+  var body: some View {
+    AvatarFigure(bot.face, state: state, picture: mode == .fullColor ? picture : nil)
+      .frame(width: side, height: side)
+  }
+
+  private var picture: Image? {
+    bot.face.smallest.flatMap { folder?.picture($0) }.flatMap(UIImage.init(data:))
+      .map(Image.init(uiImage:))
+  }
+}
+
 /// The bots that wait for the owner. One alone looks out of the widget; of several each has a line.
 public struct NeedsYouFace: View {
   private let needs: NeedsYou
@@ -110,8 +141,7 @@ public struct NeedsYouFace: View {
   private var isMore: Bool { needs.hasOthers || needs.entries.count > Self.most }
 
   private func face(_ entry: NeedsYou.Entry, _ side: CGFloat) -> some View {
-    AvatarFigure(entry.bot.face, state: .waiting).frame(width: side, height: side)
-      .accessibilityHidden(true)
+    ShownFace(entry.bot, state: .waiting, side: side).accessibilityHidden(true)
   }
 
   private func words(_ kind: NeedsYou.Kind) -> LocalizedStringKey {
@@ -189,7 +219,7 @@ public struct KeptViewFace: View {
   }
 
   private func face(_ view: ShownViews.Entry, _ side: CGFloat) -> some View {
-    AvatarFigure(view.bot.face, state: .idle).frame(width: side, height: side)
+    ShownFace(view.bot, state: .idle, side: side)
       .accessibilityLabel(Text(verbatim: view.bot.name))
   }
 }
@@ -211,6 +241,15 @@ extension ShownViews {
   public static let example = ShownViews(views: [
     Entry(id: "example", title: "Dinners this week", bot: .poppy, thread: "", card: "")
   ])
+}
+extension ShownHouse {
+  public static let example = ShownHouse(
+    parts: [
+      Part(
+        id: "1", name: "Lamp", symbol: "lightbulb", line: "On", state: .on, isOn: true,
+        act: .switches),
+      Part(id: "2", name: "Fan", symbol: "fan", line: "Off", act: .switches),
+    ], scenes: [])
 }
 extension ShownBot {
   static let poppy = ShownBot(

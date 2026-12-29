@@ -53,6 +53,7 @@ ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuShared; pat
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuLink; path = ../shared/Packages/XinuLink; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSync; path = ../shared/Packages/XinuSync; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuCards; path = ../shared/Packages/XinuCards; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuRooms; path = ../shared/Packages/XinuRooms; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSpeech; path = ../shared/Packages/XinuSpeech; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -164,11 +165,12 @@ CODE_SIGN_ENTITLEMENTS = Config/XinuPhone.entitlements;
 CODE_SIGN_IDENTITY = "iPhone Developer";
 INFOPLIST_FILE = "Config/XinuPhone-Info.plist";
 INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-INFOPLIST_KEY_NSCameraUsageDescription = "The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots.";
+INFOPLIST_KEY_NSCameraUsageDescription = "The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots and the pictures that you give them.";
 INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.";
 INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone hears you while you talk to your bots. Your words become text on this phone, and the sound stays on it. Only when you take over a phone call that a bot is in does your voice go into that call.";
 INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and signs what you approve.";
-INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "When you ask for the weather or for a place near you, your bot needs to know where you are. This phone says it for that one question.";
+INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "When you ask for the weather or for a place near you, your bot needs to know where you are. This phone says it for that one question. When you say in Rooms that you are home, it remembers that place and keeps it to itself.";
+INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "With “When I am home” turned on in Rooms, this phone notices when you leave and come home, also while the app is closed. Your server hears only “home” or “away”, never where you are.";
 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To reach your Mac directly when you are at home. Without this it works through a relay.";
 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -258,6 +260,7 @@ relativePath = ../shared/Packages/XinuSync;
 relativePath = ../shared/Packages/XinuFeatures;
 relativePath = ../shared/Packages/Look;
 relativePath = ../shared/Packages/XinuCards;
+relativePath = ../shared/Packages/XinuRooms;
 relativePath = ../shared/Packages/XinuLink;
 relativePath = ../shared/Packages/XinuSpeech;
 relativePath = Packages/XinuShared;
@@ -268,6 +271,7 @@ productName = XinuPlatform;
 productName = XinuDemo;
 productName = XinuSecurity;
 productName = XinuCards;
+productName = XinuRooms;
 productName = Look;
 productName = XinuLink;
 productName = XinuSync;
@@ -440,6 +444,8 @@ revealArchiveInOrganizer = "YES">
 # Config/XinuWidgets-Info.plist
 <string>com.apple.widgetkit-extension</string>
 <key>NSSupportsLiveActivities</key>
+<key>NSAlarmKitUsageDescription</key>
+<string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
 
 # Config/*.entitlements
 <key>aps-environment</key>

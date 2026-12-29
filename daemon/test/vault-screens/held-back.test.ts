@@ -15,7 +15,10 @@ import { allLocks } from '../support/vault-owner.ts';
 
 /** Only an address that stands in the words says that a value is of an item that is there. */
 const HULU = 'my hulu one on https://hulu.com is marigold and lunch was great';
-const HELD = 'my hulu one on https://hulu.com is [vault: Held back]';
+const HELD = 'my hulu one on https://hulu.com is [vault: Held back] and lunch was great';
+
+/** The reader's answer has taken the place of what was held back. */
+const isPutRight = (x: VaultLab, messageId: string): boolean => x.text(messageId) !== HELD;
 
 /** A message that is stored before the reader has answered. */
 async function late(x: VaultLab, reader: FakeReader, thread: string, by?: ScriptedDevice) {
@@ -97,7 +100,7 @@ const password = (x: VaultLab, version?: number): string | undefined => hulu(x).
 test('held.question: what is found late in the words of a device in question waits beside the value of the owner', async (t) => {
   const { x, mac, messageId, answer } = await foundLate(t, () => undefined);
   answer('marigold');
-  await until('it is put right', () => x.text(messageId).includes('lunch'));
+  await until('it is put right', () => isPutRight(x, messageId));
   assert.deepEqual([hulu(x).version, hulu(x).versions, password(x)], [1, [1, 2], 'Trout77!x']);
   assert.equal(password(x, 2), 'marigold');
   await isTheirs(x, mac);
@@ -109,7 +112,7 @@ test('held.not_me: "This was not me" throws it away, also when the reader ends o
     const { x, mac, messageId, answer } = await foundLate(t, () => undefined);
     const read = async (): Promise<void> => {
       answer('marigold');
-      await until('it is put right', () => x.text(messageId).includes('lunch'));
+      await until('it is put right', () => isPutRight(x, messageId));
     };
     if (!isAfter) await read();
     await x.phone.answer(cardOf(x, mac), NOT_ME);
@@ -153,7 +156,7 @@ test('held.others: a value from such a device changes no words from before, of t
     [FLOWERS, FLOWERS],
   );
   l.answer('marigold');
-  await until('it is put right', () => l.x.text(l.messageId).includes('lunch'));
+  await until('it is put right', () => isPutRight(l.x, l.messageId));
   assert.deepEqual(
     before.map((id) => l.x.text(id)),
     [FLOWERS, FLOWERS],

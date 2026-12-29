@@ -7,6 +7,7 @@ import type { Host } from '../../host.ts';
 import { isGuest } from '../../store/guests.ts';
 import type { EventRow, OwnerStateRow, Row, SqlDriver, Tx } from '../../store/index.ts';
 import { cardRecord } from '../../store/index.ts';
+import { isWaitingDraft } from '../asked.ts';
 import { type MetaKey, readMeta, writeMeta } from '../meta.ts';
 import type { NotifyPort } from '../ports.ts';
 import { Visibility } from '../private.ts';
@@ -344,6 +345,9 @@ export class Sender implements PushSender, NotifyPort {
       else if (card.state !== 'open') this.#end(t, ABOUT, all, card.state);
       else if (card.kind === 'call') this.#call(t, card);
       if (type === 'card.seen' || card.state !== 'open') this.#endOwn(t, card);
+      // Whoever it is for has asked who writes only after it was written, and no run waits for it.
+      else if (card.kind === 'draft' && isWaitingDraft(t, card.id, true))
+        this.#offer(t, itemOfCard(t, card), card);
     } else if (type === 'computer.changed') this.#end(t, 'notice_id = ?', p['id'] as string, 'answered');
     else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');

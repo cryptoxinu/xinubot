@@ -691,6 +691,25 @@ private func newClient(
     }
   }
 
+  /// The stand-in checks the signature as the daemon does: every post, in its order, once.
+  @Test func aSeriesGoesWithOneDecision() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let target = SendTarget.x(XTarget(account: "acc_1", attachments: []))
+    let (approval, differences) = try await workspace.prepare(
+      draft: "drf_1", rev: 2, text: "One\n---\nTwo", target: target)
+    #expect(differences.isEmpty && approval.series?.parts.map(\.text) == ["One", "Two"])
+    try await workspace.decide(approval, .once, reason: "Post", thread: nil, card: nil)
+    try await eventually("it was taken") {
+      try await workspace.store.outbox().isEmpty
+    }
+    let sent = await daemon.seen.filter { $0.path.hasSuffix("/decision") }.map(\.path)
+    #expect(sent == ["/actions/\(approval.actionId)/decision"])
+    #expect(device.vault.state.withLock { $0.prompts } == ["Post"])
+    let one = try await workspace.prepare(draft: "drf_1", rev: 2, text: "One", target: target)
+    #expect(one.approval.series == nil)
+  }
+
   @Test func filesGoBeforeTheMessageAndHaveALimit() async throws {
     await daemon.add(thread: plainThread())
     let folder = Opened.folder()

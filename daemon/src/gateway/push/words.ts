@@ -4,6 +4,7 @@ import { ownerStopped } from '../../engine/links.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
+import { WHO_WRITES, askedAs } from '../asked.ts';
 import type { Visibility } from '../private.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 import { WHILE_CLOSED } from '../../policy/closed-app.ts';
@@ -54,7 +55,8 @@ function linkOf(card: CardRecord): string {
 /** The app has only done and needs poses. Omit the picture when neither fits. */
 function faceOf(bot: BotRecord | undefined, showPicture = true): Pick<PushMessage, 'bot' | 'picture'> {
   if (bot === undefined) return {};
-  const picture = showPicture ? bot.look?.picture : undefined;
+  // A phone draws it at 38 points, and an extension has little room and time.
+  const picture = showPicture ? (bot.look?.small ?? bot.look?.picture) : undefined;
   return { bot: bot.slug, ...(picture === undefined ? {} : { picture }) };
 }
 
@@ -122,7 +124,7 @@ export function messageOf(
     const { title, body, ...face } = ofCard(card, botOf(r, card, find));
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {
-      ...{ kind: card.kind, title: cut(title, 80), body: cut(body), cardId: card.id },
+      ...{ kind: askedKind(r, card) ?? card.kind, title: cut(title, 80), body: cut(body), cardId: card.id },
       ...face,
       url: linkOf(card),
       ...(actionId === undefined ? {} : { actionId }),
@@ -211,6 +213,15 @@ const callWaits = ({ way, step }: CallCard): 'number' | 'sheet' | null =>
 /** All that was ever told of these cards. Of a call each step that waits is told by itself. */
 export const subjectsOf = (cardIds: readonly string[]): string[] =>
   cardIds.flatMap((id) => [`card:${id}`, `card:${id}:number`, `card:${id}:sheet`]);
+/** A question that the notice itself can answer: who writes (R-547, point 6). Any other of code is as one of a bot. */
+const askedKind = (r: Reader, card: CardRecord): string | undefined =>
+  card.kind === 'question' && askedAs(r, card.id) === WHO_WRITES ? WHO_WRITES : undefined;
+/** What the owner has typed on that notice stands on a card of its own on its way out, and they know of it. */
+const isTheirAnswer = (r: Reader, card: CardRecord): boolean =>
+  card.kind === 'draft' &&
+  r
+    .prepare("SELECT 1 AS n FROM drafts WHERE card_id = ? AND context ->> '$.ownAnswer.card' IS NOT NULL")
+    .get([card.id]) !== undefined;
 
 /** The facts of a card on which it is decided whether it speaks: ids and kinds, and no word of it. */
 export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
@@ -226,7 +237,13 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     card.kind !== 'notice' &&
     r.prepare('SELECT 1 AS n FROM deliveries WHERE card_id = ?').get([card.id]) !== undefined;
   // Found files are a question only when the run waits for one of them. Else they are there to look at, like a file.
-  const kind = card.kind === 'files' && card.body.waits !== true ? 'file' : card.kind;
+  const kind =
+    card.kind === 'files' && card.body.waits !== true
+      ? 'file'
+      : isTheirAnswer(r, card)
+        ? 'own_answer'
+        : card.kind;
+  const asked = askedKind(r, card);
   const waits = card.kind === 'call' ? callWaits(card.body) : null;
   const isStopped =
     card.kind === 'notice' &&
@@ -239,7 +256,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
       bot: row === undefined ? null : String(row['bot']),
       space: row === undefined ? null : String(row['space']),
     },
-    ...(card.kind === 'notice' ? { class: card.body.code } : {}),
+    ...(card.kind === 'notice' ? { class: card.body.code } : asked === undefined ? {} : { class: asked }),
     ...(waits === null ? {} : { class: CALL_WAITS }),
     ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),

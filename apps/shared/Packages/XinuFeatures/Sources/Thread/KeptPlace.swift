@@ -19,9 +19,12 @@ import CoreGraphics
   private var before: [String: RowsInView.Span] = [:]
   /// What these rows said with the page.
   private var since: [String: RowsInView.Span] = [:]
-  /// Where the talk lay when the page came, and how far it was moved from here since.
+  /// Where the talk lay when the page came, and how far it was moved since by others than the reader.
   private var start: CGFloat = 0
   private var moved: CGFloat = 0
+  /// Where the talk lay before a page that is on its way was laid out. The list moves the talk by itself while it lays out
+  /// rows that nobody has drawn yet, and afterwards nobody could tell that from a step of the reader.
+  private var coming: (page: Int, y: CGFloat)?
   /// The number of the last page. A new message at the end is none.
   private var page: Int?
   /// The page is among the rows, and the length of the talk does not show it yet.
@@ -46,10 +49,12 @@ import CoreGraphics
   private var hasNews = false
   /// The rows stand where they stood before the page.
   private var hasLanded = false
-  /// So often the talk is set right after that. What is measured later is left to the system: a reader who goes on through
-  /// rows that nobody has drawn would be held back.
+  /// So often the talk is set right after that while nobody moves it. What is measured later is left to the system.
   private static let most = 3
   private var repairs = 0
+  /// The talk is under a finger that goes, or runs on from that. Once the page is in its place this is a scroll like any
+  /// other, and whoever set the talk right then would take the reader's steps back.
+  var isMoved = false
 
   init(_ scroller: any TalkScroller) { self.scroller = scroller }
 
@@ -57,7 +62,30 @@ import CoreGraphics
   func letGo() {
     (before, since) = ([:], [:])
     (isDue, isTold, isHolding, waits, isSought) = (false, false, false, false, false)
-    (hasNews, rest) = (false, 0)
+    (hasNews, rest, coming) = (false, 0, nil)
+  }
+
+  /// The page is in its place. What the rows said last is how they lie now.
+  private func release() { (isHolding, before, since) = (false, since, [:]) }
+
+  /// Older messages are about to be given to the list.
+  func comes(_ page: Int) {
+    guard coming == nil else { return }
+    // The page before is in its place, and nobody has scrolled since. A step in this very frame is the reader's.
+    if isHolding, hasLanded, !isDue, !hasNews { release() }
+    // The last move from here was for another layout, and no word of this one is measured against it.
+    (coming, left) = ((page, scroller.y), .infinity)
+  }
+
+  /// From here on the rows that were in view are held where they stood.
+  private func begin() {
+    (isDue, isTold, hasLanded, repairs) = (false, false, false, 0)
+    // One that is still held goes on from where it began: both places are of the same moment.
+    if !isHolding {
+      (isHolding, start) = (true, coming?.y ?? scroller.y)
+      (left, moved) = (start, scroller.y - start)
+    }
+    coming = nil
   }
 
   /// A row says where it lies now.
@@ -68,12 +96,15 @@ import CoreGraphics
     }
     guard let old = before[id] else { return }
     guard isTrue(span) else { return }
-    if abs(span.at - (since[id] ?? old).at) >= 0.5 {
-      hasNews = true
-      if !isTold, isDue || span.page != page {
-        (isTold, hasLanded, repairs) = (true, false, 0)
-      }
+    let isOther = abs(span.at - (since[id] ?? old).at) >= 0.5
+    if isDue || span.page != page {
+      // A page is above every row of before. One that has not gone down says where it lay without the page.
+      guard isOther else { return }
+      if !isTold { (isTold, hasLanded, repairs) = (true, false, 0) }
+      // The talk has looked already and did not grow, as when the rows of the page are lower than they were taken for.
+      if isDue, !isHolding { begin() }
     }
+    if isOther { hasNews = true }
     since[id] = span
     guard isHolding else { return }
     waits = false
@@ -96,16 +127,16 @@ import CoreGraphics
     (self.room, self.inset) = (room, inset)
     if let page, new != page { isDue = true }
     page = new
+    if !isDue, let coming, coming.page <= new { self.coming = nil }
+    // The page is not laid out yet, so this was no move of the list for it.
+    if let coming, coming.page > new, grew == 0 { self.coming?.y = scroller.y }
     guard isHeld else {
       letGo()
       return false
     }
-    if isDue, grew >= 1 {
-      let wasTold = isTold
-      (isDue, isTold, hasLanded, repairs) = (false, false, false, 0)
-      let isFirst = !waits
-      // One that is still held goes on from where it began: both places are of the same moment.
-      if !isHolding { (isHolding, start, left, moved) = (true, scroller.y, scroller.y, 0) }
+    if isDue, grew >= 1 || isTold {
+      let (wasTold, isFirst, from) = (isTold, !waits, coming?.y ?? scroller.y)
+      begin()
       // The rows may have told of the page before the talk did.
       if isFirst, wasTold {
         catchUp()
@@ -114,7 +145,7 @@ import CoreGraphics
       if before.isEmpty { before = inView() }
       waits = !before.isEmpty
       since = [:]
-      move(by: grew)
+      move(by: from + grew - scroller.y, from: from)
       return isFirst && waits
     }
     if waits {
@@ -172,20 +203,16 @@ import CoreGraphics
     }
     if hasLanded {
       repairs += 1
-      // What the rows said last is how they lie now.
-      if repairs > Self.most {
-        (isHolding, before, since) = (false, since, [:])
-        return
-      }
+      if isMoved || repairs > Self.most { return release() }
     }
     move(by: owed)
   }
 
-  private func move(by way: CGFloat) {
+  private func move(by way: CGFloat, from: CGFloat? = nil) {
     let y = scroller.y
     // The move can bring the next word of a row with it, before it is counted.
     isMoving = true
-    left = y
+    left = from ?? y
     scroller.move(by: way)
     isMoving = false
     moved += scroller.y - y

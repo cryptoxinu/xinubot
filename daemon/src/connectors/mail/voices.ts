@@ -1,9 +1,9 @@
 import type { SendTarget } from '@xinu/proto';
-import type { Account } from '../../connections/types.ts';
+import type { Account, Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import type { PeopleSource, SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { PeopleSource, SampleSource, TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type {
   Account as VoiceAccount,
   Attachment,
@@ -11,9 +11,11 @@ import type {
   Recipient,
   ThreadRef,
 } from '../../voices/types.ts';
+import { unanswered } from '../../voices/unanswered.ts';
 import { confirmedAudience, parseHandle, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { asSent } from './as-sent.ts';
+import { botOf, ownersOf } from './bots-own.ts';
 import { pickAccount } from './from-account.ts';
 import { type MailConnector, configOf, mailRow, ownOf, reasonIn } from './index.ts';
 import { cutText } from './message.ts';
@@ -21,7 +23,7 @@ import { ownLastTo } from './own-last.ts';
 import { mostWrittenTo } from './people.ts';
 import { samplesByAudience } from './sampler.ts';
 import { plainBlock } from './signature.ts';
-import type { MailRef, Whole } from './types.ts';
+import type { Head, MailBackend, MailRef, Whole } from './types.ts';
 
 // What the writer of drafts (L13a) asks of a channel, answered for mail.
 
@@ -33,6 +35,10 @@ export interface VoiceParts {
 }
 
 const MOST_IN_THREAD = 50;
+/** Of one person, for what still waits for an answer: so many of their newest mails, in so many talks. */
+const MOST_LATELY = 20;
+const MOST_TALKS = 8;
+const LATELY_MS = 30 * 24 * 60 * 60_000;
 /** Fewer than any language has on average, so that the text never takes more than it was given. */
 const CHARS_A_TOKEN = 3;
 /** What "answer" is called in the subjects of the mail programs of other countries. */
@@ -81,10 +87,13 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
         ),
       ].filter((h) => !ownOf(a).includes(h)),
       newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
+      unanswered: unanswered(all, isOwn).map((w) => ({ id: w.id, text: textOf(w), ...writerOf(a, w) })),
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
     const a = rowOf(p, account.id);
+    // From there the bot writes, and not the owner.
+    if (p.store().readTx((r) => botOf(r, a.id)) !== null) return [];
     try {
       return await ownLastTo(p.mail, a, to, {
         ...{ now: p.clock.now(), mask: p.mask },
@@ -97,7 +106,45 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
       throw e;
     }
   },
+  async waiting(account: VoiceAccount, to: string[]): Promise<Waiting[]> {
+    const a = rowOf(p, account.id);
+    const own = ownOf(a);
+    const all = [...new Set(to.map((h) => parseHandle('email', h)?.value ?? h))].filter(
+      (h) => !own.includes(h),
+    );
+    const since = p.clock.now() - LATELY_MS;
+    const found = await p.mail.at(a, async (b, c) => {
+      const out: Whole[] = [];
+      for (const from of all) out.push(...(await waitingFrom(b, c, from, since)));
+      return out;
+    });
+    return found.map((w) => ({
+      text: p.mail.message(a, w).text,
+      thread: { channel: 'mail', account: a.id, threadId: w.threadId, messageId: w.id },
+      ...(w.from === null ? {} : { from: w.from.handle.value }),
+    }));
+  },
 });
+/**
+ * What one address wrote lately that has no answer of the owner in its thread. How a mail names its sender is enough here:
+ * what is found keeps a draft back and lets nothing go.
+ */
+async function waitingFrom(b: MailBackend, c: Credentials, from: string, since: number): Promise<Whole[]> {
+  const after = new Date(since).toISOString().slice(0, 'YYYY-MM-DD'.length);
+  const heads = await b.search(c, { from, after }, MOST_LATELY);
+  const isTheirs = (h: Head): boolean => !h.sent && !h.away && h.from?.handle.value === from;
+  const found: Whole[] = [];
+  for (const id of [...new Set(heads.filter(isTheirs).map((h) => h.threadId))].slice(0, MOST_TALKS))
+    found.push(...unanswered(await b.thread(c, id, MOST_IN_THREAD), (w) => w.sent).filter(isTheirs));
+  return found.sort((x, y) => x.date - y.date);
+}
+/** Of a mail that names no address of somebody else nobody knows who wrote it. */
+function writerOf(a: Account, { from, replyTo }: Whole): { from?: string[] } {
+  const own = ownOf(a);
+  if (from === null || own.includes(from.handle.value)) return {};
+  const all = [from, ...replyTo].map((p) => p.handle.value);
+  return { from: [...new Set(all)].filter((h) => !own.includes(h)) };
+}
 const headLine = (p: VoiceParts, a: Account, w: Whole): string => {
   const day = new Date(w.date).toISOString().slice(0, 'YYYY-MM-DD HH:MM'.length).replace('T', ' ');
   return `[${day}, ${w.sent ? 'the owner' : p.mail.summary(a, w).from}]`;
@@ -160,7 +207,9 @@ export const mailTargets = (p: VoiceParts): Required<Omit<TargetBuilder, 'nameOf
   },
   /** The account from which a new mail goes when nobody named one. The writer of drafts asks before it asks the owner. */
   choose(accounts: readonly VoiceAccount[], to: readonly string[]): Promise<string | null> {
-    const rows = accounts.map((a) => rowOf(p, a.id));
+    // The own address of a bot is taken only where somebody names it, or where there is no other.
+    const own = p.store().readTx((r) => ownersOf(r, accounts));
+    const rows = (own.length > 0 ? own : accounts).map((a) => rowOf(p, a.id));
     return pickAccount(p.mail, rows, to, { now: p.clock.now() }).then((a) => a?.id ?? null);
   },
   /**
@@ -186,8 +235,9 @@ function addressOf(handle: string): string {
   return h.value;
 }
 
-/** Whom the owner writes to most, by the headers of what they sent (rule 39). */
+/** Whom the owner writes to most, by the headers of what they sent (rule 39). What a bot has sent says nothing of that. */
 export const peopleWrittenTo = (p: VoiceParts): PeopleSource => ({
+  isOwners: (r, account: VoiceAccount) => botOf(r, account.id) === null,
   top: (account: VoiceAccount, since: number, limit: number) =>
     mostWrittenTo(p.mail, rowOf(p, account.id), { since, limit, mask: p.mask }),
 });
@@ -197,6 +247,11 @@ export const mailSamples =
   (p: VoiceParts): SampleSource =>
   (account, o) => {
     const a = rowOf(p, account.id);
+    if (p.store().readTx((r) => botOf(r, a.id)) !== null)
+      throw new XinuError(
+        'unsupported',
+        'this mailbox is the own address of a bot, so nothing in it shows how you write',
+      );
     const audienceOf = (handle: string): string | null =>
       p.store().readTx((r) => confirmedAudience(r, a.space, handle));
     return samplesByAudience(p.mail, a, { ...o, mask: p.mask, audienceOf });

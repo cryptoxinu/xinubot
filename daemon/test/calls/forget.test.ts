@@ -55,6 +55,8 @@ test('forget.live: a call is forgotten while it runs, and what comes after that 
   x.line.before = (q) => {
     if (q === 'hangUp') x.line.they('One more word on the quokka.');
   };
+  x.line.owner(true);
+  await until('the owner took over', () => x.now().live?.owner === 'on');
   await forgets(x, `cli:${idOf(x)}`);
   await until('the line lets go of it', () => x.line.asked.includes('forget'));
   await until('it is hung up', () => x.line.now().isOver);
@@ -63,6 +65,8 @@ test('forget.live: a call is forgotten while it runs, and what comes after that 
   assert.deepEqual([row()['number'], row()['caller'], row()['note']], [null, '{}', null]);
   assert.deepEqual(saying(x), []);
   assert.deepEqual(notes(x.d), [], 'there is no note of it');
+  const [talk] = x.d.rows('SELECT owner, owner_by, needs, needs_until, waits FROM call_talks');
+  assert.deepEqual({ ...talk }, { owner: null, owner_by: null, needs: null, needs_until: null, waits: 0 });
   const last = (): CallNow | undefined =>
     x.d.phone.frames('call.now').at(-1)?.frame['payload'] as unknown as CallNow | undefined;
   await until('the apps hear that it is over', () => last()?.over === true);

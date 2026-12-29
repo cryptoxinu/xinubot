@@ -12,6 +12,7 @@ import type {
   UnfollowRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { noteSignIn } from '../../installation/payer.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { onlyOn } from '../../vault/unseen.ts';
 import type { Tx } from '../../store/index.ts';
@@ -108,9 +109,11 @@ export function mountDevices(p: Parts): void {
       const deviceId = params['id'] ?? '';
       p.newcomers.mayEnd(t, c, deviceId);
       p.newcomers.beforeItGoes(t, deviceId, c, body.about ?? []);
-      devices.revokeIn(t, deviceId, c.deviceId);
-      // With the trust or not at all: whoever asked may be gone before a second request.
+      // With the trust or not at all: whoever asked may be gone before a second request. And before the trust goes, as its
+      // private work ends with that, and would not be counted here.
       const stopped = body.stop === true ? { stopped: stopWorkOf(t, deviceId, c.deviceId) } : {};
+      devices.revokeIn(t, deviceId, c.deviceId);
+      if (body.lost === true) t.prepare('UPDATE devices SET lost = 1 WHERE id = ?').run([deviceId]);
       const unanswered = p.newcomers.unanswered(t);
       return {
         status: 200,
@@ -211,6 +214,8 @@ export function mountDevices(p: Parts): void {
       // The key of a provider is one text. As a bundle it would take the place of one that works, and work for nobody.
       if (entry !== undefined && name.startsWith('provider.'))
         throw new XinuError('invalid_argument', 'the key of a provider has no entries');
+      // Of a person who has no window at Xinu Host. A key that opens nothing must not take the place of one that does.
+      if (name === 'backup.key') await h().optional('installation')?.checkKey(value);
       const account = connectionOf(name);
       const connections = account === null ? null : await p.owners.port('connections');
       const carrier = await p.owners.port('secretCarrier');
@@ -226,6 +231,7 @@ export function mountDevices(p: Parts): void {
         const waits = isHeld(t, c.deviceId);
         const body = { name, deviceId: c.deviceId, ...(waits ? { waits } : {}) };
         h().port('audit').append(t, { kind: 'secret', body });
+        if (name.startsWith('provider.')) noteSignIn(t, name, h().clock.now());
         if (!waits) p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
         return waits;
       });
@@ -255,6 +261,7 @@ export function mountDevices(p: Parts): void {
       const name = params['name'] ?? '';
       if (waits !== true) {
         h().optional('keptSecret')?.kept(t, name);
+        if (name === 'backup.key') h().optional('installation')?.tookKey(t);
         return { status: 200, response: {} };
       }
       p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: `${ASIDE}${name}` });

@@ -35,7 +35,8 @@ async function killedAt(
   const second = await d.asProcess({ ...env, XINU_TEST_PASSED: passed }, CHILD);
   /** The card as the phone gets it from this daemon. */
   let card: CallCard | undefined;
-  const end = performance.now() + 60_000;
+  // Somebody may still be on the telephone, so it does not wait for its turn in the first minute.
+  const end = performance.now() + 20_000;
   while (card?.step !== 'over') {
     assert.ok(performance.now() < end, `the call is not over: ${JSON.stringify(card)}`);
     const { cards } = await d.phone.snapshot();

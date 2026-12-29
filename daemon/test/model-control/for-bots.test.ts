@@ -119,15 +119,19 @@ test('for_bots: a name that nothing has, or no other model, is said to the bot',
   assert.deepEqual(picker(alone, there), []);
 });
 
-test('for_bots: with input from outside in the talk there is no card, and the owner can still say it', async (t) => {
+test('for_bots: with input from outside in the talk the owner still gets the card, and only their tap changes anything (R-709)', async (t) => {
   const d = await twoModels(t, [says('fake'), shows('use second for everyone'), says('fake')], [BEHIND]);
   const id = await d.thread();
   await d.ask(id, 'Hello');
   const from = { spaces: [], private: false, untrusted: true, privateSources: [] };
   d.store.tx((tx) => d.host.port('labels').add(tx, id, from, ''));
   await d.ask(id, 'I want second for everyone, you know');
-  assert.deepEqual(picker(d, id), []);
-  assert.match(told(d), /from outside.*\/model/);
+  const [card, ...more] = open(d, id);
+  assert.deepEqual([card?.body['scope'], more], ['everyone', []]);
+  assert.deepEqual(choices(d), [], 'the call by itself changes nothing');
+  await d.phone.answer(card?.id ?? '', { action: 'set', ref: second });
+  await d.phone.answer(card?.id ?? '', { action: 'change_for_everyone' });
+  assert.equal(choices(d)[0]?.['scope_kind'], 'everyone');
   d.script.check();
 });
 

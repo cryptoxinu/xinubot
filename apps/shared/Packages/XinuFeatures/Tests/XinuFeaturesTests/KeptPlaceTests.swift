@@ -44,16 +44,29 @@ import Testing
         expectStill(talk, by: way) {
           talk.add(FakeTalk.page(page, Self.heights(seed * 5 + page)))
         }
-        // On to the next page, past rows that nobody has drawn yet. While the page finds its place, a few steps of
-        // the reader can be lost. Then the text stands still for some frames, which nobody takes for a jump.
-        var lost = 0
-        while talk.y > 600 {
-          let (read, was) = (talk.read, talk.top(talk.read))
-          talk.frame(by: -90)
-          let way = talk.top(read) - was
-          if abs(way) < 1 { lost += 1 } else { #expect(abs(way - 90) < 1, "\(read) went \(way)") }
+        // On to the next page, past rows that nobody has drawn yet. No step of the reader is taken back.
+        while talk.y > 600 { expectStill(talk, by: -90) }
+      }
+    }
+  }
+
+  /// The place is noted when the page is given to the list, and a finger goes on until the list has laid it out.
+  @Test(arguments: [false, true], [-47, 30] as [CGFloat])
+  func aStepRightBeforeAPageIsLaidOutIsNotTakenBack(rowsFirst: Bool, late: CGFloat) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      talk.late = late
+      for page in 1...3 {
+        let (read, was) = (talk.read, talk.top(talk.read))
+        talk.add(FakeTalk.page(page, page == 2 ? [40, 25, 60] : Self.heights(seed + page)))
+        talk.frame()
+        if let row = talk.inView.line.missing() {
+          talk.show(row)
+          talk.frame()
         }
-        #expect(lost <= 3, "\(lost) steps were lost")
+        let off = talk.top(read) - (was - late)
+        #expect(abs(off) < 1, "\(read) is off by \(off)")
       }
     }
   }
@@ -107,6 +120,39 @@ import Testing
           expectStill(talk) { talk.append([.init(id: "later \(page).\(index)", height: 900)]) }
         }
       }
+    }
+  }
+
+  /// Whoever asked for the page and went down again before it came. Nothing near them has to be laid out anew.
+  @Test(arguments: [false, true], [0, -47, 30] as [CGFloat])
+  func aPageMayComeWhileOneReadsFurtherDown(rowsFirst: Bool, way: CGFloat) {
+    for seed in 1...12 {
+      let talk = talk(seed, down: 3000)
+      talk.tellsRowsFirst = rowsFirst
+      for page in 1...3 {
+        expectStill(talk, by: way) {
+          talk.add(FakeTalk.page(page, page == 2 ? [40, 25, 60] : Self.heights(seed + page)))
+        }
+        expectStill(talk)
+      }
+    }
+  }
+
+  /// The first message was deleted for good. An older one of any length takes its place, or none does.
+  @Test(arguments: [false, true], [nil, 0, 40, 394] as [CGFloat?])
+  func whatTakesThePlaceOfTheFirstMessageMovesNothing(rowsFirst: Bool, height: CGFloat?) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      // Nought stands for one that is as high as the one that goes.
+      let new = height.map { $0 == 0 ? Self.heights(seed)[0] : $0 }
+      expectStill(talk) {
+        talk.drop("0.0")
+        talk.add(FakeTalk.page(1, new.map { [$0] } ?? []))
+      }
+      expectStill(talk) { talk.append([.init(id: "last", height: 300)]) }
+      expectStill(talk, by: -30)
+      expectStill(talk) { talk.add(FakeTalk.page(2, Self.heights(seed + 5))) }
     }
   }
 

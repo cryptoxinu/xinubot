@@ -4,6 +4,8 @@ import type { AllowedChain, ContextPolicy, ModelClient, ModelRef } from '../mode
 import { XinuError } from '../errors.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { BudgetGate } from '../runtime/budget-gate.ts';
+import { isSameModel, judge } from '../runtime/declined.ts';
+import { isFine } from '../runtime/judging.ts';
 import { checked } from '../runtime/provider-check.ts';
 import { revisionOf, schemaOf } from './prompt.ts';
 import type { LintFailure } from './types.ts';
@@ -55,6 +57,9 @@ export interface WriteAsk {
   /** Names the requests in what they cost. */
   key: string;
   chain: ModelRef[];
+  /** Who is asked when all of `chain` turn the order down, and what the owner wants, for whoever judges it then. */
+  behind?: () => Promise<ModelRef[]>;
+  order?: string;
   policy: ContextPolicy;
   prefix: string;
   request: string;
@@ -81,9 +86,13 @@ export type Outcome =
   /** `twice`: it has been asked for once more already. */
   | { ok: false; code: ErrorCode; why: string; twice?: true };
 
-/** The one call that writes: without tools, without memory and without anything a bot said before. */
+/**
+ * The one call that writes: without tools, without memory and without anything a bot said before. A model that turns the
+ * order down is no answer: the next one of the chain is asked, as long as the order hurts nobody (R-547, points 7 and 8).
+ */
 export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): Promise<Outcome> {
-  const { chain, refusal } = checked(p.allowed(), q.chain, q.policy);
+  const usable = (refs: ModelRef[]): ReturnType<typeof checked> => checked(p.allowed(), refs, q.policy);
+  const { chain: first, refusal } = usable(q.chain);
   if (refusal !== null) return { ok: false, code: 'policy_blocked', why: refusal };
   const { calls = { left: 2, mayRepeat: true } } = q;
   const gate = new CountedGate(p.budget(), calls);
@@ -98,9 +107,13 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     ...(q.revise === undefined ? [] : [revisionOf(q.revise.draft, q.revise.failures)]),
   ];
   const key = `${q.key}${q.revise === undefined ? '' : q.revise.again === true ? ':fix2' : ':fix'}`;
+  let chain = first;
+  const declined: ModelRef[] = [];
+  let hasFailed = false;
   // An answer that has not the form is asked for once more, and no third time.
-  for (const attempt of ['', ':again']) {
+  for (;;) {
     if (calls.left <= 0) break;
+    const attempt = `${declined.length === 0 ? '' : `:other${declined.length}`}${hasFailed ? ':again' : ''}`;
     const left = Math.min(MOST_MS, (q.until ?? Infinity) - p.clock.elapsed());
     if (left < LEAST_MS) return { ok: false, code: 'timeout', why: 'there was no time left for it' };
     gate.step = { runId: q.runId, stepId: `${key}${attempt}` };
@@ -109,6 +122,7 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     let said = '';
     let model = chain[0];
     const before = calls.left;
+    let isRefused = false;
     try {
       const answer = p.client().stream(
         {
@@ -127,22 +141,43 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
         else if (e.type === 'error') return { ok: false, code: e.code, why: e.detail };
         else if (e.type === 'stop') {
           model = e.ref;
-          if (e.reason === 'refused')
-            return { ok: false, code: 'tool_failed', why: 'the model refused to write this' };
+          isRefused = e.reason === 'refused';
         }
       }
     } catch (e) {
       if (!stop.signal.aborted || signal.aborted) throw e;
     } finally {
       timer.cancel();
-      // One that failed, or of which nobody says how much it was, is one all the same.
-      if (calls.left === before) calls.left -= 1;
+      // One that failed, or of which nobody says how much it was, is one all the same. One that was refused is none.
+      if (isRefused) calls.left = before;
+      else if (calls.left === before) calls.left -= 1;
     }
     // A request that is cut off ends without a word.
     signal.throwIfAborted();
     if (stop.signal.aborted) return { ok: false, code: 'timeout', why: 'the model did not answer in time' };
+    if (isRefused) {
+      if (model !== undefined) declined.push(model);
+      const isLeft = (r: ModelRef): boolean => !declined.some((d) => isSameModel(d, r));
+      const own = chain.filter(isLeft);
+      const rest = own.length > 0 ? own : usable((await q.behind?.()) ?? []).chain.filter(isLeft);
+      const wanted = { before: '', order: q.order ?? q.request };
+      const of = { runId: q.runId, threadId: q.threadId, stepId: gate.step.stepId, budget: p.budget() };
+      const verdict = await judge(p, { ...of, signal, chain: rest, policy: q.policy, wanted, answer: null });
+      if (model !== undefined && rest.length > 0 && isFine(verdict)) {
+        chain = rest;
+        continue;
+      }
+      return {
+        ok: false,
+        code: 'tool_failed',
+        why: 'the models that may write this turned it down',
+        twice: true,
+      };
+    }
     const found = readAnswer(said, q.withSubject);
     if (found !== null && model !== undefined) return { ok: true, ...found, model };
+    if (hasFailed) break;
+    hasFailed = true;
   }
   const why = 'the model did not answer in the form that was asked for';
   return { ok: false, code: 'tool_failed', why, twice: true };

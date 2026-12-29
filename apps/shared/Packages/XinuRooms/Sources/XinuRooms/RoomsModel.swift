@@ -13,6 +13,7 @@ public final class RoomsModel {
   struct Asked: Equatable {
     let id: Int
     let setting: HouseSetting
+    let volumeBefore: Int?
     /// The server has given it on and waits for the thing, as for a lock.
     var isSent = false
   }
@@ -30,6 +31,13 @@ public final class RoomsModel {
     /// Somebody touched the tile of a thing that has been silent for a while.
     case isSilent
     case refused(String?)
+    /// It was done, and more came of it: another room was turned down, or one could not be checked.
+    case done(String)
+  }
+
+  /// Which later speaker reports can belong to the same unsuccessful act.
+  private enum MediaNote: Equatable {
+    case failed, refusedVolume, done
   }
 
   public struct Room: Identifiable, Equatable, Sendable {
@@ -47,9 +55,13 @@ public final class RoomsModel {
   /// The house as it may be shown: each part with its last word, and in its reach how sure that is.
   private(set) var view: HouseView?
   private(set) var asked: [PartId: Asked] = [:]
+  /// The face is asked for this one.
+  private(set) var signing: PartId?
   /// What another device, a routine or a bot asked for.
   private(set) var assumed: [PartId: HouseSetting] = [:]
-  private(set) var notes: [PartId: Note] = [:]
+  /// A refused assumption can outlive the note, until the house takes it back or replaces it.
+  private var refusedVolumes: [PartId: HouseSetting] = [:]
+  private var notes: [PartId: (note: Note, media: MediaNote?)] = [:]
   /// The house has not said since the link was made that things are still so. A lock is not called locked then.
   public private(set) var isOld = true
   /// It has not said so for longer than a moment. All things are shown as they were, with the time.
@@ -58,13 +70,26 @@ public final class RoomsModel {
   public private(set) var asOf: Millis = 0
 
   /// The thing whose sheet is open.
-  public var opened: PartId?
+  public var opened: PartId? {
+    didSet {
+      if let oldValue, oldValue != opened, notes[oldValue]?.media == .refusedVolume {
+        say(nil, of: oldValue)
+      }
+    }
+  }
   /// The card whose tile opened it, or nil for the page. In the window of the Mac it opens under that tile.
   private(set) var openedOn: String?
   public var isAdding = false
   public var showsConnected = false
+  /// Whether this phone says when its owner is home.
+  public var showsHome = false
+  /// The rooms, groups and scenes, and what is changed in them.
+  @ObservationIgnored public private(set) lazy var arranging = Arranging(self)
   /// An adding whose page was closed. It goes on, and its end is kept for the page.
   var left: AddingModel?
+
+  /// Opens the sheet on which the owner signs. The app has it, not this page.
+  @ObservationIgnored public var signs: ((OwnerBody) -> Void)?
 
   @ObservationIgnored private var isFollowed = false
   @ObservationIgnored private var isLinked = false
@@ -137,7 +162,9 @@ public final class RoomsModel {
   }
 
   /// What is on its way to a part: the owner's own act first.
-  func doing(_ id: PartId) -> HouseSetting? { asked[id]?.setting ?? assumed[id] }
+  func doing(_ id: PartId) -> HouseSetting? {
+    asked[id]?.setting ?? (refusedVolumes[id] == nil ? assumed[id] : nil)
+  }
 
   /// What stands beside the rooms: devices that have not said yet what they are.
   var bare: [HouseDevice] { view?.bare ?? [] }
@@ -226,7 +253,9 @@ public final class RoomsModel {
     age()
     show()
     if isLive {
-      for (id, note) in notes where note == .notSent || note == .noWord { say(nil, of: id) }
+      for (id, entry) in notes where entry.note == .notSent || entry.note == .noWord {
+        say(nil, of: id)
+      }
       read()
       tellWaiting(hasWay: true)
     }
@@ -329,7 +358,17 @@ public final class RoomsModel {
     case .taken(let before):
       show()
       guard let part = told.part(new.id) else { return }
-      if part.state.map(\.value) != before.state.map(\.value) || part.reach != before.reach {
+      // Next can report a new title with the old volume after the refusal. Keep both.
+      if notes[new.id]?.media == .refusedVolume { return }
+      // The lower volume can arrive after the answer saying that play failed.
+      let lowered =
+        notes[new.id]?.media == .failed
+        && (part.volume ?? .max) < (before.volume ?? .min)
+        && part.sound["play"] == before.sound["play"]
+      let changed = part.state.map(\.value) != before.state.map(\.value)
+      // That it plays now is what was asked for, and what else came of that is still to be read.
+      let isExpected = lowered || notes[new.id]?.media == .done
+      if part.reach != before.reach || (changed && !isExpected) {
         say(nil, of: new.id)
       }
       if let was = before.asked, part.asked == nil, asked[new.id]?.isSent != false {
@@ -341,6 +380,9 @@ public final class RoomsModel {
 
   /// Draws what is known now, as sure as it is.
   private func show() {
+    for (id, setting) in refusedVolumes where told.assumed[id] != setting {
+      refusedVolumes[id] = nil
+    }
     let shown = told.shown(isLong: isStale)
     if shown != view { view = shown }
     let underWay = told.underWay(isLong: isStale)
@@ -349,16 +391,28 @@ public final class RoomsModel {
     if told.isWhole == isOld { isOld = !told.isWhole }
   }
 
+  private func confirms(_ part: HousePart, _ setting: HouseSetting) -> Bool {
+    guard part.has(setting) else { return false }
+    guard setting.ability == .media else { return true }
+    if told.assumed[part.id]?.ability == .media { return false }
+    // A changed volume can be rounded by one step. The original level can also be a rollback.
+    guard let target = setting.value.fields["volume"]?.whole else { return true }
+    return part.volume == target || part.volume != asked[part.id]?.volumeBefore
+  }
+
   /// The device has said what was asked of it.
   private func settle(_ part: HousePart) {
-    guard let setting = asked[part.id]?.setting, part.answers, part.has(setting) else { return }
+    guard part.answers, let setting = asked[part.id]?.setting, confirms(part, setting) else {
+      return
+    }
     end(part.id)
   }
 
   /// The server asks it nothing any more: it is there, it is stuck, or it ended without a word, and that is said.
   private func ended(_ part: HousePart, _ setting: HouseSetting) {
+    let confirmed = confirms(part, setting)
     end(part.id)
-    guard part.answers, !part.has(setting), part.told(.lock)?.word != "jammed" else { return }
+    guard part.answers, !confirmed, part.told(.lock)?.word != "jammed" else { return }
     say(.didNotConfirm, of: part.id)
   }
 
@@ -396,38 +450,126 @@ public final class RoomsModel {
   /// Asks for one value. The tile shows at once that it is on its way.
   public func act(_ id: PartId, _ setting: HouseSetting) {
     guard canAct else { return say(.notSent, of: id) }
-    count += 1
-    let ask = Asked(id: count, setting: setting)
-    say(nil, of: id)
-    asked[id] = ask
-    end(id, ask, after: Self.answerEnd, note: .noWord)
+    let ask = begin(id, setting)
     Task {
       do {
         let answer = try await host.act(id, setting)
         finish(id, ask, answer.outcomes.first { $0.part == id }, words: answer.words)
-      } catch HouseError.notSent {
-        stop(id, ask, .notSent)
-      } catch HouseError.refused(let code) {
-        switch code {
-        case .houseNoAnswer: stop(id, ask, .didNotAnswer(nil))
-        case .houseTooLate: stop(id, ask, .refused(HouseWords.tooLate))
-        default: stop(id, ask, .refused(nil))
-        }
       } catch {
-        stop(id, ask, .noWord)
+        stop(id, ask, Self.note(on: error))
       }
     }
+  }
+
+  /// From now on it is on its way.
+  private func begin(_ id: PartId, _ setting: HouseSetting) -> Asked {
+    count += 1
+    let volumeBefore = setting.ability == .media ? told.part(id)?.volume : nil
+    let ask = Asked(id: count, setting: setting, volumeBefore: volumeBefore)
+    say(nil, of: id)
+    asked[id] = ask
+    end(id, ask, after: Self.answerEnd, note: .noWord)
+    return ask
+  }
+
+  private static func note(on error: any Error) -> Note? {
+    switch error {
+    case HouseError.notSent: .notSent
+    case HouseError.refused(.houseNoAnswer): .didNotAnswer(nil)
+    case HouseError.refused(.houseTooLate), HouseError.refused(.approvalExpired):
+      .refused(HouseWords.tooLate)
+    case HouseError.refused: .refused(nil)
+    // The owner has thought better of it.
+    case WorkspaceError.notSigned: nil
+    case is WorkspaceError: .refused(HouseWords.cannotSign)
+    default: .noWord
+    }
+  }
+
+  /// "Unlock": the face is asked at once, and nothing leaves this device before it was there. The tile says that it unlocks
+  /// from then on, and that it is unlocked when the lock says so.
+  func open(_ part: HousePart, _ opener: HousePart.Act) {
+    let id = part.id
+    guard signing == nil else { return }
+    guard canAct else { return say(.notSent, of: id) }
+    guard host.canApprove else { return say(.refused(HouseWords.cannotSign), of: id) }
+    say(nil, of: id)
+    signing = id
+    Task {
+      do {
+        let answer = try await host.open(
+          id, named: part.name, opener.setting, reason: "\(opener.words) \(part.name)", card: nil
+        ) { [self] in
+          signing = nil
+          _ = begin(id, opener.setting)
+        }
+        guard let ask = asked[id], ask.setting == opener.setting else { return }
+        finish(id, ask, answer.outcomes.first { $0.part == id }, words: answer.words)
+      } catch {
+        signing = nil
+        let note = Self.note(on: error)
+        guard let ask = asked[id], ask.setting == opener.setting else { return say(note, of: id) }
+        stop(id, ask, note)
+      }
+    }
+  }
+
+  /// What bots and routines may do with a thing that only the owner opens. Less than before is a tap, and more is signed.
+  func choose(_ part: HousePart, _ choice: HousePart.Choice) {
+    guard choice != part.choice else { return }
+    switch choice {
+    case .never: change(part.id, ["choice": .string("never")])
+    case .ask where part.choice == .always: change(part.id, ["choice": .string("ask")])
+    case .always, .ask:
+      sign(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: part.id, name: part.name,
+          choice: choice == .always ? .always : .ask))
+    case .unknown: return
+    }
+  }
+
+  /// Between which targets anybody sets a heating. Narrower is a tap, and wider is signed.
+  func keep(_ part: HousePart, between limits: ClosedRange<Int>) {
+    let now = part.targets
+    guard limits != now else { return }
+    if limits.lowerBound >= now.lowerBound, limits.upperBound <= now.upperBound {
+      change(
+        part.id,
+        [
+          "limits": .object([
+            "min": .integer(Int64(limits.lowerBound)), "max": .integer(Int64(limits.upperBound)),
+          ])
+        ])
+    } else {
+      sign(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: part.id, name: part.name,
+          min: limits.lowerBound, max: limits.upperBound))
+    }
+  }
+
+  private func sign(_ choice: OwnerHouseChoice) {
+    guard canAct else { return say(.notSent, of: choice.part) }
+    signs?(.houseChoice(choice))
   }
 
   private func finish(
     _ id: PartId, _ ask: Asked, _ outcome: HouseActOutcome?, words: String?
   ) {
-    guard asked[id] == ask else { return }
     let words = outcome?.words ?? words
+    guard asked[id] == ask else {
+      // The speaker can say that it plays before the answer is here. What else came of it is said all the same.
+      if isFollowed, asked[id] == nil, outcome?.result == .confirmed, let words, !words.isEmpty {
+        say(.done(words), of: id, media: .done)
+      }
+      return
+    }
     switch outcome?.result.rawValue {
     case "confirmed":
       end(id)
       told.confirm(ask.setting, of: id, at: outcome?.at ?? asOf)
+      if let words, !words.isEmpty { say(.done(words), of: id, media: .done) }
       show()
     case "sent":
       // It moves, and the stream tells when it is there. That word can be here already, before this answer.
@@ -438,6 +580,10 @@ public final class RoomsModel {
       ask.isSent = true
       asked[id] = ask
       end(id, ask, after: Self.moveEnd, note: .didNotConfirm)
+    // A speaker can have turned down the volume without starting to play.
+    case "failed" where ask.setting.ability == .media && words?.isEmpty == false:
+      end(id)
+      say(.refused(words), of: id, media: .failed)
     // Of a thing that is stuck its own word says so.
     case "failed": stop(id, ask, nil)
     // Another wish counts, or the order of the taps was lost: either way this one is not dropped without a word.
@@ -449,12 +595,21 @@ public final class RoomsModel {
   private func stop(_ id: PartId, _ ask: Asked, _ note: Note?) {
     guard asked[id] == ask else { return }
     end(id)
-    say(note, of: id)
+    if case .refused? = note, ask.setting.ability == .media,
+      let volume = ask.setting.value.fields["volume"]
+    {
+      if let setting = told.assumed[id], setting.value.fields["volume"] == volume {
+        refusedVolumes[id] = setting
+      }
+      say(note, of: id, media: .refusedVolume)
+    } else {
+      say(note, of: id)
+    }
   }
 
-  private func say(_ note: Note?, of id: PartId) {
+  private func say(_ note: Note?, of id: PartId, media: MediaNote? = nil) {
     fading.removeValue(forKey: id)?.cancel()
-    notes[id] = note
+    notes[id] = note.map { ($0, media) }
     guard note != nil else { return }
     fading[id] = Task { [clock] in
       guard (try? await clock.sleep(for: Self.noteEnd)) != nil else { return }
@@ -481,10 +636,14 @@ public final class RoomsModel {
 
   /// The volume above which nothing sets a speaker.
   func setLoudest(_ id: PartId, _ volume: Int) {
+    change(id, ["loudest": .integer(Int64(volume))])
+  }
+
+  private func change(_ id: PartId, _ change: JSONObject) {
     guard canAct else { return say(.notSent, of: id) }
     Task {
       do {
-        _ = try await host.change(id, ["loudest": .integer(Int64(volume))])
+        _ = try await host.change(id, change)
         await readAgain()
       } catch HouseError.notSent {
         say(.notSent, of: id)
@@ -559,7 +718,7 @@ extension RoomsModel {
   func look(of part: HousePart) -> TileLook {
     TileLook(
       part, room: roomName(of: part), with: together(with: part).map(shortName),
-      doing: doing(part.id), note: notes[part.id], time: time)
+      doing: doing(part.id), note: notes[part.id]?.note, time: time)
   }
 
   /// Under the thing that is held: what is on its way or did not happen, and otherwise since when it is as it is.

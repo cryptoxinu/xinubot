@@ -367,7 +367,7 @@
     "Origin": { "type": "string", "enum": ["owner", "agent", "untrusted", "imported", "system"] },
     "Effect": { "type": "string", "enum": ["read", "internal_write", "external_effect"] },
     "Mode": { "type": "string", "enum": ["read_only", "ask", "run_everything"] },
-    "Channel": { "type": "string", "enum": ["mail", "slack", "text"] },
+    "Channel": { "type": "string", "enum": ["mail", "slack", "text", "x"] },
     "InputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted", "attached"] },
     "Labels": {
       "type": "object",
@@ -406,6 +406,11 @@
         "min": { "type": "integer", "minimum": 0 },
         "max": { "type": "integer", "minimum": 0 }
       }
+    },
+    "NoticeState": {
+      "description": "Whether the person has signed what the one who runs the computer could do (R-247). none: it is their own.",
+      "type": "string",
+      "enum": ["none", "pending", "signed"]
     },
     "ErrorCode": {
       "type": "string",
@@ -459,6 +464,7 @@
         "needs_app",
         "route_unavailable",
         "client_too_old",
+        "notice_pending",
         "daemon_too_old",
         "house_away",
         "house_no_answer",

@@ -9,8 +9,9 @@ import { offered } from '../../src/connections/registry.ts';
 import { finds, says } from '../kept/talk.ts';
 import { HostMemory } from '../support/host-memory.ts';
 import { freePort } from '../support/program.ts';
+import { next } from '../support/parts-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { ORDER, dialled, office, wish } from './support/office.ts';
+import { ORDER, dialled, office, signs, wish } from './support/office.ts';
 
 const SOURCE = join(import.meta.dirname, '../../src');
 const toolOf = (d: WholeDaemon) =>
@@ -84,5 +85,22 @@ test('call.off_kept: without a line a sheet of before can be closed, and its sig
   await d.phone.answer(id, { kind: 'close' });
   const [call] = d.rows('SELECT state, outcome FROM calls');
   assert.deepEqual({ ...call }, { state: 'closed', outcome: 'closed' });
+  dialled(x, 0);
+});
+
+test('call.without_web: with that part off the bot hears in plain words why there is no sheet', async (t) => {
+  const x = await office(t, { more: { missing: 'web' } });
+  assert.match(await x.orders(), /the part “Reading the web” is off, and nothing is called without it/i);
+  assert.deepEqual([x.cards(), x.line.lookUps], [[], []]);
+});
+
+test('call.without_prices: with the models off a sheet of before is not signed, the owner reads why, and nothing is dialled', async (t) => {
+  const x = await office(t);
+  const { sheet } = await x.sheet();
+  const d = await next(t, x.d, { missing: 'models', web: x.web, phone: x.line.phone });
+  assert.equal(await d.host.need('calls'), 'ready');
+  const signed = d.phone.change('POST', `/calls/${sheet.actionId}/sign`, signs(d, sheet));
+  await assert.rejects(signed, /The part “The models” is off, and nothing is called without it/);
+  assert.equal(d.rows('SELECT state FROM calls')[0]?.['state'], 'offered');
   dialled(x, 0);
 });

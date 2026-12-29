@@ -36,6 +36,8 @@ export interface ViewCards {
 declare module '../host.ts' {
   interface PortMap {
     viewCards: ViewCards;
+    /** For a part whose views come and go with a thing of its own, as the pages of a system (L41). */
+    keptViews: Pick<KeptViews, 'keep' | 'remove' | 'restore'>;
   }
 }
 
@@ -57,7 +59,8 @@ export function viewsModule(): DaemonModule {
       const kept = new KeptViews({ clock: h.clock, rows: p.rows });
       h.provide('viewCards', {
         put(t, { bot, space, threadId, runId, labels, view, fallback }) {
-          const whole: View = { v: 1, id: p.rows().newId(), rev: 1, ...view };
+          // Its own id last: a view that was drawn before brings one along, and two of them would be the same.
+          const whole: View = { ...view, v: 1, id: p.rows().newId(), rev: 1 };
           const card = cardOf(whole, false);
           const cardId = t.putCard({
             ...{ kind: 'view', threadId, runId, labels, createdBy: 'engine', body: card.body },
@@ -70,6 +73,7 @@ export function viewsModule(): DaemonModule {
       });
       mountViews(p);
       mountKept(() => kept);
+      h.provide('keptViews', kept);
       registerSystemJob('views.sweep', 'daily@04:35', () =>
         Promise.try(() => kept.sweep((fn) => h.store.tx(fn))),
       );

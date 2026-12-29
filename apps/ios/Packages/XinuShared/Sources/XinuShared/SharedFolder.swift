@@ -36,13 +36,18 @@ public struct SharedFolder: Sendable {
     try addressFile.keptFromBackup()
   }
 
+  /// The code of a new device, for the moment in which the system hands it over.
+  public var pairing: PairingDrop { PairingDrop(folder: root.appending(path: "new-device")) }
+
   /// All of it goes when the pairing ends. What the system keeps in the container itself is not ours.
   public func clear() throws {
     for surface in WidgetSurface.allCases { try remove(surface) }
+    try keepOnly([])
     if FileManager.default.fileExists(atPath: addressFile.path(percentEncoded: false)) {
       try FileManager.default.removeItem(at: addressFile)
     }
     try outbox.clear()
+    try pairing.clear()
   }
 }
 

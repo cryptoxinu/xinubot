@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { ApprovalCard } from '@xinu/proto';
 import type { OnDisowned } from '../../src/gateway/ports.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import { systemsModule } from '../../src/systems/module.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { turnOn } from '../support/choice.ts';
 import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { plainRunner } from '../support/plain-runner.ts';
+import { onPlain, plainRunner } from '../support/plain-runner.ts';
 import { beginNow } from '../support/triggers-now.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { DAY, logOf, reads, system, systemDay, tries } from './day.ts';
+import { DAY, answers, counter, logOf, reads, refused, system, systemDay, tries } from './day.ts';
 import { COUNTS, PRICES, type Sample, byHand, cron, pricesOf, pull } from './samples.ts';
 
 const json = (body: string) => ({ type: 'application/json', body });
@@ -29,29 +30,6 @@ const withFile = (s: Sample, path: string, text: string | null): Sample => {
   const others = Object.fromEntries(Object.entries(s.files).filter(([k]) => k !== path));
   return { ...s, files: text === null ? others : { ...others, [path]: text } };
 };
-/** What each call of the run gave back to the model, in its order. */
-const answers = (y: Awaited<ReturnType<typeof systemDay>>, from = 0): string[] =>
-  y.d.script.seen.slice(from).map((s) => s.blocks.at(-1)?.body ?? '');
-
-/** A daemon with the counter of the test in force: one step that is started by hand. */
-async function counter(t: TestContext, turns: Turn[] = [], s: Sample = byHand(COUNTS), o = {}) {
-  const y = await systemDay(t, [tries(s), says('Tap Keep.'), ...turns], o);
-  const thread = await y.d.thread();
-  assert.equal(await y.d.ask(thread, 'Count for me.'), 'succeeded', logOf(y.d));
-  const [keep] = y.notices('system_keep');
-  assert.ok(keep, y.back());
-  await y.d.phone.answer(keep.id, { action: 'other' });
-  assert.equal(y.stored('counter')?.['state'], 'on');
-  return { ...y, thread };
-}
-const refused = async (work: Promise<unknown>): Promise<string> => {
-  try {
-    return `not refused: ${JSON.stringify(await work)}`;
-  } catch (e) {
-    return String(e) + JSON.stringify(e);
-  }
-};
-
 test('system.propose, tells.tested: a draft that does not show what it says is not kept', async (t) => {
   const s = pull();
   const read = s.files['tests/pull.report.json'] ?? '';
@@ -280,7 +258,7 @@ test('system.start_checks: files that were changed on the disk do not run, and t
   const { system: view } = await y.one('counter');
   assert.deepEqual(
     [view.health, view.healthWords],
-    ['held', 'Its files are not the ones that were checked.'],
+    ['held', 'Its files were changed after they were checked. Let it go on, or ask your bot to look at it.'],
   );
   writeFileSync(file, was);
   await y.state('counter', 'resume');
@@ -312,6 +290,30 @@ else gives({ result: 'report', text: import.meta.dirname });`),
   assert.equal(view.health, 'failing');
   assert.match(view.steps[0]?.line ?? '', /^Failed .*two results for the same data/);
   assert.equal(y.cards().length, 2, 'the trial and the first one');
+});
+
+test('step.no_sandbox: a step that finds the sandbox off has not failed, and runs once it is there', async (t) => {
+  let isOff = false;
+  const shut = { ...plainRunner, available: () => Promise.resolve(!isOff) };
+  const y = await counter(t, [], byHand(COUNTS), {
+    swapSystems: (root: string) => onPlain((sandbox) => systemsModule({ dir: { root }, sandbox }), shut),
+  });
+  const { d } = y;
+  isOff = true;
+  await y.start('counter', 'count');
+  const waits =
+    "SELECT 1 FROM occurrences WHERE state = 'due' AND started_at IS NULL AND unknown_since IS NOT NULL";
+  await until('it waits', () => d.rows(waits).length === 1);
+  assert.deepEqual(y.runs(), [], 'nothing of it has run, so nothing has failed');
+  assert.equal((await y.one('counter')).system.health, 'ok');
+  isOff = false;
+  await d.waited(60_000);
+  await y.kept(1);
+  assert.deepEqual(
+    y.runs().map((r) => r['result']),
+    ['report'],
+  );
+  assert.match(y.cards().at(-1) ?? '', /Started 1 times/);
 });
 
 test('step.commit: killed before or after its end is written, a run counts once with all that it kept', async (t) => {
@@ -407,10 +409,10 @@ test('purge.derived: with the talk that it was made of, a system, what it kept a
 });
 
 /** The module as it is, and what it does when a device is taken back is kept for the test. */
-function listener(): { module: (root: string) => DaemonModule; heard: () => OnDisowned } {
+function listening() {
   let heard: OnDisowned | null = null;
-  const module = (root: string): DaemonModule => {
-    const m = systemsModule({ dir: { root }, sandbox: plainRunner });
+  const swapSystems = (root: string): DaemonModule => {
+    const m = onPlain((sandbox) => systemsModule({ dir: { root }, sandbox }));
     return {
       ...m,
       wire(h: Host) {
@@ -431,41 +433,113 @@ function listener(): { module: (root: string) => DaemonModule; heard: () => OnDi
       },
     };
   };
-  return { module, heard: () => heard ?? assert.fail('it listens to nobody') };
+  const takesBack = (d: WholeDaemon, runs: string[], devices: string[] = []): string =>
+    d.store.tx((tx) => (heard ?? assert.fail())(tx, { devices, runs, by: d.phone.id, deeds: [] })).join();
+  return { swapSystems, takesBack };
 }
 
 test('system.disowned: what a device that was never the owner’s had made stands still, and is named', async (t) => {
-  const { module, heard } = listener();
-  const y = await counter(t, [], byHand(COUNTS), {
-    swapSystems: module,
-  });
+  const { swapSystems, takesBack } = listening();
+  const y = await counter(t, [], byHand(COUNTS), { swapSystems });
   const { d } = y;
   const run = String(d.rows('SELECT run_id FROM system_versions')[0]?.['run_id']);
-  const say = (runs: string[]): readonly string[] =>
-    d.store.tx((tx) => heard()(tx, { devices: [], runs, by: d.phone.id, deeds: [] }));
-  assert.deepEqual(say(['run_other']), []);
-  assert.match(say([run]).join(), /“Counter” of primary/);
+  assert.equal(takesBack(d, ['run_other']), '');
+  assert.match(takesBack(d, [run]), /“Counter” of primary/);
   const { system: view } = await y.one('counter');
   assert.deepEqual([view.state, view.health], ['held', 'held']);
   assert.match(await refused(y.start('counter', 'count')), /it is held/);
   assert.equal((await y.state('counter', 'resume')).state, 'on', 'they want it all the same');
+  assert.equal(
+    takesBack(d, [], [d.phone.id]),
+    'These systems stand still, for it had a part in them: “Counter” of primary.',
+  );
 });
 
-test('system.disowned: it stands still also in a start without the scheduler', async (t) => {
-  const { d } = await counter(t, [], byHand(COUNTS));
-  const run = String(d.rows('SELECT run_id FROM system_versions')[0]?.['run_id']);
-  await d.stop();
-  const { module, heard } = listener();
-  const next = await wholeDaemon(t, [], {
-    again: {
-      ...{ root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
-      mac: { memory: d.mac.memory, vault: d.mac.vault },
-    },
-    missing: 'scheduler',
-    swap: (m, root) => (m.name === 'systems' ? module(root) : m),
-  });
-  assert.equal(await next.host.need('systems'), 'ready');
-  const said = next.store.tx((tx) => heard()(tx, { devices: [], runs: [run], by: d.phone.id, deeds: [] }));
-  assert.match(said.join(), /“Counter” of primary/);
-  assert.equal(next.rows('SELECT state FROM systems')[0]?.['state'], 'held');
+test('system.disowned: no way back leads to its versions, neither an older one nor one that was removed', async (t) => {
+  const { swapSystems, takesBack } = listening();
+  const later = byHand(`${COUNTS} // better`);
+  const y = await counter(
+    t,
+    [
+      tries(later),
+      system('propose', { slug: 'counter' }),
+      says('It is better.'),
+      system('rollback', { slug: 'counter' }),
+      says('It cannot go back.'),
+    ],
+    byHand(COUNTS),
+    { swapSystems },
+  );
+  const { d } = y;
+  const [first] = d.rows('SELECT run_id, digest FROM system_versions');
+  assert.equal(await d.ask(y.thread, 'Make it better.'), 'succeeded', logOf(d));
+  const digest = y.stored('counter')?.['digest'];
+  assert.notEqual(digest, first?.['digest']);
+  // The first version was asked for by the device, and the one in force was not.
+  assert.equal(takesBack(d, [String(first?.['run_id'])]), '');
+  assert.equal(y.stored('counter')?.['state'], 'on');
+  assert.equal(await d.ask(y.thread, 'Go back.'), 'succeeded', logOf(d));
+  assert.match(y.back(), /never the owner’s had a part in that version/);
+  const stranger = /had a part in that version/;
+  assert.match(await refused(y.state('counter', 'rollback')), stranger);
+  assert.equal(y.stored('counter')?.['digest'], digest);
+  const evenSo = async (state: string): Promise<unknown> =>
+    (await d.phone.change('POST', '/systems/primary/counter/state', { state, evenSo: true }))['system'];
+  await evenSo('rollback');
+  assert.equal(y.stored('counter')?.['digest'], first?.['digest'], 'the owner has read it and wants it');
+
+  await y.state('counter', 'remove');
+  assert.equal(takesBack(d, [String(first?.['run_id'])]), '');
+  assert.match(await refused(y.state('counter', 'restore')), stranger);
+  assert.equal(y.stored('counter')?.['state'], 'removed');
+  await evenSo('restore');
+  assert.equal(y.stored('counter')?.['state'], 'on');
 });
+
+test('system.disowned: what it only signed stands still too, and its sheet covers no later version', async (t) => {
+  const { swapSystems, takesBack } = listening();
+  const propose = system('propose', { slug: 'morning-prices' });
+  const y = await systemDay(t, [reads(own), tries(moved()), propose, says('It runs.')], {
+    ...sites,
+    swapSystems,
+  });
+  const { d } = y;
+  assert.equal(await d.ask(await d.thread(), 'Find me a source and watch it.'), 'needs_owner', y.back());
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', logOf(d));
+  // By the key alone: the run was one of the owner's, and no device had tapped.
+  assert.deepEqual(
+    d.rows('SELECT device_id FROM system_versions').map((x) => x['device_id']),
+    [null],
+  );
+  assert.match(takesBack(d, [], [d.phone.id]), /“Morning prices” of primary/);
+  assert.deepEqual(
+    [y.stored('morning-prices')?.['state'], y.stored('morning-prices')?.['reason']],
+    ['held', 'device'],
+  );
+  assert.deepEqual(JSON.parse(String(y.stored('morning-prices')?.['authority'])), {
+    by: 'signed',
+    inputs: [],
+  });
+});
+
+for (const isPrivate of [false, true])
+  test(`system.disowned: ${isPrivate ? 'one of a private talk that was put away' : 'it'} stands still also in a start without the scheduler`, async (t) => {
+    const { d, thread } = await counter(t, [], byHand(COUNTS), { isPrivate });
+    const run = String(d.rows('SELECT run_id FROM system_versions')[0]?.['run_id']);
+    if (isPrivate)
+      d.store.tx((tx) => tx.prepare('UPDATE threads SET archived_at = 1 WHERE id = ?').run([thread]));
+    await d.stop();
+    const { swapSystems, takesBack } = listening();
+    const next = await wholeDaemon(t, [], {
+      again: {
+        ...{ root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+        mac: { memory: d.mac.memory, vault: d.mac.vault },
+      },
+      missing: 'scheduler',
+      swap: (m, root) => (m.name === 'systems' ? swapSystems(root) : m),
+    });
+    assert.equal(await next.host.need('systems'), 'ready');
+    // The list that everybody may read does not name one of a private talk.
+    assert.match(takesBack(next, [run]), isPrivate ? /^$/ : /“Counter” of primary/);
+    assert.equal(next.rows('SELECT state FROM systems')[0]?.['state'], 'held');
+  });

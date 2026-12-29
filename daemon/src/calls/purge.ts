@@ -45,7 +45,8 @@ export const callRows: RowPlace[] = [
         for (const table of ['call_lines', 'call_lines_now'])
           t.prepare(`DELETE FROM ${table} WHERE call_id = ?`).run([id]);
         t.prepare(
-          `UPDATE call_talks SET agreed = '[]', left_open = '[]', is_kept = 0, ended_at = coalesce(ended_at, since, created_at)
+          `UPDATE call_talks SET agreed = '[]', left_open = '[]', is_kept = 0, owner = NULL, owner_by = NULL,
+             needs = NULL, needs_until = NULL, waits = 0, ended_at = coalesce(ended_at, since, created_at)
            WHERE call_id = ?`,
         ).run([id]);
       }

@@ -44,7 +44,7 @@ export const HOST_MS = 5 * 60 * 1000;
 const OFFER_REST_MS = 5 * 60 * 1000;
 
 /** The channel as the modules use it. */
-export type HostClient = Pick<HelperClient, 'call' | 'handle' | 'serve' | 'close'>;
+export type HostClient = Pick<HelperClient, 'call' | 'handle' | 'serve' | 'close' | 'withhold'>;
 
 /** What step 2 of a start leaves for the module: the open channel and the key that was read once. */
 export interface HelperLink {

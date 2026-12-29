@@ -101,7 +101,7 @@ extension CardAction {
   /// The editor draws these from the words on its screen, including changes still on this device.
   public var usesDraftWords: Bool {
     switch effect {
-    case .sign(.draft), .openInMessages, .copy: true
+    case .sign(.draft), .openInMessages, .openOnX, .copy: true
     default: false
     }
   }
