@@ -1,6 +1,8 @@
 import type {
   CancelAnswer,
   CancelRequest,
+  Json,
+  MessageAccepted,
   MessageRequest,
   SteerRequest,
   ThreadAnswer,
@@ -20,8 +22,20 @@ const ACTIVE = ['queued', 'running', 'needs_owner'];
 
 type Again = NonNullable<ReturnType<OwnerWords['retry']>>;
 
-/** What is kept of an accepted message. The client gets the first three. */
-type Accepted = { messageId: string; runId: string; seq: number; threadId: string; stops: boolean };
+/** What is kept of an accepted message. `isMoved`: it is taken in in another talk than the one that it was sent to. */
+type Accepted = {
+  messageId: string;
+  runId: string;
+  seq: number;
+  threadId: string;
+  stops: boolean;
+  isMoved?: true;
+};
+const present = (_: unknown, { messageId, runId, seq, threadId, isMoved }: Accepted): Json =>
+  ({
+    ...{ messageId, runId, seq },
+    ...(isMoved === true ? { threadId } : {}),
+  }) satisfies MessageAccepted;
 
 function visibleRun(
   t: Pick<Tx, 'prepare'>,
@@ -51,6 +65,26 @@ export function mountTalk(p: Parts): void {
     },
   });
 
+  type Said = Pick<MessageRequest, 'clientOpId' | 'blocks' | 'session' | 'way'>;
+  /** The order as the app signed it, before the vault took anything out of it. */
+  const orderOf = ({ clientOpId: op, blocks, session, way }: Said, threadId: string, c: CallContext) => ({
+    ...{ deviceId: c.deviceId, op, threadId, words: blocks },
+    ...(session === undefined ? {} : { session }),
+    ...(way === undefined ? {} : { way }),
+  });
+  /** Whether the owner proved that these words are theirs, in the transaction that stores them (R-703). */
+  const proofOf = (t: Tx, said: Said, threadId: string, c: CallContext): { proof?: string } => {
+    const proof =
+      h()
+        .optional('ownerSessions')
+        ?.proofOf(t, orderOf(said, threadId, c)) ?? null;
+    return proof === null ? {} : { proof };
+  };
+
+  /** What came while the app was closed does not join work that the owner has ordered: it has a talk of its own (R-707). */
+  const talkOf = (t: Tx, threadId: string, proof: string | undefined, { deviceId }: CallContext): string =>
+    h().optional('ownerSessions')?.ownTalk(t, { threadId, proof, deviceId }) ?? threadId;
+
   /** The thread of a run that this device sees and that still takes something in. */
   function steered(r: Pick<Tx, 'prepare'>, runId: string, deviceId: string): string {
     const { threadId, active } = visibleRun(r, runId, deviceId);
@@ -60,6 +94,9 @@ export function mountTalk(p: Parts): void {
 
   function said(q: RouteInput<MessageRequest>, c: CallContext, how?: Again, last?: Taken): Promise<Taken> {
     const { clientOpId: op, blocks } = q.body;
+    h()
+      .optional('ownerSessions')
+      ?.check(orderOf(q.body, q.params['id'] ?? '', c));
     const m = { ...{ threadId: q.params['id'] ?? '', op }, blocks };
     // A word that stops a run waits for no other message.
     const isInLine = h().port('engine').stopsRun(m.threadId, blocks) === null;
@@ -76,9 +113,12 @@ export function mountTalk(p: Parts): void {
     handle(t, { params, body }, c, prepared) {
       const taken = prepared as Taken;
       const { clientOpId, composerRev, beside: isBeside = false } = body;
-      const threadId = params['id'] ?? '';
-      const stops = h().port('engine').stopsRun(threadId, taken.blocks);
+      const sentTo = params['id'] ?? '';
+      const stops = h().port('engine').stopsRun(sentTo, taken.blocks);
       const { blocks } = taken;
+      // A word that stops asks for nothing, so it needs no proof either.
+      const { proof } = stops === null ? proofOf(t, body, sentTo, c) : {};
+      const threadId = stops === null ? talkOf(t, sentTo, proof, c) : sentTo;
       const beside =
         stops === null
           ? h()
@@ -90,8 +130,12 @@ export function mountTalk(p: Parts): void {
         ...(beside == null ? {} : { beside: (messageId: string) => beside(t, messageId) }),
         ...(composerRev === undefined ? {} : { composerRev }),
         ...(stops === null ? {} : { stops }),
+        ...(proof === undefined ? {} : { proof }),
       };
-      const response = { ...words.accept(t, c, m, taken), threadId, stops: stops !== null };
+      const response: Accepted = {
+        ...{ ...words.accept(t, c, m, taken), threadId, stops: stops !== null },
+        ...(threadId === sentTo ? {} : { isMoved: true }),
+      };
       return { status: 202, response, blind: isBlind(taken) };
     },
     after(r, c) {
@@ -99,11 +143,14 @@ export function mountTalk(p: Parts): void {
       if (r.stops) engine.cancel(r.runId, c.deviceId);
       else engine.notify(r.threadId);
     },
-    present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
+    present,
   });
 
   const steers = (q: RouteInput<SteerRequest>, c: CallContext, how?: Again): Promise<Taken> => {
     const threadId = h().store.readTx((r) => steered(r, q.params['id'] ?? '', c.deviceId));
+    h()
+      .optional('ownerSessions')
+      ?.check(orderOf(q.body, threadId, c));
     const m = { threadId, op: q.body.clientOpId, blocks: q.body.blocks };
     return words.take(c, m, how);
   };
@@ -117,14 +164,23 @@ export function mountTalk(p: Parts): void {
     handle(t, { params, body }, c, prepared) {
       const taken = prepared as Taken;
       const runId = params['id'] ?? '';
-      const threadId = steered(t, runId, c.deviceId);
-      const accepted = words.accept(t, c, { clientOpId: body.clientOpId, threadId }, taken);
+      const sentTo = steered(t, runId, c.deviceId);
+      const proof = proofOf(t, body, sentTo, c);
+      const threadId = talkOf(t, sentTo, proof.proof, c);
       // One that another run began leaves it to the next run, which the client is then told of.
-      const response = { ...accepted, threadId, stops: false };
+      const response: Accepted = {
+        ...words.accept(t, c, { clientOpId: body.clientOpId, threadId, ...proof }, taken),
+        ...{ threadId, stops: false },
+        ...(threadId === sentTo ? {} : { isMoved: true }),
+      };
       return { status: 202, response, blind: isBlind(taken) };
     },
-    after: (r) => h().port('engine').steer(r.runId, r.messageId),
-    present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
+    after(r) {
+      const engine = h().port('engine');
+      if (r.isMoved === true) engine.notify(r.threadId);
+      else engine.steer(r.runId, r.messageId);
+    },
+    present,
   });
 
   mount<RouteInput<CancelRequest>, CancelAnswer>('POST /runs/{id}/cancel', {

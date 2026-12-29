@@ -448,7 +448,7 @@ export function computerTool(p: ComputerToolParts): Tool {
       return { ...fresh, isError: true, applied: false };
     },
     resume(_op, _args, ctx, end) {
-      return Promise.resolve({ ...afterHelp(p.store(), ctx, end), labels: labelsOf(ctx.space) });
+      return Promise.resolve({ ...afterHelp(p.store(), end), labels: labelsOf(ctx.space) });
     },
     async facts(op, args, ctx) {
       const own: ActionFacts = {

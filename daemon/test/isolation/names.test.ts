@@ -26,6 +26,8 @@ const WORDS = new Set([
 const YES_OR_NO = 'whether the one owner did it, or something else did';
 const KEYS = 'the key of the one owner, and no name of anybody';
 const JUDGED: Readonly<Record<string, string>> = {
+  'table owner_pin': 'the verifier and retry limits for the one owner’s PIN',
+  'table owner_attempts': 'what tried to act for the one owner and what came of it',
   'table owner_state': 'what the one owner has read and folded',
   'column devices.is_owners': YES_OR_NO,
   'column devices.last_owner_act_at': 'when the one owner last did something there',
@@ -39,6 +41,7 @@ const JUDGED: Readonly<Record<string, string>> = {
   'column vault_versions.next_owner': KEYS,
   'column vault_keys.owner_pub': KEYS,
   'column watches.member': 'the number of one of the sources that a watch joins',
+  'type WikiLine.byOwner': YES_OR_NO,
   'type DraftCard.samePerson': 'whether a mail goes to somebody known',
   'type DigestItem.asksOwner': YES_OR_NO,
   'type VaultHint.user': 'content: the name at a site',
@@ -47,6 +50,7 @@ const JUDGED: Readonly<Record<string, string>> = {
   'type ComputerTake.owner': YES_OR_NO,
   'type TrackerPage.ownerOnly': YES_OR_NO,
   'type ModelSignIn.userCode': 'the code that a vendor shows',
+  'type PinRequest.owner': 'what the one owner signed to change the PIN',
   'type EnrolRequest.owner': 'what the one owner has signed',
   'type DeviceEnrolParams.owner': 'what the one owner has signed',
   'type PairCompleteAnswer.hosted': 'a word about this computer, not about a row',

@@ -101,7 +101,7 @@ test('intake: in doubt both readings are kept, the bot can ask, and no word of t
   assert.equal(x.text(messageId), 'the hulu password is [vault: Hulu, end in doubt]');
   const [item] = x.items();
   assert.deepEqual(item?.fields(), { password: 'salt', longer: 'salt and pepper' });
-  assert.deepEqual(chipsOf(x, messageId)[0]?.hint, { doubtful: true });
+  assert.deepEqual(chipsOf(x, messageId)[0]?.hint, { doubtful: true, edge: 'words' });
   assert.ok(!x.database().includes('pepper'));
 
   const job = await x.say(thread, 'log into hulu with the password marmaladejar7 and check award fares');

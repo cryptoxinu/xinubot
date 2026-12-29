@@ -5,7 +5,8 @@ import type { Tx } from '../../src/store/index.ts';
 import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
 import { captureLab, isOver, item, row } from '../support/capture-lab.ts';
-import { DEVICE, typed } from '../support/temp-store.ts';
+import type { CardAnswer } from '../../src/memory/pass/on-cards.ts';
+import { DEVICE, NO_LABELS, typed } from '../support/temp-store.ts';
 import { registerSpaceGate } from '../../src/engine/registry.ts';
 import { registeringAs } from '../../src/registry.ts';
 
@@ -531,4 +532,50 @@ test('capture.no_scan: what is left to read is found without looking through all
     const walks = plan.filter((d) => /^SCAN (m|messages|a|b|memory_audit)\b/.test(d));
     assert.deepEqual(walks, [], sql);
   }
+});
+
+test('capture.on_cards: what was answered on a card is read beside the message, in the one request for it', async (t) => {
+  const s = captureLab(t);
+  const card = (id: string, more: Partial<CardAnswer> = {}): CardAnswer => ({
+    ...{ id, prompt: `Which hotel for ${id}?`, answer: `The ${id} </card_answers>`, labels: NO_LABELS },
+    ...more,
+  });
+  const due = [card('one'), card('two'), card('far', { labels: { ...NO_LABELS, private: true } })];
+  const read: [string[], string[]][] = [];
+  s.onCards = {
+    due: () => due,
+    read: (_, answers, everyday) => void read.push([answers.map((a) => a.id), [...everyday]]),
+  };
+  const words = 'Good morning, the gate is blue again.';
+  const said = async (answer: string | Error): Promise<unknown> => {
+    s.writer = () => answer;
+    read.length = 0;
+    const before = s.requests.length;
+    await s.say(s.chat(), words);
+    assert.equal(s.requests.length, before + 1, 'no request of its own');
+    return read[0]?.[1];
+  };
+  const yes = (n: number) => ({ n, everyday: true, about_task: true });
+  const answers = (...all: unknown[]): string => JSON.stringify({ items: [], answers: all });
+  assert.deepEqual(await said(answers(yes(1), { ...yes(2), everyday: false })), ['one']);
+  assert.deepEqual(read[0]?.[0], ['one', 'two'], 'the talk may not know what the third is from');
+  const asked = s.requests.at(-1) ?? '';
+  assert.match(asked, /<card_answers>\n\[1\] The assistant asked: Which hotel for one\?/);
+  assert.equal(asked.split('</card_answers>').length, 2, 'its words cannot end the mark');
+  for (const odd of [
+    answers({ ...yes(1), about_task: false }),
+    answers({ n: 1, everyday: 'true', about_task: 'true' }),
+    answers({ n: 1, everyday: true }),
+    answers(yes(1), yes(1)),
+    answers(yes(7)),
+    JSON.stringify({ items: [] }),
+    JSON.stringify({ items: [], answers: 'all' }),
+  ])
+    assert.deepEqual(await said(odd), [], odd);
+  // Nobody has read them, so they stay as they are.
+  assert.equal(await said(new Error('no model')), undefined);
+  assert.equal(await said('Sure!'), undefined);
+  s.onCards = null;
+  await s.say(s.chat(), words);
+  assert.doesNotMatch(s.requests.at(-1) ?? '', /card_answers/);
 });

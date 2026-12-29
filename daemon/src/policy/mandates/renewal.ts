@@ -4,11 +4,11 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Row, Tx } from '../../store/index.ts';
 import { sameJson } from '../case.ts';
-import { type For, forDraft, isThere, talkFor } from './audience.ts';
+import { type For, audienceOfCard, forDraft, isThere, talkFor } from './audience.ts';
 import { type Draft, closeDraft, draftsWhere, settleCard } from './drafts.ts';
 import { MAX_TERMS, type Want, type Why } from './draw.ts';
 import type { MandateParts } from './parts.ts';
-import { type Mandate, everydayOf, goneSigner, mandateOf, termRows } from './rows.ts';
+import { type Mandate, everydayOf, findMandate, goneSigner, mandateOf, termRows } from './rows.ts';
 import { draw } from './stage.ts';
 
 /** How long before its end a mandate or a term is offered again (07, section 13.3). */
@@ -41,6 +41,7 @@ interface Due {
  */
 export function refresh(p: MandateParts, t: Tx): void {
   const now = attendedTime(t, p.clock.now());
+  putInPlace(p, t);
   const open = draftsWhere(t, `state = 'open' AND why IN ${WHYS}`);
   const wanted = dueOf(t, now)
     .filter((d) => p.bots.canHold(t, d.bot, d.space))
@@ -60,7 +61,41 @@ export function refresh(p: MandateParts, t: Tx): void {
   ];
   const gone = open.filter((d) => !kept.includes(d.id));
   for (const { id } of gone) closeDraft(t, id, 'lapsed', { by: null, at: p.clock.now() });
-  for (const card of new Set(gone.flatMap((d) => d.cardId ?? []))) settleCard(t, card, null);
+  // Also a card from which the sheets have moved to another one.
+  const used = new Set(draftsWhere(t, "state = 'open'").flatMap((d) => d.cardId ?? []));
+  const moved = open.filter((d) => d.cardId !== undefined && !used.has(d.cardId));
+  for (const card of new Set([...gone, ...moved].flatMap((d) => d.cardId ?? []))) settleCard(t, card, null);
+}
+
+/**
+ * What was offered before it was kept for whom a sheet is: one of a private talk that stands on a card which others read
+ * lapses, and is offered again in its own talk when it is due; one that would still change a shared mandate is drawn as a
+ * mandate of its own. After that it finds nothing.
+ */
+function putInPlace(p: MandateParts, t: Tx): void {
+  const cards = new Set<string>();
+  for (const d of draftsWhere(t, "state = 'open'")) {
+    const whose = forDraft(t, d);
+    if (whose === null) continue;
+    const m = findMandate(t, d.mandateId);
+    const isExposed = d.cardId !== undefined && audienceOfCard(t, d.cardId) === null;
+    if (!isExposed && (m === null || (m.privateTo ?? null) === whose)) continue;
+    if (d.cardId !== undefined) cards.add(d.cardId);
+    try {
+      if (isExposed) throw new XinuError('superseded', 'it is offered in its own talk');
+      t.savepoint(() => draw(p, t, d));
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      closeDraft(t, d.id, 'lapsed', { by: null, at: p.clock.now() });
+    }
+    if (d.actionId !== undefined) p.redrawAction(t, d.actionId);
+  }
+  for (const card of cards) {
+    const isUsed = draftsWhere(t, "state = 'open' AND card_id = ?", [card]).length > 0;
+    // The words of the sheet go with it, for the card stays where the others read.
+    if (isUsed || audienceOfCard(t, card) !== null) settleCard(t, card, null);
+    else t.updateCard(card, { state: 'superseded', body: { offers: [] } });
+  }
 }
 
 const forDue = (d: Due): For => d.mandate?.privateTo ?? null;
@@ -69,10 +104,12 @@ const forDue = (d: Due): For => d.mandate?.privateTo ?? null;
 function offerOn(p: MandateParts, t: Tx, open: readonly Draft[], due: readonly Due[]): string[] {
   const [first] = due;
   if (first === undefined) return [];
-  const waiting = open.filter((x) =>
-    first.why === 'signer'
-      ? isOf(x, first)
-      : x.why !== 'signer' && x.cardId !== undefined && forDraft(t, x) === forDue(first),
+  // By the talk in which the card stands, so that no sheet comes onto one that others read.
+  const waiting = open.filter(
+    (x) =>
+      x.cardId !== undefined &&
+      audienceOfCard(t, x.cardId) === forDue(first) &&
+      (first.why === 'signer' ? isOf(x, first) : x.why !== 'signer'),
   );
   const there = waiting[0]?.cardId;
   const threadId = first.mandate?.privateTo === undefined ? noticeThread(t) : talkFor(t, first.mandate);
@@ -102,7 +139,7 @@ function offerOn(p: MandateParts, t: Tx, open: readonly Draft[], due: readonly D
 const isOf = (x: Draft, d: Due): boolean =>
   (x.why === 'signer') === (d.why === 'signer') &&
   (d.mandate === null
-    ? x.bot === d.bot && x.space === d.space && x.want.everyday === true
+    ? x.bot === d.bot && x.space === d.space && x.want.everyday === true && x.want.mandateId === undefined
     : x.mandateId === d.mandate.id);
 
 /** What the owner changed on a sheet that is offered already stays. */

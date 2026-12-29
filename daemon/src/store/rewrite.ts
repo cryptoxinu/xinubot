@@ -28,42 +28,75 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
   }
 }
 
+/** `held:<session>:<way>`, `denied:<way>` or `over:<way>`. */
+export type ClosedAnswer = `held:${string}:${string}` | `denied:${string}` | `over:${string}`;
+
+/**
+ * What the owner says of words that came while their app was closed (R-704): they were theirs, or they were not, or their
+ * talk was put away. A message with any other mark keeps it, so nothing becomes the owner's word by this that was not asked
+ * about. What they have called theirs they can still take back, and nothing else.
+ */
+export function answerClosed(o: Open, id: string, proof: ClosedAnswer): void {
+  const row = o.db
+    .prepare(
+      `SELECT 1 AS n FROM messages WHERE id = ?1
+         AND (proof GLOB 'closed:*' OR (proof GLOB 'held:*:*' AND ?2 NOT GLOB 'held:*'))`,
+    )
+    .get([id, proof]);
+  if (row === undefined) return fail('conflict', 'this message waits for no answer');
+  o.db.prepare('UPDATE messages SET proof = ? WHERE id = ?').run([proof, id]);
+}
+
+// A vault change is noted on the message. A closed app request already has its own continuation note.
+export type ReadBefore = 'words' | 'name' | 'closed';
 /**
  * Gives a message of the owner to a run once more. Null in a thread that is archived, where nothing runs. `starts: false`:
- * no run begins with it, and the next one that somebody starts reads it.
+ * no run begins with it, and the next one that somebody starts reads it. Whoever reads it is told when a run had it before
+ * (`why`), as what that run did for it stands.
  */
 export function readAgain(
   o: Open,
   id: string,
-  { starts }: { starts: boolean } = { starts: true },
+  { starts, why = 'words' }: { starts: boolean; why?: ReadBefore } = { starts: true },
 ): string | null {
   const row = o.db.prepare("SELECT thread_id FROM messages WHERE id = ? AND role = 'owner'").get([id]);
   if (row === undefined) return fail('not_found', 'no such message of the owner');
   const threadId = text(row, 'thread_id');
   const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([threadId]);
   if (thread?.['archived_at'] !== null) return null;
-  o.db.prepare('UPDATE messages SET run_id = NULL WHERE id = ?').run([id]);
+  // SQLite reads the old `run_id` on both sides: one that no run had is only read later.
+  o.db
+    .prepare(
+      `UPDATE messages SET run_id = NULL, read_before = iif(run_id IS NULL OR ?1 = 'closed', read_before, ?1) WHERE id = ?2`,
+    )
+    .run([why, id]);
   return starts ? runFor(o, threadId) : null;
 }
 
 /**
  * Takes content out of stored events. Every event stays, under its number and in the form that clients read. Gives the
  * numbers of those that changed. `holding`: only those with this text; null: whatever they hold. `threads`: of these alone.
- * What the log and the free pages of the database still hold goes with the commit.
+ * What the log and the free pages of the database still hold goes with the commit. `within`: from the first of these
+ * numbers to the last, one slice of long work. Then the log stays until the caller is through, and calls without it.
  */
 export function rewriteEvents(
   o: Open,
   holding: string | null,
   change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
   threads?: readonly string[],
+  within?: readonly [number, number],
 ): number[] {
   if (holding === '') fail('invalid_argument', 'name what the events hold');
   const rows = o.db
     .prepare(
       `SELECT * FROM events WHERE (?1 IS NULL OR instr(payload, ?1) > 0)
-         AND (?2 IS NULL OR thread_id IN (SELECT value FROM json_each(?2))) ORDER BY seq`,
+         AND (?2 IS NULL OR thread_id IN (SELECT value FROM json_each(?2)))
+         AND seq BETWEEN ?3 AND ?4 ORDER BY seq`,
     )
-    .all([holding, threads === undefined ? null : JSON.stringify(threads)]);
+    .all([
+      ...[holding, threads === undefined ? null : JSON.stringify(threads)],
+      ...(within ?? [0, Number.MAX_SAFE_INTEGER]),
+    ]);
   const changed: number[] = [];
   for (const row of rows) {
     const before = eventRow(row);
@@ -74,7 +107,7 @@ export function rewriteEvents(
     o.db.prepare('UPDATE events SET payload = ? WHERE seq = ?').run([JSON.stringify(payload), before.seq]);
     changed.push(before.seq);
   }
-  o.afterCommit.push(() => o.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'));
+  if (within === undefined) o.afterCommit.push(() => o.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'));
   return changed;
 }
 

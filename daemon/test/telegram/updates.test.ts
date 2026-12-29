@@ -6,6 +6,8 @@ import { METHODS } from '../../src/connectors/telegram/bot/methods.ts';
 import { chatRef } from '../../src/connectors/telegram/bot/store.ts';
 import type { JsonObject } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
+import { type Watch, findSource } from '../../src/scheduler/triggers/port.ts';
+import { automation } from '../support/automations.ts';
 import { refuses } from '../support/fake-telegram/bot-api.ts';
 import {
   HOUR,
@@ -34,6 +36,38 @@ import { until } from '../support/model-lab.ts';
 
 const history = (x: TelegramDesk, account: string, chat: { id: number }): Promise<string> =>
   given(x, 'history', { account, chat: String(chat.id) });
+
+test('tg.watch: a filter reads the same words as the bot, also when it checks again', async (t) => {
+  const x = await telegramDesk(t);
+  const link = await connectTelegram(x);
+  const { store } = x.d;
+  const source = findSource('message:telegram') ?? assert.fail('no Telegram source');
+  const watch = (value: string): Watch => {
+    const a = automation({
+      trigger: { kind: 'message', account: link.id, filter: [{ field: 'text', op: 'contains', value }] },
+    });
+    return { bot: 'primary', slug: a.slug, member: 0, trigger: a.trigger, space: 'personal', a };
+  };
+  const [plain, hidden] = [watch('Bring the key'), watch('482913')];
+  const state = store.readTx((r) => source.begin?.(r, plain) ?? null);
+  const id = await hears(x, link, LEE, 'Bring the key.');
+  // A row from before the current mask. New messages are also masked when they arrive.
+  store.tx((tx) =>
+    tx
+      .prepare(
+        'UPDATE telegram_messages SET text = ? WHERE account_id = ? AND chat_id = ? AND message_id = ?',
+      )
+      .run(['Your login code is 482913. Bring the key.', link.id, idOf(LEE), String(id)]),
+  );
+  assert.match(String(texts(x.d)[0]), /482913/);
+  const poll = async (w: Watch) =>
+    (await source.poll(w, state, new AbortController().signal)).firings.map((f) => f.key);
+  const keys = await poll(plain);
+  assert.equal(keys.length, 1);
+  const check = (w: Watch) => store.readTx((r) => source.recheck?.(r, w, keys, 'delivery')?.keys);
+  assert.deepEqual(check(plain), keys);
+  assert.deepEqual([await poll(hidden), check(hidden)], [[], []]);
+});
 
 test('tg.gap: after a day offline the owner hears it once, and only the chat that writes is read again, until they keep the rest', async (t) => {
   const x = await telegramDesk(t);
