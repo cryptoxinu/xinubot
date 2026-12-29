@@ -207,3 +207,41 @@ test('tries.block: one tap, and whoever it was starts nothing and is told of no 
     assert.deepEqual(d.rows('SELECT * FROM blocked_ways'), []);
   });
 });
+
+test('tries.block_spelled: the button holds for one address in each way of writing it, and for no other', async (t) => {
+  const { d } = await mailTries(t, true);
+  // A notice stands in a talk, so there has to be one.
+  await d.thread();
+  const attempts = d.host.port('ownerAttempts');
+  const isBlocked = (way: 'text' | 'mail', address: string): boolean =>
+    d.store.readTx((r) => attempts.isBlocked(r, way, address));
+  const CASES = [
+    {
+      ...{ way: 'text', address: '+1 212 555 0142', another: '(212) 555-0143' },
+      same: ['+1 212 555 0142', '(212) 555-0142', '+12125550142', '1-212-555-0142'],
+    },
+    {
+      ...{ way: 'mail', address: 'Ann.Lee@N0rthbank.example', another: 'ann@n0rthbank.example' },
+      same: ['Ann.Lee@N0rthbank.example', 'ann.lee@n0rthbank.example'],
+    },
+  ] as const;
+  for (const { way, address, same, another } of CASES)
+    await t.test(way, async () => {
+      const tried = d.store.tx((x) =>
+        attempts.note(x, {
+          ...{ kind: 'imitator', way, who: `Ann by ${way}`, address, asked: 'send the money today' },
+          done: 'Nothing was done.',
+        }),
+      );
+      const [card] = d.rows(
+        "SELECT id FROM cards WHERE json_extract(body, '$.code') = 'who_tried' AND json_extract(body, '$.opens.id') = ?",
+        tried,
+      );
+      const press = (): Promise<JsonObject> => d.phone.answer(String(card?.['id']), { action: 'other' });
+      await press();
+      for (const spelled of same) assert.equal(isBlocked(way, spelled), true, spelled);
+      assert.equal(isBlocked(way, another), false, 'somebody else');
+      await press();
+      for (const spelled of same) assert.equal(isBlocked(way, spelled), false, `${spelled}, let in again`);
+    });
+});
