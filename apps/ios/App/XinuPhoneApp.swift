@@ -109,8 +109,12 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       client: client, folder: SharedFolder.standard, identities: identities, keys: keys)
     surfaces = SurfaceDesk(client: client, folder: SharedFolder.standard)
     follows = FollowDesk(client: client)
-    watch = WatchLine.standard(on: session).map { [client] line in
-      (line, WatchDesk(client: client, hasWatch: { line.hasWatch }, show: { try line.show($0) }))
+    if let line = WatchLine.standard(on: session) {
+      watch = (
+        line, WatchDesk(client: client, hasWatch: { line.hasWatch }, show: { try line.show($0) })
+      )
+    } else {
+      watch = nil
     }
     super.init()
     // The system can start the app for an intent alone, and looks for this before any screen is there.

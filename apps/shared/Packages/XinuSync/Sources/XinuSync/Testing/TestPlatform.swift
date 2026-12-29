@@ -151,7 +151,6 @@
     }
   }
 
-  /// Keeps the store in a folder of its own, so that a test can open it again.
   /// One that the system may have closed, as that of a phone in a pocket.
   public final class PocketVault: MirrorVault {
     private let inner: FolderVault
@@ -195,6 +194,7 @@
     public func clear() { state.withLock { $0.kept = [:] } }
   }
 
+  /// Keeps the store in a folder of its own, so that a test can open it again.
   public struct FolderVault: MirrorVault {
     public let folder: URL
     /// With one the store is sealed, as on a Mac.

@@ -45,7 +45,8 @@ import XinuWrist
     let book = try #require(wrist.books.first)
     #expect(wrist.books.count == 1, "the same again is no news")
     #expect(book.isPaired)
-    #expect(book.bots.map(\.slug) == (try await workspace.glances().map(\.bot.slug)))
+    let there = try await workspace.glances().map { $0.bot.slug }
+    #expect(book.bots.map(\.slug) == there)
     #expect(book.bots.contains { $0.talk?.lines.isEmpty == false })
   }
 

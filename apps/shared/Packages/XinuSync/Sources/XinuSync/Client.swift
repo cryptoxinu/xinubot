@@ -356,17 +356,17 @@ public final class Client {
       return try await carry(mutation, id, way, over: workspace, isKept)
     }
     var (wasRevoked, isSent, isInOutbox) = (false, false, false)
-    let isKept = {
+    let stands: @MainActor () -> Void = {
       isInOutbox = true
       isKept()
     }
     do {
       try await alone {
         if let workspace = self.present {
-          isSent = try await self.carry(mutation, id, way, over: workspace, isKept)
+          isSent = try await self.carry(mutation, id, way, over: workspace, stands)
         } else {
           (wasRevoked, isSent) = try await self.carryQuietly(
-            self.marked(mutation, by: way), id, isKept)
+            self.marked(mutation, by: way), id, stands)
         }
       }
     } catch  where platform.shelf != nil && !isInOutbox {

@@ -217,7 +217,7 @@ import XinuStore
     await daemon.add(message: await botMessage("Good morning", daemon))
     try await eventually("it is here") { try await workspace.texts() == ["Good morning"] }
     let all = try await workspace.glances()
-    #expect(all.map(\.bot.slug) == ["sage"], "the archived one is not among them")
+    #expect(all.map { $0.bot.slug } == ["sage"], "the archived one is not among them")
     #expect(all.first?.talk?.lines.map(\.text) == ["Good morning"])
     #expect(all.first?.talk?.thread == thread)
     await workspace.close()

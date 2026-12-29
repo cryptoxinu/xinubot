@@ -131,7 +131,7 @@ private struct Line: View {
     Text(text).font(.body)
       .padding(.horizontal, isOwners ? 8 : 0).padding(.vertical, isOwners ? 5 : 0)
       .background(
-        isOwners ? AnyShapeStyle(.tint.opacity(0.3)) : AnyShapeStyle(.clear),
+        isOwners ? AnyShapeStyle(TintShapeStyle().opacity(0.3)) : AnyShapeStyle(Color.clear),
         in: .rect(cornerRadius: 10)
       )
       .frame(maxWidth: .infinity, alignment: isOwners ? .trailing : .leading)
