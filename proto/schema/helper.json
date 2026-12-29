@@ -1148,7 +1148,8 @@
           "items": { "type": "string", "maxLength": 512 }
         },
         "chat": { "type": "string", "maxLength": 512 },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "evidenceAfter": { "type": "integer", "minimum": 0 }
       }
     },
     "TextChat": {
@@ -1171,7 +1172,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["chats"],
-      "properties": { "chats": { "type": "array", "items": { "$ref": "#/$defs/TextChat" } } }
+      "properties": {
+        "chats": { "type": "array", "items": { "$ref": "#/$defs/TextChat" } },
+        "nextRow": { "type": "integer", "minimum": 0 }
+      }
     },
     "TextState": {
       "description": "What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS.",
@@ -1184,6 +1188,18 @@
           "type": "string",
           "enum": ["ok", "switched_off", "not_proven", "host_locked", "cannot_read"]
         }
+      }
+    },
+    "TextWorkDestination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "binding", "chat", "participants", "group"],
+      "properties": {
+        "account": { "type": "string", "maxLength": 128 },
+        "binding": { "type": "integer", "minimum": 0 },
+        "chat": { "type": "string", "maxLength": 512 },
+        "participants": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 512 } },
+        "group": { "type": "boolean" }
       }
     },
     "TextWorkOrder": {
@@ -1236,7 +1252,16 @@
         "issuedAt": { "$ref": "common.json#/$defs/Millis" },
         "expiresAt": { "$ref": "common.json#/$defs/Millis" },
         "epoch": { "type": "integer", "minimum": 1 },
-        "deviceId": { "type": "string", "maxLength": 128 }
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "destinations": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/TextWorkDestination" }
+        },
+        "timeZone": { "type": "string", "maxLength": 128 },
+        "total": { "type": "integer", "minimum": 1 },
+        "exactText": { "type": "string", "maxLength": 2048 },
+        "schedule": { "type": "string", "maxLength": 2048 }
       }
     },
     "SignedTextWork": {

@@ -16,7 +16,8 @@
       "properties": {
         "ordered": { "type": "boolean" },
         "order": { "$ref": "helper.json#/$defs/TextWorkOrder" },
-        "state": { "type": "string", "enum": ["pending", "active", "ending"] }
+        "state": { "type": "string", "enum": ["pending", "active", "ending"] },
+        "renewal": { "type": "boolean" }
       }
     },
     "TextWorkList": {

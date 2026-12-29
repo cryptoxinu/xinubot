@@ -1249,6 +1249,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "TextChat": TextChat.self,
   "TextChats": TextChats.self,
   "TextState": TextState.self,
+  "TextWorkDestination": TextWorkDestination.self,
   "TextWorkOrder": TextWorkOrder.self,
   "SignedTextWork": SignedTextWork.self,
   "EndTextWork": EndTextWork.self,
