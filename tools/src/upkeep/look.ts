@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Exception, ROOT, isMain } from '../lib.ts';
-import { checkAudit, makersFindings } from '../vulns.ts';
+import { checkAudit, checkMakers, makersAnswers, makersVersions } from '../vulns.ts';
 import { type Have, type Pinned, haveOf } from './have.ts';
 import { type List, type Thing, isDay, readList } from './list.ts';
 
@@ -273,7 +273,8 @@ async function published(): Promise<{ name: string; have: string }[]> {
   const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
   const exceptions = JSON.parse(read('tools/vuln-exceptions.json')) as Exception[];
   const { stdout } = spawnSync('pnpm', ['audit', '--prod', '--json'], { cwd: ROOT, encoding: 'utf8' });
-  const found = [...checkAudit(stdout, exceptions, day), ...(await makersFindings(read, exceptions, day))];
+  const makers = checkMakers(await makersAnswers(), makersVersions(read), exceptions, day);
+  const found = [...checkAudit(stdout, exceptions, day), ...makers];
   const faulty = found.map(({ file }) => {
     const at = file.lastIndexOf('@');
     return { name: file.slice(0, at), have: file.slice(at + 1) };

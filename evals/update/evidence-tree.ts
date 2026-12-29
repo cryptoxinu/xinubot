@@ -12,7 +12,7 @@ import { pinnedTools } from '../../tools/src/fetch-tools.ts';
 import { hostFiles } from '../../tools/src/host-contents.ts';
 import { type Exception, ROOT } from '../../tools/src/lib.ts';
 import { type ResolvedPackage, loadRecorded, resolvedPackages } from '../../tools/src/licences.ts';
-import { relayVersion } from '../../tools/src/vulns.ts';
+import { type MakersVersions, makersVersions } from '../../tools/src/vulns.ts';
 import type { App } from './evidence-lists.ts';
 import { fieldsOf, listOf, textOf } from './evidence-record.ts';
 
@@ -41,7 +41,7 @@ export interface Tree {
   parts: () => Part[];
   licenceExceptions: () => Exception[];
   faultExceptions: () => Exception[];
-  relay: () => string;
+  makers: () => MakersVersions;
   /** Every file that the signed app has, by its place in it. */
   files: (app: App) => string[];
   /** The ids of the services in the directory, what is wrong with it, and what this build leaves out. */
@@ -145,7 +145,7 @@ export const ourTree: Tree = {
   ],
   licenceExceptions: () => exceptions('tools/licence-exceptions.json'),
   faultExceptions: () => exceptions('tools/vuln-exceptions.json'),
-  relay: () => relayVersion(text('relay/Dockerfile')),
+  makers: () => makersVersions(text),
   files: (app) => (app === 'host' ? hostFiles(releaseFiles()) : [...CLIENT_FILES].sort()),
   services() {
     const { entries, faults, leftOut } = readDirectory();

@@ -122,25 +122,43 @@ async function makersAdvisories(repository: string): Promise<string> {
   return answer.text();
 }
 
-/** What the maker published about our relay and about the library, each at the version that we have. */
-export async function makersFindings(
-  read: (path: string) => string,
-  exceptions: readonly Exception[],
-  day: string,
-): Promise<Finding[]> {
-  const link = linkVersions(read('apps/shared/Packages/XinuLink/Package.swift'));
+/** The notices of each repository of the makers, as GitHub gave them. */
+export type MakersAnswers = Readonly<Record<'iroh' | 'noq' | 'iroh-ffi', string>>;
+
+/** Our relay, and the library with what it is made of. */
+export interface MakersVersions {
+  readonly relay: string;
+  readonly ffi: string;
+  readonly iroh: string;
+  readonly noq: string;
+}
+
+export const makersVersions = (read: (path: string) => string): MakersVersions => ({
+  relay: relayVersion(read('relay/Dockerfile')),
+  ...linkVersions(read('apps/shared/Packages/XinuLink/Package.swift')),
+});
+
+export async function makersAnswers(): Promise<MakersAnswers> {
   const [iroh, noq, ffi] = await Promise.all([
     makersAdvisories('iroh'),
     makersAdvisories('noq'),
     makersAdvisories('iroh-ffi'),
   ]);
-  return [
-    ...checkMaker('iroh-relay', iroh, relayVersion(read('relay/Dockerfile')), exceptions, day),
-    ...checkMaker('iroh', iroh, link.iroh, exceptions, day),
-    ...checkMaker('noq', noq, link.noq, exceptions, day),
-    ...checkMaker('iroh-ffi', ffi, link.ffi, exceptions, day),
-  ];
+  return { iroh, noq, 'iroh-ffi': ffi };
 }
+
+/** What the makers published about our relay and about the library, each at the version that we have. */
+export const checkMakers = (
+  given: MakersAnswers,
+  have: MakersVersions,
+  exceptions: readonly Exception[],
+  day: string,
+): Finding[] => [
+  ...checkMaker('iroh-relay', given.iroh, have.relay, exceptions, day),
+  ...checkMaker('iroh', given.iroh, have.iroh, exceptions, day),
+  ...checkMaker('noq', given.noq, have.noq, exceptions, day),
+  ...checkMaker('iroh-ffi', given['iroh-ffi'], have.ffi, exceptions, day),
+];
 
 if (isMain(import.meta.url)) {
   const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -148,6 +166,6 @@ if (isMain(import.meta.url)) {
   const run = spawnSync('pnpm', ['audit', '--prod', '--json'], { cwd: ROOT, encoding: 'utf8' });
   report('check:vulns', [
     ...checkAudit(run.stdout, exceptions, today()),
-    ...(await makersFindings(read, exceptions, today())),
+    ...checkMakers(await makersAnswers(), makersVersions(read), exceptions, today()),
   ]);
 }

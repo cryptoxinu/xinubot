@@ -12,6 +12,8 @@ import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { URL, fileURLToPath } from 'node:url';
 
+const { AbortSignal, fetch } = globalThis;
+
 const [PROJECT, SERVICE, PORT] = ['xinu-relay', 'relay', '8080'];
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const SETTINGS = join(HERE, 'settings.mjs');
