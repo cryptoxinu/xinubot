@@ -3,7 +3,7 @@ name: watch-a-subject
 description: Following blogs and news on a subject.
 metadata:
   xinu-when: 'follow the news on heat pumps; keep me posted about this topic; tell me when this blog has a new post; keep an eye on the news about my town; subscribe to this rss feed for me'
-  xinu-not-for: 'what happened in the world today; tell me when the price drops; watch my inbox; look after my spending'
+  xinu-not-for: 'what happened in the world today; tell me when the price drops; watch my inbox; look after my spending; build a bot'
 ---
 
 # Follow a subject

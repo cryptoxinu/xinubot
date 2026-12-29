@@ -39,14 +39,15 @@ test('daemon.transcript: "sum up this episode" gets the words of a podcast witho
     body: page('Episode 7', LONG).replace('</main>', '<audio src="/7.mp3"></audio></main>'),
   });
   web.set('example.org/7.mp3', { type: 'audio/mpeg', body: 'ID3 made up' });
-  assert.equal(
-    await d.ask(await d.thread(), `Sum up this podcast episode for me: ${url}`),
-    'succeeded',
-    d.lines.slice(-8).join(''),
-  );
+  const wish = `Sum up this podcast episode for me: ${url}`;
+  assert.equal(await d.ask(await d.thread(), wish), 'succeeded', d.lines.slice(-8).join(''));
   d.script.check();
   const [offered = '', loaded = '', heard = ''] = d.script.seen.map(textOf);
-  assert.match(offered, /Perhaps meant: [^.]*\bsum-up\b/);
+  assert.ok(d.server.calls()[0]?.body.includes('sum-up: '), 'the index lists sum-up');
+  assert.doesNotMatch(offered, /Perhaps meant/);
+  const found = await d.host.port('skills').find('primary', 'personal', wish);
+  assert.ok(found.some((f) => f.name === 'sum-up'));
+  assert.ok(loaded.includes('builtin:sum-up'));
   assert.match(loaded, /Take the time from the line where it is said/);
   assert.match(heard, /\[0:03\] The key lies under the blue pot\./);
   assert.equal(ears.calls.length, 1);
