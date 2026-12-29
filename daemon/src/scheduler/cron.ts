@@ -35,6 +35,8 @@ export interface CronMore {
   step?: Step;
   /** Days on which it does not come: `2027-01-22`, or the first and the last of several, `2027-01-18/2027-01-24`. */
   except?: string[];
+  /** Hours at which it comes too, on the same days. Of what its job is asked for (`timesOf`), and never of a file. */
+  also?: readonly number[];
 }
 export interface Step {
   n: number;
@@ -200,7 +202,7 @@ function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due
 
 /** Every firing after `after`, in one go. It ends for a schedule that never comes, such as the 31st of February. */
 export function* cronAfter(expr: string, zone: string, after: number, more: CronMore = {}): Generator<Due> {
-  const c = parseCron(expr);
+  const c = withHours(parseCron(expr), more.also);
   let last = after;
   let date = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(zone).toPlainDate();
   // A zone that leaves out a whole day moves that day's times to the next.
@@ -214,6 +216,29 @@ export function* cronAfter(expr: string, zone: string, after: number, more: Cron
       yield due;
     }
   }
+}
+const withHours = (c: Cron, also: readonly number[] = []): Cron =>
+  also.every((h) => c.hours.includes(h))
+    ? c
+    : { ...c, hours: [...new Set([...c.hours, ...also])].sort((a, b) => a - b) };
+
+/** The last day, `2027-01-19`, on which it was to come at this hour and that hour has come. Null: not for a year. */
+export function lastDayAt(
+  expr: string,
+  zone: string,
+  hour: number,
+  now: number,
+  more: CronMore = {},
+): string | null {
+  const c: Cron = { ...parseCron(expr), hours: [hour], kind: 'fixed' };
+  const today = Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(zone).toPlainDate();
+  for (let back = 0; back <= 366; back++) {
+    const date = today.subtract({ days: back });
+    if (!comesOn(c, date, more)) continue;
+    const [first] = onDate(c, date, zone);
+    if (first !== undefined && first.at <= now) return date.toString();
+  }
+  return null;
 }
 export function nextCron(expr: string, zone: string, after: number, more: CronMore = {}): Due | null {
   const [first] = cronAfter(expr, zone, after, more);

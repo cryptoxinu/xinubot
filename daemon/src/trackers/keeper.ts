@@ -20,6 +20,8 @@ export interface KeptWrite {
   now: Values | null;
   runId?: string;
   said?: string;
+  /** An earlier message of the same talk in which the owner said it. */
+  order?: string;
 }
 
 /** A table out of a file of the owner, for a tracker that a part keeps. */

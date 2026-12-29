@@ -253,7 +253,11 @@ export const OF_SPACE = {
     change: ({ t }, x, swaps) => void rewrite(t, 'aims', x, ['what', 'before'], swaps),
   },
   sheet_base: {
-    ...{ columns: ['key', 'data', 'was'], from: `sheet_base x ${NO_TALK}`, space: 'x.space' },
+    ...{
+      columns: ['key', 'data', 'was', 'sent', 'marks'],
+      from: `sheet_base x ${NO_TALK}`,
+      space: 'x.space',
+    },
     ...{ at: 'x.created_at', change: endsLink },
   },
   sheet_links: {

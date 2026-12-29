@@ -12,7 +12,7 @@ export function gaveUp(asked: Asked): DocFault {
 function wordsFor(asked: Asked): string {
   if ('ask' in asked) return UNREAD;
   const { work } = asked;
-  if (work.is === 'texts') return UNREAD;
+  if (work.is === 'texts' || work.is === 'words') return UNREAD;
   // Both only work something out: what a service is told goes out later, when there is a plan for it.
   if (work.is === 'online')
     return 'this change could not be worked out here, and nothing was sent. A smaller one may work, and the sheet can still be read';

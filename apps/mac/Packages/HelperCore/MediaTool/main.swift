@@ -6,8 +6,9 @@ import MediaWork
 // A file can be made to break whoever opens it, and Xinu Host holds the keys, so Xinu Host never opens one itself.
 // `copy`, `photo` and `draw` open what came from outside, in a sandbox that has nothing but the two ends. `read` and
 // `skim` find the words, with care or quickly; the reader of the system works in no such sandbox, so it is only ever
-// given what `draw` has made, and takes a JPEG alone. So it is with `frame`, which cuts what `photo` has made around the
-// face in it, and with `middle`, which looks for none.
+// given what `draw` has made, and takes a JPEG alone. The same goes for sound (W37): `sound` opens a recording in the
+// sandbox and gives plain samples, and `hear` has the recogniser of the system write down what is said in those.
+// `frame` crops the JPEG from `photo` around a face. `middle` takes the centre without looking for a face.
 
 /// Frameworks print what they like, so the answer has an end of its own.
 let answer = FileHandle(fileDescriptor: dup(1))
@@ -23,6 +24,10 @@ struct Said: Encodable {
   var text: String?
   var confidence: Int?
   var coverage: Int?
+  var length: Int?
+  var state: Heard.State?
+  var lines: [HeardLine]?
+  var language: String?
   /// Where the first of two pictures ends.
   var split: Int?
 }
@@ -34,9 +39,12 @@ let arguments = CommandLine.arguments.dropFirst()
 let page = arguments.dropFirst().first.flatMap { Int($0) }
 do {
   // Seconds of the processor. Whatever takes more was made to.
-  var room = rlimit(rlim_cur: 60, rlim_max: 60)
+  let seconds: rlim_t = arguments.first == "hear" ? 600 : 60
+  var room = rlimit(rlim_cur: seconds, rlim_max: seconds)
   setrlimit(RLIMIT_CPU, &room)
-  let data = try FileHandle.standardInput.readToEnd() ?? Data()
+  // A recording is read where it is needed: it can be larger than what this program may take.
+  let data =
+    arguments.first == "sound" ? Data() : try FileHandle.standardInput.readToEnd() ?? Data()
   switch arguments.first {
   case "copy", "draw", "photo":
     let purpose: Purpose =
@@ -57,6 +65,15 @@ do {
     let found = try words(in: openOwn(data), quick: arguments.first == "skim")
     try say(
       Said(text: found.text, confidence: found.confidence, coverage: found.coverage))
+  case "sound":
+    let times = arguments.dropFirst().compactMap { Int($0) }
+    guard times.count == 2, times[0] >= 0, times[1] > 0 else { exit(2) }
+    let piece = try soundPiece(of: 0, from: times[0], most: times[1])
+    try say(Said(length: piece.length), piece.samples)
+  case "hear":
+    let named = arguments.dropFirst().first { $0 != "load" }
+    let heard = try await hear(data, language: named, load: arguments.contains("load"))
+    try say(Said(state: heard.state, lines: heard.lines, language: heard.language))
   case "frame", "middle":
     let photo = try openOwn(data)
     let part = square(

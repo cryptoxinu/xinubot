@@ -375,10 +375,10 @@ test('said.owner: a sentence of the owner makes a row that is theirs, in the cha
   assert.equal(x.row(record.id).rev, 2);
   assert.equal(x.records('answers-of-mine').length, 0);
 
-  // The tool has no such word.
-  const [odd] = await x.does(x.chat(), words, ['tracker', { op: 'upsert', ...LEAD, said }]);
-  assert.match(odd?.text ?? '', /invalid_argument/);
-  assert.equal(x.row(record.id).rev, 2);
+  // The tool takes the words of the owner, and no message by its id: with one it writes as the bot, not as they do.
+  await x.does(x.chat(), words, ['tracker', { op: 'upsert', ...LEAD, said }]);
+  const last = x.revisions(record.id).at(-1);
+  assert.deepEqual([last?.origin, last?.deviceId, typeof last?.runId], ['agent', null, 'string']);
 });
 
 test('trigger.rows: whatever was missed, the next look at a tracker has the rows as they are then', async (t) => {
