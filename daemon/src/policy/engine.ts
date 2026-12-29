@@ -32,6 +32,7 @@ import {
   answerOf,
   deletes,
   isAnswered,
+  isByMandate,
   isOfSet,
   noteOf,
   peopleOf,
@@ -300,7 +301,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     if (decision.answer === 'block' && !isAtLinkLimit(decision)) return 'not';
     if (!asking.every((x) => isAnswered(c, x))) return 'not';
     if (when === 'where it asks') {
-      if (decision.answer === 'allow') return 'not';
+      if (decision.answer === 'allow' && !isByMandate(c, decision)) return 'not';
       if (judge(c, { dataRoot, grant: undefined, asIfInSession: true }).decision.answer !== 'allow')
         return 'not';
     }

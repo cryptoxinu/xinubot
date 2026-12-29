@@ -39,7 +39,14 @@ function lab(text: string, reason: 'end' | 'length' = 'end') {
       yield { type: 'stop', ref: { provider: 'fake', model: 'main' }, reason } as const;
     },
   };
-  const budget = { quiet: () => ({ ratio: () => null }), ratio: () => null } as unknown as Budget;
+  const from: string[] = [];
+  const budget = {
+    quiet() {
+      from.push('quiet');
+      return { ratio: () => null };
+    },
+    ratio: () => null,
+  } as unknown as Budget;
   const read = ownerReader({
     ...{ clock: new FakeClock(), redactor: () => new PatternRedactor(), client: () => client },
     ...{ budget: () => budget, allowed: () => (all: ModelRef[]) => all, chain: () => Promise.resolve(chain) },
@@ -49,7 +56,7 @@ function lab(text: string, reason: 'end' | 'length' = 'end') {
     system: sent[0]?.system.map((s) => s.text).join('') ?? '',
     body: JSON.stringify(sent[0]?.messages ?? ''),
   });
-  return { read, sent, logged, words };
+  return { read, sent, logged, words, from };
 }
 const YES = JSON.stringify({
   ordered: 'yes',
@@ -83,6 +90,8 @@ test('policy.reader: what a routine does by itself is shown as such, and cannot 
   const other = lab(YES);
   await other.read(ASKED);
   assert.doesNotMatch(other.words().system, /its_routine/);
+  // The money of the routine, and of its mandate, is not for reading what the owner writes to it.
+  assert.deepEqual([joined.from, other.from], [['quiet'], []]);
 });
 
 test('policy.reader: of an act on a server it says which arguments hold words for people, and of no other act', async () => {

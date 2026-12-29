@@ -10604,6 +10604,10 @@ lock off, everything is as it was before there was one.
 5. **A device that is lost is removed from another one,** and its sessions end in the same transaction.
 6. **A fault falls back to the signing sheet:** no session, no key, no table, no reader. It never lets an act through, and it
    never makes the bot do nothing. The part can be missing, and the daemon starts without it.
+7. **What the owner writes in the talk of a routine at work is their order for that one act,** also where the routine has a
+   mandate (R-153, point 5). The act goes beside the mandate: it widens no person, sum, time or place of it, spends no use of
+   a term and no money of its balance, and what it costs is held against the sum that the owner said. What the routine does
+   by itself gets the answer of the mandate as before, and a mandate that was stopped or has ended stops the work.
 
 **R-704. What is asked while the app is closed waits for the owner, and they learn who tried.**
 
