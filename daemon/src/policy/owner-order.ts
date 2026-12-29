@@ -12,7 +12,7 @@ import { isWithin } from './ordered-sum.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import { BACK_MS, MOST_SAID, type Said, botSaidBefore, ownerSaid } from './owner-said.ts';
+import { BACK_MS, MOST_SAID, type Said, botSaidBefore, isOfRoutine, ownerSaid } from './owner-said.ts';
 import type { Installed, KeptUse, OrderAnswer, OwnOrder, Place, ProposedAction, Which } from './types.ts';
 import { type Meant, Whom, groupOf, holds } from './whom.ts';
 
@@ -33,7 +33,9 @@ import { type Meant, Whom, groupOf, holds } from './whom.ts';
 /** The owner's proved words, oldest first. Null: some of this work are not proved, or are not theirs alone. */
 export function provenSaid(c: Case): Said[] | null {
   const { run, t } = c;
-  if (!isLockOn(t) || !run.attended || c.isLeftBehind || run.mandate !== undefined) return null;
+  if (!isLockOn(t) || c.isLeftBehind || run.mandate !== undefined) return null;
+  // They have written in the talk of a routine at work. That orders what they ask for, and nothing that it does by itself.
+  if (!run.attended && !isOfRoutine(t, run)) return null;
   const all = ownerSaid(t, run, c.now);
   if (all === null || !all.every((m) => m.isProved || !m.isHere)) return null;
   const said = all.filter((m) => m.isProved);
@@ -52,7 +54,7 @@ const ANSWERS: ReadonlySet<string> = new Set([
 const ANSWERS_AT_SITE: ReadonlySet<string> = new Set(['new_site', 'ends_login']);
 const ANSWERS_TO_BOT: ReadonlySet<string> = new Set(['sensitive', 'crossing']);
 const ANSWERS_START: ReadonlySet<string> = new Set([
-  ...['mode.ask', 'mode.run_everything', 'ask_first', 'calendar.many'],
+  ...['mode.ask', 'mode.run_everything', 'unattended_cap', 'ask_first', 'calendar.many'],
   ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', 'picture.unasked'],
   WHILE_CLOSED,
 ]);
@@ -125,15 +127,12 @@ export interface Letter {
 export function noteOf(target: JsonObject, payload: string | null, notes: readonly string[]): Letter {
   const args = payload === null ? null : objectIn(payload);
   if (args === null) return { text: null, rest: '' };
-  const isWords = ([name, value]: [string, Json]): boolean =>
-    typeof value === 'string' && notes.includes(name);
+  const wordsIn = ([name, value]: [string, Json]): string[] =>
+    typeof value === 'string' && notes.includes(name) ? [value] : [];
   const all = Object.entries(args);
-  const rest = all.filter((x) => !isWords(x));
+  const rest = all.filter((x) => wordsIn(x).length === 0);
   return {
-    text: all
-      .filter(isWords)
-      .map(([, value]) => String(value))
-      .join('\n'),
+    text: all.flatMap(wordsIn).join('\n'),
     rest: canonicalJson([target, ...rest.sort(([a], [b]) => (a < b ? -1 : 1))]),
   };
 }

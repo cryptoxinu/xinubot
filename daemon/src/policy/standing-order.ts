@@ -88,16 +88,16 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | 
          AND s.account IS ? AND s.people = ? LIMIT 1`,
     )
     .get([root.bot, root.automation, a.tool, a.operation, a.account, people]);
-  if (row === undefined || (c.sends && isSentHere(c, people))) return null;
+  if (row === undefined || (c.sends && isSentHere(c, String(row['message_id']), people))) return null;
   return { message: String(row['message_id']), receivers: [] };
 }
 
-/** Once in each run, so that a page which the routine reads cannot make it write ten times. */
-const isSentHere = (c: Case, people: string): boolean =>
+/** By this right once in each run, so that a page which the routine reads cannot make it write ten times. One that they can still take back counts. */
+const isSentHere = (c: Case, message: string, people: string): boolean =>
   c.t
     .prepare(
       `SELECT 1 AS n FROM actions WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) AND id <> ? AND tool = ?
-         AND operation = ? AND state IN ('dispatched', 'confirmed', 'unconfirmed')
-         AND json(facts -> '$.own.sentTo') = json(?) LIMIT 1`,
+         AND operation = ? AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+         AND facts ->> '$.own.message' = ? AND json(facts -> '$.own.sentTo') = json(?) LIMIT 1`,
     )
-    .get([c.run.rootId, c.a.actionId ?? '', c.a.tool, c.a.operation, people]) !== undefined;
+    .get([c.run.rootId, c.a.actionId ?? '', c.a.tool, c.a.operation, message, people]) !== undefined;

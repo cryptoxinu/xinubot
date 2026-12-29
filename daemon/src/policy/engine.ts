@@ -41,7 +41,7 @@ import {
   placeOf,
   refusedSince,
 } from './owner-order.ts';
-import { botSaidBefore, saidWhileClosed } from './owner-said.ts';
+import { botSaidBefore, routineOf, saidWhileClosed } from './owner-said.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
 import { Whom, groupOf } from './whom.ts';
@@ -280,6 +280,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const [refused, ...before] = refusedSince(c, newest);
     const isThere = new Set((p.threadPeople ?? []).map(handleOf));
     const group = groupOf(c)?.name ?? null;
+    const routine = routineOf(t, c.run);
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
       ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
@@ -290,6 +291,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
         ...(isThere.has(address) ? { isThere: true as const } : {}),
       })),
       ...(group === null ? {} : { group }),
+      ...(routine === null ? {} : { routine }),
       ...(kept === undefined ? {} : { signsInAt: kept.at }),
       ...(installs === undefined ? {} : { installs }),
       ...(place === null ? {} : { place }),
