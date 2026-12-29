@@ -89,6 +89,14 @@ test('care.fields: the whole schedule, a second dose and a second medicine', asy
     const s = captureLab(t);
     await tell(s, 'I take ramipril 5 mg in the morning', dose('5 mg', { schedule: 'in the morning' }));
     await tell(s, words, dose('10 mg', { schedule, how }));
+    if (how === 'beside') {
+      const { items } = await s.find('What is my ramipril dose?');
+      assert.deepEqual(items.map((i) => i.value).sort(), ['10 mg ' + schedule, '5 mg in the morning'], words);
+      assert.ok(
+        items.every((i) => i.unsettled === undefined),
+        words,
+      );
+    }
     await tell(s, 'I also take metformin, 500 mg', drug('metformin', '500 mg'));
     assert.deepEqual(
       rows(s).map((f) => f.value),

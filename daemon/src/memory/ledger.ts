@@ -184,7 +184,8 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    const rivals = owner && clean.validTo === undefined && clean.alone !== true ? this.#rivals(t, clean) : [];
+    const mayDispute = owner && clean.validTo === undefined && clean.alone !== true;
+    const rivals = mayDispute ? this.#rivals(t, clean) : [];
     let there =
       (owner ? null : this.#counts(t, this.#sides(t, clean), clean)) ??
       this.inForce(t, clean) ??
@@ -229,7 +230,7 @@ export class Ledger {
     }
     if (owner) {
       if (clean.validTo === undefined && this.#isKept(t, there, clean)) {
-        if (there !== null && !rivals.some((x) => x.id === there?.id)) rivals.push(there);
+        if (mayDispute && there !== null && !rivals.some((x) => x.id === there?.id)) rivals.push(there);
         there = this.#ending(t, clean);
         clean = { ...clean, predicate: this.#freeKey(t, clean) };
       }
