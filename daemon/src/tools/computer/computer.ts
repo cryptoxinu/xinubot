@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import { Readable } from 'node:stream';
-import type { ErrorCode, JsonObject } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels } from '@xinu/proto';
 import { pause } from '../../clock.ts';
 import type { GuestFiles } from '../../desk/files.ts';
 import { type Hands, type Caller, type Shown, isGuarded, labelsOfMac } from '../../desk/hands.ts';
@@ -16,7 +16,7 @@ import { readWhole } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
-import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
+import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { ACT, type ActArgs, type Step, stepOf } from './step.ts';
 
 export const COMPUTER_TOOL = 'computer';
@@ -29,7 +29,10 @@ const WAIT_MS = 1_000;
 
 export interface ComputerToolParts {
   hands: Hands;
-  files: GuestFiles;
+  /** Without them the tool moves no files. */
+  files?: GuestFiles;
+  /** Which computer it is, and how a card calls it. Without it, the bot's own Mac in the space of the run. */
+  machine?: { id: string; called: string; labels(space: string): Labels };
   reads: ReadPress;
   workspace: () => Workspace;
   guard: () => PathGuard;
@@ -65,6 +68,9 @@ const object = (properties: JsonObject, required: string[] = []): JsonObject => 
 /** The programs of the bot's own Mac, for the bot (L29 and L60b, R-681). */
 export function computerTool(p: ComputerToolParts): Tool {
   const { hands } = p;
+  const idOf = (space: string): string => p.machine?.id ?? macId(space);
+  const labelsOf = (space: string): Labels => p.machine?.labels(space) ?? labelsOfMac(space);
+  const called = p.machine?.called ?? "the bot's own Mac";
   const whoOf = (ctx: ToolContext): Caller => ({
     ...{ runId: ctx.runId, bot: ctx.bot, space: ctx.space, signal: ctx.signal },
     progress: (line) => ctx.progress(line),
@@ -81,7 +87,7 @@ export function computerTool(p: ComputerToolParts): Tool {
     ];
     return {
       content: texts.map((text) => ({ type: 'text', text })),
-      ...{ origin: 'untrusted', labels: labelsOfMac(space) },
+      ...{ origin: 'untrusted', labels: labelsOf(space) },
     };
   };
   const shows = async (
@@ -102,7 +108,7 @@ export function computerTool(p: ComputerToolParts): Tool {
     const out = said(ctx.space, facts, `${window}\n${outline}`);
     if (s.picture === null) return out;
     const { sha256: blob } = await ctx.blobs.put(Readable.from([s.picture]), {
-      ...{ mediaType: 'image/jpeg', origin: 'untrusted', labels: labelsOfMac(ctx.space) },
+      ...{ mediaType: 'image/jpeg', origin: 'untrusted', labels: labelsOf(ctx.space) },
       maxBytes: MOST_PICTURE,
     });
     return { ...out, content: [...out.content, { type: 'image', blob, mediaType: 'image/jpeg' }] };
@@ -137,7 +143,7 @@ export function computerTool(p: ComputerToolParts): Tool {
       ...{ kind: 'agree' as const, what: `use ${app?.name ?? program}` },
     };
     const target: DesktopCommit = {
-      ...{ app: program, nodeId: macId(space), recipients: to },
+      ...{ app: program, nodeId: idOf(space), recipients: to },
       ...(text === undefined ? {} : { text }),
       ...{ attachments: [], deletes: kind === 'delete' ? [what] : [], control: step.words.slice(0, 500) },
     };
@@ -155,16 +161,16 @@ export function computerTool(p: ComputerToolParts): Tool {
   const openingOf = (program: string, space: string): Commit => ({
     program,
     target: {
-      ...{ app: program, nodeId: macId(space), recipients: [], attachments: [], deletes: [] },
+      ...{ app: program, nodeId: idOf(space), recipients: [], attachments: [], deletes: [] },
       control: 'open',
     },
-    payload: new TextEncoder().encode(`Open ${program} in the bot's own Mac and use it for this task`),
+    payload: new TextEncoder().encode(`Open ${program} in ${called} and use it for this task`),
   });
   const factsOf = ({ program, target, payload }: Commit, space: string): ActionFacts => ({
-    ...{ subject: null, risks: ['desktop_commit'], machine: macId(space), account: null, payload },
+    ...{ subject: null, risks: ['desktop_commit'], machine: idOf(space), account: null, payload },
     ...{ target: target as unknown as JsonObject, apps: program === '' ? [] : [program] },
     // By the name that the program shows. The same words to the same person a second time are noticed by it.
-    recipients: target.recipients.map((handle) => ({ account: macId(space), handle })),
+    recipients: target.recipients.map((handle) => ({ account: idOf(space), handle })),
   });
 
   // -- A step
@@ -247,7 +253,7 @@ export function computerTool(p: ComputerToolParts): Tool {
     const { runId, bot, space, threadId, stepId } = ctx;
     const weight = await p.reads(
       {
-        ...{ of: { runId, bot, space, threadId }, stepId, labels: labelsOfMac(space) },
+        ...{ of: { runId, bot, space, threadId }, stepId, labels: labelsOf(space) },
         ...{ sight: seen.sight, element: step.element, does: step.words },
       },
       ctx.signal,
@@ -261,18 +267,22 @@ export function computerTool(p: ComputerToolParts): Tool {
 
   // -- Files
 
-  async function files(args: { get?: string; put?: string }, ctx: ToolContext): Promise<ToolResult> {
+  async function files(
+    lying: GuestFiles,
+    args: { get?: string; put?: string },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
     await hands.ready(whoOf(ctx));
     const order = { runId: ctx.runId };
     if (args.get !== undefined) {
-      const f = await p.files.get(order, args.get);
+      const f = await lying.get(order, args.get);
       await p.workspace().open(ctx.runId);
       const at = await p
         .workspace()
         .place(ctx.runId, { quarantine: basename(f.path), labels: f.labels }, f.name);
       return said(ctx.space, { path: nameInWorkspace(at), size: f.size, sha256: f.sha256 });
     }
-    const { gen, files: there, others } = await p.files.list(order);
+    const { gen, files: there, others } = await lying.list(order);
     if (args.put === undefined)
       return said(
         ctx.space,
@@ -287,12 +297,22 @@ export function computerTool(p: ComputerToolParts): Tool {
       );
     const { data } = await readWhole(at.real, MOST_UPLOAD);
     const name = basename(at.real);
-    await p.files.put(order, gen, { name, data, sha256: createHash('sha256').update(data).digest('hex') });
+    await lying.put(order, gen, { name, data, sha256: createHash('sha256').update(data).digest('hex') });
     return said(ctx.space, { laidDown: `~/Xinu/${name}` });
   }
 
   const labels = 'per_result' as const;
   const long = { labels, timeoutMs: CALL_MS, maxChars: MOST_CHARS };
+  const moving: Operation = {
+    schema: object({
+      get: { type: 'string', minLength: 1, maxLength: 255 },
+      put: { type: 'string', minLength: 1, maxLength: 4096 },
+    }),
+    ...long,
+    effect: (args) =>
+      Object.keys(args as JsonObject).length === 0 ? ('read' as const) : ('internal_write' as const),
+    waits: true,
+  };
   return {
     name: COMPUTER_TOOL,
     description:
@@ -324,16 +344,7 @@ export function computerTool(p: ComputerToolParts): Tool {
           return isOutside ? 'external_effect' : 'internal_write';
         },
       },
-      files: {
-        schema: object({
-          get: { type: 'string', minLength: 1, maxLength: 255 },
-          put: { type: 'string', minLength: 1, maxLength: 4096 },
-        }),
-        ...long,
-        effect: (args) =>
-          Object.keys(args as JsonObject).length === 0 ? ('read' as const) : ('internal_write' as const),
-        waits: true,
-      },
+      ...(p.files === undefined ? {} : { files: moving }),
       stop: {
         schema: object({}),
         ...{ effect: 'read', labels: { readsPrivate: false, returnsUntrusted: false } },
@@ -349,7 +360,7 @@ export function computerTool(p: ComputerToolParts): Tool {
 
     facts(op, args, ctx) {
       const own: ActionFacts = {
-        ...{ subject: null, risks: [], machine: macId(ctx.space), account: null, target: {} },
+        ...{ subject: null, risks: [], machine: idOf(ctx.space), account: null, target: {} },
         payload: new TextEncoder().encode(op),
       };
       if (op === 'open') {
@@ -396,7 +407,8 @@ export function computerTool(p: ComputerToolParts): Tool {
         case 'act':
           return act(args as ActArgs, ctx);
         case 'files':
-          return files(args as { get?: string; put?: string }, ctx);
+          if (p.files === undefined) throw new XinuError('unsupported', 'no files go into this Mac');
+          return files(p.files, args as { get?: string; put?: string }, ctx);
         default:
           hands.stop(ctx.runId);
           return {

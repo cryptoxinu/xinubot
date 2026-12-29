@@ -1,21 +1,35 @@
-import MacCore
-
 /// Keys that are held with another one.
 public struct Modifiers: OptionSet, Hashable, Sendable {
   public let rawValue: Int
   public init(rawValue: Int) { self.rawValue = rawValue }
-  static let shift = Modifiers(rawValue: 1)
-  static let control = Modifiers(rawValue: 2)
-  static let option = Modifiers(rawValue: 4)
-  static let command = Modifiers(rawValue: 8)
+  public static let shift = Modifiers(rawValue: 1)
+  public static let control = Modifiers(rawValue: 2)
+  public static let option = Modifiers(rawValue: 4)
+  public static let command = Modifiers(rawValue: 8)
 }
 
 public struct ScreenPoint: Equatable, Sendable {
   public var x: Double
   public var y: Double
+
+  public init(x: Double, y: Double) {
+    self.x = x
+    self.y = y
+  }
 }
 
-/// One thing that is done to the guest's screen, from the top left corner of it.
+/// The screen that a step goes to, in points.
+public struct ScreenSize: Equatable, Sendable {
+  public var width: Double
+  public var height: Double
+
+  public init(width: Double, height: Double) {
+    self.width = width
+    self.height = height
+  }
+}
+
+/// One thing that is done to a screen, from the top left corner of it.
 public enum ScreenStep: Equatable, Sendable {
   /// `holding`: a button that is down meanwhile.
   case move(ScreenPoint, holding: Touch.Button?)
@@ -28,13 +42,15 @@ public enum ScreenStep: Equatable, Sendable {
 }
 
 /// The keys of a keyboard as it is sold in the United States, which is the one that the guest has.
-enum Keys {
-  struct Stroke: Equatable { let code: UInt16, text: String, isShifted: Bool }
+public enum Keys {
+  public struct Stroke: Equatable, Sendable {
+    public let code: UInt16, text: String, isShifted: Bool
+  }
 
-  static let enter: UInt16 = 36
-  static let leftBracket: UInt16 = 33
-  static let command: UInt16 = 55
-  static let shift: UInt16 = 56
+  public static let enter: UInt16 = 36
+  public static let leftBracket: UInt16 = 33
+  public static let command: UInt16 = 55
+  public static let shift: UInt16 = 56
 
   private static let plain: [Character: UInt16] = [
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11,
@@ -63,7 +79,7 @@ enum Keys {
     "Meta": (command, .command),
   ]
 
-  static func modifier(_ name: String) -> (code: UInt16, flag: Modifiers)? {
+  public static func modifier(_ name: String) -> (code: UInt16, flag: Modifiers)? {
     for side in ["Left", "Right"] where name.hasSuffix(side) {
       return modifiers[String(name.dropLast(side.count))]
     }
@@ -71,7 +87,7 @@ enum Keys {
   }
 
   /// By the name that the web gives a key.
-  static func key(_ name: String) -> (code: UInt16, letter: Character?)? {
+  public static func key(_ name: String) -> (code: UInt16, letter: Character?)? {
     if let code = named[name] { return (code, nil) }
     var letter = signs[name]
     for group in ["Key", "Digit"] where name.hasPrefix(group) && name.count == group.count + 1 {
@@ -82,7 +98,7 @@ enum Keys {
   }
 
   /// A break goes in with Shift, so that a field which sends at Return sends nothing (L60, rule 28). Nil: no key has it.
-  static func stroke(_ letter: Character) -> Stroke? {
+  public static func stroke(_ letter: Character) -> Stroke? {
     if letter.isNewline {
       // The other signs that end a line are no break of a text that was typed.
       return ["\n", "\r", "\r\n"].contains(letter)
@@ -103,24 +119,28 @@ enum Keys {
   }
 }
 
-/// What the owner holds down there, and what each thing that they do is made of.
-struct Hands {
+/// What is held down on a screen, and what each thing that is done there is made of.
+public struct Hands: Sendable {
   private var held: [(code: UInt16, flag: Modifiers)] = []
   private var keys: [UInt16] = []
   private var buttons: [Touch.Button] = []
   /// Where the pointer stands, whoever has moved it last.
-  private(set) var place: ScreenPoint?
+  public private(set) var place: ScreenPoint?
+
+  public init() {}
 
   private var modifiers: Modifiers { held.reduce([]) { $0.union($1.flag) } }
 
   /// Throws `invalid` for what is no place or no key, and `unsupported` for a text that has a character without a key. Then
   /// nothing of it is done.
-  mutating func steps(for touch: Touch) throws(DeskFault) -> [ScreenStep] {
+  public mutating func steps(
+    for touch: Touch, on screen: ScreenSize
+  ) throws(DeskFault) -> [ScreenStep] {
     switch touch {
     case .pointer(let phase, let x, let y, let button):
-      return pointer(phase, try Self.point(x, y), button)
+      return pointer(phase, try Self.point(x, y, on: screen), button)
     case .scroll(let x, let y, let dx, let dy):
-      let at = try Self.point(x, y)
+      let at = try Self.point(x, y, on: screen)
       guard dx.isFinite, dy.isFinite else { throw .invalid }
       place = at
       return [.move(at, holding: buttons.first), .wheel(dx: dx, dy: dy)]
@@ -137,7 +157,7 @@ struct Hands {
   }
 
   /// Lets go of every key and every button.
-  mutating func release() -> [ScreenStep] {
+  public mutating func release() -> [ScreenStep] {
     let up = keys.map { ScreenStep.key($0, isDown: false, text: "", modifiers) }
     let at = place ?? ScreenPoint(x: 0, y: 0)
     let open = buttons.map { ScreenStep.button($0, isDown: false, at) }
@@ -190,7 +210,7 @@ struct Hands {
   }
 
   /// Before a text, and before anything else that a held Command would make an order of.
-  mutating func liftModifiers() -> [ScreenStep] {
+  public mutating func liftModifiers() -> [ScreenStep] {
     var steps: [ScreenStep] = []
     while let last = held.popLast() { steps.append(.modifier(last.code, modifiers)) }
     return steps
@@ -205,10 +225,74 @@ struct Hands {
       ? [.modifier(Keys.shift, .shift)] + own + [.modifier(Keys.shift, [])] : own
   }
 
-  private static func point(_ x: Double, _ y: Double) throws(DeskFault) -> ScreenPoint {
-    guard (0...Double(GuestConfiguration.width)).contains(x),
-      (0...Double(GuestConfiguration.height)).contains(y)
-    else { throw .invalid }
+  private static func point(
+    _ x: Double, _ y: Double, on screen: ScreenSize
+  ) throws(DeskFault) -> ScreenPoint {
+    guard (0...screen.width).contains(x), (0...screen.height).contains(y) else { throw .invalid }
     return ScreenPoint(x: x, y: y)
+  }
+}
+
+extension BotAct {
+  static let mostKeys = 5
+
+  /// The middle of what is seen of an element.
+  public func place(as aim: InsideAim?, on screen: ScreenSize) -> ScreenPoint? {
+    switch target {
+    case nil: return nil
+    case .point(let x, let y): return ScreenPoint(x: x, y: y)
+    case .element:
+      guard let one = aim?.element else { return nil }
+      let (left, top) = (max(one.x, 0), max(one.y, 0))
+      let (end, foot) = (
+        min(one.x + one.width, screen.width), min(one.y + one.height, screen.height)
+      )
+      guard end > left, foot > top else { return nil }
+      return ScreenPoint(x: (left + end) / 2, y: (top + foot) / 2)
+    }
+  }
+
+  /// What a hand would do for it. `place`: where the target is now.
+  public func touches(at place: ScreenPoint?) throws(DeskFault) -> [Touch] {
+    // It was there, and nothing of it lies on the screen any more.
+    if target != nil, place == nil { throw .conflict }
+    let press = { (button: Touch.Button, at: ScreenPoint) -> [Touch] in
+      [
+        .pointer(phase: .down, x: at.x, y: at.y, button: button),
+        .pointer(phase: .up, x: at.x, y: at.y, button: button),
+      ]
+    }
+    switch doing {
+    case .text(let text, let replaces):
+      let goThere = place.map { press(.left, $0) } ?? []
+      return goThere + (replaces ? Self.chord(["MetaLeft", "KeyA"]) : []) + [.text(text)]
+    case .keys(let names):
+      guard (1...Self.mostKeys).contains(names.count) else { throw .invalid }
+      return Self.chord(names)
+    default: break
+    }
+    guard let place else { throw .invalid }
+    let move = Touch.pointer(phase: .move, x: place.x, y: place.y, button: .left)
+    switch doing {
+    case .click(let button, let count):
+      guard (1...3).contains(count) else { throw .invalid }
+      return [move] + (0..<count).flatMap { _ in press(button, place) }
+    case .hover: return [move]
+    case .scroll(let dx, let dy): return [.scroll(x: place.x, y: place.y, dx: dx, dy: dy)]
+    case .drag(let toX, let toY):
+      let half = (x: (place.x + toX) / 2, y: (place.y + toY) / 2)
+      return [
+        move, .pointer(phase: .down, x: place.x, y: place.y, button: .left),
+        .pointer(phase: .move, x: half.x, y: half.y, button: .left),
+        .pointer(phase: .move, x: toX, y: toY, button: .left),
+        .pointer(phase: .up, x: toX, y: toY, button: .left),
+      ]
+    case .text, .keys: throw .invalid
+    }
+  }
+
+  private static func chord(_ names: [String]) -> [Touch] {
+    names.map { .key(code: $0, isDown: true) }
+      + names.reversed().map { .key(code: $0, isDown: false) }
   }
 }

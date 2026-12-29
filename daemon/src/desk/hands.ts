@@ -51,11 +51,13 @@ export type BotStep = Pick<VmActParams, 'target' | 'act'>;
 
 export interface HandsParts {
   clock: Clock;
-  life: () => Pick<MacLife, 'facts' | 'hold'>;
-  source: () => MacSource;
-  node: GuestNode;
+  life: () => Pick<MacLife, 'hold'>;
+  source: () => Pick<MacSource, 'list' | 'attempt' | 'worked' | 'start' | 'subscribe'>;
+  node: Pick<GuestNode, 'sight' | 'programs' | 'launch' | 'act'>;
   computers: () => Computers | null;
   leases: () => ResourceLeases;
+  /** What one run at a time holds, by its name. Without it, the Mac of the bots of its space. */
+  resource?: string;
 }
 
 /** One run at work in the Mac. */
@@ -213,8 +215,8 @@ export class Hands {
 
   /** The screen as the owner's view would get it, in points: a place in it is a place on the screen. */
   async #picture(): Promise<Uint8Array | 'hidden' | null> {
-    const { id } = this.#info();
-    const want = { maxEdge: SCREEN_SIZE.width, fps: 1, kbps: 8_000 };
+    const { id, size = SCREEN_SIZE } = this.#info();
+    const want = { maxEdge: Math.max(size.width, size.height), fps: 1, kbps: 8_000 };
     const first = Promise.withResolvers<Uint8Array | 'hidden'>();
     const sub = this.#p.source().subscribe(id, VIEWER, want, (about, data) => {
       first.resolve(about.sensitive ? 'hidden' : data);
@@ -284,7 +286,7 @@ export class Hands {
     const seen = this.seen(runId);
     const allowed = this.#allowed(runId) ?? new Set<string>();
     const { id: lease } = this.#p.leases().acquire({
-      ...{ kind: 'vm', runId, resource: `vm:${space}`, ttlMs: KEEPS_MS },
+      ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
     });
     this.#work = {
       ...{ runId, bot, lease, letGo: this.#p.life().hold() },
