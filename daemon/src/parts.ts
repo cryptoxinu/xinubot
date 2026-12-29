@@ -43,6 +43,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   lookups: 'Weather and places',
   memory: 'What your bots remember',
   find: 'Finding your files',
+  finders: 'Noticing things for you',
   importer: 'Bringing in another bot',
   delegation: 'Work between your bots',
   backup: 'Your backups',
