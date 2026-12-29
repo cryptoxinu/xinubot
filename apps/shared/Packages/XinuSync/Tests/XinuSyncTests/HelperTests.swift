@@ -280,6 +280,19 @@ private struct HelperClock: Clock {
     await b.mac.stop()
   }
 
+  /// A picture of a lent Mac goes out only when the host has taken the one before.
+  @Test func whatItSaysCanWaitForItsAnswer() async throws {
+    let b = HelperBench(host)
+    try await b.pair()
+    let line = try #require(await b.work.line)
+    _ = try await line.ask(.nodeDeskFrame, NodeRun(run: 3))
+    #expect(b.end.heard("node.desk_frame").count == 1)
+    await b.mac.stop()
+    await #expect(throws: (any Error).self) {
+      _ = try await line.ask(.nodeDeskFrame, NodeRun(run: 3))
+    }
+  }
+
   /// A line can die without a word. The Mac asks, and leaves one on which nobody answers.
   @Test func aLineOnWhichNobodyAnswersIsLeft() async throws {
     let b = HelperBench(host, isStill: false)

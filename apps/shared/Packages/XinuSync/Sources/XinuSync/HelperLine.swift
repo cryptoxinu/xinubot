@@ -65,6 +65,11 @@ public final class HelperLine: Sendable {
     send(["method": .string(method.rawValue), "params": params])
   }
 
+  /// A word that waits for its answer. It throws when the host refuses it, and when the line ends first.
+  public func ask(_ method: HelperMethod, _ params: some Encodable) async throws -> JSONValue {
+    try await call(method, params)
+  }
+
   /// Until the line ends, by whichever side. `opened`: the host has answered the greeting.
   func run(
     _ work: any HelperWork, hello: NodeHelloParams, opened: @escaping @Sendable () async -> Void

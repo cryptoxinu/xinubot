@@ -180,6 +180,17 @@ struct RuleChange: Equatable {
         ? RuleChange("Stop using a house through your Mac there", "Stop it")
         : RuleChange("Use the things of a house through your Mac there", "Use them", .devices)
     }
+    if let mac = key.wholeMatch(of: /node:\w+:ns:(desk|shell)/) {
+      let isBack = after == "null" || after == "not set"
+      guard mac.1 == "desk" else {
+        return isBack
+          ? RuleChange("Run no more commands on your other Mac", "Stop it")
+          : RuleChange("Run commands on your other Mac when you ask", "Let them", .devices)
+      }
+      return isBack
+        ? RuleChange("Stop using the screen of your other Mac", "Stop it")
+        : RuleChange("Use the screen of your other Mac when you ask", "Let them", .devices)
+    }
     if key.hasPrefix("send.") {
       return RuleChange("Change which messages you see before they go", "Change this", rules)
     }

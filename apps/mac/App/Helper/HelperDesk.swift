@@ -26,18 +26,23 @@ final class HelperDesk {
   }
 
   let mac: HelperMac
+  /// What of this Mac may be lent to that bot for a piece of work. Nil while that is off.
+  let lent: LentWork?
   private(set) var isThereForHouse: Bool
   @ObservationIgnored private let house: Switch
   @ObservationIgnored private var isRunning = false
 
-  init(mac: HelperMac, house: Switch) {
+  init(mac: HelperMac, house: Switch, lent: LentWork? = nil) {
     self.mac = mac
     self.house = house
+    self.lent = lent
     isThereForHouse = house.isOn()
   }
 
   /// `house` is what runs here for that bot. The keys of the pairing lie apart from those of this Mac's own bot.
-  convenience init(config: HostConfig, house: HelperHouse, isOn: Switch = .kept) {
+  convenience init(
+    config: HostConfig, house: HelperHouse, isOn: Switch = .kept, lent: LentWork? = nil
+  ) {
     let service = Self.service(config)
     #if DEBUG
       // An unsigned build has no Keychain of its own.
@@ -51,7 +56,8 @@ final class HelperDesk {
       mac: HelperMac(
         name: Compat.deviceName, version: config.version, identities: identities, vault: vault,
         transport: AppWays.standard, place: AppWays.offered,
-        work: HouseWork(house: house, isOn: isOn.isOn)), house: isOn)
+        work: HelperParts(house: HouseWork(house: house, isOn: isOn.isOn), lent: lent)),
+      house: isOn, lent: lent)
   }
   static func service(_ config: HostConfig) -> String { "\(config.hostId).helper" }
 
@@ -62,10 +68,18 @@ final class HelperDesk {
     if may { mac.start() } else { await mac.stop() }
   }
 
-  /// The other bot asks at each new line what this Mac does.
   func setsHouse(_ isOn: Bool) async {
     house.set(isOn)
     isThereForHouse = isOn
+    await saysAnew()
+  }
+  /// What is lent at this moment ends with it.
+  func sets(_ what: LentWork.What, _ isOn: Bool) async {
+    lent?.sets(what, isOn)
+    await saysAnew()
+  }
+  /// The other bot asks at each new line what this Mac does.
+  private func saysAnew() async {
     guard isRunning, mac.isPaired else { return }
     await mac.stop()
     if isRunning { mac.start() }

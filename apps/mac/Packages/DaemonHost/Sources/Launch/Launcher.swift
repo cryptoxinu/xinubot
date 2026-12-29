@@ -50,6 +50,14 @@ public struct LaunchPlan: Sendable, Equatable {
       keepsResponsibility: HostChild.near.keepsResponsibility, environment: [:])
   }
 
+  /// A command of a bot in the folder that this Mac has lent it (R-730). The question whether it may go into Documents is
+  /// asked in the name of this app, and the profile takes away all else that this app may.
+  init(lent program: [String], profile: String, data: URL) {
+    self.init(
+      program: SandboxText.tool, arguments: ["-p", profile] + program, data: data,
+      keepsResponsibility: true)
+  }
+
   init(program: String, arguments: [String], data: URL) {
     self.init(program: program, arguments: arguments, data: data, keepsResponsibility: false)
   }

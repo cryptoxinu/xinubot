@@ -32,6 +32,33 @@ struct HelperRows: View {
   }
 }
 
+/// What the owner can lend of a Mac that helps, each with a yes of its own (R-730). The names are those of the rules.
+enum Lending: String, CaseIterable {
+  case desk, shell
+
+  func isIn(_ some: NodeLending?) -> Bool {
+    switch self {
+    case .desk: some?.desk == true
+    case .shell: some?.shell == true
+    }
+  }
+  var title: String {
+    switch self {
+    case .desk: "Its programs and its screen"
+    case .shell: "Commands in a folder"
+    }
+  }
+  /// What the owner reads before the sheet, which says it whole.
+  var line: String {
+    switch self {
+    case .desk:
+      "When you ask for it, a bot sees and uses one program there, or the whole screen. Whoever touches that Mac stops it at once."
+    case .shell:
+      "When you ask for it, a bot runs commands there in the one folder that you name. It reaches nothing else and no network."
+    }
+  }
+}
+
 /// One Mac that helps, and the one place where the owner chooses what it may do. Until then it may do nothing.
 @MainActor @Observable
 final class HelperModel {
@@ -55,6 +82,15 @@ final class HelperModel {
   var asksForHouse: Bool {
     mac?.here != nil && mac?.canHouse == true && mac?.house?.isThere != true
   }
+
+  /// What it can be lent for: what is turned on at that Mac, and what the owner has said yes to already, which they can
+  /// take back from here also when it is off there. Empty in a version that lends nothing.
+  var lendings: [Lending] {
+    guard let may = mac?.mayLend else { return [] }
+    return Lending.allCases.filter { $0.isIn(may) || $0.isIn(mac?.canLend) }
+  }
+  func mayLend(_ what: Lending) -> Bool { what.isIn(mac?.mayLend) }
+  func isOffThere(_ what: Lending) -> Bool { mac?.online == true && !what.isIn(mac?.canLend) }
 
   /// Nil: it cannot be called this.
   var house: String? {
@@ -89,20 +125,41 @@ final class HelperModel {
   /// Shows the sheet with what the server has written down. Nothing holds before it is signed.
   func allow() async {
     guard let house, let here = mac?.here else { return }
-    await change(["v": .integer(1), "name": .string(house), "mark": .string(here)])
+    await change("house", ["v": .integer(1), "name": .string(house), "mark": .string(here)])
   }
 
   /// Holds at once and needs no face.
-  func takeBack() async { await change(nil) }
+  func takeBack() async { await change("house", nil) }
 
-  private func change(_ value: JSONObject?) async {
+  func lend(_ what: Lending) async { await change(what.rawValue, ["v": .integer(1)]) }
+  func takeBack(_ what: Lending) async { await change(what.rawValue, nil) }
+
+  /// The work in that Mac ends at once. It needs no face either.
+  func endWork() async {
+    guard !isBusy else { return }
+    isBusy = true
+    problem = nil
+    do {
+      try await workspace.now(Mutation(kind: .other, route: "POST /nodes/\(id)/end"))
+    } catch { problem = Self.words(error) }
+    isBusy = false
+    await read()
+  }
+
+  /// To where the owner sees that Mac, and takes it.
+  func look(at computer: ComputerId) async {
+    await stage.perform(
+      .open(surface: ComputerSurface.id, ComputerSurface.parameters(computer)), card: nil)
+  }
+
+  private func change(_ what: String, _ value: JSONObject?) async {
     guard !isBusy else { return }
     isBusy = true
     problem = nil
     do {
       let answer = try await workspace.stage([
         .object([
-          "kind": .string("thing_setting"), "key": .string("node:\(id):ns:house"),
+          "kind": .string("thing_setting"), "key": .string("node:\(id):ns:\(what)"),
           "value": value.map(JSONValue.object) ?? .null,
         ])
       ])
@@ -199,19 +256,19 @@ struct HelperContent: View {
           title: Text(MarkedText.attributed(mac.name)), line: Text(verbatim: mac.line)
         )
         .accessibilityElement(children: .combine).accessibilityIdentifier("helper.head")
+        if let lent = mac.lent { work(lent) }
         if let house = mac.house { allowed(house) }
         if model.asksForHouse { asks(mac) }
+        ForEach(model.lendings, id: \.self) { lending($0) }
         if let problem = model.problem {
           NoteLine(
             symbol: "exclamationmark.triangle", text: Text(verbatim: problem), tint: Tint.danger
           )
           .accessibilityIdentifier("helper.problem")
         }
-        Text(
-          "It may do nothing else. It never signs or approves for you, and nobody sees its screen or its files through Xinu Bot."
-        )
-        .font(Letters.second).foregroundStyle(Tint.text2)
-        .fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: rest)
+          .font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
       } else {
         Hero(
           .app, state: .waiting,
@@ -223,6 +280,59 @@ struct HelperContent: View {
     }
     .padding(.horizontal, Space.page)
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// What stays true of it, whatever the owner has said yes to.
+  private var rest: String {
+    let never = "It may do nothing else. It never signs or approves for you"
+    if model.mayLend(.desk) {
+      return "\(never), and its screen is seen only while a bot works there for you."
+    }
+    return model.mayLend(.shell)
+      ? "\(never), and nobody sees its screen through Xinu Bot."
+      : "\(never), and nobody sees its screen or its files through Xinu Bot."
+  }
+
+  private func work(_ lent: NodeLentNow) -> some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      CardHead(
+        Text(
+          verbatim: lent.held
+            ? "\(lent.bot) stands still, as somebody is at that Mac" : "\(lent.bot) works there now"
+        ),
+        line: Text(verbatim: "With \(lent.what), for: \(lent.work)"))
+      if let computer = lent.computer {
+        Pill("See it", id: "helper.see") { Task { await model.look(at: computer) } }
+      }
+      WordButton("End", .danger, id: "helper.end") { Task { await model.endWork() } }
+        .frame(minHeight: Size.touch).disabled(model.isBusy)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.l).ground(.card)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("helper.work")
+  }
+
+  private func lending(_ what: Lending) -> some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      CardHead(
+        Text(verbatim: what.title),
+        line: Text(
+          verbatim: model.isOffThere(what)
+            ? "You have allowed it here. On that Mac it is turned off, in Xinu Host." : what.line))
+      if model.mayLend(what) {
+        WordButton("Take this back", .ink, id: "helper.take_back.\(what.rawValue)") {
+          Task { await model.takeBack(what) }
+        }
+        .frame(minHeight: Size.touch).disabled(model.isBusy)
+      } else {
+        Pill("Allow it", id: "helper.lend.\(what.rawValue)") { Task { await model.lend(what) } }
+          .disabled(model.isBusy)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.l).ground(.card)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("helper.lending.\(what.rawValue)")
   }
 
   private func allowed(_ house: NodeHouse) -> some View {

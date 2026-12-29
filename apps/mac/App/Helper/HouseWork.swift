@@ -16,6 +16,12 @@ struct HouseWork: HelperWork {
     "house_say": .nodeHouseSay,
   ]
 
+  var can: NodeNamespace {
+    NodeNamespace(
+      name: "house", operations: Self.operations.keys.sorted(), switchOn: isOn(),
+      permission: .notNeeded)
+  }
+
   func began(_ line: HelperLine) async {
     guard isOn() else { return }
     await house.began { word in
@@ -38,12 +44,7 @@ struct HouseWork: HelperWork {
   }
 
   private func done(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
-    if method == .nodeCapabilities {
-      let house = NodeNamespace(
-        name: "house", operations: Self.operations.keys.sorted(), switchOn: isOn(),
-        permission: .notNeeded)
-      return try jsonValue(NodeCapabilities(namespaces: [house]))
-    }
+    if method == .nodeCapabilities { return try jsonValue(NodeCapabilities(namespaces: [can])) }
     guard Self.operations.values.contains(method) else {
       throw HelperFailure(.unsupported, "this Mac does not offer that")
     }

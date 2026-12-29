@@ -119,14 +119,20 @@
 
     public init() { for _ in 0..<3 { note("start") } }
 
-    /// Each with the house that the owner has signed for it.
+    /// Each with the house that the owner has signed for it, and with what it may be lent for.
     var helping: NodesAnswer {
       var answer = macs
       answer.nodes = macs.nodes.map { mac in
+        func isSigned(_ what: String) -> Bool {
+          item("thing_setting", "node:\(mac.id):ns:\(what)")?.value == .object(["v": .integer(1)])
+        }
+        var mac = mac
+        if mac.canLend != nil {
+          mac.mayLend = NodeLending(desk: isSigned("desk"), shell: isSigned("shell"))
+        }
         guard case .object(let house)? = item("thing_setting", "node:\(mac.id):ns:house")?.value,
           case .string(let name)? = house["name"], case .string(let mark)? = house["mark"]
         else { return mac }
-        var mac = mac
         mac.house = NodeHouse(name: name, isThere: mark == mac.here, devices: 0)
         return mac
       }
@@ -352,6 +358,9 @@
           .grantChanged(
             GrantChanged(grantId: grant.id, state: .revoked, uses: 0, notAfter: end(of: grant))),
           in: nil)
+      case ("nodes", "end"):
+        guard let mac = settings.macs.nodes.firstIndex(where: { $0.id == words[1] }) else { break }
+        settings.macs.nodes[mac].lent = nil
       case ("prices", _):
         guard case .object(let entry)? = fields["entry"] else { throw refusal(.invalidArgument) }
         settings.prices.append(entry)

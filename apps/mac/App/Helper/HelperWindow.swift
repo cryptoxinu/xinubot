@@ -95,6 +95,7 @@ struct HelperWindow: View {
       "Use the things of the house in which this Mac is",
       isOn: Binding(
         get: { desk.isThereForHouse }, set: { isOn in Task { await desk.setsHouse(isOn) } }))
+    if let lent = desk.lent { LentSwitches(desk: desk, lent: lent) }
     leave
   }
   private var leave: some View {

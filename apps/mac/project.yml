@@ -42,6 +42,8 @@ packages:
     path: ../shared/Packages/XinuSync
   OwnMac:
     path: Packages/OwnMac
+  LentMac:
+    path: Packages/LentMac
 targets:
   XinuHost:
     type: application
@@ -68,8 +70,10 @@ targets:
       - package: XinuProtocol
         products: [XinuProtocol, XinuWords]
       # The steps of making the bot's Mac, without the virtualization of macOS.
+      # GuestCore: how a program is read and used, also where this Mac is lent to the bot of another one.
       - package: OwnMac
-        product: MacCore
+        products: [GuestCore, MacCore]
+      - package: LentMac
       - package: XinuLink
       - package: XinuPlatform
         product: XinuCompat
@@ -257,6 +261,7 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: LentMac/LentMacTests
         - package: Permissions/PermissionGuideTests
         - package: Placer/PlacerTests
         - package: Backup/BackupTests

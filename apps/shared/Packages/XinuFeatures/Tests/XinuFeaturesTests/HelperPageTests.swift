@@ -105,6 +105,70 @@ import XinuVerify
     #expect(no.act == "Stop it" && no.takeBack == nil)
   }
 
+  private static func lendable(
+    can: NodeLending = NodeLending(desk: true, shell: true), lent: NodeLentNow? = nil
+  ) -> NodeView {
+    NodeView(
+      id: id, name: "Old laptop", online: true, lastSeenAt: 1,
+      line: "It is there, and may do nothing yet.", canHouse: false, canLend: can, lent: lent)
+  }
+
+  /// Each of the two has a yes of its own, and one says nothing for the other.
+  @Test("its screen and its commands are lent one by one", arguments: Lending.allCases)
+  func eachLendingIsSignedAlone(_ what: Lending) async throws {
+    let (demo, workspace, stage, model) = try await opened(Self.lendable())
+    #expect(model.lendings == Lending.allCases && !model.mayLend(what))
+    await model.lend(what)
+    #expect(!model.mayLend(what), "asked for is not signed")
+    let sheet = SigningModel(try #require(stage.signing), workspace: workspace) {
+      stage.endSigning()
+    }
+    await sheet.load()
+    sheet.end(of: sheet.reading, isVisible: true)
+    await sheet.sign()
+    #expect(sheet.isDone)
+    await model.read()
+    #expect(Lending.allCases.filter(model.mayLend) == [what])
+    let key = "node:\(Self.id):ns:\(what.rawValue)"
+    #expect(await demo.daemon.settings.item("thing_setting", key) != nil)
+  }
+
+  @Test func aVersionThatLendsNothingShowsNothingOfIt() async throws {
+    let (_, _, _, model) = try await opened()
+    #expect(model.lendings.isEmpty)
+  }
+
+  @Test func whatIsOffAtThatMacIsNotOffered() async throws {
+    let (_, _, _, model) = try await opened(
+      Self.lendable(can: NodeLending(desk: true, shell: false)))
+    #expect(model.lendings == [.desk])
+  }
+
+  @Test func theWorkThereEndsWithOneTap() async throws {
+    let lent = NodeLentNow(
+      what: "the whole screen", work: "sort the photos", bot: "Xinu", since: 1, held: false,
+      computer: "lent:1")
+    let (_, _, stage, model) = try await opened(Self.lendable(lent: lent))
+    #expect(model.mac?.lent == lent)
+    await model.endWork()
+    #expect(model.problem == nil && model.mac != nil && model.mac?.lent == nil)
+    #expect(stage.signing == nil, "it needs no signature")
+  }
+
+  @Test func theSheetSaysWhatIsLent() {
+    func change(_ what: String, _ after: String) -> RuleChange {
+      let before = after == "not set" ? #"{"v":1}"# : "not set"
+      return RuleChange(
+        "thing_setting node:\(Self.id):ns:\(what): \(before) -> \(after) (loosens)\nIt may.")
+    }
+    #expect(change("desk", #"{"v":1}"#).title == "Use the screen of your other Mac when you ask")
+    #expect(change("shell", #"{"v":1}"#).title == "Run commands on your other Mac when you ask")
+    for what in ["desk", "shell"] {
+      #expect(change(what, #"{"v":1}"#).takeBack?.contains("“Devices”") == true)
+      #expect(change(what, "not set").takeBack == nil)
+    }
+  }
+
   @Test func theOwnerReadsWhatAHelperIsBeforeItIsLetIn() {
     let body = OwnerBody.device(
       OwnerDevice(

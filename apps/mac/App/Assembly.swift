@@ -3,7 +3,9 @@ import Backup
 import DaemonHost
 import Docs
 import Foundation
+import GuestCore
 import HelperCore
+import LentMac
 import PermissionGuide
 import Placer
 import ServiceManagement
@@ -109,6 +111,17 @@ struct Assembly {
     // The house in which this Mac stands, for a bot on another Mac (R-683). It waits for the same profile, and until then
     // this Mac says to that bot too that it knows no network.
     let helperPlan: LaunchPlan? = nil
+    let account = data.deletingLastPathComponent()
+    let lent =
+      LentWork.isOpen
+      ? LentWork(
+        .init(
+          system: ThisDesk(), places: ThesePlaces(), screen: ThisScreen(), input: ThisInput(),
+          never: NeverLent(ours: [config.hostId, config.clientId]), clock: clock),
+        folders: .init(
+          home: path(.homeDirectory), closed: [path(account)],
+          scraps: data.appending(path: "helper/scraps")), sign: LentBanner(), clock: clock)
+      : nil
     let helper =
       HelperDesk.isOpen
       ? HelperDesk(
@@ -117,7 +130,8 @@ struct Assembly {
           data: data.appending(path: "helper"),
           vault: KeychainVault(service: "\(HelperDesk.service(config)).house"),
           plan: { helperPlan }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
-          network: helperPlan == nil ? NoNetwork() : SystemNetwork(), log: { log.write($0) }))
+          network: helperPlan == nil ? NoNetwork() : SystemNetwork(), log: { log.write($0) }),
+        lent: lent)
       : nil
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock,
