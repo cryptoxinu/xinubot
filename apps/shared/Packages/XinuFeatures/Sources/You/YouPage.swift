@@ -55,6 +55,14 @@ struct YouPage: View {
           PageCard("repeat", "Routines", line: RoutineWords.card, id: "you.routines") {
             go(.surface(RoutinesSurface.route()))
           }
+          PageCard(
+            "clock", "Your hours", line: "What morning and evening mean for reminders",
+            id: "you.day_hours"
+          ) { go(.surface(SurfaceRoute(surface: DayHoursSurface.id))) }
+          PageCard(
+            "eye", "What your bots notice", line: "Bills, promises and who waits for you",
+            id: "you.noticing"
+          ) { go(.surface(SurfaceRoute(surface: NoticingSurface.id))) }
           PageCard(SystemWords.symbol, "Systems", line: SystemWords.card, id: "you.systems") {
             go(.surface(SystemsSurface.route()))
           }
@@ -69,6 +77,14 @@ struct YouPage: View {
           PageCard(
             "lock", "Vault", line: VaultWords.summary(workspace.secrets.content), id: "you.vault"
           ) { go(.vault) }
+          if !isTryOut, let lock = workspace.lock?.known {
+            PageCard(
+              "checkmark.shield", "Lock",
+              line: LockWords.card(isOn: lock.isOn, hasPin: lock.hasPin), id: "you.lock"
+            ) {
+              go(.surface(LockSurface.page))
+            }
+          }
           PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }

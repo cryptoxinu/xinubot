@@ -4,6 +4,7 @@ import { automations } from './automations.ts';
 import { bots } from './bots.ts';
 import { calls } from './calls.ts';
 import { choices } from './choices.ts';
+import { composed } from './composed.ts';
 import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
 import { earlier } from './earlier.ts';
@@ -61,6 +62,7 @@ export const PARTS: readonly Part[] = [
     madePictures,
     sheets,
     onlineSheets,
+    composed,
     views,
     vault,
     connection,

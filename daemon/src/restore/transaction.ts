@@ -124,7 +124,8 @@ function closeCards(t: Tx): void {
   const open = t
     .prepare(
       `SELECT id, kind FROM cards WHERE state = 'open'
-         AND kind IN ('approval', 'question', 'screen_help', 'draft', 'sign_in', 'challenge', 'files', 'secret_form')
+         AND kind IN ('approval', 'question', 'screen_help', 'redact_review', 'file_handoff', 'draft', 'sign_in',
+           'challenge', 'files', 'secret_form')
        ORDER BY id`,
     )
     .all();

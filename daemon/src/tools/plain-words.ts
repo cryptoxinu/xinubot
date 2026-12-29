@@ -21,17 +21,21 @@ const WORDS = {
   earlier_assistant: 'import move switch old previous earlier assistant memory chatgpt openclaw hermes bring',
   errand:
     'form fill apply application sign up register registration request booking book reserve submit online',
+  feeds: 'feed rss atom blog site website publication news headline subscribe follow updates',
   file_job:
     'convert export compress merge split combine compare rotate pages pdf recalculate black out blackout redact searchable scan',
   find_file: 'find where file document lease contract pdf drive folder attachment lost',
   finds:
     'noticed bill due unpaid owe promise waiting unanswered renewal parcel package delivery birthday follow up',
+  health_numbers:
+    'health steps walked walk slept sleep heart rate pulse resting training workout apple watch',
   house:
     'light lamp switch on off heating thermostat temperature warm cold blind curtain shutter lock door plug sensor scene room music speaker play volume vacuum house home smart',
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
   meeting: 'meeting minutes notes transcript summary recap decisions action items',
+  messages: 'apple messages imessage sms text chat group conversation history search read',
   notes: 'note notes apple write down jot save idea',
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:
@@ -41,6 +45,8 @@ const WORDS = {
     'remind reminder ping nudge alarm timer wake hour minute every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
   sheet:
     'excel spreadsheet add up numbers table csv workbook sum total average column row cell chart formula google sheet calculate',
+  keep_answering:
+    'answer reply respond for me on my behalf landlord garage conversation thread keep going handle until done stop answering',
   skill: 'how way procedure teach learn recipe steps instruction rule',
   skill_admin: 'skill skills list unused improve new change teach',
   slack: 'slack channel dm direct message thread conversation colleague reaction emoji unread',
@@ -49,8 +55,11 @@ const WORDS = {
   telegram: 'telegram chat message group channel read search',
   tracker:
     'track tracking log record list expense expenses spend spent spending cost budget money habit weight run running sleep mood headache workout trip payment subscription inventory collection count total entry add table how much how many',
+  transcript:
+    'transcribe transcription speech audio recording voice memo podcast episode video film captions subtitles listen said say timestamps',
   vault_catch: 'password pin card number secret code save store hide safe vault credential',
   weather: 'weather rain umbrella sun sunny snow cold warm hot wind temperature forecast degrees jacket',
+  wiki: 'wiki known knowledge background',
   wish: 'missing feature cannot unsupported wish asked',
   x: 'twitter tweet post reply mention thread',
 } as const;

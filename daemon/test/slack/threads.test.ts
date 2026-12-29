@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { tsAt } from '../../src/connectors/slack/types.ts';
 import type { Post } from '../support/fake-slack/index.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { slackDaemon } from '../support/slack-daemon.ts';
@@ -112,10 +113,19 @@ test('slack.long_thread: a draft of an answer has the first message, the one it 
   assert.ok(e.text.includes(`[${1500 - shown.length} messages are left out here]`));
   assert.ok(e.text.length <= TOKENS * 3 + 200, `${e.text.length}`);
   assert.equal(e.newest.id, replies.at(-1)?.ts, 'the newest is the newest that stands in Slack');
+  // An answer goes into the same thread, whichever message was named.
+  assert.deepEqual(e.answer, {
+    ref: ref(replies.at(-1)?.ts ?? ''),
+    people: [{ handle: 'C0TEAM', kind: 'to' }],
+  });
+  assert.equal(e.unanswered.length, 1501, 'the question check reads past the gap in the excerpt');
 
   // One in the middle, which neither the first page nor the newest have.
   const named = replies[700];
+  const before = repliesAsked(x);
   const answer = await x.soon(threads.excerpt(ref(named?.ts ?? ''), TOKENS));
+  assert.equal(answer.unanswered.length, 1501);
+  assert.ok(repliesAsked(x) - before <= 2, 'the first and newest pages suffice for an unchanged thread');
   assert.match(
     answer.text,
     /meet\?\n\n\[[^\n]*left out here\]\n\n\[[^\n]*\]\nReply 700\.\n\n\[[^\n]*left out here\]\n\n/,
@@ -123,6 +133,10 @@ test('slack.long_thread: a draft of an answer has the first message, the one it 
   assert.match(answer.text, /Reply 1499\.$/);
   const other = x.there.say('C0TEAM', DANA, 'Something else', { at: x.clock.now() - DAY });
   await assert.rejects(x.soon(threads.excerpt(ref(other.ts), TOKENS)), /no such message/);
+  const mine = x.there.say('C0TEAM', OWNER, 'Here is my answer.', { thread: root.ts, at: x.clock.now() });
+  const fresh = await x.soon(threads.excerpt(ref(mine.ts), TOKENS));
+  assert.equal(fresh.newest.id, mine.ts);
+  assert.deepEqual(fresh.unanswered, []);
 });
 
 test('slack.long_thread: without its first message, which was deleted, a draft still has what it answers and the newest', async (t) => {
@@ -184,6 +198,66 @@ test('slack.long_thread: the whole daemon drafts an answer to a long thread from
     ),
     'the writer had both ends of the thread',
   );
+});
+
+test('slack.waiting_pages: older messages and replies beyond ten threads still count', async (t) => {
+  const { x, account } = await linked(t);
+  const now = x.clock.now();
+  x.there.say('D0DANA', DANA, 'A question on the previous page.', { at: now - 2 * HOUR });
+  for (let n = 0; n < 102; n += 1) x.there.say('D0DANA', DANA, 'Message ' + n, { at: now - HOUR + n * 1000 });
+  for (let n = 0; n < 12; n += 1) {
+    const at = now - MINUTE + n * 2000;
+    const root = x.there.say('D0DANA', DANA, 'Thread ' + n, { at });
+    x.there.say('D0DANA', DANA, n === 0 ? 'Are you a bot?' : 'A reply.', { at: at + 1000, thread: root.ts });
+  }
+  const of = { id: account, kind: 'slack', label: 'Slack' };
+  const waiting = async () =>
+    (await x.soon(Promise.resolve(x.slackPort.threads.waiting?.(of, ['D0DANA'])))) ?? [];
+  const all = await waiting();
+  assert.equal(all.length, 127);
+  assert.equal(all[0]?.text, 'A question on the previous page.');
+  assert.equal(all.filter((m) => m.text === 'Are you a bot?').length, 1);
+  x.there.say('D0DANA', OWNER, 'It is me.', { at: now });
+  assert.deepEqual(await waiting(), []);
+});
+
+test('slack.waiting_window: twenty thousand messages take only a few requests', async (t) => {
+  const { x, account } = await linked(t);
+  const now = x.clock.now();
+  const posts = x.there.rooms.get('D0DANA')?.posts ?? assert.fail();
+  for (let n = 0; n < 19799; n += 1)
+    posts.push({ ts: tsAt(now - 120 * DAY + n * 1000), user: DANA, text: 'Old.' });
+  posts.push({ ts: tsAt(now - 60 * DAY), user: DANA, text: 'Are you a bot?' });
+  for (let n = 0; n < 200; n += 1)
+    posts.push({ ts: tsAt(now - HOUR + n * 1000), user: DANA, text: 'Recent.' });
+  const of = { id: account, kind: 'slack', label: 'Slack' };
+  const waiting = async () =>
+    (await x.soon(Promise.resolve(x.slackPort.threads.waiting?.(of, ['D0DANA'])))) ?? [];
+  const before = x.there.asked.length;
+  const all = await waiting();
+  assert.equal(all.length, 201);
+  assert.equal(all[0]?.text, 'Are you a bot?');
+  const asked = x.there.asked.slice(before);
+  assert.ok(asked.length <= 6);
+  assert.ok(asked.some((r) => r.method === 'conversations.history' && r.args['oldest'] !== undefined));
+  const again = x.there.asked.length;
+  assert.deepEqual(await waiting(), all);
+  assert.equal(x.there.asked.length - again, 1);
+});
+
+test('slack.waiting_limit: in a busy room the newest reply survives the cutoff', async (t) => {
+  const { x, account } = await linked(t);
+  const now = x.clock.now();
+  for (let n = 0; n < 80; n += 1) {
+    const at = now - HOUR + n * 2000;
+    const root = x.there.say('D0DANA', DANA, 'A note.', { at });
+    x.there.say('D0DANA', DANA, n === 79 ? 'Are you a bot?' : 'Thanks.', { at: at + 1000, thread: root.ts });
+  }
+  const of = { id: account, kind: 'slack', label: 'Slack' };
+  const before = x.there.asked.length;
+  const found = await x.soon(Promise.resolve(x.slackPort.threads.waiting?.(of, ['D0DANA'])));
+  assert.equal(found?.at(-1)?.text, 'Are you a bot?');
+  assert.ok(x.there.asked.length - before <= 32);
 });
 
 test('slack.one_reading: all that a draft asks of its thread costs one reading, and whatever comes after is seen', async (t) => {

@@ -45,7 +45,7 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isOwnersJob, isStrangers, isWanted, takesTap } from './right.ts';
-import { type Lack, type OffersRefused, findJob, gateOf, jobOf, triggerOf } from './registries.ts';
+import { type Lack, type OffersRefused, findJob, gateOf, jobOf, timesOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
@@ -131,6 +131,15 @@ export interface Automations {
   withdraw(t: Tx, proposalId: string): void;
   /** Register a listener for an automation that goes or is re-made under its slug without the owner's word (A2). */
   onEnded(fn: OnAutomationEnded): void;
+  /** Throws, with the field that is wrong, for one that could not be put in force now. */
+  check(r: Reader, a: Automation, from: Asked): void;
+  /**
+   * In the transaction in which the owner has signed what it stands on: code puts it in force under that mandate, and there
+   * is no sheet of its own. What stood there under its name before goes.
+   */
+  begin(t: Tx, a: Automation, from: Asked, under: { mandateId: string; grantId: string }): void;
+  /** It starts nothing any more, and whatever waits is over. */
+  end(t: Tx, id: AutomationId): void;
   /** The version that waits for the owner, if `shows` its talk, or else the one in force. */
   latest(r: Reader, id: AutomationId, shows: ShowsTalk): { a: Automation; version: number } | null;
   /** The owner changes one thing of that version. */
@@ -474,7 +483,7 @@ export class Versions implements Automations, AutomationDigests {
       ref: this.#ref(r, { bot, slug: a.slug }, version, a, 'signed'),
       automation: a as unknown as AutomationSheet['automation'],
       ...{ cost: this.costLine(a, bot), when: whenWords(a.trigger, owner, r), addresses: addressesOf(a) },
-      next: isTimed(a.trigger) ? nextTimes(a.trigger, owner, this.#p.clock.now()) : [],
+      next: isTimed(a.trigger) ? nextTimes(timesOf(a, a.trigger), owner, this.#p.clock.now()) : [],
       text: '',
     };
   }
@@ -586,7 +595,7 @@ export class Versions implements Automations, AutomationDigests {
       if (before !== null && !isTimed(before.trigger))
         triggerOf(before.trigger.kind).disarm(t, readStored(t, id), before.trigger);
       // What fired up to now has its row already, so an old time that is written again does not come twice.
-      setNext(t, id, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
+      setNext(t, id, a, nextFiring(timesOf(a, a.trigger), ownerZone(t), this.#p.clock.now()));
     } else {
       setNext(t, id, a, null);
       triggerOf(a.trigger.kind).arm(t, readStored(t, id), a.trigger, a);
@@ -776,6 +785,15 @@ export class Versions implements Automations, AutomationDigests {
     this.#requireOwnText(t, id, a, p.id);
     this.put(t, a, from, why, { version, proposalId: p.id });
     this.#proposals().lapse(t, p.id);
+  }
+
+  begin(t: Tx, a: Automation, from: Asked, under: { mandateId: string; grantId: string }): void {
+    this.check(t, a, from);
+    for (const old of this.#waiting(t, { bot: from.bot, slug: a.slug })) this.#proposals().lapse(t, old.id);
+    this.put(t, a, from, { by: 'mandate', ...under }, { turnsOn: true });
+  }
+  end(t: Tx, id: AutomationId): void {
+    if (findAutomation(t, id) !== null) this.disable(t, id, 'over');
   }
 
   /** Starts the version in force again, with a new answer to why it may run. */

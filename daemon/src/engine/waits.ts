@@ -129,6 +129,7 @@ function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]
          AND json_extract(payload, '$.card.kind') IN (SELECT value FROM json_each(?))
          AND json_extract(payload, '$.card.state') <> 'open'
          AND (json_extract(payload, '$.card.kind') <> 'files' OR json_extract(payload, '$.card.body.waits') IS 1)
+         AND (json_extract(payload, '$.card.kind') <> 'file_handoff' OR json_extract(payload, '$.card.body.checked') IS NULL)
          AND NOT (json_extract(payload, '$.card.createdBy') = 'engine'
            AND ifnull(json_extract(payload, '$.card.body.options[0]'), '') = '${GO_ON}')
        ORDER BY seq DESC LIMIT 1`,

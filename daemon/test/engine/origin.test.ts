@@ -65,9 +65,13 @@ test('origin.triggers: a kind that does not say who fires it is fired by others,
 });
 
 const SRC = join(import.meta.dirname, '../../src');
-/** Runs that are over as they are made, and so nobody's: what a device that is nobody's wrote, and an edit by code. */
+/**
+ * Runs that are over as they are made, and so nobody's: what a device that is nobody's wrote, an edit by code, and
+ * the one that carries what noticing costs.
+ */
 const OVER: Readonly<Record<string, RegExp>> = {
   'engine/disowned.ts': /INSERT INTO runs[^`]*'cancelled'/,
+  'finders/judge.ts': /INSERT INTO runs[^`]*'succeeded'/,
   'sheet-links/writer.ts': /INSERT INTO runs[^`]*'succeeded'/,
 };
 test('origin.one_writer: one file writes the column, and whatever makes a run asks it to', () => {

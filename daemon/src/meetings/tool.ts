@@ -289,7 +289,11 @@ export function meetingTool(p: MeetingToolParts): Tool {
   const reads: Omit<Operation, 'schema'> = {
     ...{ effect: 'read', labels: 'per_result', maxChars: MOST_CHARS },
   };
-  const writes: Omit<Operation, 'schema'> = { effect: 'internal_write', labels: 'per_result' };
+  const writes: Omit<Operation, 'schema'> = {
+    effect: 'internal_write',
+    deletes: false,
+    labels: 'per_result',
+  };
   const asks = { ...writes, timeoutMs: TIMEOUT_MS };
   return {
     name: MEETING_TOOL,

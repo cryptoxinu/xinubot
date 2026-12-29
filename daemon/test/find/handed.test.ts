@@ -161,7 +161,7 @@ test('daemon.find.draft: the file that was tapped lies with the draft, whose car
   // The owner sees which draft it is and to whom it goes before they tap a file for it.
   assert.deepEqual(
     [card.body.draft?.channel, card.body.draft?.subject, card.body.draft?.recipients, card.body.draft?.more],
-    ['mail', 'The lease', [{ handle: DANA }], 0],
+    ['mail', 'The lease', [{ handle: DANA, kind: 'to' }], 0],
   );
   const [{ fallback } = {}] = d.rows('SELECT fallback FROM cards WHERE id = ?', card.id);
   assert.match(String(fallback), /goes into the draft “The lease” to dana@firm\.example/);

@@ -98,6 +98,29 @@ extension WindowTests {
     #expect(presence.menuBar.panel.isShown && presence.around.options.asksLogin)
   }
 
+  // MARK: Addresses of the app
+
+  /// The window may be closed. What the address leads to is only there.
+  @Test func anAddressOpensTheWindowAndLeadsThere() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    var opened = 0
+    presence.mainWindow { opened += 1 }
+    app.desk.open("mara")
+    let talk = try #require(app.desk.ownWindow)
+    guard case .thread(let id) = talk else {
+      Issue.record("No talk is open")
+      return
+    }
+    app.desk.go(.inbox)
+    presence.take(urls: [URL(string: "https://example.com")!, URL(string: "xinubot://nowhere")!])
+    #expect(opened == 0, "that is no address of the app")
+    presence.take(urls: [AppLink.thread(id).url])
+    #expect(opened == 1)
+    try await app.wait("the talk is there") { app.desk.ownWindow == talk }
+  }
+
   // MARK: The Dock icon
 
   /// The system tells the app and its window of the same files. They stand in one question, each once.

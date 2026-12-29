@@ -62,6 +62,8 @@ export interface ProposalDraft {
   task?: ProposedTask;
   /** Of a rule for the home: its sentence, and what it would have done. */
   rule?: ProposedRule;
+  /** An open one that this renews: it lapses, and its card shows this one from now on. */
+  instead?: string;
 }
 export interface Proposal extends ProposalRecord {
   change: Json;
@@ -79,6 +81,8 @@ export interface Accepted {
 /** Puts one kind in force, in the transaction in which the owner accepts. What it throws leaves the proposal open. */
 export interface ProposalApplier {
   kind: ProposalKind;
+  /** Before a yes: undefined if it still holds, a new question if it changed, null if it fell away. */
+  refresh?(t: Tx, p: Proposal): ProposalDraft | null | undefined;
   apply(t: Tx, p: Proposal, o: Accepted): Taken;
   /** In the transaction of the owner's no. */
   refused?(t: Tx, p: Proposal): void;
@@ -179,6 +183,7 @@ export class ProposalQueue implements Proposals {
         throw new XinuError('conflict', 'the owner did not want this before', { reason: 'rejected_before' });
     } else if (same !== undefined) {
       const id = String(same['id']);
+      if (d.instead !== undefined && d.instead !== id) this.lapse(t, d.instead);
       t.prepare('UPDATE proposals SET wanted_count = wanted_count + 1, last_wanted_at = ? WHERE id = ?').run([
         now,
         id,
@@ -203,14 +208,23 @@ export class ProposalQueue implements Proposals {
       ...[d.contradicts ?? null, JSON.stringify(change), digestOf(d), now],
     ]);
     tell(t, 'proposal.created', id);
+    const body = bodyOf(id, d, { diff, diffBlob });
+    if (d.instead !== undefined && this.#takeCard(t, d.instead, { body, labels })) return id;
     const threadId = threadFor(t, d);
     if (threadId !== null)
       t.putCard({
         ...{ kind: 'proposal', threadId, createdBy: 'engine', labels },
         ...(source.runId === undefined ? {} : { runId: source.runId }),
-        body: bodyOf(id, d, { diff, diffBlob }),
+        body,
       });
     return id;
+  }
+  /** The card of an open proposal shows another one, under its id: a tap on what stood there before means nothing now. */
+  #takeCard(t: Tx, old: string, now: { body: ProposalCard; labels: Labels }): boolean {
+    const [card] = openCardsOf(t, old);
+    if (card !== undefined) t.updateCard(card, now);
+    this.lapse(t, old);
+    return card !== undefined;
   }
 
   /**
@@ -348,11 +362,18 @@ export class ProposalQueue implements Proposals {
       if (q.editedText !== undefined)
         throw new XinuError('invalid_argument', 'what is signed is taken as it is', { field: 'editedText' });
     }
+    const next = applier.refresh?.(t, p);
+    if (next !== undefined) {
+      this.lapse(t, id);
+      if (next !== null) this.queue(t, next);
+      return { proposal: this.#record(t, id) };
+    }
     const done = applier.apply(t, p, {
       ...{ ...rest, deviceId: c.deviceId },
       ...(authority === undefined ? {} : { authority }),
     });
-    this.#settle(t, id, 'accepted', c.deviceId);
+    // One that its applier has settled itself, before it wrote, has its answer.
+    this.accepted(t, id, c.deviceId);
     return { ...done, proposal: this.#record(t, id) };
   }
 

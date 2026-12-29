@@ -80,8 +80,12 @@ test('export.contents: newer cards keep their words without the live computer, f
     said: 'Nobody answered.',
     sheet: { opening: 'OUT-SHEET' },
   });
+  card(lab, chat, 'redact_review', { name: 'OUT-REVIEW.pdf', digest: 'OUT-DIGEST', places: [], pages: [] });
+  card(lab, chat, 'file_handoff', { name: 'plan.pdf', wanted: 'A Word file made of it', blob: 'OUT-BLOB' });
+  card(lab, chat, 'document', { title: 'The lease', version: 2, pages: ['OUT-PAGE'], findings: [] });
   const { files } = await lab.export('work');
-  for (const words of ['Which mill?', 'Find the map', 'Book the tour', 'The mill: Nobody answered.']) {
+  const said = ['The mill: Nobody answered.', 'plan.pdf', 'A Word file made of it', 'The lease, version 2'];
+  for (const words of ['Which mill?', 'Find the map', 'Book the tour', ...said]) {
     assert.ok(files.get('data.json')?.includes(words), words);
   }
   assert.doesNotMatch(everythingIn(files), /OUT-/);
@@ -391,6 +395,18 @@ test('export.same: the same moment gives the same files', async (t) => {
   lab.fact({ value: 'a fact of work', space: 'work' });
   const [one, two] = [await lab.export('work'), await lab.export('work')];
   assert.deepEqual([...one.files], [...two.files]);
+});
+
+test('export.doubt: a value brought back by forgetting is uncertain in both copies', async (t) => {
+  const lab = await exportLab(t);
+  const id = lab.fact({ value: 'the green gate', space: 'work' });
+  insert(lab.store, 'memory_audit', [
+    { id: 'mark', op: 'in_doubt', target: id, origin: 'system', created_at: 1 },
+  ]);
+  const { files } = await lab.export('work');
+  const facts = dataOf(files)['facts'] as { id: string; unsure?: boolean }[];
+  assert.equal(facts.find((f) => f.id === id)?.unsure, true);
+  assert.match(files.get('What I Know.html') ?? '', /the green gate[^]*Not settled/);
 });
 
 test('export.contents: a picture that a model made has the words for it beside its file', async (t) => {

@@ -18,13 +18,31 @@ struct StoreOutbox: Outbox {
   let store: Store
   let engine: SyncEngine
   let now: @Sendable () -> Date
+  let lock: AppLock?
 
   func enqueue(_ mutation: Mutation) async throws -> UUID {
     let id = UUID()
     let time = now()
-    try await store.enqueue(mutation.said(at: time), id: id, at: time.millis)
+    let item = mutation.kind == .answer ? await reply(mutation, id) : mutation
+    try await store.enqueue(item.said(at: time), id: id, at: time.millis)
     Task { await engine.flush() }
     return id
+  }
+
+  /// Only the daemon knows which question asks who is writing. Prove typed replies over the card and the
+  /// complete answer, without asking for an opening from a notice or signing options supplied by a bot.
+  @MainActor private func reply(_ item: Mutation, _ id: UUID) -> Mutation {
+    guard let card = item.cardId, item.route == "POST /cards/\(card)/answer",
+      case .object(let fields)? = item.body["answer"], fields.count == 1,
+      case .string? = fields["text"],
+      let prove = lock?.prover,
+      let session = try? prove(id.uuidString.lowercased(), card, .object(fields))
+    else { return item }
+    var body = item.body
+    body["session"] = session
+    return Mutation(
+      kind: item.kind, route: item.route, body: body, expiresAt: item.expiresAt,
+      threadId: item.threadId, cardId: card)
   }
 
   func observe() -> AsyncStream<[OutboxItem]> { store.observeOutbox() }

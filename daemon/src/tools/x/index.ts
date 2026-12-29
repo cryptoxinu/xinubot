@@ -60,10 +60,12 @@ export function xTool(p: TakeBackParts & HandOffParts): Tool {
       replies: { ...reads, schema: object({ account, postId, limit, names }) },
       conversation: { ...reads, schema: object({ account, postId, limit, names }, ['postId']) },
       [DELETE_OWN]: {
+        deletes: true,
         ...{ effect: 'external_effect', reach: 'others', labels: 'per_result', timeoutMs: TIMEOUT_MS },
         schema: object({ account, postId }, ['postId']),
       },
       [HAND_OFF]: {
+        deletes: false,
         ...{ effect: 'internal_write', timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
         schema: object(

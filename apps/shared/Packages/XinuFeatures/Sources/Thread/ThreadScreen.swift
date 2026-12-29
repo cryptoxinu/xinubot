@@ -136,6 +136,7 @@ public struct ThreadScreen: View {
         into: $model.models
       )
       .savesTalk($saving, stage)
+      .modifier(PinLayer(model.pin))
       .task { await model.follow() }
       .rereads(workspace, stage, on: workspace.computerNews) {
         guard let all = try? await workspace.computers() else { return }
@@ -687,8 +688,9 @@ private struct TimelineRowView: View {
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
         isLive: model.workspace.link.isLive,
-        waitsForRestart: model.workspace.news.macBackAt != nil, shares: model.workspace.shares
-      ) { Task { await model.composer.takeBack(item) } }
+        waitsForRestart: model.workspace.news.macBackAt != nil, shares: model.workspace.shares,
+        open: { Task { await model.openAgain() } },
+        takeBack: { Task { await model.composer.takeBack(item) } })
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }
   }

@@ -107,6 +107,7 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
     let isAnswer =
       !(request.trigger is UNPushNotificationTrigger)
       && LocalNotices.unsent(in: request.content) != nil
-    return request.identifier.hasPrefix(Notice.timers) || isAnswer ? [.banner, .list, .sound] : []
+    return request.identifier.hasPrefix(Notice.timers) || request.identifier.hasPrefix("today:")
+      || isAnswer ? [.banner, .list, .sound] : []
   }
 }

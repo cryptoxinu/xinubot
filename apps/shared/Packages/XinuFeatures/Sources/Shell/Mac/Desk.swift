@@ -37,6 +37,8 @@ public final class Desk {
   public internal(set) var wantsSidebar = true
   public internal(set) var sidebarFloats = false
   public internal(set) var isSearching = false
+  /// Each step asks the search field for the keyboard.
+  private(set) var searches = 0
   /// A decision to sign is open. Until it is answered nothing else in the window or the menus acts.
   public internal(set) var isSigning = false
   /// What is looked for in the open talk.
@@ -45,6 +47,8 @@ public final class Desk {
   @ObservationIgnored private var finds: [OwnWindow: TalkFind] = [:]
   /// The window of its own that has the keyboard. Nil: the main one, or none.
   private(set) var ownFront: OwnWindow?
+  /// The window of a kept view that has the keyboard. No talk is in it.
+  private var keptFront: ViewId?
   /// The sidebar shows only the bots with something new.
   public internal(set) var unreadOnly = false
   /// The bot that is dragged in the sidebar. A drag that was given up tells nobody, so it stays until the pointer moves
@@ -92,7 +96,7 @@ public final class Desk {
     (isSigning, isSearching, sidebarFloats) = (false, false, false)
     (asks, putOff, dragged) = (nil, [], nil)
     find.close()
-    (finds, ownFront) = ([:], nil)
+    (finds, ownFront, keptFront) = ([:], nil, nil)
   }
 
   /// This pairing is over, and the next one begins at its own start.
@@ -217,7 +221,10 @@ public final class Desk {
   var isInSettings: Bool {
     guard case .page(let place)? = spot else { return false }
     return switch place {
-    case .thread, .inbox, .bot, .card, .view, .rooms, .newBot, .access(.some), .memory(.some): false
+    case .thread, .inbox, .today, .heldBack, .activity, .bot, .card, .view, .rooms, .newBot,
+      .access(.some),
+      .memory(.some):
+      false
     case .library: library?.scope.bot == nil
     default: true
     }
@@ -326,6 +333,7 @@ public final class Desk {
     guard !isSigning else { return }
     if !sidebarFloats && !plan(for: smallestMain).isDocked { toggleSidebar() }
     isSearching = true
+    searches += 1
   }
 
   public func toggleUnread() { if !isSigning { unreadOnly.toggle() } }
@@ -355,6 +363,10 @@ public final class Desk {
   public var isOwnInFront: Bool { ownFront != nil }
   public func cameToFront(_ window: OwnWindow) { ownFront = window }
   public func leftFront(_ window: OwnWindow) { if ownFront == window { ownFront = nil } }
+  /// Another window than the main one has the keyboard.
+  public var hasOtherInFront: Bool { ownFront != nil || keptFront != nil }
+  public func cameToFront(kept view: ViewId) { keptFront = view }
+  public func leftFront(kept view: ViewId) { if keptFront == view { keptFront = nil } }
   public func closed(_ window: OwnWindow) {
     leftFront(window)
     finds[window] = nil

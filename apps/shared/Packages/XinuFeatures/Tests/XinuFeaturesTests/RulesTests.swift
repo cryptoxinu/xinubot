@@ -113,6 +113,18 @@ import XinuVerify
     #expect(open.model.staysHere("work") && open.stage.signing != nil)
   }
 
+  @Test func theNumberOfMessagesADayIsAsked() async throws {
+    let open = try await opened(nil)
+    #expect(open.model.repliesPerDay == RulesModel.usualReplies)
+    await open.model.change("thing_setting", RulesModel.replies, .integer(50))
+    let sheet = try await signing(in: open)
+    await sheet.sign()
+    await open.model.read()
+    #expect(open.model.repliesPerDay == 50)
+    #expect(
+      [0, 1, 5].map(RuleWords.messages) == ["no message", "one message", "up to 5 messages"])
+  }
+
   @Test func aNeverIsTakenBackWithASignature() async throws {
     let open = try await opened("mara")
     let id = open.model.denials[0].id
@@ -219,6 +231,7 @@ import XinuVerify
     #expect(RuleKind("full_access.show.kind.new") == .access)
     #expect(RuleKind("tight.untrusted") == .shares && RuleKind("grant.limit") == .shares)
     #expect(RuleKind("denial.den_1") == .refusal)
+    #expect(RuleKind("send.replies_per_day") == .count, "the page has the number to choose")
     #expect(
       RuleKind("floor.money")
         == .fixed("No bot can spend real money, with or without your OK."))
@@ -270,6 +283,7 @@ import XinuVerify
     }
     #expect(said("full_access.show.kind.new", reaches: true).contains("you choose who hears"))
     #expect(said("floor.invitation", reaches: true).contains("invites nobody"))
+    #expect(said("floor.invitation", reaches: true).contains("your own message told the bot"))
     #expect(said("full_access.asks.new", isFull: true).contains("more than you signed for"))
     for id in ["ask_first", "unattended_cap"] {
       #expect(said(id).contains("mode") && said(id).contains("With full access most work"))
@@ -413,7 +427,8 @@ import XinuVerify
         roster: roster, stage: open.stage, go: { _ in })
       let words = Heard(page).words.joined(separator: "\n")
       #expect(words.contains("Full access sends no messages in this version."))
-      #expect(words.contains("Such a message waits for your Send."))
+      let waits = "Such a message waits for your OK, unless a permission that you signed covers it."
+      #expect(words.contains(waits))
       #expect(!words.contains("Without it you see each message first"))
     }
   #endif

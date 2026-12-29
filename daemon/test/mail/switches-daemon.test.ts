@@ -120,8 +120,7 @@ for (const way of WAY)
     assert.deepEqual(d.rows("SELECT slug FROM automations WHERE slug = 'each'"), []);
 
     await switchMail(d, account, 'starts_work');
-    const made = await rules.put(each);
-    if (!made.free) await rules.enable(made.ref);
+    await rules.on(each);
     const watch = (): { at?: number; activation?: string } => {
       const [w] = d.rows("SELECT state FROM watches WHERE source = 'message:mail'");
       return (JSON.parse((w?.['state'] as string | null) ?? '{}') ?? {}) as ReturnType<typeof watch>;

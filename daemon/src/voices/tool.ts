@@ -1,25 +1,25 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/ask-owner.ts';
+import { forAnswer, untilAnswer } from '../tools/cards/for-answer.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
 import { cardOf } from '../tools/outcome.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
+import { answeringOf } from './answering.ts';
 import { flagsOf } from './card.ts';
 import { isOwners } from './drafts.ts';
+import { toldFree } from './from-samples.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import type { Draft } from './types.ts';
-import { Ambiguous } from './who.ts';
+import { Ambiguous, withChosen } from './who.ts';
 import { isAsked } from './who-asks.ts';
 
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
 const TIMEOUT_MS = 300_000;
 const READ_MS = 30_000;
-/** How long a run that is to send waits for its owner (contracts, section 11). */
-const REVIEW_MS = 24 * 60 * 60_000;
 const MOST_OPTIONS = 6;
 const MOST = { brief: 500, points: 12, verbatim: 5, subject: 200, recipients: 20, channel: 40 } as const;
 
@@ -106,6 +106,8 @@ const WAITS_FOR_WHO =
   'It has not gone out. Somebody there asks whether a person or a program writes to them, and only the owner answers that: say nothing about it to anybody. The owner is told that this text waits on its card: do not write it again. Go on with everything else now.';
 const TAKEN_OVER =
   'It has not gone out. The owner writes to these people themself for now, so this text waits on its card. Go on with everything else.';
+const WAITS_ALONE =
+  'It has not gone out. It waits for the owner on its card, which says why: do not write it again, and do not tell them of it. End this work.';
 const questionFor = ({ asked, options }: Ambiguous): QuestionCard => ({
   ...{ prompt: `Which "${asked}" do you mean?`, options: options.map((x) => x.label), allowFreeText: false },
 });
@@ -113,6 +115,8 @@ const questionFor = ({ asked, options }: Ambiguous): QuestionCard => ({
 const wholeOf = (prompt: unknown, options: unknown): string => JSON.stringify([prompt, options]);
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
+  /** Whether this run answers a conversation on the owner's standing word (R-731). */
+  const isAnswer = (runId: string): boolean => o.store().readTx((r) => answeringOf(r, runId)) !== null;
   /** What the owner has already said in this run, by the whole question: the same name can mean others by now. */
   const saidOf = (runId: string): Map<string, { answer: string; isTap: boolean }> =>
     new Map(
@@ -142,8 +146,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       try {
         const { runId, stepId, threadId, bot, space, signal } = ctx;
         const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal, tapped });
-        // What the owner asked to see is only shown, whatever the call says.
-        if (args.intent !== 'send_if_allowed' || made.draft.context.seeFirst === true) return told(made);
+        // What the owner asked to see is only shown, whatever the call says. What they have signed goes, whatever it says.
+        const isToGo = args.intent === 'send_if_allowed' || isAnswer(ctx.runId);
+        if (!isToGo || made.draft.context.seeFirst === true) return told(made);
         const { id, rev } = made.draft;
         const came = (await sendIfAllowed()?.(id, { runId, stepId, rev, signal })) ?? {
           notSent: { code: 'needs_approval' },
@@ -163,14 +168,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
             'an address that the address book has no more is chosen in the app, and not on a command line',
           );
         if (one.isOld === true) tapped.push(one.handle);
-        args = {
-          ...args,
-          recipients: args.recipients.map((r) =>
-            r.entity === e.of.entity && r.handle === e.of.handle
-              ? { handle: one.handle, ...(r.kind === undefined ? {} : { kind: r.kind }) }
-              : r,
-          ),
-        };
+        args = { ...args, recipients: withChosen(args.recipients, e.of, one.handle) };
       }
     }
   }
@@ -207,11 +205,11 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     // The owner has the question on a card of its own, so nothing else of this work waits for it.
     if (came.notSent.why === 'who_writes' || came.notSent.why === 'taken_over')
       return told(made, came, came.notSent.why === 'taken_over' ? TAKEN_OVER : whoNote(made.draft, ctx));
+    // Work that answers a conversation has no use for the wait: the next message there would find it still waiting.
+    if (isAnswer(ctx.runId) && !isOver) return told(made, came, WAITS_ALONE);
     return {
       ...told(made, came),
-      ...(isOver
-        ? {}
-        : { wait: { needs: 'draft_review', draftId: id, expiresAt: ctx.clock.now() + REVIEW_MS } }),
+      ...(isOver ? {} : { wait: { needs: 'draft_review', draftId: id, expiresAt: untilAnswer(ctx) } }),
     };
   }
   const whoNote = (d: Draft, { clock }: ToolContext): string =>
@@ -234,7 +232,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         },
         text,
       ),
-      ...{ origin: 'agent', labels },
+      ...{ origin: 'agent', labels: toldFree(d, labels) },
     };
   }
   /** What became of the draft that the run waited for. It is told by code: the text is the owner's by now. */
@@ -265,7 +263,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     isOffered: hasChannel,
     operations: {
       draft: {
-        ...{ effect: 'internal_write', schema: SCHEMA, timeoutMs: TIMEOUT_MS },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMA, timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       conversation: {

@@ -68,8 +68,10 @@ final class VoiceField: TurnSink {
   /// In one step with emptying the place, and with nothing of what is in the field.
   func send(_ words: String, heard: TextBlock.Heard) async -> Bool {
     guard !composer.isLocked else { return false }
-    askedBefore = model.content.messages.last { $0.role == .owner && $0.beside != true }?.id
     let blocks = [MessageBlock.text(TextBlock(text: words, inputKind: .spoken, heard: heard))]
+    // The words are in their place in the store, and come into the field when this is not opened.
+    guard await composer.isOpen(for: blocks, pin: model.pin) else { return false }
+    askedBefore = model.content.messages.last { $0.role == .owner && $0.beside != true }?.id
     let (id, place, isBeside) = (model.id, place, composer.isBeside)
     let isKept = await withCheckedContinuation { answer in
       composer.afterSaving { workspace in

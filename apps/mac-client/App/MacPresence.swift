@@ -120,7 +120,16 @@ final class MacPresence {
     if around.open != nil, around.hasArrivals { Task { await quick.open() } }
   }
 
-  // MARK: Files on the Dock icon
+  // MARK: Addresses, and files on the Dock icon
+
+  /// What an address leads to is in the main window, which may be closed. It only shows something.
+  func take(urls: [URL]) {
+    if let link = urls.compactMap({ AppLink($0) }).last {
+      around.client.destination = link
+      showMain()
+    }
+    take(files: urls.filter(\.isFileURL))
+  }
 
   private var arriving: [URL] = []
 

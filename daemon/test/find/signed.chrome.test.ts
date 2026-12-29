@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FilesCard } from '@xinu/proto';
 import { calls } from '../documents/support/talk.ts';
-import { errandDay, says } from '../errands/support/day.ts';
+import { type Bot, errandDay, says } from '../errands/support/day.ts';
 import { SITE } from '../errands/support/forms.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -22,7 +22,7 @@ test(
       },
     });
     const look = calls('files', { op: 'list', path: 'in' });
-    const d = await errandDay(t, (bot) => [
+    const turns = (bot: Bot): Turn[] => [
       calls('find_file', { op: 'search', query: { words: ['harbour', 'deck'] }, for: { kind: 'work' } }),
       late(() => {
         pickId = /"pickId":"([^"]+)"/.exec(heard(-1))?.[1] ?? '';
@@ -41,12 +41,12 @@ test(
       bot.ask(),
       look,
       says('That is all.'),
-    ]);
+    ];
+    const d = await errandDay(t, turns, undefined, mayConnect);
     const blob = (): string =>
       String(
         d.rows("SELECT picked ->> 'blob' AS blob FROM find_picks WHERE used_at IS NOT NULL")[0]?.['blob'],
       );
-    mayConnect();
     const world = sheetsWorld(d.web);
     const body = Buffer.from('%PDF-1.4 an invented deck');
     world.drive.add({ id: 'deck', name: 'Harbour deck.pdf', body });
@@ -59,7 +59,7 @@ test(
     await d.phone.answer(String(row?.['id']), { action: 'pick', candidate: candidates[0]?.id ?? '' });
     assert.equal(await d.ends(d.run()), 'succeeded', d.story());
 
-    assert.equal(await d.ask(thread, 'Hand the deck in tonight.'), 'needs_owner', d.story());
+    assert.equal(await d.ask(thread, `Hand the deck in at ${SITE}/deck tonight`), 'needs_owner', d.story());
     const run = d.run();
     const [listed, read] = d.script.seen.slice(-3, -1).map((s) => textOf(s).replaceAll('\\', ''));
     const news = (all = '', before = ''): string => all.slice(before.length);
@@ -71,6 +71,11 @@ test(
     assert.match(news(read, listed), /not_found: there is no such file in this conversation/);
 
     await d.fills({ 'Full name': { text: 'Robin Lark' }, Deck: { file: blob() } }, true);
+    assert.match(
+      JSON.stringify(d.card().record?.lines),
+      /"name":"Harbour deck\.pdf"/,
+      'the sheet names no file',
+    );
     await d.signs();
     assert.equal(await d.ends(run), 'succeeded', d.story());
     assert.equal(d.rows('SELECT attended FROM runs WHERE id = ?', run)[0]?.['attended'], 0);

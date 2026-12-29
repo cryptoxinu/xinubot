@@ -188,6 +188,7 @@ extension Desk {
     if isSigning, command.needsOpenApp { return "Answer the open request first" }
     // A window of its own may stand there without the main one.
     if isOwnInFront, command == .find || command == .findNext { return reasonNotToFind(command) }
+    if hasOtherInFront, command == .stop { return reasonNotToStop }
     guard roster != nil, spot != nil else {
       return command.needsOpenApp ? "Xinu Bot is not open" : nil
     }
@@ -196,7 +197,7 @@ extension Desk {
     case .find, .findNext: return reasonNotToFind(command)
     case .newWindow: return ownWindow == nil ? "Open a talk or Needs You first" : nil
     case .addDevice, .rooms: return hasRooms ? nil : "There are no rooms yet"
-    case .stop: return runToStop == nil ? "Nothing is at work here" : nil
+    case .stop: return reasonNotToStop
     case .notNow: return toPutOff == nil ? "Nothing here can wait" : nil
     case .pause:
       guard let workspace = roster?.workspace else { return "Xinu Bot is not open" }
@@ -210,6 +211,10 @@ extension Desk {
     case .botDown: return reasonNotToMove(1)
     default: return nil
     }
+  }
+
+  private var reasonNotToStop: LocalizedStringResource? {
+    runToStop == nil ? "Nothing is at work here" : nil
   }
 
   private func reasonNotToFind(_ command: MacCommand) -> LocalizedStringResource? {
@@ -226,11 +231,11 @@ extension Desk {
     }
   }
 
-  /// What works in the open talk.
+  /// What works in the talk of the window in front. One where nothing works stops nothing in another.
   var runToStop: (run: RunId, thread: ThreadId)? {
-    guard case .thread(let id)? = spot, let run = roster?.threads[id]?.run, run.isActive else {
-      return nil
-    }
+    guard case .thread(let id)? = hasOtherInFront ? ownFront : ownWindow,
+      let run = roster?.threads[id]?.run, run.isActive
+    else { return nil }
     return (run.id, id)
   }
 

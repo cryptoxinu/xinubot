@@ -59,6 +59,7 @@ targets:
     info:
       path: Config/XinuMac-Info.plist
       properties:
+        NSRemindersFullAccessUsageDescription: Choose the lists your bot can show and update in Apple Reminders.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
@@ -96,6 +97,7 @@ targets:
       path: Config/XinuMac.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        com.apple.security.personal-information.calendars: true
         com.apple.security.network.client: true
         # For the answer of a sign-in in the browser, which comes to 127.0.0.1.
         com.apple.security.network.server: true

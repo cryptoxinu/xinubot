@@ -172,11 +172,11 @@ test('guest.file_two: of two guests with one file each gets it by its own rights
 });
 
 test('guest.file_kind: of a file that nothing here can read the guest is told so, as every bot is', async (t) => {
-  const film = { bytes: Buffer.from('a film'), name: 'oven.mp4', mediaType: 'video/mp4' };
+  const film = { bytes: Buffer.from('a film'), name: 'oven.webm', mediaType: 'video/webm' };
   const x = await kitchen(t, { host: [says('I cannot watch it.')], chef: [says('Send me a picture.')] });
   await x.callsWith('What is wrong with it?', film);
   await x.callsWith('@Chef, what is wrong with it?', film, true);
-  const line = /\[Attached file: oven\.mp4[^\]]*not read: nothing here can watch a film[^\]]*\]/;
+  const line = /\[Attached file: oven\.webm[^\]]*not read: nothing here can watch a film[^\]]*\]/;
   const told = [x.hosts()[0], x.chefs()[0]].map((s) => line.exec(textOf(s))?.[0]);
   assert.ok(told[0] !== undefined);
   assert.equal(told[1], told[0]);

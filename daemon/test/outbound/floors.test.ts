@@ -53,3 +53,15 @@ test('floors.on_the_card: a text to two people asks as one to a group, by the en
   // Only a term that names the group, or this one yes: never a word for the task.
   assert.deepEqual(p.choices.filter((c) => c !== 'always').sort(), ['deny', 'once']);
 });
+
+test('floors.one_card: a mail to a whole list is one card that names everybody, and one yes sends it once', async (t) => {
+  const x = await outboundStart(t);
+  const all = Array.from({ length: 12 }, (_, i) => `person${String(i)}@holt.example`);
+  const d = await x.mail({ recipients: all.map((handle) => ({ handle, kind: 'to' })) });
+  assert.equal(x.count("SELECT count(*) AS n FROM cards WHERE kind = 'draft'"), 1);
+  const { target } = x.card(d).body as unknown as { target: { to: string[] } };
+  assert.deepEqual([...target.to].sort(), [...all].sort());
+  await x.send(d);
+  assert.deepEqual([x.states(d)[0], x.service.done.length], ['sent', 1]);
+  assert.equal(x.count("SELECT count(*) AS n FROM cards WHERE kind IN ('draft', 'approval')"), 1);
+});

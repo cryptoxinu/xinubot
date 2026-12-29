@@ -108,11 +108,26 @@ public struct MenuPanel: View {
     .accessibilityElement(children: .contain).accessibilityIdentifier("menu.login")
   }
 
+  /// While the Mac is not heard, nobody knows whether something needs the owner. What was known last still stands there.
+  static func isSureOfNothing(_ open: OpenAround) -> Bool {
+    open.roster.needs.isEmpty && LinkWords(open.workspace) == nil
+  }
+
   @ViewBuilder private func needs(_ open: OpenAround) -> some View {
-    if open.roster.needs.isEmpty {
+    if let away = LinkWords(open.workspace) {
+      HStack(spacing: Space.ten) {
+        Image(systemName: away.symbol).font(Letters.wordSymbol).frame(width: Size.mark)
+          .accessibilityHidden(true)
+        Text(away.title).font(Letters.second).fixedSize(horizontal: false, vertical: true)
+      }
+      .foregroundStyle(Tint.text2)
+      .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+      .accessibilityElement(children: .combine).accessibilityIdentifier("menu.away")
+    }
+    if Self.isSureOfNothing(open) {
       Text("Nothing needs you").font(Letters.second).foregroundStyle(Tint.text2)
         .padding(.horizontal, Space.m).padding(.vertical, Space.s)
-    } else {
+    } else if !open.roster.needs.isEmpty {
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           ForEach(open.roster.needs, id: \.id) { need($0, open) }

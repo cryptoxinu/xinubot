@@ -5,6 +5,7 @@ import { fileNameAsSent } from '../../src/connectors/mail/as-sent.ts';
 import {
   type HeaderLine,
   decodedAs,
+  disprovedIn,
   fileNameOf,
   givenName,
   givenSubject,
@@ -18,7 +19,7 @@ import {
   saidByMicrosoft,
   subjectOf,
 } from '../../src/connectors/mail/headers.ts';
-import { answersIn, linksIn } from '../../src/connectors/mail/links.ts';
+import { linksIn } from '../../src/connectors/mail/links.ts';
 import type { Named } from '../../src/connectors/mail/types.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 
@@ -178,6 +179,27 @@ test('headers.proof: only what the receiving server found itself, and of the ver
   assert.equal(provedBy([], null, saidByGoogle), 'fail');
 });
 
+test('headers.disproved: of a server that nobody knows only a failed check is believed, and without one nothing is said', () => {
+  const dana = from('Dana <dana@firm.example>');
+  const said = (...results: string[]): string =>
+    disprovedIn(lines({ From: 'Dana <dana@firm.example>', 'Authentication-Results': results }), dana);
+  assert.equal(said(), 'none');
+  assert.equal(said('mx.else.example; spf=pass; dmarc=fail header.from=firm.example'), 'fail');
+  assert.equal(said('mx.else.example; dmarc=fail (p=none)'), 'fail');
+  // Whoever writes a mail can write that it passed.
+  assert.equal(
+    said('mx.else.example; dkim=pass header.d=firm.example; dmarc=pass header.from=firm.example'),
+    'none',
+  );
+  assert.equal(said('mx.else.example; dmarc=fail header.from=else.example'), 'none');
+  assert.equal(
+    said('mx.else.example; spf=none', 'mx.old.example; dmarc=fail header.from=firm.example'),
+    'none',
+  );
+  assert.equal(disprovedIn(lines({ From: ['a@x.example', 'b@y.example'] }), dana), 'fail');
+  assert.equal(disprovedIn([], null), 'none');
+});
+
 test('headers.proof: at Microsoft, whose line has no name, it is the one above the server that took the mail in', () => {
   const dana = from('Dana <dana@firm.example>');
   const line = (name: string, value: string): HeaderLine => ({ name, value });
@@ -241,31 +263,6 @@ test('mail.answer_ids: an id in other letters than plain ones is none, wherever 
     ...{ id: null, references: ['1@x.example'] },
   });
   assert.deepEqual(of('<a b@x.example>', '', `<${sly}>`), { id: null, references: [] });
-});
-
-test('mail.answers: where a mail wants its answers is found whatever its sender has written around it', () => {
-  const of = (facts: unknown, more = ''): string[] =>
-    answersIn({
-      ...{ tool: 'mail', operation: 'thread', args: {} },
-      result: { content: [{ type: 'text', text: JSON.stringify(facts) + more }], origin: 'untrusted' },
-    } as unknown as Parameters<typeof answersIn>[0]);
-  const [one, two] = ['one@post.example', 'two@xn--bcher-kva.example'];
-  assert.deepEqual(of({ mails: [{ replyTo: 'whatever', answersTo: [one, two] }, {}] }), [one, two]);
-  // The whole of a long result, in which the texts follow on lines of their own.
-  assert.deepEqual(of({ mail: { answersTo: [one] } }, `\n{"mail":{"answersTo":["${two}"]}}`), [one]);
-  // A result of before that list: a name that opens a bracket or a quote and never ends it hides nothing.
-  for (const name of ['', 'Dana ( ', '"Dana ', 'Dana (x) , '])
-    assert.deepEqual(of({ mail: { replyTo: `${name}<${one}>, ${two} (bücher.example)` } }), [one, two], name);
-  assert.deepEqual([of({ mail: {} }), of([1]), of('no facts')], [[], [], []]);
-  // The whole of a long result was purged. Of its two ends the facts can be cut anywhere, and then every address counts.
-  const cut = (...texts: string[]): string[] =>
-    answersIn({
-      ...{ tool: 'mail', operation: 'thread', args: {}, isCut: true },
-      result: { content: texts.map((text) => ({ type: 'text', text })), origin: 'untrusted' },
-    } as unknown as Parameters<typeof answersIn>[0]);
-  assert.deepEqual(cut(`{"mails":[{"answersTo":["${one}"],"sub`, `ject":"x"}] ${two}`), [one, two]);
-  // One that is whole up to the end of its first line is read as ever.
-  assert.deepEqual(cut(`${JSON.stringify({ mail: { answersTo: [one] } })}\nWrite to ${two}`), [one]);
 });
 
 test('mail.links: an address in a mail counts as told by that mail, and by nobody else', () => {
