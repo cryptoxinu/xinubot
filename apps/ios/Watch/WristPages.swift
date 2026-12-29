@@ -53,7 +53,7 @@ private struct BotList: View {
         NavigationLink(value: bot.slug) {
           VStack(alignment: .leading, spacing: 2) {
             Text(bot.name).font(.headline).lineLimit(1)
-            if let last = model.status(of: bot.slug) ?? bot.talk?.lines.last?.text {
+            if let last = line(of: bot) {
               Text(last).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             }
           }
@@ -63,6 +63,11 @@ private struct BotList: View {
       .navigationTitle("Bots")
       .navigationDestination(for: String.self) { TalkPage(model: model, slug: $0) }
     }
+  }
+
+  private func line(of bot: WristBot) -> String? {
+    if model.waiting(for: bot.slug).contains(where: { $0.place == .back }) { return "Not sent" }
+    return model.status(of: bot.slug) ?? bot.talk?.lines.last?.text
   }
 
   private var nothing: some View {
@@ -88,20 +93,15 @@ private struct TalkPage: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 8) {
           ForEach(lines) { Line(text: $0.text, isOwners: $0.isOwners) }
-          ForEach(model.waiting(for: slug)) {
-            Line(text: $0.saying.words, isOwners: true).opacity(0.6)
+          ForEach(model.waiting(for: slug)) { words in
+            Line(text: words.saying.words, isOwners: true).opacity(0.6)
+            if words.place == .back { Back(model: model, words: words) }
           }
           if let status = model.status(of: slug) {
             Text(status).font(.footnote).foregroundStyle(.secondary)
           }
           if let trouble = model.trouble {
             Text(trouble).font(.footnote).foregroundStyle(.orange)
-          }
-          if let words = model.givenBack {
-            Button("Send again") {
-              model.tookBack()
-              say(words)
-            }
           }
           TextFieldLink(prompt: Text("Say something")) {
             Label("Answer", systemImage: "mic.fill")
@@ -121,6 +121,18 @@ private struct TalkPage: View {
   }
 
   private func say(_ words: String) { Task { await model.say(words, to: slug) } }
+}
+
+/// Below words that came to nothing: why, and what the owner can do.
+private struct Back: View {
+  let model: WristModel
+  let words: WaitingWords
+
+  var body: some View {
+    if let why = words.why { Text(why).font(.footnote).foregroundStyle(.orange) }
+    Button("Send again") { Task { await model.again(words.id) } }
+    Button("Delete", role: .destructive) { Task { await model.delete(words.id) } }
+  }
 }
 
 private struct Line: View {

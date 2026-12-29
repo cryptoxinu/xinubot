@@ -125,16 +125,23 @@ public final class NoticeDesk {
     _ reply: NoticeReply, _ client: Client, _ catalog: Catalog, after earlier: Task<Void, Never>,
     isKept: @escaping @MainActor () -> Void
   ) async {
+    var reply = reply
+    var id = UUID()
     if reply.action == NoticeReply.open {
       client.destination = reply.url.flatMap(AppLink.init) ?? client.destination
-      return
+      // The tap on an answer that nothing could keep sends it, as the notice says.
+      guard let unsent = reply.unsent else { return }
+      id = unsent.id
+      reply = NoticeReply(
+        notice: reply.notice, category: reply.category, action: unsent.action, text: unsent.text,
+        url: reply.url, actionId: reply.actionId)
     }
     guard let mutation = catalog.mutation(for: reply) else { return }
     let notifier = client.platform.notifier
     let standIns = await catalog.atOnce(reply, notifier, now: Date())
     await earlier.value
     do {
-      let isSent = try await client.carry(mutation, isKept: isKept)
+      let isSent = try await client.carry(mutation, id: id, isKept: isKept)
       guard let standIns else {
         if !isSent { await say(NoticeReply.waits, about: reply, client) }
         return
@@ -146,8 +153,23 @@ public final class NoticeDesk {
     } catch {
       // The answer is not kept anywhere, so the notice comes back, and the thing still waits in the app.
       if let standIns { await notifier.withdraw(standIns) }
-      await say(Notice.plainBody, about: reply, client)
+      if let text = reply.text {
+        await giveBack(UnsentReply(id: id, action: reply.action, text: text), of: reply, client)
+      } else {
+        await say(Notice.plainBody, about: reply, client)
+      }
     }
+  }
+
+  /// The words of the owner are nowhere any more, so the notice itself holds them, and says them where the owner lets it.
+  private static func giveBack(_ unsent: UnsentReply, of reply: NoticeReply, _ client: Client) async
+  {
+    let what = client.showsWords ? "“\(unsent.text)”" : "Your answer"
+    await client.platform.notifier.show(
+      Notice(
+        id: reply.notice, title: Notice.plainTitle,
+        body: "\(what) was not sent. Tap to send it again.", category: reply.category,
+        url: reply.url, actionId: reply.actionId, comesOverApp: true, unsent: unsent))
   }
 
   private static func say(_ words: String, about reply: NoticeReply, _ client: Client) async {

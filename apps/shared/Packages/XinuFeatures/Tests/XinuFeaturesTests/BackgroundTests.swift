@@ -48,6 +48,18 @@ private struct SlowAtFirst: NoticeKind {
   }
 }
 
+/// Can neither be sent nor kept while `isFull`: the way of a notice takes no decision.
+private struct Unkept: NoticeKind {
+  static let category = NoticeCategory(id: "unkept", actions: [])
+  static let isFull = Mutex(true)
+  static func mutation(_ reply: NoticeReply) -> Mutation? {
+    guard reply.action == "say", let text = reply.text else { return nil }
+    return Mutation(
+      kind: isFull.withLock { $0 } ? .decision : .other, route: "POST /unkept/\(reply.notice)",
+      body: ["text": .string(text)])
+  }
+}
+
 private struct Quick: WakeWork {
   static let id = "quick"
   static func run(_ workspace: Workspace) async throws { _ = try await workspace.store.outbox() }
@@ -120,6 +132,44 @@ private struct Deaf: WakeWork {
     }
     let items = try await workspace.store.outbox()
     #expect(items.map(\.mutation.route) == ["POST /slow/first", "POST /slow/second"])
+  }
+
+  /// The words of the owner are nowhere else, so they come back in the notice, and a tap on it sends them.
+  @Test func anAnswerThatNothingCouldKeepComesBackWithItsWords() async throws {
+    let (demo, workspace) = try await open()
+    demo.desk.close()
+    let desk = NoticeDesk(client: demo.client, catalog: Catalog([.notices(Unkept.self)]))
+    desk.open()
+    defer { desk.close() }
+    func given(_ notice: String, _ text: String) async throws -> Notice {
+      demo.notifier.answers.add(
+        NoticeReply(notice: notice, category: "unkept", action: "say", text: text))
+      try await eventually("it is back") {
+        demo.notifier.state.withLock { $0.notes.contains { $0.id == notice } }
+      }
+      return try #require(demo.notifier.state.withLock { $0.notes.first { $0.id == notice } })
+    }
+    try workspace.show(previews: true)
+    let back = try await given("thr_1", "At noon")
+    #expect(back.body == "“At noon” was not sent. Tap to send it again.")
+    #expect(back.unsent?.text == "At noon" && back.comesOverApp)
+    try workspace.show(previews: false)
+    let silent = try await given("thr_2", "At nine")
+    #expect(!silent.body.contains("nine") && silent.unsent?.text == "At nine")
+
+    Unkept.isFull.withLock { $0 = false }
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("no connection") { !workspace.link.isLive }
+    demo.notifier.answers.add(
+      NoticeReply(
+        notice: silent.id, category: "unkept", action: NoticeReply.open, unsent: silent.unsent))
+    try await eventually("it goes") { try await !workspace.store.outbox().isEmpty }
+    let item = try #require(try await workspace.store.outbox().first)
+    #expect(item.mutation.body["text"] == .string("At nine"))
+    #expect(item.id == silent.unsent?.id.uuidString.lowercased(), "the same id at every try")
   }
 
   @Test func oneIdIsOneNotice() async throws {

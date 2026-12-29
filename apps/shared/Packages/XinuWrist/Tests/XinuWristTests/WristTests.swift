@@ -14,6 +14,9 @@ private final class FakePhone: PhoneLink {
     var left: [WristSaying] = []
     var book: WristBook?
     var isNear = true
+    /// The link of the system is open, so it takes what is left.
+    var isLinked = true
+    var takenBack: [UUID] = []
   }
   let state = Mutex(State())
 
@@ -29,13 +32,35 @@ private final class FakePhone: PhoneLink {
       return $0.answers.removeFirst()
     }
   }
-  func leave(_ saying: WristSaying) async { state.withLock { $0.left.append(saying) } }
+  func leave(_ saying: WristSaying) async -> Bool {
+    state.withLock {
+      guard $0.isLinked else { return false }
+      if !$0.left.contains(saying) { $0.left.append(saying) }
+      return true
+    }
+  }
+  func takeBack(_ id: UUID) async { state.withLock { $0.takenBack.append(id) } }
+  /// Every word that was said to it, once for each try.
+  var said: [WristSaying] {
+    state.withLock { $0.asks.compactMap { if case .say(let saying) = $0 { saying } else { nil } } }
+  }
 }
 
 private final class MemoryShelf: WristShelf {
   let data = Mutex<Data?>(nil)
-  func read() -> Data? { data.withLock { $0 } }
-  func write(_ new: Data?) throws { data.withLock { $0 = new } }
+  let isFull = Mutex(false)
+  let isShut = Mutex(false)
+  func read() throws -> Data? {
+    if isShut.withLock({ $0 }) { throw Away() }
+    return data.withLock { $0 }
+  }
+  func write(_ new: Data?) throws {
+    if new != nil, isFull.withLock({ $0 }) { throw Away() }
+    data.withLock { $0 = new }
+  }
+  var words: [WaitingWords] {
+    data.withLock { $0 }.flatMap { try? JSONDecoder().decode([WaitingWords].self, from: $0) } ?? []
+  }
 }
 
 private final class Wrist: WristGuard {
@@ -43,6 +68,14 @@ private final class Wrist: WristGuard {
   let knowsPasscode = Mutex(false)
   func isWorn(asks: Bool) async -> Bool {
     worn.withLock { $0 } || (asks && knowsPasscode.withLock { $0 })
+  }
+}
+
+private final class Later: Sendable {
+  private let passed = Mutex(0.0)
+  var seconds: Double {
+    get { passed.withLock { $0 } }
+    set { passed.withLock { $0 = newValue } }
   }
 }
 
@@ -62,10 +95,13 @@ private struct QuickClock: Clock {
   private let shelf = MemoryShelf()
   private let wrist = Wrist()
   private let start = Date(timeIntervalSince1970: 1_798_300_000)
+  /// So many seconds later than the start it is.
+  private let clock = Later()
 
   private func model() -> WristModel {
     WristModel(
-      link: phone, shelf: shelf, watch: wrist, clock: QuickClock(), now: { [start] in start })
+      link: phone, shelf: shelf, watch: wrist, clock: QuickClock(),
+      now: { [start, clock] in start.addingTimeInterval(clock.seconds) })
   }
 
   private func talk(
@@ -100,7 +136,7 @@ private struct QuickClock: Clock {
     #expect(model.phase == .notWorn)
     await model.say("Send it", to: "ada")
     #expect(phone.state.withLock { $0.asks }.isEmpty, "it does not even ask")
-    #expect(model.waiting.isEmpty && shelf.read() == nil)
+    #expect(model.waiting.isEmpty && shelf.words.isEmpty)
   }
 
   @Test func theLoweredWristCoversItAndEachTimeIsLookedAtAnew() async {
@@ -136,9 +172,35 @@ private struct QuickClock: Clock {
     phone.state.withLock { $0.answers = [.keeps] }
     model.covered()
     await model.say("Buy milk", to: "ada")
-    #expect(model.waiting.isEmpty)
+    #expect(phone.said.isEmpty, "nobody has looked at who it was yet")
+    #expect(shelf.words.map(\.place) == [.held], "but it is on the disk")
     await model.appeared()
-    #expect(model.waiting.map(\.saying.words) == ["Buy milk"])
+    #expect(phone.said.map(\.words) == ["Buy milk"])
+    #expect(model.waiting.map(\.place) == [.onPhone])
+  }
+
+  @Test func wordsFromTheFieldAreGoneWhenTheWatchIsNotWornAnyMore() async {
+    let model = await opened()
+    model.covered()
+    await model.say("Open the door", to: "ada")
+    wrist.worn.withLock { $0 = false }
+    await model.appeared()
+    #expect(model.waiting.isEmpty && shelf.words.isEmpty && phone.said.isEmpty)
+  }
+
+  /// The app was ended behind the field. Who had spoken was not looked at again, so the owner is asked.
+  @Test func wordsFromTheFieldOutliveTheAppAndGoByATap() async throws {
+    let model = await opened()
+    model.covered()
+    await model.say("Buy milk", to: "ada")
+    let next = self.model()
+    await next.appeared()
+    #expect(phone.said.isEmpty)
+    let back = try #require(next.waiting(for: "ada").first)
+    #expect(back.place == .back && back.why == WristModel.notSent)
+    phone.state.withLock { $0.answers = [.keeps] }
+    await next.again(back.id)
+    #expect(phone.said.map(\.words) == ["Buy milk"])
   }
 
   // MARK: Saying something
@@ -156,7 +218,7 @@ private struct QuickClock: Clock {
     phone.state.withLock { $0.answers = [.talk(working), .talk(done)] }
     model.follow("ada")
     try await until("the answer is there") { model.bot("ada")?.talk?.lines.count == 2 }
-    #expect(model.waiting.isEmpty && shelf.read() == nil, "it stands in the talk now")
+    #expect(model.waiting.isEmpty && shelf.words.isEmpty, "it stands in the talk now")
     #expect(model.status(of: "ada") == "Done")
   }
 
@@ -182,7 +244,68 @@ private struct QuickClock: Clock {
     let op = try #require(left.first?.op)
     next.take(
       book(talk([WristLine(id: "msg_2", isOwners: true, text: "Buy milk", op: op)]), after: 5))
-    #expect(next.waiting.isEmpty && shelf.read() == nil)
+    #expect(next.waiting.isEmpty && shelf.words.isEmpty)
+  }
+
+  /// The first seconds after the start: the system takes nothing yet.
+  @Test func wordsBeforeTheLinkIsOpenAreNotCalledHandedOver() async throws {
+    let model = await opened()
+    phone.state.withLock { ($0.isNear, $0.isLinked) = (false, false) }
+    await model.say("Buy milk", to: "ada")
+    #expect(phone.state.withLock { $0.left }.isEmpty)
+    #expect(shelf.words.map(\.place) == [.leaving], "nobody else has them")
+
+    // The app is ended before the link opens. The next start offers them again, as the same message.
+    let next = self.model()
+    await next.appeared()
+    #expect(next.waiting.map(\.place) == [.leaving])
+    phone.state.withLock { $0.isLinked = true }
+    await next.connected()
+    let id = try #require(model.waiting.first?.id)
+    #expect(phone.state.withLock { $0.left.map(\.id) } == [id])
+    #expect(next.waiting.map(\.place) == [.onWatch])
+  }
+
+  /// That the system took them is no word of the iPhone.
+  @Test func theyAreOfferedUntilTheIPhoneHasThem() async throws {
+    let model = await opened()
+    phone.state.withLock { $0.isNear = false }
+    await model.say("Buy milk", to: "ada")
+    await model.say("And bread", to: "ada")
+    phone.state.withLock { ($0.isNear, $0.answers) = (true, [.keeps, .keeps]) }
+    await model.connected()
+    #expect(phone.said.map(\.words) == ["Buy milk", "And bread", "Buy milk", "And bread"])
+    #expect(Set(phone.said.map(\.id)).count == 2)
+    #expect(model.waiting.map(\.place) == [.onPhone, .onPhone])
+    await model.connected()
+    #expect(phone.said.count == 4, "the iPhone has them")
+  }
+
+  @Test func aFullDiskIsSaidAndCostsNoWord() async throws {
+    let model = await opened()
+    shelf.isFull.withLock { $0 = true }
+    phone.state.withLock { ($0.isNear, $0.isLinked) = (false, false) }
+    await model.say("Buy milk", to: "ada")
+    #expect(model.trouble == WristModel.notKept)
+    #expect(model.waiting.map(\.saying.words) == ["Buy milk"])
+    shelf.isFull.withLock { $0 = false }
+    phone.state.withLock { ($0.isNear, $0.isLinked, $0.answers) = (true, true, [.keeps]) }
+    await model.connected()
+    #expect(shelf.words.map(\.place) == [.onPhone])
+  }
+
+  @Test func whatCannotBeReadNowIsNotWrittenOver() async throws {
+    let saying = WristSaying(bot: "ada", thread: "thr_1", words: "Buy milk", at: start)
+    try shelf.write(JSONEncoder().encode([WaitingWords(saying: saying, place: .onWatch)]))
+    shelf.isShut.withLock { $0 = true }
+    phone.state.withLock { $0.isNear = false }
+    let model = model()
+    await model.appeared()
+    await model.say("And bread", to: "ada")
+    #expect(shelf.words.map(\.saying.words) == ["Buy milk"])
+    shelf.isShut.withLock { $0 = false }
+    await model.say("And eggs", to: "ada")
+    #expect(shelf.words.map(\.saying.words) == ["Buy milk", "And bread", "And eggs"])
   }
 
   /// The app was ended between the tap and the answer.
@@ -198,19 +321,34 @@ private struct QuickClock: Clock {
     let model = model()
     await model.appeared()
     #expect(phone.state.withLock { $0.left } == [saying])
-    #expect(model.waiting.map(\.place) == [.onWatch])
+    #expect(model.waiting.map(\.place) == [.back, .onWatch], "the old one asks the owner first")
   }
 
-  @Test func whatCannotBeTakenComesBackIntoTheField() async {
+  /// Each stands in its own talk, and goes again to its own bot as the same message.
+  @Test func whatCannotBeTakenStaysInItsTalkUntilTheOwnerDecides() async throws {
     let model = await opened()
-    phone.state.withLock { $0.answers = [.cannot(.noTalk)] }
-    await model.say("Hello", to: "ada")
-    #expect(model.givenBack == "Hello" && model.waiting.isEmpty)
-    #expect(model.trouble == "Begin the first talk with this bot on your iPhone.")
+    phone.state.withLock { $0.answers = [.cannot(.noTalk), .cannot(.tooLong), .cannot(.notTaken)] }
+    await model.say("Hello", to: "bert")
+    await model.say("Buy milk", to: "ada")
+    await model.say("And bread", to: "ada")
+    let (hello, mine) = (model.waiting(for: "bert"), model.waiting(for: "ada"))
+    #expect(hello.map(\.why) == ["Begin the first talk with this bot on your iPhone."])
+    #expect(mine.map(\.saying.words) == ["Buy milk", "And bread"])
+    #expect(mine.first?.why == "This is too long for one message.")
+    #expect(model.waiting.allSatisfy { $0.place == .back } && shelf.words == model.waiting)
+    let next = self.model()
+    await next.appeared()
+    #expect(phone.said.count == 3, "none of them goes by itself")
+
     phone.state.withLock { $0.answers = [.keeps] }
-    await model.say("Hello", to: "ada")
-    #expect(model.givenBack == nil && model.trouble == nil)
-    #expect(model.status(of: "ada") == "Goes when your iPhone reaches your Mac")
+    let first = try #require(hello.first)
+    await next.again(first.id)
+    #expect(phone.said.last?.bot == "bert" && phone.said.last?.id == first.id)
+    #expect(next.status(of: "bert") == "Goes when your iPhone reaches your Mac")
+    let milk = try #require(mine.first)
+    await next.delete(milk.id)
+    #expect(next.waiting(for: "ada").map(\.saying.words) == ["And bread"])
+    #expect(phone.state.withLock { $0.takenBack } == [milk.id])
   }
 
   /// The iPhone got them later, and there is nowhere to put them.
@@ -218,12 +356,24 @@ private struct QuickClock: Clock {
     let model = await opened()
     phone.state.withLock { $0.isNear = false }
     await model.say("Buy milk", to: "ada")
-    let id = try #require(model.waiting.first?.id)
+    await model.say("Hello", to: "bert")
+    let refused = model.waiting.map { WristRefusal($0.saying, .noMac) }
     let bots = model.book?.bots ?? []
-    model.take(
-      WristBook(bots: bots, isPaired: true, asOf: start.addingTimeInterval(9), refused: [id]))
-    #expect(model.waiting.isEmpty && shelf.read() == nil)
-    #expect(model.givenBack == "Buy milk" && model.trouble == WristModel.refused)
+    func book(_ seconds: Double) -> WristBook {
+      WristBook(
+        bots: bots, isPaired: true, asOf: start.addingTimeInterval(seconds), refused: refused)
+    }
+    model.take(book(9))
+    #expect(model.waiting.map(\.place) == [.back, .back] && shelf.words == model.waiting)
+    #expect(model.waiting(for: "ada").first?.why == "Your Mac cannot be reached now.")
+
+    // The same list comes with every book. It does not mean the new try.
+    clock.seconds = 60
+    let id = try #require(refused.first?.id)
+    await model.again(id)
+    model.take(book(70))
+    #expect(model.waiting(for: "ada").map(\.place) == [.onWatch])
+    #expect(phone.state.withLock { $0.left.last?.id } == id)
   }
 
   // MARK: The book
@@ -233,7 +383,7 @@ private struct QuickClock: Clock {
     phone.state.withLock { $0.isNear = false }
     await model.say("Buy milk", to: "ada")
     model.take(.empty(at: start.addingTimeInterval(1)))
-    #expect(model.book?.bots.isEmpty == true && model.waiting.isEmpty && shelf.read() == nil)
+    #expect(model.book?.bots.isEmpty == true && model.waiting.isEmpty && shelf.words.isEmpty)
   }
 
   @Test func anOlderBookTakesNoPlace() async {

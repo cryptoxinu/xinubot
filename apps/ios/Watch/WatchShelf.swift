@@ -10,7 +10,12 @@ struct WatchShelf: WristShelf {
     WatchShelf(file: .applicationSupportDirectory.appending(path: "waiting.json"))
   }
 
-  func read() -> Data? { try? Data(contentsOf: file) }
+  func read() throws -> Data? {
+    guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+      return nil
+    }
+    return try Data(contentsOf: file)
+  }
 
   func write(_ data: Data?) throws {
     guard let data else {

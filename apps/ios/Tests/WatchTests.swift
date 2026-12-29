@@ -68,6 +68,26 @@ import XinuWrist
     #expect(talk.lines.contains { $0.op == saying.op && $0.isOwners })
   }
 
+  /// Each book says which try came to nothing, until the same words have gone.
+  @Test func whatCameToNothingIsSaidUntilItHasGone() async throws {
+    let (demo, workspace) = try await opened()
+    let wrist = Wrist()
+    let desk = desk(demo, wrist)
+    let bot = try #require(try await workspace.glances().first { $0.talk != nil })
+    func saying(_ words: String, _ id: UUID = UUID()) -> WristSaying {
+      WristSaying(id: id, bot: bot.bot.slug, thread: bot.talk?.thread, words: words, at: start)
+    }
+    let long = String(repeating: "a", count: Workspace.largestMessage)
+    let (one, two) = (saying(long), saying(long))
+    await desk.take(one)
+    await desk.take(two)
+    #expect(
+      wrist.books.last?.refused == [WristRefusal(one, .tooLong), WristRefusal(two, .tooLong)])
+    await desk.take(saying("Feed the cat", one.id))
+    await desk.write()
+    #expect(wrist.books.last?.refused == [WristRefusal(two, .tooLong)])
+  }
+
   @Test func afterThePairingNothingStaysOnTheWrist() async throws {
     let (demo, _) = try await opened()
     let wrist = Wrist()

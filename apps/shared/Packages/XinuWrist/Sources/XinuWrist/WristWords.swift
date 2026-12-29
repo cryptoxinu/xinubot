@@ -50,9 +50,9 @@ public struct WristBook: Codable, Sendable, Equatable {
   public let isPaired: Bool
   public let asOf: Date
   /// Words that the iPhone got, and could neither send nor keep. The owner hears it and has them back.
-  public let refused: [UUID]
+  public let refused: [WristRefusal]
 
-  public init(bots: [WristBot], isPaired: Bool, asOf: Date, refused: [UUID] = []) {
+  public init(bots: [WristBot], isPaired: Bool, asOf: Date, refused: [WristRefusal] = []) {
     (self.bots, self.isPaired, self.asOf, self.refused) = (bots, isPaired, asOf, refused)
   }
 
@@ -80,6 +80,18 @@ public struct WristBook: Codable, Sendable, Equatable {
   }
 
   private var size: Int { (try? JSONEncoder().encode(self).count) ?? 0 }
+}
+
+/// One try that came to nothing on the iPhone. The same words can be sent again, and are not meant by it then.
+public struct WristRefusal: Codable, Sendable, Equatable {
+  public let id: UUID
+  /// `WristSaying.at` of that try.
+  public let at: Date
+  public let why: WristAnswer.Trouble
+
+  public init(_ saying: WristSaying, _ why: WristAnswer.Trouble) {
+    (id, at, self.why) = (saying.id, saying.at, why)
+  }
 }
 
 extension WristTalk {
@@ -138,6 +150,8 @@ public enum WristAnswer: Codable, Sendable, Equatable {
     case noTalk
     case noMac
     case tooLong
+    /// The Mac was asked and did not take it.
+    case notTaken
   }
 }
 

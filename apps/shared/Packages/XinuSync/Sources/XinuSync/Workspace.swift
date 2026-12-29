@@ -317,15 +317,32 @@ public final class Workspace {
     if isInFront { await touched() }
   }
 
+  /// What became of something that was put into the outbox.
+  enum Outcome: Sendable, Equatable {
+    /// The Mac has it.
+    case arrived
+    /// The Mac did not take it, or it is too late. It stays in the app, with the reason.
+    case refused
+    /// It is on this device and goes by itself.
+    case waits
+  }
+
   /// Whether the item was on the Mac, or refused there, before the limit.
   func sent(_ id: UUID, within limit: Duration) async -> Bool {
+    await outcome(of: id, within: limit) != .waits
+  }
+
+  func outcome(of id: UUID, within limit: Duration) async -> Outcome {
     let id = id.uuidString.lowercased()
-    let waiting = Task { [store] in
+    let waiting = Task { [store] () async -> Outcome in
       for await items in store.observeOutbox() {
-        let item = items.first { $0.id == id }
-        if item == nil || ![.queued, .sending].contains(item?.state) { return true }
+        switch items.first(where: { $0.id == id })?.state {
+        case .queued, .sending: continue
+        case nil, .accepted: return .arrived
+        case .refused, .expired, .held, .kept: return .refused
+        }
       }
-      return false
+      return .waits
     }
     let watch = Task { [clock] in
       try? await clock.sleep(for: limit)

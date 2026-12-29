@@ -15,8 +15,10 @@ final class WatchDesk {
   private var following: Task<Void, Never>?
   /// The last book that the system took.
   private var shown: WristBook?
-  /// Words that could neither be sent nor kept. They stand in each book until the app ends.
-  private var refused: [UUID] = []
+  /// Words that could neither be sent nor kept. They stand in each book until they are sent or the app ends. The Watch
+  /// asks for each once more by itself, so nothing depends on them.
+  private var refused: [WristRefusal] = []
+  private static let mostRefused = 50
 
   init(
     client: Client, hasWatch: @escaping @MainActor () -> Bool,
@@ -92,13 +94,15 @@ final class WatchDesk {
 
   /// Words that the Watch left for later.
   func take(_ saying: WristSaying) async {
-    if case .cannot = await say(saying) {
-      refused.append(saying.id)
+    if case .cannot(let why) = await say(saying) {
+      refused = (refused + [WristRefusal(saying, why)]).suffix(Self.mostRefused)
       await write()
     }
   }
 
   private func say(_ saying: WristSaying) async -> WristAnswer {
+    // Only the last try counts.
+    refused.removeAll { $0.id == saying.id }
     let said = await client.say(
       saying.words, to: saying.bot, in: saying.thread, as: saying.id, by: .watch)
     return switch said {
@@ -107,6 +111,7 @@ final class WatchDesk {
     // Which talks there are is not known while the phone is locked.
     case .noTalk: .cannot(await canRead() ? .noTalk : .phoneIsLocked)
     case .notKept: .cannot(.noMac)
+    case .notTaken: .cannot(.notTaken)
     case .tooLong: .cannot(.tooLong)
     case .unpaired: .cannot(.notPaired)
     }

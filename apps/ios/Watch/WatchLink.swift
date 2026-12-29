@@ -11,8 +11,6 @@ final class WatchLink: NSObject, PhoneLink {
   var opened: @MainActor () -> Void = {}
 
   private let session = WCSession.default
-  /// Said before the link was open.
-  private var early: [WristSaying] = []
 
   func open() {
     session.delegate = self
@@ -41,20 +39,34 @@ final class WatchLink: NSObject, PhoneLink {
     }
   }
 
-  func leave(_ saying: WristSaying) async {
+  /// Before the link is open the system takes nothing. `opened` comes when it is, and then they are offered again.
+  func leave(_ saying: WristSaying) async -> Bool {
     guard session.activationState == .activated else {
-      early.append(saying)
-      return
+      session.activate()
+      return false
     }
-    guard let fields = try? WristWire.pack(saying) else { return }
+    guard let fields = try? WristWire.pack(saying) else { return false }
+    let left = transfers(of: saying.id)
+    if left.contains(where: { WristWire.open(WristSaying.self, $0.userInfo) == saying }) {
+      return true
+    }
+    for old in left { old.cancel() }
     session.transferUserInfo(fields)
+    return true
   }
 
-  private func isOpen(_ last: WristBook?) async {
+  func takeBack(_ id: UUID) async {
+    for old in transfers(of: id) { old.cancel() }
+  }
+
+  private func transfers(of id: UUID) -> [WCSessionUserInfoTransfer] {
+    session.outstandingUserInfoTransfers.filter {
+      WristWire.open(WristSaying.self, $0.userInfo)?.id == id
+    }
+  }
+
+  private func isOpen(_ last: WristBook?) {
     if let last { tells(last) }
-    let sayings = early
-    early = []
-    for saying in sayings { await leave(saying) }
     opened()
   }
 }
@@ -66,7 +78,7 @@ extension WatchLink: WCSessionDelegate {
   ) {
     guard state == .activated else { return }
     let last = WristWire.open(WristBook.self, session.receivedApplicationContext)
-    Task { @MainActor in await isOpen(last) }
+    Task { @MainActor in isOpen(last) }
   }
 
   nonisolated func session(

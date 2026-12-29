@@ -109,6 +109,14 @@ import XinuStore
     await later.close()
   }
 
+  /// A full disk is no reason not to send what the Mac would take.
+  @Test func aFullDiskHoldsUpNothingThatTheMacTakes() async throws {
+    let phone = try await pocketed()
+    shelf.state.withLock { $0.isFull = true }
+    #expect(await say(on: phone) == .sent(in: thread))
+    #expect(await daemon.messages.count == 1)
+  }
+
   @Test func whatCannotBeKeptIsSaidSo() async throws {
     let phone = try await pocketed()
     await daemon.turn { $0.unreachable = .hostSilent }
@@ -174,10 +182,24 @@ import XinuStore
       $0.cut()
     }
     try await eventually("no connection") { !workspace.link.isLive }
-    _ = try await phone.client.carry(
-      Client.message("Feed the cat", in: thread), id: id, by: .watch)
+    #expect(await say(on: phone) == .kept(in: thread), "nobody has it but this phone")
     #expect(
       try await workspace.store.outbox().map { $0.mutation.body["way"] } == [.string("watch")])
+    await workspace.close()
+  }
+
+  /// The app is open and connected, and the Mac says no.
+  @Test func whatTheMacRefusesIsNotCalledSent() async throws {
+    let phone = try await phone()
+    let workspace = try await phone.open()
+    try await read(workspace)
+    await phone.client.take(.active)
+    await daemon.turn {
+      $0.refusals["/threads/"] = ErrorBody(
+        code: .invalidArgument, message: "no", retryable: false)
+    }
+    #expect(await say(on: phone) == .notTaken)
+    #expect(try await workspace.store.outbox().map(\.state) == [.refused])
     await workspace.close()
   }
 

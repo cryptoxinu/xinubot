@@ -24,7 +24,7 @@ extension Client {
 
   static let passLimit: Duration = .seconds(15)
 
-  /// Returns false when it waits on the shelf.
+  /// Returns false when it waits on the shelf. Throws when it could neither be sent nor kept.
   func pass(
     _ mutation: Mutation, _ id: UUID, _ isKept: @escaping @MainActor () -> Void
   ) async throws -> Bool {
@@ -32,10 +32,11 @@ extension Client {
     else { throw KeyVaultError.noKeys }
     // First on the disk, then on its way: the system can end the app at any moment.
     let name = id.uuidString.lowercased()
-    try shelf.put(
-      JSONEncoder().encode(
-        Shelved(daemonPub: identity.daemonPub, at: now().millis, mutation: mutation)), as: name)
-    isKept()
+    let words = try JSONEncoder().encode(
+      Shelved(daemonPub: identity.daemonPub, at: now().millis, mutation: mutation))
+    // A full disk is no reason not to send it.
+    let isShelved = (try? shelf.put(words, as: name)) != nil
+    if isShelved { isKept() }
     let (method, path) = SyncEngine.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(name)
@@ -46,6 +47,7 @@ extension Client {
       }
     } catch {
       // Also what the Mac refused. The outbox hears the reason once more, and there the owner can read it.
+      guard isShelved else { throw error }
       return false
     }
     try? shelf.remove(name)
@@ -161,6 +163,8 @@ extension Client {
     case noTalk
     /// This device could neither send nor keep them.
     case notKept
+    /// The Mac did not take them. They are on this device, with the reason.
+    case notTaken
     case tooLong
     case unpaired
   }
@@ -172,10 +176,12 @@ extension Client {
     guard let identity = try? identities.identity(), identity.isBound else { return .unpaired }
     guard words.utf8.count < Workspace.largestMessage / 2 else { return .tooLong }
     guard let thread = await talk(with: bot, thread) else { return .noTalk }
-    guard let isSent = try? await carry(Self.message(words, in: thread), id: id, by: way) else {
-      return .notKept
+    switch try? await outcome(of: Self.message(words, in: thread), id: id, by: way) {
+    case .arrived: return .sent(in: thread)
+    case .waits: return .kept(in: thread)
+    case .refused: return .notTaken
+    case nil: return .notKept
     }
-    return isSent ? .sent(in: thread) : .kept(in: thread)
   }
 
   private func talk(with bot: Slug, _ named: ThreadId?) async -> ThreadId? {

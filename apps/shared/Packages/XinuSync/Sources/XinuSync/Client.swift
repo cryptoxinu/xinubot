@@ -335,6 +335,9 @@ public final class Client {
 
   // MARK: From a notice
 
+  /// Whether the owner wants words on the notices of this device.
+  public var showsWords: Bool { (try? identities.identity())?.previews == true }
+
   /// So long the system lets the app work after an answer on a notice.
   public static let answerLimit: Duration = .seconds(25)
   private static let sendLimit: Duration = .seconds(18)
@@ -350,12 +353,20 @@ public final class Client {
     _ mutation: Mutation, id: UUID = UUID(), by way: OutsideWay = .notice,
     isKept: @escaping @MainActor () -> Void = {}
   ) async throws -> Bool {
+    try await outcome(of: mutation, id: id, by: way, isKept: isKept) != .waits
+  }
+
+  /// The same, and what became of it.
+  func outcome(
+    of mutation: Mutation, id: UUID, by way: OutsideWay,
+    isKept: @escaping @MainActor () -> Void = {}
+  ) async throws -> Workspace.Outcome {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
     let mutation = mutation.said(at: now())
     if let workspace = present {
       return try await carry(mutation, id, way, over: workspace, isKept)
     }
-    var (wasRevoked, isSent, isInOutbox) = (false, false, false)
+    var (wasRevoked, isInOutbox, outcome) = (false, false, Workspace.Outcome.waits)
     let stands: @MainActor () -> Void = {
       isInOutbox = true
       isKept()
@@ -363,33 +374,37 @@ public final class Client {
     do {
       try await alone {
         if let workspace = self.present {
-          isSent = try await self.carry(mutation, id, way, over: workspace, stands)
+          outcome = try await self.carry(mutation, id, way, over: workspace, stands)
         } else {
-          (wasRevoked, isSent) = try await self.carryQuietly(
+          (wasRevoked, outcome) = try await self.carryQuietly(
             self.marked(mutation, by: way), id, stands)
         }
       }
     } catch  where platform.shelf != nil && !isInOutbox {
-      return try await pass(marked(mutation, by: way), id, isKept)
+      return try await pass(marked(mutation, by: way), id, isKept) ? .arrived : .waits
     }
     if wasRevoked { await wipe(revoked: true) }
-    return isSent
+    return outcome
   }
 
   private func carry(
     _ mutation: Mutation, _ id: UUID, _ way: OutsideWay, over workspace: Workspace,
     _ isKept: @MainActor () -> Void
-  ) async throws -> Bool {
+  ) async throws -> Workspace.Outcome {
     try await workspace.keep(
       marked(mutation, by: isBeforeOwner(workspace) ? nil : way), as: id)
     isKept()
-    // In front of the owner the app itself shows what waits.
-    guard isAway || resting === workspace else { return true }
+    guard isAway || resting === workspace else {
+      // In front of the owner the app itself shows what waits. Someone who looks at the Watch does not see that.
+      if way == .notice { return .arrived }
+      guard workspace.link.isLive else { return .waits }
+      return await workspace.outcome(of: id, within: Self.sendLimit)
+    }
     carrying += 1
     await workspace.resumeForAMoment()
-    let isSent = await workspace.sent(id, within: Self.sendLimit)
+    let outcome = await workspace.outcome(of: id, within: Self.sendLimit)
     await carried(over: workspace)
-    return isSent
+    return outcome
   }
 
   /// One of them has ended. The connection closes after the last, unless the owner is back.
@@ -407,15 +422,15 @@ public final class Client {
   /// Also returns whether the daemon ended this pairing meanwhile.
   private func carryQuietly(
     _ mutation: Mutation, _ id: UUID, _ isKept: @escaping @MainActor () -> Void
-  ) async throws -> (wasRevoked: Bool, isSent: Bool) {
-    var isSent = false
+  ) async throws -> (wasRevoked: Bool, outcome: Workspace.Outcome) {
+    var outcome = Workspace.Outcome.waits
     let wasRevoked = try await quietly { workspace in
       try await workspace.keep(mutation, as: id)
       isKept()
       await workspace.open(isInFront: false)
-      isSent = await workspace.sent(id, within: Self.sendLimit)
+      outcome = await workspace.outcome(of: id, within: Self.sendLimit)
     }
-    return (wasRevoked, isSent)
+    return (wasRevoked, outcome)
   }
 
   /// The system woke the app for a moment and nobody looks at it: after a push, for its refresh, or when an answer on a

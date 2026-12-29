@@ -86,21 +86,27 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
     let content = request.content
     // The box is opened again here. What stands beside it in the push is anybody's word.
     let push = try? reader.open(content.userInfo)
-    let own =
-      request.trigger is UNPushNotificationTrigger ? nil : LocalNotices.address(in: content)
+    let isPush = request.trigger is UNPushNotificationTrigger
+    let own = isPush ? nil : LocalNotices.address(in: content)
     await notices.carry(
       NoticeReply(
         notice: request.identifier, category: content.categoryIdentifier, action: action,
         text: (response as? UNTextInputNotificationResponse)?.userText,
         url: (push?.url).flatMap { URL(string: $0) } ?? own, actionId: push?.actionId,
-        title: content.title, body: content.body),
+        title: content.title, body: content.body,
+        unsent: isPush ? nil : LocalNotices.unsent(in: content)),
       atMost: Self.answerLimit)
   }
 
-  /// The app is in front and shows the same thing itself. Only a timer rings all the same: its view may be elsewhere.
+  /// The app is in front and shows the same thing itself. A timer rings all the same, as its view may be elsewhere, and so
+  /// does an answer that is nowhere but in its notice.
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
-    notification.request.identifier.hasPrefix(Notice.timers) ? [.banner, .list, .sound] : []
+    let request = notification.request
+    let isAnswer =
+      !(request.trigger is UNPushNotificationTrigger)
+      && LocalNotices.unsent(in: request.content) != nil
+    return request.identifier.hasPrefix(Notice.timers) || isAnswer ? [.banner, .list, .sound] : []
   }
 }

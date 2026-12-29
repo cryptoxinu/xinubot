@@ -24,7 +24,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
     model = WristModel(link: link, shelf: WatchShelf.standard, watch: WristCheck())
     super.init()
     link.tells = { [model] in model.take($0) }
-    link.opened = { [model] in Task { await model.refresh() } }
+    link.opened = { [model] in Task { await model.connected() } }
   }
 
   func applicationDidFinishLaunching() { link.open() }
