@@ -18,6 +18,8 @@ const PORTAL = 'https://developer.apple.com/account/resources';
 const NAMES = {
   phone: { name: 'Xinu Bot Phone', platform: 'IOS', end: 'phone' },
   notices: { name: 'Xinu Bot Notices', platform: 'IOS', end: 'phone.notices' },
+  share: { name: 'Xinu Bot Share', platform: 'IOS', end: 'phone.share' },
+  widgets: { name: 'Xinu Bot Widgets', platform: 'IOS', end: 'phone.widgets' },
   host: { name: 'Xinu Host', platform: 'MAC_OS', end: 'host' },
   client: { name: 'Xinu Bot Mac', platform: 'MAC_OS', end: 'client' },
 } as const;
@@ -353,9 +355,14 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
       needs: [HEALTH, TIME_SENSITIVE],
     }),
     notices: await profile(o, apple, { ...store, name: NAMES.notices.name, id: ids.notices }),
+    share: await profile(o, apple, { ...store, name: NAMES.share.name, id: ids.share }),
+    widgets: await profile(o, apple, { ...store, name: NAMES.widgets.name, id: ids.widgets }),
     host: await profile(o, apple, { ...direct, name: NAMES.host.name, id: ids.host }),
     client: await profile(o, apple, { ...direct, name: NAMES.client.name, id: ids.client }),
   };
+  // No key of Apple's interface makes the app group that these two share with the app. Until a person has made it, their
+  // profiles do not name it, and the variable XINU_SURFACES keeps both parts out of the build.
+  o.say('  Share menu and widgets: their profiles are made, and name no app group yet. Both stay off until then.');
   const [team, other] = [teamOf(phone.certificate), teamOf(host.certificate)];
   if (team === '' || team !== other) throw new Error('The two certificates do not name one team');
   const [ios, mac] = [phone, host].map((s) => packed(o.folder, s.certificate, s.request));
@@ -378,6 +385,7 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
       ...both,
       ...{ XINU_DISTRIBUTION: ios.file, XINU_DISTRIBUTION_PASSWORD: ios.password },
       ...{ XINU_PHONE_PROFILE: papers.phone, XINU_NOTICES_PROFILE: papers.notices },
+      ...{ XINU_SHARE_PROFILE: papers.share, XINU_WIDGETS_PROFILE: papers.widgets },
       ...{ XINU_STORE_KEY: pem, XINU_STORE_KEY_ID: id, XINU_STORE_ISSUER: issuer },
     },
     release: {

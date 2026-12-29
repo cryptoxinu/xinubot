@@ -5,15 +5,17 @@ The owner, or somebody who holds the phone, fills in a copy outside this reposit
 
 ## Before it
 
-The share menu, the widgets and followed tasks are in no build until the owner has made three things. The first two are made on
-Apple's page for identifiers and profiles, as no key of Apple's interface can make an app group:
+The share menu, the widgets and followed tasks are in no build until the owner has made an app group. `scripts/owner-setup.sh`
+registers the identifiers and makes a profile for each, but no key of Apple's interface can make the group itself, so those first
+profiles do not name it. Three steps are left, the first on Apple's page for identifiers:
 
 1. The app group `group.<prefix>`, given to the identifiers `<prefix>.phone`, `<prefix>.phone.share` and `<prefix>.phone.widgets`.
-2. The profiles of the last two, and that of the app made anew, as it now names the group.
-3. At GitHub the secrets `XINU_SHARE_PROFILE` and `XINU_WIDGETS_PROFILE`, the new `XINU_PHONE_PROFILE`, and then the variable
-   `XINU_SURFACES` with the value `YES`. For a build on the Mac both names go into `Identity.local.xcconfig`.
+2. The profiles of all three made anew, as they now name the group: Apple calls the old ones invalid. The renewal of
+   `scripts/owner-setup.sh` does it and hands in `XINU_PHONE_PROFILE`, `XINU_SHARE_PROFILE` and `XINU_WIDGETS_PROFILE`.
+3. At GitHub the variable `XINU_SURFACES` with the value `YES`. For a build on the Mac the names of the two profiles go into
+   `Identity.local.xcconfig`.
 
-`scripts/owner-setup.sh` does not do this yet. Without it only the tables of the pushes and the line about "near me" can be tried.
+Without them only the tables of the pushes and the line about "near me" can be tried.
 
 ## Pushes
 
