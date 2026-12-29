@@ -8,7 +8,7 @@ targets:
       properties:
         # `BringOver.isOn` reads this.
         XinuTakesLogins: true
-        NSUserActivityTypes: [ASCredentialExchangeActivityType]
+        NSUserActivityTypes: [ASCredentialExchangeActivity]
     entitlements:
       properties:
         com.apple.developer.authentication-services.autofill-credential-provider: true
