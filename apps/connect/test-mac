@@ -9,7 +9,9 @@ app="$dir/Xinu Connect.app"
 plutil -lint "$app/Contents/Info.plist"
 sed -n '/on performrequest(addressFrom/,/end performrequest/p' main.swift > "$dir/mail.applescript"
 osacompile -o "$dir/mail.scpt" "$dir/mail.applescript"
-[[ "$(printf '%s' '{}' | "$app/Contents/MacOS/XinuConnect")" == '{"error":true}' ]]
+[[ "$(printf '%s' '{}' | "$app/Contents/MacOS/XinuConnect")" == '{"error":"invalid"}' ]]
+cat Values.swift test-values.swift > "$dir/check.swift"
+xcrun swift "$dir/check.swift"
 mkdir -p "$dir/mock/tmp"
 HOME="$dir" ./link-chrome "$dir/mock" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 manifest="$dir/Library/Application Support/Google/Chrome/NativeMessagingHosts/org.xinu.tab.json"

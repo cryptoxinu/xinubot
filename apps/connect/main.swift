@@ -3,7 +3,6 @@ import Carbon
 
 // One call on standard input, one limited answer on standard output. No text is compiled as code.
 typealias Fields = [String: Any]
-enum Failure: Error { case invalid }
 func finish(_ fields: Fields) -> Never {
   let bytes = try? JSONSerialization.data(withJSONObject: fields)
   if let bytes, bytes.count < 1024 * 1024 {
@@ -29,7 +28,7 @@ func script(_ source: String, _ arguments: [NSAppleEventDescriptor]) throws
   event.setParam(list, forKeyword: AEKeyword(keyDirectObject))
   var error: NSDictionary?
   let result = script.executeAppleEvent(event, error: &error)
-  guard error == nil else { throw Failure.invalid }
+  if let error { throw Failure.script(error["NSAppleScriptErrorNumber"] as? Int) }
   return result
 }
 
@@ -50,8 +49,11 @@ func things(_ input: Fields) throws -> Fields {
         end if
         set output to {}
         repeat with candidate in matchesFound
-          set end of output to {id of candidate, name of candidate, notes of candidate, (status of candidate as string)}
-          if (count of output) is 50 then exit repeat
+          set dueDay to due date of candidate
+          set dayParts to {}
+          if dueDay is not missing value then set dayParts to {year of dueDay, (month of dueDay as integer), day of dueDay}
+          set end of output to {id of candidate, name of candidate, notes of candidate, (status of candidate as string), dayParts}
+          if (count of output) is 51 then exit repeat
         end repeat
         return output
       end tell
@@ -59,17 +61,19 @@ func things(_ input: Fields) throws -> Fields {
     """, [.init(boolean: check), .init(string: id), .init(string: query)])
   if check { return ["available": true] }
   var items: [[String: String]] = []
-  for index in 0..<found.numberOfItems {
+  for index in 0..<min(50, found.numberOfItems) {
     guard let row = found.atIndex(index + 1), let key = row.atIndex(1)?.stringValue else {
       throw Failure.invalid
     }
-    items.append([
+    var item = [
       "id": key, "title": row.atIndex(2)?.stringValue ?? "",
-      "text": String((row.atIndex(3)?.stringValue ?? "").prefix(16000)),
+      "text": row.atIndex(3)?.stringValue ?? "",
       "status": row.atIndex(4)?.stringValue ?? "",
-    ])
+    ]
+    item["deadline"] = deadlineText(row.atIndex(5))
+    items.append(item)
   }
-  return ["items": items]
+  return ["items": items, "truncated": found.numberOfItems > 50]
 }
 
 func mail(_ input: Fields) throws -> Fields {
@@ -107,7 +111,7 @@ func mail(_ input: Fields) throws -> Fields {
         repeat with acct in accounts
           if enabled of acct and (email addresses of acct contains addressFrom) then set end of choices to contents of acct
         end repeat
-        if (count of choices) is not 1 then error "Choose one account"
+        if (count of choices) is not 1 then error "Choose one account" number -27001
         if original is "" then
           set msg to make new outgoing message with properties {visible:false, sender:addressFrom}
         else
@@ -119,7 +123,7 @@ func mail(_ input: Fields) throws -> Fields {
               exit repeat
             end if
           end repeat
-          if sourceMessage is missing value then error "Open the original in Mail"
+          if sourceMessage is missing value then error "Open the original in Mail" number -27002
           set msg to reply sourceMessage without opening window
           tell msg
             delete every to recipient
@@ -145,7 +149,7 @@ func mail(_ input: Fields) throws -> Fields {
             tell content to make new attachment with properties {file name:doc} at after the last paragraph
           end repeat
         end tell
-        if (extract address from (sender of msg)) is not addressFrom then error "Choose the sending address"
+        if (extract address from (sender of msg)) is not addressFrom then error "Choose the sending address" number -27001
         save msg
         return true
       end tell
@@ -166,6 +170,8 @@ final class Callback: NSObject, NSApplicationDelegate {
   func application(_ application: NSApplication, open urls: [URL]) {
     for url in urls {
       guard url.scheme == "xinu-connect", url.host == nonce else { continue }
+      if url.path == "/update-rejected" { finish(["error": Failure.updateRejected.rawValue]) }
+      if url.path == "/cancel" { finish(["error": Failure.cancelled.rawValue]) }
       guard url.path == "/ok", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
       else { finish(["error": true]) }
       var result: Fields = ["done": true]
@@ -176,6 +182,7 @@ final class Callback: NSObject, NSApplicationDelegate {
           guard let rows = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [Any]
           else { finish(["error": true]) }
           result[item.name] = Array(rows.prefix(50))
+          if rows.count > 50 { result["truncated"] = true }
         } else {
           result[item.name] = value
         }
@@ -199,14 +206,17 @@ final class Callback: NSObject, NSApplicationDelegate {
         == Bundle.main.bundleURL.resolvingSymlinksInPath()
     else { throw Failure.invalid }
     let app = URL(fileURLWithPath: bear ? "/Applications/Bear.app" : "/Applications/Things3.app")
-    let callbacks = ["x-success": "/ok", "x-error": "/error", "x-cancel": "/cancel"]
+    let callbacks = [
+      "x-success": "/ok", "x-error": c.path == "/update" ? "/update-rejected" : "/error",
+      "x-cancel": "/cancel",
+    ]
     c.queryItems =
       (c.queryItems ?? []) + callbacks.map { URLQueryItem(name: $0.key, value: back + $0.value) }
     guard let url = c.url else { throw Failure.invalid }
     let config = NSWorkspace.OpenConfiguration()
     config.activates = false
     workspace.open([url], withApplicationAt: app, configuration: config) { _, error in
-      if error != nil { finish(["error": true]) }
+      if error != nil { finish(["error": Failure.unavailable.rawValue]) }
     }
   }
 }
@@ -228,4 +238,6 @@ do {
     withExtendedLifetime(callback) { app.run() }
   default: throw Failure.invalid
   }
-} catch { finish(["error": true]) }
+} catch let error as Failure { finish(["error": error.rawValue]) } catch {
+  finish(["error": Failure.invalid.rawValue])
+}
