@@ -51,6 +51,13 @@ import Testing
   var shows: String? = FakeMachine.value
   /// What the host wrote there, whether it was understood or not.
   private(set) var written: [String] = []
+  private var requests: [(InsideAsk, LineChannel)] = []
+
+  /// Taking and giving back the Mac also open connections. Only the request identifies its line.
+  func lines(for ask: InsideAsk) -> [LineChannel] {
+    requests.compactMap { $0.0 == ask ? $0.1 : nil }
+  }
+
   /// Before a connection there stands.
   var whileCalling: (@MainActor () async -> Void)?
   var hasScreen = true
@@ -71,8 +78,9 @@ import Testing
     Task {
       for await data in line.lines {
         written.append(String(decoding: data, as: UTF8.self))
-        guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data),
-          let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
+        guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data) else { continue }
+        requests.append((ask, line))
+        guard let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
         else { continue }
         line.send(answer)
       }

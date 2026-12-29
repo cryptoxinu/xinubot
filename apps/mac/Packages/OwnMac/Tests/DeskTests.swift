@@ -50,8 +50,26 @@ import Testing
 
   var screen: FakeScreen? { machine.screens.last }
 
-  func ask(_ ask: DeskAsk) async -> DeskAnswer {
-    await withCheckedContinuation { one in desk.take(ask) { one.resume(returning: $0) } }
+  func ask(_ ask: DeskAsk, at location: SourceLocation = #_sourceLocation) async -> DeskAnswer {
+    // A deadline on the test clock cannot free a test that forgot to move it.
+    let (answers, reply) = AsyncStream.makeStream(of: DeskAnswer.self)
+    let limit = Task {
+      try await Task.sleep(for: .seconds(10))
+      reply.finish()
+    }
+    defer { limit.cancel() }
+    desk.take(ask) {
+      reply.yield($0)
+      reply.finish()
+    }
+    var next = answers.makeAsyncIterator()
+    guard let answer = await next.next() else {
+      Issue.record("No answer to \(ask)", sourceLocation: location)
+      desk.rest()
+      clock.advance(GuestDesk.insideWithin)
+      return .refused(.timeout)
+    }
+    return answer
   }
   func show(_ number: Int = 1, edge: Int = 1280, fps: Double = 10) async -> DeskAnswer {
     await ask(.show(ScreenLook(number: number, maxEdge: edge, fps: fps, kbps: 100_000)))
@@ -256,7 +274,7 @@ private func size(of jpeg: Data) -> CGSize? {
   }
 
   /// The end of the connection is what stops the one who types inside.
-  @Test func whoeverTakesTheHandsAwayEndsTheTypingInside() async {
+  @Test func whoeverTakesTheHandsAwayEndsTheTypingInside() async throws {
     let desk = lab.desk!
     let ways: [(String, @MainActor () -> Void)] = [
       ("a release", { desk.take(.releaseAll) { _ in } }),
@@ -264,15 +282,17 @@ private func size(of jpeg: Data) -> CGSize? {
       ("a hand-back", { desk.take(.freeze(gen: 2, isFrozen: false)) { _ in } }),
       ("a rest", { desk.rest() }),
     ]
-    lab.machine.inside = { _ in nil }
+    lab.machine.inside = { if case .taken = $0 { .done } else { nil } }
+    let typing = InsideAsk.type("Grüße")
     for (index, (name, end)) in ways.enumerated() {
       #expect(await lab.ask(.touch(.key(code: "MetaLeft", isDown: true))) == .done)
       let text = Task { await lab.ask(.touch(.text("Grüße"))) }
-      await lab.eventually { lab.machine.written.count == index + 1 }
+      await lab.eventually { lab.machine.lines(for: typing).count == index + 1 }
+      let line = try #require(lab.machine.lines(for: typing).last)
       #expect(lab.screen?.steps.last == .modifier(55, []), "nothing is held while it types")
       end()
       #expect(await text.value == .refused(.conflict), "\(name)")
-      await lab.eventually { lab.machine.desks[index].ended != nil }
+      await lab.eventually { line.ended != nil }
     }
   }
 
@@ -392,13 +412,17 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(await lab.ask(.inside(.left)) == .says(.left(isSecret: false, hasOwnerApps: nil)))
     #expect(await lab.ask(.inside(.note)) == .refused(.failed), "that is no answer to it")
     lab.machine.inside = { _ in nil }
+    let before = lab.machine.lines(for: .left).count
     let silent = Task { await lab.ask(.inside(.left)) }
-    await lab.eventually { lab.clock.waits(GuestDesk.insideWithin) }
+    // The connection and hello have the same timeout as the request.
+    await lab.eventually {
+      lab.machine.lines(for: .left).count > before && lab.clock.waits(GuestDesk.insideWithin)
+    }
     lab.clock.advance(GuestDesk.insideWithin)
     #expect(await silent.value == .refused(.timeout))
   }
 
-  @Test func aFileGoesInPiecesAndATakeCutsIt() async {
+  @Test func aFileGoesInPiecesAndATakeCutsIt() async throws {
     let left = Kept([Data([1]), Data([2])])
     lab.machine.inside = {
       switch $0 {
@@ -416,22 +440,30 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(await lab.ask(next) == .refused(.conflict), "it is over")
 
     // Nobody answers for the next piece, and the owner takes the Mac meanwhile.
-    lab.machine.inside = { if case .lay = $0 { .done } else { nil } }
+    lab.machine.inside = {
+      switch $0 {
+      case .lay, .taken: .done
+      default: nil
+      }
+    }
     let lay = InsideAsk.lay(name: "b", bytes: 2, sha256: "x")
     #expect(await lab.ask(.file(number: 5, ask: lay)) == .done)
+    let first = try #require(lab.machine.lines(for: lay).last)
     let piece = Task { await lab.ask(.file(number: 5, ask: .piece(Data([1]), isLast: false))) }
     await lab.eventually { lab.clock.waits(GuestDesk.insideWithin) }
     #expect(await lab.ask(.freeze(gen: 3, isFrozen: true)) == .done)
     #expect(await piece.value == .refused(.conflict))
-    await lab.eventually { lab.machine.desks[1].ended != nil }
+    await lab.eventually { first.ended != nil }
     #expect(await lab.ask(.file(number: 6, ask: lay)) == .refused(.conflict))
     // A word of before the take that came late lets nothing go.
     #expect(await lab.ask(.freeze(gen: 2, isFrozen: false)) == .refused(.conflict))
     #expect(await lab.ask(.file(number: 6, ask: lay)) == .refused(.conflict))
     for _ in 0..<2 { #expect(await lab.ask(.freeze(gen: 3, isFrozen: false)) == .done) }
     #expect(await lab.ask(.file(number: 6, ask: lay)) == .done)
+    let second = try #require(lab.machine.lines(for: lay).last)
+    #expect(first !== second)
     #expect(await lab.ask(.dropFile(number: 6)) == .done)
-    await lab.eventually { lab.machine.desks[2].ended != nil }
+    await lab.eventually { second.ended != nil }
   }
 
   @Test func aRestLetsGoOfEverything() async {
@@ -467,7 +499,10 @@ private func size(of jpeg: Data) -> CGSize? {
       $0 == .aim(sight: 1, ref: 3)
         ? .aimed(InsideAim(element: now, app: "Notes", window: "Letter")) : nil
     }
-    let done = await lab.ask(.bot(gen: 0, ask: .act(press("Save"))))
+    let answer = Kept<DeskAnswer?>(nil)
+    lab.desk.take(.bot(gen: 0, ask: .act(press("Save")))) { answer.value = $0 }
+    await lab.inTime { answer.value != nil }
+    let done = answer.value
     #expect(done == .says(.aimed(InsideAim(element: now, app: "Notes", window: "Letter"))))
     let at = ScreenPoint(x: 130, y: 50)
     #expect(
@@ -484,6 +519,26 @@ private func size(of jpeg: Data) -> CGSize? {
     lab.machine.inside = { _ in .aimed(InsideAim(element: nil, app: "Notes", window: "Letter")) }
     #expect(await lab.ask(.bot(gen: 0, ask: .act(press("Save")))) == .refused(.conflict))
     #expect(lab.screen?.steps.isEmpty != false)
+  }
+
+  @Test func aTakeBetweenPressAndReleaseLiftsTheButtonOnce() async {
+    let now = button("Save")
+    lab.machine.inside = {
+      if case .taken = $0 { return .done }
+      return .aimed(InsideAim(element: now, app: "Notes", window: "Letter"))
+    }
+    let click = Task { await lab.ask(.bot(gen: 0, ask: .act(press("Save")))) }
+    await lab.eventually { lab.clock.waits(GuestDesk.touchPause) }
+    let at = ScreenPoint(x: 130, y: 50)
+    #expect(lab.screen?.steps.last == .button(.left, isDown: true, at))
+    #expect(await lab.ask(.freeze(gen: 1, isFrozen: true)) == .done)
+    lab.clock.advance(GuestDesk.touchPause)
+    #expect(await click.value == .refused(.conflict))
+    #expect(
+      lab.screen?.steps == [
+        .move(at, holding: nil), .button(.left, isDown: true, at),
+        .button(.left, isDown: false, at),
+      ])
   }
 
   @Test func aPasswordIsNeverTypedByTheBot() async {

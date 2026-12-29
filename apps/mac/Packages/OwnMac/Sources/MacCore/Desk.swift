@@ -207,8 +207,9 @@ public enum InsideSays: Codable, Equatable, Sendable {
       (.taken, .done), (.launch, .done):
       true
     case (.sight, .sight(let sight)): Self.isMeasured(sight)
-    case (.aim, .aimed(let aim)): aim.element.map(Self.isMeasured) ?? false
-    case (.under, .aimed(let aim)): aim.element.map(Self.isMeasured) ?? true
+    // A missing named element is a stale target. GuestDesk rejects the step as a conflict.
+    case (.aim, .aimed(let aim)), (.under, .aimed(let aim)):
+      aim.element.map(Self.isMeasured) ?? true
     case (.programs, .programs(let all)):
       all.count <= InsideSight.mostPrograms
         && all.allSatisfy { Self.isName($0.id) && Self.isName($0.name) }

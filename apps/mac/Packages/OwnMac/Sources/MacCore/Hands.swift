@@ -276,7 +276,8 @@ extension BotAct {
     switch doing {
     case .click(let button, let count):
       guard (1...3).contains(count) else { throw .invalid }
-      return [move] + (0..<count).flatMap { _ in press(button, place) }
+      // A button down already moves to its point before pressing.
+      return (0..<count).flatMap { _ in press(button, place) }
     case .hover: return [move]
     case .scroll(let dx, let dy): return [.scroll(x: place.x, y: place.y, dx: dx, dy: dy)]
     case .drag(let toX, let toY):
