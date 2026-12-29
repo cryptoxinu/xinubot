@@ -99,28 +99,30 @@ test('alarm.unordered: a routine sets one when the owner signed the version in f
   const x = await wholeDaemon(t, () => turns.shift()?.(), { tools: [page()] });
   assert.equal(await x.host.need('scheduler'), 'ready');
   const app = automationApp(x.phone);
-  await app.on(automation({ prompt: 'Look after the house.', why: WHY, tools: ['schedule', 'page'] }));
   const set = () => x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length;
-  const allowedBy = (why: string): void =>
-    void x.store.tx((tx) =>
-      tx.prepare("UPDATE automations SET authority = ? WHERE slug = 'shop'").run([why]),
+  // A prompt runs once a day. Each case needs its own routine.
+  const works = async (slug: string, text: string, why?: string): Promise<string> => {
+    await app.on(
+      automation({ slug, prompt: 'Look after the house.', why: WHY, tools: ['schedule', 'page'] }),
     );
-  const signed = String(x.rows("SELECT authority FROM automations WHERE slug = 'shop'")[0]?.['authority']);
-  /** While it sets the reminder, this is why it may work. */
-  const works = async (text: string, why = signed): Promise<string> => {
+    const signed = String(x.rows('SELECT authority FROM automations WHERE slug = ?', slug)[0]?.['authority']);
+    const allowedBy = (authority: string): void =>
+      void x.store.tx((tx) =>
+        tx.prepare('UPDATE automations SET authority = ? WHERE slug = ?').run([authority, slug]),
+      );
     const before = set();
     turns.push(
       readsPage,
       () => {
-        allowedBy(why);
+        if (why !== undefined) allowedBy(why);
         return remind(text);
       },
       () => {
-        allowedBy(signed);
+        if (why !== undefined) allowedBy(signed);
         return says('Done.');
       },
     );
-    await app.run('shop');
+    await app.run(slug);
     const isWorking = (): boolean =>
       x.rows("SELECT 1 FROM runs WHERE state IN ('queued', 'running')").length > 0;
     await until('it is over', () => !isWorking() && turns.length === 0 && set() > before, 60_000).catch(() =>
@@ -129,9 +131,9 @@ test('alarm.unordered: a routine sets one when the owner signed the version in f
     return x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '';
   };
   // It is their first one, and switches them on.
-  assert.match(await works('Leave for the train'), /The alarm is not yet on/);
+  assert.match(await works('train', 'Leave for the train'), /The alarm is not yet on/);
   for (const why of [{ by: 'free' }, { by: 'mandate', mandateId: 'mnd_1', grantId: 'grn_1' }]) {
-    const said = await works(`Renew your pass, ${why.by}`, JSON.stringify(why));
+    const said = await works(why.by, `Renew your pass, ${why.by}`, JSON.stringify(why));
     assert.match(said, /usual reminder, as this work was not ordered/);
   }
 });

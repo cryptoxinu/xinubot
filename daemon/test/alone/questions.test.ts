@@ -7,13 +7,13 @@ import type { Versions } from '../../src/scheduler/versions.ts';
 import { FOR_ANSWER } from '../../src/tools/cards/answer-time.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation, every } from '../support/automations.ts';
-import { calls, says, textOf } from '../support/loop-lab.ts';
+import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { Feed } from '../support/triggers-lab.ts';
-import { type Alone, HOUR, alone } from './lab.ts';
+import { type Alone, alone } from './lab.ts';
 
 // What a routine asks while the app is closed (R-707): nothing of it is lost because there is more of it, many make one sound,
 // and a question ends with the work that it was asked for.
@@ -23,13 +23,17 @@ const shop = (o: Partial<Automation> = {}): Automation =>
   automation({ prompt: 'Look at the shop.', why: WHY, trigger: every('0 9 * * *'), ...o });
 const asks = (prompt: string, more: Record<string, Json> = {}): Turn =>
   calls({ name: 'ask_owner', args: { op: 'ask', prompt, ...more } });
-const isAnswered = (seen: Seen): boolean => /status\W+answered/.test(textOf(seen));
-const isNotAsked = (seen: Seen): boolean => textOf(seen).includes('not_asked');
-const begins = (seen: Seen): boolean => !seen.blocks.some((b) => b.type === 'tool_result');
+const result = (seen: Seen): string => seen.blocks.findLast((b) => b.type === 'tool_result')?.body ?? '';
+const show = (markdown: string): Turn => calls({ name: 'send_card', args: { op: 'text', markdown } });
+// An unattended run delivers its answer on a card, even when the owner has just answered its question.
+const shown = (x: Alone, id: string) =>
+  x.d
+    .rows("SELECT body ->> 'markdown' AS text FROM cards WHERE run_id = ? AND kind = 'text'", id)
+    .map((c) => c['text']);
 
 function desk(x: Alone) {
   const { d } = x;
-  const runs = () => d.rows("SELECT id, state, needs FROM runs WHERE source = 'automation' ORDER BY id");
+  const runs = () => d.rows("SELECT id, state, needs FROM runs WHERE source = 'automation' ORDER BY rowid");
   const open = (kind: string) =>
     d.rows('SELECT id, run_id, body FROM cards WHERE kind = ? AND state = ? ORDER BY rowid', kind, 'open');
   /** The run that this begins rests in this state. */
@@ -75,7 +79,14 @@ test('alone.side_by_side: another question stands beside the first, only the sam
         effect: 'internal_write',
         does: (_, ctx) => {
           const body = {
-            ...{ findId: 'fnd_1', request: 'the plan', for: 'work', candidates: [], more: 0, looked: [] },
+            ...{
+              findId: 'fpk_01JZ0000000000000000000001',
+              request: 'the plan',
+              for: 'work',
+              candidates: [],
+              more: 0,
+              looked: [],
+            },
             waits: true,
           };
           ctx.cards.create('files', body);
@@ -88,8 +99,10 @@ test('alone.side_by_side: another question stands beside the first, only the sam
   const x = await alone(
     t,
     (seen) => {
-      if (isAnswered(seen)) return says(textOf(seen).includes('The market') ? 'From the market.' : 'Hm.');
-      if (!begins(seen)) return says('Done.');
+      const last = result(seen);
+      if (/status\W+answered/.test(last))
+        return show(last.includes('The market') ? 'From the market.' : 'Hm.');
+      if (last) return says('Done.');
       return ++day === 1
         ? asks('Which shop?', { options: ['The market', 'The mill'] })
         : calls({ name: 'box', args: { op: 'find' } });
@@ -113,10 +126,7 @@ test('alone.side_by_side: another question stands beside the first, only the sam
   assert.equal(asked?.['run_id'], first);
   await x.d.phone.answer(String(asked?.['id']), { option: 'The market' });
   assert.equal(await x.d.settled(first, 'needs_owner'), 'succeeded', x.why());
-  assert.match(
-    JSON.stringify(x.d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", first)),
-    /From the market\./,
-  );
+  assert.deepEqual(shown(x, first), ['From the market.']);
 });
 
 test('alone.many_questions: of two dozen mails each keeps its question, also over a restart, and the phone hears two sounds', async (t) => {
@@ -124,14 +134,13 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
   let n = 0;
   const x = await alone(
     t,
-    (seen) =>
-      isAnswered(seen)
-        ? says(/text\W+For (\d+)/.exec(textOf(seen))?.[0] ?? 'Hm.')
-        : begins(seen)
-          ? asks(`What for ${++n}?`)
-          : isNotAsked(seen)
-            ? asks(`What for ${n}?`, { another: true })
-            : says('Done.'),
+    (seen) => {
+      const last = result(seen);
+      if (!last) return asks(`What for ${++n}?`);
+      if (/status\W+answered/.test(last)) return show(/For \d+/.exec(last)?.[0] ?? 'Hm.');
+      if (last.includes('not_asked')) return asks(`What for ${n}?`, { another: true });
+      return says('Done.');
+    },
     { rules: () => registerTriggerSource('registered:places', new Feed()) },
   );
   const { d } = x;
@@ -170,10 +179,7 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
     const card = later.open('question').find((c) => c['run_id'] === id);
     await x.d.phone.answer(String(card?.['id']), { text: `For ${k}` });
     assert.equal(await x.d.settled(id, 'needs_owner'), 'succeeded', x.why());
-    const said = JSON.stringify(
-      x.d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", id),
-    );
-    assert.match(said, new RegExp(`For ${k}\\b`));
+    assert.deepEqual(shown(x, id), [`For ${k}`]);
   }
   await until('it says how many are left', () =>
     later
@@ -187,21 +193,25 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
 
 test('alone.outdated: a question ends with the work it was asked for, one line says so, and another time of it changes nothing', async (t) => {
   let n = 0;
-  const x = await alone(t, (seen) => (begins(seen) ? asks(`Which shop, ${++n}?`) : says('Done.')));
+  const x = await alone(t, (seen) => {
+    const last = result(seen);
+    if (!last) return asks(`Which shop, ${++n}?`);
+    if (last.includes('not_asked')) return show('The shop is still open.');
+    return says('Done.');
+  });
   const { d } = x;
   const app = automationApp(d.phone);
   const at = desk(x);
   await app.on(shop());
   const first = await at.comes('needs_owner');
-  const atTen = { trigger: every('0 10 * * *') };
-  await app.on(shop({ ...atTen, budget: { perRunMicro: 90_000, perDayMicro: 90_000 } }));
-  // It has worked on this day.
-  await d.waited(2 * HOUR);
+  // An earlier hour puts the next firing on the next day.
+  const atEight = { trigger: every('0 8 * * *') };
+  await app.on(shop({ ...atEight, budget: { perRunMicro: 90_000, perDayMicro: 90_000 } }));
   const second = await at.comes('succeeded');
   assert.equal(x.run(first).state, 'needs_owner', 'the same work at another time');
   assert.notEqual(second, first);
 
-  await app.on(shop({ ...atTen, prompt: 'Look at the garden.' }));
+  await app.on(shop({ ...atEight, prompt: 'Look at the garden.' }));
   await until('it is closed', () => x.run(first).state === 'cancelled').catch(() => assert.fail(x.why()));
   assert.deepEqual([x.run(first).reason, at.open('question').length], ['outdated', 0]);
   assert.equal(at.lines('automation_outdated').length, 1);
@@ -221,7 +231,7 @@ test('alone.outdated: a question ends with the work it was asked for, one line s
   );
 
   // One of the same name is another one, and asks for itself.
-  await app.on(shop({ ...atTen, prompt: 'Look at the garden.' }));
+  await app.on(shop({ ...atEight, prompt: 'Look at the garden.' }));
   const fourth = await at.comes('needs_owner');
   assert.equal(at.open('question')[0]?.['run_id'], fourth);
   assert.equal(at.lines('automation_outdated').length, 2);
