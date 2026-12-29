@@ -25,6 +25,8 @@ const POST: Turn = {
 test('file hold: an update waits for a running file up to the same two minutes as for a run', async (t) => {
   const u = await updating(t, []);
   const { d } = u;
+  // Finish startup recovery before the clock jump can make it take this job for an abandoned one.
+  assert.equal(await d.host.need('file-jobs'), 'ready');
   await fileWork(d);
   let backed = false;
   let pausedAt = -1;
@@ -37,9 +39,10 @@ test('file hold: an update waits for a running file up to the same two minutes a
   await until('the backup ends', () => backed);
   const start = d.host.clock.elapsed();
   await d.waited(60_000);
-  assert.equal(pausedAt, -1);
+  const halfway = { pausedAt, state: d.rows('SELECT state FROM file_jobs')[0]?.['state'] };
   await d.waited(61_000);
   await u.asksToInstall();
+  assert.deepEqual(halfway, { pausedAt: -1, state: 'running' });
   assert.ok(pausedAt - start >= 120_000);
 });
 
