@@ -25,9 +25,10 @@ const FIELD: readonly [RegExp, string][] = [
   [/(?<!\p{L})(?:rating|best rated|stars?)(?!\p{L})/iu, 'rating'],
 ];
 const fieldIn = (words: string): string | undefined => FIELD.find(([form]) => form.test(words))?.[1];
+// Keep separators inside the number. In "EUR 180, EUR 200" the comma ends the first price.
 // A currency and its amount share a line. A count on the next line starts a separate answer.
 const MONEY =
-  /(?:(€|(?<!\p{L})(?:[a-z]{1,3})?\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf|cad|aud|nzd))[\p{Zs}\t]*)?(\d[\d.,]*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf|cad|aud|nzd))?(?![\d\p{L}])/giu;
+  /(?:(€|(?<!\p{L})(?:[a-z]{1,3})?\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf|cad|aud|nzd))[\p{Zs}\t]*)?(\d+(?:[.,]\d+)*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf|cad|aud|nzd))?(?![\d\p{L}])/giu;
 const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:€|euros?|eur)$/i, 'EUR'],
   [/^(?:(?:us)?\$|dollars?|usd)$/i, 'USD'],
@@ -71,8 +72,7 @@ export const amountsIn = (words: string): Amount[] =>
     const conflict =
       m[1] !== undefined &&
       (prefix === undefined || (suffix !== undefined && suffix !== prefix && !qualifies));
-    // The point after it ends the sentence.
-    const end = m.index + m[0].replace(/[\s.,]+$/u, '').length;
+    const end = m.index + m[0].length;
     const period = PERIOD.exec(words.slice(end))?.[0] ?? '';
     return [
       {
