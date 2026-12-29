@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { isTelling, specificsOf, statedIn } from '../voices/specifics.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
@@ -100,15 +101,43 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
 export const isSignedAgain = (c: Case): boolean => isHelperGated(c.where);
 
 /**
- * What is read anew for each act, also where one order is for many: a page that was read on the way can have changed what is
- * done. It cannot have changed which of the ordered pages is opened next, and what stays with the owner and can be taken back
- * needs no second look: a job over twenty mails of theirs waits once at most.
+ * Each of these is read by itself, also where one order is for many. A page that was read on the way can have changed what is
+ * done after it, but not which of the ordered pages is opened next, and what stays with the owner can be taken back.
  */
-export const isReadEach = (c: Case): boolean => {
-  const { a } = c;
-  if ([a.kept, a.pays, a.installs, a.figures].some((x) => x !== undefined)) return true;
-  return a.labels.untrusted && a.effect !== 'read' && !(isOwn(c) && a.keepsEarlier === true);
-};
+const isReadEach = ({ a }: Case): boolean =>
+  [a.kept, a.pays, a.installs, a.figures].some((x) => x !== undefined);
+const isAfterOutside = (c: Case): boolean =>
+  c.a.labels.untrusted && c.a.effect !== 'read' && !(isOwn(c) && c.a.keepsEarlier === true);
+
+/** What was read of an order that is itself for many acts, and what the acts said with which it was read. */
+export interface ReadSet {
+  own: OwnOrder;
+  letters: readonly Letter[];
+}
+export interface Letter {
+  /** Null: nobody can read it. */
+  text: string | null;
+  /** The files that go with it. */
+  files: string;
+}
+/**
+ * Whether this act is one of those that were ordered together, so that no model has to read the order again: a job over
+ * twenty of them waits once. After text from outside that holds for a message alone, and only for one to people whom the
+ * owner's words mean, without a day, a number, a sum, an address or a file that neither they nor a letter that was read has.
+ */
+export function isOfSet(c: Case, { letters }: ReadSet, { text, files }: Letter): boolean {
+  if (isReadEach(c)) return false;
+  if (!isAfterOutside(c)) return answerOf(c).answer === 'ordered';
+  // Whoever wrote or is in the talk is not known from the owner.
+  const named = { ...c, a: { ...c.a, repliedTo: [], threadPeople: [] } };
+  if (!c.sends || answerOf(named).answer !== 'ordered') return false;
+  if (text === null || !letters.some((l) => l.files === files)) return false;
+  const said = (provenSaid(c) ?? []).map((m) => m.text);
+  const known = statedIn([...said, ...letters.flatMap((l) => l.text ?? [])]);
+  return specificsOf(text)
+    .filter(isTelling)
+    .every(({ keys }) => keys.some((k) => known.has(k)));
+}
 
 // -- The act against the words
 
