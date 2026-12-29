@@ -187,6 +187,57 @@ private let route = "/threads/\(thread)/messages"
 
   // MARK: Closed again
 
+  /// Only the open app can prove what the owner typed. The daemon checks the card, the operation and the whole answer.
+  @Test(arguments: ["open", "closed", "off", "forgotten", "option"])
+  func aCardReplyUsesOnlyTheCurrentOpeningForTypedWords(_ state: String) async throws {
+    let device = try await phone(state == "off" ? nil : on) { $0.isOn = state != "off" }
+    let card = "crd_1"
+    let path = "/cards/\(card)/answer"
+    await daemon.add(
+      card: CardRecord(
+        id: card, threadId: thread, state: .open, createdBy: .engine,
+        body: .question(
+          QuestionCard(prompt: "Who is writing?", options: ["Take over"], allowFreeText: true))))
+    let workspace = try await device.open()
+    if state != "off" {
+      try await eventually("opened") { await daemon.lock?.openings == 1 }
+    }
+    if state == "closed" { device.client.lock.close() }
+    if state == "forgotten" { await daemon.turn { $0.lock?.sessions = [:] } }
+    let answer =
+      state == "option"
+      ? JSONValue.object(["option": .string("Take over")])
+      : JSONValue.object(["text": .string("I am here.")])
+    let op = try await workspace.outbox.enqueue(
+      Mutation(
+        kind: .answer, route: "POST \(path)", body: ["answer": answer], threadId: thread,
+        cardId: card))
+    try await eventually("the answer arrived") {
+      await daemon.cards.first { $0.id == card }?.state == .resolved
+    }
+    let sent = try await daemon.seen.filter { $0.path == path }.map {
+      try JSONDecoder().decode(CardAnswerRequest.self, from: $0.body)
+    }
+    #expect(sent.count == (state == "forgotten" ? 2 : 1))
+    #expect(sent.allSatisfy { $0.clientOpId == op.uuidString.lowercased() && $0.answer == answer })
+    #expect((sent.first?.session != nil) == (state == "open" || state == "forgotten"))
+    #expect((sent.last?.session != nil) == (state == "open"))
+    #expect(faces(device).count == (state == "off" ? 0 : 1))
+    await workspace.close()
+  }
+
+  @Test func aWatchMessageNeverBorrowsThePhonesOpening() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    try await workspace.send(
+      [.text(TextBlock(text: "lamp on", inputKind: .spoken))], in: thread, way: .watch)
+    try await arrives(["lamp on"], workspace)
+    #expect(await proofs == ["closed:watch"])
+    #expect(faces(device).count == 1)
+    await workspace.close()
+  }
+
   @Test(arguments: [SessionEvent.sleep, .locked]) func whoPutsItAwayClosesIt(event: SessionEvent)
     async throws
   {

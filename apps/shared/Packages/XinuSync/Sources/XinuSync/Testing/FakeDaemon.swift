@@ -1266,6 +1266,12 @@
         return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        if case .question = card.body, fields["session"] != nil {
+          let reply = try read(CardAnswerRequest.self, body)
+          if let proof = reply.session {
+            try check(proof, op: op, thread: card.id, words: reply.answer, device)
+          }
+        }
         if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
         if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],

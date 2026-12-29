@@ -228,7 +228,7 @@ public final class Workspace {
       identity.gaveSecret == true
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
-    outbox = StoreOutbox(store: store, engine: engine, now: now)
+    outbox = StoreOutbox(store: store, engine: engine, now: now, lock: self.lock)
     secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
   }
 

@@ -97,7 +97,7 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
       && other.body.allSatisfy { mutation.body[$0.key] == $0.value }
   }
 
-  /// Of a message: the opening of the app in which it was ordered.
+  /// The opening of the app in which the owner wrote this message or answer.
   public var session: String? {
     if case .object(let proof)? = mutation.body["session"], case .string(let id)? = proof["id"] {
       id
@@ -190,7 +190,7 @@ extension Store {
   private func put(opening: Mutation, id: UUID, at now: Millis, _ db: Database) throws {
     let named = Set(
       try XinuStore.outbox(
-        db, where: "kind = 'message' AND state IN ('queued', 'sending', 'held')"
+        db, where: "kind IN ('message', 'answer') AND state IN ('queued', 'sending', 'held')"
       ).compactMap(\.session))
     for old in try XinuStore.outbox(db, where: "kind = 'opening'")
     where old.state != .sending && !named.contains(old.opens ?? "") {
@@ -208,7 +208,7 @@ extension Store {
           .first
       else { return }
       for item in try XinuStore.outbox(
-        db, where: "kind = 'message' AND state IN ('queued', 'sending')")
+        db, where: "kind IN ('message', 'answer') AND state IN ('queued', 'sending')")
       where item.session != nil && item.session == opening.opens {
         try prove(item, nil, db)
       }
@@ -240,7 +240,8 @@ extension Store {
     }
     if namesRevision { body[revisionKey] = .null }
     let hasFiles = mutation.kind == .message && !mutation.files.isEmpty
-    let keepsOrder = mutation.kind == .message && body["session"] != nil
+    let keepsOrder =
+      (mutation.kind == .message || mutation.kind == .answer) && body["session"] != nil
     let end = hasFiles && !keepsOrder ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
     try db.execute(
       sql: """
@@ -405,8 +406,10 @@ extension Store {
   public func unprove(_ id: String) async throws -> Bool {
     try await db.write { db in
       guard
-        let item = try XinuStore.outbox(db, where: "client_op_id = ? AND kind = 'message'", [id])
-          .first,
+        let item = try XinuStore.outbox(
+          db, where: "client_op_id = ? AND kind IN ('message', 'answer')", [id]
+        )
+        .first,
         item.mutation.body["session"] != nil || item.mutation.body["way"] != nil
       else { return false }
       try prove(item, nil, namesWay: false, db)

@@ -145,6 +145,11 @@ extension Workspace {
     guard let prove = lock?.prover else { return }
     let cutoff = now().addingTimeInterval(-AppLock.openingCounts).millis
     try? await store.ownerIsHere(renewingBefore: cutoff) { item in
+      if item.mutation.kind == .answer, let card = item.mutation.cardId,
+        let answer = item.mutation.body["answer"]
+      {
+        return try prove(item.id, card, answer)
+      }
       guard let thread = item.mutation.threadId, let words = item.mutation.body["blocks"] else {
         return nil
       }
@@ -173,6 +178,7 @@ extension Workspace {
     of op: UUID, in thread: ThreadId, _ words: JSONValue, by way: RequestWay
   ) async -> JSONObject {
     guard let lock, lock.isOn, !isTryOut else { return [:] }
+    if way == .watch { return ["way": .string(way.rawValue)] }
     lock.touched()
     if let prove = lock.prover,
       let field = try? prove(op.uuidString.lowercased(), thread, words)

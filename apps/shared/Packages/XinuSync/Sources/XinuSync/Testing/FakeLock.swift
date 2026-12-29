@@ -54,7 +54,7 @@
       lock?.proofs[op] = "session:\(proof.id)"
     }
 
-    private func check(
+    func check(
       _ proof: SessionProof, op: String, thread: String, words: JSONValue, _ device: DeviceId
     ) throws {
       guard let session = lock?.sessions[proof.id], session.device == device else {

@@ -1001,6 +1001,14 @@ public actor SyncEngine {
       return false
     }
     if item.mutation.kind == .message, await wantsTheOwner(item, body) { return false }
+    // Without proof the daemon keeps the typed reply on its draft. A notice never asks for another look.
+    if item.mutation.kind == .answer, item.session != nil,
+      body.isAppClosed || body.code == .badSignature
+        || (body.maxBytes == nil && [.invalidArgument, .unsupported].contains(body.code)),
+      (try? await store.unprove(item.id)) == true
+    {
+      return false
+    }
     if body.retryable {
       later(lane)
       return true
