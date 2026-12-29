@@ -166,8 +166,9 @@ test('daemon.long_mailbox: three thousand old mails and four hundred recent thre
   const before = x.mails.asked.length;
   x.answers('m-1');
   await x.make(answering('large', { kind: 'once', at: now + 5000 }));
-  assert.deepEqual(await x.over('large', 1), [TOLD_NOTHING], x.d.lines.slice(-8).join(''));
+  assert.deepEqual(await x.over('large', 1), ['done'], x.d.lines.slice(-8).join(''));
   wentAlone(x, 'large');
+  assert.deepEqual(await x.wentOut('large'), SENT);
   const asked = x.mails.asked.length - before;
   assert.ok(asked < 160, String(asked));
 });
