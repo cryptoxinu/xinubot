@@ -5,11 +5,14 @@ import { Parts } from '../patch/zip.ts';
 import { type Signed, outOf } from '../signed.ts';
 import { namesIn, signedOffice } from './office.ts';
 
+/** The place of a picture, which only the printer of PDFs knows. */
+const PICTURE = /^\\picture \d+ \d+$/gm;
+
 /** The names that would stand as signatures in a file that is made here. A table in letters alone is signed by nobody. */
 export function signedMade(file: NewFile, made: Buffer): Signed[] {
   if (file.kind === 'csv') return [];
   // The same words in a form that is looked through line by line.
-  const parts = new Parts(file.kind === 'pdf' ? makeWord(file.markdown) : made);
+  const parts = new Parts(file.kind === 'pdf' ? makeWord(file.markdown.replaceAll(PICTURE, '')) : made);
   return namesIn(parts, signedOffice(parts));
 }
 /** What is new is signed by nobody, unless the owner has ordered it (R-710). */

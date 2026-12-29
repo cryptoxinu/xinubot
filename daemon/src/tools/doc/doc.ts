@@ -76,8 +76,8 @@ const PDF = object(
     add: object({ source: SOURCE, pages }, ['source', 'pages']),
     ...{ signed: SIGNED, signs: SIGNS },
     signature: {
-      ...object({ source: SOURCE, field: text(1_000) }, ['source', 'field']),
-      description: 'a PNG or JPEG of their signature that the owner gave, and the field it goes into',
+      ...object({ path: text(4096), field: text(1_000) }, ['path', 'field']),
+      description: 'a PNG or JPEG of it that the owner gave',
     },
   },
   ['source', 'to'],
@@ -144,7 +144,7 @@ const WRITES: Record<string, WriteOperation> = {
         add?: { source: Given; pages: string };
         signed?: OwnersWord;
         signs?: boolean;
-        signature?: { source: Given; field: string };
+        signature?: { path: string; field: string };
       };
       const path = sourceOf(source);
       const isOfPages = keep !== undefined || add !== undefined;
@@ -160,9 +160,7 @@ const WRITES: Record<string, WriteOperation> = {
           ...{ op: 'fill', path, fields: fields ?? {}, to },
           ...(signed === undefined ? {} : { onSigned: signed }),
           ...signing(signs === true || signature !== undefined),
-          ...(signature === undefined
-            ? {}
-            : { signature: { path: sourceOf(signature.source), field: signature.field } }),
+          ...(signature === undefined ? {} : { signature: { path: signature.path, field: signature.field } }),
         };
       return {
         ...{ op: 'pages', path, to },

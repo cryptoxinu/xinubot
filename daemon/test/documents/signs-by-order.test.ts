@@ -169,7 +169,7 @@ test('signs.order.asked: with a message of the owner it is done at once, and a r
       ...{ op: 'pdf', source: { path: x.path('lease.pdf') }, to: x.path(to), ...more },
     });
   };
-  const signature = { source: { path: x.path('signature.png') }, field: 'q1' };
+  const signature = { path: x.path('signature.png'), field: 'q1' };
   const c = await sign('lease signed.pdf', { fields: { q0: '900', q2: '2026-12-28' }, signature });
   assert.equal(c.wait, undefined, words(c));
   assert.equal(made(c)['state'], 'done');
