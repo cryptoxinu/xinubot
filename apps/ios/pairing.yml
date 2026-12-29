@@ -1,0 +1,41 @@
+# The part that the system calls while the iPhone takes in a new device over Bluetooth (L92f). No build has it until trial
+# E26 (`docs/plan/spike-results/E26.md`) was passed on a real phone: `project.yml` takes this in only when
+# XINU_HOUSE_PAIRING says YES. It needs the app group of `surfaces.yml`, and a provisioning profile of its own.
+# `take-project.sh` does not know these files, so no build for TestFlight can have them by mistake.
+targets:
+  XinuPhone:
+    dependencies:
+      - target: XinuHousePairing
+    info:
+      properties:
+        XinuHousePairing: true
+        NSBonjourServices: [_matter._tcp, _matterc._udp, _matterd._udp]
+  # It has no key and no way to the server. The code of the pairing window goes to the app, and nothing else does.
+  XinuHousePairing:
+    type: app-extension
+    platform: iOS
+    sources: [HousePairing]
+    dependencies:
+      - package: XinuShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PAIRING_ID)
+        PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_PAIRING_PROFILE)
+        PRODUCT_NAME: XinuHousePairing
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/XinuHousePairing-Info.plist
+      properties:
+        CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        XinuAppGroup: $(XINU_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.matter.support.extension.device-setup
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).HouseSetup
+    entitlements:
+      path: Config/XinuHousePairing.entitlements
+      properties:
+        com.apple.security.application-groups: [$(XINU_APP_GROUP)]

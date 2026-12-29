@@ -55,7 +55,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   sheet_base: ['key', 'data', 'was'],
   system_versions: ['manifest', 'files', 'given'],
   system_runs: ['as_of', 'because', 'rows', 'log'],
-  entities: ['name', 'handles', 'card_names'],
+  system_pages: ['view', 'as_of'],
+  entities: ['name', 'handles', 'card_names', 'own_record'],
   contacts_sent: ['handle'],
   contact_times: ['address'],
   extracted_items: ['pending_handles'],
@@ -82,6 +83,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   errand_lines: ['label', 'value', 'source'],
   calls: ['request', 'sheet', 'authority', 'looked', 'note'],
   call_callbacks: ['name', 'number'],
+  owner_attempts: ['who', 'address', 'asked'],
+  standing_orders: ['people', 'only_this'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -103,15 +106,16 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     ...{ envelope: VAULT, host_wrap: VAULT, next_owner: VAULT, blob: VAULT, hint: VAULT, plain: VAULT },
   },
   vault_takes: { said: VAULT },
+  vault_uses: { place: VAULT },
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },
   systems: { authority: SIGNED },
   system_orders: {
-    ...{ intent: PAPER, instrument: PAPER, quantity: PAPER, limit_micro: PAPER, fill_micro: PAPER },
-    cost_micro: PAPER,
+    ...{ book: PAPER, intent: PAPER, instrument: PAPER, quantity: PAPER, limit_micro: PAPER },
+    ...{ fill_micro: PAPER, cost_micro: PAPER },
   },
-  system_marks: { instrument: PAPER, micro: PAPER },
+  system_marks: { book: PAPER, instrument: PAPER, micro: PAPER },
   sheet_links: { file_id: 'the id by which a service knows a sheet, and no words of anybody' },
   doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
   blob_notes: { taken_at: 'the time at which a picture was taken' },
@@ -144,6 +148,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   house_state: { value: DEVICE },
   house_log: { value_from: DEVICE, value_to: DEVICE, cause: 'the id of who did it' },
   house_days: { counts: DEVICE, meter_sum: DEVICE },
+  health_days: { value: 'a number that the phone counted, where no text can be' },
 };
 
 const namesIn = (
@@ -177,12 +182,14 @@ test('late.places: every column with content is in one list of what becomes of a
 test('late.places: the code of the late catch names each table of the first list', () => {
   const code = [
     'withdraw.ts',
+    'withdraw-files.ts',
     'withdraw-rows.ts',
     'withdraw-drafts.ts',
     'withdraw-space.ts',
     'withdraw-house.ts',
     'withdraw-errands.ts',
     'withdraw-calls.ts',
+    'withdraw-lock.ts',
     'space-scan.ts',
   ]
     .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))

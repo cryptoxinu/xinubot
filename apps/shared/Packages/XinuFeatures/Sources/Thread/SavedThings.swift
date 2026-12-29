@@ -77,6 +77,9 @@ extension VaultChip {
     return "\(name) ending \(ending)"
   }
 
+  /// There are two readings of the value, and the owner has not said yet which one is right.
+  var isToCheck: Bool { hint.doubtful == true && hint.edge != nil }
+
   var symbol: String {
     switch kind {
     case .login: "person.badge.key"
@@ -114,6 +117,15 @@ enum VaultAct {
     .now(Mutation(kind: .other, route: "POST /vault/items/\(item)/forget"))
   }
 
+  /// Which of two readings of a value is right. Neither of them is shown, and it can be said again the other way.
+  static func read(_ item: ItemId, as reads: VaultHint.Reads, in message: MessageId) -> ActionEffect
+  {
+    .now(
+      Mutation(
+        kind: .other, route: "POST /vault/items/\(item)/edge",
+        body: ["messageId": .string(message), "reads": .string(reads.rawValue)]))
+  }
+
   static func save(_ message: MessageId) -> ActionEffect {
     .now(
       Mutation(kind: .other, route: "POST /vault/save", body: ["messageId": .string(message)]))
@@ -134,7 +146,8 @@ struct OwnerText: View {
       Bubble(from: .owner) {
         SavedPieces(
           pieces: pieces, side: .owner,
-          undo: message.map { message in { VaultAct.undo($0, in: message.id) } }, act: act
+          undo: message.map { message in { VaultAct.undo($0, in: message.id) } },
+          read: message.map { message in { VaultAct.read($0, as: $1, in: message.id) } }, act: act
         ) { BubbleText($0) }
       }
     }
@@ -171,6 +184,8 @@ private struct SavedPieces<Said: View>: View {
   let side: Bubble<BubbleText>.Side
   /// Nil as long as the Mac does not have the words.
   let undo: ((ItemId) -> ActionEffect)?
+  /// Nil also where only the names of the things are known, as on a card.
+  var read: ((ItemId, VaultHint.Reads) -> ActionEffect)?
   let act: (ActionEffect) -> Void
   @ViewBuilder let words: (String) -> Said
 
@@ -191,9 +206,19 @@ private struct SavedPieces<Said: View>: View {
 
   private func saved(_ chip: VaultChip) -> some View {
     SavedChip(
-      SavedMark(chip.symbol, Text("\(chip.name) · Saved"), on: side),
+      SavedMark(
+        chip.symbol,
+        chip.isToCheck && read != nil
+          ? Text("\(chip.name) · Saved, check its end") : Text("\(chip.name) · Saved"), on: side),
       id: "saved.\(chip.kind.rawValue)"
     ) {
+      if let read, let edge = chip.hint.edge { readings(of: chip, edge, read) }
+      Button {
+        act(VaultItemSurface.open(chip.item))
+      } label: {
+        Text("Open in the vault")
+        Text("There you can look at it.")
+      }
       if let undo {
         Button {
           act(undo(chip.item))
@@ -207,6 +232,33 @@ private struct SavedPieces<Said: View>: View {
       } label: {
         Text("Don’t keep that")
         Text("Deletes it from the vault. The chat shows only that something was here.")
+      }
+    }
+  }
+}
+
+extension SavedPieces {
+  /// One tap says which reading is right, and the one that holds has a check mark.
+  @ViewBuilder private func readings(
+    of chip: VaultChip, _ edge: VaultHint.Edge,
+    _ read: @escaping (ItemId, VaultHint.Reads) -> ActionEffect
+  ) -> some View {
+    let isSign = edge == .sign
+    Section(isSign ? "Does the sign at its end belong to it?" : "Where does it end?") {
+      Button {
+        act(read(chip.item, .longer))
+      } label: {
+        Text(isSign ? "Yes, keep the sign" : "Keep all of it")
+        Text(isSign ? "It is a part of the password." : "Everything that left the message.")
+        if chip.hint.reads == .longer { Image(systemName: "checkmark") }
+      }
+      Button {
+        act(read(chip.item, .shorter))
+      } label: {
+        Text(isSign ? "No, leave the sign out" : "Keep the shorter one")
+        Text(
+          isSign ? "It only ends the sentence." : "Without the words that belong to the sentence.")
+        if chip.hint.reads == .shorter { Image(systemName: "checkmark") }
       }
     }
   }

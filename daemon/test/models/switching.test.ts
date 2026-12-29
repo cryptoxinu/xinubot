@@ -17,7 +17,7 @@ const stateOf = (lab: Lab, profile: string) =>
     .find((p) => p.profile === profile);
 const at = (ref: ModelRef, profile: string): ModelRef => ({ ...ref, profile });
 const iso = (ms: number): string => new Date(ms).toISOString();
-const PUBLIC = { spaces: ['personal'], dataClass: 'personal' as const, private: false };
+const PUBLIC = { spaces: ['personal'], dataClass: 'personal' as const, private: false, health: false };
 
 test('switch.late_success: an old answer does not end a limit or an outage that came after it began', async (t) => {
   const slow: Turn = { events: [{ text: 'a' }, { stall_ms: 1_000 }, { text: 'b' }, { stop: 'end' }] };

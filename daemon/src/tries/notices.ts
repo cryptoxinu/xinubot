@@ -1,6 +1,8 @@
 import type { Labels, NoticeCard } from '@xinu/proto';
-import { putNotice } from '../engine/health.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
+import { openFirst } from '../gateway/open-thread.ts';
+import type { Host } from '../host.ts';
 import type { Tx } from '../store/index.ts';
 
 /** One open notice for each of them, which counts, and never a second beside it. */
@@ -10,26 +12,34 @@ const PLACE = { while_closed: 'closed_requests', who_tried: 'attempts', routines
 /** On the button of a notice about somebody who can be blocked, and on it once they are. */
 export const [BLOCK, UNBLOCK] = ['Block sender', 'Unblock'] as const;
 
-const openCard = (
+/** The newest of its kind. `isPutAway`: the owner has said "Got it". */
+export function lastNotice(
   r: Reader,
-  code: NoticeCode,
-): { id: string; at: number; body: string; from: string[] } | null => {
+  code: string,
+): { id: string; at: number; body: string; from: string[]; isOpen: boolean; isPutAway: boolean } | null {
   const row = r
     .prepare(
-      `SELECT id, created_at, body, labels FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?
-       ORDER BY rowid DESC LIMIT 1`,
+      `SELECT id, created_at, body, labels, state, resolved_by FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?
+       ORDER BY state = 'open' DESC, rowid DESC LIMIT 1`,
     )
     .get([code]);
-  return row === undefined
-    ? null
-    : {
-        ...{ id: String(row['id']), at: Number(row['created_at']), body: String(row['body']) },
-        from: (JSON.parse(String(row['labels'])) as Labels).privateSources,
-      };
-};
+  if (row === undefined) return null;
+  const isOpen = row['state'] === 'open';
+  return {
+    ...{ id: String(row['id']), at: Number(row['created_at']), body: String(row['body']) },
+    from: (JSON.parse(String(row['labels'])) as Labels).privateSources,
+    ...{ isOpen, isPutAway: !isOpen && row['resolved_by'] !== null },
+  };
+}
+
+/** A notice that must not be lost: where every talk is put away or private, it begins one that each device shows. */
+export function putSure(t: Tx, h: Host, n: Parameters<typeof putNotice>[1]): void {
+  if (noticeThread(t) === null) openFirst(t, h);
+  putNotice(t, n);
+}
 
 /** What the owner is asked stands in it, so only a talk of theirs shows it, and no space of a bot has it. */
-const LABELS = { spaces: [], private: true, untrusted: true, privateSources: [] };
+export const LABELS = { spaces: [], private: true, untrusted: true, privateSources: [] };
 
 /**
  * Null: nothing is left to tell, and the notice goes. `since`: one that is older makes way for a new one, which is heard.
@@ -38,6 +48,7 @@ const LABELS = { spaces: [], private: true, untrusted: true, privateSources: [] 
  */
 export function tell(
   t: Tx,
+  h: Host,
   code: NoticeCode,
   text: string | null,
   {
@@ -47,7 +58,8 @@ export function tell(
     from = [],
   }: { id?: string; button?: string; since?: number; from?: string[] } = {},
 ): void {
-  const there = openCard(t, code);
+  const last = lastNotice(t, code);
+  const there = last?.isOpen === true ? last : null;
   if (text === null) {
     if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
     return;
@@ -64,12 +76,12 @@ export function tell(
     // A button is about one of them, and the owner can have read of another one. The page has a row for each.
     const isShared = button !== undefined && !(isSame && hasButton);
     const now = isShared ? { actions: ['open' as const, 'ack' as const], opens } : said;
-    if (was.text !== text || (isShared && (!isSame || hasButton)))
+    if (was.text !== text || !isSame || (isShared && hasButton))
       t.updateCard(there.id, { body: { code, text, ...now } });
     return;
   }
   if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
-  putNotice(t, { code, text, ...said, labels: { ...LABELS, privateSources: from } });
+  putSure(t, h, { code, text, ...said, labels: { ...LABELS, privateSources: from } });
 }
 
 const MOST = 200;

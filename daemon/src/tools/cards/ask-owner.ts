@@ -1,8 +1,9 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import { IS_ASKED } from '../../engine/after-break.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
-import { OF_DRAFTS } from '../../voices/figure-question.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
+import { cardOf } from '../outcome.ts';
 import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
@@ -23,13 +24,15 @@ export interface QuestionPort {
 const UNATTENDED_MS = 24 * 60 * 60_000;
 const NO_END = Number.MAX_SAFE_INTEGER;
 /**
- * The wait of a run for the answer to its question. What the owner has asked for waits until they answer, write something
+ * The wait of a run for the answer to its question on that card. What the owner has asked for waits until they answer, write something
  * else or stop it: no time takes a question from them, however long they were away.
  */
 export const forAnswer = (
   ctx: Pick<ToolContext, 'clock' | 'attended'>,
+  card: string,
 ): ToolWait & { needs: 'question' } => ({
   needs: 'question',
+  card,
   expiresAt: ctx.attended ? NO_END : ctx.clock.now() + UNATTENDED_MS,
 });
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
@@ -96,12 +99,12 @@ export function askOwnerTool(o: {
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: forAnswer(ctx),
+        wait: forAnswer(ctx, cardId),
       });
     },
     async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {
-      if (op === 'screen_help') return afterHelp(o.store(), ctx, end);
-      const { answer, told } = questionEnded(o.store(), ctx, end);
+      if (op === 'screen_help') return afterHelp(o.store(), end);
+      const { answer, told } = questionEnded(o.store(), end);
       if (answer === null) return { origin: 'system', content: facts(told) };
       const task = (await o.tasks?.()?.answered(ctx, answer)) ?? null;
       return { origin: 'owner', content: facts({ ...told, ...(task === null ? {} : { task }) }) };
@@ -111,20 +114,15 @@ export function askOwnerTool(o: {
   };
 }
 
-/** How the wait for the question of this run ended, and what the model is told of it. Without an answer `answer` is null. */
+/** How the wait for that question ended, and what the model is told of it. Without an answer `answer` is null. */
 export function questionEnded(
   store: Store,
-  ctx: Pick<ToolContext, 'runId' | 'threadId'>,
-  { by }: Pick<WaitEnd, 'by'>,
+  { by, wait }: Pick<WaitEnd, 'by' | 'wait'>,
 ): { answer: string | null; told: JsonObject } {
   const card = store.tx((t) => {
-    // A run asks one question at a time, so it is the last one.
     const row = t
-      .prepare(
-        `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
-         AND created_by = 'bot' ORDER BY rowid DESC LIMIT 1`,
-      )
-      .get([ctx.runId, ctx.threadId]);
+      .prepare("SELECT id, state, body FROM cards WHERE id = ? AND kind = 'question'")
+      .get([cardOf(wait) ?? '']);
     if (row === undefined) return null;
     const open = row['state'] === 'open';
     // Nobody waits for an answer any more, so the card takes none.
@@ -150,18 +148,17 @@ export function questionEnded(
 }
 
 /**
- * Closes the questions and forms of runs that are over: nobody would read an answer. The buttons at the end of a task are
- * for a run that is over, so they stay until the talk goes on. The question for the figure of a draft ends with the draft.
+ * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code asks beside a
+ * run is not among them: code acts on the answer itself, and the run is mostly over before the owner has read the question.
  */
 export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE (c.kind IN ('question', 'screen_help', 'secret_form') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
-         AND c.state = 'open' AND r.ended_at IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
-         AND NOT EXISTS (SELECT 1 FROM cursors q WHERE q.account_id = ? AND q.stream = 'card:' || c.id)`,
+       WHERE (c.kind = 'question' AND c.created_by = 'bot' OR c.kind IN ('screen_help', 'secret_form')
+           OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
+         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
     )
-    .all([`question:${OF_DRAFTS}`]);
+    .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
 }

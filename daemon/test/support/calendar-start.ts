@@ -11,6 +11,7 @@ import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { CALENDAR_CHANGED } from '../../src/tools/calendar/undo.ts';
+import { refOf } from '../../src/tools/outcome.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import { type ConnectionsTest, type SignInOptions, connectionsStart } from './connections-start.ts';
@@ -73,6 +74,7 @@ export async function calendarStart(
       got = wireTools(h);
       h.provide('proposals', {
         queue: (_: unknown, d: ProposalDraft) => proposed.push(d) && 'prp_1',
+        open: () => [],
       } as never);
       o.wire?.(h);
     },
@@ -145,7 +147,7 @@ export async function calendarStart(
       inTime(c, x.beginOn(w, called, by)),
     async beginOn(w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
-      const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
+      const ref = wait === undefined ? called.stepId : refOf(called.stepId, wait);
       // As in the engine: what the run does next, it does as the one that went on.
       w.ctx = { ...w.ctx, resumed: { ref, by } };
       const all = await got.executor.resume(w.ctx);

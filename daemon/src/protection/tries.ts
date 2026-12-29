@@ -7,7 +7,7 @@ import { isKnown, isOnTheirWord } from '../policy/correspondents.ts';
 import type { Correspondents } from '../policy/types.ts';
 import type { CallContext, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { BLOCK, UNBLOCK } from '../tries/notices.ts';
+import { UNBLOCK } from '../tries/notices.ts';
 import type { OwnerAttempts, Tried as Attempted } from '../tries/ports.ts';
 
 /** The services by which somebody else can write to the owner. */
@@ -141,11 +141,6 @@ export class Tries {
     if (card.kind !== 'notice' || id === undefined)
       throw new XinuError('conflict', 'this is too old to be changed');
     const { body } = card;
-    if (action === 'other') {
-      const label = this.#attempts().block(t, id) ? UNBLOCK : BLOCK;
-      t.updateCard(card.id, { body: { ...body, other: { label } } });
-      return 'stays';
-    }
     if (action !== 'i_know_them' && action !== 'undo')
       throw new XinuError('unsupported', 'this notice has no such button');
     mayVouch(c);

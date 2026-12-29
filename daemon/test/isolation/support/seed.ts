@@ -24,6 +24,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   drafts: { state: 'discarded' },
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
+  // What became of a post on X is known. One on its way would be put in doubt at the start.
+  x_holds: { state: 'ended', ended: 'posted' },
   // One that is still due would be started, or be missed, as soon as the scheduler looks.
   occurrences: { state: 'done' },
   policy_items: { state: 'pending', kind: 'text_rule' },
@@ -73,12 +75,14 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   systems: { ...SYSTEM, state: 'removed', removed_at: 8e15 },
   system_versions: { ...SYSTEM, version: 1 },
   system_runs: { created_at: 8e15 },
+  system_pages: { ...SYSTEM },
+  system_marks: { per: 1 },
 };
-/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house or a book. */
+/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house, a book or a day. */
 const UNMARKED = [
   ...['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'],
   ...['quantity', 'limit_micro', 'fill_micro', 'cost_micro'].map((c) => `system_orders.${c}`),
-  'system_marks.micro',
+  ...['system_marks.micro', 'health_days.value'],
 ];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
 const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state', 'collections'];

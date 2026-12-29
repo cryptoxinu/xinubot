@@ -1,4 +1,4 @@
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -9,7 +9,7 @@ import { toldBy } from '../trackers/items.ts';
 import { moveBookingLease } from '../trackers/reading.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
-import { isBooking, retryOf, stateOf, stillTogether, triggerOccurrences } from './occurrences.ts';
+import { isBooking, retryOf, stateOf, triggerOccurrences } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -19,6 +19,7 @@ import {
   type StillTrue,
   confirm,
   gateOf,
+  isOnlyCode,
   jobOf,
   recheck,
 } from './registries.ts';
@@ -57,7 +58,7 @@ declare module '../host.ts' {
   }
 }
 
-interface WorkKeys {
+export interface WorkKeys {
   /** These wait for confirmation. A key already known to be gone belongs to neither list. */
   later?: readonly string[];
   /** The keys the work depended on, once it began. */
@@ -76,11 +77,15 @@ type Answer =
   | { is: 'gone' }
   // Whoever has to be asked for that did not answer, so nothing starts.
   | { is: 'unknown' }
+  // The sandbox in which its code runs is off just now: not tried yet on a Mac that has just started, or held by a job
+  // that does not end. Nothing of it has run, so its turn is not used up.
+  | { is: 'unknown'; noSandbox: true }
   | {
       is: 'gate';
       wake: boolean;
       context?: string;
       state?: JobOutput['state'];
+      forRun?: Json;
       labels?: Labels;
       /** Of the morning card, for one that needs no run. */
       sections?: Sections;
@@ -88,6 +93,9 @@ type Answer =
   | ({ is: 'job' } & JobOutput);
 const FROM_OUTSIDE: Labels = { ...NONE, untrusted: true };
 
+/** The code that was to run has not begun. */
+export const hasNoSandbox = (e: unknown): boolean =>
+  e instanceof XinuError && e.code === 'sandbox_unavailable';
 const failed = (what: string, reason: string): XinuError => new XinuError('tool_failed', what, { reason });
 
 interface ConfirmedEvent {
@@ -173,14 +181,13 @@ export async function doWork(
     const current = findAutomation(r, s);
     if (current?.enabled === true && current.holds.length > 0) return null;
     return {
-      together: stillTogether(r, all),
       still: recheck(r, s, a, asked.keys, 'start'),
       state: stateOf(r, s) as GateInput['state'],
     };
   });
   if (checked === null) return { is: 'held' };
-  const { still, state, together } = checked;
-  if (!together || still.unknown === true) return { is: 'unknown' };
+  const { still, state } = checked;
+  if (still.unknown === true) return { is: 'unknown' };
   const later = [...(asked.later ?? []), ...(still.later ?? [])];
   if (later.length === keys.length || (prior !== undefined && later.length > 0)) return { is: 'unknown' };
   if (still.isGone && !asked.events?.length) return { is: 'gone', later };
@@ -209,6 +216,10 @@ export async function doWork(
   try {
     found = await answerOf(p, s, a, { input, forJob }, signal);
   } catch (error) {
+    if (hasNoSandbox(error) && isOnlyCode(a)) {
+      p.log().error('scheduler.no_sandbox', error, { automation: nameOf(s) });
+      return { is: 'unknown', noSandbox: true };
+    }
     return { is: 'failed', error, ...batch };
   }
   const labels = [asked.labels, still.labels].filter((l) => l !== undefined);
@@ -224,15 +235,12 @@ async function confirmed(
   signal: AbortSignal,
 ): Promise<(StillTrue & { isGone: boolean }) | null> {
   const over = new AbortController();
-  const gone = new Set<string>();
   try {
-    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]), (key) => gone.add(key));
+    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]));
     return await timed(p, asked, signal, CONFIRM_MS);
   } catch (error) {
     if (signal.aborted) return null;
     p.log().error('scheduler.not_known', error, { automation: nameOf(s) });
-    // The deadline can win before a source returns. Nothing starts on a partial answer.
-    if (gone.size > 0) return { keys: [], isGone: true, later: keys.filter((key) => !gone.has(key)) };
     return null;
   } finally {
     // One that was cut off asks no longer.
@@ -268,6 +276,7 @@ async function answerOf(
       ...{ is: 'gate', wake: found.wake },
       ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),
       ...checkState(found.state, isScript(gate) ? undefined : OWN_STATE_BYTES),
+      ...(isScript(gate) || !isKeptForRun(found.forRun) ? {} : { forRun: found.forRun }),
       // A check of ours that does not say what its words are is taken for one that has read a stranger's.
       labels: isScript(gate) ? madeFrom(gate, input) : (found.labels ?? FROM_OUTSIDE),
       ...(a.brief === true ? { sections: await askSections(p) } : {}),
@@ -280,6 +289,9 @@ async function answerOf(
   const out = await timed(p, jobFor(p, a)(forJob, signal), signal);
   return { is: 'job', ...out, ...checkState(out.state) };
 }
+
+const isKeptForRun = (x: Json | undefined): x is Json =>
+  x !== undefined && Buffer.byteLength(JSON.stringify(x)) <= OWN_STATE_BYTES;
 
 /** What a page, an event or an earlier look has given a script may stand in all that it says. */
 const madeFrom = (script: Script, i: GateInput): Labels =>

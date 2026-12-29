@@ -44,11 +44,15 @@ public final class Workspace {
   public let outbox: any Outbox
   public let live: LiveTexts
   public let connection: Connection
+  /// The owner's own numbers of Apple Health, and the switch for them.
+  public let healthDays: HealthDays
   public let news: News
   /// What still holds everything back after the owner's last word on a pause, in the words of the Mac. Nil: nothing.
   public private(set) var stillHeld: String?
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// Whether this phone may say roughly where it is.
+  public let nearMe: NearMe
   /// How far the files of waiting messages are.
   public let shares: UploadShares
   /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
@@ -96,17 +100,24 @@ public final class Workspace {
   @ObservationIgnored private let keys: KeyRef
   /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
   @ObservationIgnored let hostSignPub: String?
-  @ObservationIgnored private let daemonPub: String
+  @ObservationIgnored let daemonPub: String
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
   @ObservationIgnored private var lastNoticeChange: Task<Void, Never>?
   @ObservationIgnored private let buildEnds: Date?
+  /// The person has not read yet who runs the computer of their bots. No page but that one is shown.
+  public var awaitsNotice: Bool { !isTryOut && (link == .noticeWaits || noticeIsOpen) }
+  private var noticeIsOpen: Bool
+  /// Who runs the computer of the bots, when that is somebody else. Nil: it is the owner's own Mac.
+  public private(set) var hostedBy: String?
   /// False on a Mac whose disk is not encrypted: what is here goes when the app closes.
   public let keepsData: Bool
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
+  /// Called on each connection, also after a snapshot, for which the link never says that it was away.
+  @ObservationIgnored public var onLive: (@MainActor @Sendable () async -> Void)?
   /// It never opens again. What was on its way to it may still arrive.
   @ObservationIgnored private(set) var isClosed = false
   /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
@@ -183,6 +194,8 @@ public final class Workspace {
       notifier: platform.notifier,
       showsWords: { (try? identities.identity())??.previews == true })
     auditNote = identity.auditNote
+    noticeIsOpen = identity.awaitsNotice == true
+    hostedBy = identity.hostedBy
     arrivals = identity.arrivals ?? [:]
     session = platform.session
     links = platform.links
@@ -205,9 +218,14 @@ public final class Workspace {
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      whereabouts: platform.whereabouts, notes: platform.notes, clock: clock,
+      notes: platform.notes, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
+    nearMe = NearMe(
+      // A try-out hears nothing of where the owner is.
+      whereabouts: isTryOut ? nil : platform.whereabouts, engine: engine,
+      deviceId: identity.deviceId,
+      kept: identity.nearMe)
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
@@ -215,6 +233,8 @@ public final class Workspace {
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
+    healthDays = HealthDays(
+      engine: engine, store: store, outbox: outbox, reader: platform.health, now: now)
     secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
   }
 
@@ -240,12 +260,14 @@ public final class Workspace {
       // Also after a hole or a snapshot, for which the link never says that it was away.
       await engine.whenLive { [weak secrets] in await secrets?.refresh() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
+      await engine.whenLive { [weak self] in await self?.onLive?() }
       if let secret {
         await engine.whenLive { [weak engine] in
           guard let engine else { return }
           await secret.give(to: engine)
         }
       }
+      if nearMe.isPossible { await openNearMe() }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
       await engine.whenLive { [weak self] in await self?.lookForHost() }
@@ -258,6 +280,7 @@ public final class Workspace {
       noticePermission = await notices.permission()
     }
     await connection.open()
+    await healthDays.open()
     if let earlier {
       // Apart from the connection, which must not wait for a Mac that is gone.
       await engine.whenLive { [weak earlier] in
@@ -267,7 +290,12 @@ public final class Workspace {
     let states = await engine.state
     watching = [
       Task { [weak self] in
-        for await state in states { self?.link = state }
+        for await state in states {
+          self?.link = state
+          // It answers only once the notice is signed, on this device or on another one.
+          if state.isLive { self?.heardNotice(isSigned: true) }
+          if state == .noticeWaits { self?.heardNotice(isSigned: false) }
+        }
       },
       Task { [weak self] in
         var isSetFor: Date?
@@ -314,6 +342,13 @@ public final class Workspace {
     if !isInFront || !isInSight { await engine.set(presence: .idle) }
     await engine.start()
     if isInFront { await touched() }
+  }
+
+  private func openNearMe() async {
+    nearMe.keep = { [weak self] isOn in try self?.change { $0.nearMe = isOn } }
+    nearMe.isInFront = { [weak self] in self?.isAttended == true }
+    await engine.whenLive { [weak nearMe] in await nearMe?.settle() }
+    await engine.whenPlaceIsAsked { [weak nearMe] in await nearMe?.answer($0, at: $1) }
   }
 
   /// Whether the item was on the Mac, or refused there, before the limit.
@@ -368,12 +403,14 @@ public final class Workspace {
 
   func close() async {
     isClosed = true
+    onLive = nil
     for task in watching { task.cancel() }
     // What is shown of the vault goes at once, and waits for no answer.
     secrets.close()
     // The page of a site waits for a login that this device will not type any more.
     if let openSignIn { await dropSignIn(openSignIn) }
     connection.close()
+    healthDays.close()
     idling?.cancel()
     earlier?.close()
     registering?.cancel()
@@ -527,6 +564,7 @@ public final class Workspace {
       try? await clock.sleep(for: Self.idleAfter)
       guard !Task.isCancelled else { return }
       self?.isAttended = false
+      self?.nearMe.withdraw()
       await engine.set(presence: .idle)
     }
     await engine.set(presence: .active)
@@ -537,6 +575,7 @@ public final class Workspace {
     secrets.left()
     idling?.cancel()
     isAttended = false
+    nearMe.withdraw()
     await engine.set(presence: .idle)
   }
 
@@ -606,6 +645,12 @@ public final class Workspace {
           "environment": .string(environment), "topic": .string(topic),
           "pushKey": .string(key.publicKey),
         ]))
+  }
+
+  /// "Stop following". It is kept here until the Mac has heard it, so it goes also after a lost connection.
+  public func unfollow(token: String) async throws {
+    try await outbox.enqueue(
+      Mutation(kind: .other, route: "POST /push/unfollow", body: ["token": .string(token)]))
   }
 
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
@@ -697,6 +742,21 @@ public final class Workspace {
     else { return }
     try identities.noticePictures?.keep(
       needs: needs, done: done, bot: bot, digest: digest, for: keys)
+  }
+
+  /// Kept, so that the next start shows nothing else either before the computer was reached.
+  func heardNotice(isSigned: Bool) {
+    guard noticeIsOpen == isSigned else { return }
+    noticeIsOpen = !isSigned
+    try? change { $0.awaitsNotice = isSigned ? nil : true }
+  }
+
+  /// The computer itself says whose it is. A device that came later learns it so too.
+  func heardHost(_ view: InstallationView) {
+    let name = view.hosted ? view.operatorName ?? hostedBy : nil
+    guard name != hostedBy, !isTryOut else { return }
+    hostedBy = name
+    try? change { $0.hostedBy = name }
   }
 
   private func change(_ edit: (inout Identity) -> Void) throws {
@@ -1032,9 +1092,16 @@ public final class Workspace {
     guard canApprove, let approval = try vault.signers(keys).approval else {
       throw WorkspaceError.cannotApprove
     }
-    let epoch = try await store.link().epoch
+    let epoch = try await epoch()
     return ApprovalGate(
       signer: approval, deviceId: deviceId, epoch: epoch, rider: try? await rider(epoch), now: now)
+  }
+
+  /// Before the first snapshot only the pairing has said which one it is.
+  private func epoch() async throws -> Int {
+    let known = try await store.link().epoch
+    guard known == 0 else { return known }
+    return await engine.daemon.epoch ?? 0
   }
 
   /// The first signature after the pairing also sets up the vault, so that the owner is asked once.
@@ -1175,6 +1242,33 @@ public final class Workspace {
         expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
   }
 
+  /// One use of an item of the vault, and `always` for the uses after it, under one Face ID. The signed yes goes the way of
+  /// every other. False: the yes is on its way, and "Always" did not take.
+  public func allowUse(
+    _ approval: VerifiedApproval, always: VaultWish?, despite: Bool = false, reason: String,
+    thread: ThreadId?, card: CardId?, ifStill isAsked: StillAsked = { true }
+  ) async throws -> Bool {
+    let gate = try await gate()
+    let use = try await secrets.allow(approval, always: always, reason: reason)
+    let authority = try gate.allow(approval, despite: despite, with: use.gesture)
+    var choice: OwnerSigned?
+    if let body = use.always { choice = try await sign(body, with: use.gesture) }
+    guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
+    try await outbox.enqueue(
+      Mutation(
+        kind: .decision, route: "POST /actions/\(approval.actionId)/decision",
+        body: [
+          "decision": .string(ApprovalDecision.once.rawValue), "authority": try json(authority),
+          "vaultWrap": try json(use.wrap),
+        ],
+        expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
+    guard let choice else { return true }
+    do {
+      try await secrets.sendChoice(use.item, ["authority": try json(choice)])
+      return true
+    } catch { return false }
+  }
+
   /// Needs no Face ID and works without a connection.
   public func deny(_ action: ActionId, expiresAt: Millis?, thread: ThreadId?, card: CardId?)
     async throws
@@ -1245,9 +1339,10 @@ public final class Workspace {
     _ bodies: [OwnerBody], reason: String, from card: CardId? = nil,
     ifStill isAsked: StillAsked = { true }
   ) async throws -> Bool {
-    let epoch = try await store.link().epoch
+    let epoch = try await epoch()
     let filled = try bodies.map { try fill($0, epoch: epoch) }
-    let routes = try filled.map(Self.route)
+    let isHosted = hostedBy != nil
+    let routes = try filled.map { try Self.route(of: $0, isHosted: isHosted) }
     let signed = try await signing(ifStill: isAsked) {
       try await $0.sign(filled, reason: reason)
     }
@@ -1255,6 +1350,12 @@ public final class Workspace {
     for (asked, (route, authority)) in zip(filled, zip(routes, signed)) {
       var fields = route.body
       fields["authority"] = try json(authority)
+      if route.path == Self.placeRoute {
+        try await nearMe.signing {
+          _ = try await now(Mutation(kind: .other, route: route.path, body: fields))
+        }
+        continue
+      }
       if case .limit = asked, let card { fields["card"] = .string(card) }
       do {
         let answer = try await now(
@@ -1340,7 +1441,12 @@ public final class Workspace {
     return filled
   }
 
-  static func route(of body: OwnerBody) throws -> (path: String, body: JSONObject) {
+  private static let placeRoute = "PUT /owner-place"
+
+  /// `isHosted`: on the computer of another person the owner agrees to a version, and that person puts it in place.
+  static func route(of body: OwnerBody, isHosted: Bool = false) throws
+    -> (path: String, body: JSONObject)
+  {
     switch body {
     case .policy, .folder: ("POST /policy/confirm", [:])
     case .limit: ("POST /limits/raise", [:])
@@ -1349,8 +1455,14 @@ public final class Workspace {
     case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])
+    case .houseCamera(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
+    case .houseCameraSound(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
+    case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
+    case .healthKinds: ("PUT /health-days/kinds", [:])
+    case .ownerPlace: (placeRoute, [:])
     case .export(let export):
       (
         "POST /exports",
@@ -1375,15 +1487,19 @@ public final class Workspace {
     case .vaultDevice: ("POST /vault/device", [:])
     case .vaultRekey: ("POST /vault/rekey", [:])
     case .vaultShow: ("POST /vault/show", [:])
+    // `open` signs it at the tap and sends it at once, and no sheet offers it.
+    case .houseAct: throw GateError.notOffered
     // It goes with its terms (`confirm`).
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     // It goes over the view's own line, on which the control then stays.
     case .takeover: throw GateError.notOffered
-    case .release: ("POST /update/start", [:])
+    case .release: (isHosted ? "POST /installation/ready" : "POST /update/start", [:])
     case .rollback: ("POST /update/back", [:])
     case .restart: ("POST /host/restart/prepare", [:])
+    case .hostedNotice: ("POST /installation/notice", [:])
+    case .retire: ("POST /installation/retire", [:])
     }
   }
 

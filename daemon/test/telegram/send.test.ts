@@ -126,6 +126,24 @@ test('tg.reply_window_service: the clock of the service decides whether a day is
   assert.deepEqual([api.taken, api.count('sendMessage')], [[], 0]);
 });
 
+test('tg.time_unknown: while the service does not say what time it is nothing goes, and nobody is told that the day is over', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  await hears(x, link, LEE, 'Six or seven?');
+  const card = await drafts(x, link.id, LEE, 'Six.');
+  api.saysNoTime = true;
+  // What it said last is too old by then.
+  await d.waited(11 * 60 * SECOND);
+  await assert.rejects(tapSend(d, now(x, card)), /timeout/);
+  assert.deepEqual([now(x, card).state, now(x, card).canSend, api.taken], ['open', undefined, []]);
+
+  api.saysNoTime = false;
+  await send(x, card);
+  await until('it has gone', () => now(x, card).state === 'sent');
+  assert.equal(api.taken.length, 1);
+});
+
 test('tg.send_spaced: three seconds lie between two messages of one account, also when the first one is held up', async (t) => {
   const x = await telegramDesk(t);
   const { d, api } = x;

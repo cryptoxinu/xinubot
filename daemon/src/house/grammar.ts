@@ -8,6 +8,8 @@ export type Verb =
   | 'off'
   | 'lock'
   | 'unlock'
+  | 'arm'
+  | 'disarm'
   | 'open'
   | 'close'
   | 'shut'

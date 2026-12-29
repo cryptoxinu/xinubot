@@ -538,6 +538,9 @@ function fileOf(file: Component, events: readonly Component[]): string {
   return written({ ...file, parts: [...zones.values(), ...others, ...events] });
 }
 
+/** Guests get this file as their invitation, so the program that it has to name is only a calendar (R-547). */
+const PRODID = '-//Calendar//EN';
+
 export function newFile(d: EventDraft, uid: string, now: number): string {
   const event: Component = {
     ...{ name: 'VEVENT', parts: [] },
@@ -546,7 +549,7 @@ export function newFile(d: EventDraft, uid: string, now: number): string {
   const file: Component = {
     ...{ name: 'VCALENDAR', parts: [] },
     lines: [
-      ...[plainLine('VERSION', '2.0'), plainLine('PRODID', '-//Xinu Bot//Calendar//EN')],
+      ...[plainLine('VERSION', '2.0'), plainLine('PRODID', PRODID)],
       plainLine('CALSCALE', 'GREGORIAN'),
     ],
   };

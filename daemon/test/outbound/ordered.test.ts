@@ -4,6 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import type { ModelRequest } from '../../src/models/types.ts';
 import { registerHelperGated } from '../../src/policy/index.ts';
 import { LOCK } from '../../src/unlock/open.ts';
+import { endDrafts } from '../../src/voices/restored.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { IF_ALLOWED, told, waiting } from '../support/if-allowed.ts';
 import { MIRA, type OutboundTest, UNDO_MS, outboundStart } from '../support/outbound-start.ts';
@@ -86,8 +87,24 @@ test('outbound.ordered: where Xinu Host wants a signature the card says that the
   x.sign(p);
   await x.tap(d, { action: 'undo', actionId: p.actionId });
   assert.deepEqual([x.states(d)[0], x.card(d).body.ordered], ['open', undefined]);
+});
+
+test('outbound.ordered: what the owner has written on the card themself is no more what they had ordered', async (t) => {
+  const x = await lab(t, { isGated: true });
   const other = await x.mail(IF_ALLOWED, SAID);
   assert.equal(x.card(other).body.ordered, true);
   await x.tap(other, { action: 'edit', rev: x.now(other).rev, text: 'Other words.' });
   assert.equal(x.card(other).body.ordered, undefined, 'they have written it themself');
+});
+
+test('outbound.ordered: a restored draft remembers the possible send and loses the order to sign', async (t) => {
+  const x = await lab(t, { isGated: true });
+  const d = await x.mail(IF_ALLOWED, SAID);
+  assert.equal(x.card(d).body.ordered, true);
+  assert.equal(x.now(d).context.toGo?.toSign, d.rev);
+  x.tx(endDrafts);
+  const { body } = x.card(d);
+  assert.deepEqual([body.state, body.ordered, x.now(d).context.toGo], ['expired', undefined, undefined]);
+  assert.equal(x.now(d).context.was?.length, 1);
+  assert.deepEqual(x.service.texts(), []);
 });

@@ -14,8 +14,11 @@ export interface Answer {
   type?: string;
   headers?: Record<string, string>;
   body?: string | Uint8Array;
-  /** `start`: no answer at all. `middle`: half of the body, and then nothing. `cut`: half, and the line is cut. */
-  stall?: 'start' | 'middle' | 'cut';
+  /**
+   * `start`: no answer at all. `middle`: half of the body, and then nothing. `cut`: half, and the line is cut. `gone`: the
+   * line is cut before a word of the answer.
+   */
+  stall?: 'start' | 'middle' | 'cut' | 'gone';
 }
 /** `n` counts how often the path was asked before, from 1, so that a page can change. */
 export type Behaviour = Answer | ((n: number, r: Asked) => Answer | Promise<Answer>);
@@ -69,13 +72,16 @@ const SIGN_INS = [
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
   ...['gmail.googleapis.com', 'mail.me.com', 'mail.yahoo.com', 'people.googleapis.com'],
   'sheets.googleapis.com',
+  // X's own interface (`fake-x`), and its website.
+  ...['api.x.com', 'x.com'],
   // Calendars and address books beside those of the two suites (`fake-dav.ts`).
   'icloud.com',
 ];
 /** Where GitHub is asked, and where it keeps the logs of its runners. */
 const GITHUB_HOSTS = ['api.github.com', 'sample.blob.core.windows.net'];
+const ISSUE_HOSTS = ['api.linear.app', 'sentry.io', 'api.trello.com'];
 /** The makers of things whose accounts the house can use. */
-const MAKERS = ['api.lifx.com'];
+const MAKERS = ['api.lifx.com', 'api.smartthings.com'];
 /** Where the bots of Telegram are asked (`fake-telegram`). */
 const CHATS = ['api.telegram.org'];
 /** The public services that ask for no account (`lookup-answers`). */
@@ -89,7 +95,7 @@ export function certificate(): { key: string; cert: string } {
   try {
     const names = [
       ...[...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...PACKAGE_HOSTS, ...SIGN_INS, ...MAKERS],
-      ...[...OPEN_SERVICES, ...CHATS, ...GITHUB_HOSTS],
+      ...[...OPEN_SERVICES, ...CHATS, ...GITHUB_HOSTS, ...ISSUE_HOSTS],
     ]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
@@ -131,6 +137,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...OPEN_SERVICES,
     ...CHATS,
     ...GITHUB_HOSTS,
+    ...ISSUE_HOSTS,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
   net.home = () => Promise.resolve([PUBLIC.home]);
@@ -196,6 +203,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
 
 function answer(res: ServerResponse, a: Answer): void {
   if (a.stall === 'start') return;
+  if (a.stall === 'gone') return void res.destroy();
   const body = Buffer.from(a.body ?? '');
   res.writeHead(a.status ?? 200, {
     'content-type': a.type ?? 'text/html; charset=utf-8',

@@ -48,7 +48,8 @@ test('daemon.skills: a wish in the owner’s words finds a skill that ships, and
   const [first, second] = calls(d);
   assert.ok(first !== undefined && second !== undefined);
   assert.match(text(first['system']), /inbox-clean-up: /);
-  assert.match(newest(first), /Perhaps meant: inbox-clean-up/);
+  // Its line is in the index, and no guess stands beside the message.
+  assert.doesNotMatch(newest(first), /Perhaps meant|load it before/);
   assert.match(newest(second), /qualifiedName.{1,10}builtin:inbox-clean-up/);
   const steps = d.rows("SELECT tool, operation, status FROM steps WHERE kind = 'tool'");
   assert.deepEqual(

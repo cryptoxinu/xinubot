@@ -9,6 +9,11 @@ const ORDER: SetupName[] = [
   ...(['host', 'pair', 'limits', 'model_key', 'ask'] as const),
   ...(['second_device', 'access', 'permissions', 'host_ready', 'backup', 'accounts', 'voices'] as const),
 ];
+/** On the computer of another person (R-252): what only that person can see to is no row, and the recovery key is one. */
+const HOSTED_ORDER: SetupName[] = [
+  ...(['host', 'pair', 'recovery', 'limits', 'model_key', 'ask'] as const),
+  ...(['second_device', 'access', 'accounts', 'voices'] as const),
+];
 type Read = Omit<SetupRow, 'name'>;
 const DONE: Read = { state: 'done' };
 const next = (reason: string): Read => ({ state: 'next', reason });
@@ -23,7 +28,13 @@ export function fewApprovers(h: Host): HealthComponent[] {
   return [{ component: 'second_device', title, state: 'off', detail: ADD_ONE }];
 }
 /** What can have moved a row. A signed change has no event; the device that signed it reads the rows again itself. */
-const MOVES = new Set(['device.enrolled', 'device.changed', 'run.state', 'health.changed']);
+const MOVES = new Set([
+  'device.enrolled',
+  'device.changed',
+  'run.state',
+  'health.changed',
+  'installation.changed',
+]);
 
 /** The screen "Set up" (R-118). Every row is worked out from what is stored at each call; nothing is kept for it. */
 export function setupRows(h: Host): () => SetupRow[] {
@@ -58,12 +69,16 @@ export function setupRows(h: Host): () => SetupRow[] {
         ? next('Ask your first question.')
         : { state: 'later', reason: 'After a model can answer.' };
     },
+    recovery: () =>
+      h.store.readTx((r) => h.optional('installation')?.hasKey(r) === true)
+        ? DONE
+        : next('Without it there is no backup, and nobody can let you back in if you lose this device.'),
     // Without a second one the owner has to go to the Mac when the first is lost (R-333).
     second_device: () => (approvers(h) > 1 ? DONE : next(ADD_ONE)),
   };
 
   const read = (): SetupRow[] =>
-    ORDER.map((name) => {
+    (h.optional('installation')?.hosted() === true ? HOSTED_ORDER : ORDER).map((name) => {
       const row = own[name] ?? filled.get(name);
       // A row that nobody fills yet: the screen says that it comes later.
       return { name, ...(row?.() ?? { state: 'later' as const }) };
@@ -130,7 +145,7 @@ function modelKey(h: Host): Read {
   }
   const missing = [...talks].filter(([space, chain]) => {
     const dataClass = space === 'work' ? ('work' as const) : ('personal' as const);
-    return allowed(chain, { spaces: [space], dataClass, private: false }).length === 0;
+    return allowed(chain, { spaces: [space], dataClass, private: false, health: false }).length === 0;
   });
   return missing.length === 0
     ? DONE

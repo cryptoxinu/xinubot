@@ -1,11 +1,12 @@
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Tx } from '../store/index.ts';
 import { LOCK } from './open.ts';
 import type { LockSettings } from './ports.ts';
 
 const FIRST: LockSettings = {
-  ...{ isOn: true, idleMinutes: 15, pausesStanding: false },
+  ...{ rev: 0, isOn: true, idleMinutes: 15, pausesStanding: false },
 };
 
 export const lockSettings = (r: Reader): LockSettings => ({
@@ -23,8 +24,19 @@ export function isLockOn(r: Reader): boolean {
   }
 }
 
-export const setLock = (t: Tx, { isOn, idleMinutes, pausesStanding }: LockSettings, now: number): void => {
-  writeMeta(t, 'owner_lock', { isOn, idleMinutes, pausesStanding }, now);
+export const setLock = (
+  t: Tx,
+  { rev, isOn, idleMinutes, pausesStanding }: LockSettings,
+  now: number,
+): void => {
+  const current = lockSettings(t);
+  if (rev !== current.rev)
+    throw new XinuError(
+      'conflict',
+      'The lock settings changed on another device. Review the latest settings.',
+      { ...current },
+    );
+  writeMeta(t, 'owner_lock', { rev: rev + 1, isOn, idleMinutes, pausesStanding }, now);
 };
 
 /** What a request may do while the app is closed: it reads, and answers. */

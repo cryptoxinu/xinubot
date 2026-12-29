@@ -7,7 +7,7 @@ import { originOfPart } from '../bots/text-origin.ts';
 import { othersFirst } from '../clock.ts';
 import { HealthReports } from '../engine/health.ts';
 import { Strangers } from '../engine/in-question.ts';
-import { onSpaceOpened, registerSystemJob } from '../engine/registry.ts';
+import { onRunOver, onSpaceOpened, registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
@@ -32,7 +32,7 @@ import { OneQuestion } from './embed/one-question.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
 import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts, upToDate } from './fact-proposals.ts';
-import { checkSensitive, correctFiles } from './files.ts';
+import { checkSensitive, correctFiles, speaksSensitive } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
 import { SETTLED, unsettle } from './pass/apply.ts';
 import { oldMemory } from './imported.ts';
@@ -49,6 +49,7 @@ import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { refsOf } from './retrieve/together.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
 import { RealDays, type ReviewParts, note, offerSharing, review } from './review.ts';
+import { keepSaid } from './risks.ts';
 import { keepRound } from './rounds.ts';
 import { type Listeners, Memory, type MemoryService } from './service.ts';
 import { sheet } from './sheet.ts';
@@ -156,7 +157,7 @@ function build(h: Host, o: MemoryOptions) {
   const redactor = () => h.port('redactor');
   const blobs = () => h.port('blobs');
   const home = () => h.port('homeRepo');
-  const sinks: Listeners = { loops: null, teaching: null, elsewhere: null, ownerWords: null };
+  const sinks: Listeners = { loops: null, teaching: null, elsewhere: null, ownerWords: null, answers: null };
   const health = new HealthReports();
   /** What is not well now, for `GET /health`. The event of a change is seen by nobody who looks later. */
   const faults = new Map<string, string>();
@@ -263,6 +264,7 @@ function build(h: Host, o: MemoryOptions) {
         },
         sinks: {
           ...{ teaching: sinks.teaching, elsewhere: sinks.elsewhere, ownerWords: sinks.ownerWords },
+          answers: sinks.answers,
           promises: (t, g, kept) => {
             const loops = kept.map((f): OpenLoop => ({
               ...{ ref: f.id, by: f.origin === 'owner' ? 'owner' : 'bot', text: f.value },
@@ -331,7 +333,10 @@ function build(h: Host, o: MemoryOptions) {
   );
   promptPart('kept', (threadId) => Promise.try(() => kept(threadId)));
 
-  const service = new Memory({ clock, store, ledger, capture, forgetter, home, kept, sinks });
+  const isSensitive = (r: Reader, text: string): boolean => speaksSensitive(r, retriever.stems, text);
+  const service = new Memory({
+    ...{ clock, store, ledger, capture, forgetter, forgetSoon, home, isSensitive, kept, sinks },
+  });
   h.provide('memoryService', service);
   h.provide('oldMemory', oldMemory({ ledger, retriever }));
   h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });
@@ -406,6 +411,9 @@ function build(h: Host, o: MemoryOptions) {
       ledger.forgotten(t, refs);
     });
     p.onDone((t) => void readFiles(t));
+  });
+  onRunOver((t, runId, { state }) => {
+    keepSaid(t, { ledger, now: clock.now() }, runId, state === 'succeeded');
   });
   const reviewed = (): ReviewParts => ({
     ...{ home: home(), roster: h.port('roster'), proposals: h.port('proposals'), ledger },

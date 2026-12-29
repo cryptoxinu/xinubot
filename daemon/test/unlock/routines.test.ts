@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { shownTo } from '../../src/memory/purge/shown.ts';
+import { digests } from '../../src/memory/tombstones.ts';
+import { orderKey } from '../../src/policy/standing-purge.ts';
 import { orderedOn } from '../../src/policy/standing-order.ts';
 import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
@@ -53,6 +56,15 @@ test('unlock.routines: a phone goes, its routines go on, and one line says so wi
   ]);
 });
 
+test('unlock.routines: the name on the notice stays inside its quotes', async (t) => {
+  const { mac, phone, notices, g } = await lab(t);
+  g.host.store.tx((x) =>
+    x.prepare('UPDATE devices SET name = ? WHERE id = ?').run(['A” phone. New', phone.id]),
+  );
+  await mac.change('POST', `/devices/${phone.id}/revoke`);
+  assert.match(notices()[0]?.text ?? '', /“A' phone New”/);
+});
+
 test('unlock.routines: what a device ordered that was never the owner’s ends with it, and no line says that it goes on', async (t) => {
   const x = await lab(t, { isStranger: true });
   assert.equal(x.left().length, 1);
@@ -63,7 +75,18 @@ test('unlock.routines: what a device ordered that was never the owner’s ends w
 });
 
 test('unlock.routines: a private routine is told to nobody else', async (t) => {
-  const { mac, phone, notices } = await lab(t, { isPrivate: true });
+  const { mac, phone, notices, g } = await lab(t, { isPrivate: true });
+  const { store } = g.host;
+  const shown = (deviceId: string) =>
+    store.readTx((r) => {
+      const row = r.prepare('SELECT * FROM standing_orders').get();
+      assert.ok(row);
+      const digest = digests(r);
+      return shownTo(r, { store, root: g.dir.root, deviceId, now: g.clock.now(), digest })(
+        'sto:' + orderKey(row, digest),
+      );
+    });
+  assert.deepEqual([shown(phone.id), shown(mac.id)], [true, false]);
   await mac.change('POST', `/devices/${phone.id}/revoke`);
   assert.deepEqual(notices(), []);
 });

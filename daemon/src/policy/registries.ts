@@ -280,10 +280,16 @@ export const registerServerTools = (s: ServerTools): void => serverTools.add('to
 export const serverToolsRule = (): ServerTools | null => serverTools.get('tools') ?? null;
 
 /** What the owner calls a bot. Null for one that is not there, or where nobody keeps bots. */
-type NameOfBot = (t: Tx, bot: string) => string | null;
+type NameOfBot = (r: Reader, bot: string) => string | null;
 const botNames = new Registry<'names', NameOfBot>('names of bots');
 export const setBotNames = (fn: NameOfBot): void => botNames.add('names', fn);
-export const nameOfBot: NameOfBot = (t, bot) => botNames.get('names')?.(t, bot) ?? null;
+export const nameOfBot: NameOfBot = (r, bot) => botNames.get('names')?.(r, bot) ?? null;
+
+/** The name by which the owner signs, as it is known now. Null: nobody knows it. */
+type NameOfOwner = (r: Reader) => string | null;
+const ownerNames = new Registry<'owner', NameOfOwner>('name of the owner');
+export const setOwnerName = (fn: NameOfOwner): void => ownerNames.add('owner', fn);
+export const nameOfOwner: NameOfOwner = (r) => ownerNames.get('owner')?.(r) ?? null;
 
 /**
  * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers

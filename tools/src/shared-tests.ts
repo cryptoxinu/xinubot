@@ -29,6 +29,22 @@ export function testTargets(root: string): Target[] {
   return found;
 }
 
+/**
+ * On the hosted simulator the feature tests took fourteen minutes and the kit nine.
+ * On a Mac the two took nine each, so the rooms and Look go beside the features.
+ * New packages stay with the core, including the client used by the server check.
+ */
+export function sharedPart(targets: Target[], place: string | undefined): Target[] {
+  if (place === undefined) return targets;
+  if (!['mac', 'phone', 'mac_views', 'phone_views'].includes(place)) {
+    throw new Error(`unknown shared part: ${place}`);
+  }
+  const views = place.startsWith('mac') ? ['XinuFeatures', 'XinuRooms', 'Look'] : ['XinuFeatures'];
+  const part = targets.filter((t) => views.includes(t.package) === place.endsWith('_views'));
+  if (part.length === 0) throw new Error(`empty shared part: ${place}`);
+  return part;
+}
+
 /** What Xcode reads, by path. */
 export function workspace(targets: readonly Target[]): Record<string, string> {
   const head = '<?xml version="1.0" encoding="UTF-8"?>\n';
@@ -76,7 +92,7 @@ export function missing(result: { testNodes?: Node[] }, wanted: readonly string[
 
 if (isMain(import.meta.url)) {
   const [what, file = '', ...suites] = process.argv.slice(2);
-  const targets = testTargets(ROOT);
+  const targets = sharedPart(testTargets(ROOT), process.env['SHARED_PART']);
   if (what === 'write') {
     for (const [path, text] of Object.entries(workspace(targets))) {
       mkdirSync(dirname(join(ROOT, path)), { recursive: true });

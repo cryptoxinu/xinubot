@@ -1,5 +1,7 @@
 import { audienceOfAutomation } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
+import type { Host } from '../host.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { orderedOn } from '../policy/standing-order.ts';
 import type { Tx } from '../store/index.ts';
 import { tell } from '../tries/notices.ts';
@@ -14,14 +16,14 @@ const shared = (r: Reader, deviceId: string): number =>
  * A phone goes, and what the owner ordered on it goes on (R-707). One line says so, as somebody else may have had the phone
  * for a while. What a device ordered that was never theirs ends with it.
  */
-export function tellLeft(t: Tx, deviceId: string, isDisowned: boolean): void {
+export function tellLeft(t: Tx, h: Host, deviceId: string, isDisowned: boolean): void {
   const count = isDisowned ? 0 : shared(t, deviceId);
   if (count === 0) {
-    if (isDisowned) tell(t, 'routines_go_on', null);
+    if (isDisowned) tell(t, h, 'routines_go_on', null);
     return;
   }
   const name = String(t.prepare('SELECT name FROM devices WHERE id = ?').get([deviceId])?.['name']);
   const [what, them] = count === 1 ? ['One routine', 'it'] : [`${count} routines`, 'them'];
-  const text = `${what} that you ordered on “${name}” will go on as before. Open your routines to look at ${them} or to stop ${them}.`;
-  tell(t, 'routines_go_on', text);
+  const text = `${what} that you ordered on “${outsideName(name)}” will go on as before. Open your routines to look at ${them} or to stop ${them}.`;
+  tell(t, h, 'routines_go_on', text);
 }

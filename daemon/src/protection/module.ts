@@ -2,7 +2,6 @@ import type { Account } from '../connections/types.ts';
 import type { MailMessage, Proof, Whole } from '../connectors/mail/types.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
-import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
 import { outsideName } from '../policy/outside-name.ts';
 import { Tries, type Way } from './tries.ts';
@@ -75,7 +74,6 @@ export function protectionModule(): DaemonModule {
           return other;
         }
       };
-      onNoticeAction('who_tried', tries.act, { alsoSettled: true });
       registerSystemJob('protection.tidy', 'daily@04:50', () =>
         Promise.try(() => {
           h.store.tx((t) => {

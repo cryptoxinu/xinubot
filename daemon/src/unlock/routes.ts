@@ -22,6 +22,8 @@ import type { CallContext } from '../ports.ts';
 import type { RouteId } from '@xinu/proto';
 import { type RouteHandler, type RouteInput, mount as mountRoute } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
+import { outsideName } from '../policy/outside-name.ts';
+import { lastNotice, putSure } from '../tries/notices.ts';
 import type { Hashed, Pin, Tried } from './pin.ts';
 import { endPaused } from './paused.ts';
 import type { Requests } from './requests.ts';
@@ -36,8 +38,11 @@ export interface LockParts {
   requests: Requests;
   /** `xinu lock off`: an app that opens hears of it at once. */
   takeOff: () => void;
+  /** The owner has switched the lock off in an app. */
+  endLock: (t: Tx) => void;
 }
 
+const CHANGED = 'lock_changed';
 const nameOf = (r: Reader, id: string): string =>
   String(r.prepare('SELECT name FROM devices WHERE id = ?').get([id])?.['name'] ?? 'A device');
 /** What the gateway has checked and spent already. */
@@ -92,6 +97,14 @@ export function mountLock(p: LockParts): void {
   const ok: { status: number; response: JsonObject } = { status: 200, response: {} };
   const noted = (t: Tx, body: JsonObject): void => {
     h().port('audit').append(t, { kind: 'policy', body });
+  };
+
+  /** Every device shows it, so that the owner sees what somebody else has done with one of them. */
+  const changed = (t: Tx, what: string, deviceId: string): void => {
+    const text = `${what} on “${outsideName(nameOf(t, deviceId))}”. If that was not you, remove that device and set a new PIN.`;
+    const last = lastNotice(t, CHANGED);
+    if (last?.isOpen === true) t.updateCard(last.id, { state: 'resolved', resolvedBy: null });
+    putSure(t, h(), { code: CHANGED, text });
   };
 
   const salt = (): string | null => h().store.readTx((r) => pin.saltOf(r));
@@ -165,10 +178,15 @@ export function mountLock(p: LockParts): void {
 
   mount<RouteInput<SignedOperation>, JsonObject>('POST /lock/settings', {
     handle(t, _, c) {
-      const { isOn, idleMinutes, pausesStanding } = need(signedOf(c, 'lock'));
-      const all = { isOn, idleMinutes, pausesStanding };
+      const { rev, isOn, idleMinutes, pausesStanding } = need(signedOf(c, 'lock'));
+      const all = { rev, isOn, idleMinutes, pausesStanding };
       setLock(t, all, h().clock.now());
-      if (!isLockOn(t)) sessions.endEvery(t);
+      if (!isLockOn(t)) p.endLock(t);
+      changed(
+        t,
+        isOn ? 'How your apps open was changed' : 'The lock of your apps was switched off',
+        c.deviceId,
+      );
       noted(t, { lock: 'settings', deviceId: c.deviceId, ...all });
       return ok;
     },
@@ -199,6 +217,11 @@ export function mountLock(p: LockParts): void {
       if (fresh !== null) pin.set(t, fresh);
       else pin.end(t);
       noted(t, { lock: fresh === null ? 'pin_off' : 'pin_set', deviceId });
+      changed(
+        t,
+        fresh === null ? 'The PIN for your apps was taken away' : 'A new PIN for your apps was set',
+        deviceId,
+      );
       return { status: 200, response: { state: fresh === null ? 'off' : 'set' } };
     },
   });

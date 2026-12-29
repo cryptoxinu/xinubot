@@ -120,9 +120,9 @@ export function specOf(tool: string, operation: string): EffectSpec {
 /** Whether the owner's card, and not a run, sends it. */
 export const sentByEngine = (a: { tool: string; operation: string }): boolean =>
   findSpec(a.tool, a.operation)?.by === 'engine';
-/** Whether the owner approved it. The policy or a grant allowed any other. */
+/** Whether the owner approved it, or typed it for these very people (`answer:`). The policy or a grant allowed any other. */
 export const byOwner = (a: Pick<Action, 'authorisedBy'>): boolean =>
-  a.authorisedBy?.startsWith('approval:') === true;
+  /^(?:approval|answer):/.test(a.authorisedBy ?? '');
 /**
  * Whether the engine sends it once its undo time is over: a message that the owner signed, or ordered in their open app. A
  * model has read that order, and a wrong reading can be taken back so (R-708).
@@ -130,6 +130,15 @@ export const byOwner = (a: Pick<Action, 'authorisedBy'>): boolean =>
 export const goesByItself = (a: Action): boolean => sentByEngine(a) && (byOwner(a) || isOrdered(a));
 export const isOrdered = (a: Pick<Action, 'authorisedBy' | 'decision'>): boolean =>
   a.authorisedBy === 'policy' && a.decision.rules.some((r) => r.ruleId === 'order.session');
+
+/** Asked when the time of a sheet is over: a later end for one that has to wait for the owner, or null. */
+export type LastingSheet = (t: Tx, a: Action) => number | null;
+const lasting = new Registry<string, LastingSheet>('lasting sheet');
+export function onSheetDue(name: string, fn: LastingSheet): void {
+  lasting.add(name, fn);
+}
+export const laterEnd = (t: Tx, a: Action): number | null =>
+  lasting.keys().reduce<number | null>((at, name) => at ?? lasting.get(name)?.(t, a) ?? null, null);
 
 /** Runs in every transition of a matching action, in its transaction; `from` is null for a new one. */
 export function onActionState(tool: string, operation: string, fn: TransitionHook): void {
@@ -181,6 +190,17 @@ export function onRunOver(fn: (t: Tx, runId: string, over: RunIsOver) => void): 
 }
 export const overHooks = (): ((t: Tx, runId: string, over: RunIsOver) => void)[] =>
   overs.keys().flatMap((k) => overs.get(k) ?? []);
+
+const worksOver = new Registry<string, (t: Tx, rootId: string) => void>('hook of the end of a work');
+/**
+ * Runs in the transaction in which the last run of a work ends, when all that its end begins is written: no run with this
+ * root is at work or waits. The work may go on later, as with "Go on". One that throws is undone and logged.
+ */
+export function onWorkOver(fn: (t: Tx, rootId: string) => void): void {
+  worksOver.add(`${worksOver.keys().length}`, fn);
+}
+export const workHooks = (): ((t: Tx, rootId: string) => void)[] =>
+  worksOver.keys().flatMap((k) => worksOver.get(k) ?? []);
 
 const legEnds = new Registry<string, (t: Tx, runId: string) => void>('hook of a leg');
 /** Runs once at the end of each leg after which the run may go on, in its transaction. It must not throw. */

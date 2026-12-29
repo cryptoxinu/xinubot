@@ -3,8 +3,8 @@ import type { RouteId } from '@xinu/proto';
 /**
  * What an app may ask of a try-out, and nothing else: to talk with its bots, and to look at and change what the copy holds
  * (R-569). Whatever is not here answers as if it were not there, so a new route is closed until somebody puts it here. Out
- * are who may speak to Xinu Bot, what is secret, files and folders of the owner, the real installation, and "Pause
- * everything", which would hold the copy and not the real bots.
+ * are who may speak to Xinu Bot, what is secret, where the owner is, files and folders of the owner, the real installation,
+ * and "Pause everything", which would hold the copy and not the real bots.
  */
 const OPEN: readonly RouteId[] = [
   ...(['GET /snapshot', 'GET /sync', 'GET /state', 'PUT /state/{key}', 'WS /stream'] as const),
@@ -39,7 +39,7 @@ const OPEN: readonly RouteId[] = [
   ...(['GET /trackers', 'GET /trackers/{space}/{slug}', 'POST /trackers/{space}/{slug}/records'] as const),
   ...(['POST /records/{id}/undo', 'GET /records/{id}/history'] as const),
   ...(['GET /wiki/{space}', 'GET /wiki/{space}/pages/{id}', 'GET /wiki/{space}/sources/{id}'] as const),
-  ...(['POST /wiki/{space}/pages', 'POST /wiki/{space}/sources'] as const),
+  ...(['POST /wiki/{space}/pages', 'POST /wiki/{space}/sources', 'POST /wiki/{space}/offer'] as const),
   'PUT /wiki/{space}/pages/{id}/lines/{line}',
   ...(['GET /automations', 'GET /automations/ready', 'POST /automations/ready/{id}'] as const),
   ...(['PUT /automations/{bot}/{slug}', 'POST /automations/{bot}/{slug}/state'] as const),
@@ -47,6 +47,7 @@ const OPEN: readonly RouteId[] = [
   ...(['POST /reminders', 'POST /reminders/{bot}/{slug}/state', 'GET /reminders/upcoming'] as const),
   ...(['POST /reminders/held', 'POST /reminders/dayparts'] as const),
   ...(['GET /today', 'GET /attention/held', 'POST /attention/less'] as const),
+  ...(['GET /ways', 'POST /ways'] as const),
   ...(['GET /usage', 'GET /prices', 'GET /models', 'GET /models/usage', 'GET /models/picker'] as const),
   ...(['GET /models/choice', 'POST /models/choice', 'POST /models/automatic'] as const),
   ...(['GET /health', 'GET /features', 'POST /features/{id}'] as const),

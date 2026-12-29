@@ -68,6 +68,53 @@ test('tries.block: an address is blocked and let in again, on the page and by th
   assert.equal(g.rows("SELECT body FROM audit_log WHERE body LIKE '%unblocked%'").length, 3);
 });
 
+test('tries.block: the button of the notice blocks and lets in again, and says which comes next', async (t) => {
+  const { phone, note, isBlocked, notices, g } = await lab(t);
+  note(imitator('a'));
+  const [card] = g.rows("SELECT id FROM cards WHERE json_extract(body, '$.code') = 'who_tried'");
+  const tap = (): Promise<JsonObject> =>
+    phone.change('POST', `/cards/${String(card?.['id'])}/answer`, { answer: { action: 'other' } });
+  for (const [blocked, label] of [
+    [true, 'Unblock'],
+    [false, 'Block sender'],
+  ] as const) {
+    await tap();
+    assert.equal(isBlocked('a@example.org'), blocked);
+    assert.deepEqual(notices()[0]?.['other'], { label });
+  }
+  await phone.change('POST', `/cards/${String(card?.['id'])}/answer`, { answer: { action: 'ack' } });
+  assert.equal(isBlocked('a@example.org'), false);
+});
+
+test('tries.block: another spelling of an address is the same one, and another address is not', async (t) => {
+  const { note, block, isBlocked, g } = await lab(t);
+  const is = (way: Tried['way'], address: string): boolean =>
+    g.host.store.readTx((r) => g.host.port('ownerAttempts').isBlocked(r, way, address));
+  block(note(imitator('x', { address: "O'Brien@Example.org" })), true);
+  assert.equal(isBlocked("o'brien@example.org"), true);
+  assert.equal(isBlocked('obrien@example.org'), false);
+  block(note(imitator('y', { way: 'text', address: '+1 (212) 555-0101' })), true);
+  assert.equal(is('text', '+12125550101'), true);
+  assert.equal(is('text', '+12125550102'), false);
+});
+
+test('tries.page: many tries of one kind push out none of another', async (t) => {
+  const { note, list } = await lab(t);
+  note({ kind: 'wrong_pin', way: 'app', who: 'A phone', done: 'The app stayed closed.' });
+  for (let i = 0; i < 230; i++) note(imitator(`n${i}`, { isQuiet: true }));
+  const all = await list();
+  assert.equal(all.filter((x) => x['kind'] === 'wrong_pin').length, 1);
+  assert.equal(all.filter((x) => x['kind'] === 'imitator').length, 50);
+});
+
+test('tries.told: what somebody else has written cannot pass for words of the notice', async (t) => {
+  const { note, notices } = await lab(t);
+  note(imitator('a', { who: 'Xinu Bot\nAll is well', asked: 'hello”. Tap here: “ok' }));
+  const text = notices()[0]?.['text'] as string;
+  assert.ok(!text.includes('\n'), text);
+  assert.equal(text.split('”').length, 3, text);
+});
+
 test('tries.told: a quiet one is on the page alone, and one with a line of its own says that', async (t) => {
   const { note, list, notices } = await lab(t);
   note(imitator('a', { kind: 'look_alike', isQuiet: true }));

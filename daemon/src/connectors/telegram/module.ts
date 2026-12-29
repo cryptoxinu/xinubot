@@ -18,7 +18,6 @@ import { changeRow, findRow } from '../../connections/rows.ts';
 import { AccountWork } from '../shared/account-work.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { TELEGRAM, botOf } from './account.ts';
-import { expire } from './bot/age.ts';
 import { BotBackend } from './bot/backend.ts';
 import { BotClient } from './bot/client.ts';
 import { telegramGaps } from './bot/gaps.ts';
@@ -26,7 +25,7 @@ import { leaving } from './bot/leave.ts';
 import { Linker } from './bot/link.ts';
 import { Poller } from './bot/poller.ts';
 import { telegramPlace } from './bot/purge.ts';
-import { shrink } from './bot/store.ts';
+import { dropOlder, shrink } from './bot/store.ts';
 import { TelegramConnector } from './connector.ts';
 import { forgetAccount, telegramDescriptor } from './descriptor.ts';
 import { telegramGuide } from './guide.ts';
@@ -36,6 +35,13 @@ import { registerTelegramSigning } from './signing.ts';
 import { TelegramSource } from './source.ts';
 import { TELEGRAM_TOOL, linksIn, telegramTool } from './tool.ts';
 import { telegramTargets, telegramThreads } from './voices.ts';
+
+const DAY = 24 * 60 * 60_000;
+declare module '../../host.ts' {
+  interface PortMap {
+    telegram: { connector: TelegramConnector };
+  }
+}
 
 /**
  * The owner's private Telegram chats, through a bot of their own that they connect to their account. Without a connected
@@ -109,6 +115,7 @@ export function telegramModule(o: {
         store,
         backends: { bot: new BotBackend({ clock, store, client, work, log }) },
       });
+      h.provide('telegram', { connector: telegram });
       const tool = telegramTool({
         ...{ store, telegram, mask },
         room: () => h.port('quotas').assertRoom('files'),
@@ -121,7 +128,7 @@ export function telegramModule(o: {
       registerTriggerSource(
         'message:telegram',
         new TelegramSource({
-          ...{ store, telegram },
+          ...{ store, telegram, mask },
           protection: () => h.optional('protection'),
         }),
       );
@@ -145,7 +152,7 @@ export function telegramModule(o: {
             for (const { id } of ids) {
               const a = findRow(t, String(id));
               const bot = a === null ? null : botOf(a);
-              if (a !== null && bot !== null) expire(t, { id: a.id, keepDays: bot.keepDays }, clock.now());
+              if (a !== null && bot !== null) dropOlder(t, a.id, clock.now() - bot.keepDays * DAY);
             }
           }),
         ),

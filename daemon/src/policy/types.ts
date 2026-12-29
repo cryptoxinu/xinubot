@@ -37,10 +37,14 @@ export type Risk =
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
+  /** Something from outside whose bytes this bot has not had before. Whether the owner ordered it, no tool says (R-700). */
+  | 'install'
   | 'bulk_trash'
   | 'permanent_delete'
   | 'lint_failed_twice'
   | 'desktop_commit'
+  /** What opens a way into the home or lets something heat there (R-476). */
+  | 'house_guarded'
   | 'unclassified_control';
 export type Setting = 'allow' | 'always_ask' | 'block';
 
@@ -126,10 +130,14 @@ export interface OwnOrder {
   isAgreed?: true;
   /** The order itself is for several such acts: "write to each of them". */
   isSet?: true;
+  /** Of an act on a server of tools: the names of its arguments that only hold words for people to read there. */
+  notes?: string[];
   /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
   figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
+  /** The ordered act actually took something private to its site. */
+  tookPrivate?: true;
 }
 
 /** The use of a login, a card or a code that is kept, stated by the code that holds the item and never by a model (R-708). */
@@ -149,6 +157,9 @@ export interface Place {
   others: string[];
 }
 
+/** How a site came up: from the owner's words or accounts, by an earlier act there with their yes, or by what was read. */
+export type Reached = 'named by the owner' | 'used before' | 'new';
+
 /** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
 export interface Payment {
   /** The names of whoever is paid and of what is bought: one of them has to stand in the owner's words. */
@@ -166,6 +177,21 @@ export interface StandingAct {
   account: string | null;
   /** Every address, name of a channel or number that gets something by it. Empty: nobody does. */
   people: string[];
+  /** Of an act that goes to a site, pays, installs, signs in or tells something private. Without it the routine asks. */
+  only?: StandingOnly;
+}
+/** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
+export interface StandingOnly {
+  /** The path of the file that starts by itself. */
+  startsFile?: string;
+  /** The name of the site, without `www.`: where it goes, types or signs in. */
+  site?: string;
+  /** The same names, in this currency, and never more than this. */
+  pays?: Payment;
+  /** An empty version is any. */
+  installs?: Installed[];
+  /** What it is about, for the reader of the order. Each time only the bot is compared. */
+  tells?: { bot?: string; what: string };
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */
@@ -176,6 +202,8 @@ export interface StoredFacts extends EffectFacts {
   /** Of `web_fetch` alone: a call with several addresses, each of which it has judged as an action of its own. */
   eachAddress?: true;
   sink?: Sink;
+  /** Of a search: only an exact `false` says that it names no street from around the owner (R-589, point 7). */
+  tellsPlace?: boolean;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
   typed?: TypedText;
   recipients?: { account: string; handle: string }[];
@@ -202,8 +230,8 @@ export interface StoredFacts extends EffectFacts {
   installs?: Installed[];
   /** Of an act at a site that code has found: the owner's own name for it, and the others that fit their words as well. */
   sites?: Place;
-  /** Of an act that tells another bot something private: which one, and only the sentences that tell it. */
-  tells?: { bot: string; what: string };
+  /** Of an act that tells something private: the bot, or none where a person gets the message, and only the sentences that tell it. */
+  tells?: { bot?: string; what: string };
   /** Of a draft: the amounts, days and numbers in it that nothing of the owner's backs. */
   figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
@@ -246,6 +274,15 @@ export interface ProposedAction extends StoredFacts {
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }
 
+/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+export interface Installed {
+  /** `npm`, `pip`. */
+  manager: string;
+  name: string;
+  /** The one that would come. */
+  version: string;
+}
+
 export interface Decision {
   answer: 'allow' | 'ask' | 'block';
   /** Only a signed approval of this exact action will do. */
@@ -272,15 +309,6 @@ export interface Decision {
    * closed (`asker`). They are asked which one in the chat, and on no card.
    */
   which?: Which | 'asker';
-}
-
-/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
-export interface Installed {
-  /** `npm`, `pip`. */
-  manager: string;
-  name: string;
-  /** The one that would come. */
-  version: string;
 }
 
 /** The owner's words for somebody, and everybody whom they can mean. `places`: it is about where, and not about whom. */
@@ -372,6 +400,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.address === undefined ? {} : { address: p.address }),
     ...(p.eachAddress === undefined ? {} : { eachAddress: p.eachAddress }),
     ...(p.sink === undefined ? {} : { sink: p.sink }),
+    ...(p.tellsPlace === undefined ? {} : { tellsPlace: p.tellsPlace }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
@@ -531,7 +560,11 @@ export interface TrustFeed {
 
 /** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */
 export interface LabelStore {
-  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
+  /**
+   * `by`: what brought it to the run as an input, where no step of a tool stands for it. It is named among the sources also
+   * when the thread had these marks before, so that it can be told what this run has read.
+   */
+  add(t: Tx, threadId: string, l: Labels, stepId: string, by?: string): void;
   read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
   startSession(t: Tx, threadId: string, carried: Labels): void;
 }

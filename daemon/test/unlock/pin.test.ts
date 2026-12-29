@@ -138,7 +138,7 @@ test('unlock.pin: with the recovery key of this Xinu Bot the owner sets a new on
 });
 
 test('unlock.pin: setting, changing and ending it needs the present proof', async (t) => {
-  const { app, phone, signed, add } = await lab(t, null);
+  const { app, phone, signed, add, g } = await lab(t, null);
   const change = (body: JsonObject): Promise<JsonObject> => phone.change('POST', '/lock/pin', body);
   await assert.rejects(change({ pin: PIN }), { code: 'needs_approval' });
   await assert.rejects(change({ pin: PIN, old: '999111' }), { code: 'needs_approval' });
@@ -154,4 +154,11 @@ test('unlock.pin: setting, changing and ending it needs the present proof', asyn
   assert.equal((await app().openByPin('555888'))['state'], 'open');
   assert.deepEqual(await signed(phone, '/lock/pin', off), { state: 'off' });
   await assert.rejects(app().openByPin('555888'), { code: 'needs_approval' });
+  // Each device shows the last of these changes, so a stranger with one of them changes nothing in silence.
+  const told = g
+    .rows("SELECT body, state FROM cards WHERE json_extract(body, '$.code') = 'lock_changed' ORDER BY rowid")
+    .map((r) => `${String(r['state'])} ${(JSON.parse(String(r['body'])) as { text: string }).text}`);
+  assert.equal(told.length, 3);
+  assert.match(told[0] ?? '', /^resolved A new PIN/);
+  assert.match(told[2] ?? '', /^open The PIN for your apps was taken away on “.*If that was not you/);
 });
