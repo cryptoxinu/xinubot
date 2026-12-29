@@ -197,6 +197,9 @@ a folder or a permission, and the newer one takes the place of the one before; o
 
 ### L42d: replies inside their thread
 
+What is built of this is R-731: one conversation that a bot goes on answering, on one signed sheet (`daemon/src/answering/`,
+off by its switch). It comes before what stands below wherever the two differ.
+
 | Rule | |
 |---|---|
 | 35 | **A context of its own.** L13b prepares the reply in a fresh context for that message, with the owner's request and inputs of rule 37. Each input is recorded on the draft as a `ReplySource` with the audience that could see it; a summary, a brief or a hand-off carries the sources of what it was made from. |
