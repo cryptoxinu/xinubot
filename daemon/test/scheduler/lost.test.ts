@@ -286,6 +286,21 @@ for (const [what, end] of Object.entries({
     assert.deepEqual(lab.notices('automation_failed'), [], 'one card says it');
   });
 
+test('lost.cut_off: a hold on what waits after a restart does not keep back what may stand open', async (t) => {
+  let isOpen = false;
+  const parts = { ...OPEN, cutOff: () => (isOpen ? OPEN.cutOff() : null) };
+  const answer = (): JobOutput => ({ result: 'nothing' });
+  const { lab, feed, seen, come, state } = await waiting(t, { effect: 'asks', answer, parts });
+  feed.holds = (keys) => ({ keys, unknown: true });
+  await come();
+  assert.equal(state('one')[0], 'due');
+  isOpen = true;
+  lab.b.tx((x) => void lab.b.port('holds').add(x, { bot: 'primary', slug: 'waiting' }, 'owner'));
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([lab.notices('house_not_safe'), seen.length], [['The door may be open.'], 0]);
+  assert.deepEqual(state('one'), ['skipped', 'held']);
+});
+
 test('lost.missed: work that did nothing says so of those that still hold, and never that it has run', async (t) => {
   let lose = (): void => {};
   const answer = (): JobOutput => {
