@@ -10,6 +10,8 @@ export const mailModule = (): DaemonModule => ({
 });
 /** The same of the Slack that ships. */
 export const slackModule = (): DaemonModule => ({ ...mailModule(), name: 'slack' });
+/** The same of the texts that ship. */
+export const appleMessagesModule = (): DaemonModule => ({ ...mailModule(), name: 'apple-messages' });
 
 /** The module of the voices with made-up mail, Slack and texts beside it, as later lanes bring them. */
 export function withChannels(m: DaemonModule, channel = new FixtureChannel()): DaemonModule {

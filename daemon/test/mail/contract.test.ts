@@ -3,6 +3,8 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { linkOf, senderOf } from '../../src/connectors/mail/waiting.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
+import type { MailBox } from '../support/fake-mail/box.ts';
+import { cloudTest } from '../support/mail-cloud.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { type MailTest, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
 import { inTime } from '../support/mcp-start.ts';
@@ -19,6 +21,44 @@ const both = (name: string, fn: (x: MailTest, p: MailProvider, id: string) => Pr
     });
 };
 const subjects = (all: readonly JsonObject[]): unknown[] => all.map((m) => m['subject']);
+
+async function inlinePictures(x: MailTest, id: string, box: MailBox, mime: boolean): Promise<void> {
+  const picture = { type: 'image/png', data: Buffer.from('picture') };
+  box.put({
+    subject: 'Letterhead',
+    at: x.clock.now(),
+    html: '<p>See you there.</p><img src="cid:brand">',
+    files: [
+      { ...picture, name: 'logo.png', inline: true },
+      { ...picture, name: 'plan.png' },
+      { name: 'plan.pdf', type: 'application/pdf', data: Buffer.from('%PDF'), inline: true },
+      ...(mime ? [{ ...picture, name: 'badge.png', contentId: 'brand' }] : []),
+    ],
+  });
+  const c = x.mailPort.connector;
+  const a = x.account(id);
+  const w = await inTime(
+    x,
+    c.at(a, async (b, y) => {
+      const [head] = await b.search(y, { subject: 'Letterhead' }, 1);
+      assert.ok(head);
+      return b.message(y, head.id);
+    }),
+  );
+  assert.deepEqual(
+    w.attachments.filter((f) => f.isInline).map((f) => f.name),
+    mime ? ['logo.png', 'badge.png'] : ['logo.png'],
+  );
+  const shown = c.message(a, w).attachments;
+  assert.equal(shown.length, w.attachments.length);
+  assert.equal(
+    shown.some((f) => 'isInline' in f),
+    false,
+  );
+}
+
+both('mail.contract, inline pictures', (x, p, id) => inlinePictures(x, id, x.box(sam), p === 'google'));
+cloudTest('imap.contract, inline pictures', ({ x, box }, id) => inlinePictures(x, id, box, true));
 
 both('mail.contract, search by each field', async (x, _, id) => {
   const box = x.box(sam);

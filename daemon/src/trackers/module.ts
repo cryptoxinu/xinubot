@@ -270,6 +270,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
         keepers,
         links: () => h.optional('sheetLinks'),
         pictures: () => h.optional('pictures'),
+        rates: () => h.optional('dayRates'),
         extracting: {
           call: callParts(h, 'background'),
           mail: () => h.optional('mail')?.connector ?? null,

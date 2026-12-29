@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DaemonModule } from '../../src/host.ts';
 import { PARTS } from '../../src/parts.ts';
+import { xRow } from '../../src/connectors/x/index.ts';
+import { accountRow, insert } from '../support/seed-rows.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 test('parts.ports: a part requires ports of core parts alone, wants those of the others, and has a name for the owner', async (t) => {
@@ -35,3 +37,27 @@ test('parts.ports: a part requires ports of core parts alone, wants those of the
     'the table of the parts names each that may be off, and no other',
   );
 });
+
+for (const missing of ['connections', 'web', 'models'])
+  test(`parts.x: without ${missing} X still starts and says what it cannot use`, async (t) => {
+    const d = await wholeDaemon(t, [], { missing, clockOff: Date.UTC(2027, 0, 5) - Date.now() });
+    assert.equal(await d.host.need('x'), 'ready');
+    const { connector, meter } = d.host.port('x');
+    if (missing === 'models') {
+      assert.throws(() => meter.most({ op: 'who' }), { code: 'price_unknown', message: /what X charges/ });
+    } else if (missing === 'web') {
+      const c = { token: () => Promise.resolve('mock'), entry: () => undefined, claims: () => null };
+      await assert.rejects(connector.api.who(c, null), { code: 'unsupported', message: /web access/ });
+    } else {
+      const id = 'acc_00000000000000000000000001';
+      insert(d.store, 'accounts', [accountRow(id, 'x', { x: { id: '1', handle: 'sam' } })]);
+      const account = d.store.readTx((r) => xRow(r, id));
+      await assert.rejects(
+        connector.at(account, () => assert.fail()),
+        {
+          code: 'unsupported',
+          message: /connected accounts/,
+        },
+      );
+    }
+  });

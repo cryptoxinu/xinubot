@@ -313,6 +313,27 @@ import XinuSync
     PersonWords.afterSplitting(EntityParts(picked: picked, rest: rest)) { voices.name(of: $0) }
   }
 
+  @Test(arguments: [true, false]) func aFormerNameIsTakenOnlyWhenPicked(onPickedSide: Bool) {
+    var other = part(studio)
+    other.formerName = "Orla Quist"
+    let parts =
+      onPickedSide
+      ? EntityParts(picked: other, rest: part(mara))
+      : EntityParts(picked: part(mara), rest: other)
+    let question = PersonModel.Question(picked: parts.picked.handles.map(\.value), state: "shown")
+    var preview = PersonModel.Preview(of: question, parts: parts)
+    let index = onPickedSide ? 1 : 0
+    #expect(preview.former == other)
+    #expect(preview.fields["useFormerName"] == nil)
+    #expect(
+      PersonWords.afterSplitting(parts) { $0 }[index].hasPrefix(
+        "You’ll find this person under studio@quist.example."))
+    preview.usesFormerName.toggle()
+    #expect(preview.fields["useFormerName"] == .string("Orla Quist"))
+    let lines = PersonWords.afterSplitting(parts, useFormerName: preview.usesFormerName) { $0 }
+    #expect(lines[index].hasPrefix("Orla Quist has studio@quist.example."))
+  }
+
   @Test func splittingSaysWhatEachWillHave() async throws {
     let voices = try await readVoices()
     let apart = "Your bots keep the two apart from then on."
@@ -516,7 +537,7 @@ import XinuSync
     await model.read()
     let shares = try #require(model.person?.shares)
     #expect(shares.map(PersonWords.share) == ["orla@quist.example", "Tilda Moor"])
-    #expect(shares.map(PersonWords.about).last == "No address any more.")
+    #expect(shares.compactMap(PersonWords.about).last == "No address any more.")
     model.step = .splitting([])
     model.toggle(shares[1])
     await model.readPreview()
@@ -907,6 +928,21 @@ import XinuSync
       SplitWords(person: orla, picked: [orla.shares[1]], after: after, toggle: { _ in }),
       "persons-split",
       size)
+  }
+
+  @Test(arguments: Self.sizes) func aFormerNameLooksAsDrawn(size: DynamicTypeSize) {
+    var joined = mara
+    joined.handles.append(studio.handles[0])
+    var address = part(studio)
+    address.formerName = orla.name
+    let parts = EntityParts(picked: address, rest: part(mara))
+    let question = PersonModel.Question(picked: [address.name], state: "shown")
+    looks(
+      SplitWords(
+        person: joined, picked: [studio.shares[0]],
+        after: PersonWords.afterSplitting(parts) { _ in "To friends" },
+        preview: .init(of: question, parts: parts), toggleName: {}, toggle: { _ in }),
+      "persons-former", size)
   }
 
   @Test(arguments: Self.sizes) func aChangeLooksAsDrawn(size: DynamicTypeSize) {

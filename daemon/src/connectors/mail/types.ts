@@ -39,6 +39,8 @@ export interface MailAttachment {
   name: string;
   mediaType: string;
   size: number;
+  /** A picture that stands in the text, as the one of a signature does, and was not put beside it as a file. */
+  isInline?: true;
 }
 export interface MailMessage extends MailSummary {
   cc: string[];

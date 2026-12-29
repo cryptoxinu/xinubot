@@ -2060,9 +2060,208 @@ public struct TextMessage: Codable, Sendable, Equatable {
 
 public struct TextMessages: Codable, Sendable, Equatable {
   public var messages: [TextMessage]
+  public var lookedBackTo: Millis?
 
-  public init(messages: [TextMessage]) {
+  public init(messages: [TextMessage], lookedBackTo: Millis? = nil) {
     self.messages = messages
+    self.lookedBackTo = lookedBackTo
+  }
+}
+
+/// handles: only chats with exactly these people. chat: only this one.
+public struct TextChatsParams: Codable, Sendable, Equatable {
+  public var handles: [String]?
+  public var chat: String?
+  public var limit: Int
+
+  public init(handles: [String]? = nil, chat: String? = nil, limit: Int) {
+    self.handles = handles
+    self.chat = chat
+    self.limit = limit
+  }
+}
+
+/// own: the chat that the owner has with their own number or address.
+public struct TextChat: Codable, Sendable, Equatable {
+  public var chat: String
+  public var group: Bool
+  public var members: [String]
+  public var name: String?
+  public var service: Service
+  public var lastAt: Millis
+  public var own: Bool
+
+  public init(chat: String, group: Bool, members: [String], name: String? = nil, service: Service, lastAt: Millis, own: Bool) {
+    self.chat = chat
+    self.group = group
+    self.members = members
+    self.name = name
+    self.service = service
+    self.lastAt = lastAt
+    self.own = own
+  }
+
+  public enum Service: OpenEnum {
+    case imessage
+    case sms
+    case rcs
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.imessage, .sms, .rcs, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "imessage": self = .imessage
+      case "sms": self = .sms
+      case "rcs": self = .rcs
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .imessage: "imessage"
+      case .sms: "sms"
+      case .rcs: "rcs"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct TextChats: Codable, Sendable, Equatable {
+  public var chats: [TextChat]
+
+  public init(chats: [TextChat]) {
+    self.chats = chats
+  }
+}
+
+/// What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS.
+public struct TextState: Codable, Sendable, Equatable {
+  public var reading: Reading
+  public var sending: Sending
+
+  public init(reading: Reading, sending: Sending) {
+    self.reading = reading
+    self.sending = sending
+  }
+
+  public enum Reading: OpenEnum {
+    case ok
+    case permissionMissing
+    case noStore
+    case unknownLayout
+    case unknown(String)
+
+    public static let known: [Self] = [.ok, .permissionMissing, .noStore, .unknownLayout]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ok": self = .ok
+      case "permission_missing": self = .permissionMissing
+      case "no_store": self = .noStore
+      case "unknown_layout": self = .unknownLayout
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ok: "ok"
+      case .permissionMissing: "permission_missing"
+      case .noStore: "no_store"
+      case .unknownLayout: "unknown_layout"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Sending: OpenEnum {
+    case ok
+    case switchedOff
+    case notProven
+    case hostLocked
+    case cannotRead
+    case unknown(String)
+
+    public static let known: [Self] = [.ok, .switchedOff, .notProven, .hostLocked, .cannotRead]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ok": self = .ok
+      case "switched_off": self = .switchedOff
+      case "not_proven": self = .notProven
+      case "host_locked": self = .hostLocked
+      case "cannot_read": self = .cannotRead
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ok: "ok"
+      case .switchedOff: "switched_off"
+      case .notProven: "not_proven"
+      case .hostLocked: "host_locked"
+      case .cannotRead: "cannot_read"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct TextSentParams: Codable, Sendable, Equatable {
+  public var actionId: ActionId
+  public var chat: String
+
+  public init(actionId: ActionId, chat: String) {
+    self.actionId = actionId
+    self.chat = chat
+  }
+}
+
+/// What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt.
+public struct TextSent: Codable, Sendable, Equatable {
+  public var state: State
+  public var receipt: Receipt?
+
+  public init(state: State, receipt: Receipt? = nil) {
+    self.state = state
+    self.receipt = receipt
+  }
+
+  public enum State: OpenEnum {
+    case sent
+    case waiting
+    case notDelivered
+    case notFound
+    case unknown(String)
+
+    public static let known: [Self] = [.sent, .waiting, .notDelivered, .notFound]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sent": self = .sent
+      case "waiting": self = .waiting
+      case "not_delivered": self = .notDelivered
+      case "not_found": self = .notFound
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sent: "sent"
+      case .waiting: "waiting"
+      case .notDelivered: "not_delivered"
+      case .notFound: "not_found"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -4425,6 +4624,9 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case appleMessagesSearch = "apple.messages.search"
   case appleMessagesHistory = "apple.messages.history"
   case appleMessagesNewSince = "apple.messages.new_since"
+  case appleMessagesChats = "apple.messages.chats"
+  case appleMessagesState = "apple.messages.state"
+  case appleMessagesSent = "apple.messages.sent"
   case appleMessagesSend = "apple.messages.send"
   case filesStat = "files.stat"
   case filesList = "files.list"

@@ -48,6 +48,7 @@ public struct RosterScreen: View {
           if isEmpty, textSize.isAccessibilitySize { empty }
           if isWaiting { ComingRows("Your bots are on their way").transition(.opacity) }
           if !model.pinned.isEmpty { pins }
+          if hasBots, model.today.today != nil { TodayStrip(roster: model) { go(.today) } }
           if let kept { KeptTiles(model: kept, roster: model, stage: stage, go: go) }
           // On the Mac the house has a mark of its own at the foot of the sidebar.
           if Compat.isPhone, rooms.hasDevices { RoomsStrip(model: rooms) { go(.rooms) } }

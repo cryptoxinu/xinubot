@@ -65,7 +65,8 @@ function filesIn(list: unknown, name: string, python: PythonHere, now: number): 
     const needs = specifiersOf(textOf(file, 'requires-python'));
     if (needs === null || !fitsAll(python.full, needs)) continue;
     if (fit <= (best.get(wheel.version)?.fit ?? 0)) continue;
-    const published = timeOf(textOf(file, 'upload-time'));
+    const published = timeOf(textOf(file, 'upload-time'), now);
+    if (published === null) continue;
     best.set(wheel.version, {
       fit,
       one: {
