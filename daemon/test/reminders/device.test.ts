@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DayOrders, JsonObject } from '@xinu/proto';
 import { findRows } from '../../src/finders/purge.ts';
+import { shownTo } from '../../src/memory/purge/shown.ts';
 import { rowsOf } from '../../src/memory/purge/rows.ts';
 import { DAY_LINK, appleRows, mirror, queue, targetFor } from '../../src/reminders/apple.ts';
 import { remindersStore } from '../../src/tools/schedule/index.ts';
@@ -30,6 +31,12 @@ test('reminders.apple: one selected store, stable edit after a lost reply, stale
   assert.equal(d.store.readTx(remindersStore), 'apple');
   const place = findRows.find((p) => p.table === 'apple_lists') ?? assert.fail();
   const ref = 'apple:' + d.phone.id;
+  const visible = (deviceId: string) =>
+    d.store.readTx((r) =>
+      shownTo(r, { store: d.store, root: d.root, deviceId, now: d.host.clock.now(), digest: (v) => v })(ref),
+    );
+  assert.equal(visible(d.phone.id), true);
+  assert.equal(visible('dev_unknown'), false);
   assert.deepEqual(
     d.store.readTx((r) => rowsOf(r, place, [ref], (v) => v).map((row) => row.item.ref)),
     [ref],

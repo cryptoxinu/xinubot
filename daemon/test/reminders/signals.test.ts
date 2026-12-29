@@ -194,9 +194,7 @@ test('reminders.evidence: losing a calendar cannot silence a timed reminder on s
   assert.equal(await held(), true, 'no fresh reading');
   await checks.watch.look();
   assert.equal(await held(), false);
-  const offline = t.mock.method(cal, 'get', async () => {
-    throw new Error('no connection');
-  });
+  const offline = t.mock.method(cal, 'get', () => Promise.reject(new Error('no connection')));
   await checks.watch.look();
   assert.equal(await held(), true, 'the last reading failed');
   offline.mock.restore();

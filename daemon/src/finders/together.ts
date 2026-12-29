@@ -5,7 +5,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { countsOf, itemOf } from './first-look.ts';
-import { readFind, changeFind, findsWhere, IS_OPEN } from './rows.ts';
+import { readFind, changeFind, findsWhere, IS_OPEN, OPEN } from './rows.ts';
 import type { Find } from './types.ts';
 import { FIND } from './words.ts';
 import { NOTIFY, whyQuiet } from './worth.ts';
@@ -37,6 +37,7 @@ export const areWorthHearing = (r: Reader, items: readonly DigestItem[], at: num
     const f = i.id.startsWith(TOLD) && i.source.kind === FIND ? readFind(r, i.source.ref) : null;
     return (
       f !== null &&
+      f.state === 'told' &&
       f.worth >= NOTIFY &&
       whyQuiet(r, f, at) === null &&
       wordOf(r, { space: f.space, kind: 'find', class: f.class }) === null
@@ -59,22 +60,28 @@ export function refreshGroups(t: Tx, f: Find, remove: boolean): void {
     const grouped = body.items.some((i) => i.id.startsWith(TOLD));
     let updated: DigestCard;
     if (count || grouped) {
+      // A settled item really was noticed. Keep its place in the original count, unlike a withdrawn claim.
       const remaining = findsWhere(
         t,
-        `${IS_OPEN} AND EXISTS(SELECT 1 FROM json_each(fields,'$.groups') WHERE value=?) ORDER BY worth DESC, ifnull(clock,ends_at),id`,
+        `(${IS_OPEN} OR state='closed') AND EXISTS(SELECT 1 FROM json_each(fields,'$.groups') WHERE value=?) ORDER BY worth DESC, ifnull(clock,ends_at),id`,
         [id],
       );
       // Cards made before membership was recorded still identify their visible lines.
       if (!f.fields.groups?.includes(id))
         for (const i of body.items) {
           const member = i.source.kind === FIND ? readFind(t, i.source.ref) : null;
-          if (member && (!remove || member.id !== f.id) && !remaining.some((x) => x.id === member.id))
+          if (
+            member &&
+            (OPEN.includes(member.state) || member.state === 'closed') &&
+            !remaining.some((x) => x.id === member.id)
+          )
             remaining.push(member);
         }
       const title = countsOf(remaining);
-      const items = remaining
-        .slice(0, count ? 3 : MOST)
-        .map((x) => (count ? itemOf(x) : { ...itemOf(x), id: TOLD + x.id }));
+      const items = remaining.slice(0, count ? 3 : MOST).map((x) => {
+        const item = itemOf(x, x.state === 'closed' ? 'Settled' : undefined);
+        return count ? item : { ...item, id: TOLD + x.id };
+      });
       const leftOut = remaining.length - items.length;
       if (count && items.length)
         items.unshift({ ...count, title: (count.title.startsWith('At least ') ? 'At least ' : '') + title });

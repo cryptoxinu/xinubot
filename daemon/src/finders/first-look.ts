@@ -29,17 +29,23 @@ export const countOf = (kind: NoticedKind, n: number): string => `${n} ${NAMES[k
 /** "2 bills, 1 birthday". */
 export function countsOf(all: readonly Find[]): string {
   const counts = new Map<NoticedKind, number>();
+  let answered = 0;
   let uncertain = 0;
   for (const f of all) {
-    if (f.kind === 'no_answer' && f.fields.perhaps) uncertain++;
+    if (f.kind === 'no_answer' && f.state === 'closed') answered++;
+    else if (f.kind === 'no_answer' && f.fields.perhaps) uncertain++;
     else counts.set(f.kind, (counts.get(f.kind) ?? 0) + 1);
   }
   const lines = [...counts].map(([kind, n]) => countOf(kind, n));
+  if (answered) lines.push(answered === 1 ? '1 answered question' : answered + ' answered questions');
   if (uncertain) lines.push(uncertain === 1 ? '1 possible reply' : uncertain + ' possible replies');
   return lines.join(', ');
 }
 export const itemOf = (f: Find, section?: string): DigestItem => ({
-  ...{ id: f.id, title: f.title, summary: f.why, source: { kind: FIND, ref: f.id } },
+  id: f.id,
+  title: f.state === 'closed' && f.kind === 'no_answer' ? 'Question answered' : f.title,
+  summary: f.state === 'closed' ? (f.fields.closedBy ?? 'Settled') : f.why,
+  source: { kind: FIND, ref: f.id },
   ...(section === undefined ? {} : { section }),
   ...{ asksOwner: false, actions: [] },
 });

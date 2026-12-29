@@ -454,6 +454,7 @@ export class Finds {
     note(t, f, to, by, now);
     const fields = without(back.fields, 'closedBy');
     const next = this.#change(t, { ...back, state: to }, { state: to, overAt: null, fields });
+    if (f.state === 'closed') refreshGroups(t, next, false);
     this.#drawEnded(t, next, false);
     this.#say(t, next, next.state);
     return next;
