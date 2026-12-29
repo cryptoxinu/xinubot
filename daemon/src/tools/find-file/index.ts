@@ -153,6 +153,7 @@ export function findFileTool(p: FindToolParts): Tool {
       ...{ space, threadId, runId, request: requestOf(found.asked), goal, candidates, searches: turn },
       ...{ words: [...new Set([...found.asked.words, ...sayingOf(found.asked.about)])], labels },
     };
+    let waits = isAwaited(goal, candidates);
     const body = (t: Tx): MadeBody => {
       const saved =
         p.macs?.prepare(
@@ -163,6 +164,7 @@ export function findFileTool(p: FindToolParts): Tool {
           candidates,
           looked,
         ) ?? candidates;
+      waits = isAwaited(goal, saved);
       const details = { ...next, candidates: saved };
       const row = before === null ? p.picks().add(t, details) : p.picks().again(t, before.id, details);
       const card = cardOf(row, { looked, draft, isClear: found.isClear && candidates === fresh });
@@ -179,7 +181,7 @@ export function findFileTool(p: FindToolParts): Tool {
       // A name is a text of whoever gave it.
       origin: labels.untrusted ? 'untrusted' : 'system',
       labels,
-      ...(isAwaited(goal, candidates) ? { wait: forAnswer(ctx) } : {}),
+      ...(waits ? { wait: forAnswer(ctx) } : {}),
     };
   }
 

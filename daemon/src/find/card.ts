@@ -108,8 +108,9 @@ function draftInWords({ channel, subject, recipients, more }: FilesDraft): strin
 }
 
 const FOR = { chat: 'chat', work: 'work', draft: 'draft' } as const;
-/** A run waits only where it asked for a file and there is one to choose. */
-export const isAwaited = (goal: Goal, c: Candidates): boolean => goal.kind !== 'chat' && c.shown.length > 0;
+/** A run asking for a file also waits while its Mac is away. */
+export const isAwaited = (goal: Goal, c: Candidates): boolean =>
+  goal.kind !== 'chat' && (c.shown.length > 0 || c.later?.devices.some((d) => d.waiting) === true);
 
 /** The card of a search. `isClear`: the first is far ahead, so it stands alone, and the others are a tap away. */
 export function cardOf(

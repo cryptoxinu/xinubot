@@ -88,11 +88,22 @@ test('find.mac.offline and pending: a signed Mac comes back, only the pick gets 
   await until(() => card().body.candidates.length === 1, 'a result in the same conversation');
   assert.equal(d.script.seen.length, seen);
   assert.equal(frames().length, 1);
+  const old = card().body.candidates[0]?.id ?? '';
+  await d.phone.answer(card().id, { action: 'pick', candidate: old });
+  const moved = await next(1, 'check');
+  await m.call('POST', '/files/answers', { askId: moved.askId, reason: 'changed' });
+  const retry = await next(2, 'find');
+  assert.deepEqual(retry.words, words);
+  await m.call('POST', '/files/answers', { askId: retry.askId, matches: [hit] });
+  await until(() => card().body.candidates[0]?.id.startsWith('3-') === true, 'a new choice');
+  assert.match(card().body.problem ?? '', /changed/);
+  assert.equal(card().body.candidates.length, 1);
+  assert.equal(d.script.seen.length, seen);
   await d.phone.answer(card().id, { action: 'pick', candidate: card().body.candidates[0]?.id ?? '' });
-  const check = await next(1, 'check');
+  const check = await next(3, 'check');
   assert.equal(check.ref, 'one');
   await m.call('POST', '/files/answers', { askId: check.askId, matches: [hit] });
-  const send = await next(2, 'send');
+  const send = await next(4, 'send');
   assert.equal(send.ref, 'one');
   const kept = await m.raw('POST', '/blobs', new TextEncoder().encode('plant'), {
     headers: { 'content-type': 'application/octet-stream' },
@@ -121,4 +132,19 @@ test('find.mac.switch: another space is invisible and switching off cancels queu
     x.d.rows("SELECT id FROM find_picks WHERE json_extract(candidates,'$.later') IS NOT NULL").length,
     0,
   );
+});
+
+test('find.mac.expired: after a week the stored search is dropped before asking the Mac', async (t) => {
+  const x = await notesDesk(t);
+  await setting(x);
+  await offline(x);
+  const card = await find(x);
+  assert.ok(card().body.looked.some((p) => p.waiting));
+  x.d.setClock(7 * 24 * 60 * 60_000 + 1);
+  await opened(x.d, x.mac.device);
+  assert.equal(
+    x.d.rows("SELECT id FROM find_picks WHERE json_extract(candidates,'$.later') IS NOT NULL").length,
+    0,
+  );
+  assert.equal(x.mac.device.frames('files.request').length, 0);
 });

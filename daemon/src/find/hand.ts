@@ -280,7 +280,8 @@ export class Hands {
       const row = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([there.cardId]);
       if (row?.['state'] !== 'open') return;
       const before = JSON.parse(String(row['body'])) as FilesCard;
-      const next = picks.reopen(t, there, withNews(there, why));
+      const news = withNews(there, why);
+      const next = picks.reopen(t, there, this.#p.macs?.retry(t, there, news, why.why) ?? news);
       const rest = without(before, 'chosen');
       const seen = new Set(before.candidates.map((f) => f.id));
       // What the owner has not asked for with "more" yet stays behind it.
@@ -288,15 +289,19 @@ export class Hands {
       const candidates = next.candidates.shown.filter((f) => !behind.has(f.id));
       const body: FilesCard = {
         ...{ ...rest, candidates, more: next.candidates.shown.length - candidates.length },
-        problem: why.message,
+        problem:
+          why.why === 'unreachable' && next.candidates.later?.devices.some((d) => d.waiting)
+            ? 'Your Mac went offline. I will look again when it comes back.'
+            : why.message,
       };
       t.updateCard(there.cardId, { body, fallback: inWords(body, ownerZone(t)) });
     });
   }
   /** The same for a run that waits: its card is settled, so there is a new one. Null: nothing is left to choose from. */
   anew(t: Tx, s: Search, why: NotHad): { search: Search; body: FilesCard; fallback: string } | null {
-    const candidates = withNews(s, why);
-    if (candidates.shown.length === 0) return null;
+    const news = withNews(s, why);
+    const candidates = this.#p.macs?.retry(t, s, news, why.why) ?? news;
+    if (candidates.shown.length === 0 && !candidates.later?.devices.some((d) => d.waiting)) return null;
     const before = JSON.parse(
       String(t.prepare('SELECT body FROM cards WHERE id = ?').get([s.cardId])?.['body'] ?? '{"looked":[]}'),
     ) as FilesCard;

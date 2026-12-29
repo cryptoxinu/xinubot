@@ -1,3 +1,4 @@
+import Foundation
 import Look
 import SwiftUI
 import XinuCards
@@ -48,11 +49,27 @@ struct MacFileSwitch: View {
         }
         if let note { Text(verbatim: note).font(Letters.small) }
       }.disabled(busy).task(id: device) {
-        do { enabled = try await choices.selection(device) != nil } catch {
+        do { try await refresh(choices, stage, device) } catch {
           note = "Open this Mac’s settings again to check your folders."
         }
       }
     }
+  }
+
+  private func refresh(_ choices: MacFileChoices, _ stage: Stage, _ device: DeviceId) async throws {
+    guard let selected = try await choices.selection(device) else {
+      enabled = false
+      return
+    }
+    let data = try await stage.host.read("/policy")
+    let policy = try JSONDecoder().decode(PolicyNow.self, from: data)
+    enabled = policy.items.contains { item in
+      guard item.kind == "thing_setting", item.key == "mac-folders:" + device,
+        item.counts != false, case .object(let value) = item.value
+      else { return false }
+      return value["selection"] == .string(selected)
+    }
+    note = enabled ? nil : "Access is off until you sign the folder change."
   }
 
   private func turn(_ on: Bool, _ choices: MacFileChoices, _ stage: Stage, _ device: DeviceId) {
@@ -63,14 +80,17 @@ struct MacFileSwitch: View {
       defer { busy = false }
       do {
         guard let value = try await choices.change(device, on) else { return }
-        enabled = on
+        enabled = false
         let item = JSONValue.object([
           "kind": .string("thing_setting"), "key": .string("mac-folders:" + device), "value": value,
         ])
         let pending = try await stage.host.now(
           Mutation(kind: .other, route: "POST /policy/pending", body: ["items": .array([item])])
         ).read(PolicyPendingAnswer.self)
-        if pending.inForce == true { return }
+        if pending.inForce == true {
+          if on { try await refresh(choices, stage, device) }
+          return
+        }
         note = "Folder access starts once you sign the change."
         guard stage.host.canApprove else {
           note = "Sign the folder change on your phone."
@@ -84,6 +104,7 @@ struct MacFileSwitch: View {
                   expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: pending.pendingId,
                   diffDigest: pending.diffDigest, policyVersion: pending.policyVersion,
                   automations: pending.automations)))), card: nil)
+        try await refresh(choices, stage, device)
       } catch {
         note =
           on

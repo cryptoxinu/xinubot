@@ -83,6 +83,7 @@ export function macSources(h: Host, a: Asker): FileSource[] {
           },
           async check(ref, signal) {
             const got = await ask({ what: 'check', ref }, signal);
+            if (got.reason === 'changed') throw new XinuError('conflict', 'The file has changed.');
             const file = got.matches?.[0];
             if (file?.ref !== ref || got.reason !== undefined) return 'gone';
             return { size: file.size, version: file.version, name: file.name, changedAt: file.modified };

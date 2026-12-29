@@ -17,14 +17,14 @@ struct MacFolder: Sendable {
     }
   }
 
+  private static let forbidden = Set([
+    "backups.backupdb", "id_rsa", "id_ed25519", "id_dsa", "id_ecdsa",
+    "sudoers", "sudoers.d", "pam.d", "dslocal", "keychains", "passwords", "tokens",
+  ])
+  private static let endings = Set(
+    "app appex bundle framework plugin kext pkg xcodeproj xcworkspace xcassets photoslibrary photolibrary musiclibrary tvlibrary imovielibrary fcpbundle logicx sparsebundle backupbundle backup vmwarevm pvm utm vmdk vhd vhdx vdi qcow qcow2 hdd dmg sparseimage pem p12 pfx p7b p7c ppk key crt cer der csr p8 gpg kdb kdbx keychain keychain-db 1pux 1pif agilekeychain opvault ovpn mobileprovision token"
+      .split(separator: " ").map(String.init))
   static func visible(_ parts: [String], selected: [String]) -> Bool {
-    let forbidden = Set([
-      "backups.backupdb", "id_rsa", "id_ed25519", "id_dsa", "id_ecdsa",
-      "sudoers", "sudoers.d", "pam.d", "dslocal", "keychains", "passwords", "tokens",
-    ])
-    let endings = Set(
-      "app appex bundle framework plugin kext pkg xcodeproj xcworkspace xcassets photoslibrary photolibrary musiclibrary tvlibrary imovielibrary fcpbundle logicx sparsebundle backupbundle backup vmwarevm pvm utm vmdk vhd vhdx vdi qcow qcow2 hdd dmg sparseimage pem p12 pfx p7b p7c ppk key crt cer der csr p8 gpg kdb kdbx keychain keychain-db 1pux 1pif agilekeychain opvault ovpn mobileprovision token"
-        .split(separator: " ").map(String.init))
     for (i, part) in parts.enumerated() {
       if part == "library" {
         guard selected.count > i + 2,
