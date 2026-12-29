@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { CanSend, ErrorCode, SendTarget } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
-import { byOwner } from '../engine/registry.ts';
+import { byOwner, goesByItself } from '../engine/registry.ts';
 import { type Reader, epochOf, isPaused, readAction, readRun } from '../engine/rows.ts';
 import { keysFor } from '../engine/send-keys.ts';
 import {
@@ -16,6 +16,7 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
+import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
 import { sameJson } from '../policy/case.ts';
 import { isEnoughSaid } from '../policy/typed-answer.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
@@ -84,6 +85,7 @@ interface ForCard {
   /** The ids of earlier copies that may have gone. */
   copies?: string[];
   canSend?: CanSend;
+  toGo?: { since: number; toSign: number };
 }
 interface Came {
   came: SentOrNot;
@@ -241,7 +243,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       const made = await allowed(draftId, by, null);
       if ('id' in made) return o.signals().decided(made.id);
       const { came, card, isBehind } = made;
-      if ('sent' in came || isBehind) return;
+      if (!('notSent' in came) || isBehind) return;
       const { code, why } = came.notSent;
       if (FOR_THEIR_WORD.has(why)) tell(draftId, d.rev, card, true);
       else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card);
@@ -301,6 +303,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
     });
     if (seen === null) return {};
     const { own } = seen;
+    if (own.proved !== true && o.store().readTx(requiresProof))
+      return { card: { notSent: answerHeld('Your app was closed. Send it from its card.') } };
     if (own.epoch !== seen.noted.epoch)
       return { card: { notSent: answerHeld('It may have gone already, before your data was put back.') } };
     const { d: before, account } = seen.noted;
@@ -361,10 +365,12 @@ export function sendIfAllowedBy(o: SendIfParts): {
         // Another call has written it again meanwhile, and what is to become of that text is not known here.
         if (card === undefined && d.rev !== rev) return;
         const { toGo } = d.context;
+        const closed = d.rev === rev && hasClosedRequest(t, d.runId);
         const context = {
           ...without(d.context, 'toGo', ...(card === undefined ? [] : (['canSend', 'copies'] as const))),
           ...card,
           ...(isHeld && toGo !== undefined ? { toGo: { ...toGo, held: true as const } } : {}),
+          ...(closed ? { toGo: { since: clock.now(), closed: rev } } : {}),
         };
         if (!isDeepStrictEqual(context, d.context)) o.drafts().save(t, { ...d, context });
       });
@@ -376,7 +382,10 @@ export function sendIfAllowedBy(o: SendIfParts): {
   async function sent(draftId: string, by: ToSend): Promise<Came> {
     const run = o.store().readTx((r) => readRun(r, by.runId).generation);
     const made = await allowed(draftId, by, run);
-    return 'id' in made ? out(made.id, draftId, by.signal) : made;
+    if (!('id' in made)) return made;
+    const action = o.store().readTx((r) => readAction(r, made.id));
+    if (!goesByItself(action)) return out(made.id, draftId, by.signal);
+    return action.undoUntil === undefined ? STOPPED : { came: { goesAt: action.undoUntil } };
   }
   /**
    * Its action, approved by the rules or a permission. `run`: under which it is allowed, so that nothing goes when somebody else
@@ -421,6 +430,11 @@ export function sendIfAllowedBy(o: SendIfParts): {
         : { came: not('needs_approval', 'who gets it has changed, so the owner has to see it first') };
     }
     const { decision, action } = j;
+    if (decision.isOrdered === true)
+      return {
+        came: not('needs_approval', 'the app of the owner signs it'),
+        card: { toGo: { since: clock.now(), toSign: d.rev } },
+      };
     if (decision.answer !== 'allow') return heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
     const frozen = await o.effects().freeze(action);
     if (by.signal.aborted) return STOPPED;

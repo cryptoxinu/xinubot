@@ -5,6 +5,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { worksByMode } from '../policy/access.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
@@ -24,7 +25,7 @@ import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow, loudestOf } from './model.ts';
 import { asWords } from './grammar.ts';
 import { MAX_ALIAS } from './names.ts';
-import { isTheirWish, namedIn, orderOf, ownWords } from './orders.ts';
+import { isCarriedOut, isTheirWish, namedIn, orderOf, ownWords } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type Trigger, requireZone } from '../scheduler/automation.ts';
@@ -63,7 +64,7 @@ const form = (properties: JsonObject, required: string[] = []): JsonObject => ({
 const PARTS = { type: 'array', items: id('prt'), minItems: 1, maxItems: 100 };
 const VALUE = {
   description:
-    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked" or "unlocked". media: "playing", "paused" or {volume}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with}, "alone" and {favourite: name} for a playlist, album or station that the owner has saved in the app of the speaker. vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
+    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked" or "unlocked". media: "playing", "paused" or {volume: 0 to 100, as the owner says it: loudest of the part is only for what you choose yourself}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with}, "alone" and {favourite: name} for a playlist, album or station that the owner has saved in the app of the speaker. vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
 };
 const ACT = form(
   { parts: PARTS, group: id('grp'), ability: { type: 'string', enum: [...ABILITIES] }, value: VALUE },
@@ -164,6 +165,8 @@ export function houseTool(p: HouseToolParts): Tool {
     if (row.kind === 'thermostat') return 'asks';
     if (!hasChoice(row)) throw no(refusal(row.kind));
     if (row.choice === 'never') throw no(isNeverOpened(row.name));
+    if (requiresProof(r) && target !== undefined && row.choice === 'always' && row.standing !== undefined)
+      return isCarriedOut(r, ctx.runId, target) ? 'asks' : 'runs';
     return order === 'ordered' && row.choice === 'always' && row.standing !== undefined ? 'runs' : 'asks';
   }
 
@@ -181,6 +184,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const guard = guardOf(r, op, args, targets, ctx);
     if (guard !== 'none') return guard === 'asks';
     if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
+    if (requiresProof(r)) return false;
     const isTheirs = isTheirWish(r, { house, runId: ctx.runId });
     const others = targets.filter((x) => {
       const row = readPart(r, x.part);
@@ -198,6 +202,7 @@ export function houseTool(p: HouseToolParts): Tool {
     targets: readonly Target[],
     ctx: ToolContext,
   ): boolean {
+    if (requiresProof(r)) return false;
     const guard = guardOf(r, op, args, targets, ctx);
     if (guard !== 'none') return guard === 'runs';
     const isTheirs = ctx.attended && isTheirWish(r, { house, runId: ctx.runId });
@@ -240,7 +245,8 @@ export function houseTool(p: HouseToolParts): Tool {
     const isGuarded = target.parts.some((x) => x.class === 'guarded');
     return {
       target: isOrdered(r, op, args, targets, ctx) ? { ...target, ordered: true } : target,
-      risks: isGuarded && guard === 'none' ? ['house_guarded'] : [],
+      risks:
+        isGuarded && (guard === 'none' || (guard === 'runs' && requiresProof(r))) ? ['house_guarded'] : [],
     };
   }
 

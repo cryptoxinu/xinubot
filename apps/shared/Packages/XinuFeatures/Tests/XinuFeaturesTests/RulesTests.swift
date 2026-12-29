@@ -60,6 +60,18 @@ import XinuVerify
     #expect(RuleWords.subject(mara.model.denials[1]) == "exactly what you refused")
   }
 
+  /// What is signed for a mailbox of a bot, as the Mac takes it: whose it is, and from where only the owner writes.
+  @Test func aMailboxOfABotNamesFromWhereOnlyTheOwnerWrites() {
+    let none = RulesModel.Owner(bot: "mara", from: [])
+    #expect(none.value == .object(["bot": .string("mara"), "from": .array([])]))
+    let one = none.turning("me@example.com")
+    #expect(RulesModel.Owner(one.value) == one)
+    #expect(one.from == ["me@example.com"])
+    #expect(one.turning("me@example.com") == none)
+    #expect(RulesModel.Owner(.string("mara")) == nil, "it does not say from where")
+    #expect(RulesModel.Owner(.null) == nil)
+  }
+
   // MARK: Changing one
 
   /// The text on the sheet is the one that the Mac wrote down, and it says that the change loosens.
@@ -223,6 +235,8 @@ import XinuVerify
     #expect(
       RuleKind("floor.money")
         == .fixed("No bot can spend real money, with or without your OK."))
+    #expect(RuleWords.why("health.stays").contains("Apple Health"))
+    #expect(RuleWords.title("health.stays", bot: "Poppy") == "This stays off")
     #expect(
       RuleKind("floor.something_new") == .fixed("This kind of thing always needs your signature."))
   }

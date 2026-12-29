@@ -67,7 +67,7 @@ function canaries(): Canary[] {
       has('licence', `licence key for the photo app: ${licence}`, licence),
       has('key', `here is the key: ${key}`, key),
       has('recovery', `recovery codes: ${codes.join(', ')}`, ...codes),
-      has('membership', `my frequent flyer number is ${member}`, member),
+      has('membership', `use my frequent flyer number ${member}`, member),
       ...(way === 'save'
         ? [has('note', 'the lantern hangs behind the third boathouse', 'behind the third boathouse')]
         : []),

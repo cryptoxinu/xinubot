@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { faultAt } from './fault.ts';
-import { findSpec, isClosedSpace, sentByEngine } from './registry.ts';
+import { byOwner, findSpec, isClosedSpace, isOrdered, sentByEngine } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, findRun, isActive, readAction } from './rows.ts';
 import type { Action } from './types.ts';
@@ -115,18 +115,19 @@ export class OwnerDispatch {
 }
 
 /**
- * Of those that are allowed without the owner, their run sends all but the ones whose time was over as they were allowed: they
- * have waited for the owner's word. One that can still be taken back stays with its run, and ends with it (R-667).
+ * The engine sends the owner's orders after the undo window. Of those allowed by a rule, the run sends all but those that
+ * waited for the owner's word and were due as soon as they were released (R-667).
  */
 export const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
   actionsWhere(
     r,
-    "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*' OR undo_until <= created_at)",
-  );
+    "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*' OR undo_until IS NOT NULL)",
+  ).filter((a) => byOwner(a) || isOrdered(a) || (a.undoUntil !== undefined && a.undoUntil <= a.createdAt));
 
-/** Takes the undo time of every send that waits, so that a pause or a start sends nothing by itself (rule 32). */
-export function holdAll(e: Engine, t: Tx): void {
+// A pause holds every send. A restart leaves the undo time on work already ordered in the app.
+export function holdAll(e: Engine, t: Tx, why: 'pause' | 'restart' = 'pause'): void {
   for (const a of approvedForNoRun(t)) {
+    if (why === 'restart' && isOrdered(a)) continue;
     const run = findRun(t, a.runId);
     if (sentByEngine(a) || run === null || !isActive(run.state)) e.effects.holdBack(t, a);
   }

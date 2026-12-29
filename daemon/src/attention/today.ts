@@ -156,11 +156,13 @@ const spaceOf = ({ section }: DigestItem): string =>
 function doneToday(r: Reader, day: { from: number; to: number }, seen: Visibility): TodayRow[] {
   const n = r
     .prepare(
-      `SELECT a.thread_id FROM occurrences o JOIN automations a ON a.bot = o.bot AND a.slug = o.automation
+      `SELECT a.thread_id, a.origin_thread FROM occurrences o JOIN automations a ON a.bot = o.bot AND a.slug = o.automation
        WHERE o.state = 'done' AND o.ended_at >= ? AND o.ended_at < ? AND substr(a.slug, 1, 2) <> 'r-'`,
     )
     .all([day.from, day.to])
-    .filter((x) => typeof x['thread_id'] !== 'string' || seen.thread(x['thread_id'])).length;
+    .filter((x) =>
+      [x['thread_id'], x['origin_thread']].every((id) => typeof id !== 'string' || seen.thread(id)),
+    ).length;
   const title = `${n === 1 ? 'One piece of work was' : `${n} pieces of work were`} done by itself today`;
   const acts = doneTodayWords(r, day, seen);
   return [

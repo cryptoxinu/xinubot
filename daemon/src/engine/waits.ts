@@ -4,7 +4,7 @@ import { GO_ON, goOnEnd, isAskedToGoOn } from './after-break.ts';
 import type { Engine } from './engine.ts';
 import { begunBy } from './links.ts';
 import { PLAN_BUSY, PLAN_QUOTA, planBusyEnd } from './plan-busy.ts';
-import { ACTIVE, isActive } from './rows.ts';
+import { ACTIVE, CARDS_OF, isActive } from './rows.ts';
 import { storedInputs } from './run-states.ts';
 import type { ResumedBy, Run } from './types.ts';
 
@@ -23,7 +23,7 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // While the owner has the computer nothing else counts: not a message, not a card, not a time.
   if (w.needs === 'owner_takeover')
     return storedInputs(t, run.id).some((i) => i.kind === 'handed_back' && i.past !== true) ? 'answer' : null;
-  if (isAskedToGoOn(t, w)) return goOnEnd(t, run);
+  if (isAskedToGoOn(t, w)) return goOnEnd(t, run, w.ref);
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
     .get([run.threadId]);
@@ -77,16 +77,22 @@ function answered(
       return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
     }
     case 'sign_in':
-      return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
-    // A bot that asked for the owner at its computer goes on when it was given back (L54).
     case 'question':
-      return cardAnswer(t, run, ['question', 'files', 'screen_help', 'secret_form']);
     case 'challenge':
-      return cardAnswer(t, run, [needs]);
     case 'unlock':
-      return cardAnswer(t, run, ['notice']);
+      if (ref.startsWith('acc_')) return signedIn(t, ref);
+      return ref.startsWith('crd_') ? answerOn(t, run, ref) : cardAnswer(t, run, CARDS_OF[needs]);
   }
 }
+
+/** A wait names its card, and what the owner said on another one of this run is no answer to it. */
+function answerOn(t: Pick<Tx, 'prepare'>, run: Run, cardId: string): ResumedBy | null {
+  const row = t.prepare('SELECT state FROM cards WHERE id = ? AND run_id = ?').get([cardId, run.id]);
+  if (row === undefined || row['state'] === 'open') return null;
+  return ended(row['state']);
+}
+const ended = (state: unknown): ResumedBy =>
+  ['resolved', 'dismissed'].includes(String(state)) ? 'answer' : 'expired';
 
 /**
  * One that waits for an account goes on when that works again, whichever card or device brought it back. An account that
@@ -120,9 +126,9 @@ function draftEnd(t: Pick<Tx, 'prepare'>, run: Run, draftId: string): ResumedBy 
 }
 
 /**
- * A card of this run that somebody settled since the run last looked. By `seq` and not by the thread (`+`), so that the age
- * of the thread does not matter. A card with found files counts only when the run asked for one of
- * them, and the one that asks whether to go on is no part of it.
+ * For a wait from before they named their cards: a card of this run that somebody settled since the run last looked. By
+ * `seq` and not by the thread (`+`), so that the age of the thread does not matter. A card with found files counts only
+ * when the run asked for one of them, and the one that asks whether to go on is no part of it.
  */
 function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]): ResumedBy | null {
   const row = t
@@ -137,6 +143,5 @@ function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]
        ORDER BY seq DESC LIMIT 1`,
     )
     .get([run.threadId, run.inputSeq, run.id, JSON.stringify(kinds)]);
-  if (row === undefined) return null;
-  return ['resolved', 'dismissed'].includes(String(row['state'])) ? 'answer' : 'expired';
+  return row === undefined ? null : ended(row['state']);
 }

@@ -6,6 +6,7 @@ import { PLAN_BUSY, PLAN_QUOTA, quotaRetry } from '../engine/plan-busy.ts';
 import { findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
+import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
@@ -13,7 +14,7 @@ import { listed, timeWords } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
 import { ONLY_AT_ONCE } from '../models/plan-door.ts';
-import type { ModelRef, Skipped } from '../models/types.ts';
+import type { AllowedChain, ModelRef, Skipped } from '../models/types.ts';
 import { automationForbidsTools } from '../policy/settings.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
@@ -23,7 +24,14 @@ import { IS_CHECKPOINT } from '../store/purge.ts';
 import { unionLabels } from '../store/tx.ts';
 import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
-import { NONE } from '../tools/labels.ts';
+import {
+  HEALTH,
+  NONE,
+  holdsEarlierHealth,
+  holdsHealth,
+  ofHealthRun,
+  withoutHealth,
+} from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { besideOf } from './beside.ts';
 import type { Checkpoints } from './checkpoint.ts';
@@ -45,6 +53,7 @@ import {
 import { entriesBefore, openingOfFork } from './forked.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
+import { HEALTH_STAYS, contextPolicy } from './provider-check.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
 import { type MakeRuntime, runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
@@ -95,6 +104,10 @@ export interface WorkerParts extends OpeningParts {
    * (R-584). `isAlone`: no other model can go on in its place.
    */
   passedPlan?: (run: Run) => { ref: ModelRef; isAlone: boolean } | null;
+  /** The one filter, to know whether a model may read numbers from Apple Health (R-642). */
+  allowed?: () => AllowedChain;
+  /** What code says of the numbers that a run has asked for, when no model may go on with them. */
+  healthWords?: () => ((r: Pick<Tx, 'prepare'>, run: Run) => string) | null;
   /** No model answers this work of the owner's but a plan that it cannot have now: until when it waits for that (R-718). */
   waitsForPlan?: (run: Run) => { until: number } | null;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
@@ -179,17 +192,34 @@ export class Worker implements RunWorker {
   }
 
   /** The session in force with its conversation, or one made anew when a purge has taken a part of that. */
-  async #talk(ctx: RunContext, work: AutomationWork | null): Promise<{ session: Session; history: Entry[] }> {
+  async #talk(
+    ctx: RunContext,
+    work: AutomationWork | null,
+    first?: ModelRef,
+  ): Promise<{ session: Session; history: Entry[] }> {
     const { contexts } = this.#p;
     const { id } = ctx.run;
-    const session = await this.#session(ctx, work);
+    const session = await this.#session(ctx, work, first);
     try {
-      return { session, history: await contexts.load(session, id) };
+      return this.#marked(ctx, { session, history: await contexts.load(session, id) });
     } catch (e) {
       if (!isGone(e)) throw e;
       const next = await this.#open(ctx, 'purge', hasExpired(e) ? session : null);
-      return { session: next, history: await contexts.load(next, id) };
+      return this.#marked(ctx, { session: next, history: await contexts.load(next, id) });
     }
+  }
+
+  /** The thread lets go of this label with each message of the owner's, and has it again when its talk still holds a number. */
+  #marked<T extends { history: Entry[] }>(ctx: RunContext, talk: T): T {
+    const { labels } = this.#p;
+    const { threadId } = ctx.run;
+    const own = labelsOf(talk.history);
+    if (holdsHealth(own) && !holdsHealth(labels.read(threadId).labels))
+      ctx.commit((t) => labels.add(t, threadId, { ...NONE, private: true, privateSources: [HEALTH] }, ''));
+    return talk;
+  }
+  #holdsHealth({ threadId }: Run): boolean {
+    return holdsHealth(this.#p.labels.read(threadId).labels);
   }
 
   /** `again`: a leg of this worker's went before. */
@@ -209,7 +239,7 @@ export class Worker implements RunWorker {
       .catch((e: unknown) => log().error('runtime.citations', e));
 
     const work = this.#p.store().readTx((r) => (run.parentId === undefined ? automationWork(r, run) : null));
-    let { session, history } = await this.#talk(ctx, work);
+    let { session, history } = await this.#talk(ctx, work, talk.chain[0]);
     if (ctx.resumed?.by === 'crash' && !again) screen?.repair(await contexts.said(run.id));
 
     // Before the plan lane starts, shorten a history that has grown too long, so the child's handover carries
@@ -267,7 +297,9 @@ export class Worker implements RunWorker {
       // the same way. Each plan has one try, so this ends. After an order was turned down it is up to the native lane.
       for (const tried = new Set<string>(); 'fellBack' in first && way !== null;) {
         tried.add(signInOf(way.ref));
-        const next = isTurnedDown(first.fellBack) ? null : wayOf();
+        // Nor is one asked when the talk holds a number from Apple Health.
+        const isOver = isTurnedDown(first.fellBack) || this.#holdsHealth(run);
+        const next = isOver ? null : wayOf();
         if (next === null || tried.has(signInOf(next.ref))) break;
         log().info('runtime.fell_back_to_plan', { run: run.id, reason: first.fellBack.message });
         way = next;
@@ -364,6 +396,7 @@ export class Worker implements RunWorker {
         const activity = { any: false };
         const end = await this.#show(turn, screen, o.progress, {
           activity,
+          isOver: () => o.way !== null && this.#hasNumber(run) && !this.#mayRead(o.way.ref, run),
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
         });
@@ -389,6 +422,8 @@ export class Worker implements RunWorker {
           // An order that the plan's model turned down goes on likewise, whatever was shown and done: its words are gone,
           // and the work stands in the rows (L42e, rule 44).
           if (o.fallback && isTurnedDown(err)) return { fellBack: err };
+          // It has asked for a number from Apple Health, which it may not read: a model on this host goes on (R-642).
+          if (o.fallback && this.#mayNotRead(run, err)) return { fellBack: err };
           if (isTurnedDown(err))
             return this.#turnedDown(ctx, screen, err.details?.['refs'] as unknown as ModelRef[]);
           // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
@@ -403,7 +438,7 @@ export class Worker implements RunWorker {
             err.code === 'provider_auth' ||
             err.code === 'out_of_budget' ||
             (o.fellBackFrom !== undefined && isLeaveRefusal(o.fellBackFrom) && !NOBODY.has(err.code));
-          if (o.fellBackFrom !== undefined && !hasActed && !isSaid)
+          if (o.fellBackFrom !== undefined && !hasActed && !isSaid && !this.#mayNotRead(run, err))
             return this.#ended(ctx, screen, o.fellBackFrom);
           return this.#ended(ctx, screen, err);
         }
@@ -425,17 +460,20 @@ export class Worker implements RunWorker {
     progress: Progress,
     tell: {
       activity: { any: boolean };
+      /** The model asked for a number from Apple Health and may not have it, so another one says the answer (R-642). */
+      isOver: () => boolean;
       answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>;
       by: (e: Extract<RuntimeEvent, { type: 'answer' }>) => AnsweredBy | undefined;
     },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
+    let isOver = false;
     for await (const e of turn) {
       switch (e.type) {
         case 'text':
           // Any word reaching the turn means it did visible work, so a later limit cannot be silently restarted (LN-6).
           if (e.text !== '') tell.activity.any = true;
-          if (screen === null) break;
+          if (screen === null || isOver) break;
           progress.heard();
           screen.text(e.index, e.text, e.done, e.held);
           break;
@@ -443,7 +481,7 @@ export class Worker implements RunWorker {
           screen?.restart();
           break;
         case 'answer':
-          screen?.end(tell.by(e));
+          if (!isOver) screen?.end(tell.by(e));
           break;
         case 'answered':
           await tell.answered(e);
@@ -455,6 +493,7 @@ export class Worker implements RunWorker {
             progress.tell({ tool: e.name, summary: e.summary });
           } else {
             working.delete(e.callId);
+            isOver ||= tell.isOver();
             progress.now([...working.values()].at(-1) ?? { tool: '', summary: WAITING_FOR_MODEL });
           }
           break;
@@ -508,13 +547,40 @@ export class Worker implements RunWorker {
     }
   }
 
-  /** How a run ends that could not do its work. The owner of an attended one reads why. */
-  #ended(
-    ctx: RunContext,
-    screen: Screen | null,
-    { code, message, details, retryable }: ErrorBody,
-  ): RunOutcome {
+  /** A talk with a number from Apple Health, and nobody who may read it. */
+  #mayNotRead(run: Run, { code }: ErrorBody): boolean {
+    return code === 'provider_not_allowed' && this.#holdsHealth(run);
+  }
+  /** The model that was at it with such a number is out of reach, and no other may take its place. */
+  #isLeftAlone(run: Run, { code }: ErrorBody): boolean {
+    return OUT_OF_REACH.has(code) && this.#hasNumber(run);
+  }
+  /** Whether this run itself had such a number before it. */
+  #hasNumber({ id }: Run): boolean {
+    return this.#p.store().readTx((r) => holdsHealth(ofHealthRun(r, id)));
+  }
+  /** Code answers in the place of a model: with the numbers as they are, and why nobody says more (R-642). */
+  #plainNumbers(ctx: RunContext, screen: Screen | null): RunOutcome {
     const { run } = ctx;
+    const { labels } = this.#p.labels.read(run.threadId);
+    screen?.end();
+    ctx.commit((t) => {
+      const text = this.#p.healthWords?.()?.(t, run) ?? HEALTH_STAYS;
+      if (screen === null) putNotice(t, { code: 'health_numbers', text, runId: run.id, labels });
+      else
+        t.putMessage({
+          ...{ threadId: run.threadId, runId: run.id, role: 'bot', source: 'bot', origin: 'system' },
+          blocks: [{ type: 'text', text }],
+        });
+    });
+    return { state: 'succeeded' };
+  }
+
+  /** How a run ends that could not do its work. The owner of an attended one reads why. */
+  #ended(ctx: RunContext, screen: Screen | null, error: ErrorBody): RunOutcome {
+    const { run } = ctx;
+    const { code, message, details, retryable } = error;
+    if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return this.#plainNumbers(ctx, screen);
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     // The owner has let it use a plan, and nothing else can go on in its place: it waits for that one (R-718).
@@ -615,7 +681,7 @@ export class Worker implements RunWorker {
 
   // -- Which session
 
-  async #session(ctx: RunContext, work: AutomationWork | null): Promise<Session> {
+  async #session(ctx: RunContext, work: AutomationWork | null, first?: ModelRef): Promise<Session> {
     if (work !== null && !this.#hasBegun(ctx.run)) return this.#open(ctx, 'reset', null, work);
     let current: Session | null;
     try {
@@ -631,9 +697,19 @@ export class Worker implements RunWorker {
     // Its steps hold what a stranger wrote as the owner's words, so it begins again from the messages.
     const { id } = current;
     if (this.#p.store().readTx((r) => heardStranger(r, ctx.run, id))) return this.#open(ctx, 'purge', null);
+    // Nor may another model than one of this host read on in it once a number from Apple Health stands there (R-642).
+    if (first !== undefined && !this.#mayRead(first, ctx.run))
+      if (this.#p.store().readTx((r) => holdsEarlierHealth(r, ctx.run, id)))
+        return this.#open(ctx, 'purge', null);
     return this.#isOfBefore(current) || this.#needsFreshPrefix(ctx.run, current)
       ? this.#open(ctx, 'idle', current)
       : current;
+  }
+
+  /** Whether this model is one that numbers from Apple Health may go to now. */
+  #mayRead(ref: ModelRef, { space }: Run): boolean {
+    const policy = contextPolicy({ ...NONE, private: true, privateSources: [HEALTH] }, space);
+    return (this.#p.allowed?.()([ref], policy).length ?? 0) > 0;
   }
 
   /** A restore ends every session: the files and the tools that its prefix names may be others now (L34, rule 24). */
@@ -725,7 +801,7 @@ export class Worker implements RunWorker {
         if (hasExpired(e)) old = session;
       }
     // Which step had which labels is not known any more.
-    const about = labels.read(threadId).labels;
+    const about = withoutHealth(labels.read(threadId).labels);
     const upTo = (await contexts.tail(threadId))?.step.through ?? 0;
     const after = sessions.fromSeq(threadId);
     const since =
@@ -736,8 +812,10 @@ export class Worker implements RunWorker {
       ...entriesFromRows(r, { threadId, after, upTo, about, ...since }),
     ]);
     if (old === null) return { entries: rows, earlier: null, about, gone: 'purge' };
-    const entries = [...(old.opening?.entries ?? []), ...rows];
-    return { entries, earlier: old.opening, about, gone: 'idle' };
+    const kept = (old.opening?.entries ?? []).filter((e) => !holdsHealth(labelsOf([e])));
+    const entries = [...kept, ...rows];
+    const isWhole = kept.length === (old.opening?.entries.length ?? 0);
+    return { entries, earlier: isWhole ? old.opening : null, about, gone: 'idle' };
   }
 
   /** What changes from run to run, as it is sent on every step of this one. */
@@ -796,6 +874,7 @@ const roleOf = (run: Run): 'background' | 'talk' => (run.tier === 'background' ?
 const LONG_CALLS = 10;
 /** The provider does not answer now, and may later. */
 const AWAY: ReadonlySet<string> = new Set(['provider_capacity', 'provider_quota', 'timeout']);
+const OUT_OF_REACH: ReadonlySet<string> = new Set([...AWAY, 'provider_error', 'provider_auth']);
 const GOES_ON =
   ': your work on this goes on from the record above. Do what comes next in it, and nothing that is done a second time.';
 /** On the subscription a turn begins with a message, also when nothing has come and the work only goes on. */

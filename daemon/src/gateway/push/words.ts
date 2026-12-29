@@ -10,6 +10,7 @@ import { readRow } from '../../computers/rows.ts';
 import { WHO_WRITES, askedAs } from '../asked.ts';
 import type { Visibility } from '../private.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
+import { WHILE_CLOSED } from '../../policy/closed-app.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -211,6 +212,10 @@ function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefine
   return find(slug);
 }
 
+const asksWhileClosed = (r: Reader, actionId: string): boolean =>
+  String(r.prepare('SELECT decision FROM actions WHERE id = ?').get([actionId])?.['decision']).includes(
+    `"${WHILE_CLOSED}"`,
+  );
 /** Of what was noticed: one that is worth it, by itself or on a card of several. */
 function isWorthHearing(r: Reader, card: CardRecord): boolean {
   if (card.kind === 'find') return (findOfCard(r, card.id)?.worth ?? 0) >= NOTIFY;
@@ -260,6 +265,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
       space: row === undefined ? null : String(row['space']),
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : asked === undefined ? {} : { class: asked }),
+    ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
     ...(isWorthHearing(r, card) ? { isWorthIt: true } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.

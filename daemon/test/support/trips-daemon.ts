@@ -203,9 +203,10 @@ export async function tripsDaemon(
       asked: string,
     ) => ReturnType<Reads> | Told,
   };
+  const only = o.only ?? ['booking-mail', REMINDERS];
   const base = await fillingDaemon(t, {
     ...{ bot: BOT, space: 'personal', fills: { collection: 'trips', extractor: 'booking' } },
-    only: o.only ?? ['booking-mail', 'car-reminders'],
+    only,
     clockOff: o.clockOff ?? 0,
     connect: travelMail,
     needs: ['voices', ...(o.eyes === undefined ? [] : ['documents', 'pictures'])],
@@ -221,10 +222,6 @@ export async function tripsDaemon(
       /^BRIEF /m.test(textOf(seen)) ? says(JSON.stringify({ text: WROTE, missing: [] })) : toDraft(seen),
   });
   const { d } = base;
-  // All legs count days from the same calendar date, even when New York is still a day behind.
-  const today = Temporal.Instant.fromEpochMilliseconds(d.host.clock.now())
-    .toZonedDateTimeISO('Europe/Lisbon')
-    .toPlainDate();
   const cards = (kind: string): string[] =>
     d
       .rows("SELECT body FROM cards WHERE kind = ? AND state = 'open' ORDER BY id", kind)
@@ -237,6 +234,13 @@ export async function tripsDaemon(
     if (typeof due === 'number' && due <= d.host.clock.now())
       await until('the mailbox poll to finish', () => base.place('message:mail', 'at') >= due, 60_000);
   };
+  // A booking can make an overdue reminder. Let the startup catch-up window pass before
+  // the first delivery, on the same clock that schedules later reminders.
+  if (only.includes(REMINDERS)) await advance(CAUGHT_UP);
+  // All legs count days from the same calendar date, even when New York is still a day behind.
+  const today = Temporal.Instant.fromEpochMilliseconds(d.host.clock.now())
+    .toZonedDateTimeISO('Europe/Lisbon')
+    .toPlainDate();
   const told = (): DigestCard['items'] =>
     d
       .rows(

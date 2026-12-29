@@ -36,7 +36,7 @@ export function recover(e: Engine, t: Tx): Recovered {
   const inFlight = actionsWhere(t, "state = 'dispatched'");
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
   e.budget.settleLeft(t);
-  holdAll(e, t);
+  holdAll(e, t, isPaused(t) ? 'pause' : 'restart');
   // The ONE plan-leave sweep, here at the core start and for every run that was at work, before any worker or lane takes
   // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
   // never run again by itself below.

@@ -6,7 +6,7 @@ import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
 import { tellFound } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
-import { byOwner, hooksOf, sentByEngine } from './registry.ts';
+import { byOwner, goesByItself, hooksOf, isOrdered, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { Action, ActionStates, Authority, Gen, Receipt } from './types.ts';
@@ -52,19 +52,16 @@ export class StoredActionStates implements ActionStates {
     // Allowed for no run, a draft that has waited for its owner goes at once, and the engine sends it.
     const isFreed = !signed && gen === null && sentByEngine(a);
     if (isFreed && isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
-    this.#move(t, id, ['proposed'], 'approved', {
-      ...{ gen },
-      set: {
-        authorised_by: by,
-        ...(isFreed ? { undo_until: a.createdAt } : this.#undoOf(t, a, { signed, waits })),
-      },
-    });
-  }
-  /** The time in which a send can be taken back. One of a bot for which there is none is sent by its run at once. */
-  #undoOf(t: Tx, a: Action, { signed, waits }: { signed: boolean; waits: boolean }): { undo_until?: number } {
+    const authorised = { ...a, authorisedBy: by };
     const ms = undoSeconds(t) * 1000;
-    const has = signed || (waits && ms > 0);
-    return has && sentByEngine(a) && !isPaused(t) ? { undo_until: this.#e.clock.now() + ms } : {};
+    // A released draft is due immediately. An order made in the app keeps its undo time.
+    const undo =
+      isFreed && !isOrdered(authorised)
+        ? { undo_until: a.createdAt }
+        : !isPaused(t) && (goesByItself(authorised) || (waits && ms > 0 && sentByEngine(a)))
+          ? { undo_until: this.#e.clock.now() + ms }
+          : {};
+    this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
   }
 
   refuse(t: Tx, id: string, reason: string, gen: Gen): void {
@@ -206,14 +203,14 @@ export class StoredActionStates implements ActionStates {
   }
 
   #isAnswer(a: Action): boolean {
-    if (a.state === 'approved') return byOwner(a);
+    if (a.state === 'approved') return byOwner(a) || goesByItself(a);
     return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
   }
 }
 
 /** Not where they signed a card after all: then that was their yes. */
 function orderedBy(a: Action): { ordered?: { messageId: string; text: string } } {
-  const { order } = a.facts;
+  const order = a.facts.order ?? a.facts.own;
   const isTheirs = GONE_OUT.has(a.state) && !isBlanked(a) && !byOwner(a);
   return order === undefined || !isTheirs ? {} : { ordered: { messageId: order.message, text: ORDERED } };
 }

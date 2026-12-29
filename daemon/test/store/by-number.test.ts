@@ -120,6 +120,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
       'since a "Not now", which has a time alone; a wrong one asks once more or later, and allows nothing',
     'run.createdAt <= last': 'as above',
   },
+  'daemon/src/policy/owner-said.ts': {
+    'm.created_at >=': 'at most a day before in the talk; which came first says the number',
+  },
   'daemon/src/policy/same-yes.ts': {
     'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',
   },

@@ -1,3 +1,4 @@
+import { hkdfSync } from 'node:crypto';
 import { type SigningKey, readKey } from '@xinu/proto/keys';
 import { XinuError } from '../errors.ts';
 import type { IdentityKey } from '../gateway/ports.ts';
@@ -14,5 +15,10 @@ export function identityFrom(value: string): IdentityKey {
   return {
     publicKey: () => key.publicKey,
     sign: (data) => new Uint8Array(Buffer.from(key.sign(data), 'base64url')),
+    derive: (label) => derivedFrom(value, label),
   };
 }
+
+/** 32 bytes that follow from a private key under a label, and tell nothing of the key. */
+export const derivedFrom = (value: string, label: string): Uint8Array =>
+  new Uint8Array(hkdfSync('sha256', Buffer.from(value, 'base64url'), new Uint8Array(0), label, 32));

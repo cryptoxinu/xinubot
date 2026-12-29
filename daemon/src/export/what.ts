@@ -90,6 +90,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['chunks', 'vectors', 'cache', 'telegram_messages', 'wiki_sources', 'doc_files', 'outside_files'],
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
+  health_days: out('working_copies', 'numbers from Apple Health, which has them still'),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
   made_pictures: out('working_copies', 'its picture and the words for it stand on its card'),
   import_parts: out('working_copies', 'what an import has said until its report is written'),
@@ -123,6 +124,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ],
     out(null, 'marks about other rows'),
   ),
+  health_runs: out(null, 'marks about other rows'),
   ...all(
     ['leases', 'mac_holds', 'handoffs', 'outward_text', 'reservations', 'house_doing', 'plan_waits'],
     out(null, 'work under way'),
@@ -141,13 +143,19 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'the state of this installation'),
   ),
   ...all(
-    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'],
     out(
       'working_copies',
       'what a system keeps for its steps; its code is in Notes, and its results stand in the chat',
     ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  standing_orders: out('permissions', 'what a routine may do without a question; its file is in Notes'),
+  ...all(
+    ['unlock_sessions', 'unlock_devices', 'owner_pin', 'blocked_ways'],
+    out('permissions', 'how the owner opens their apps on the devices of this installation'),
+  ),
+  owner_attempts: out('log', 'who tried'),
   open_invitations: out(null, 'invitations seen before the owner answered'),
   contact_times: out('working_copies', 'dates drawn from mail and meetings'),
   finds: out('working_copies', 'what was noticed in mail and calendars, which say it themselves'),

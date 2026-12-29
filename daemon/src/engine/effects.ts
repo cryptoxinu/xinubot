@@ -12,7 +12,7 @@ import { freeze, insert, payloadOf } from './freeze.ts';
 import { putNotice } from './health.ts';
 import { GRACE_MS, PARK_MS } from './lease.ts';
 import { askAgain, duplicateDecision } from './reask.ts';
-import { byOwner, sentByEngine, specOf } from './registry.ts';
+import { goesByItself, sentByEngine, specOf } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { epochOf, findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import {
@@ -210,15 +210,15 @@ export class StoredEffects implements Effects {
 
   /**
    * The one check of who may send this now, for the port, the context of a run and the engine itself (rule 8). What the
-   * owner approved on a card is the engine's to send: a run never sends it. Whoever sends it, its undo time is over by
-   * then, and while it is held for "Send now" nobody does.
+   * owner approved on a card, or ordered in their open app, is the engine's to send, and only when its undo time is over: a run never sends it, neither
+   * inside that time nor while it is held for "Send now".
    */
   #mayDispatch(t: Pick<Tx, 'prepare'>, a: Action, holder: Holder, spec: EffectSpec): void {
     this.#e.fence.check(t, a, holder);
     if (spec.by !== 'engine') return;
     const isOver = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();
     // What a rule or a grant allowed is the run's, and waits only when it was to.
-    if ('run' in holder && !byOwner(a) && (a.undoUntil === undefined || isOver)) return;
+    if ('run' in holder && !goesByItself(a) && (a.undoUntil === undefined || isOver)) return;
     if ('run' in holder || !isOver) throw new NotDue();
   }
 

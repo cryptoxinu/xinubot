@@ -120,6 +120,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
+  'POST /vault/items/{id}/edge': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',
@@ -139,6 +140,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
   'POST /devices/{id}/revoke': 'own',
   'POST /devices/{id}/stop': 'own',
+  // A device in question is not the owner's yet: it opens nothing, and says of nobody else's try what it was.
+  'POST /lock/unlock': 'refused',
+  'POST /lock/settings': 'refused',
+  'POST /lock/pin': 'refused',
+  'POST /lock/face-failed': 'own',
+  'POST /lock/requests/{id}': 'refused',
+  'POST /lock/attempts/{id}/block': 'refused',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
@@ -172,6 +180,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'DELETE /accounts/{id}/code-source': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
+  // A bot reads the numbers later, and a day replaces the one that was there. To switch them on again takes a signature.
+  'POST /health-days': 'refused',
+  'PUT /health-days/kinds': 'refused',
+  'POST /health-days/off': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -201,6 +213,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PUT /link/choice': 'refused',
   'PUT /link/relay': 'refused',
   'POST /link/more': 'refused',
+  // Where the owner's phone is, is not for a device that may be somebody else's.
+  'PUT /owner-place': 'refused',
+  'DELETE /owner-place': 'refused',
   // It takes all of a space along.
   'POST /exports': 'refused',
   'POST /exports/{id}/saved': 'refused',
@@ -255,6 +270,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
   'POST /wiki/{space}/pages': 'refused',
+  'POST /wiki/{space}/offer': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
 };
