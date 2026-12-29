@@ -96,12 +96,15 @@ both('calendar.stale_version, a change elsewhere is a conflict, before the yes a
   const late = await x.tool(w, 'update', { ...old, changes: { title: 'Preview' } });
   assert.match(textOf(late), /was changed since it was read/);
 
-  for (const elsewhere of [
+  for (const [n, elsewhere] of [
     { start: at('17:00'), end: at('18:00') },
     { guests: guests(DANA, 'x@else.example') },
-  ]) {
+  ].entries()) {
     const c = await x.tool(w, 'delete', await named(x, w, 'Review'));
     assert.ok(asks(c), textOf(c));
+    // The second card says why the owner is asked again, and what is different.
+    assert.equal(rulesOf(x, c).includes('late.changed'), n > 0);
+    assert.match((x.actionOf(c).facts.changed ?? []).join(' '), n > 0 ? /Before: .*15:00.*Now: .*17:00/ : /^$/);
     book.change(book.shown(e), elsewhere);
     const said = await x.answer(w, c);
     assert.match(textOf(said), /was changed since it was read.*Nothing was changed/);

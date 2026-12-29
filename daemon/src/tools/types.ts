@@ -97,6 +97,8 @@ export interface Tool {
   forgets?: readonly string[];
   /** Fields of the target that each look makes anew: they say nothing of what the owner is asked about. */
   varies?: readonly string[];
+  /** The field of the target that says which thing it is. A second card for the same thing says what is different. */
+  knownBy?: string;
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /**

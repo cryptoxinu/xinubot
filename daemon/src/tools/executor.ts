@@ -23,7 +23,7 @@ import { unionLabels } from '../store/tx.ts';
 import { botCards } from './bot-cards.ts';
 import { TOOL_CALL } from './call.ts';
 import { NONE } from './labels.ts';
-import { CHANGED, LATE_MS, changedSince } from './late-yes.ts';
+import { LATE_MS, askedOnceMore, changedSince } from './late-yes.ts';
 import { Lane } from './lane.ts';
 import { CallLimits, NeverBegun, Stopped } from './limits.ts';
 import { canBuild, kindOf, wordsFor } from './not-yet.ts';
@@ -429,16 +429,23 @@ export class Executor implements ToolExecutor {
     j: { p: ProposedAction; binding: number; epoch: number; decision: Decision },
   ): Promise<Outcome> {
     const { ctx } = at;
-    const { decision, p } = j;
+    let { decision, p } = j;
     if (decision.answer === 'allow' && ready.effect !== 'external_effect') return this.#attempt(at, ready);
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
     // What came of a read says its result; an effect has a row that does.
     if (ready.effect !== 'read') delete at.judged;
     this.#steps.pend(at);
+    if (decision.answer === 'ask') {
+      const changed = await this.#changedFor(at, ready.tool, p);
+      if (changed.length > 0) {
+        p = { ...p, changed };
+        decision = askedOnceMore(decision);
+      }
+    }
     let action: Action;
     try {
-      action = await this.#propose(at, this.#newAction(j));
+      action = await this.#propose(at, this.#newAction({ ...j, p, decision }));
     } catch (e) {
       if (e instanceof Stopped || e instanceof NeverBegun) return this.#unprepared(at, e, 'tools.propose');
       if (e instanceof LeaseLost) throw e;
@@ -448,6 +455,31 @@ export class Executor implements ToolExecutor {
     const by = decision.grantId === undefined ? 'policy' : (`grant:${decision.grantId}` as const);
     ctx.commit((t) => ctx.states.approve(t, action.id, by, { run: ctx.run.generation }));
     return this.#dispatch(at, ready, action.id);
+  }
+
+  /**
+   * What is different when the owner is asked again for the same thing: they said yes to it in this run, and it was refused
+   * because the thing had changed meanwhile. So the new card says why it is there. Empty: this is no such question.
+   */
+  async #changedFor(at: At, { knownBy, varies = [] }: Tool, p: ProposedAction): Promise<string[]> {
+    const thing = knownBy === undefined ? null : (p.target[knownBy] ?? null);
+    if (knownBy === undefined || thing === null) return [];
+    const { store, blobs, clock, log } = this.#p;
+    const before = store()
+      .readTx((r) =>
+        actionsWhere(r, 'run_id = ? AND tool = ? AND operation = ?', [p.runId, p.tool, p.operation]),
+      )
+      .findLast((a) => a.target[knownBy] === thing && a.account === (p.account ?? undefined));
+    if (before === undefined || !byOwner(before)) return [];
+    if (before.state !== 'failed' && before.state !== 'superseded') return [];
+    try {
+      const payload = await readBlob(blobs(), before.payloadBlob);
+      return changedSince(before, payload, p, { now: clock.now(), varies });
+    } catch (e) {
+      // The owner is asked all the same, only without the sentence.
+      log().error('tools.changed', e, { step: at.stepId });
+      return [];
+    }
   }
 
   /** One that is written down after the call is over is taken back, as nobody will ever ask for it. */
@@ -761,11 +793,7 @@ export class Executor implements ToolExecutor {
     takeBack();
     if (judged.answer === 'block')
       return refused(policy().refusalCode(judged), policy().refusalText(judged) ?? 'this is not allowed any more');
-    const decision: Decision = {
-      ...judged,
-      ...{ answer: 'ask', floor: true, covers: [], choices: ['once', 'deny'] },
-      rules: [...judged.rules, { step: 4, ruleId: CHANGED }],
-    };
+    const decision = askedOnceMore(judged);
     let next: Action;
     try {
       next = await this.#propose(at, this.#newAction({ ...stated, p, decision }));

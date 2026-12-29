@@ -1,7 +1,7 @@
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Action } from '../engine/types.ts';
 import { quoted } from '../policy/card-words.ts';
-import type { ProposedAction } from '../policy/types.ts';
+import type { Decision, ProposedAction } from '../policy/types.ts';
 
 // A yes has no last hour (R-707), so it can come when things are no longer as the card shows them. Then the owner sees what is
 // different and is asked once more. Whatever still stands is simply done.
@@ -11,6 +11,13 @@ export const LATE_MS = 60 * 60_000;
 /** The rule on the card that asks once more. */
 export const CHANGED = 'late.changed';
 const MOST_LINES = 3;
+
+/** The decision of a card that says what is different: it is for this one time. */
+export const askedOnceMore = (d: Decision): Decision => ({
+  ...d,
+  ...{ answer: 'ask', floor: true, covers: [], choices: ['once', 'deny'] },
+  rules: [...d.rules, { step: 4, ruleId: CHANGED }],
+});
 
 const textOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const linesOf = (text: string): string[] => text.split(/\r\n|[\n\r]/).filter((line) => line.trim() !== '');
