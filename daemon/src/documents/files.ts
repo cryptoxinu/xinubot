@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { XinuError } from '../errors.ts';
 import { isForeign } from '../store/guests.ts';
+import { fromHost, placeOf } from '../tools/files/host-folder.ts';
 import { heldFile } from '../tools/files/attachments.ts';
 import { type FileParts, type Known, knownAt, labelsOutside, nameOf, ownIn } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
@@ -134,7 +135,14 @@ export async function docFile(p: FileParts, path: string, ctx: ReadFor): Promise
   const name = nameOf(at);
   return {
     name,
-    copy: (to) => copyReal(at.real, name, to),
+    async copy(to) {
+      if (!at.hostChoice) return copyReal(at.real, name, to);
+      const now = await lookAt(p, path, ctx);
+      if (now.folderId !== at.folderId || now.real !== at.real || !p.host)
+        throw new XinuError('permission_missing', 'This folder was closed.');
+      const file = await fromHost(p.host, placeOf(now), LIMITS.placeBytes);
+      return copied(Readable.from([file.data]), to, LIMITS.placeBytes);
+    },
     knownOf: (tag) => knownAt(p, at, tag, ctx.runId),
     reference: (tag) => referenceOf(p, at, tag, ctx),
     ...placeIn(p, at, ctx.space),
@@ -156,7 +164,12 @@ export function lookIn(p: Pick<FileParts, 'folders'>, space: string, at: FolderP
     // A link may lead out of the folder by now, or into one that is closed.
     const last = p.folders.layers(space).findLast((l) => isIn(real, l.path));
     if (!isIn(real, folder.path) || last?.folder == null || isSensitive(real)) return 'closed';
-    const { size, mtimeMs } = statSync(real);
+    const { size, mtimeMs, nlink } = statSync(real);
+    if (
+      (folder.hostChoice || last.folder.hostChoice) &&
+      (nlink !== 1 || last.folder.id !== folder.id || real !== join(folder.path, at.relPath))
+    )
+      return 'closed';
     return { real, size, writtenAt: Math.floor(mtimeMs) };
   } catch {
     return 'gone';
@@ -169,7 +182,22 @@ export function folderFile(p: FileParts, space: string, at: FolderPlace): DocFil
   const { real } = found;
   return {
     name: real,
-    copy: (to) => copyReal(real, real, to),
+    async copy(to) {
+      await p.folders.refresh?.();
+      const now = lookIn(p, space, at);
+      if (typeof now === 'string' || now.real !== real)
+        throw new XinuError('permission_missing', 'This folder was closed.');
+      const folder = p.folders.list(space).find((f) => f.id === at.folderId);
+      if (!folder) throw new XinuError('permission_missing', 'This folder was closed.');
+      if (!folder.hostChoice) return copyReal(real, real, to);
+      if (!p.host) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
+      const file = await fromHost(
+        p.host,
+        { folderId: folder.hostChoice, relPath: at.relPath },
+        LIMITS.placeBytes,
+      );
+      return copied(Readable.from([file.data]), to, LIMITS.placeBytes);
+    },
     async knownOf(tag) {
       const labels = labelsOutside(at);
       return {

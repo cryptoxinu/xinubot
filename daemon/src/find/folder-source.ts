@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { type Stats, constants } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
@@ -7,12 +8,13 @@ import type { Helper } from '../helper/client.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore } from '../store/blobs.ts';
 import { type FileParts, labelsOutside, ownIn } from '../tools/files/parts.ts';
+import { fromHost } from '../tools/files/host-folder.ts';
 import { walk } from '../tools/files/search.ts';
 import { digestOf } from '../tools/files/tree.ts';
 import type { Folder } from '../tools/paths/folders.ts';
 import { isIn } from '../tools/paths/guard.ts';
 import { openReal } from '../tools/paths/open.ts';
-import { folded, isHome, isSensitive } from '../tools/paths/sensitive.ts';
+import { folded, isHome, isSensitive, SECRET_FILE } from '../tools/paths/sensitive.ts';
 import { without } from '../voices/without.ts';
 import { type Question, asking } from './account-source.ts';
 import type { Saying } from './index-source.ts';
@@ -38,10 +40,6 @@ const QUIET: ReadonlySet<string> = new Set(['node_modules', '__pycache__']);
 /** One thing to the owner, with files in it that nobody but its program knows. */
 const PACKAGE =
   /\.(?:app|appex|bundle|framework|plugin|kext|pkg|xcodeproj|xcworkspace|xcassets|photoslibrary|photolibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|logicx|sparsebundle|backupbundle|vmwarevm|pvm|utm)$/i;
-/** Keys, and what a password program writes. They are never offered, also when the owner opened the folder around them. */
-const SECRET =
-  /\.(?:pem|p12|pfx|ppk|gpg|kdbx?|keychain(?:-db)?|1pux|1pif|agilekeychain|opvault|ovpn|mobileprovision)$|^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$/i;
-
 export interface FolderSourceParts {
   clock: Clock;
   files: () => FileParts;
@@ -113,7 +111,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     return (
       !parts.some((x) => x.startsWith('.') || QUIET.has(x)) &&
       !parts.slice(0, -1).some((x) => PACKAGE.test(x)) &&
-      !SECRET.test(name) &&
+      !SECRET_FILE.test(name) &&
       !inner.some((path) => isIn(real, path)) &&
       !isSensitive(real)
     );
@@ -214,6 +212,10 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     q: Asked,
     { limit, signal }: { limit: number; signal: AbortSignal },
   ): Promise<SourceAnswer> {
+    if (folder.hostChoice) {
+      await p.files().folders.refresh?.();
+      if (!isOpen(folder.path)) return { hits: [], truncated: false, coverage: 'none', error: 'offline' };
+    }
     const began = clock.now();
     const until = began + ALL_MS;
     const limits: LookedLimit[] = IN_CLOUD.test(`${folder.path}/`) ? ['not_downloaded'] : [];
@@ -312,6 +314,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
 
   /** The file as it is now, under the path of the hit and nothing else: no link, and still open to this run. */
   async function look(ref: string): Promise<{ real: string; s: Stats } | 'gone' | 'not_allowed'> {
+    if (folder.hostChoice) await p.files().folders.refresh?.();
     const real = join(folder.path, ref);
     if (isAbsolute(ref) || !isIn(real, folder.path) || !isShown(real, innerOnes())) return 'not_allowed';
     const s = await lstat(real).catch(() => null);
@@ -339,6 +342,31 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
           throw new XinuError('conflict', 'the file has changed since it was looked at');
       };
       mustBeSame(at.s);
+      if (folder.hostChoice) {
+        const helper = p.helper();
+        if (!helper) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
+        const { data, sha256 } = await fromHost(
+          () => helper,
+          { folderId: folder.hostChoice, relPath: ref },
+          maxBytes,
+        );
+        mustBeSame(await lstat(real));
+        if (!isOpen(real)) throw new XinuError('permission_missing', 'This folder was closed.');
+        const labels = await ownIn(p.files(), { folderId: folder.id }, mine.labels, {
+          paths: [real],
+          digests: [sha256],
+        });
+        signal.throwIfAborted();
+        const { sha256: blob } = await p
+          .blobs()
+          .put(Readable.from([data]), {
+            mediaType: typeByEnding(basename(real)),
+            origin: 'untrusted',
+            labels,
+            maxBytes,
+          });
+        return { blob, labels };
+      }
       const digest = await digestOf(real, () => signal.throwIfAborted());
       const labels = await ownIn(p.files(), { folderId: folder.id }, mine.labels, {
         ...{ paths: [real], digests: [digest] },

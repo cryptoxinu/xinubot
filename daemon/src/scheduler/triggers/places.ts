@@ -22,7 +22,7 @@ export interface Looked {
   entries: Record<string, string>;
 }
 
-type Opened = Pick<Folders, 'list' | 'layers' | 'isAway'>;
+type Opened = Pick<Folders, 'list' | 'layers' | 'isAway' | 'refresh'>;
 
 const MOST_ENTRIES = 5000;
 const MOST_BYTES = 2_000_000;
@@ -46,6 +46,10 @@ export class OwnPlaces {
         spaceOf: (space) => space,
       },
     });
+  }
+
+  async refresh(): Promise<void> {
+    await this.#folders()?.refresh?.();
   }
 
   /** The real path. Throws for one that may not be watched now. The last part of it may still be missing. */
@@ -91,13 +95,19 @@ export class OwnPlaces {
     if (names.length > MOST_ENTRIES)
       throw new XinuError('unsupported', `more than ${MOST_ENTRIES} things lie in this folder`);
     const marks = names.sort().flatMap((n) => {
-      const mark = markOf(join(real, n));
+      const child = join(real, n);
+      if (path.folderId.startsWith('fld_H')) {
+        const file = lstatSync(child, { throwIfNoEntry: false });
+        if (!file || file.isSymbolicLink() || (file.isFile() && file.nlink !== 1)) return [];
+      }
+      const mark = markOf(child);
       return mark === null ? [] : [[n, mark] as const];
     });
     return { real, folder: real, isFolder: true, entries: Object.fromEntries(marks) };
   }
 
   async read(space: string, path: InFolder): Promise<{ text: string; name: string }> {
+    await this.refresh();
     const real = this.real(space, path);
     const { data } = await readWhole(real, MOST_BYTES);
     if (data.includes(0))

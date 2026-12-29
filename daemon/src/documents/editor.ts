@@ -777,7 +777,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       mayGo();
       // Without room for the version before, only a new file is written, and the owner has said yes to it.
       if (!plan.keeps) {
-        if (old !== null) throw new XinuError('conflict', 'there is no room to keep the version before');
+        if (old !== null || at.hostChoice)
+          throw new XinuError('conflict', 'There is no room for Undo. Nothing was written.');
         await p.kept.write(change);
         return 'written';
       }

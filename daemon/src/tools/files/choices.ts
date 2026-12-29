@@ -6,7 +6,7 @@ import { mount, type RouteInput } from '../../routes.ts';
 import type { Folder, StoredFolders } from '../paths/folders.ts';
 import { isIn } from '../paths/guard.ts';
 import { openReal } from '../paths/open.ts';
-import { folded, isSensitive } from '../paths/sensitive.ts';
+import { folded, isSensitive, SECRET_FILE } from '../paths/sensitive.ts';
 import { MAX_READ_BYTES } from './hash.ts';
 import { type FileHost, chunkSize, onHost } from './host-folder.ts';
 import { walk } from './search.ts';
@@ -61,6 +61,7 @@ export function mountFolderFiles(folders: StoredFolders, host: FileHost, dataRoo
       for (const folder of all) {
         if (q.folderId !== undefined && q.folderId !== folder.id) continue;
         const mayEnter = (real: string) =>
+          !SECRET_FILE.test(basename(real)) &&
           !isSensitive(real) &&
           !isIn(folded(real), root) &&
           !basename(real).startsWith('.') &&
@@ -120,9 +121,19 @@ export function mountFolderFiles(folders: StoredFolders, host: FileHost, dataRoo
     handle(_t, { query }, _c, prepared) {
       const page = prepared as FolderFilesPage;
       if (query.space) {
+        const current = folders.layers(query.space);
         const open = new Set(folders.list(query.space).map((f) => f.id));
+        const stillOpen = (id: string, file: string): boolean => {
+          const root = current.find((l) => l.folder?.id === id);
+          return (
+            !!root &&
+            open.has(id) &&
+            current.findLast((l) => isIn(join(root.path, file), l.path))?.folder?.id === id
+          );
+        };
+        if (query.file && query.folderId && !stillOpen(query.folderId, query.file)) throw gone();
         if (query.folderId && !open.has(query.folderId)) throw gone();
-        page.files = page.files.filter((f) => open.has(f.folderId));
+        page.files = page.files.filter((f) => stillOpen(f.folderId, f.file));
       }
       return { status: 200, response: page };
     },

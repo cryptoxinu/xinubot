@@ -298,6 +298,7 @@ test('folder mentions need the signed space, the same file version and a current
   const other = join(folder, 'other.txt');
   writeFileSync(other, 'two');
   linkSync(other, join(folder, 'twin'));
+  writeFileSync(join(folder, 'private.pem'), 'unavailable');
   symlinkSync(path, join(folder, 'alias'));
   const list = async (space: string) =>
     (await d.phone.call('GET', '/folders?space=' + space))['files'] as JsonObject[];
@@ -355,12 +356,27 @@ test('folder choice and signature both count, including for edits and Undo', asy
   const list = async () => (await d.phone.call('GET', '/folders?space=personal'))['files'] as JsonObject[];
   assert.deepEqual(await list(), []);
   await openFolder(d, folder);
-  assert.equal((await list()).length, 1);
+  const [choice] = await list();
+  assert.ok(choice);
+  const q =
+    '/folders?space=personal&folderId=' +
+    String(choice['folderId']) +
+    '&version=' +
+    String(choice['version']) +
+    '&file=plan.md';
+  assert.equal((await d.phone.call('GET', q))['chunk'], Buffer.from('old\n').toString('base64'));
+  const files = d.host.port('fileParts');
+  const { folderFile } = await import('../../src/documents/files.ts');
+  const doc = folderFile(files, 'personal', { folderId: String(choice['folderId']), relPath: 'plan.md' });
+  assert.ok(doc);
   assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'succeeded');
   assert.equal(text(), 'new\n');
   await undoes(d);
   assert.equal(text(), 'old\n');
   assert.equal(writesMade, 2);
   live = false;
+  await assert.rejects(doc.copy(join(folder, 'withdrawn.txt')));
+  assert.ok(!existsSync(join(folder, 'withdrawn.txt')));
+  await assert.rejects(d.phone.call('GET', q));
   assert.deepEqual(await list(), []);
 });
