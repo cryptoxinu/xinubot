@@ -400,7 +400,9 @@ public final class Stage {
     case .openAtHome(let opening):
       if let card { try await host.open(opening, for: card.id) }
     case .openInMessages(let rev):
-      if let card { try await openInMessages(card, rev: rev) }
+      if let card { try await open(card, rev: rev, in: .messages) }
+    case .openOnX(let rev):
+      if let card { try await open(card, rev: rev, in: .x) }
     case .copy(let words):
       Compat.copy(words)
       done = DoneLine("Copied")

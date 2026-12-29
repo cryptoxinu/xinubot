@@ -32,7 +32,7 @@ struct PlugInsPage: View {
           Hero(
             .app, title: Text("No plug-ins yet"),
             line: Text(
-              "A plug-in is a folder of skills that somebody else wrote. \(PlugInWords.promise)")
+              "A plug-in teaches your bots something new. \(PlugInWords.promise)")
           )
           .padding(.top, Space.xxl)
         } else {

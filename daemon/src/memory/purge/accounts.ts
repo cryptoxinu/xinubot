@@ -95,6 +95,8 @@ export const WITHOUT_WORDS = [
   // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
   // the waiting run falls to its chain.
   ...['plan_leaves', 'plan_turns', 'plan_waits'],
+  // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 

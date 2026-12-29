@@ -93,6 +93,8 @@ export interface Tx {
   rewriteUnsent(threads: readonly string[], change: (value: Json, threadId: string) => Json): void;
   /** Keeps no digest of the request that brought this message or this answer on a card: a value was found in it after all. */
   forgetBody(id: string): void;
+  /** Commit a claimed transient operation's state with the changes it describes. */
+  setOp: Store['setOp'];
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
@@ -257,6 +259,7 @@ function txOf(o: Open): Tx {
     rewriteEvents: operation(rewriteEvents),
     rewriteUnsent: operation(rewriteUnsent),
     forgetBody: operation(forgetBody),
+    setOp: live(setOp),
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),
