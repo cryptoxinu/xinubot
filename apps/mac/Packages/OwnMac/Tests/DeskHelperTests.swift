@@ -76,6 +76,19 @@ private let shown = String(repeating: "5e", count: 32)
     folder.prepare()
     helper = DeskHelper(system: system, folder: folder)
   }
+  @Test func anExpiredTextReportsZeroAndTypesNothing() async throws {
+    defer { clear() }
+    helper.take(shown)
+    let caller = Caller(helper)
+    _ = try #require(await caller.line())
+    let request = #"{"write":{"text":"hello","until":1}}"#
+    let parsed = try? JSONDecoder().decode(InsideAsk.self, from: Data(request.utf8))
+    let ask = try #require(parsed)
+    let answer = try await caller.ask(ask)
+    let json = String(decoding: try JSONEncoder().encode(answer), as: UTF8.self)
+    #expect(json.contains("written") && json.contains("0"))
+    #expect(system.state.withLock { $0.typed }.isEmpty)
+  }
   private func clear() { try? FileManager.default.removeItem(at: home) }
 
   @Test("nobody is served before there is a value, and each connection shows it first")

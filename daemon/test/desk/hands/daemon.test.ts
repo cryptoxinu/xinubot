@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { HANDS_MANIFEST, PRESENT } from '../../../src/access/rows.ts';
+import { XinuError } from '../../../src/errors.ts';
 import { MAC_HANDS } from '../../../src/desk/hands-open.ts';
 import { macModule } from '../../../src/desk/module.ts';
 import { macId } from '../../../src/desk/source.ts';
@@ -485,4 +486,24 @@ test('hands.review: unread details come with the picture and a changing counter 
   await d.approve();
   assert.equal(await d.settled(String(runId)), 'succeeded');
   assert.deepEqual(guest.steps, ['click Send']);
+});
+
+test('hands.recover: after an uncertain click the next outside call looks again before judging', async (t) => {
+  const x = await lab(t, [
+    () => mac('see'),
+    act('click', 'Copy'),
+    act('click', 'Copy', { outside: { kind: 'agree', what: 'Copy' } }),
+    () => says('Stopped.'),
+  ]);
+  const { guest, d } = x;
+  guest.front.things = [thing('checkbox', 'Copy'), thing('button', 'OK'), thing('field', 'Name')];
+  guest.does = () => {
+    guest.front.window = 'Recovered window';
+    throw new XinuError('outcome_unknown', 'interrupted');
+  };
+  const { runId } = await d.phone.send(await d.thread(), 'Copy the text.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.match(lastAnswer(d), /Recovered window/);
+  assert.equal(guest.steps.length, 1);
 });

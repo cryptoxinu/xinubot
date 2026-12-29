@@ -302,3 +302,30 @@ test('E4: the virtual guest check precedes any use of the desktop', () => {
   const guard = main.indexOf('guard ThisGuest.isVirtual');
   assert.ok(guard >= 0 && guard < main.indexOf('AXIsProcessTrusted()'));
 });
+
+test('host-app: an upgrade removes a previous agent when off and starts one when on', (t) => {
+  const { app } = lab(t);
+  const shell = readFileSync(join(app, 'Contents/Resources/GuestKit/install.sh'), 'utf8');
+  const start = shell.indexOf('launchctl bootout "gui/');
+  const end = shell.indexOf('# The host shuts');
+  assert.ok(start > 0 && end > start);
+  const run = (hands: string): string =>
+    execFileSync('/bin/sh', ['-s', hands], {
+      encoding: 'utf8',
+      input: `
+set -eu
+hands=$1
+desk=old
+account=501
+here=.
+launchctl() { echo "$1"; }
+install() { echo installed; }
+open() { echo accessibility; }
+notifyutil() { echo 'test 1'; }
+rm() { echo removed; }
+${shell.slice(start, end)}
+`,
+    });
+  assert.match(run('off'), /^bootout\nremoved\n$/);
+  assert.match(run('on'), /bootout\ninstalled\nbootstrap[\s\S]*accessibility/);
+});
