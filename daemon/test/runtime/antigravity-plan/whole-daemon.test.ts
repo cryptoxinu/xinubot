@@ -11,7 +11,7 @@ import { planDoors } from '../../../src/models/plan-door.ts';
 import { antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
-import { type Lab, MODEL, lab, signIn, stateOf } from '../../support/antigravity-lab.ts';
+import { type Lab, MODEL, PLAN_SAID, lab, signIn, stateOf } from '../../support/antigravity-lab.ts';
 import { automationApp } from '../../support/automation-app.ts';
 import { WHY, automation } from '../../support/automations.ts';
 import { NEXT, SECOND, act, send } from '../../support/codex-lab.ts';
@@ -36,6 +36,12 @@ async function ready(t: TestContext, o: FakeOptions = {}): Promise<Lab> {
   const s = await signIn(d);
   assert.equal(s.state, 'works', JSON.stringify(s) + why(d));
   return d;
+}
+/** The plan answers: without that, a test in which the next model answers would prove nothing. */
+async function answeredByPlan(d: Lab): Promise<void> {
+  const { run, said } = await send(d, 'Are you there?');
+  assert.ok(said.includes(PLAN_SAID), said + why(d));
+  assert.equal(laneOf(d, run), 'runtime');
 }
 /** The next model has answered, once, and what the owner wrote was not lost. */
 function answeredByNext(d: Lab, x: Awaited<ReturnType<typeof send>>): void {
@@ -173,6 +179,7 @@ test('antigravity.whole: before the sign-in, and without the owner’s word, the
 
 test('antigravity.whole: whoever signs in next inherits nothing that was signed before', async (t) => {
   const d = await ready(t);
+  await answeredByPlan(d);
   assert.equal((await signIn(d)).state, 'works', why(d));
   answeredByNext(d, await send(d, SECRET));
   assert.ok(!heard(d, SECRET));
@@ -195,6 +202,7 @@ for (const [what, o] of Object.entries(SILENT))
     const thread = await d.thread();
     answeredByNext(d, await send(d, SECRET, thread));
     const n = talks(d);
+    assert.ok(n > 0, 'the plan was asked first');
     answeredByNext(d, await send(d, 'And now?', thread));
     assert.equal(talks(d), n, 'the plan rests, and is not asked again at once');
     assert.equal(d.rows('SELECT count(*) AS n FROM runs')[0]?.['n'], 2);
@@ -228,10 +236,11 @@ const saidIn = (d: Lab, run: string): string =>
 
 test('antigravity.whole: a program that hangs, or that keeps its limit to itself, does not keep the message', async (t) => {
   const MINUTE = 60_000;
-  for (const [what, o, most] of [
+  const cases: [string, FakeOptions, number][] = [
     ['it says nothing', { plays: [hanging(() => undefined)] }, 4 * MINUTE],
     ['it only notes errors', { plays: [hanging((a) => a.error())] }, 1 * MINUTE],
-  ] as const)
+  ];
+  for (const [what, o, most] of cases)
     await t.test(what, async (t) => {
       const d = await ready(t, o);
       const run = wordOf((await d.phone.send(await d.thread(), SECRET))['runId']);
@@ -284,6 +293,7 @@ test('antigravity.whole: one that does something of its own is off until it is i
 
 test('antigravity.whole: signing out ends it at the program and takes its folder away', async (t) => {
   const d = await ready(t);
+  await answeredByPlan(d);
   const folder = join(d.root, 'runtimes', 'logins', 'antigravity', d.account);
   assert.ok(existsSync(folder));
   const from = d.google.purposes.length;
@@ -296,8 +306,10 @@ test('antigravity.whole: signing out ends it at the program and takes its folder
 
 test('antigravity.whole: a sign-out that the program does not carry out is said, and nothing uses the plan', async (t) => {
   const d = await ready(t, { keeps: true });
+  await answeredByPlan(d);
   await assert.rejects(act(d, d.account, 'sign_out'));
-  assert.equal((await stateOf(d)).state, 'signed_out');
+  // It goes from the list at once, and Connections goes on telling Google.
+  assert.ok(!(await doors(d)).signIns.some((s) => s.id === d.account));
   answeredByNext(d, await send(d, SECRET));
   assert.ok(!heard(d, SECRET));
 });
@@ -343,7 +355,7 @@ test('antigravity.leave: the owner’s own message goes first, also while it onl
   await d.host.need('scheduler');
   const thread = await d.thread();
   const now = d.host.clock.now();
-  const put = (id: string, source: string, state: string, lease: number | null): void =>
+  const put = (id: string, source: string, state: string, lease: number | null): void => {
     d.store.tx((tx) =>
       tx
         .prepare(
@@ -356,6 +368,7 @@ test('antigravity.leave: the owner’s own message goes first, also while it onl
           ...[source === 'owner' ? 1 : 0, state, lease, now],
         ]),
     );
+  };
   // One at work in the same thread keeps the message of the owner waiting for the whole test.
   put(`run_${'block'.padEnd(26, '0')}`, 'bot', 'running', now + 3_600_000);
   put(`run_${'ownerq'.padEnd(26, '0')}`, 'owner', 'queued', null);

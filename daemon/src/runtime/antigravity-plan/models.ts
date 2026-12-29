@@ -1,7 +1,7 @@
 /**
  * The models of the plan, as the program itself lists them (`models`, version 1.6.4): one line for each, with its id, a
- * tab and its name. It has a model of its own for every level of effort: `gemini-4-neon-high`. The owner chooses the
- * model, so those of one model are one here, and it is asked at the level below.
+ * tab and its name. It has a model of its own for every level of effort, whose id ends with that level. The owner chooses
+ * the model, so those of one model are one here, and it is asked at the level below.
  */
 import type { PlanModel } from '../../models/plan-door.ts';
 import { EFFORTS } from '../../models/types.ts';
@@ -31,7 +31,7 @@ export function modelsIn(said: string): PlanModel[] {
     const one = found.get(id) ?? { id, name: plain(title), efforts: [] };
     if (effort !== null) {
       one.efforts = EFFORTS.filter((e) => e === effort || one.efforts.includes(e));
-      // "Gemini 4 Neon (High)".
+      // The name ends with the level too, in brackets.
       one.name = one.name.replace(/ \([^()]*\)$/, '');
     }
     found.set(id, one);

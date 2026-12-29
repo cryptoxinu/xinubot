@@ -15,11 +15,11 @@ export interface Kept {
 type Reader = Pick<SqlDriver, 'prepare'>;
 
 export interface KeptRows {
-  read(r: Reader, account: string): Kept | null;
-  write(t: Tx, account: string, kept: Kept, now: number): void;
-  drop(t: Tx, account: string): void;
+  read: (r: Reader, account: string) => Kept | null;
+  write: (t: Tx, account: string, kept: Kept, now: number) => void;
+  drop: (t: Tx, account: string) => void;
   /** The accounts of which something is kept. */
-  accounts(r: Reader): string[];
+  accounts: (r: Reader) => string[];
 }
 
 /** `prefix`: of the keys of one program. */

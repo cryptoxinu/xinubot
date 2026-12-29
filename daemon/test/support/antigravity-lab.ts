@@ -5,10 +5,18 @@ import type { JsonObject, ModelSignIn } from '@xinu/proto';
 import { antigravityPlanModule } from '../../src/runtime/antigravity-plan/index.ts';
 import { NEXT, SECOND, act } from './codex-lab.ts';
 import { signed } from './engine-start.ts';
-import { FakeAntigravity, type FakeOptions, GOOD_CODE } from './fake-antigravity.ts';
+import { FakeAntigravity, type FakeOptions, GOOD_CODE, type Play } from './fake-antigravity.ts';
+import { accountId } from './sign-in.ts';
 import { doors } from './three-models.ts';
 import { fakeTool, words } from './tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
+
+/** The plan answers so, as often as it is asked, where a test says nothing else. */
+export const PLAN_SAID = 'From the plan of Google.';
+const answers: Play = (a) => {
+  a.use(10, 5);
+  a.answer(PLAN_SAID);
+};
 
 /** As the owner chooses it. The program has it as `gemini-main-low` and `gemini-main-high`. */
 export const MODEL = 'gemini-main';
@@ -31,21 +39,29 @@ export async function lab(
     swap: (m, root) => {
       if (m.name !== 'antigravity-plan') return m;
       const logins = join(root, 'runtimes', 'logins', 'antigravity');
-      google = new FakeAntigravity(join(root, 'stand-in'), { logins, ...o });
+      google = new FakeAntigravity(join(root, 'stand-in'), {
+        logins,
+        plays: [answers, answers, answers],
+        ...o,
+      });
       return antigravityPlanModule({ folder: root, start: google.start, isOpen: true });
     },
   });
   assert.ok(google !== null, 'the daemon has no such part');
-  const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'fake'");
-  const account = String(row?.['id']);
+  // An account of its own, as in the app. That of the key goes: what was heard of its models says nothing of a plan's.
+  const account = accountId('3');
   const models = [{ id: MODEL, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
   // The entry that was signed first names the model that answers first, so signing it anew keeps its place.
   const [entry] = d.rows("SELECT created_at FROM policy_items WHERE key = 'personal/fake'");
   const at = Number(entry?.['created_at']) - 1;
   d.store.tx((tx) => {
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
-      JSON.stringify({ provider: { slug: 'fake', kind: 'plan_login', runtime: 'antigravity', models } }),
+    tx.prepare("DELETE FROM accounts WHERE json_extract(config, '$.provider.slug') = 'fake'").run([]);
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'provider', 'My plan', 'ok', 0, 1, 1, 1, ?, 0)`,
+    ).run([
       account,
+      JSON.stringify({ provider: { slug: 'fake', kind: 'plan_login', runtime: 'antigravity', models } }),
     ]);
     const value: JsonObject = {
       ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: says.trains ?? 'no' },
