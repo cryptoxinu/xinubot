@@ -9,7 +9,7 @@ import { XinuError } from '../../errors.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import { isStillSo } from '../../voices/stated.ts';
 import { objectIn, textIn } from '../shared/api-reader.ts';
-import { accessOf } from './access.ts';
+import { CLOCKS_MS, accessOf } from './access.ts';
 import { SlackRefused, isRefusal } from './api.ts';
 import { type RecordParts, noteAudience } from './audience-record.ts';
 import { type SlackConnector, configOf, reasonIn, slackRow } from './index.ts';
@@ -25,8 +25,6 @@ export interface SendParts extends RecordParts {
   slack: SlackConnector;
   connections: () => Pick<Connections, 'use' | 'reportFailure'>;
 }
-/** The clocks of Slack and of this Mac differ by less. */
-const CLOCKS_MS = 5 * 60_000;
 /** Slack cuts off what is longer. */
 const MOST_CHARS = 4000;
 const MOST_LOOKED = 1000;

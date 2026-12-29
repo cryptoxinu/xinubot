@@ -54,6 +54,9 @@ export function registeringAs<T>(name: string, fn: () => T): T {
   }
 }
 
+/** Who is being wired now. Null: nobody. */
+export const wiringNow = (): string | null => wiring;
+
 /** The host calls this before it wires anything. */
 export function emptyRegistries(): void {
   for (const r of all) r.clear();

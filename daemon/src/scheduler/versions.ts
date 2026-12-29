@@ -43,7 +43,7 @@ import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
-import { digestFor, isFree, isOurs, isWanted, takesTap } from './right.ts';
+import { digestFor, isFree, isOurs, isStrangers, isWanted, takesTap } from './right.ts';
 import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
@@ -610,7 +610,7 @@ export class Versions implements Automations, AutomationDigests {
     const a = inForce(this.#p, r, s);
     if (a === null || version === null || approvedDigest === null || authority === null) return null;
     if (a.job?.runner === REMINDER && !s.enabled) return null;
-    if (this.#startProblem(r, a, s.bot) !== null) return null;
+    if (isStrangers(r, s) || this.#startProblem(r, a, s.bot) !== null) return null;
     const ref = this.#ref(r, s, version, a, authority.by);
     return ref.digest === approvedDigest
       ? { ...this.#withText(r, this.sheetOf(r, a, s.bot, version, s.mandateId), a), ref }

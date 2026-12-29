@@ -41,6 +41,7 @@ public struct ThreadScreen: View {
   @Environment(\.dismiss) private var dismiss
   /// The window of the Mac.
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(\.ownFind) private var ownFind
   @Environment(KeptViewsModel.self) private var keptViews: KeptViewsModel?
   @State private var dropped: [URL] = []
   /// The talk that is being saved as a file.
@@ -82,8 +83,10 @@ public struct ThreadScreen: View {
       .safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: Space.ten) {
           header
-          if let desk, desk.find.isOpen {
-            FindBar(find: desk.find, thread: model.id, workspace: workspace) { desk.write() }
+          if let find, find.isOpen {
+            FindBar(find: find, thread: model.id, workspace: workspace) {
+              if let desk { desk.write() } else { find.giveBack() }
+            }
           }
           LinkBanner(workspace: workspace, stage: stage)
           if !isBlocked { modelPill }
@@ -186,6 +189,8 @@ public struct ThreadScreen: View {
     let seq: Int?
   }
 
+  private var find: TalkFind? { desk?.find ?? ownFind }
+
   private var live: LiveText? { workspace.live.byThread[model.id] }
 
   // MARK: The timeline
@@ -195,7 +200,7 @@ public struct ThreadScreen: View {
       // After a lock the first read can precede the snapshot. It cannot say that the saved row is gone.
       let isKnown = model.content.isKnown
       rows.task(id: isKnown) { if isKnown { await bringBack(scroll) } }
-        .task(id: desk?.find.hit) { await show(desk?.find.hit, scroll) }
+        .task(id: find?.hit) { await show(find?.hit, scroll) }
         .task(id: model.sought) {
           guard let sought = model.sought else { return }
           await show(sought, scroll)
@@ -220,7 +225,7 @@ public struct ThreadScreen: View {
             item: item, model: model, bot: bot, stage: stage, live: item.own(live),
             face: face, goOn: goOn
           )
-          .background { if (model.sought ?? desk?.find.hit)?.row == item.id { FoundMark() } }
+          .background { if (model.sought ?? find?.hit)?.row == item.id { FoundMark() } }
           .told(as: item.id, to: desk == nil ? nil : inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))

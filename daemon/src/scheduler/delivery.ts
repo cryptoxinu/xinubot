@@ -29,10 +29,11 @@ function isFor(r: Reader, threadId: string, its: Audience): boolean {
 }
 /**
  * The thread of an automation: the one it has, unless the owner has put that away or others see it too, else a new one for
- * the same devices as the talk that asked. Reminders that were made in no chat share one.
+ * the same devices as the talk that asked. Reminders that were made in no chat share one. One that was
+ * removed while it was at work may still have a last word.
  */
 export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name' | 'job'>): string {
-  const now = readStored(t, s);
+  const now = findAutomation(t, s) ?? s;
   const [own, its] = [now.threadId, audienceOf(t, now)];
   if (own !== null && isOpenThread(t, own) && isFor(t, own, its)) return own;
   const privateTo = its === 'space' ? null : its === 'nobody' ? NOBODY : its.device;

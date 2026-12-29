@@ -31,8 +31,10 @@ export class HostMac implements MacMachine {
       disk: {
         ...{ startDiskFree: said.startDiskFree, volume: said.volume ?? null },
         ...{ liveHeld: said.liveHeld, copies: said.copies },
+        ...(said.diskBytes === undefined ? {} : { length: said.diskBytes }),
       },
       ...{ hostOs: said.hostOs, imageOs: said.imageOs ?? null, guestOs: said.guestOs ?? null },
+      guestFits: said.guestFits ?? false,
     };
   }
 

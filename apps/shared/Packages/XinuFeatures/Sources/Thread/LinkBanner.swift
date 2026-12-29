@@ -94,8 +94,13 @@ struct LinkBanner: View {
 
   private var short: String {
     if isRestarting { return "The Mac is restarting" }
-    if LinkWords.emptied(workspace.link, at: workspace.news.emptyAt) != nil {
-      return workspace.link == .paused
+    if LinkWords.emptied(workspace.link, by: workspace.news.emptied) != nil {
+      let isPaused = workspace.link == .paused
+      if workspace.news.emptied?.source == .ups {
+        return isPaused
+          ? "The UPS of your Mac is nearly empty" : "The UPS of your Mac is probably empty"
+      }
+      return isPaused
         ? "The battery of your Mac is nearly empty" : "The battery of your Mac is probably empty"
     }
     switch workspace.link {

@@ -51,18 +51,31 @@ test('attention: what the owner said is asked first, and can only take the sound
   assert.throws(() => gate.lower(() => false), { code: 'conflict' });
 });
 
+test('attention: while nothing knows the hours and limits of the owner, only what they wait for goes out', () => {
+  const gate = new Gate(() => 5);
+  const as = (kind: string, more: Partial<AttentionItem> = {}): string =>
+    gate.ask(item(kind, { asked: false, ...more })).as;
+  assert.deepEqual(
+    ['approval', 'challenge', 'sign_in', 'device', 'question', 'draft', 'reminder', 'result', 'digest'].map(
+      (k) => as(k),
+    ),
+    ['send', 'send', 'send', 'send', 'hold', 'hold', 'hold', 'hold', 'card'],
+  );
+  assert.deepEqual(
+    ['audit_broken', 'credit_low', 'held_summary'].map((c) => as('notice', { class: c })),
+    ['send', 'hold', 'hold'],
+  );
+  assert.equal(as('question', { asked: true }), 'send');
+  assert.equal(as('notice', { class: 'outcome_not_done', asked: true }), 'hold');
+});
+
 test('attention: one gate of a later part decides over every card, those of a tool too', async (t) => {
   const asked: string[] = [];
   const x = await pushLab(t, {
-    wire: (h) =>
-      h.extend('attention', (a) =>
-        a.install((i, level) => {
-          asked.push(`${i.kind} ${level}`);
-          return i.kind === 'question'
-            ? { as: 'hold', until: h.clock.now() + 60_000 }
-            : { as: 'send', level };
-        }),
-      ),
+    gate(i, level, now) {
+      asked.push(`${i.kind} ${level}`);
+      return i.kind === 'question' ? { as: 'hold', until: now + 60_000 } : { as: 'send', level };
+    },
   });
   // Of its own pairing it was asked before.
   asked.length = 0;
@@ -121,4 +134,11 @@ test('attention: a draft that comes to wait for the owner’s word on who writes
   for (const asksWho of ['Are you a bot?', 'Are you a robot?']) context({ toGo: { since: 1 }, asksWho });
   const [said, ...more] = await x.told(1);
   assert.deepEqual([said?.kind, said?.cardId, more], ['draft', card, []]);
+});
+
+test('attention: the question who is writing speaks also while nothing knows the hours of the owner, and no other of a bot', () => {
+  const gate = new Gate(() => 5);
+  const of = (more: Partial<AttentionItem>): string =>
+    gate.offer(item('question', { asked: false, ...more })).channel;
+  assert.deepEqual([of({ class: 'who_writes' }), of({})], ['urgent', 'notify']);
 });

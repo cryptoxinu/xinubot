@@ -162,8 +162,8 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       ).first
     }
     #expect(call([]) == .turnOn(2, .restore))
-    #expect(call([])?.words.title == "2 items previously had “Always”")
-    #expect(VaultCall.turnOn(1, .restore).words.title == "1 item previously had “Always”")
+    #expect(call([])?.words.title == "2 items ask you each time again")
+    #expect(VaultCall.turnOn(1, .restore).words.title == "1 item asks you each time again")
     #expect(call(["a", "b"]) == .turnOn(2, .newValue))
     #expect(call(["a"]) == .turnOn(2, .both))
     #expect(call(["a", "b"])?.words.line.contains("new values") == true)
