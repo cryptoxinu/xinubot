@@ -2987,11 +2987,14 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    error leave them rivals.
 4. **Their own health holds as the owner says it**, at once, with one line and an undo (R-699, 1742). Health is every kind
    that `predicates.yaml` marks so. Several medicines, allergies and illnesses hold at once, so a new one is added and never
-   ends another. The same medicine named with another dose takes the place of that dose, unless the answer of point 3 is
-   that it is so for a time, beside the first or of somebody else, and the line says both: "Ramipril: 5 mg before, 10 mg
-   now". Anything is over only where the words name it and point 3 finds that they say so. Only where they do not say which one is meant
-   and several fit ("10 mg now", "I no longer take it") is there one short question. The health of somebody else is asked
-   about on the one card of before.
+   ends another. The same medicine named with another dose takes the place of that dose, and the line says both:
+   "Ramipril: 5 mg before, 10 mg now". The same means the whole name, short parts too: vitamin C is not vitamin D. Where
+   one name is only a part of the other (insulin and insulin glargine) both stay, or there is one question. Both stay as
+   well where the answer of point 3 is that it is so for a time, beside the first, of somebody else or not said ("my doctor
+   wants to raise ramipril to 10 mg"). Where no model answers, the new dose holds only if the words say nothing beside the
+   name and the dose; else there is one question. Anything is over only where the words name it and point 3 finds that they
+   say so. Where they do not say which one is meant and several fit ("10 mg now", "I no longer take it"), there is one
+   short question. The health of somebody else is asked about on the one card of before.
    **Money**, and what is protected and of a kind that code does not know, is never settled by an answer: nothing asks, and
    both sides are told until the owner corrects one by hand or has it forgotten.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.

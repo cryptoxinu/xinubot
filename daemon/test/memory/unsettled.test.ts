@@ -4,7 +4,15 @@ import type { JsonObject } from '@xinu/proto';
 import { unsettle } from '../../src/memory/pass/apply.ts';
 import { blockOf, tokensOf } from '../../src/memory/retrieve/block.ts';
 import type { RecallQuery } from '../../src/memory/types.ts';
-import { type CaptureLab, asksToReplace, captureLab, forget, item, row } from '../support/capture-lab.ts';
+import {
+  type CaptureLab,
+  asksToReplace,
+  captureLab,
+  forget,
+  isOver,
+  item,
+  row,
+} from '../support/capture-lab.ts';
 import { contextOf } from '../support/memory-lab.ts';
 
 const dose = (value: string, more: JsonObject = {}): JsonObject =>
@@ -66,6 +74,7 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
   assert.match(await given(s, ASKS), /not settled: [^|]*I stopped the Quokkaril/);
 
   const forgets = captureLab(t);
+  forgets.settles = (_, words) => isOver(words);
   forgets.writer = () => [dose('5 mg Quokkaril')];
   await forgets.say(forgets.chat(), 'I take 5 mg Quokkaril');
   forgets.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg Quokkaril') })];
@@ -80,6 +89,7 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
 
 test('unsettled.cost: the mark costs few tokens, a tool gives it too, and only a talk with the owner may ask again', async (t) => {
   const s = captureLab(t);
+  s.settles = (_, words) => isOver(words);
   s.writer = () => [dose('5 mg Quokkaril')];
   await s.say(s.chat(), 'I take 5 mg Quokkaril');
   const plain = tokensOf(await given(s, ASKS));

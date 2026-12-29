@@ -156,7 +156,8 @@ test('owner.later: a discard holds in every later run, whatever is said there, u
   assert.deepEqual([x.now(next).state, uses(x)], ['sent', 0]);
   // Its run hears of that and ends, or it would take the turns of the next one.
   await soon(x, 'the run of the mail is over', () => waiting(x, next)[0] === 'succeeded');
-  // In a chat of its own, as a second mail for the same request is a copy of the first.
+  // In a chat of its own and in other words, as a second mail for the same request is a copy of the first.
+  x.writes('My notes are done, and you get them from me this week.');
   const last = await x.mail(IF_ALLOWED, { said: LATER });
   const why = String(x.card(last).body.notSent);
   assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 2, 1], why);

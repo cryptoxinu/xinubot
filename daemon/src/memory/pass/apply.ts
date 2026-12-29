@@ -346,8 +346,7 @@ type Which = Extract<Decision, { do: 'which' }>;
 function change(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Result | null {
   const [row, ...more] = standing(t, ledger, d.statement.settled ?? [], m);
   const fact = { ...factOf(t, ledger, g, d.statement, m), value: d.value };
-  if (row === undefined || more.length > 0 || isInstead(row, fact))
-    return keep(t, ledger, g, d.statement, m);
+  if (row === undefined || more.length > 0 || isInstead(row, fact)) return keep(t, ledger, g, d.statement, m);
   const kept = keep(t, ledger, g, { ...d.statement, of: [], settled: [] }, m);
   const beside = kept === null ? null : ledger.read(t, kept.id);
   if (beside === null) return kept;

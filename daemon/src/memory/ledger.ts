@@ -23,6 +23,7 @@ import {
   secondOf,
   shownKey,
   spoken,
+  withAmount,
 } from './predicates.ts';
 import { lineOf, tie, untie } from './rivals.ts';
 import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
@@ -188,7 +189,13 @@ export class Ledger {
       (owner ? null : this.#counts(t, this.#sides(t, clean), clean)) ??
       this.inForce(t, clean) ??
       this.#ending(t, clean);
-    const isTwin = (x: Key): boolean => mayBeOne(x.predicate, clean.predicate);
+    // Two medicines of 5 mg are two, as an amount alone says nothing of what it is the amount of.
+    const isAmount = withAmount(clean.value, clean.value) !== null;
+    const isTwin = (x: Key): boolean =>
+      mayBeOne(x.predicate, clean.predicate) &&
+      (!isAmount ||
+        isOneKey(x.predicate, clean.predicate) ||
+        [x, clean].some((k) => secondOf(k.predicate) === ''));
     const twin = rivals.find((x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean) && isTwin(x));
     if (twin !== undefined && (there === null || !this.same(t, there.value, clean.value))) {
       there = twin;
@@ -510,6 +517,8 @@ export class Ledger {
     const isGone =
       there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
+    // What was taken back was never so, and is told to nobody as an earlier value.
+    untie(t, [was], [now]);
     this.#staysInDoubt(t, old.id, id);
     if (isGone) return { back: id, beside: null };
     const next = asNew(own);

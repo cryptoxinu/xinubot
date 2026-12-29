@@ -141,10 +141,11 @@ test('beside.named: an amount takes the place of the dose of the medicine that i
     med('5 mg', { predicate: 'medication/ramipril' }),
   ];
   for (const [text, dose, isSettled, isNew] of [
-    ['My ramipril is 10 mg now', '10 mg', false, true],
-    ['I take ramipril, 10 mg', '10 mg', false, true],
-    ['The dose is 10 mg now', '10 mg', false, true],
-    // Here the words say more than code can read, and the model is asked.
+    ['My ramipril is 10 mg now', '10 mg', true, true],
+    ['I take ramipril, 10 mg', '10 mg', true, true],
+    ['The dose is 10 mg now', '10 mg', true, true],
+    // Its answer that they say no such thing counts.
+    ['The dose is 10 mg now', '10 mg', false, false],
     ['It was raised to 10 mg', '10 mg', true, true],
     ['It was raised to 10 mg', '10 mg', false, false],
     // The reading names the wrong medicine.
@@ -153,7 +154,11 @@ test('beside.named: an amount takes the place of the dose of the medicine that i
   ] as const) {
     const r = await two(t, first, [text, (updates) => med(dose, { updates })], isSettled);
     const about = `${text}: ${r.values.join(' | ')}`;
-    assert.deepEqual([r.values.length, r.values[0] === '5 mg', r.cards], isNew ? [1, false, 0] : [2, true, 0], about);
+    assert.deepEqual(
+      [r.values.length, r.values[0] === '5 mg', r.cards],
+      isNew ? [1, false, 0] : [2, true, 0],
+      about,
+    );
     assert.ok(r.values.at(-1)?.includes(dose), about);
     assert.deepEqual(
       r.s.notices().map((n) => n.body['text']),
@@ -176,7 +181,10 @@ test('beside.added: what is new is added without a question, and only what the w
   const plain = await two(t, nuts, ['I am allergic to eggs', eggs]);
   assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of the first');
   const { items } = await plain.s.find('What am I allergic to?');
-  assert.ok(items.every((i) => i.unsettled === undefined), 'one is no doubt of the other');
+  assert.ok(
+    items.every((i) => i.unsettled === undefined),
+    'one is no doubt of the other',
+  );
   for (const [isSettled, left] of [
     [false, ['nuts', 'eggs']],
     [true, ['eggs']],

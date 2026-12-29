@@ -324,7 +324,7 @@ test('settled.one_request: all that a message may change is asked about at once,
     assert.ok(s.overs[0]?.split('<new_words>')[0]?.includes(`| ${value} | said on`), value);
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => f.value),
-    ['Halden', 'York', 'Elba', '10 mg'],
+    ['Halden', '5 mg', 'York', 'Elba', '10 mg'],
   );
   // Where nothing known is named, nothing is asked.
   s.writer = () => [fact('drives', 'a van')];
@@ -370,14 +370,19 @@ test('settled.health: every medicine and allergy that a message says is over end
     await s.say(s.chat(), 'I stopped taking ramipril. I stopped taking metformin.');
     const [ramipril, metformin, allergy] = s.facts();
     const isEnded = answer === 'settled';
-    assert.deepEqual([ramipril, metformin].map((f) => f?.validTo !== null), [isEnded, isEnded], answer);
+    assert.deepEqual(
+      [ramipril, metformin].map((f) => f?.validTo !== null),
+      [isEnded, isEnded],
+      answer,
+    );
     assert.deepEqual([allergy?.validTo, s.cards()], [null, []], answer);
     assert.deepEqual(
       s.notices().map((n) => n.body['text']),
       isEnded ? ['Ramipril is over.', 'Metformin is over.'] : [],
     );
     if (!isEnded)
-      for (const f of s.facts().slice(0, 2)) assert.match((await toldOf(s, f)).block, /not settled: /, f.value);
+      for (const f of s.facts().slice(0, 2))
+        assert.match((await toldOf(s, f)).block, /not settled: /, f.value);
   }
 
   // No known word is needed, and nor is it needed that the reading names the row.

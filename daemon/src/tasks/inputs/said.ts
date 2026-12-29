@@ -5,8 +5,8 @@ import { amountsIn } from '../teach/checks.ts';
 import { pricesIn } from './values.ts';
 
 /*
- * What an answer only tells of, and does not ask for: what something was, what somebody else offers, what is too little,
- * and what is refused. None of it settles a question.
+ * What an answer may only tell of, and not ask for: what something was, what somebody else offers, what is too little, and
+ * what is refused. Code settles no question with it. Of a price in the owner's own words the model says what it is.
  */
 
 const PAST =
@@ -41,6 +41,13 @@ function withoutFigures(clause: string): string {
   ];
   return spans.reduce((text, { start, end }) => blank(text, start, end), clause);
 }
+/** What the owner wrote themself, without what they quote or pass on. */
+export const ownPart = (answer: string): string =>
+  answer
+    .slice(0, othersFrom(answer))
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('>'))
+    .join('\n');
 /** The answer with spaces for each price that it only tells of. Every other word stays in its place. */
 export function withoutTold(answer: string, today: Day): string {
   const others = othersFrom(answer);
@@ -66,19 +73,19 @@ export function withoutTold(answer: string, today: Day): string {
     .join('');
 }
 
-const NO_PAIR =
-  /[?？]|(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
+/** With one of these a price beside a name may be refused, or be for both. */
+const UNSURE = /(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
 /**
  * "Hotel 180 EUR, flight 320 EUR": the words that settle each budget, where every price stands beside the own word of
- * another one. Null: one of them could be meant for two.
+ * another one. Null: one of them could be meant for two. Where it is not sure, the model has to say it.
  */
 export function pairedPrices(
   answer: string,
   budgets: readonly TaskInput[],
   isAbout: (input: TaskInput, words: string) => boolean,
   prices: (words: string) => ReadonlySet<number>,
-): Map<string, string> | null {
-  if (NO_PAIR.test(straight(answer))) return null;
+): { pairs: ReadonlyMap<string, string>; isSure: boolean } | null {
+  if (/[?？]/u.test(answer)) return null;
   const pairs = new Map<string, string>();
   for (const part of answer.split(/,(?!\d)|;|\n|[.!](?=\s|$)|\s(?:and|plus|&)\s/iu)) {
     const { size } = prices(part);
@@ -88,7 +95,7 @@ export function pairedPrices(
     if (size !== 1 || input === undefined || more.length > 0 || pairs.has(input.name)) return null;
     pairs.set(input.name, part.trim());
   }
-  return pairs.size > 1 ? pairs : null;
+  return pairs.size > 1 ? { pairs, isSure: !UNSURE.test(straight(answer)) } : null;
 }
 
 const REFUSES = /(?<!\b(?:why|if) )\b(?:not|never|except|anything but|instead of|rather than)\b/iu;
