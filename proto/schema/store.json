@@ -1846,6 +1846,13 @@
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "post_id": { "type": "text", "optional": true, "mark": "metadata" },
         "taken_back_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "browser_content": {
+          "type": "text",
+          "optional": true,
+          "values": ["text", "link", "media", "media_link"],
+          "mark": "metadata"
+        },
+        "poll_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
