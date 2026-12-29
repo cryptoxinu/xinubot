@@ -20,6 +20,18 @@ export function isKnown(r: Reader, account: string, handle: string): boolean {
   return row !== undefined;
 }
 
+/** Whether the owner's word is all that says so, which they can take back. */
+export function isOnTheirWord(r: Reader, account: string, handle: string): boolean {
+  const row = r
+    .prepare(
+      `SELECT 1 AS n FROM contacts_sent c JOIN accounts a ON a.id = c.account_id AND a.binding = c.binding
+       WHERE c.account_id = ? AND c.handle = ? AND c.owner_confirmed_at IS NOT NULL
+         AND coalesce(c.sent_import_at, c.owner_send_at) IS NULL`,
+    )
+    .get([account, handleOf(handle)]);
+  return row !== undefined;
+}
+
 /** The one of these addresses that the owner wrote to last, by the same proofs. Null when none of them is known. */
 export function writtenLast(r: Reader, account: string, handles: readonly string[]): string | null {
   const row = r
@@ -96,6 +108,13 @@ export class StoredCorrespondents implements ContactsSent, Correspondents {
 
   confirm(t: Tx, account: string, handle: string): void {
     prove(t, 'owner_confirmed_at', account, handle, this.#clock.now());
+  }
+
+  unconfirm(t: Tx, account: string, handle: string): void {
+    t.prepare('UPDATE contacts_sent SET owner_confirmed_at = NULL WHERE account_id = ? AND handle = ?').run([
+      account,
+      handleOf(handle),
+    ]);
   }
 
   importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void {

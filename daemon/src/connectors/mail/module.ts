@@ -95,7 +95,7 @@ export function mailModule(o: {
     name: 'mail',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'quotas', 'actionStates'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', 'protection'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -153,6 +153,7 @@ export function mailModule(o: {
         ...{ store, mail: connector, changes, mask, http },
         states: () => h.port('actionStates'),
         refused: () => h.port('refusedSearches'),
+        protection: () => h.optional('protection'),
         room: () => h.port('quotas').assertRoom('files'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
@@ -197,10 +198,16 @@ export function mailModule(o: {
         },
       });
       // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
-      const news = new MailSource({ clock, store, mail: connector });
+      const news = new MailSource({
+        ...{ clock, store, mail: connector },
+        protection: () => h.optional('protection'),
+      });
       registerTriggerSource('message:mail', news);
       registerTriggerSource('message:suite', news);
-      const waiting = new WaitingMail({ clock, store, mail: connector, log: () => h.log });
+      const waiting = new WaitingMail({
+        ...{ clock, store, mail: connector, log: () => h.log },
+        isBlocked: (r, who) => h.optional('protection')?.isBlocked(r, 'mail', who) === true,
+      });
       registerGate(WAITING_GATE, waiting.gate, { isTold: waiting.isTold });
       registerDigestCheck('mail', waiting.checked);
       registerDigestThread('mail', threadOfRef);

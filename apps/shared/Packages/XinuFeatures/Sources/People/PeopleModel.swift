@@ -170,6 +170,18 @@ final class PersonModel {
     let of: Question
     /// Nil: a Mac of before cannot say it.
     let parts: EntityParts?
+    var usesFormerName = false
+
+    var former: EntityPart? {
+      guard let parts else { return nil }
+      return [parts.picked, parts.rest].first { $0.formerName != nil }
+    }
+
+    var fields: JSONObject {
+      var body: JSONObject = ["handles": .array(of.picked.map(JSONValue.string))]
+      if usesFormerName, let name = former?.formerName { body["useFormerName"] = .string(name) }
+      return body
+    }
   }
 
   private struct Held {
@@ -181,7 +193,14 @@ final class PersonModel {
   }
 
   let space: Slug
-  var step = Step.looking { didSet { if step != oldValue { notice = nil } } }
+  var step = Step.looking {
+    didSet {
+      if step != oldValue {
+        notice = nil
+        lastPreview = nil
+      }
+    }
+  }
   private(set) var notice: Notice?
   /// Whose name stands, of two that the owner gave.
   private var kept: EntityId?
@@ -311,6 +330,11 @@ final class PersonModel {
   /// Only for what is picked now.
   var preview: Preview? { lastPreview?.of == question ? lastPreview : nil }
 
+  func toggleFormerName() {
+    guard preview?.former != nil else { return }
+    lastPreview?.usesFormerName.toggle()
+  }
+
   func readPreview() async {
     guard let question, preview == nil else { return }
     previewProblem = nil
@@ -369,10 +393,9 @@ final class PersonModel {
   }
 
   func split() async throws {
-    guard canSplit, let question, let person = fresh else { return }
-    let values = question.picked.map(JSONValue.string)
+    guard let preview, let person = fresh else { return }
     try await change {
-      let other = try await say("split", ["handles": .array(values)], of: [person])
+      let other = try await say("split", preview.fields, of: [person])
       (step, done) = (.looking, .split(other))
       await read()
     }
@@ -417,6 +440,7 @@ final class PersonModel {
       await show(Self.people(in: body), asked)
     } catch {
       // It may have happened all the same, so the page shows what is there.
+      lastPreview = nil
       await read()
       throw error
     }

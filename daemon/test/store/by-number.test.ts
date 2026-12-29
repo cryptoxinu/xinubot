@@ -67,6 +67,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
   },
+  'daemon/src/engine/owner-dispatch.ts': {
+    'a.undoUntil <= a.createdAt': 'whether this send was due at creation, without an undo interval',
+  },
   'daemon/src/engine/usage-months.ts': {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
