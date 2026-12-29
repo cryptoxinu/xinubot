@@ -178,6 +178,8 @@ const ORDINARY = [
   ['my notes about the garden', 'notes'],
   ['check the quotes and numbers', 'web_check'],
   ['watch a stock price', 'system'],
+  ['how many steps did I walk this week', 'health_numbers'],
+  ['what does my wiki say about the garden', 'wiki'],
 ] as const;
 
 test('tool_search.ordinary: ordinary requests find their tool among all those that ship, each tool once', async (t) => {
