@@ -20,7 +20,6 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { sha256 } from '../../src/tools/files/hash.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
 import { freePort, program } from '../support/program.ts';

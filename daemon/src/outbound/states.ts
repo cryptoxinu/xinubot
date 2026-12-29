@@ -70,12 +70,10 @@ export class DraftStates {
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
         // It waits for nothing any more. Keep the sequence of the owner's signature.
-        return void this.#o
-          .drafts()
-          .save(t, {
-            ...atSignature(t, { ...d, context: without(d.context, 'canSend') }, a),
-            state: 'sending',
-          });
+        return void this.#o.drafts().save(t, {
+          ...atSignature(t, { ...d, context: without(d.context, 'canSend') }, a),
+          state: 'sending',
+        });
       case 'unconfirmed':
         // At the first doubt nothing after it goes by itself. What is left has its card once the owner has settled this one.
         endFollowers(t, this.#o, seriesOf(t, a.id), nOf(t, a) + 1);

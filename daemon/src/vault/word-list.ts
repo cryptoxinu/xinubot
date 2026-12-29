@@ -95,16 +95,15 @@ export function wordLists(text: string): Found[] {
   return own.map(({ start, end }) => ({ start, end, kind: 'recovery', field: 'codes', by: 'form' }));
 }
 
-/**
- * Read a web address as one thing. After several words, a number ending a clause or followed by a unit counts things.
- * Numbers before individual words still number a list. Keep the offsets and leave named lists alone.
- */
-function prose(text: string): string {
-  return text.replace(
-    /https?:\/\/\S+|(?<=\p{L}[ \t]\p{L}+[ \t])\d{1,2}(?=,|[ \t]+(\p{L}+))/giu,
-    (part: string, next?: string) =>
-      next === undefined || UNIT.test(next.toLowerCase()) ? '#'.repeat(part.length) : part,
-  );
+/** Keep offsets intact. Links, numbered instructions and measures are not rows of words.
+ * Named lists are still read whole, including their numbers. */
+function plainWords(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+|(?<=\p{L}[ \t]\p{L}+[ \t])\d{1,2}(?=,)/giu, (part) => '#'.repeat(part.length))
+    .replace(
+      /(?<=\p{L}[ \t]\p{L}+[ \t]|\b(?:than|over|under|above|below|most|least)\s+)\d{1,2}(?=\s+(\p{L}+))/giu,
+      (n, unit: string) => (UNIT.test(unit.toLowerCase()) ? '#'.repeat(n.length) : n),
+    );
 }
 
 /**
@@ -112,7 +111,7 @@ function prose(text: string): string {
  * behind the name of a list, which people give in parts as well.
  */
 export const mayBeOfAList = (text: string): Place[] => [
-  ...runs(prose(text), 0).filter((r) => r.count >= SHORTEST),
+  ...runs(plainWords(text), 0).filter((r) => r.count >= SHORTEST),
   ...[NAMES_ONE, OPENS_WITH_ONE].flatMap((names) => listsBehind(text, names, (n) => n >= PART)),
 ];
 
