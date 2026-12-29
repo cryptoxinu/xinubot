@@ -44,6 +44,8 @@ import MacCore
     public var report: @MainActor (Report) -> Void
     /// Ends this program.
     public var leave: @MainActor () -> Void
+    /// Why something of the framework failed, for whoever looks for it later. The daemon hears only that it did.
+    public var log: @MainActor (String) -> Void
 
     public init(
       make:
@@ -52,12 +54,13 @@ import MacCore
           _ ended: @escaping @MainActor (Bool) -> Void
         ) throws -> any GuestMachine,
       clock: any HostClock, report: @escaping @MainActor (Report) -> Void,
-      leave: @escaping @MainActor () -> Void
+      leave: @escaping @MainActor () -> Void, log: @escaping @MainActor (String) -> Void
     ) {
       self.make = make
       self.clock = clock
       self.report = report
       self.leave = leave
+      self.log = log
     }
   }
 
@@ -166,7 +169,7 @@ import MacCore
       parts.report(.refused(attempt: progress.attempt, shares: [], words: Self.foreign))
       return end(.failed)
     } catch {
-      return end(.failed)
+      return fail("could not be put together", error)
     }
     machine = made
     let attempt = progress.attempt
@@ -176,7 +179,7 @@ import MacCore
     state = .starting
     tell()
     Task {
-      do { try await made.start() } catch { return end(.failed) }
+      do { try await made.start() } catch { return fail("did not start", error) }
       guard state == .starting else { return }
       state = .running
       Task { await talk(with: made) }
@@ -196,7 +199,7 @@ import MacCore
       // A wake that stood in the row before this has brought a credential since.
       closeWay()
       closeDesk()
-      do { try await machine.halt() } catch { return end(.failed) }
+      do { try await machine.halt() } catch { return fail("did not rest", error) }
       isStill = true
       guard state == .running else { return }
       state = .resting
@@ -211,7 +214,7 @@ import MacCore
     then { [self] in
       guard state == .running || state == .resting, let machine else { return }
       if state == .resting {
-        do { try await machine.goOn() } catch { return end(.failed) }
+        do { try await machine.goOn() } catch { return fail("did not wake", error) }
         isStill = false
         guard state == .resting else { return }
         state = .running
@@ -271,6 +274,11 @@ import MacCore
       await before?.value
       await work()
     }
+  }
+
+  private func fail(_ what: String, _ why: any Error) {
+    if state != .gone { parts.log("the guest \(what): \(why)") }
+    end(.failed)
   }
 
   private func end(_ stage: Stage) {

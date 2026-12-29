@@ -165,7 +165,7 @@ import Testing
       "com.apple.system.logger", "com.apple.system.notification_center",
       "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
       "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
-      "com.apple.FontObjectsServer",
+      "com.apple.FontObjectsServer", "com.apple.bsd.dirhelper",
     ]
     let names: String = services.map { " (global-name \"\($0)\")" }.joined()
     let machine = "(xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
@@ -175,6 +175,31 @@ import Testing
       .map { " (iokit-user-client-class \"\($0)\")" }.joined()
     let opened: [String] = rules.filter { $0.contains("iokit") }.map(String.init)
     #expect(opened == ["(allow iokit-open\(clients))"])
+    // What it may hand on to Apple's process: the graphics, and nothing of this Mac that a guest could use otherwise.
+    let rights: String = [
+      "paravirtualized-graphics", "io-surface", "videotoolbox", "fp", "avp.rtc", "strong-identity",
+      "usb-hci",
+    ]
+    .map { " (extension-class \"com.apple.virtualization.extension.\($0)\")" }.joined()
+    let handed: [String] = rules.filter { $0.contains("generic-issue") }.map(String.init)
+    #expect(handed == ["(allow generic-issue-extension\(rights))"])
+  }
+
+  /// Without them the framework starts no guest with a screen, which only a host can show (CHANGES 1821).
+  @Test(
+    "one that runs a guest has the folders for its graphics among the caches, and no other cache")
+  func caches() async throws {
+    let place = try #require(MachineSandbox.cacheFolder)
+    let mark = UUID().uuidString
+    for (name, isOpen) in [
+      ("com.apple.paravirtualizedgraphics-", true), ("com.apple.metal-", true),
+      ("com.apple.metal", false),
+      ("other-", false),
+    ] {
+      let file = "\(place)/\(name)\(isOpen ? "" : ".")\(mark)"
+      defer { try? FileManager.default.removeItem(atPath: file) }
+      #expect(await tries(running, "/usr/bin/touch", [file]) == (isOpen, true), "\(name)")
+    }
   }
 
   @Test("the one that makes a guest opens nothing of the home folder and starts no other program")

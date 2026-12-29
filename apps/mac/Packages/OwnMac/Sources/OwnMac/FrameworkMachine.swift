@@ -123,5 +123,8 @@ extension FrameworkMachine: VZVirtualMachineDelegate {
   }
   public nonisolated func virtualMachine(
     _ virtualMachine: VZVirtualMachine, didStopWithError error: any Error
-  ) { MainActor.assumeIsolated { ended(true) } }
+  ) {
+    FileHandle.standardError.write(Data("the guest stopped by itself: \(error)\n".utf8))
+    MainActor.assumeIsolated { ended(true) }
+  }
 }
