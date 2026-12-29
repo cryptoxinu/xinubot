@@ -42,12 +42,18 @@ export interface TaskRun extends Resolved {
   told: number;
   look?: Look;
   again?: 'open' | 'used';
+  maybe?: Maybe;
+  refused?: string[];
 }
+/** Prices that an answer only told of: whether they are what was asked for, the owner is asked once. */
+type Maybe = Pick<InputValue, 'name' | 'value'>[];
 /** The plan of a run as its row holds it. One whose time is over is empty, and then nobody knows how far it was. */
 interface Plan extends Resolved, Partial<Reached> {
   asked?: true;
-  /** The answer to the first question settled nothing: they may be asked once more, or have been. */
+  /** A field still needs clarification. They may be asked once more, or have been. */
   again?: 'open' | 'used';
+  maybe?: Maybe;
+  refused?: string[];
   rules?: RuleRow[];
   /** The card with the buttons at the end of the run. */
   card?: string;
@@ -66,6 +72,8 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
     ...{ inputs: plan.inputs ?? [], missing: plan.missing ?? [], asked: plan.asked === true },
     told: plan.told ?? 1,
     ...(plan.again === undefined ? {} : { again: plan.again }),
+    ...(plan.maybe === undefined ? {} : { maybe: plan.maybe }),
+    ...(plan.refused === undefined ? {} : { refused: plan.refused }),
     ...(plan.rules === undefined ? {} : { rules: plan.rules }),
     ...(plan.look === undefined ? {} : { look: plan.look }),
     ...(plan.steps === undefined
@@ -179,13 +187,22 @@ export function startTask(
 export function writeInputs(
   t: Tx,
   row: TaskRun,
-  now: { inputs: InputValue[]; missing: string[]; asked: boolean; again?: 'open' | 'used' },
+  now: {
+    inputs: InputValue[];
+    missing: string[];
+    asked: boolean;
+    again?: 'open' | 'used';
+    maybe?: Maybe;
+    refused?: string[];
+  },
 ): void {
-  const { inputs, missing, asked, again } = now;
+  const { inputs, missing, asked, again, maybe, refused } = now;
   writePlan(t, row, {
     ...{ inputs, missing },
     ...(asked ? { asked: true } : {}),
     ...(again === undefined ? {} : { again }),
+    ...(maybe === undefined ? {} : { maybe }),
+    ...(refused === undefined ? {} : { refused }),
   });
 }
 /** What the checks at the end of a leg have found, and at the end of the run how that ended. */
@@ -217,6 +234,8 @@ export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
   writePlan(t, row, {
     asked: undefined,
     again: undefined,
+    maybe: undefined,
+    refused: undefined,
     steps: steps.filter((s) => s.state !== 'closed'),
     sources: sources.filter((s) => s.why === undefined),
     ...(row.look === undefined ? {} : { look: { ...row.look, over: [] } }),

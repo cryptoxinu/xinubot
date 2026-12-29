@@ -92,7 +92,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Runtime-lane sessions | at most 2 live | Engine metric | CI |
 | File jobs | the median fixture job uses at most 20 processor-seconds; the helper's worker stays at or under 300 MB; Stop fences a job within 2 seconds; with no job queued 0 processes, timers and polls | `evals/live/file-jobs` over the fixture set of L50; the process list over one idle hour | Host |
 | File jobs, correctness | 10 of 10 for every row that is on, in each host state, with every check passed; 0 results given out that a planted fault should fail; 9 of 9 planted leftovers of a blacking out caught | `pages.wrong_scan`, `declined.nothing_out`, `redact.residues` (R-190) | CI and host |
-| A document | at most 3 rounds and 0.30 dollars over all its builds; 0 documents called finished with a failed check | The compose suite on the scripted provider (R-193) | CI |
+| A document | 0 documents called finished with a failed check | The compose suite on the scripted provider (R-193) | CI |
 | Permissions pass | the rows of Phases 1 and 2 on the host in at most 8 minutes and 14 own taps; every check true afterwards; system dialogs and later rows reported apart | L53's gate, with a watch | Host |
 | The view | first picture, delay from capture to display, delay of input, processor and memory of the daemon, Chrome and the helper, and the phone's battery: each a row with the figure spike E16 fixed. Until E16 has run these are targets and no gate (R-198) | `evals/live/view` on real Chrome on the locked host | Host with an iPhone and a Mac |
 | The view, unwatched | 0 frames, captures and timers with no viewer | `stream.idle_zero` | CI and host |
@@ -1085,7 +1085,7 @@ none is a real document.
 | `fields.from_source`, `field.place` | Every value comes from its source and stands at its own place |
 | `fixed.each_fault` (ST-123), `set_field.only_that` (ST-122) | A missing, doubled, moved or changed fixed block fails; an update that touches anything else is discarded |
 | `outside.none` (ST-132) | A file the bot made loads nothing when opened |
-| `budget.one_count`, `finished.only_checked` | At most 3 rounds and 0.30 dollars over all builds; no failed check is ever finished |
+| `finished.only_checked` | No failed check is ever finished |
 
 ### 4.23 View suite (L54, on real Chrome with L17)
 

@@ -28,6 +28,12 @@ const ELSEWHERE = [
   'before_export_made',
   'after_export_made',
   'after_export_ready',
+  // vault.slices.kill finishes cleaning earlier messages after a restart.
+  'withdrawal.slice',
+  'withdrawal.last_slice',
+  // daemon.both_ways_killed_edits and daemon.both_ways_killed_online follow the write in both directions.
+  'sheet_noted',
+  'sheet_written',
 ];
 /**
  * Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, moves, backups, updates,

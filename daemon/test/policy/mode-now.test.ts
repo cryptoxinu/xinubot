@@ -79,17 +79,29 @@ test('policy.device_gone: an answer from a removed device counts as its word', a
   const lost = p.device('The lost phone');
   const answered = async (card: CardContent) => {
     const w = await p.atWork({ mode: 'run_everything' });
-    const of = { threadId: w.run.threadId, runId: w.run.id, createdBy: 'engine', labels: NO_LABELS } as const;
+    const createdBy = card.kind === 'redact_review' ? 'bot' : 'engine';
+    const of = { threadId: w.run.threadId, runId: w.run.id, createdBy, labels: NO_LABELS } as const;
     const id = p.tx((x) => x.putCard({ ...of, ...card }));
     p.tx((x) => x.updateCard(id, { state: 'resolved', resolvedBy: lost.deviceId }));
     assert.equal((await p.judge(w.ctx, other())).answer, 'allow', card.kind);
     return w;
   };
   const draft: CardContent = { kind: 'draft', body: sample('DraftCard') };
+  const review: CardContent = {
+    kind: 'redact_review',
+    body: {
+      ...{ jobId: `fjb_${'0'.repeat(26)}`, name: 'plan.pdf', digest: 'a'.repeat(64) },
+      ...{ pages: [], places: [] },
+    },
+  };
   // What it did to a card that asks nothing steers nothing.
-  const all = [await answered(question()), await answered(draft), await answered(digest())];
+  const all = [
+    ...[await answered(question()), await answered(draft), await answered(review)],
+    await answered(digest()),
+  ];
   devices.revoke(lost.deviceId);
   assert.deepEqual(await Promise.all(all.map(async (w) => (await p.judge(w.ctx, other())).answer)), [
+    'ask',
     'ask',
     'ask',
     'allow',

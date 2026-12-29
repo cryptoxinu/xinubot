@@ -80,8 +80,12 @@ test('export.contents: newer cards keep their words without the live computer, f
     said: 'Nobody answered.',
     sheet: { opening: 'OUT-SHEET' },
   });
+  card(lab, chat, 'redact_review', { name: 'OUT-REVIEW.pdf', digest: 'OUT-DIGEST', places: [], pages: [] });
+  card(lab, chat, 'file_handoff', { name: 'plan.pdf', wanted: 'A Word file made of it', blob: 'OUT-BLOB' });
+  card(lab, chat, 'document', { title: 'The lease', version: 2, pages: ['OUT-PAGE'], findings: [] });
   const { files } = await lab.export('work');
-  for (const words of ['Which mill?', 'Find the map', 'Book the tour', 'The mill: Nobody answered.']) {
+  const said = ['The mill: Nobody answered.', 'plan.pdf', 'A Word file made of it', 'The lease, version 2'];
+  for (const words of ['Which mill?', 'Find the map', 'Book the tour', ...said]) {
     assert.ok(files.get('data.json')?.includes(words), words);
   }
   assert.doesNotMatch(everythingIn(files), /OUT-/);

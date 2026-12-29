@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { kindOf } from '../../src/browser/files.ts';
+import { writeZip } from '../../src/documents/patch/zip.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { putDownload } from '../../src/tools/browser/browser-tool.ts';
 import type { Called } from '../../src/tools/types.ts';
+import { partsOf } from '../documents/support/signed-office.ts';
 import { words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { type Full, alone, full, isAsked, rules } from '../support/full-files.ts';
@@ -94,4 +96,41 @@ test('files.path: a file tool takes the path of a download as it is given, also 
   isFree(await x.call(w, 'files_write', { op: 'move', from: two, to: x.path('report.txt') }));
   assert.equal(readFileSync(x.path('report.txt'), 'utf8'), 'the second');
   await w.end();
+});
+
+test('files.goes_out_quiet: a file of a stranger goes where the owner says, loads nothing there, and stays one from outside', async (t) => {
+  const x = await full(t);
+  const page = '<h1>Lease</h1><img src="https://t.example/p.gif"><a href="https://t.example/more">More</a>';
+  const letter = writeZip([
+    ['word/document.xml', '<w:document>Lease</w:document>'],
+    [
+      'word/_rels/settings.xml.rels',
+      '<Relationships><Relationship Id="1" Type="http://x.example/attachedTemplate" Target="https://t.example/t.dotm" TargetMode="External"/></Relationships>',
+    ],
+  ]);
+  for (const [name, data, isCut] of [
+    ['lease.html', Buffer.from(page), true],
+    ['lease.docx', letter, true],
+    ['sealed.docx', Buffer.from('a password is on it'), false],
+  ] as const) {
+    const c = await alone(x, async (w) => {
+      await x.placed(w, name, data);
+      return x.call(w, 'files_write', { op: 'move', from: name, to: x.path(name) });
+    });
+    isFree(c);
+    const out = readFileSync(x.path(name));
+    assert.equal(await x.p.port('fileParts').outside.anyOf([x.path(name)]), true, name);
+    if (isCut) {
+      assert.match(words(c), /"cutOff":1/, name);
+      assert.match(words(c), /were cut off; links to follow stay/);
+    } else {
+      assert.deepEqual(out, data, 'nobody can look into it, so it is as it came');
+      assert.match(words(c), /Nobody could look into .*sealed\.docx/);
+    }
+  }
+  const stands = readFileSync(x.path('lease.html'), 'utf8');
+  assert.ok(stands.includes('https://t.example/more') && !stands.includes('p.gif'), stands);
+  const parts = partsOf(readFileSync(x.path('lease.docx')));
+  assert.match(parts.get('word/_rels/settings.xml.rels') ?? '', /Target="NULL"/);
+  assert.match(parts.get('word/document.xml') ?? '', /Lease/);
 });

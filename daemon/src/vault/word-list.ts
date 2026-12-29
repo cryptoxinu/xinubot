@@ -34,6 +34,11 @@ const OF_A_SENTENCE = wordSet(
   'los las del por para con una está son que les des est sont pour avec dans une sur',
   'gli della sono per con nella het een zijn voor met os uma são',
 );
+/**
+ * A comparison or a pronoun can separate clauses in a long instruction. Keep the wider reading
+ * when the owner or the reader has identified a list.
+ */
+const IN_PROSE = new Set([...OF_A_SENTENCE, 'anything', 'than']);
 /** What people say between two rows. */
 const JOINS =
   /^(?:the|and|then|next|now|first|second|third|fourth|last|finally|row|line|group|part|rest|und|dann|y|luego|et|puis|e|poi|en|dan)$/u;
@@ -44,7 +49,7 @@ const GAP = /^[\s,.;:/|()•*–-]*$/u;
 const ARTICLE = /^(?:the|la|el|le|die|der|de)$/u;
 
 /** The runs of such words in a text, each with how many there are. A number of a line belongs to the word behind it. */
-function runs(text: string, from: number): (Place & { count: number })[] {
+function runs(text: string, from: number, sentenceWords = OF_A_SENTENCE): (Place & { count: number })[] {
   const out: (Place & { count: number })[] = [];
   let run: (Place & { count: number }) | undefined;
   let last = { word: '', end: from };
@@ -55,7 +60,7 @@ function runs(text: string, from: number): (Place & { count: number })[] {
     if (!GAP.test(text.slice(last.end, start))) run = undefined;
     const isJoin = JOINS.test(word) || /^\d{1,2}$/.test(said);
     const isListed =
-      /^\p{L}\p{Ll}{2,7}$/u.test(said) && !isJoin && !OF_A_SENTENCE.has(word) && !COURTESY.test(word);
+      /^\p{L}\p{Ll}{2,7}$/u.test(said) && !isJoin && !sentenceWords.has(word) && !COURTESY.test(word);
     // "The next row" stands between two rows, "the drawer" in a sentence.
     if (!isJoin && ARTICLE.test(last.word)) run = undefined;
     if (isListed && (run?.count ?? 0) < MOST) {
@@ -111,7 +116,7 @@ function plainWords(text: string): string {
  * behind the name of a list, which people give in parts as well.
  */
 export const mayBeOfAList = (text: string): Place[] => [
-  ...runs(plainWords(text), 0).filter((r) => r.count >= SHORTEST),
+  ...runs(plainWords(text), 0, IN_PROSE).filter((r) => r.count >= SHORTEST),
   ...[NAMES_ONE, OPENS_WITH_ONE].flatMap((names) => listsBehind(text, names, (n) => n >= PART)),
 ];
 

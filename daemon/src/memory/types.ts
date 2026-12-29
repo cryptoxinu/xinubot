@@ -66,6 +66,8 @@ export interface NewFact extends Key {
   beside?: readonly string[];
   /** The day from which it holds in their place, where the owner said that it does not yet. */
   from?: string;
+  /** What it stands beside or ends is settled already: no row stands against it. */
+  alone?: true;
   /** A promise that the bot made, word for word in its own message: a row of its own, although no owner said it. */
   direct?: true;
 }

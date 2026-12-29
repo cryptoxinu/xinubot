@@ -8,6 +8,17 @@ const ADDRESSES = `SELECT lower(iif(a.type = 'object', ifnull(a.value ->> 'value
 /** What was noticed goes with its card, with the person that it is about, and by itself. Its history goes with it. */
 export const findRows: RowPlace[] = [
   {
+    name: 'apple_lists.snapshot apple_lists.pending',
+    table: 'apple_lists',
+    kind: 'apple_list',
+    ids: 'apple:',
+    key: 'x.device_id',
+    at: 'x.created_at',
+    says: 'x.snapshot',
+    title: "'Reminders on your Mac'",
+    remove: 'DELETE FROM apple_lists WHERE device_id=:key',
+  },
+  {
     ...{ name: 'finds.title finds.why finds.quote finds.fields finds.evidence finds.prepared' },
     ...{ table: 'finds', kind: 'find', ids: 'fnd_', key: 'x.id', at: 'x.created_at', says: 'x.title' },
     title: "'Something a bot noticed'",

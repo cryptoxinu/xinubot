@@ -258,6 +258,23 @@ public typealias DocEditId = String
 
 public typealias FileJobId = String
 
+public typealias DocId = String
+
+/// A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.
+public struct PageArea: Codable, Sendable, Equatable {
+  public var left: Double
+  public var top: Double
+  public var right: Double
+  public var bottom: Double
+
+  public init(left: Double, top: Double, right: Double, bottom: Double) {
+    self.left = left
+    self.top = top
+    self.right = right
+    self.bottom = bottom
+  }
+}
+
 public typealias FindId = String
 
 public typealias NoticedId = String
@@ -274,9 +291,13 @@ public enum NoticedKind: OpenEnum {
   case expiry
   case conflict
   case meeting
+  case change
+  case `repeat`
+  case prepare
+  case travel
   case unknown(String)
 
-  public static let known: [Self] = [.promise, .waitsForYou, .noAnswer, .bill, .renewal, .delivery, .birthday, .expiry, .conflict, .meeting]
+  public static let known: [Self] = [.promise, .waitsForYou, .noAnswer, .bill, .renewal, .delivery, .birthday, .expiry, .conflict, .meeting, .change, .`repeat`, .prepare, .travel]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -290,6 +311,10 @@ public enum NoticedKind: OpenEnum {
     case "expiry": self = .expiry
     case "conflict": self = .conflict
     case "meeting": self = .meeting
+    case "change": self = .change
+    case "repeat": self = .`repeat`
+    case "prepare": self = .prepare
+    case "travel": self = .travel
     default: self = .unknown(rawValue)
     }
   }
@@ -306,6 +331,10 @@ public enum NoticedKind: OpenEnum {
     case .expiry: "expiry"
     case .conflict: "conflict"
     case .meeting: "meeting"
+    case .change: "change"
+    case .`repeat`: "repeat"
+    case .prepare: "prepare"
+    case .travel: "travel"
     case .unknown(let value): value
     }
   }
@@ -343,10 +372,12 @@ public enum NoticedAct: OpenEnum {
 }
 
 public struct NoticedChoice: Codable, Sendable, Equatable {
+  public var line: Int?
   public var act: NoticedAct
   public var label: String
 
-  public init(act: NoticedAct, label: String) {
+  public init(line: Int? = nil, act: NoticedAct, label: String) {
+    self.line = line
     self.act = act
     self.label = label
   }

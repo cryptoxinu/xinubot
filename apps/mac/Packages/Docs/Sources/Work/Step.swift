@@ -21,6 +21,7 @@ public struct Step: Sendable {
     case .read: try read(self)
     case .ocr: try recognise(self)
     case .print: try MainActor.assumeIsolated { try printed(self) }
+    case .rebuild: try rebuild(self)
     }
   }
 

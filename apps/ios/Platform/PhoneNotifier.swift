@@ -101,6 +101,7 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
-    notification.request.identifier.hasPrefix(Notice.timers) ? [.banner, .list, .sound] : []
+    if notification.request.identifier.hasPrefix("today:") { return [.banner, .list, .sound] }
+    return notification.request.identifier.hasPrefix(Notice.timers) ? [.banner, .list, .sound] : []
   }
 }

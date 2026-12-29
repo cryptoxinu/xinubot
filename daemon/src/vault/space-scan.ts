@@ -67,6 +67,14 @@ const TEXTS: readonly Texts[] = [
     ...{ table: 'file_jobs', columns: ['x.args', 'x.checks', 'x.outputs', 'x.fault'] },
     ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
   },
+  {
+    ...{ table: 'documents', columns: ['x.title', 'x.template_body', 'x.form_body'] },
+    ...{ at: 'x.created_at', thread: 'x.thread_id' },
+  },
+  {
+    ...{ table: 'doc_versions', columns: ['x.tree', 'x.fields', 'x.findings'] },
+    ...{ at: 'x.created_at', thread: 'd.thread_id', join: 'JOIN documents d ON d.id = x.doc_id' },
+  },
   // Another search of the same request writes it again.
   {
     ...{ table: 'find_picks', columns: ['x.request', 'x.words', 'x.candidates', 'x.picked'] },

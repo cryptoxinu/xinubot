@@ -57,6 +57,8 @@ public protocol StageHost: AnyObject {
   func ownFile(_ sha: Sha256) async -> Data?
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
+  /// Sends one file that the owner picked to the Mac, and says which it is.
+  func handOver(_ picked: URL) async throws -> Sha256
   /// The app was locked. What was begun before gives nothing away after it.
   var isOver: Bool { get }
   func browse(_ url: URL) async -> Bool
@@ -89,8 +91,9 @@ public protocol StageHost: AnyObject {
   func ringing() async -> [String]
 }
 
-/// A picture and a test have nothing that rings.
+/// A picture and a test have nothing that rings, and no Mac that takes a file.
 extension StageHost {
+  public func handOver(_ picked: URL) async throws -> Sha256 { throw TransportError.hostSilent }
   public func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool { false }
   public func silence(_ ids: [String]) async {}
   public func ringing() async -> [String] { [] }
@@ -296,6 +299,7 @@ public struct DoneLine: Identifiable, Equatable, Sendable {
 @MainActor @Observable
 public final class Stage {
   public nonisolated static let cardSurface = "card"
+  public nonisolated static let folderSurface = "shared-folder"
   public nonisolated static let ruleSurface = "rule"
 
   public let catalog: Catalog
@@ -417,6 +421,7 @@ public final class Stage {
       } else {
         open(parameters["id"])
       }
+    case .open(Self.folderSurface, _): pageSurface = SurfaceRoute(surface: Self.folderSurface)
     case .open(Self.ruleSurface, let parameters): rule = RuleAsk(parameters)
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }

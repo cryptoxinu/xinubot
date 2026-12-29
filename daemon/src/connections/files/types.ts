@@ -275,7 +275,10 @@ const folded = (text: string): string =>
     .replaceAll(/\p{Mn}+/gu, '')
     .toLowerCase();
 
-/** What changes with what is in the file. The number of one that exists at the service alone counts every look at it. */
+/**
+ * What changes with what is in the file: the version that its service names. Only where it names none the time of the last
+ * change stands for it, which a program can set and two changes can share.
+ */
 export const stateIn = (f: CloudFile): string =>
   // One of which its service names no version has at least the time of its last change.
   f.version === '' || (f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.'))

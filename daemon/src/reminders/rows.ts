@@ -1,7 +1,7 @@
-import type { Json } from '@xinu/proto';
+import type { Json, RowCondition } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { type Condition, type ReminderRows, valueWords } from '../scheduler/reminder-form.ts';
+import { type ReminderRows, valueWords } from '../scheduler/reminder-form.ts';
 import { isApproved, keepsDrafts } from '../trackers/drafts.ts';
 import { findCollection, liveRows, maySee } from '../trackers/rows.ts';
 import { type Collection, type FieldDef, type RowOf, isEmpty, textOf } from '../trackers/types.ts';
@@ -54,7 +54,7 @@ export const reminderRows: ReminderRows = {
     if (valueFor(f, row.value, found.data[f.name] ?? null) === undefined)
       wrong(`"${f.name}" cannot be “${valueWords(row.value)}”`, field);
   },
-  holds(r, bot, { row }: Condition) {
+  holds(r, bot, { row }: RowCondition) {
     const c = findCollection(r, row.space, row.tracker);
     const f = c === null ? undefined : fieldIn(c, row.field);
     if (c === null || f === undefined || !maySee(r, c, bot)) return null;
