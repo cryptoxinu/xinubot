@@ -215,7 +215,9 @@ final class FakeHost: HostSystem {
   func homeMB(_ account: HostAccount) throws -> Int { homes[account.uid] ?? 100 }
   func check(build app: String) throws -> InstallationStatus.Ready {
     if let one = builds[app] { return one }
-    guard let bytes = FileManager.default.contents(atPath: "\(app)/build") else {
+    guard
+      let bytes = FileManager.default.contents(atPath: app.hasSuffix(".dmg") ? app : "\(app)/build")
+    else {
       throw ActFault("that is no build of Xinu Host that is signed as this one is")
     }
     return try JSONDecoder().decode(InstallationStatus.Ready.self, from: bytes)
@@ -313,6 +315,7 @@ extension FakeHost {
       daemonKeyHash: String(repeating: "d", count: 43), linkId: String(repeating: "e", count: 64),
       startedAt: clock, actsWritten: 0)
     change(&status)
+    if status.ready != nil { status.proofAt = clock }
     try StatusWriter(paths, generation: n).write(status)
   }
 

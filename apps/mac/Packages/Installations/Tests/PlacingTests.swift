@@ -255,3 +255,35 @@ func jobPutBack() throws {
   #expect(host.did.last { $0.hasPrefix("startSession") } == "startSession \(record.account)")
   #expect(host.running[record.uid]?.contains(where: \.isHelper) == true)
 }
+
+@Test("place.withdrawn: an old status cannot authorize the switch even after a full copy")
+func withdrawnBuild() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try withOwner(host)
+  try host.says(1) { $0.ready = next }
+  host.clock += 1
+  let before = host.launched
+  let one = Operator(host)
+  #expect(one.run("list") == 0 && one.text.contains("ready for 1.1.0, SHA-256 \(next.digest)"))
+  one.waits = { _ in try? host.says(1) { _ in } }
+  #expect(one.run("place", "1", "/next/Xinu Host.app") == 1)
+  #expect(host.launched == before)
+  let current = "\(host.paths.releases(1))/current"
+  #expect(try FileManager.default.destinationOfSymbolicLink(atPath: current) == "1.0.0")
+  #expect(Journal.read(host.paths, 1)?.to != next.version)
+}
+
+@Test("place.image: the operator installs the image whose exact digest the person approved")
+func approvedImage() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try withOwner(host)
+  try host.says(1) { $0.ready = next }
+  let image = "\(host.paths.root)/Xinu-Host.dmg"
+  try JSONEncoder().encode(next).write(to: URL(fileURLWithPath: image))
+  host.onStart = { _ in try? host.says(1) { $0.appVersion = next.version } }
+  let one = Operator(host)
+  #expect(one.run("place", "1", image) == 0, "\(one.text)")
+  #expect(one.text == "healthy")
+}

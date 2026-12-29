@@ -430,7 +430,8 @@ final class HelperSession: Sendable {
       let on = try fromJSON(HeavyAsked.self, params).on
       return try jsonValue(HeavyAnswer(state: parts.installation.heavy(on)))
     case .systemInstallationReport:
-      parts.installation.report(try fromJSON(InstallationReport.self, params))
+      parts.installation.report(
+        try fromJSON(InstallationReport.self, params), at: parts.clock.millis())
       return .object(["ok": .bool(true)])
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }

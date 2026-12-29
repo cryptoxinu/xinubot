@@ -51,32 +51,16 @@ repositories**, select only the private updates repository. Give **Contents: Rea
 metadata read access. Grant no account permissions. Save the expiry date and arrange renewal before it. Do not use
 a classic token. Never paste the value into a command, chat, file in the checkout or Actions.
 
-In the Xinu Bot account, with the data volume open and Xinu Host running, use Terminal with zsh. Paste this block
-first, then enter the value at the hidden prompt. For a setup without the volume use
-`root="$HOME/Library/Application Support/XinuBot"` instead of the first assignment.
+In the Xinu Bot account with its data volume open, choose **Xinu Host → Setup → Private Updates**.
+Enter the token in the hidden field. Set the date from GitHub, check the access list and tick the confirmation.
+Choose **Check and Connect**. The Mac checks the private repository and reads its index before saving anything.
+Clear the clipboard. Open Updates and confirm the check. Allow a minute for a previous failed check to retry.
+A missing or revoked reader cannot fetch a build. There is no public fallback.
 
-```zsh
-(
-  set -eu
-  unsetopt xtrace
-  umask 077
-  root="/Library/Application Support/XinuHome/$(id -un)/data"
-  cd "$root/run"
-  [[ -O . && ! -L "$root/run" ]] || exit 1
-  temp=$(mktemp .reader.XXXXXXXX)
-  trap 'rm -f "$temp"' EXIT
-  read -rs 'value?Read-only token: '
-  print
-  [[ $value == github_pat_* ]] || exit 1
-  print -r -- "$value" > "$temp"
-  unset value
-  mv -f "$temp" update-reader
-)
-```
-
-Clear the clipboard. Open Updates and confirm the check. A missing or revoked reader sends no usable request and
-there is no public fallback. Replace it in the same way after expiry or a restore, test, then revoke the old one.
-Remove `update-reader` and revoke it to disconnect. The weekly check and the daily safety check go straight to
+The date is the one you entered. The Mac reminds you starting a week before it. Use **Check and Renew** with
+a fresh read-only token and date. The old one stays if the test fails. After a successful check, revoke the
+previous one in GitHub. After a restore, repeat the connection check. To disconnect, choose **Disconnect**
+and revoke the token in GitHub. The weekly check and the daily safety check go straight to
 GitHub. The relay can be down. A phone away from home may have to reconnect to see the offer or send its answer.
 
 ## Trial on the work Mac
@@ -99,6 +83,12 @@ Run the following before relying on the feed.
    check the newer data set aside. Stop on an unexpected install, missing history, a repeat send or a new pairing.
 5. At the desk use `pnpm release withdraw <C-version>`. Check that the feed now offers B and a fresh proof for C
    is unavailable. A Mac already running C needs a local return or a newer repair. Withdrawal cannot recall copies.
+   On a separate test feed, withdraw the only approved version too. The next check must clear the offer.
+6. Repeat with work underway. Keep a request busy for more than two minutes and verify it finishes once after
+   restart. A send already in flight must never repeat. An uncertain model call waits for a single retry choice.
+   Withdraw during the backup and verify the Mac stays on the old version with a notice. A timeout or temporary
+   service outage can use the same attempt's verified proof for **less than two minutes**. That allows one short
+   reconnect. A longer interruption, explicit refusal or missing proof must prevent the switch.
 
 ## Separate trial before enabling Try-out
 
@@ -116,10 +106,22 @@ credential or surviving copy stops activation. Only after that proof may a revie
 
 For an installation operated on the owner's equipment, give its account its own reader as above. The operator
 provisions it on that account's data volume. Keep the signed files with the operator. The friend sees the version
-and notes in Updates even without a local installer. Use the hosted installation's approval and backup. Wait for `ready` with the exact version and digest, then run
-`xinu-install place <number> <Xinu Host.app>` with the verified app. Check for `running`. Follow the hosted
-recovery procedure for `needs_operator`. A hosted friend never needs the owner's GitHub login. This route needs
-operator placement. On a friend's own Mac give a separate revocable reader only if the owner accepts that the
+and notes in Updates even without a local installer. Use a signed-in test account and a separate backup disk.
+Allow another 20 minutes for this check, plus backup time.
+
+1. The friend opens Updates, checks the version and signs once. Their installation checks the offer, makes
+   a backup and a local snapshot. Run `sudo xinu-install list` and compare the ready version and SHA-256
+   with the approved draft. An absent or different digest stops placement.
+2. Run `sudo xinu-install place <number> /absolute/path/to/Xinu-Host.dmg` with the original disk image.
+   The app inside has a different digest. The running installation checks the proof again when asked to place.
+   Watch for `healthy`. A stale check, withdrawal or missing snapshot must leave the old build running.
+   A stopped account needs a successful check less than two minutes old and remains stopped.
+3. On the disposable copy, interrupt placement, check `sudo xinu-install list` and repeat the operation if
+   the old version remains. For `needs_operator` or a failed change use `sudo xinu-install place --back <number>`.
+   Repeat the same command after an interruption on the way back. Require the old version, a paused bot and
+   a separate copy of later data when the store changed. Verify a neighbouring installation was unaffected.
+
+A hosted friend never needs the owner's GitHub login. This route needs operator placement. On a friend's own Mac give a separate revocable reader only if the owner accepts that the
 friend can inspect the signed app and every build in that repository. Apple identifies the signer to recipients.
 To keep the membership private from that person too, they need a separately signed build and their own feed.
 

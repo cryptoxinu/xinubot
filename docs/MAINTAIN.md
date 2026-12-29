@@ -188,7 +188,7 @@ Run `pnpm release` with the owner's GitHub login. Each run takes one step and re
 |---|---|
 | Only look where it stands | `pnpm release state` |
 | Repair what is out, with commits that are on `main` already | `pnpm release repair <commit>...` |
-| Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
+| Offer the version before again, or clear the offer if there is none. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
 | Let go of a version that nobody was offered, and go on with a new number: a build cannot be saved, the trials by hand found a fault, or `main` was faster | `pnpm release anew` |
 
 If the private offer cannot be confirmed, check `pnpm release state` before trying again. A withdrawal changes the offer for other Macs. It leaves installed copies alone.

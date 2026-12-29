@@ -300,7 +300,7 @@ struct UpdateLook: Equatable {
       look.tone = .warn
     case .noSource:
       look.text =
-        "This build of Xinu Bot does not know where its releases lie, so it looks for none."
+        "Private updates could not be checked. On the Mac, open Xinu Host, then Setup and Private Updates."
       look.tone = .warn
     default: break
     }
@@ -337,6 +337,7 @@ struct UpdateLook: Equatable {
   static func reason(_ code: String) -> String {
     switch code {
     case "not_reached": "The place where releases lie could not be reached."
+    case "withdrawn": "This build is no longer available. Your current version is still running."
     case "no_release": "What lies there is no release of Xinu Bot."
     case "wrong_digest": "The download was not the build that you signed for."
     case "no_provenance":
