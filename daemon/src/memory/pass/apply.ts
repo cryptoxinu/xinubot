@@ -204,6 +204,8 @@ export function amend(
   ledger.tie(t, row.id, kept.id);
   // What stands beside it may say just that already.
   ledger.end(t, beside.id, kept.id);
+  // It says the same in fewer words, so it is no earlier value of it.
+  if (beside.id !== kept.id) ledger.untie(t, row.id, beside.id);
   // One about somebody else is not replaced by it, and over all the same.
   if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null) finish(t, ledger, beside, m);
   if (ledger.read(t, row.id)?.supersededBy === kept.id) settled(t, ledger, g, row, kept.id, fact, beside);

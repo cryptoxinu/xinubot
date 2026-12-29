@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { statedTimes, withIsoDays } from '../../src/memory/dates.ts';
 import { unsettle } from '../../src/memory/pass/apply.ts';
-import { predicateKey, short, slug } from '../../src/memory/predicates.ts';
+import { predicateKey, short, shownKey, slug } from '../../src/memory/predicates.ts';
 import { holds, matchOf, plain } from '../../src/memory/tombstones.ts';
 import { type CaptureLab, captureLab, NOT_SAID, forget, isOver, item, row } from '../support/capture-lab.ts';
 
@@ -281,7 +281,7 @@ test('dose.again: a dose that is not settled, said once more, is settled by it',
   s.writer = says(item({ ...dose('10 mg'), predicate: 'medication/metformin', updates: row('5 mg') }));
   await s.say(s.chat(), 'I also take metformin, 10 mg');
   assert.deepEqual(
-    s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
+    s.facts('valid_to IS NULL').map((f) => [shownKey(f.predicate), f.value]),
     [
       ['medication/ramipril', '10 mg'],
       ['medication/metformin', '10 mg'],
