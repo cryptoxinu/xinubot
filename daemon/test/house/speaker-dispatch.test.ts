@@ -77,6 +77,10 @@ for (const playback of ['unavailable', 'changing'])
 test('daemon.speaker_dispatch: a lower limit stops a queued SetVolume', async (t) => {
   const { d, kitchen, gate, tap, id } = await rooms(t);
   const path = `/house/parts/${id(kitchen)}`;
+  // By night a bot may go half as far.
+  const night = () => d.store.readTx((r) => quietUntil(r, d.host.clock.now())) !== null;
+  for (let i = 0; i < 24 && night(); i++) d.setClock(60 * 60_000);
+  assert.ok(!night());
   await d.phone.change('PATCH', path, { loudest: 40 });
   assert.equal((await tap({ volume: 28 }))?.result, 'confirmed');
   const house = d.host.port('house');

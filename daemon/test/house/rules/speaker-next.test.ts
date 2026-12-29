@@ -9,6 +9,7 @@ import type { NearQuestion } from '../../../src/house/accounts.ts';
 import { houseModule } from '../../../src/house/module.ts';
 import { ByNear } from '../../../src/house/near-way.ts';
 import { PLACE } from '../../../src/house/simulated-host.ts';
+import { Scheduler } from '../../../src/scheduler/scheduler.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { finds, says } from '../../kept/talk.ts';
 import { until } from '../../support/model-lab.ts';
@@ -167,17 +168,24 @@ test('daemon.rule_next: a rule starts beside a silent room of the group, and its
 });
 
 test('daemon.rule_next: a restart in the middle of a skip does not skip again, and the owner hears that its answer never came', async (t) => {
-  const { d, make, run, log, skips, gate, lead, restart } = await rooms(t);
+  const { d, make, run, log, skips, gate, lost, lead, restart } = await rooms(t);
   const slug = await make('Arrival music', 'i_arrive');
+  // Which title plays now would say that it was done.
+  lost.add('GetPositionInfo');
   const held = Promise.withResolvers<void>();
   gate.reply = (_, action) => (action === 'Next' ? held.promise : undefined);
   await run(slug);
   await until('the skip has gone out', () => skips() === 1);
   const cause = String(log()[0]?.['cause']);
-  const stopped = restart(cause);
-  held.resolve();
-  delete gate.reply;
-  const again = await stopped;
+  // The answer is lost once the rule has been cut off, so only the start after this one can tell of it.
+  const close = Scheduler.prototype.close;
+  t.mock.method(Scheduler.prototype, 'close', function (this: Scheduler) {
+    const closed = close.call(this);
+    delete gate.reply;
+    held.reject(new XinuError('house_no_answer', 'The answer was lost.'));
+    return closed;
+  });
+  const again = await restart(cause);
   assert.deepEqual([skips(), lead.at], [1, 1], String(d.lines.at(-1)));
   const [card] = again.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
   assert.match(String(card?.['body']), /Arrival music.*did not answer/);
