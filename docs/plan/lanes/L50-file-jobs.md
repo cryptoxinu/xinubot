@@ -136,7 +136,7 @@ the file, what is wanted, "Open in {app}", "Give back the file".
 
 **Module** (R-101): `file-jobs`, not core. Requires `effects` (L03), `toolRegistry` (L05), `policy` (L06),
 `workspace` and `folders` (L07), the helper client (L08) and `documents` (L45). Its `work` marks jobs that a crash
-left as `unknown` and removes their folders.
+left: what was cut off begins anew (rule 22a), and the folders of the others go.
 
 ## Behaviour
 
@@ -163,8 +163,9 @@ left as `unknown` and removes their folders.
 11. **Stop** (`cancel`, the run's Stop, the system's pause): within 2 seconds no further helper call is made and
     nothing is given out. The state is `stopping` until `docs.cancel` has answered, then `cancelled`. If the helper
     does not answer in 30 seconds the state is `unknown` and the owner is told once.
-12. Code never starts a job again by itself. A job left by a crash is `unknown` if rule 8 may have begun, otherwise
-    `failed`.
+12. A job that a crash has cut off begins anew by rule 22a, also when rule 8 had begun: its files and their cards are
+    written together with its end, so nothing is there twice. A file that the owner gave back is `unknown` if rule 8 may
+    have begun, and otherwise it waits to be looked at again.
 13. With no job queued or running: no worker, no timer, no poll.
 14. Audit entries hold job id, kind, route, state and the names of failed checks, and no file name or text.
 

@@ -44,7 +44,8 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
       if (e.type === 'system.paused') jobs?.stopAll();
       if (e.type === 'system.resumed') void jobs?.look();
       // The owner has answered, and perhaps no run is left that would go on with it.
-      if (e.type === 'filejob.changed' && e.payload['state'] === 'review') void jobs?.look();
+      if (e.type === 'filejob.changed' && (e.payload as { state?: string } | null)?.state === 'review')
+        void jobs?.look();
       if (e.type !== 'run.state') continue;
       const { runId, state } = e.payload as { runId: string; state: RunState };
       if (!isActive(state)) jobs?.endedRun(runId, state);

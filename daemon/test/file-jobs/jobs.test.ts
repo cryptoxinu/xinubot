@@ -538,14 +538,8 @@ test('a link that a worker has left in the place of a file is not followed', asy
   }
 });
 
-test('publish.once: a crash before anything is given out makes it anew, and one behind that gives nothing out twice', async (t) => {
-  for (const [point, state] of [
-    ['job_made', 'done'],
-    ['job_checked', 'done'],
-    ['job_giving', 'unknown'],
-    ['job_kept', 'unknown'],
-    ['job_given', 'done'],
-  ] as const)
+test('publish.once: a crash at any step leaves the file once: what was cut off is made anew, and nothing is given out twice', async (t) => {
+  for (const point of ['job_made', 'job_checked', 'job_giving', 'job_kept', 'job_given'])
     await t.test(point, async (t) => {
       const x = await jobLab(t);
       const timers = watchTimers(t);
@@ -567,13 +561,13 @@ test('publish.once: a crash before anything is given out makes it anew, and one 
       watchFaults(null);
       await x.p.crash();
       assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
-      await until('it is over', () => x.rows()[0]?.['state'] === state);
+      await until('it is over', () => x.rows()[0]?.['state'] === 'done');
       const [row] = x.rows();
       const { files } = JSON.parse(String(row?.['outputs'])) as { files: { sha256: string; blob: string }[] };
-      assert.equal(files.length, state === 'done' ? 1 : 0);
+      assert.equal(files.length, 1);
       for (const f of files) assert.equal(sha256(await x.bytes(f.blob)), f.sha256);
       const lost = x.p.cards('notice').filter((c) => c.body['code'] === 'file_job_unknown');
-      assert.equal(lost.length, state === 'unknown' ? 1 : 0, 'the owner is told once');
+      assert.deepEqual(lost, []);
       await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
       const again = answerOf(await x.job(await x.p.atWork(), [await textPdf(['one'])], PAGES(FIRST)));
       assert.equal(again['state'], 'done', 'the next job runs');

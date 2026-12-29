@@ -155,7 +155,11 @@ export function fileJobTool(p: ToolParts): Tool {
   }
 
   /** The owner has the word. The card is made once, and what stands on it is never told to the model (rule 26). */
-  function waiting(row: JobRow, ctx: ToolContext, { expiresAt } = forAnswer(ctx)): ToolResult {
+  function waiting(
+    row: JobRow,
+    ctx: ToolContext,
+    { expiresAt }: { expiresAt: number } = forAnswer(ctx),
+  ): ToolResult {
     const { id, review, handoff } = row;
     if (review?.card === undefined && handoff?.card === undefined) {
       const make = (t: Tx): MadeBody => {

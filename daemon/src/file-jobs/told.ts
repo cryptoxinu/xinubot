@@ -61,7 +61,7 @@ export function tellEnd(t: Tx, id: string): void {
   if (row === null || row.endedAt === null || JobRows.isWantedIn(t, row)) return;
   JobRows.heard(t, id);
   if (row.state === 'done') showFiles(t, row);
-  const text = row.handoff === undefined ? endOf(row) : endOfReturned(row);
+  const text = row.isReturned === true ? endOfReturned(row) : endOf(row);
   if (text === null) return;
   const code = row.state === 'done' ? 'file_job_ready' : 'file_job_ended';
   putNotice(t, { code, threadId: row.threadId, labels: row.labels, text });
@@ -84,7 +84,13 @@ function endOf({ state, args, outputs, checks, fault, report }: JobRow): string 
     }
     case 'failed':
       return `There is no new file of ${of}: ${(fault?.message ?? 'the work on it failed').replace(/\.$/, '')}.`;
-    default:
+    // The owner has stopped it themselves, was told by a notice of its own, or it is not over.
+    case 'cancelled':
+    case 'unknown':
+    case 'queued':
+    case 'running':
+    case 'review':
+    case 'stopping':
       return null;
   }
 }

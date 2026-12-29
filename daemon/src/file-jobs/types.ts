@@ -211,6 +211,8 @@ export interface JobRow {
   notes: string[];
   fault: JobFault | null;
   isGiving: boolean;
+  /** It is over, and it was a file that the owner gave back. */
+  isReturned?: true;
   endedAt: number | null;
   createdAt: number;
 }

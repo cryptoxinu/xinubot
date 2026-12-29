@@ -26,6 +26,8 @@ export interface Given {
   handoff?: Handoff;
   /** It is over, and neither its run nor the owner has heard of that yet. */
   isUntold?: true;
+  /** It is over, and it was a file that the owner gave back. */
+  isReturned?: true;
 }
 const json = (v: unknown): string => JSON.stringify(v);
 /** Digests and ids of ours are no words, and a filter of secrets could take one for a key. */
@@ -44,7 +46,7 @@ const cleaned = (t: Tx, v: unknown, threadId: string): string =>
 function rowOf(r: Record<string, unknown>): JobRow {
   const text = (name: string): string => String(r[name]);
   const parsed = <T>(name: string): T => JSON.parse(text(name)) as T;
-  const { files, notes, report, review, handoff } = parsed<Given>('outputs');
+  const { files, notes, report, review, handoff, isReturned } = parsed<Given>('outputs');
   return {
     ...{ id: text('id'), threadId: text('thread_id'), runId: text('run_id'), bot: text('bot') },
     ...{ space: text('space'), kind: text('kind') as JobKind, route: text('route') as JobRow['route'] },
@@ -53,6 +55,7 @@ function rowOf(r: Record<string, unknown>): JobRow {
     ...(report === undefined ? {} : { report }),
     ...(review === undefined ? {} : { review }),
     ...(handoff === undefined ? {} : { handoff }),
+    ...(isReturned === undefined ? {} : { isReturned }),
     fault: r['fault'] === null ? null : parsed<JobFault>('fault'),
     isGiving: r['is_giving'] === 1,
     endedAt: r['ended_at'] === null ? null : Number(r['ended_at']),
@@ -177,13 +180,15 @@ export class JobRows {
   move(id: string, state: JobState): boolean {
     return this.#store().tx((t) => {
       const row = t
-        .prepare('UPDATE file_jobs SET state = ? WHERE id = ? AND ended_at IS NULL RETURNING thread_id')
+        .prepare(
+          'UPDATE file_jobs SET state = ?, is_giving = 0 WHERE id = ? AND ended_at IS NULL RETURNING thread_id',
+        )
         .get([state, id]);
       if (row !== undefined) said(t, String(row['thread_id']), id, state);
       return row !== undefined;
     });
   }
-  /** From here on a crash leaves a job of which nobody can say whether it was carried out. */
+  /** From here on its file is on the way to the conversation. It is there only once the end of the job is written. */
   gives(id: string): void {
     this.#store().tx((t) => t.prepare('UPDATE file_jobs SET is_giving = 1 WHERE id = ?').run([id]));
   }
@@ -199,13 +204,18 @@ export class JobRows {
     const { at, checks = [], given = { files: [], notes: [] }, fault } = o;
     return this.#store().tx((t) => {
       if (!may()) return false;
-      const row = t.prepare('SELECT thread_id FROM file_jobs WHERE id = ? AND ended_at IS NULL').get([id]);
-      if (row === undefined) return false;
-      const threadId = String(row['thread_id']);
+      const row = JobRows.in(t, id);
+      if (row === null || row.endedAt !== null) return false;
+      const { threadId, handoff } = row;
+      const kept: Given = {
+        ...given,
+        isUntold: true,
+        ...(handoff?.returned === undefined ? {} : { isReturned: true as const }),
+      };
       t.prepare(
         'UPDATE file_jobs SET state = ?, checks = ?, outputs = ?, fault = ?, ended_at = ? WHERE id = ?',
       ).run([
-        ...[state, cleaned(t, checks, threadId), cleaned(t, { ...given, isUntold: true }, threadId)],
+        ...[state, cleaned(t, checks, threadId), cleaned(t, kept, threadId)],
         ...[fault === undefined ? null : cleaned(t, fault, threadId), at, id],
       ]);
       said(t, threadId, id, state);

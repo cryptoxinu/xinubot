@@ -332,6 +332,7 @@ describe('redact.review_bound', () => {
         words(next),
       );
       assert.ok(!opsOf(x).includes('rebuild'));
+      await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
       nothingMade(x, before);
     });
   it('two lists wait: a yes to the first is a yes to that one alone', async (t) => {

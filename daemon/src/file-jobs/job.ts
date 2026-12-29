@@ -821,8 +821,9 @@ export class FileJobs {
   }
 
   /**
-   * What waits goes on waiting, and what was cut off begins anew, as nothing of it was given out: as long as its folder is there
-   * and the owner has not stopped it. A file that came back is no work of ours: what a crash has cut off there is not tried again.
+   * What waits goes on waiting, and what was cut off begins anew, also while it gave its file out: the file and its card come
+   * with the end of the job alone, so nothing is there twice. That holds as long as its folder is there and the owner has not
+   * stopped it. A file that came back is no work of ours: what a crash has cut off there is not tried again.
    */
   #isKeptFor(row: JobRow, there: readonly string[]): boolean {
     const { id, state, handoff, isGiving } = row;
@@ -847,7 +848,7 @@ export class FileJobs {
     const [left, folders] = [all.filter((r) => !kept.has(r.id)), there.filter((id) => !kept.has(id))];
     for (const row of left)
       if (row.state === 'stopping') this.rows.end(row.id, 'cancelled', { at });
-      else if (row.isGiving)
+      else if (row.isGiving && row.handoff?.returned !== undefined)
         this.rows.end(row.id, 'unknown', { at }, undefined, (t) => unknown(t, row.threadId));
       else
         this.rows.end(row.id, 'failed', { at, fault: ENDED }, undefined, (t) => {
