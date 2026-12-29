@@ -63,7 +63,7 @@ type Where = { ctx: Pick<ToolContext, 'threadId' | 'runId'>; labels: Labels };
 
 /**
  * The line of ours that says when it comes, with Undo (rule 48). From outside text it says what was being read.
- * `isOrdered`: an alarm, in work that the owner's own message began.
+ * `isOrdered`: an alarm, in work that the owner ordered by a message or by signing the routine.
  */
 export function tellMade(
   t: Tx,

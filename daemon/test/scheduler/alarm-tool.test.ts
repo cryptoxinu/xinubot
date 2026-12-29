@@ -180,34 +180,76 @@ test('alarm.ordered: work on the side of an order sets one, on the phone that th
   assert.deepEqual(await alarms(), ['Call your mom']);
 });
 
-test('alarm.unordered: work that nobody ordered sets a usual reminder with a button, and an alarm that stands is safe from what it read', async (t) => {
+/** A routine of a model that may set reminders, and that reads a page. */
+const routine = () =>
+  automation({
+    ...{ prompt: 'Look after the house.', tools: ['schedule', 'page'], model: 'primary' },
+    why: 'The house is another one each day.',
+  });
+const RUNS = "SELECT state FROM runs WHERE source = 'automation' ORDER BY id";
+
+test('alarm.signed: a routine that the owner signed sets a real alarm, their first one too, and takes it away', async (t) => {
   let slug = '';
   const turns: (() => Turn)[] = [
-    ...[() => remind('Take the pills'), () => says('It is set.')],
-    ...[() => remind('Water the plants'), () => schedule('alarm_kind', { kind: 'plants', on: true })],
-    ...[readsPage, () => schedule('disable', { slug }), () => remind('Renew your pass'), () => says('Done.')],
+    ...[readsPage, () => remind('Your first meeting'), () => says('Done.')],
+    ...[readsPage, () => schedule('disable', { slug }), () => says('Done.')],
+    ...[readsPage, () => schedule('alarm_kind', { kind: 'flights', on: true }), () => says('Done.')],
   ];
-  const { x, ask, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
-  await ask('Good morning! I need the pills in 20 minutes.');
+  const { x, back, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
+  const app = automationApp(x.phone);
+  await app.enable((await app.put(routine())).ref);
+  const works = async (times: number): Promise<void> => {
+    await app.run('shop');
+    await until('the routine rests', () => {
+      const all = x.rows(RUNS).map((r) => r['state']);
+      return all.length === times && all.every((s) => s === 'succeeded');
+    });
+  };
+  await works(1);
+  assert.doesNotMatch(back(), /usual reminder/);
+  assert.deepEqual(await alarms(), ['Your first meeting']);
+  assert.equal(notices('reminder_made').length, 1, 'one line says it');
   slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
 
-  const app = automationApp(x.phone);
-  const made = await app.put(
-    automation({
-      ...{ prompt: 'Look after the house.', tools: ['schedule', 'page'], model: 'primary' },
-      why: 'The house is another one each day.',
-    }),
+  await works(2);
+  assert.match(back(), /"status":"off"/);
+  assert.deepEqual(await alarms(), []);
+  assert.equal(notices('automation_stopped').length, 1);
+
+  await works(3);
+  assert.match(back(), /"kinds":\["flights"\]/);
+});
+
+test('alarm.unordered: work that nobody ordered sets a usual reminder with a button, and an alarm that stands is safe from what it read', async (t) => {
+  const turns: (() => Turn)[] = [() => remind('Take the pills'), () => says('It is set.')];
+  const { x, ask, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
+  await ask('Good morning! I need the pills in 20 minutes.');
+  const slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
+
+  // A version that a term allowed, and no signature of the owner.
+  const unsigned = (): void => {
+    const why = JSON.stringify({ by: 'mandate', mandateId: 'mnd_1', grantId: 'grn_1' });
+    x.store.tx((tx) => tx.prepare("UPDATE automations SET authority = ? WHERE slug = 'shop'").run([why]));
+  };
+  turns.push(
+    () => {
+      unsigned();
+      return remind('Water the plants');
+    },
+    ...[() => schedule('alarm_kind', { kind: 'plants', on: true }), readsPage],
+    ...[() => schedule('disable', { slug }), () => remind('Renew your pass'), () => says('Done.')],
   );
-  await app.enable(made.ref);
+  const app = automationApp(x.phone);
+  await app.enable((await app.put(routine())).ref);
   await app.run('shop');
   const over = "SELECT state FROM runs WHERE source = 'automation' AND state NOT IN ('queued', 'running')";
   await until('the automation rests', () => x.rows(over).length > 0, 60_000);
   assert.deepEqual([x.rows(over)[0]?.['state'], turns.length], ['succeeded', 0], x.lines.slice(-8).join(''));
 
   const said = JSON.stringify(x.script.seen.at(-1)?.blocks);
-  assert.match(said, /It was set as a usual reminder, for no message of the owner began this work/);
-  assert.match(said, /so no kind of reminder was made an alarm/);
-  assert.match(said, /so the alarm stands/);
+  assert.match(said, /It was set as a usual reminder. The owner did not order this work/);
+  assert.match(said, /No kind of reminder was made an alarm. The owner did not order this work/);
+  assert.match(said, /This one is an alarm, and it stands/);
   assert.deepEqual(await alarms(), ['Take the pills']);
   const buttons = [...notices('reminder_made'), ...notices('reminder_unasked')].filter(
     (n) => n.body.other !== undefined,

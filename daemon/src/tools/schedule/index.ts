@@ -9,7 +9,7 @@ import { XinuError } from '../../errors.ts';
 import { countingValue } from '../../policy/signed-items.ts';
 import { isBegunByOwner } from '../../policy/steps.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
-import type { AlarmDesk } from '../../scheduler/alarms.ts';
+import { type AlarmDesk, signedRoutine } from '../../scheduler/alarms.ts';
 import {
   AUTOMATION,
   type Automation,
@@ -254,11 +254,12 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return { asks: { at: found.at }, isUnsure: true };
   }
   /**
-   * Whether the owner's own message began the work that this run belongs to (R-641). Then its bot sets an alarm and takes
-   * it away, whatever was read in it since: it harms nobody, one line says it, and one tap undoes it.
+   * Whether the owner ordered the work that this run belongs to (R-641): their own message began it, or it is a routine
+   * that they signed. Then its bot sets an alarm and takes it away, whatever was read in it since: it harms nobody, one
+   * line says it, and one tap undoes it.
    */
   const isOrdered = (r: Reader, { runId }: ToolContext): boolean =>
-    isBegunByOwner(r, readRun(r, readRun(r, runId).rootId));
+    isBegunByOwner(r, readRun(r, readRun(r, runId).rootId)) || signedRoutine(r, runId) !== null;
   const messagesOf = (r: Reader, ctx: ToolContext): OwnMessage[] =>
     ctx.attended ? ownMessages(r, ctx.runId) : [];
   function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {
@@ -855,12 +856,11 @@ const SUMMARY: Partial<Record<string, string>> = {
   test_gate: 'Testing a script',
 };
 
-const NO_ALARM =
-  'It was set as a usual reminder, for no message of the owner began this work. The button “Make it an alarm” under it is theirs.';
-const NO_KIND =
-  'No message of the owner began this work, so no kind of reminder was made an alarm. They say it in a chat.';
-const STANDS =
-  'This one is an alarm. No message of the owner began this work, and something from outside was read in it, so the alarm stands. They cancel it in a chat or in the app.';
+const NOT_ORDERED =
+  'The owner did not order this work: no message of theirs began it, and it is no routine that they signed.';
+const NO_ALARM = `It was set as a usual reminder. ${NOT_ORDERED} The button “Make it an alarm” under it is theirs.`;
+const NO_KIND = `No kind of reminder was made an alarm. ${NOT_ORDERED} They say it in a chat.`;
+const STANDS = `This one is an alarm, and it stands, for something from outside was read in this work. ${NOT_ORDERED} They cancel it in a chat or in the app.`;
 const ALONE =
   'A kind that is said in this private chat counts for the reminders that are private to this device. For all reminders the owner says it in a chat that every device sees.';
 const USE_ALARM: ReminderOther = { label: 'Make it an alarm', change: { alarm: true } };

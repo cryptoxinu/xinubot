@@ -63,8 +63,8 @@ test('health.as_of_night: the night of a day is over at six in the evening', () 
       today: '2027-03-30',
       zone,
     });
-  assert.equal(said('09:10'), 'Sleep: 6 h 57 min today so far, as of 09:10.');
-  assert.equal(said('18:00'), 'Sleep: 6 h 57 min today.');
+  assert.equal(said('09:10'), 'Sleep: 6 h 57 min last night, as of 09:10.');
+  assert.equal(said('18:00'), 'Sleep: 6 h 57 min last night.');
 });
 
 test('health.morning: what the phone read in the morning is next day no whole day, neither on the page nor for a bot', async (t) => {

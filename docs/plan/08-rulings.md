@@ -10211,11 +10211,13 @@ of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Foc
 has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
 
 1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
-2. **In work that the owner's own message began,** for a reminder or for a kind ("flights always with an alarm"). There the
-   bot sets an alarm, moves it or takes it away, whatever was read on the way, says so in one line and offers Undo: an
-   alarm harms nobody and can be taken back, so no list of words decides what the owner meant. "Yes please" to an offer of
-   the bot is enough. In work that nobody ordered, such as an automation, a usual reminder is set, with the button "Make it
-   an alarm"; once something from outside was read there, an alarm that stands is not taken away either (CHANGES 1772).
+2. **In work that the owner ordered:** their own message began it, or it is a routine whose version in force they
+   signed. There, for a reminder or for a kind ("flights always with an alarm"), the bot sets an alarm, moves it or takes
+   it away, whatever was read on the way, says so in one line and offers Undo: an alarm harms nobody and can be taken
+   back, so no list of words decides what the owner meant. "Yes please" to an offer of the bot is enough. The first alarm
+   of a routine goes to the phone that signed it. In work that nobody ordered, such as a routine that runs without their
+   signature, a usual reminder is set, with the button "Make it an alarm"; once something from outside was read there, an
+   alarm that stands is not taken away either (CHANGES 1772, 1773).
 3. **An alarm belongs to one firing and one phone, and there is no moment in which nobody rings.** The usual reminder
    stands on every device that holds it until that phone has reported "set". The phone sets the alarm first, then takes
    its own notice away, then reports; only on that report are the other devices told to give up theirs, and each says
@@ -10253,7 +10255,7 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
 | `unknown` | The usual reminder, and perhaps the alarm |
 | `gone`: the alarm was given up or lost while the reminder stands | The usual reminder. The phone puts its own notice back before it takes the alarm away, and on its report the other devices hold theirs again |
 
-*Tests:* `alarm.ordered`, `alarm.unordered`, `alarm.cancelled`, `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
+*Tests:* `alarm.ordered`, `alarm.signed`, `alarm.unordered`, `alarm.cancelled`, `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
 Apple's list), `alarm.never_silent` (every state of the table, with a kill between any two steps and the phone offline
 before, during and after: something rings each time), `alarm.command_number` (a reminder is changed from A to B and back
 to A, and the first A's confirmation, its "notice gone" and its order to take away come late: none counts; the same

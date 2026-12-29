@@ -22,8 +22,9 @@ function amount(kind: HealthKind, value: number): string {
   ].join(' ');
 }
 const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-function dayWords(day: OwnDay, today: OwnDay): string {
-  if (day === today) return 'today';
+/** The sleep of a day is that of the night before its morning, so today's is not "so far": that night is over. */
+function dayWords(kind: HealthKind, day: OwnDay, today: OwnDay): string {
+  if (day === today) return kind === 'sleep' ? 'last night' : 'today';
   if (day === plus(today, -1)) return 'yesterday';
   return `on ${DATE.format(new Date(`${day}T00:00:00Z`))}`;
 }
@@ -44,9 +45,9 @@ export function saidOf(
   const before = mine
     .filter((d) => d.day >= since && d.day < last.day && isWhole(d, zone))
     .map((d) => d.value);
-  const soFar = last.day === today ? ' so far' : '';
+  const soFar = last.day === today && kind !== 'sleep' ? ' so far' : '';
   const hour = isWhole(last, zone) ? '' : `${soFar}, as of ${clockTime(last.readAt, zone)}`;
-  const said = `${NAMES[kind]}: ${amount(kind, last.value)} ${dayWords(last.day, today)}${hour}`;
+  const said = `${NAMES[kind]}: ${amount(kind, last.value)} ${dayWords(kind, last.day, today)}${hour}`;
   if (before.length === 0) return `${said}.`;
   const average = Math.round(before.reduce((a, b) => a + b, 0) / before.length);
   const of = before.length === COMPARED_DAYS ? 'the 7 days before' : `${before.length} of the 7 days before`;

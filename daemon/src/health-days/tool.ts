@@ -41,7 +41,7 @@ export function numbersTool(store: () => Store): Tool {
   return {
     name: NUMBERS_TOOL,
     description:
-      "The owner's own numbers of each day from Apple Health: steps, sleep, resting pulse, training. A day without a value means that nothing came from Health, never zero. A day with `asOf` was read at that hour, before it was over: say so, and take it into no average. Give no medical advice and no warning. The numbers are saved nowhere and sent to nobody.",
+      "The owner's own numbers of each day from Apple Health: steps, sleep, resting pulse, training. A day without a value means that nothing came from Health, never zero. A day with `asOf` was read at that hour, before it was over: say so, and take it into no average. The sleep of a day is that of the night that ended on it. Give no medical advice and no warning. The numbers are saved nowhere and sent to nobody.",
     localSummary: "The owner's steps, sleep, resting pulse and training of each day, from Apple Health.",
     load: 'deferred',
     operations: {

@@ -175,7 +175,7 @@ function onlyAsked(a: Automation, { by, provenance, alarmAsked }: Asked): void {
   const { nag, alarm } = reminderParams(a.job?.params ?? {});
   if (nag !== undefined && !isOwners) refuse('only the owner can ask to be reminded again and again', 'nag');
   if (alarm === true && by !== 'owner' && alarmAsked !== true)
-    refuse('a real alarm is set only in work that a message of the owner began', 'alarm');
+    refuse('a real alarm is set only in work that the owner ordered', 'alarm');
 }
 
 /** Reminders: automations that only code runs, each made, moved and ended without a signature (rules 48 to 52). */

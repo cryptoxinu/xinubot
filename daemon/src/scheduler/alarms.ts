@@ -127,6 +127,24 @@ const isStanding = (h: AlarmReport | undefined): h is AlarmReport =>
 const MAY_SOUND = "'reserved', 'asked', 'unknown', 'set'";
 const isOver = (state: string): state is 'rang' | 'stopped' => state === 'rang' || state === 'stopped';
 
+/** The routine that this work belongs to, when the owner signed the version in force: that is an order of theirs too. */
+export function signedRoutine(r: Reader, runId: string): Stored | null {
+  const s = routineOf(r, runId)?.s;
+  return s?.authority?.by === 'signed' ? s : null;
+}
+/** With the thread that it works in. */
+function routineOf(r: Reader, runId: string): { s: Stored; threadId: string } | null {
+  const root = r
+    .prepare(
+      `SELECT bot, automation, thread_id FROM runs
+       WHERE id = (SELECT root_id FROM runs WHERE id = ?) AND automation IS NOT NULL`,
+    )
+    .get([runId]);
+  if (root === undefined) return null;
+  const s = findAutomation(r, { bot: String(root['bot']), slug: String(root['automation']) });
+  return s === null ? null : { s, threadId: String(root['thread_id']) };
+}
+
 /**
  * R-641: a reminder that the owner names sounds as a real alarm, on exactly one phone. The row that names the phone is
  * written first. The usual reminder stands on every device until that phone has said that this alarm is set, and again as
@@ -193,7 +211,7 @@ export class AlarmDesk implements Alarms {
   }
   readonly #askedFrom = (r: Reader, { deviceId, runId }: Pick<Asked, 'deviceId' | 'runId'>): string | null =>
     deviceId ?? this.#saidIn(r, runId ?? '')?.deviceId ?? null;
-  /** Where the owner said what this run answers, or the one that gave it its work. */
+  /** Where the owner said what this run answers, or the one that gave it its work. A routine has the phone that signed it. */
   #saidIn(r: Reader, runId: string): { deviceId: string; threadId: string } | null {
     const row = r
       .prepare(
@@ -202,7 +220,19 @@ export class AlarmDesk implements Alarms {
       )
       .get([runId]);
     const deviceId = row?.['device_id'];
-    return typeof deviceId === 'string' ? { deviceId, threadId: String(row?.['thread_id']) } : null;
+    if (typeof deviceId === 'string') return { deviceId, threadId: String(row?.['thread_id']) };
+    const its = routineOf(r, runId);
+    const by = its === null ? null : this.#signerOf(r, its.s);
+    return its === null || by === null
+      ? null
+      : { deviceId: by, threadId: its.s.originThread ?? its.threadId };
+  }
+  /** The device whose key signed it. Without one, the phone that was here last. */
+  #signerOf(r: Reader, { authority }: Stored): string | null {
+    const keyId = authority?.by === 'signed' ? authority.keyId : undefined;
+    const row = r.prepare('SELECT device_id FROM approval_keys WHERE key_id = ?').get([keyId ?? '']);
+    const deviceId = row?.['device_id'];
+    return typeof deviceId === 'string' ? deviceId : (this.#phones(r)[0]?.id ?? null);
   }
   readonly #ifPhone = (r: Reader, deviceId: string): { phone?: string } =>
     this.#phones(r).some((d) => d.id === deviceId) ? { phone: deviceId } : {};
