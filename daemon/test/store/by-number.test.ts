@@ -228,6 +228,23 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/voices/relations.ts': {
     'm.created_at >': 'since a draft was changed, which has a time alone',
   },
+  'daemon/src/ways/asking.ts': {
+    'askedAt <= from': 'against the moment at which they had all of it removed, which has a time alone',
+    's.at > askedAt': 'against what they said since, a fact, which has a time alone',
+  },
+  'daemon/src/ways/earlier.ts': {
+    'c.created_at >=': 'how long ago it was',
+    'ORDER BY c.created_at DESC': 'only how many are read; which one came last says the number',
+  },
+  'daemon/src/ways/measure.ts': {
+    'c.created_at >=': 'since a week began',
+  },
+  'daemon/src/ways/signs.ts': {
+    'c.created_at >=': 'how long ago it was, as an old act counts less',
+    'max(p.created_at)': 'when they signed, for how soon they answer',
+    'ORDER BY c.created_at DESC': 'only how many are read; each counts by its age',
+    'ORDER BY x.created_at DESC': 'as above',
+  },
   'daemon/src/web/history.ts': {
     'min(created_at)': 'where to begin in the audit log, whose numbers no run has',
   },
