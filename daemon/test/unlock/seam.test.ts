@@ -12,12 +12,15 @@ const outside = (has: RegExp): string[] =>
 
 test('unlock.seam: few places know the lock, so that nothing else can depend on it', () => {
   assert.ok(files.length > 500, `only ${files.length} files were found`);
-  assert.deepEqual(outside(/from '(?:\.\.?\/)+unlock\//), [
+  // `from`, an import for its effect alone, and one that waits for its moment.
+  assert.deepEqual(outside(/(?:from|import) *\(? *'(?:\.\.?\/)+unlock\//), [
     'modules.ts',
     // Whether a closed app is a reason to ask, and whether a routine has its right from an open one.
     'policy/closed-app.ts',
     'policy/owner-order.ts',
     'policy/standing-order.ts',
+    // The type of the port alone.
+    'scheduler/silence-module.ts',
   ]);
 });
 

@@ -56,6 +56,8 @@ CREATE TABLE standing_orders (
   operation TEXT NOT NULL,
   account TEXT,
   people TEXT NOT NULL CHECK (json_valid(people)),
+  -- The site, the sum, the packages and the bot that it is told to, where the order names one. Anything else asks.
+  only_this TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(only_this)),
   key_id TEXT NOT NULL,
   message_id TEXT NOT NULL,
   revoked_at INTEGER,
@@ -64,14 +66,22 @@ CREATE TABLE standing_orders (
 ) STRICT;
 CREATE INDEX standing_orders_routine ON standing_orders (bot, automation) WHERE revoked_at IS NULL;
 
+-- Whom the owner has blocked, as a digest with the key of this database: it is only ever compared, so a purge of whoever it
+-- was finds no address here, and the block holds on.
 CREATE TABLE blocked_ways (
   way TEXT NOT NULL,
-  address TEXT NOT NULL,
+  digest TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  PRIMARY KEY (way, address)
+  PRIMARY KEY (way, digest)
 ) STRICT;
 
--- `session:<id>`: the owner proved that this order is theirs. `closed:<way>`: it came while the app was closed. Then `held:<id>`:
--- they said in that session that it was them; `denied:<way>`: that it was not.
+-- `session:<id>`: the owner proved that this order is theirs. `closed:<way>`: it came while the app was closed. Then
+-- `held:<id>:<way>`: they said in that session that it was them; `denied:<way>`: that it was not; `over:<way>`: its talk was put away.
 -- Nothing: it came from a device that has never opened a session.
 ALTER TABLE messages ADD COLUMN proof TEXT;
+
+-- What waits for the owner because it was asked while their app was closed, however long ago.
+CREATE INDEX actions_while_closed ON actions (run_id) WHERE decision LIKE '%"while_closed"%';
+-- What was done by one message of the owner, in whatever work, and where the owner had something done before.
+CREATE INDEX actions_by_order ON actions (facts ->> '$.own.message') WHERE facts ->> '$.own.message' IS NOT NULL;
+CREATE INDEX actions_by_site ON actions (target ->> '$.origin') WHERE target ->> '$.origin' IS NOT NULL;

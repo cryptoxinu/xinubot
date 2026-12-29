@@ -1,6 +1,7 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
+import { orderedWork } from '../unlock/ordered-work.ts';
 import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
@@ -22,6 +23,7 @@ import {
 import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
+import { isAlsoAsked } from './owners-run.ts';
 import { bareSubject } from './readers.ts';
 import { automationForbidsTools, isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
@@ -96,13 +98,21 @@ function settingBlock(c: Case): Fired | null {
 const staysHere = (c: Case): boolean =>
   [c.run.space, ...c.a.labels.spaces].some((space) => isLocalOnly(c.t, space));
 
-/** What an automation began has the tools that its version names and what tells the owner, and so has all below it. */
+/**
+ * What an automation began has the tools that its version names, what tells the owner, and the little that the owner can ask
+ * for while it is at work. So has all below it.
+ */
 function inAutomation(c: Case): boolean {
   const { a, t, run } = c;
   if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
-  return work === null || ALWAYS_THERE.has(a.tool) || names(work.tools, a.tool, a.operation);
+  return (
+    work === null ||
+    ALWAYS_THERE.has(a.tool) ||
+    names(work.tools, a.tool, a.operation) ||
+    isAlsoAsked(t, run.id, a.tool, a.operation)
+  );
 }
 
 /** A server's tools are the bot's only when it may use the server, reads included (L28a). */
@@ -115,7 +125,7 @@ function mayUse(c: Case, bot: string): boolean {
 /** Rule 27: nobody is there, and the owner has been silent for too long, or the clock cannot say for how long (rule 26). */
 function silence(c: Case): Fired | null {
   if (!c.external || c.run.attended) return null;
-  if (isSetBack(c.t, c.now)) return fired(3, 'clock');
+  if (isSetBack(c.t, c.now) && !orderedWork(c.t, c.run)) return fired(3, 'clock');
   return unattendedGate()(c.run, c.t, actOf(c)) ? null : fired(3, 'silence_limit');
 }
 /** The same for one act each time that it is judged. */

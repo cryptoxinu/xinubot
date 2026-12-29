@@ -133,7 +133,19 @@ export interface ContextPolicy {
   private: boolean;
 }
 
-export type UnitName = 'search_call' | 'x_post' | 'image' | 'second' | 'call_minute' | 'number_lookup';
+/** What X's own interface bills, one by one (contracts, section 13.27). */
+export type XUnit =
+  | 'x_own_read'
+  | 'x_read'
+  | 'x_user_read'
+  | 'x_post_create'
+  | 'x_post_create_link'
+  | 'x_reply_called'
+  | 'x_media'
+  | 'x_media_note'
+  | 'x_delete';
+export type UnitName =
+  'search_call' | 'x_post' | 'image' | 'second' | 'call_minute' | 'number_lookup' | XUnit;
 /** `input` is fresh input only. */
 export interface TokenUsage {
   input: number;
@@ -214,6 +226,8 @@ export interface ModelRequest {
   effort?: Effort;
   cacheTtl: 'short' | 'long';
   output?: JSONSchema;
+  /** An answer with fields that `output` does not have is taken too. Whoever asks leaves them out (`onlyAsked`). */
+  mayHaveMore?: true;
   attempts: AttemptGate;
   /**
    * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each

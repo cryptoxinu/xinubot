@@ -135,6 +135,7 @@ const KNOWN: Record<string, readonly string[]> = {
     'skills/settings.ts ALLOWED',
     'house/describe/own.ts d.key.header',
     'policy/rules-text.ts name',
+    'gateway/push/words.ts WHILE_CLOSED',
     'policy/disowned.ts key',
     'policy/disowned.ts bot',
     "policy/disowned.ts String(g['bot'])",
@@ -142,6 +143,9 @@ const KNOWN: Record<string, readonly string[]> = {
     'policy/mandates/index.ts m.bot',
     "tools/calendar/card.ts ANSWERS[aim.response ?? 'tentative']",
     'tools/tracker/extract.ts collection',
+    'vault/sinks/request.ts header',
+    "vault/sinks/request.ts into ?? ''",
+    'vault/sinks/request.ts scheme',
   ],
   'the owner wrote it': [
     'house/words.ts alias',

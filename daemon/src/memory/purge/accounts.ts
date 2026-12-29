@@ -35,7 +35,11 @@ const PARTS = `(SELECT p.id FROM house_parts p WHERE p.device_id IN ${DEVICES})`
 /** Which rows of a table came from an account, or were made with what came from it. */
 const CAME: Readonly<Record<string, string>> = {
   ...{ facts: NAMES, chunks: NAMES, recall_log: NAMES, views: NAMES, style_events: NAMES, cache: NAMES },
-  ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, wiki_pages: NAMES },
+  ...{
+    entities: `${NAMES} AND ifnull(x.join_state ->> '$.origin', x.origin) <> 'owner'`,
+    tasks: NOT_THEIRS,
+    wiki_pages: NAMES,
+  },
   // A row goes with its last value. What the owner took from a proposal had come from there all the same.
   record_history: NAMES,
   records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
@@ -46,6 +50,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
+  // The address of a request can hold what the run had read there.
+  vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
   // Its lines and what it proves go with the form.
   errands: NAMES,
   calls: NAMES,
@@ -61,6 +67,8 @@ const CAME: Readonly<Record<string, string>> = {
   made_pictures: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
+  // The order that a routine acts by. Without the account it can do nothing.
+  standing_orders: of('account'),
   house_devices: of('account_id'),
   // As the maker calls it, also when a thing of another one stands in it by now.
   house_rooms: of('name_by'),
@@ -89,6 +97,8 @@ export const WITHOUT_WORDS = [
   // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
   // the waiting run falls to its chain.
   ...['plan_leaves', 'plan_turns', 'plan_waits'],
+  // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 

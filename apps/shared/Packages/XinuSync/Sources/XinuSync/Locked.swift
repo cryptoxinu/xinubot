@@ -321,10 +321,11 @@ extension OwnerBody {
   var needsNewLook: Bool {
     switch self {
     case .unlock, .lock, .pin, .device, .vaultSetup, .vaultChoice, .vaultDevice, .vaultRekey,
-      .vaultShow, .export, .purge, .rollback:
+      .vaultShow, .export, .purge, .rollback, .hostedNotice, .retire, .codeSource:
       true
     case .policy, .limit, .proposal, .automation, .resume, .folder, .resolve, .release, .mandate,
-      .houseRemove, .houseNoHeat, .linkRelay, .siteFill, .takeover, .restart, .call:
+      .houseRemove, .houseNoHeat, .houseAct, .houseChoice, .houseCamera, .houseCameraSound,
+      .linkRelay, .siteFill, .takeover, .restart, .call:
       false
     }
   }

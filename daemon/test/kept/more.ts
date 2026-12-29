@@ -26,12 +26,18 @@ import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
 const NEEDS_PAGE = 'needs a page with a field for a password, in a browser';
+const HOSTED = 'only where the computer is that of another person';
 const NOT_DONE = 'no part does this yet';
 /** The routes that do something and that nobody calls here, each with its reason. A new one needs a call or a reason. */
 export const UNDONE: Readonly<Record<string, string>> = {
   'POST /pair/complete': 'the phone is paired before the first part begins',
   'POST /pair/successor': NEEDS_OTHER,
   'POST /devices/enrol': NEEDS_OTHER,
+  'POST /recovery/proof': HOSTED,
+  'POST /installation/notice': HOSTED,
+  'POST /installation/ready': HOSTED,
+  'POST /installation/retire': HOSTED,
+  'POST /backup/relay/carried': HOSTED,
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
@@ -40,6 +46,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
   ...{ 'POST /lock/unlock': NO_LOCK, 'POST /lock/pin': NO_LOCK, 'POST /lock/requests/{id}': NO_LOCK },
+  'POST /accounts/{id}/x-looked': 'only for an account at X, and here there is none',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
@@ -50,8 +57,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /tasks/{id}/cancel': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
-  'POST /entities/{id}/merge': NOT_DONE,
-  'POST /entities/{id}/split': NOT_DONE,
   'POST /entities/{id}/voice': NOT_DONE,
   'POST /wiki/{space}/pages': NOT_DONE,
   'POST /wiki/{space}/sources': NOT_DONE,
@@ -60,7 +65,9 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /vault/save': NOT_DONE,
   'POST /vault/ask': 'only a device that approves, once the vault has a key of the owner',
   'POST /house/act': NOT_DONE,
+  'POST /house/act/signed': NOT_DONE,
   'POST /house/find': NOT_DONE,
+  'POST /house/look': NOT_DONE,
   'DELETE /house/devices/{id}': NOT_DONE,
   'POST /house/remove': NOT_DONE,
 };
@@ -74,6 +81,7 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,
+  'installation.changed': HOSTED,
   'host.restarting': 'only before a restart of the Mac',
   'host.low_power': 'only on an empty battery',
   'host.returned': 'only after a restart of the Mac',

@@ -41,6 +41,7 @@ import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
 import { brokenItems, hostMayApprove } from './signed-items.ts';
 import { endedRuns, followActions } from './transitions.ts';
+import { forgetInOrders } from './standing-purge.ts';
 import { StoredTrustFeed } from './trust-feed.ts';
 import { verifier } from './verify.ts';
 
@@ -143,6 +144,7 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),
     mandates: () => mandates,
+    vaultUse: () => h.optional('vaultUse'),
   });
   const checks = { clock, audit, log, labels, ...where };
   const readOrder = given ?? orderReader(callParts(h, 'background'));
@@ -194,7 +196,10 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
   h.provide('ownerOrder', policy);
   h.provide('audit', auditLog);
   h.provide('auditLog', auditLog);
-  h.provide('decision', new Decisions({ clock, audit, states, newId, mandates }));
+  h.provide(
+    'decision',
+    new Decisions({ clock, audit, states, newId, mandates, vaultUse: () => h.optional('vaultUse') }),
+  );
   h.provide('hostApproval', { allowed: () => store().readTx(hostMayApprove) });
   h.provide('ownerAuthority', authority);
   h.provide('grants', grants);
@@ -230,6 +235,7 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
   h.extend('revocationLedger', (l) => {
     for (const thing of STOPPED_THINGS) l.onStopped(thing, (t, line) => mandates.replay(t, thing, line));
   });
+  h.extend('purger', (p) => p.onRecord(forgetInOrders));
   h.extend('devices', (d) => {
     d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds));
     d.onDisowned((t, gone) => {

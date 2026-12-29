@@ -189,12 +189,13 @@ test('store.reserved: only words that came while the app was closed get an answe
       return tx.acceptOwnerMessage({ ...said, ...(proof === undefined ? {} : { proof }) }).messageId;
     }),
   );
-  const answer = (i: number, proof: 'held:s2' | 'denied:mail'): void =>
+  const answer = (i: number, proof: 'held:s2:siri' | 'denied:mail'): void =>
     s.store.tx((tx) => tx.answerClosed(ids[i] ?? '', proof));
-  answer(2, 'held:s2');
+  answer(2, 'held:s2:siri');
   answer(3, 'denied:mail');
   // Also not a second time: a no stays a no.
-  for (const i of ids.keys()) assert.throws(() => answer(i, 'held:s2'), codeIs('conflict'), String(marks[i]));
+  for (const i of ids.keys())
+    assert.throws(() => answer(i, 'held:s2:siri'), codeIs('conflict'), String(marks[i]));
   assert.deepEqual(
     s.store.readTx((r) =>
       r
@@ -202,8 +203,19 @@ test('store.reserved: only words that came while the app was closed get an answe
         .all()
         .map((m) => m['proof']),
     ),
-    [null, 'session:s1', 'held:s2', 'denied:mail', 'held:s1', 'denied:siri'],
+    [null, 'session:s1', 'held:s2:siri', 'denied:mail', 'held:s1', 'denied:siri'],
   );
+});
+
+test('store.reserved: what the owner has called theirs they can still take back', (t) => {
+  const s = tempStore(t);
+  const said = { deviceId: DEVICE, clientOpId: 'op', threadId: s.thread(), blocks: typed('word') };
+  const id = s.store.tx((tx) => tx.acceptOwnerMessage({ ...said, proof: 'closed:siri' }).messageId);
+  s.store.tx((tx) => {
+    tx.answerClosed(id, 'held:s2:siri');
+    tx.answerClosed(id, 'denied:siri');
+  });
+  assert.throws(() => s.store.tx((tx) => tx.answerClosed(id, 'over:siri')), codeIs('conflict'));
 });
 
 test('store.read: nothing writes while a read is under way, so it sees one version', (t) => {

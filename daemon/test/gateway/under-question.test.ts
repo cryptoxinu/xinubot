@@ -11,6 +11,7 @@ const UNPAIRED: ReadonlySet<string> = new Set<RouteId>([
   'POST /pair/complete',
   'POST /hello',
   'POST /pair/successor',
+  'POST /recovery/proof',
   'POST /hooks/{hook}',
 ]);
 const CHANGING = ALL.filter(({ id, route }) => route.method !== 'GET' && !UNPAIRED.has(id));

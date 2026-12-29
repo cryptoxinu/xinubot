@@ -1,9 +1,12 @@
 import { existsSync, rmSync } from 'node:fs';
-import { putNotice } from '../engine/health.ts';
+import { onSheetDue } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { DataDir } from '../store/datadir.ts';
+import type { Tx } from '../store/index.ts';
+import { WHILE_CLOSED } from '../policy/closed-app.ts';
+import { putSure, tell as tellOne } from '../tries/notices.ts';
 import { LOCK } from './open.ts';
 import { tellLeft } from './left-at-work.ts';
 import { ownTalk } from './own-talk.ts';
@@ -65,6 +68,12 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
       });
     });
   };
+  /** The lock is off: nobody proves anything any more, and its notices go. What waits for a yes keeps its sheet. */
+  const endLock = (t: Tx): void => {
+    sessions.endEvery(t);
+    tellOne(t, host, WHILE_CLOSED, null);
+    endPaused(t);
+  };
   /**
    * `xinu lock off`, for an owner whom no app lets in. Whoever has the account that runs Xinu Bot has all of it anyway, and
    * from here on every act asks for a signature as before.
@@ -77,8 +86,8 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
     orElse('lock_off', undefined, () => {
       host.store.tx((t) => {
         setLock(t, { ...lockSettings(t), isOn: false }, host.clock.now());
-        sessions.endEvery(t);
-        putNotice(t, { code: 'lock_off', text: SWITCHED_OFF });
+        endLock(t);
+        putSure(t, host, { code: 'lock_off', text: SWITCHED_OFF });
         host.port('audit').append(t, { kind: 'policy', body: { lock: 'off_at_the_mac' } });
       });
       // Only now: with a fault before it the next look does it.
@@ -101,7 +110,7 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
       sessions = new Sessions(clock);
       const pin = new Pin({ clock, identity: () => h().port('identity') });
       requests = new Requests({ host: h, sessions });
-      mountLock({ host: h, sessions, pin, requests, takeOff });
+      mountLock({ host: h, sessions, pin, requests, takeOff, endLock });
       if (!LOCK.open) return;
 
       const noteForged = (o: GivenOrder): void => {
@@ -117,9 +126,12 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
             });
         });
       };
+      onSheetDue('unlock', (t, a) => orElse('sheet', null, () => (isOn(t) ? requests.laterEnd(t, a) : null)));
       given.provide('ownerSessions', {
         isPaused: (r, run) => orElse('paused', false, () => isOn(r) && isPaused(r, run, isAppOpen)),
-        tellPaused,
+        tellPaused: (t, run) => {
+          tellPaused(t, h(), run);
+        },
         check(o) {
           orElse('check', undefined, () => {
             noteForged(o);
@@ -136,7 +148,7 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
           orElse('revoked', undefined, () => {
             t.savepoint(() => {
               sessions.endAll(t, deviceId);
-              if (!approvalOnly) tellLeft(t, deviceId, isDisowned === true);
+              if (!approvalOnly) tellLeft(t, h(), deviceId, isDisowned === true);
             });
           });
         });

@@ -17,7 +17,7 @@ import { DEFAULT_UNDO_SECONDS } from '../../src/policy/signed-items.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, open, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
 import { until } from '../support/engine-start.ts';
-import { TAINTED, accountId, policyStart } from '../support/policy-start.ts';
+import { BOTH, TAINTED, accountId, policyStart } from '../support/policy-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 // R-703, R-708: the owner has opened their app, and what they order in their own words asks nothing more. A model reads the
@@ -48,8 +48,8 @@ const PEOPLE = {
 const reasonsOf = (payload: Uint8Array): string[] =>
   (JSON.parse(new TextDecoder().decode(payload)) as { reasons?: string[] }).reasons ?? [];
 
-async function lab(t: TestContext) {
-  const model: { says: Say; asked: number; last: OwnerAsked | null } = {
+async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
+  const model: { says: Say; asked: number; last: OwnerAsked | null; waits?: Promise<OwnerRead> } = {
     says: () => null,
     asked: 0,
     last: null,
@@ -60,11 +60,13 @@ async function lab(t: TestContext) {
     readOwner(q) {
       model.asked += 1;
       model.last = q;
-      return Promise.resolve(model.says(q));
+      return model.waits ?? Promise.resolve(model.says(q));
     },
     wire() {
+      if (gated !== undefined) registerHelperGated(gated, 'call', null);
       registerFacts('calendar', '*', []);
       registerFacts('picture', '*', []);
+      registerFacts('files_write', '*', []);
       registerNames('slack', () => [
         { handle: 'C_TEAM', name: '#team' },
         { handle: 'C_TEAM_NEWS', name: '#team-news' },
@@ -265,6 +267,21 @@ test('policy.owner: whoever gets it is the one they meant, whatever the model sa
   assert.deepEqual(wrong, []);
 });
 
+test('policy.owner: somebody they wrote to once does not take the name of a person of theirs', async (t) => {
+  const { p, person, to, judge } = await lab(t);
+  person('Dana Reed', ['dana@example.com']);
+  person('Dana', ['dana@new.example'], 'untrusted');
+  p.tx((x) => {
+    p.port('contactsSent').record(x, p.mail, 'dana@new.example', 1, 'owner');
+  });
+  const which = await judge('Send Dana the times', to('dana@new.example'), yes('Dana'));
+  assert.deepEqual([which.answer, which.rules[0]?.ruleId], ['block', 'order.which']);
+  assert.equal(
+    (await judge('Send Dana Reed the times', to('dana@example.com'), yes('Dana Reed'))).answer,
+    'allow',
+  );
+});
+
 test('policy.owner: a relation names the one known person who has it', async (t) => {
   const { p, person, to, judge } = await lab(t);
   const fact = (subject: string, predicate: string, value: string, origin = 'owner'): void => {
@@ -346,6 +363,55 @@ test('policy.owner: a place outside is the one that the words can mean, whatever
   };
   const d = await judge('Put lunch into my calendar', event, at(), { more });
   assert.equal(d.answer, 'allow', d.rules.map((r) => r.ruleId).join(' '));
+});
+
+test('policy.owner: a site that nobody has named is one short question where something private goes there', async (t) => {
+  const { p, model } = await lab(t);
+  const at: Say = (q) => ({ message: newest(q).id, receivers: [], places: ['shop.example'], isAgreed: true });
+  const form = (text: string): Call => typeInto('https://www.shop.example', text, { labels: BOTH });
+  const thread = p.thread();
+  const says = async (words: string, text: string, o: { thread?: string; labels?: Call['labels'] } = {}) => {
+    const w = await p.atWork({ thread: o.thread ?? p.thread(), words, mode: 'ask', proof: OPEN });
+    model.says = at;
+    const d = await p.judge(w.ctx, form(text), { labels: o.labels ?? BOTH });
+    return { w, d, rule: `${d.answer} ${d.rules[0]?.ruleId ?? ''}`, reached: model.last?.reached };
+  };
+  const first = await says('Order the lamp and fill in my address', '12 Mill Lane', { thread });
+  assert.deepEqual([first.rule, first.reached], ['block order.which', 'new']);
+  const words = p.port('policy').refusalText(first.d) ?? '';
+  assert.match(words, /shop\.example/);
+  await first.w.end();
+  // Nothing private, their own word for it, or the "yes" to that question: none of these asks.
+  const plain = await says('Search the shop for lamps', 'lamps', { labels: TAINTED });
+  assert.equal(plain.d.answer, 'allow');
+  assert.equal((await p.act(plain.w.ctx, { ...form('lamps'), labels: TAINTED })).action?.state, 'confirmed');
+  await plain.w.end();
+  const unknown = await says('Fill in my address', '12 Mill Lane');
+  assert.equal(unknown.reached, 'new', 'a search sent nothing private');
+  await unknown.w.end();
+  for (const proof of ['closed:siri', 'denied:app', 'over:watch']) {
+    const closed = await p.atWork({ words: 'shop.example', proof });
+    await closed.end();
+    const next = await says('Fill in my address', '12 Mill Lane', { thread: closed.run.threadId });
+    assert.equal(next.reached, 'new', proof);
+    await next.w.end();
+  }
+  const named = await says('Fill in my address at shop.example', '12 Mill Lane');
+  assert.deepEqual([named.d.answer, named.reached], ['allow', 'named by the owner']);
+  await named.w.end();
+  p.tx((x) =>
+    x.putMessage({
+      ...{ threadId: thread, role: 'bot', source: 'bot', origin: 'agent' },
+      blocks: [{ type: 'text', text: 'Shall I put your address in at shop.example?' }],
+    }),
+  );
+  const agreed = await says('yes', '12 Mill Lane', { thread });
+  assert.equal(agreed.d.answer, 'allow');
+  assert.equal((await p.act(agreed.w.ctx, form('12 Mill Lane'))).action?.state, 'confirmed');
+  await agreed.w.end();
+  const later = await says('Order one more lamp with my address', '12 Mill Lane, second floor');
+  assert.deepEqual([later.d.answer, later.reached], ['allow', 'used before']);
+  await later.w.end();
 });
 
 test('policy.owner: of two boards that fit one short question says which, and only then a sheet', async (t) => {
@@ -521,7 +587,11 @@ test('policy.owner: an install, a payment and a kept login go only where code ca
     ['money', 'a sum they never said', 'Pay City Power', paid('49.90 euros'), { pays }, 'ask'],
     ['money', 'somebody else', 'Pay the water 49.90 euros', paid('49.90 euros'), { pays }, 'ask'],
     ['money', 'nobody knows what', 'Pay City Power 49.90 euros', paid('49.90 euros'), {}, 'ask'],
-    ['credential_release', 'its place', 'Check my power bill', yes(), { kept }, 'allow'],
+    ['house_guarded', 'as named', 'Open the gate', yes(), {}, 'allow'],
+    ['house_guarded', 'not named', 'Check the gate', () => 'not', {}, 'ask'],
+    ['speaks_of_itself', 'dictated', 'Say I am a bot', yes(), {}, 'allow'],
+    ['speaks_of_itself', 'not dictated', 'Say hello', () => 'not', {}, 'ask'],
+    ['credential_release', 'its place still needs a card', 'Check my power bill', yes(), { kept }, 'ask'],
     [
       ...(['credential_release', 'another place', 'Check my power bill', yes()] as const),
       ...([{ kept: { ...kept, at: 'https://power.evil.example' } }, 'ask'] as const),
@@ -602,6 +672,89 @@ test('policy.owner: one order sends once, and is judged again when it goes out',
   assert.deepEqual(first.decision.rules, [{ step: 7, ruleId: 'order.session' }]);
   const again = send(mail(p.mail, { to: ['anna@example.com'] }), 'And one more thing');
   assert.equal((await p.judge(w.ctx, again)).answer, 'ask');
+  await w.end();
+});
+
+test('policy.owner: words that are read again in new work do nothing twice', async (t) => {
+  const { p, model, to } = await lab(t);
+  const thread = p.thread();
+  const w = await p.atWork({ thread, words: 'Send Anna the times', proof: OPEN, mode: 'ask' });
+  model.says = yes('Anna');
+  assert.equal((await p.act(w.ctx, to('anna@example.com'))).action?.state, 'confirmed');
+  await w.end();
+  const again = await p.atWork({ thread, words: 'x', proof: OPEN, mode: 'ask' });
+  p.tx((x) => {
+    x.prepare('UPDATE messages SET run_id = NULL WHERE run_id = ?').run([again.run.id]);
+    x.prepare('UPDATE messages SET run_id = ? WHERE run_id = ?').run([again.run.id, w.run.id]);
+  });
+  assert.equal((await p.judge(again.ctx, to('anna@example.com'))).answer, 'ask');
+  await again.end();
+});
+
+test('policy.owner: what cannot be shown whole is read by nobody, and asks', async (t) => {
+  const { model, to, judge } = await lab(t);
+  for (const payload of [new Uint8Array([0xff, 0xfe, 0xfd]), new TextEncoder().encode('x'.repeat(70_000))]) {
+    const before = model.asked;
+    const d = await judge('Send Anna the file', { ...to('anna@example.com'), payload }, yes('Anna'));
+    assert.deepEqual([d.answer, model.asked - before], ['ask', 0]);
+  }
+});
+
+test('policy.owner: a file that something starts goes on the order for exactly that', async (t) => {
+  const { model, judge } = await lab(t);
+  const file: Call = {
+    ...{
+      tool: 'files_write',
+      operation: 'write',
+      effect: 'external_effect',
+      account: null,
+      target: { path: '/w/hook' },
+    },
+    ...{ payload: new TextEncoder().encode('npm test'), subject: null, risks: [] },
+    keepsEarlier: true,
+  };
+  const hook: Call = { ...file, reach: 'own', starts: 'itself' };
+  assert.equal((await judge('Set up a hook that runs the tests', hook, yes())).answer, 'allow');
+  assert.equal(model.last?.startsByItself, true);
+  await judge('Make a sheet that fetches the prices', file, yes());
+  assert.equal(model.last?.handsOut, true);
+  await judge('Write it down', { ...file, reach: 'own' }, yes());
+  assert.equal(model.last?.startsByItself, undefined);
+});
+
+test('policy.owner: getting ready and reading have one time together', async (t) => {
+  const { p, model, to } = await lab(t);
+  const w = await p.atWork({ words: 'Send Anna the times', proof: OPEN, mode: 'ask' });
+  const slow = Promise.withResolvers<OwnerRead>();
+  model.waits = slow.promise;
+  const began = p.clock.elapsed();
+  const judged = p.judge(w.ctx, to('anna@example.com'));
+  await until('it is asked', () => model.asked === 1);
+  await p.clock.advance(10_000);
+  assert.equal((await judged).answer, 'ask');
+  assert.ok(p.clock.elapsed() - began <= 10_000);
+  slow.resolve(null);
+  await w.end();
+});
+
+test('policy.owner: every order in this run is still there after twenty messages', async (t) => {
+  const { p, model, to } = await lab(t);
+  const w = await p.atWork({ words: 'Send Anna the report', proof: OPEN, mode: 'ask' });
+  p.tx((x) => {
+    for (let i = 1; i < 20; i++) {
+      const m = x.acceptOwnerMessage({
+        deviceId: p.phone.deviceId,
+        threadId: w.run.threadId,
+        clientOpId: randomUUID(),
+        proof: OPEN,
+        blocks: [{ type: 'text', text: `Note ${i}`, inputKind: 'typed' }],
+      });
+      x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([w.run.id, m.messageId]);
+    }
+  });
+  model.says = (q) => ({ message: q.said[0]?.id ?? '', receivers: ['Anna'] });
+  assert.equal((await p.judge(w.ctx, to('anna@example.com'))).answer, 'allow');
+  assert.equal(model.last?.said.length, 20);
   await w.end();
 });
 
@@ -741,6 +894,42 @@ test('policy.owner: a last name that nobody has is one short question with the n
   assert.equal((await say('Yes, Ben Berg', 'Ben Berg')).answer, 'allow');
 });
 
+test('policy.owner: the reader sees every disclosure and automatic start of the routine', async (t) => {
+  const { p, model } = await lab(t);
+  const w = await p.atWork({
+    words: 'Tell helper and planner about the bill and start the file each week',
+    mode: 'ask',
+    proof: OPEN,
+  });
+  const tells = ['helper', 'planner'].map((bot) => ({ bot, what: 'the bill' }));
+  const act = { tool: 'mcp:tickets:tell', operation: 'call', account: p.server, people: [] };
+  model.says = yes();
+  await p.judge(w.ctx, mcp(p.server, { do: 'schedule' }), {
+    standing: [
+      ...tells.map((item) => ({ ...act, only: { tells: item } })),
+      { ...act, only: { startsFile: '/routine' } },
+    ],
+  });
+  assert.deepEqual(model.last?.routineTells, tells);
+  assert.deepEqual(model.last?.routineStarts, ['/routine']);
+  await w.end();
+});
+
+test('policy.owner: a ticket already made by a directly signed sheet stays done', async (t) => {
+  const { p, model } = await lab(t);
+  const w = await p.atWork({ words: 'Make tickets for the lamp and door', mode: 'ask', proof: OPEN });
+  const ticket = (about: string): Call => mcp(p.server, { about });
+  model.says = () => 'not';
+  const { action } = await p.propose(w.ctx, ticket('lamp'));
+  const id = action?.id ?? '';
+  p.decide(id, 'once');
+  assert.equal((await p.send(w.ctx, id)).state, 'confirmed');
+  model.says = yes();
+  assert.equal((await p.judge(w.ctx, ticket('lamp'))).answer, 'ask');
+  assert.equal((await p.judge(w.ctx, ticket('door'))).answer, 'allow');
+  await w.end();
+});
+
 test('policy.owner: one order does the same thing once, and another thing or new words of theirs go', async (t) => {
   const { p, model, other } = await lab(t);
   const thread = p.thread();
@@ -820,8 +1009,7 @@ test('policy.owner: a group of texts is known by its name, and one that was rena
 });
 
 test('policy.owner: what Xinu Host checks once more is marked as ordered on its card, and no other', async (t) => {
-  const { p, model } = await lab(t);
-  registerHelperGated('mcp:tickets:create', 'call', null);
+  const { p, model } = await lab(t, { gated: 'mcp:tickets:create' });
   const w = await p.atWork({ words: 'Make a ticket for the lamp', mode: 'ask', proof: OPEN });
   const ticket = (about: string): Call => mcp(p.server, { about });
   model.says = yes();
@@ -841,28 +1029,33 @@ test('policy.owner: what Xinu Host checks once more is marked as ordered on its 
 });
 
 test('policy.owner: a message that goes on their order waits for the undo time, and a stop takes it back', async (t) => {
-  const { p, model, to } = await lab(t);
+  const { p, model } = await lab(t);
   const undo = DEFAULT_UNDO_SECONDS * 1000;
-  const mailTo = (): Call => ({ ...to('anna@example.com'), tool: 'fixture_card_send' });
-  const order = async () => {
+  const mailTo = (text: string): Call => ({
+    ...send(mail(p.mail, { to: ['anna@example.com'] }), text),
+    tool: 'fixture_card_send',
+  });
+  const order = async (text: string) => {
     const w = await p.atWork({ words: 'Send Anna the times', mode: 'ask', proof: OPEN });
     model.says = yes('Anna');
-    const { action } = await p.propose(w.ctx, mailTo());
+    const { action } = await p.propose(w.ctx, mailTo(text));
     assert.deepEqual([action?.state, action?.undoUntil], ['approved', p.clock.now() + undo]);
     return { w, id: action?.id ?? '' };
   };
-  const one = await order();
+  const one = await order('At six');
   await assert.rejects(p.send(one.w.ctx, one.id), 'no run sends it');
-  const more = { ...send(mail(p.mail, { to: ['anna@example.com'] }), 'And more'), tool: 'fixture_card_send' };
-  assert.equal((await p.judge(one.w.ctx, more)).answer, 'ask', 'one order, also while it can be taken back');
+  const more = await p.judge(one.w.ctx, mailTo('And more'));
+  assert.equal(more.answer, 'ask', 'one order, also while it can be taken back');
   await one.w.end();
   assert.equal(p.action(one.id).state, 'approved', 'the end of the work leaves it');
   assert.equal(p.service.done.length, 0);
+  await p.crash();
+  assert.equal(p.action(one.id).undoUntil, p.clock.now() + undo, 'a restart preserves undo');
   await p.clock.advance(undo + 1);
   await until('it has gone', () => p.action(one.id).state === 'confirmed');
   assert.equal(p.service.done.length, 1);
 
-  const two = await order();
+  const two = await order('At seven');
   p.port('engine').cancel(two.w.run.id, 'owner');
   await two.w.end();
   assert.equal(p.action(two.id).state, 'superseded');

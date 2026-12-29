@@ -1,8 +1,10 @@
+import { ABOUT_A_VALUE } from '../redact/patterns.ts';
 import { withoutMark } from './asked.ts';
 import { cueOf } from './cues.ts';
 import type { Found } from './kinds.ts';
 import { isOrdinary } from './ordinary.ts';
-import { type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from './text.ts';
+import { CHAT, REMARK } from './phrases.ts';
+import { NUMBER_WORDS, type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from './text.ts';
 
 /*
  * Where a password of plain words ends, when the owner went on: "the password marmaladejar7 and check award fares" is a
@@ -108,35 +110,138 @@ const namesWord = (word: string): boolean => {
     cue !== undefined && cue.place !== true && (cue.kind === 'code' || !/^(?:number|id)$/.test(cue.want))
   );
 };
+/** Words that only a sentence needs. With `REMARK`, the articles and who does it, they show how the words are built. */
+const JOINERY =
+  /^(?:about|after|as|at|because|before|by|can|could|did|do|does|every|for|from|had|has|have|how|if|in|into|me|him|of|on|once|over|so|than|that|them|there|through|to|until|us|was|were|what|when|where|which|while|why|will|without|would)$/;
+/** These open a part of a sentence as well: "under my name", "only if". Behind the word for a secret they show nothing. */
+const OPENS =
+  /^(?:above|across|against|along|although|among|around|behind|below|beside|besides|between|beyond|despite|during|even|except|inside|near|only|onto|outside|since|though|till|towards?|under|unless|unlike|upon|whenever|wherever|whether|within)$/;
+const WHOSE = /^(?:the|a|an|my|our|your|his|her|their|its|these|those)$/;
+const WHO = /^(?:i|we|you|he|she|they|it)$/;
+const IS = /^(?:is|are|am|it['’]?s|ist|es|est|è|é)$/;
+/** What a side clause begins with, and what stands for a value in one: "because the word is marigold". */
+const CLAUSE =
+  /^(?:after|although|because|before|if|once|since|that|though|till|unless|until|when|whenever|where|whether|while)$/;
+const STANDS_FOR_IT = /^(?:answer|first|last|name|ones?|other|phrase|rest|second|thing|word)$/;
+const MOST_OF_A_THING = 4;
+/** "Only if the bakery is closed": said of a thing in a side clause that ends the sentence, so this "is" gives nothing. */
+function isOfAThing(list: readonly Token[], is: number, to: number): boolean {
+  if (list.slice(is, to).some((t) => /[,;:]$/.test(t.text))) return false;
+  const before = list.slice(Math.max(0, is - MOST_OF_A_THING), is).map((t) => bare(t.text));
+  const [whose = '', ...thing] = before.slice(before.findLastIndex((w) => CLAUSE.test(w)) + 1);
+  const isClause = before.some((w) => CLAUSE.test(w));
+  const isOther = (w: string): boolean => cueOf(w) === undefined && !STANDS_FOR_IT.test(w);
+  return isClause && WHOSE.test(whose) && thing.length > 0 && thing.every(isOther);
+}
+const gives = (word: string): boolean => GIVES.test(word) || PUTS.test(word);
+/** A number in words can be a code, so it shows nothing. */
+const isJoinery = (word: string): boolean =>
+  !NUMBER_WORDS.has(word) && (REMARK.has(word) || JOINERY.test(word) || IS.test(word));
+/** A word that is no value among others of its sort. The vault is where a value is, and none itself. */
+const isOfTalk = (word: string): boolean =>
+  !NUMBER_WORDS.has(word) &&
+  (isJoinery(word) ||
+    gives(word) ||
+    AND.test(word) ||
+    JOBS.has(word) ||
+    word === 'vault' ||
+    isOrdinary(word));
+/** These give a value, and as often they do something else: "as soon as", "take the list to Kim". */
+const LOOSE = /^(?:as|take|try|put|fill|provide|supply|submit)$/;
+/** "Today", "again": never a value, also alone. */
+const isNever = (word: string): boolean => CHAT.has(word) || ABOUT_A_VALUE.has(word);
+
 /**
- * Where a value may begin in the words that follow a site to sign in to; null: nowhere. They are free only when they are
- * an order from end to end, "and check my orders". "Then" alone is none, and in an order that gives something, "and use
- * the password marigold", everything from there on may be it.
+ * Whether these words are built like a sentence: "have the list read", "before noon". A name and a password stand bare,
+ * "robin marigold", and so does a passphrase, "let it snow". In doubt they are none. `isAsked`: an "and" or a "please"
+ * leads on to them.
  */
-export function givenBehind(list: readonly Token[], from: number, to: number): number | null {
+function isSentence(words: readonly string[], isAsked: boolean): boolean {
+  const [first = '', second = ''] = words;
+  if (words.every(isNever)) return true;
+  if (words.length < 2) return false;
+  // "Mow the lawn": something is done to a thing, whatever the word for it is.
+  if (WHOSE.test(second) && words.length > 2 && (isAsked || isOfTalk(first))) return true;
+  if (words.every(isOfTalk) && (isJoinery(first) || (isAsked && words.some(isJoinery)))) return true;
+  if (words.length > 2 && WHO.test(first)) return true;
+  // "For robin marigold" gives something, and "the great marigold" can be a value.
+  if (words.length > 2 && [JOINERY, OPENS, IS].some((r) => r.test(first))) return isOfTalk(second);
+  const at = words.findIndex(isJoinery);
+  return at > 0 && words.slice(0, at).every(isAsked ? isOfTalk : isNever);
+}
+
+/**
+ * Where a value may begin in the words that follow a site to sign in to; null: nowhere. It stands there bare, "robin
+ * marigold", or something gives it: "with marigold", "and use the password marigold", "it is marigold". From there on
+ * everything may be it. An order and a sentence that give nothing are free, whatever words they are made of.
+ * `isAsked`: an order can begin here, as on a line of its own.
+ */
+export function givenBehind(
+  list: readonly Token[],
+  from: number,
+  to: number,
+  isAsked = /,$/.test(list[from - 1]?.text ?? ''),
+): number | null {
   let i = from;
   const wordAt = (n: number): string => (n <= to ? bare(list[n]!.text) : '');
-  const gives = (word: string): boolean => GIVES.test(word) || PUTS.test(word);
-  let joins = /,$/.test(list[from - 1]?.text ?? '');
+  const wordsFrom = (n: number): string[] => list.slice(n, to + 1).map((t) => bare(t.text));
   for (; i <= to; i++) {
     const isJoin = isAnd(list[i]) || THEN.test(wordAt(i)) || wordAt(i) === DUTCH_AND;
     if (!isJoin && !POLITE.test(wordAt(i))) break;
-    joins ||= isJoin;
+    isAsked = true;
   }
   if (i > to || (i === to && /^thanks$/.test(wordAt(i)))) return null;
-  if (!gives(wordAt(i))) {
-    if (!joins) return from;
-    if (ASKS.test(wordAt(i))) i += 1;
-    else if (ASKS.test(wordsAt(list, i))) i += 2;
-    const isOrder = [JOBS, DUTCH_JOBS].some((jobs) => jobs.has(wordAt(i))) || FOR_ME.test(wordAt(i));
-    if (!isOrder || !isDoneTo(list, i)) return from;
+  let isOrder = false;
+  if (!gives(wordAt(i)) && !namesWord(wordAt(i))) {
+    let at = i;
+    if (isAsked && ASKS.test(wordAt(i))) at += 1;
+    else if (isAsked && ASKS.test(wordsAt(list, i))) at += 2;
+    const isJob = [JOBS, DUTCH_JOBS].some((jobs) => jobs.has(wordAt(at))) || FOR_ME.test(wordAt(at));
+    isOrder = isAsked && isJob && isDoneTo(list, at);
+    if (!isOrder && !isSentence(wordsFrom(i), isAsked)) return from;
+    if (isOrder) i = at;
   }
-  while (i <= to && !gives(wordAt(i)) && !namesWord(wordAt(i))) i++;
-  if (gives(wordAt(i))) i++;
+  const isGiver = (n: number): boolean =>
+    gives(wordAt(n)) || (!isOrder && IS.test(wordAt(n)) && !isOfAThing(list, n, to));
+  while (i <= to && !isGiver(i) && !namesWord(wordAt(i))) i++;
+  const isSaid = IS.test(wordAt(i));
+  const isLoose = LOOSE.test(wordAt(i));
+  if (isGiver(i)) i++;
+  const article = i;
   while (i <= to && ARTICLE.test(wordAt(i))) i++;
-  // One word says what is given. A second one can be the value itself.
-  if (namesWord(wordAt(i))) i++;
-  return i <= to ? i : null;
+  if (i > to) return null;
+  // "Use my password and check my orders". Else a second word can be the value itself.
+  if (namesWord(wordAt(i))) return i === to ? null : behindIts(list, i, to);
+  const isThing = i > article && WHOSE.test(wordAt(i - 1));
+  // "With the results and …": a value alone has no article.
+  if (isThing && (i === to || isAnd(list[i + 1]) || /,$/.test(list[i]!.text)))
+    return i === to ? null : givenBehind(list, i + 1, to);
+  const [next = '', after = ''] = wordsFrom(i);
+  // "What is the status of my order"
+  if (isSaid && isThing && isJoinery(after)) {
+    const more = list.findIndex(
+      (t, n) => n > i && n <= to && (isAnd(t) || gives(wordAt(n)) || namesWord(wordAt(n))),
+    );
+    return more < 0 ? null : givenBehind(list, more, to);
+  }
+  // "As soon as you can", "with all my orders", "what is new". A passphrase begins with no such word: "with let it snow".
+  const isBuilt = isThing || isLoose || isJoinery(next) || (isSaid && (i === to || !JOBS.has(next)));
+  return isBuilt ? behindTalk(list, i, to) : i;
+}
+/** The same behind the word for a secret: its value, which one it is, or what else is to be done. */
+function behindIts(list: readonly Token[], name: number, to: number): number | null {
+  const next = name + 1;
+  if (isAnd(list[next]) || /,$/.test(list[name]!.text)) return givenBehind(list, next, to);
+  const first = bare(list[next]!.text);
+  // "In my vault", "you have saved".
+  return next < to && (JOINERY.test(first) || WHO.test(first)) ? behindTalk(list, next, to) : next;
+}
+/** Up to an "and" these words are talk, and what comes after it is looked at by itself. Else they may be a value. */
+function behindTalk(list: readonly Token[], from: number, to: number): number | null {
+  const and = list.findIndex((t, i) => i > from && i <= to && isAnd(t));
+  const words = list.slice(from, and < 0 ? to + 1 : and).map((t) => bare(t.text));
+  if (!words.every(isOfTalk) || words.some(namesWord)) return from;
+  return and < 0 ? null : givenBehind(list, and, to);
 }
 
 /**

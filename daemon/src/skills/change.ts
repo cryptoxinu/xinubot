@@ -57,11 +57,11 @@ const textOf = (data: Uint8Array | undefined): string => new TextDecoder().decod
 
 /**
  * What a proposal would make of a skill, or why it may not be made. It reads nothing and writes nothing. `space`: that
- * of the run. `tainted`: something from outside was read before.
+ * of the run. Whatever was read before, a script and a tool are put before the owner in full, for their signature (R-709).
  */
 export function planned(
   ask: SkillProposal,
-  o: { folder: string; key: string; before: SkillFiles; space: string; tainted: boolean },
+  o: { folder: string; key: string; before: SkillFiles; space: string },
 ): PlannedChange {
   if (!isSkillName(ask.name)) wrong('name', 'a name has small letters, digits and single hyphens');
   const { before } = o;
@@ -92,10 +92,6 @@ export function planned(
       wrong('files', 'the name of a script has letters, digits, dots and hyphens only');
   const had = new Set(toolsIn(before));
   const tools = toolsIn(after).filter((name) => !had.has(name));
-  if (o.tainted && (scripts.length > 0 || tools.length > 0))
-    refused(
-      'You have read something from outside in this chat, so what you propose here brings no script and asks for no more tools.',
-    );
   const names = [...new Set([...before.keys(), ...after.keys()])].sort(mainFirst);
   const files = names.flatMap((name): HomeFile[] => {
     const [was, is] = [before.get(name), after.get(name)];

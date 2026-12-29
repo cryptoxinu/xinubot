@@ -10,7 +10,7 @@ import store from '@xinu/proto/store.json' with { type: 'json' };
 const GOES: Record<string, Record<string, string>> = {
   'the rows of memory (L12)': {
     ...{ facts: 'subject predicate value reason search_terms', chunks: 'path heading text' },
-    ...{ entities: 'name handles card_names', contacts_sent: 'handle', recall_log: 'query items' },
+    ...{ entities: 'name handles card_names own_record', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
     ...{ import_parts: 'report', imported_chats: 'text' },
@@ -56,6 +56,7 @@ const GOES: Record<string, Record<string, string>> = {
       vault_takes: 'said',
     },
     ...{ vault_versions: 'envelope host_wrap blob hint plain next_owner', vault_files: 'path stand_in kept' },
+    vault_uses: 'place',
   },
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
@@ -107,9 +108,9 @@ const GOES: Record<string, Record<string, string>> = {
     wishes: 'tool operation',
   },
   'who tried (R-704, in the list of rows of L12)': { owner_attempts: 'who address asked' },
-  'with the routine that it belongs to (R-707)': { standing_orders: 'people' },
-  // No word of a talk is in them: the owner ends a PIN, and opens a blocked address again.
-  'the owner, on the page of the lock (R-703, R-704)': { owner_pin: 'salt hash', blocked_ways: 'address' },
+  'with the people whom it is for, or its account (R-707, in the list of rows of L12)': {
+    standing_orders: 'people only_this',
+  },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',

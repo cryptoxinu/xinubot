@@ -27,6 +27,7 @@ enum LockWords {
     switch way {
     case .app: "In the app"
     case .siri: "By Siri"
+    case .watch: "On your Watch"
     case .shortcut: "By a shortcut"
     case .widget: "By a widget"
     case .share: "By the share sheet"
@@ -43,6 +44,7 @@ enum LockWords {
   static func symbol(_ way: RequestWay) -> String {
     switch way {
     case .siri: "waveform"
+    case .watch: "applewatch"
     case .shortcut, .widget: "square.grid.2x2"
     case .share: "square.and.arrow.up"
     case .notice: "bell"

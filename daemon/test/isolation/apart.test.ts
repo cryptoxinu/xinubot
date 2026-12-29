@@ -11,6 +11,7 @@ import {
   mailBoth,
   places,
   pushBoth,
+  relayed,
   talkBoth,
   untouched,
 } from './support/cases.ts';
@@ -20,8 +21,8 @@ import { KINDS, type Read, coverage } from './support/places.ts';
 import { sinks } from './support/sweep.ts';
 import { WAITING } from './support/waiting.ts';
 
-test('isolation.hermetic: two installations at work show each other nothing', async (t) => {
-  const pair = await twoInstallations(t);
+test('isolation.hermetic: the own installation and a hosted one, both at work, show each other nothing', async (t) => {
+  const pair = await twoInstallations(t, { hosted: true });
   const { a, b } = pair;
   await fillBoth(pair);
   await talkBoth(pair);
@@ -54,6 +55,11 @@ test('isolation.hermetic: two installations at work show each other nothing', as
       assert.deepEqual(found.findings, []);
     },
   );
+  await t.test('relay: what the person of the hosted one carries away opens for nobody else', async () => {
+    const found = await relayed(pair);
+    reads.push(...found.reads);
+    assert.deepEqual(found.findings, []);
+  });
   await t.test('coverage: every place of the inventory was marked in both and tried in both', () => {
     for (const { seeded } of [a, b])
       assert.deepEqual(

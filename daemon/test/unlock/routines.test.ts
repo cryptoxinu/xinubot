@@ -53,6 +53,15 @@ test('unlock.routines: a phone goes, its routines go on, and one line says so wi
   ]);
 });
 
+test('unlock.routines: the name on the notice stays inside its quotes', async (t) => {
+  const { mac, phone, notices, g } = await lab(t);
+  g.host.store.tx((x) =>
+    x.prepare('UPDATE devices SET name = ? WHERE id = ?').run(['A” phone. New', phone.id]),
+  );
+  await mac.change('POST', `/devices/${phone.id}/revoke`);
+  assert.match(notices()[0]?.text ?? '', /“A' phone New”/);
+});
+
 test('unlock.routines: what a device ordered that was never the owner’s ends with it, and no line says that it goes on', async (t) => {
   const x = await lab(t, { isStranger: true });
   assert.equal(x.left().length, 1);

@@ -414,11 +414,11 @@ private let route = "/threads/\(thread)/messages"
     try await workspace.store.write("Milk", in: thread)
     #expect(try await device.client.ask(handed, isHanded: true) == .toSend(thread))
     let field = try await workspace.store.composer(thread).text
-    #expect(field.text == "Milk\nSend Robin the door code\n“A page about doors”\n")
+    #expect(field.text == "Milk\nSend Robin the door code\nA page about doors")
     let marked = try #require(field.ranges.first)
     #expect(field.ranges.count == 1 && marked.kind == .quoted)
     let units = Array(field.text.utf16)[marked.start..<marked.end]
-    #expect(String(decoding: units, as: UTF16.self) == "“A page about doors”")
+    #expect(String(decoding: units, as: UTF16.self) == "A page about doors")
     #expect(try await workspace.store.outbox().filter { $0.mutation.kind == .message }.isEmpty)
     #expect(await daemon.messages.isEmpty)
     #expect(await proofs.isEmpty)

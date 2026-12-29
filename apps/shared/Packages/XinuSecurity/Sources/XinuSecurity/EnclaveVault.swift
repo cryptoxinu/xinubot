@@ -350,6 +350,7 @@ extension SignedBody {
   public func canonicalText() throws -> String {
     switch self {
     case .approval(let body): try canonicalJson(body)
+    case .series(let body): try canonicalJson(body)
     case .grant(let body): try canonicalJson(body)
     case .owner(let body): try canonicalJson(body)
     }

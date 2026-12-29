@@ -3,6 +3,7 @@ import type { Logger } from '../log.ts';
 import type { ModelInfo, ModelRef } from '../models/types.ts';
 import { automationForbidsTools } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
+import { prefixTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
 import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -135,7 +136,7 @@ export class Compactor {
     if (ctx.signal.aborted) return null;
 
     const { prefix, labels: ofPrefix } = await sessions.build(run.bot, run.space, run);
-    const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
+    const fixed = prefixTokens(prefix);
     // The owner's rules for a job that goes on over many legs stand beside the notes, and stay there (R-376).
     const [first] = o.history;
     const rules =
@@ -193,8 +194,7 @@ export async function flushTurn(
   const { chain, info } = o.background;
   const words = userEntry(noted('order', o.words, NONE));
   let entries = [...o.history.map(withoutState).map(withoutRules), ...o.next, words];
-  const size =
-    tokensOf(withoutPictures(entries)) + Object.values(o.prefix.tokens).reduce((n, t) => n + t, o.output);
+  const size = tokensOf(withoutPictures(entries)) + prefixTokens(o.prefix) + o.output;
   if (size > info.contextTokens) return null;
   const { signal, end } = deadline(p.clock, o.ctx, FLUSH_MS);
   const ctx = { ...o.ctx, signal };

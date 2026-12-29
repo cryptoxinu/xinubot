@@ -38,6 +38,10 @@ public struct Identity: Codable, Sendable, Equatable {
   /// What the daemon said last of the lock of its apps, so that this one opens the same way without a connection. Nil:
   /// there is none, or no word of one yet.
   public var lock: KnownLock?
+  /// The bots are on the computer of another person, and the owner has not signed yet that they know what that means.
+  public var awaitsNotice: Bool?
+  /// How the one who runs that computer calls themselves. Nil: it is the owner's own.
+  public var hostedBy: String?
 
   public init(
     place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef,
@@ -55,6 +59,7 @@ public struct Identity: Codable, Sendable, Equatable {
   private enum CodingKeys: String, CodingKey {
     case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
     case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link, lock
+    case awaitsNotice, hostedBy
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -84,6 +89,8 @@ public struct Identity: Codable, Sendable, Equatable {
     earlier = try values.decodeIfPresent(EarlierPairing.self, forKey: .earlier)
     // A record of the lock that cannot be read must never keep the owner out: then there is none until it is heard anew.
     lock = try? values.decodeIfPresent(KnownLock.self, forKey: .lock)
+    awaitsNotice = try values.decodeIfPresent(Bool.self, forKey: .awaitsNotice)
+    hostedBy = try values.decodeIfPresent(String.self, forKey: .hostedBy)
   }
 
   public var pairing: PairingId { keys.pairing }

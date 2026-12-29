@@ -66,16 +66,18 @@ public struct ApprovalGate: Sendable {
     _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch>,
     despite: Bool, reason: String
   ) async throws -> Decided {
-    guard let kind = ApprovalBody.Decision(rawValue: decision.rawValue),
-      approval.choices.contains(decision), covering.isSubset(of: approval.switches(for: decision))
-    else { throw GateError.notOffered }
-    guard approval.epoch == epoch else { throw GateError.otherEpoch }
-    guard approval.expiresAt > now() else { throw GateError.expired }
-    let body = ApprovalBody(
-      actionId: approval.actionId, digest: approval.digest, decision: kind,
-      expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
-      deviceId: deviceId, nonce: Wire.nonce(),
-      despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
+    guard covering.isSubset(of: approval.switches(for: decision)) else {
+      throw GateError.notOffered
+    }
+    let body = try body(approval, decision, despite: despite)
+    if let series = approval.series {
+      guard decision == .once else { throw GateError.notOffered }
+      let whole = SeriesApprovalBody(
+        seriesId: series.id, members: series.parts.map(\.member),
+        expiresAt: body.expiresAt, epoch: body.epoch, policyVersion: body.policyVersion,
+        despite: body.despite, deviceId: body.deviceId, nonce: body.nonce)
+      return Decided(authority: try await sign([.series(whole)], reason: reason)[0])
+    }
     switch decision {
     case .task:
       guard let grant = approval.grant(for: .task, covering: covering) else {
@@ -95,6 +97,34 @@ public struct ApprovalGate: Sendable {
         authority: signed[0], selection: Self.selection(of: sheet, signed.dropFirst()))
     default: return Decided(authority: try await sign([.approval(body)], reason: reason)[0])
     }
+  }
+
+  /// One use of the vault, under the gesture that has opened the item for it.
+  public func allow(
+    _ approval: VerifiedApproval, despite: Bool, with gesture: any OwnerGesture
+  ) throws -> SignedAuthority {
+    guard approval.vault != nil else { throw GateError.notOffered }
+    let signed = SignedBody.approval(try body(approval, .once, despite: despite))
+    let signatures = try gesture.sign([signed])
+    guard signatures.count == 1 else { throw GateError.noApprovalKey }
+    return SignedAuthority(
+      kind: .approval, body: try signed.canonicalText(), keyId: gesture.keyId,
+      signature: signatures[0])
+  }
+
+  private func body(
+    _ approval: VerifiedApproval, _ decision: ApprovalDecision, despite: Bool
+  ) throws -> ApprovalBody {
+    guard let kind = ApprovalBody.Decision(rawValue: decision.rawValue),
+      approval.choices.contains(decision)
+    else { throw GateError.notOffered }
+    guard approval.epoch == epoch else { throw GateError.otherEpoch }
+    guard approval.expiresAt > now() else { throw GateError.expired }
+    return ApprovalBody(
+      actionId: approval.actionId, digest: approval.digest, decision: kind,
+      expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
+      deviceId: deviceId, nonce: Wire.nonce(),
+      despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
   }
 
   /// Signs every sheet of a card, each with its new terms, under one Face ID (L42c, rule 19).

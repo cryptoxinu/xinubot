@@ -115,20 +115,24 @@ export class Whom {
     const bare = withoutArticle(wanted);
     const around = withoutOwned(words);
     const has = (e: Known, fits: (name: string) => boolean): boolean => e.names.some(fits);
+    let found: Known[] = [];
     for (const fits of [
       (e: Known) => has(e, (n) => plain(n) === wanted),
       (e: Known) => has(e, (n) => holds(n, wanted)),
       (e: Known) => has(e, (n) => holds(around, n)) && hasLastName(e, around),
       (e: Known) => isFirstNameIn(e, around) && hasLastName(e, around),
     ]) {
-      const found = this.#all.filter((e) => fits(e) && this.#isTheirs(e));
-      // A group can have been given the very name of another one, so each that could be called so counts.
-      const alike = found.some((e) => e.isRenamed)
-        ? this.#all.filter((e) => e.isRenamed && !found.includes(e) && has(e, (n) => holds(n, bare)))
-        : [];
-      if (found.length > 0) return [...found, ...alike];
+      const had = found;
+      const here = this.#all.filter((e) => fits(e) && !had.includes(e) && this.#isTheirs(e));
+      // Whom they have only written to once has given themself that name: they never stand alone for one of the owner's own.
+      found = had.length === 0 ? here : [...had, ...here.filter((e) => e.isOurs)];
+      if (found.some((e) => e.isOurs)) break;
     }
-    return [];
+    // A group can have been given the very name of another one, so each that could be called so counts.
+    const alike = found.some((e) => e.isRenamed)
+      ? this.#all.filter((e) => e.isRenamed && !found.includes(e) && has(e, (n) => holds(n, bare)))
+      : [];
+    return [...found, ...alike];
   }
 
   /** "My landlord", as the owner once told: "Karl Berg, relation, landlord" or "owner, spouse, Maya". */

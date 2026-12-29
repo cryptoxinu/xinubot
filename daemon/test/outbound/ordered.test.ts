@@ -4,9 +4,10 @@ import type { JsonObject } from '@xinu/proto';
 import type { ModelRequest } from '../../src/models/types.ts';
 import { registerHelperGated } from '../../src/policy/index.ts';
 import { LOCK } from '../../src/unlock/open.ts';
+import { endDrafts } from '../../src/voices/restored.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { IF_ALLOWED, told, waiting } from '../support/if-allowed.ts';
-import { MIRA, type OutboundTest, UNDO_MS, WORDS, outboundStart } from '../support/outbound-start.ts';
+import { MIRA, type OutboundTest, UNDO_MS, outboundStart } from '../support/outbound-start.ts';
 
 // R-708: a message that the owner ordered in their open app goes without a sheet, and can be taken back for as long as one
 // that they signed.
@@ -34,21 +35,20 @@ async function* reads(req: ModelRequest) {
   yield await Promise.resolve({ type: 'text' as const, index: 0, text, done: true });
   yield { type: 'stop' as const, ref: req.chain[0] ?? { provider: '', model: '' }, reason: 'end' as const };
 }
-async function lab(t: TestContext): Promise<OutboundTest> {
+async function lab(t: TestContext, { isGated = false } = {}): Promise<OutboundTest> {
   const reader = fakeModule('order-reader', {
-    wire: (h) =>
+    wire: (h) => {
+      if (isGated) registerHelperGated('draft_message', 'send', null);
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
         c.stream = (req, signal) => (isReading(req) ? reads(req) : stream(req, signal));
-      }),
+      });
+    },
   });
   const x = await outboundStart(t, { modules: [reader] });
   x.hasVoice();
-  // What they said came from their open app.
-  x.writes(() => {
-    x.tx((tx) => tx.prepare("UPDATE messages SET proof = 'session:ses_1' WHERE role = 'owner'").run());
-    return WORDS;
-  });
+  // What they say comes from their open app.
+  x.proof = 'session:ses_1';
   return x;
 }
 const SAID = { said: `Write ${MIRA} that the plan comes tomorrow.` };
@@ -78,8 +78,7 @@ test('outbound.ordered: inside that time one tap takes it back, and nothing send
 });
 
 test('outbound.ordered: where Xinu Host wants a signature the card says that the app gives it, for this text alone', async (t) => {
-  const x = await lab(t);
-  registerHelperGated('draft_message', 'send', null);
+  const x = await lab(t, { isGated: true });
   const d = await x.mail(IF_ALLOWED, SAID);
   assert.deepEqual(x.states(d), ['open', null, 'open'], told(x));
   assert.deepEqual([x.card(d).body.ordered, x.card(d).body.notSent], [true, undefined]);
@@ -88,8 +87,24 @@ test('outbound.ordered: where Xinu Host wants a signature the card says that the
   x.sign(p);
   await x.tap(d, { action: 'undo', actionId: p.actionId });
   assert.deepEqual([x.states(d)[0], x.card(d).body.ordered], ['open', undefined]);
+});
+
+test('outbound.ordered: what the owner has written on the card themself is no more what they had ordered', async (t) => {
+  const x = await lab(t, { isGated: true });
   const other = await x.mail(IF_ALLOWED, SAID);
   assert.equal(x.card(other).body.ordered, true);
   await x.tap(other, { action: 'edit', rev: x.now(other).rev, text: 'Other words.' });
   assert.equal(x.card(other).body.ordered, undefined, 'they have written it themself');
+});
+
+test('outbound.ordered: a restored draft remembers the possible send and loses the order to sign', async (t) => {
+  const x = await lab(t, { isGated: true });
+  const d = await x.mail(IF_ALLOWED, SAID);
+  assert.equal(x.card(d).body.ordered, true);
+  assert.equal(x.now(d).context.toGo?.toSign, d.rev);
+  x.tx(endDrafts);
+  const { body } = x.card(d);
+  assert.deepEqual([body.state, body.ordered, x.now(d).context.toGo], ['expired', undefined, undefined]);
+  assert.equal(x.now(d).context.was?.length, 1);
+  assert.deepEqual(x.service.texts(), []);
 });

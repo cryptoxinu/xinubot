@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { LONGEST_MS, STALE_MS, STEP_MS } from '../../src/gateway/push/activities.ts';
+import {
+  FAREWELL_MS,
+  LAST_WORD_MS,
+  LONGEST_MS,
+  STALE_MS,
+  STEP_MS,
+} from '../../src/gateway/push/activities.ts';
 import { FakePush, PUSH_SECRET, PhoneBox, type Pushed } from '../support/fake-push.ts';
 import { type PushLab, pushLab } from '../support/push-lab.ts';
 import { until } from '../support/scripted-client.ts';
@@ -20,6 +27,10 @@ interface Aps {
 }
 const activities = (apple: FakePush): Pushed[] =>
   apple.got.filter((p) => p.headers['apns-push-type'] === 'liveactivity');
+/** The state that the tests of the phone read (`LockedSurfaceTests`). */
+const FORM = JSON.parse(
+  readFileSync(new URL('../../../apps/ios/Tests/Forms/activity-state.json', import.meta.url), 'utf8'),
+) as Aps['content-state'];
 const apsOf = (p: Pushed | undefined): Aps => p?.payload['aps'] as unknown as Aps;
 const stands = (apple: FakePush): [string, string, number][] =>
   activities(apple).map((p) => {
@@ -104,7 +115,9 @@ test('ActivityPayload: the started daemon tells a followed run by codes and numb
       Object.keys(aps).filter((k) => !known.includes(k)),
       [],
     );
-    assert.deepEqual(Object.keys(aps['content-state'] as JsonObject).sort(), ['asOf', 'state', 'stepsDone']);
+    const said = aps['content-state'] as unknown as Aps['content-state'];
+    assert.ok(Number.isInteger(said.asOf) && Number.isInteger(said.stepsDone));
+    assert.deepEqual({ ...said, state: FORM.state, asOf: FORM.asOf, stepsDone: FORM.stepsDone }, FORM);
     assert.doesNotMatch(JSON.stringify(payload), /board|noon|Tell|sent\./);
   }
   // After the end nobody follows any more.
@@ -144,6 +157,11 @@ test('activities: a step is told at most every 30 seconds, and what the owner ha
   x.ends(run, 'The secret answer');
   await until(() => activities(x.apple).length === 5);
   assert.deepEqual(stands(x.apple)[4], ['end', 'succeeded', 2]);
+  // Nobody says it again, so Apple keeps it for a phone that is out of reach now.
+  const keptUntil = (n: number): number => Number(activities(x.apple)[n]?.headers['apns-expiration']);
+  const said = apsOf(activities(x.apple)[4]).timestamp;
+  assert.equal(keptUntil(4), said + LAST_WORD_MS / 1000);
+  assert.equal(keptUntil(3), apsOf(activities(x.apple)[3]).timestamp + STALE_MS / 1000);
   assert.doesNotMatch(JSON.stringify(activities(x.apple).map((p) => p.payload)), /secret answer/);
   await until(() => addresses(x) === 0);
 });
@@ -181,4 +199,97 @@ test('activities: it ends before the system of the phone would end it, and the r
   assert.deepEqual(stands(x.apple).at(-1), ['end', 'running', 0]);
   await until(() => addresses(x) === 0);
   assert.equal(x.g.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state'], 'running');
+});
+
+/** Time goes on in the steps in which the daemon looks. */
+async function passes(x: PushLab, ms: number): Promise<void> {
+  for (let gone = 0; gone < ms; gone += STEP_MS) {
+    await x.g.clock.advance(STEP_MS);
+    await x.calm();
+  }
+}
+
+test('activities: "Stop following" deletes the address at once, also when Apple cannot be reached', async (t) => {
+  const { x, run } = await following(t);
+  const another = await x.add('phone');
+  await another.change('POST', '/push/unfollow', { token: 'the-activity' });
+  assert.equal(addresses(x), 1, 'an address goes only by the word of its own phone');
+
+  x.secret.text = null;
+  await x.g.restart();
+  await x.g.host.need('push');
+  await x.phone.change('POST', '/push/unfollow', { token: 'the-activity' });
+  assert.equal(addresses(x), 0);
+  assert.equal(x.g.rows("SELECT token FROM push_tokens WHERE kind = 'alert'").length, 1, 'notices go on');
+  // After a lost answer the phone says it again.
+  await x.phone.change('POST', '/push/unfollow', { token: 'the-activity' });
+
+  const sent = activities(x.apple).length;
+  state(x, run, 'needs_owner', 'question');
+  await x.calm();
+  assert.equal(activities(x.apple).length, sent);
+});
+
+test('activities: the address of a run that is over goes also when Apple answers nothing useful', async (t) => {
+  const { x, run } = await following(t);
+  for (let n = 0; n < 200; n++) x.apple.next.push({ status: 503, reason: 'ServiceUnavailable' });
+  x.ends(run);
+  await x.calm();
+  assert.equal(addresses(x), 1, 'the last word is tried again');
+  await passes(x, FAREWELL_MS + 2 * STEP_MS);
+  await until(() => addresses(x) === 0);
+});
+
+test('activities: a restart after the last delivery window forgets a running activity without a push', async (t) => {
+  const { x, run } = await following(t);
+  await x.calm();
+  x.g.clock.set(LONGEST_MS + FAREWELL_MS);
+  await x.g.restart();
+  await x.g.host.need('push');
+  await until(() => addresses(x) === 0);
+  assert.deepEqual(stands(x.apple), [['update', 'running', 0]]);
+  assert.equal(x.g.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state'], 'running');
+});
+
+test('activities: a restart keeps the deadline of a finished run', async (t) => {
+  const x = await pushLab(t);
+  x.secret.text = null;
+  await x.g.restart();
+  await x.g.host.need('push');
+  const run = x.run(x.g.thread());
+  await x.register(x.phone, 'the-activity', { ...FOLLOWS, runId: run });
+  // The engine records this time even when it cannot reach Apple.
+  x.g.host.store.tx((tx) =>
+    tx.prepare('UPDATE runs SET ended_at = ? WHERE id = ?').run([x.g.clock.now(), run]),
+  );
+  x.ends(run);
+  await passes(x, FAREWELL_MS - 2 * STEP_MS);
+  assert.equal(addresses(x), 1);
+  await x.g.restart();
+  await x.g.host.need('push');
+  await passes(x, 2 * STEP_MS);
+  assert.equal(addresses(x), 0, 'the restart must not buy another 15 minutes');
+});
+
+test('activities: without a key for Apple the address goes when the run is over, and in any case by time', async (t) => {
+  const x = await pushLab(t);
+  x.secret.text = null;
+  await x.g.restart();
+  await x.g.host.need('push');
+  const [short, long] = [x.run(x.g.thread()), x.run(x.g.thread())];
+  await x.register(x.phone, 'a-short-one', { ...FOLLOWS, runId: short });
+  await x.register(x.phone, 'a-long-one', { ...FOLLOWS, runId: long });
+  x.ends(short);
+  await passes(x, FAREWELL_MS + 2 * STEP_MS);
+  await until(() => addresses(x) === 1);
+  await x.g.clock.advance(LONGEST_MS);
+  await passes(x, 2 * STEP_MS);
+  await until(() => addresses(x) === 0);
+  assert.equal(activities(x.apple).length, 0);
+});
+
+test('activities: an address without its run is not taken, for nothing would end it', async (t) => {
+  const x = await pushLab(t);
+  await assert.rejects(x.register(x.phone, 'the-activity', FOLLOWS));
+  assert.equal(addresses(x), 0);
 });

@@ -148,18 +148,14 @@ extension Store {
     }
   }
 
-  /// Words that the owner gave outside the app, below what stands here now. It takes no word away. `quoted`: text that
-  /// came along with them and is not theirs. It keeps that mark in the field.
-  public func write(_ words: String, quoted: String? = nil, in thread: ThreadId) async throws {
-    var given = UnsentText(text: words, ranges: [], attachments: [])
-    if let quoted, !quoted.isEmpty {
-      let marked = "“\(quoted)”"
-      let range = TextRange(start: 0, end: marked.utf16.count, kind: .quoted)
-      // What is typed below it is not part of it.
-      given = given.followed(by: UnsentText(text: marked + "\n", ranges: [range], attachments: []))
-    }
-    try await change(thread) { [given] in
-      $0.text = $0.text.followed(by: given)
+  /// Words that the owner gave outside the app, below what stands here now. It takes no word away. What is quoted comes
+  /// from elsewhere and is no order of theirs.
+  public func write(_ words: String, quoted: String = "", in thread: ThreadId) async throws {
+    let mark = TextRange(start: 0, end: quoted.utf16.count, kind: .quoted)
+    let new = UnsentText(text: words, ranges: [], attachments: []).followed(
+      by: UnsentText(text: quoted, ranges: quoted.isEmpty ? [] : [mark], attachments: []))
+    try await change(thread) {
+      $0.text = $0.text.followed(by: new)
       $0.dirty = true
     }
   }
