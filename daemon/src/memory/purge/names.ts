@@ -18,6 +18,7 @@ const KINDS: Readonly<Record<string, string>> = {
   title: 'The name of a chat',
   answer: 'The answer to a tap',
   draft: 'A draft',
+  document: 'A document that a bot wrote',
   action: 'Something a bot did',
   lease: 'Something a bot is working on',
   task: 'A task',

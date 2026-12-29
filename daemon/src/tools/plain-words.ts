@@ -36,7 +36,8 @@ const WORDS = {
   lookup: 'compare prices flights hotels cars offers places taught task cheapest',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
-  messages: 'imessage sms texts texted phone conversation from',
+  messages:
+    'apple messages imessage sms text texts texted phone from chat group conversation history search read',
   notes: 'note notes apple write down jot save idea',
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:
@@ -46,6 +47,8 @@ const WORDS = {
     'remind reminder ping nudge alarm timer wake hour minute every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
   sheet:
     'excel spreadsheet add up numbers table csv workbook sum total average column row cell chart formula google sheet calculate',
+  keep_answering:
+    'answer reply respond for me on my behalf landlord garage conversation thread keep going handle until done stop answering',
   skill: 'how way procedure teach learn recipe steps instruction rule',
   skill_admin: 'skill skills list unused improve new change teach',
   slack: 'slack channel dm direct message thread conversation colleague reaction emoji unread',

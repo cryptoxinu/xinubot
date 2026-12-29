@@ -199,8 +199,8 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       // They read the code of a sign-in, give out what the owner keeps, and pay with it.
       ...['credentials_codes', 'vault_use', 'checkout'],
       // They start programs, or are brought by somebody else.
-      ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac', 'extensions'],
-      'systems',
+      ...['core-shell', 'documents', 'file-jobs', 'compose', 'mac', 'extensions'],
+      ...['claude-plan', 'codex-plan', 'systems'],
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers', 'transcripts'],
       // No number from Apple Health is in a copy.

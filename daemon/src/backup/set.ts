@@ -117,6 +117,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
   'find_picks',
+  // Every version of a document that was composed, and what it was made of: an older one can be put back.
+  ...['documents', 'doc_versions'],
   // On which device the PIN rests, who tried, and whom the owner has blocked.
   ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
   // What the owner ordered with a routine. It hangs on a key, which is judged each time.
@@ -142,6 +144,7 @@ export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
     why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
   },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
+  apple_lists: { why: 'the Mac reads Apple Reminders anew and must never replay edits from a backup' },
   // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
   mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.

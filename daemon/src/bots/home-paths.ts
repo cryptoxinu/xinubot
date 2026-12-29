@@ -12,6 +12,7 @@ export type HomeKind =
   | 'sharing'
   | 'space_note'
   | 'tracker'
+  | 'template'
   | 'wiki'
   | 'bot'
   | 'soul'
@@ -41,6 +42,7 @@ const KINDS: readonly [HomeKind, string, number?][] = [
   ['sharing', `spaces/${SLUG}/sharing\\.yaml`],
   ['space_note', `spaces/${SLUG}/notes/${NAME}\\.md`],
   ['tracker', `spaces/${SLUG}/trackers/${SLUG}\\.yaml`],
+  ['template', `spaces/${SLUG}/templates/${SLUG}/template\\.yaml`],
   ['wiki', `spaces/${SLUG}/wiki/WIKI\\.md`, 2000],
   ['bot', `bots/${BOT}/BOT\\.yaml`],
   ['soul', `bots/${BOT}/SOUL\\.md`, 2000],

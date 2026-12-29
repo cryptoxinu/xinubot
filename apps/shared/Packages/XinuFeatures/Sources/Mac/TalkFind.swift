@@ -97,6 +97,7 @@ struct FindBar: View {
   var body: some View {
     HStack(spacing: Space.s) {
       SideSearch(text: $find.words, isTyping: $isTyping, id: "find.words")
+        .takesKeyboard(calls: find.calls, $isTyping)
         .onSubmit { find.next() }
       if !find.looked.isEmpty {
         Text(count).font(Letters.small).foregroundStyle(Tint.text2).fixedSize()
@@ -108,7 +109,6 @@ struct FindBar: View {
     }
     .frame(maxWidth: Size.macCard)
     .padding(.horizontal, Space.page)
-    .onChange(of: find.calls, initial: true) { isTyping = true }
     .task(id: find.words) {
       // Whoever still types looks for a longer word.
       try? await Task.sleep(for: .milliseconds(150))

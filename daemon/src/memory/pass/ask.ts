@@ -6,12 +6,19 @@ import type { AllowedChain, ModelClient, ModelRef, ModelRequest, SystemBlock } f
 import type { Clock, Redactor } from '../../ports.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
+import { unionLabels } from '../../store/tx.ts';
+import { labelled } from '../retrieve/block.ts';
 import { PREDICATES, shownKey } from '../predicates.ts';
 import type { About } from '../place.ts';
 import type { Fact } from '../types.ts';
 import { ANSWERS, type CardAnswer, MORE_OUTPUT, ON_CARDS, answersText, everydayIn } from './on-cards.ts';
 
-const MOST_OUTPUT = 400;
+import { CARE, CARE_WORDS, type Care, careIn } from './care.ts';
+
+export const includingRows = (labels: Labels, rows: readonly Fact[]): Labels =>
+  rows.reduce((all, f) => unionLabels(all, labelled(f.labels, f.space, f.sensitive)), labels);
+
+const MOST_OUTPUT = 700;
 const MOST_MS = 60_000;
 /** The end of what the bot had said, where its question stands. */
 const PREVIOUS = 2_000;
@@ -54,6 +61,7 @@ export interface PassItem {
   who?: Who;
   updates?: string;
   span: string;
+  care?: Care;
 }
 
 export interface Asked {
@@ -98,11 +106,12 @@ const ITEM: JsonObject = {
     ...{ reason: text, due: text },
     stance: one('affirmed', 'guessed', 'asked', 'past', 'denied', 'done', 'forget'),
     ...{ sensitive: { type: 'boolean' }, updates: text, span: { type: 'string' } },
+    care: { anyOf: [CARE, { type: 'null' }] },
     who: { type: ['string', 'null'], enum: ['only_you', 'everyone', 'every_space', null] },
   },
   required: [
     ...['kind', 'by', 'about', 'subject', 'predicate', 'value', 'reason', 'due', 'stance', 'sensitive'],
-    ...['who', 'updates', 'span'],
+    ...['who', 'updates', 'span', 'care'],
   ],
   additionalProperties: false,
 };
@@ -119,6 +128,8 @@ const WITH_ANSWERS: JsonObject = {
   additionalProperties: false,
 };
 const SYSTEM = `${readFileSync(join(import.meta.dirname, 'prompt.md'), 'utf8').trim()}
+
+${CARE_WORDS}
 
 Known words for \`predicate\`: ${PREDICATES.map((p) => p.slug).join(', ')}.`;
 
@@ -153,7 +164,12 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
     ...(onCards.length === 0 ? [] : [{ text: ON_CARDS }]),
   ];
   const how = onCards.length === 0 ? { output: OUTPUT } : { output: WITH_ANSWERS, more: MORE_OUTPUT };
-  const read = await request(p, q, { system, body, ...how }, signal);
+  const read = await request(
+    p,
+    { ...q, labels: includingRows(q.labels, q.shown) },
+    { system, body, ...how },
+    signal,
+  );
   if ('why' in read) return { items: null, why: read.why };
   const items = itemsIn(read.said);
   if (items === null) return { items: null, why: 'no_items' };
@@ -245,6 +261,7 @@ function itemOf(v: Json): PassItem[] {
     const s = v[k];
     return typeof s === 'string' ? s.trim() : '';
   };
+  const care = careIn(v['care']);
   const { kind, stance, about, by, who } = v;
   if (typeof kind !== 'string' || !KINDS.includes(kind)) return [];
   if (typeof stance !== 'string' || !STANCES.includes(stance)) return [];
@@ -257,6 +274,7 @@ function itemOf(v: Json): PassItem[] {
       ...(words('due') === '' ? {} : { due: words('due') }),
       ...(typeof who === 'string' && WHO.includes(who) ? { who: who as Who } : {}),
       ...(words('updates') === '' ? {} : { updates: words('updates') }),
+      ...(care === null ? {} : { care }),
       // Without a clear no, it is.
       ...{ sensitive: v['sensitive'] !== false, span: words('span') },
     },

@@ -396,6 +396,11 @@ public enum NoticeModule: CardModule {
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
       }
+      if action == .open, model.code == "folder_moved" {
+        return CardAction(
+          id: action.rawValue, title: "Share folder", style: .main,
+          effect: .open(surface: Stage.folderSurface, [:]))
+      }
       if action == .open, let place = model.opens {
         return Self.way(to: place).map {
           CardAction(id: action.rawValue, title: "Open", style: .main, effect: $0)

@@ -118,8 +118,12 @@ describe('pdf.unsigned', () => {
   });
   it('an old signature never comes back, by whichever field it is given', async () => {
     const old = await asks([...words, 'Remarks'], { q1: 'Robin Example' });
-    await refuses(fillSigned(old, { q1: 'Robin Example' }), /only the owner fills in/, 'needs_app');
-    await refuses(fillSigned(old, { q2: 'Signed by Robin Example' }), /only the owner fills in/, 'needs_app');
+    await refuses(fillSigned(old, { q1: 'Robin Example' }), /when the owner tells you to sign/, 'needs_app');
+    await refuses(
+      fillSigned(old, { q2: 'Signed by Robin Example' }),
+      /when the owner tells you to sign/,
+      'needs_app',
+    );
     // The name in print is no signature, and neither are words about somebody else's.
     await fillSigned(old, { q2: 'Robin Example' });
     await fillSigned(old, { q2: 'Signed by both parties in May' });
@@ -430,9 +434,9 @@ describe('pdf.unsigned_check', () => {
   it('whoever reads the form is told that it is signed', async () => {
     const old = await asks(['Amount', 'Signature', 'Date'], { q1: 'Robin Example', q2: '1 Dec 2026' });
     const { text = '' } = await readFile(old, { part: 'form' });
-    assert.match(text, /"q1" signature: filled in, only the owner fills it in/);
+    assert.match(text, /"q1" signature: filled in, goes in when the owner tells you to sign/);
     assert.match(text, /"q2" day of the signature: filled in/);
     const blank = await readFile(await asks(['Signature']), { part: 'form' });
-    assert.match(blank.text ?? '', /"q0" signature: only the owner fills it in/);
+    assert.match(blank.text ?? '', /"q0" signature: goes in when the owner tells you to sign/);
   });
 });

@@ -28,7 +28,6 @@ import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
-import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
 import { PINS, type FetchTarball, type Pins, type Ready, programEntry, thisPlatform } from './install.ts';
 import { hasPlanAt, isOtherAccount, rememberAccount, signedBilling } from './billing.ts';
@@ -135,7 +134,13 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
-      const holds = planHolds({ breakers, store: () => h.store, clock: h.clock, runtime: 'claude' });
+      const holds = planHolds({
+        wake: () => h.optional('signals')?.limitChanged(),
+        breakers,
+        store: () => h.store,
+        clock: h.clock,
+        runtime: 'claude',
+      });
       const signIns: PlanLogins = new PlanLogins({
         runtime: 'claude',
         ...{ root: o.loginRoot ?? join(dataDir, 'claude', 'logins'), store: () => h.store, clock: h.clock },
@@ -186,7 +191,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const limitedUntil = (profile: string): number | null =>
         holds.limitedUntil({ provider: providerOf(profile), profile });
 
-      const make = (first?: ModelRef): AgentRuntime => {
+      const make = (first?: ModelRef): ClaudePlanRuntime => {
         if (transport === null)
           throw new XinuError('unsupported', 'the Claude Agent SDK is not available on this build');
         const reader = new PictureReader({
@@ -289,6 +294,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       signer = signIn;
       registerPlanLane('claude', {
         make,
+        notice: (ref, turn) => make(ref).notice(ref, turn),
         ready: () => transport !== null,
         // Read by the same reader that admission uses, so what chooses the lane and what lets a turn in never disagree.
         billingSafe: (profile) => admit.billing(profile).planOnly,

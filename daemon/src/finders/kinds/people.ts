@@ -48,17 +48,40 @@ export function inOwnMail(r: Read): Guess[] {
   const [to, lines] = [meant(r), sentencesFor(r)];
   if (to.length === 0 || wordsIn(lines.join(' ')) < LEAST_WORDS) return [];
   const promise = lines.find((s) => says('commit', s) && says('commit_verb', s));
-  const asked = lines.find(isQuestion) ?? lines.find((s) => says('request', s));
+  // Without a verdict keep only direct words. Leave conditions, small talk and group questions to the judge.
+  const hedged = (s: string) =>
+    /\b(?:if|unless|maybe|perhaps|might|not|never|won't|cannot|couldn't|no longer)\b/i.test(
+      s.replaceAll('’', "'"),
+    );
+  const directPromise = lines.find(
+    (s) =>
+      says('commit', s) &&
+      says('commit_verb', s) &&
+      !isQuestion(s) &&
+      !hedged(s) &&
+      !/^let me know\b/i.test(s),
+  );
+  const directAsk =
+    to.length === 1 && !lines.some((s) => says('request_none', s))
+      ? lines.find(
+          (s) =>
+            !says('small_talk', s) &&
+            !hedged(s) &&
+            !/^let me know (?:when|whether) you need/i.test(s) &&
+            (says('request', s) || (isQuestion(s) && says('asks', s))),
+        )
+      : undefined;
+  const asked = directAsk ?? lines.find(isQuestion) ?? lines.find((s) => says('request', s));
   return [
     {
-      ...{ kind: 'promise', isSure: false },
+      ...{ kind: 'promise', isSure: directPromise !== undefined },
       make: (line) => {
-        const quote = line ?? promise;
+        const quote = line ?? directPromise ?? promise;
         return quote === undefined || isQuestion(quote) ? null : promised(r, quote, to);
       },
     },
     {
-      ...{ kind: 'no_answer', isSure: false },
+      ...{ kind: 'no_answer', isSure: directAsk !== undefined },
       make: (line) => {
         const quote = line ?? asked;
         return quote === undefined ? null : unanswered(r, quote, to);
@@ -66,13 +89,28 @@ export function inOwnMail(r: Read): Guess[] {
     },
   ];
 }
+/** Provider ids differ across mailboxes. Bind the fingerprint to the owner, audience and actual content. */
+function sentIdentity(r: Read, to: readonly Person[]): string {
+  if (r.w.internetId)
+    return sha256Hex(JSON.stringify(['message', r.w.from?.handle.value, alikeOf(to), r.w.internetId]));
+  return sha256Hex(
+    JSON.stringify([
+      r.w.from?.handle.value,
+      alikeOf(to),
+      Math.floor(r.w.date / 1000),
+      r.m.subject,
+      r.m.text,
+      r.w.attachments.map((a) => a.name),
+    ]),
+  );
+}
 function promised(r: Read, quote: string, to: readonly Person[]): Candidate {
   const said = oneDay(quote, r.day);
   const day = said ?? plusWorkingDays(r.day, 3);
   const clock = clockAt(day, MORNING, r.zone);
   const wrote = `You wrote this on ${dayWords(r.day, r.today)}`;
   return made(r, {
-    ...{ kind: 'promise', key: `${r.accountId}:${r.w.id}:${quote}`, alike: alikeOf(to) },
+    ...{ kind: 'promise', key: sentIdentity(r, to), alike: alikeOf(to) },
     title: `You told ${shownAll(to)}: ${cut(quote, TITLE_QUOTE)}`,
     why: said === null ? `${wrote}, and named no day.` : `${wrote}, for ${dayWords(day, r.today)}.`,
     ...{ quote, clock, endsAt: clock + 14 * DAY },
@@ -89,11 +127,11 @@ function promised(r: Read, quote: string, to: readonly Person[]): Candidate {
 function unanswered(r: Read, quote: string, to: readonly Person[]): Candidate {
   const showsAt = clockAt(plusWorkingDays(r.day, 3), MORNING, r.zone);
   return made(r, {
-    ...{ kind: 'no_answer', key: `${r.accountId}:${r.w.id}`, alike: alikeOf(to) },
+    ...{ kind: 'no_answer', key: sentIdentity(r, to), alike: alikeOf(to) },
     title: `No answer from ${shownAll(to)} yet: ${cut(quote, TITLE_QUOTE)}`,
     why: `You asked on ${dayWords(r.day, r.today)}, and nothing came back in that conversation.`,
     ...{ quote, showsAt, endsAt: showsAt + 21 * DAY },
-    fields: { who: namesOf(to), handle: to[0]?.handle ?? '' },
+    fields: { who: namesOf(to), handle: to[0]?.handle ?? '', handles: to.map((p) => p.handle) },
   });
 }
 

@@ -119,6 +119,11 @@ export class OnlineEditor {
     return this.#p.journal.read(editId, threadId)?.online != null;
   }
 
+  /** As for a file here (R-710). */
+  isSignedUnasked(ask: OnlineEditAsk, ctx: Pick<ToolContext, 'runId'>): boolean {
+    return ask.op !== 'undo' && this.#p.documents.isSignedUnasked(ask, ctx);
+  }
+
   /** Who can open the file of a target, and the new one beside it, asked at the service afresh. */
   async access({ account, space, fileId, name, newName }: JsonObject): Promise<StoreAccess> {
     if (typeof account !== 'string' || typeof space !== 'string' || typeof fileId !== 'string')

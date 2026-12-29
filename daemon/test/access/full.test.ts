@@ -157,6 +157,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'docs'));
       return answer(other({ operation: 'steer_app', target: { path: '/apps' } }));
     },
+    // A folder on the Mac must be picked and signed even when this space has full access.
+    async files({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'files'));
+      return answer(other({ operation: 'choose_folder', target: { path: '/folder' } }));
+    },
     // Nor does one reach the copies that models see.
     async media({ answer }) {
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'media'));

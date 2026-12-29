@@ -32,7 +32,8 @@ export interface NewSlide {
 /** What a new file is made of (L45, rule 24). */
 export type NewFile =
   | { kind: 'xlsx' | 'csv'; sheets: NewSheet[] }
-  | { kind: 'docx' | 'pdf'; markdown: string }
+  /** `pictures`: so many come with the text of a PDF, which names each by its number. */
+  | { kind: 'docx' | 'pdf'; markdown: string; pictures?: number }
   | { kind: 'pptx'; slides: NewSlide[] };
 
 export const MOST_NEW_CELLS = 200_000;

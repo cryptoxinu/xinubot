@@ -303,6 +303,24 @@
       "maxLength": 30,
       "examples": ["fjb_01JZ0000000000000000000000"]
     },
+    "DocId": {
+      "type": "string",
+      "pattern": "^doc_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["doc_01JZ0000000000000000000000"]
+    },
+    "PageArea": {
+      "description": "A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "top", "right", "bottom"],
+      "properties": {
+        "left": { "type": "number", "minimum": 0, "maximum": 1 },
+        "top": { "type": "number", "minimum": 0, "maximum": 1 },
+        "right": { "type": "number", "minimum": 0, "maximum": 1 },
+        "bottom": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
     "FindId": {
       "type": "string",
       "pattern": "^fpk_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -328,7 +346,11 @@
         "birthday",
         "expiry",
         "conflict",
-        "meeting"
+        "meeting",
+        "change",
+        "repeat",
+        "prepare",
+        "travel"
       ]
     },
     "NoticedAct": {
@@ -340,7 +362,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["act", "label"],
-      "properties": { "act": { "$ref": "#/$defs/NoticedAct" }, "label": { "type": "string", "maxLength": 40 } }
+      "properties": {
+        "line": { "type": "integer", "minimum": 1, "maximum": 127 },
+        "act": { "$ref": "#/$defs/NoticedAct" },
+        "label": { "type": "string", "maxLength": 40 }
+      }
     },
     "NoticedSource": {
       "type": "object",
