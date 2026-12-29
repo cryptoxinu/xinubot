@@ -1,7 +1,7 @@
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { HOME } from '../house/far/where.ts';
-import { NODE_KEYS, houseIn, nodeIn } from '../policy/node-items.ts';
+import { NODE_KEYS, houseIn, isLending, mayLendIn, nodeIn } from '../policy/node-items.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import type { Clock } from '../ports.ts';
@@ -39,6 +39,11 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
     if (value === null) return;
     if (!registry.isOpen) throw new XinuError('unsupported', 'a further Mac cannot help yet');
     if (nameOf(r, of.device) === null) throw refused('there is no such Mac');
+    if (isLending(of.namespace)) {
+      if (!registry.desks.isOpen) throw new XinuError('unsupported', 'a further Mac cannot be lent yet');
+      if (!mayLendIn(value)) throw refused('this is not what that Mac can be lent for');
+      return;
+    }
     const house = of.namespace === 'house' ? houseIn(value) : null;
     if (house === null) throw refused('this does not say which house, or is not built yet');
     if (ownMarks(r).includes(house.mark))
@@ -47,7 +52,10 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
       .list(r)
       .filter(({ id }) => id !== of.device)
       .flatMap(({ id }) => {
-        const beside = all.find((x) => nodeIn(x.key)?.device === id);
+        const beside = all.find((x) => {
+          const at = nodeIn(x.key);
+          return at?.device === id && at.namespace === 'house';
+        });
         return (beside === undefined ? registry.houseOf(r, id) : houseIn(beside.value)) ?? [];
       });
     if (others.some((h) => h.mark === house.mark))

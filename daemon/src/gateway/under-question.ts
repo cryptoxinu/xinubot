@@ -149,6 +149,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'WS /computer/{id}': 'refused',
   'POST /computers/{id}/start': 'refused',
   'POST /computers/{id}/stop': 'refused',
+  // The work of a bot in a lent Mac ends. Nothing of it stays, and the owner can lend it again.
+  'POST /nodes/{id}/end': 'own',
   // Connections: whose account it is, only the owner can say.
   'POST /accounts': 'refused',
   'DELETE /accounts/{id}': 'refused',

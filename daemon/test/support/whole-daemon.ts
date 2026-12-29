@@ -204,6 +204,8 @@ export async function wholeDaemon(
     forms?: true;
     /** A further Mac may help, whatever the switch of the build says. */
     helpers?: true;
+    /** A bot may work in one of them. */
+    lent?: true;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
     /** GitHub may start work, whatever the switch of the build says. */
@@ -399,6 +401,7 @@ export async function wholeDaemon(
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
           ...(o.helpers === undefined ? {} : { helpers: o.helpers }),
+          ...(o.lent === undefined ? {} : { lent: o.lent }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),

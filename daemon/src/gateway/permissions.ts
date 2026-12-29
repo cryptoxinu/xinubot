@@ -264,6 +264,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /computers/{id}/start': 'write',
   'POST /computers/{id}/stop': 'write',
   'GET /nodes': 'read',
+  // It ends what a bot does in a Mac that was lent to it, and gives nobody anything.
+  'POST /nodes/{id}/end': 'less',
   'GET /house': 'read',
   'POST /house/act': 'write',
   'POST /house/read': 'write',

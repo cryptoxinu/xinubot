@@ -11,7 +11,7 @@ import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
-import { houseIn, houseWords, nodeIn } from './node-items.ts';
+import { LENDING_WORDS, houseIn, houseWords, isLending, mayLendIn, nodeIn } from './node-items.ts';
 import { notesIn, notesKey, notesWords, scopeIn } from './notes-items.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 import { sendIfAllowed } from '../voices/ports.ts';
@@ -238,10 +238,14 @@ function ofNode(r: Reader, { device, namespace }: NonNullable<ReturnType<typeof 
   if (row === undefined) return null;
   const mac = quote(String(row['name']));
   if (value === null) return [`The Mac ${mac} may no longer help with ${WHAT[namespace]}.`];
+  if (isLending(namespace)) return mayLendIn(value) ? LENDING_WORDS[namespace](mac) : null;
   const house = namespace === 'house' ? houseIn(value) : null;
   return house === null ? null : houseWords(mac, quote(house.name));
 }
-const WHAT = { house: 'the things of a house', files: 'files' } as const;
+const WHAT = {
+  ...{ house: 'the things of a house', files: 'files' },
+  ...{ desk: 'its programs and its screen', shell: 'commands' },
+} as const;
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
 function ofResumed(r: Reader, id: string): string[] | null {

@@ -52,6 +52,17 @@ export interface Listener {
   told(): void;
 }
 
+/** Who asked for the owner at this computer has been helped, or nobody can help there any more. */
+export function helped(t: Tx, computer: ComputerId, state: 'resolved' | 'superseded' = 'resolved'): void {
+  const open = t
+    .prepare(
+      `SELECT id FROM cards WHERE kind = 'screen_help' AND state = 'open' AND json_extract(body, '$.computer') = ?`,
+    )
+    .all([computer]);
+  for (const { id } of open)
+    t.updateCard(String(id), state === 'resolved' ? { state, resolvedBy: null } : { state });
+}
+
 /** One computer with its gate, its pictures and what the owner is told of it. */
 export class Computer {
   readonly id: ComputerId;
@@ -140,7 +151,7 @@ export class Computer {
       if (back !== undefined) paused = undefined;
       for (const run of runs) if (run !== paused) this.#goOn(t, run, back);
       runs = paused === undefined ? [] : [paused];
-      if (before.closed) this.#helped(t);
+      if (before.closed) helped(t, this.id);
     }
     this.#announce(t, state);
     const bot = info?.work?.bot ?? (closed ? before.bot : undefined);
@@ -181,15 +192,6 @@ export class Computer {
       ...{ computer: this.id, name, note: back.note, labels },
       ...(said === '' ? {} : { line: said }),
     });
-  }
-  /** Who asked for the owner has been helped. */
-  #helped(t: Tx): void {
-    const open = t
-      .prepare(
-        `SELECT id FROM cards WHERE kind = 'screen_help' AND state = 'open' AND json_extract(body, '$.computer') = ?`,
-      )
-      .all([this.id]);
-    for (const { id } of open) t.updateCard(String(id), { state: 'resolved', resolvedBy: null });
   }
 
   // -- The runs

@@ -175,7 +175,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
     [
       // They reach a page, an account, a service, the house or the owner's devices.
       ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'push'],
-      ...['house', 'houseRules'],
+      ...['nodes', 'lent', 'house', 'houseRules'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
       ...['calls', 'call-stops'],
       ...['telegram', 'apple-notes', 'slack', 'github-notices'],

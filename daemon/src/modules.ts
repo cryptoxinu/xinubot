@@ -45,6 +45,7 @@ import { modelControlModule } from './model-control/module.ts';
 import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { lentModule } from './lent/module.ts';
 import { nodesModule } from './nodes/module.ts';
 import { houseRulesModule } from './house/rules/module.ts';
 import { moneyModule } from './money/module.ts';
@@ -126,6 +127,8 @@ export const modules = (o: {
   forms?: boolean;
   /** Only a test gives it: whether a further Mac may help, in the place of the switch in `nodes/open.ts`. */
   helpers?: boolean;
+  /** Only a test gives it: whether a bot may work in one, in the place of the switch in `lent/open.ts`. */
+  lent?: boolean;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
@@ -180,7 +183,10 @@ export const modules = (o: {
     ...(o.waits === undefined
       ? [
           {
-            module: nodesModule(o.helpers === undefined ? {} : { isOpen: o.helpers }),
+            module: nodesModule({
+              ...(o.helpers === undefined ? {} : { isOpen: o.helpers }),
+              ...(o.lent === undefined ? {} : { isLent: o.lent }),
+            }),
             whenPaused: true as const,
           },
         ]
@@ -233,6 +239,10 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: outboundModule() }] : []),
     // The bots' computers: who has one, and its picture for the owner (L54). They are looked at and given back in a pause too.
     ...(o.waits === undefined ? [{ module: computersModule(), whenPaused: true as const }] : []),
+    // A further Mac of the owner's that is lent to a bot for one work (R-730). What was lent ends also while paused.
+    ...(o.waits === undefined
+      ? [{ module: lentModule(o.lent === undefined ? {} : { isOpen: o.lent }), whenPaused: true as const }]
+      : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined

@@ -47,6 +47,10 @@ const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
 const OWN_MAC =
   'Look at the programs in the Mac of its own, and bring files into and out of the folder Xinu there';
+const OTHER_MAC =
+  'Work in the one program, the screen or the folder of another Mac of yours that you have lent it for that work';
+const OTHER_MAC_ACTS =
+  'Using another Mac of yours: one sheet for each work, and then again whatever sends, pays, deletes for good, signs in or agrees to something there';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
@@ -211,6 +215,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'computer.programs': OWN_MAC,
   'computer.files': OWN_MAC,
   'computer.stop': OWN_MAC,
+  'other_mac.macs': OTHER_MAC,
+  'other_mac.see': OTHER_MAC,
+  'other_mac.programs': OTHER_MAC,
+  'other_mac.run': OTHER_MAC,
+  'other_mac.job': OTHER_MAC,
+  'other_mac.stop': OTHER_MAC,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,
@@ -271,6 +281,9 @@ const NEVER: Readonly<Record<string, string>> = {
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
   'computer.open': OWN_MAC_ACTS,
   'computer.act': OWN_MAC_ACTS,
+  'other_mac.lend': OTHER_MAC_ACTS,
+  'other_mac.open': OTHER_MAC_ACTS,
+  'other_mac.act': OTHER_MAC_ACTS,
   'errand.fill': SENDS_FORM,
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,

@@ -1,16 +1,25 @@
-import type { NodeCapabilities } from '@xinu/proto';
+import type { NodeCapabilities, NodeLentNow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { epochOf } from '../gateway/meta.ts';
 import type { NodeSocket, SocketHandler } from '../gateway/ports.ts';
 import { CLOSE } from '../gateway/stream.ts';
 import type { Logger } from '../log.ts';
-import { type Namespace, houseIn, nodeKey } from '../policy/node-items.ts';
+import {
+  LENDINGS,
+  type Lending,
+  NAMESPACES,
+  type Namespace,
+  houseIn,
+  isLending,
+  mayLendIn,
+  nodeKey,
+} from '../policy/node-items.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import type { CallContext, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { NodeHouse } from './house.ts';
-import type { Ask, NodeFiles, NodeInfo, Nodes, SignedHome } from './ports.ts';
+import type { Ask, DeskEars, NodeDesks, NodeFiles, NodeInfo, Nodes, SignedHome } from './ports.ts';
 import { NodeSession, offline } from './session.ts';
 
 /** So many further Macs may help at once. */
@@ -20,6 +29,16 @@ export const MOST_NODES = 3;
 const OPERATIONS: Readonly<Record<Namespace, readonly string[]>> = {
   house: ['house_mark', 'house_start', 'house_stop', 'house_say'],
   files: ['file_folders', 'file_list', 'file_find', 'file_read'],
+  desk: [
+    ...['desk_lend', 'desk_end', 'desk_sight', 'desk_programs', 'desk_launch', 'desk_act', 'desk_look'],
+    ...['desk_unlook', 'desk_freeze', 'desk_input', 'desk_release'],
+  ],
+  shell: ['desk_lend', 'desk_end', 'shell_start', 'shell_look', 'shell_stop'],
+};
+/** Until a lane listens nobody looks at anything. */
+const DEAF: DeskEars = {
+  ...{ frame: () => false, held: () => undefined, over: () => undefined },
+  ...{ now: () => null, end: () => Promise.resolve() },
 };
 
 interface Line {
@@ -32,6 +51,8 @@ interface Line {
 export class Registry implements Nodes, SocketHandler {
   readonly isOpen: boolean;
   readonly files: NodeFiles;
+  readonly desks: NodeDesks;
+  #ears: DeskEars = DEAF;
   readonly #clock: Clock;
   readonly #log: () => Logger;
   readonly #store: () => Store;
@@ -40,7 +61,14 @@ export class Registry implements Nodes, SocketHandler {
   readonly #seen = new Map<string, number>();
   readonly #listeners: ((deviceId: string) => void)[] = [];
 
-  constructor(o: { isOpen: boolean; clock: Clock; log: () => Logger; store: () => Store }) {
+  constructor(o: {
+    isOpen: boolean;
+    /** Whether bots may use one of them for a piece of work (R-730). */
+    isLent: boolean;
+    clock: Clock;
+    log: () => Logger;
+    store: () => Store;
+  }) {
     this.isOpen = o.isOpen;
     this.#clock = o.clock;
     this.#log = o.log;
@@ -53,6 +81,32 @@ export class Registry implements Nodes, SocketHandler {
       find: async (mac, p, o) => at(mac).call('node.file_find', p, o),
       read: async (mac, p, o) => at(mac).call('node.file_read', p, o),
     };
+    const each = (is: (what: Lending) => boolean): Record<Lending, boolean> => ({
+      desk: is('desk'),
+      shell: is('shell'),
+    });
+    const isLent = o.isOpen && o.isLent;
+    this.desks = {
+      isOpen: isLent,
+      may: (r, mac) => each((what) => isLent && this.#isThere(r, mac) && this.#isSigned(r, mac, what)),
+      can: (mac) => each((what) => isLent && this.can(mac, what)),
+      call: async (mac, what, m, p, o) => this.#session(mac, what).call(m, p, o),
+      end: async (mac, lend) => {
+        const line = this.#lines.get(mac);
+        if (line === undefined || !LENDINGS.some((what) => line.can?.has(what) === true)) return;
+        await line.session.call('node.desk_end', { lend });
+      },
+      hears: (ears) => {
+        this.#ears = ears;
+      },
+    };
+  }
+  /** What a bot does in that Mac now. */
+  lentNow(mac: string): NodeLentNow | null {
+    return this.#ears.now(mac);
+  }
+  endLent(mac: string): Promise<void> {
+    return this.#ears.end(mac);
   }
 
   onChange(fn: (deviceId: string) => void): void {
@@ -105,6 +159,7 @@ export class Registry implements Nodes, SocketHandler {
   #isSigned(r: Reader, deviceId: string, what: Namespace): boolean {
     if (what === 'house') return this.houseOf(r, deviceId) !== null;
     const value = signedItem(r, 'thing_setting', nodeKey(deviceId, what));
+    if (isLending(what)) return mayLendIn(value);
     return value !== undefined && value !== null;
   }
   #isThere(r: Reader, deviceId: string): boolean {
@@ -166,6 +221,15 @@ export class Registry implements Nodes, SocketHandler {
           if (house.moved(p)) this.changed(deviceId);
           return { ok: true };
         },
+        'node.desk_frame': (p) => ({ wanted: this.#ears.frame(deviceId, p) }),
+        'node.desk_held': (p) => {
+          this.#ears.held(deviceId, p);
+          return { ok: true };
+        },
+        'node.desk_over': (p) => {
+          this.#ears.over(deviceId, p);
+          return { ok: true };
+        },
       },
       onEnd: () => this.#ended(deviceId, line),
     });
@@ -222,5 +286,5 @@ function namespacesIn({ namespaces }: NodeCapabilities): ReadonlySet<Namespace> 
         n.permission !== 'missing' &&
         OPERATIONS[what].every((o) => n.operations.includes(o)),
     );
-  return new Set((['house', 'files'] as const).filter(has));
+  return new Set(NAMESPACES.filter(has));
 }

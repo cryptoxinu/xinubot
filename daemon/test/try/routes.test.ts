@@ -138,6 +138,7 @@ const CLOSED: readonly string[] = [
     'POST /computers/{id}/stop',
     'WS /computer/{id}',
     'GET /nodes',
+    'POST /nodes/{id}/end',
     'GET /house',
     'POST /house/act',
     'POST /house/presence',

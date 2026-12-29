@@ -22,13 +22,22 @@ const LIMITS: Partial<Record<HelperMethod, number>> = {
   // The program of the house starts, and macOS may ask for the local network the first time.
   'node.house_start': 20_000,
   ...{ 'node.file_find': FIND_MS, 'node.file_read': FIND_MS },
+  // A program starts for it, a long text is typed letter by letter, and the end of a command is waited for there.
+  ...{ 'node.desk_lend': 20_000, 'node.desk_launch': 20_000, 'node.desk_act': FIND_MS },
+  'node.shell_look': 20_000,
 };
 /** So long has a Mac to say who it is once its line is open. */
 const HELLO_MS = 10_000;
 
 export type Asked = Extract<
   HelperMethod,
-  'node.hello' | 'node.house_said' | 'node.house_ended' | 'node.house_moved'
+  | 'node.hello'
+  | 'node.house_said'
+  | 'node.house_ended'
+  | 'node.house_moved'
+  | 'node.desk_frame'
+  | 'node.desk_held'
+  | 'node.desk_over'
 >;
 /** What such a Mac may say. There is no other word of it that does anything. */
 export type Heard = { [M in Asked]: (p: HelperParams[M]) => HelperResults[M] };
