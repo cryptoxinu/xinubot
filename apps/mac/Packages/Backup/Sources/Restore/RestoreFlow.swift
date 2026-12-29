@@ -296,7 +296,10 @@ final class RestoreFlow {
       var stop = Stop(
         line: line, mayMove: journal.isBeforePlacing, mayLeave: look.mayBeGivenUp,
         before: parts.aside.before)
-      if let error = journal.error, RestoreTrouble.ofFiles.contains(error) {
+      // On the computer of another person nobody sees here what their files are called.
+      if let error = journal.error, RestoreTrouble.ofFiles.contains(error),
+        !parts.service.installation.isHosted
+      {
         stop.files = parts.files.lost()
       }
       // As it was found last. Another look at the disk follows.

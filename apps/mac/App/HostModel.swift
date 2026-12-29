@@ -33,6 +33,8 @@ final class HostModel {
   @ObservationIgnored private let watch: DaemonWatch
   /// The backups, and a restore.
   @ObservationIgnored let backup: BackupModel
+  /// The copy that the owner of a hosted installation has sent back (R-725).
+  @ObservationIgnored private let ownersCopy: OwnersCopy
   /// An export of the owner that is opened here. It needs nothing of the daemon.
   @ObservationIgnored let exports: ExportFlow
   /// The bot's own Mac.
@@ -46,12 +48,13 @@ final class HostModel {
   @ObservationIgnored private let looks = OneAtATime()
 
   init(
-    core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel,
-    login: LoginStart
+    core: HostCore, watch: DaemonWatch, backup: BackupModel, ownersCopy: OwnersCopy,
+    exports: ExportFlow, mac: OwnMacModel, login: LoginStart
   ) {
     self.core = core
     self.watch = watch
     self.backup = backup
+    self.ownersCopy = ownersCopy
     self.exports = exports
     self.mac = mac
     self.login = login
@@ -88,8 +91,17 @@ final class HostModel {
 
   /// A restore has changed things that the owner reads before Xinu Bot goes on, or before a signature counts again.
   private func followBackup() async {
+    if !isStopped { await ownersCopy.look(isDown: isDown) }
     guard state == .serving else { return }
     await backup.follow(isPaused: isPaused)
+  }
+
+  /// The daemon does not run and will not by itself.
+  private var isDown: Bool {
+    switch state {
+    case .down, .waitsForOwner: true
+    default: false
+    }
   }
 
   private func show(_ view: HostView, _ login: SMAppService.Status) {

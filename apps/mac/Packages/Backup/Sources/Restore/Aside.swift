@@ -96,7 +96,8 @@ public struct Aside: Sendable {
 
   /// Rule 22. The journal is last: without it nothing is restored, and with it everything before was done.
   func begin(
-    _ set: SetName, _ bundle: KeyBundle, _ place: BackupPlace, at now: Date, replaces: Bool
+    _ set: SetName, _ bundle: KeyBundle, _ place: BackupPlace, at now: Date, replaces: Bool,
+    without: [String] = []
   ) throws {
     try settle()
     guard files.look() == .none else {
@@ -119,7 +120,9 @@ public struct Aside: Sendable {
       let minEpoch = try service.prepareRestore(bundle)
       memory.save(place)
       try gate()
-      try files.write(RestoreJournal(set: set.text, minEpoch: minEpoch, startedAt: now.millis))
+      var journal = RestoreJournal(set: set.text, minEpoch: minEpoch, startedAt: now.millis)
+      if !without.isEmpty { journal.without = without }
+      try files.write(journal)
     } catch {
       try? settle()
       throw error

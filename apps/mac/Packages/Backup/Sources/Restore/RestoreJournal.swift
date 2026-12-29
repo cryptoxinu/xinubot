@@ -100,10 +100,17 @@ public struct RestoreFiles: Sendable {
     return (try? JSONDecoder().decode([LostFile].self, from: Data(contentsOf: file))) ?? []
   }
 
-  func write(_ journal: RestoreJournal) throws {
+  func write(_ journal: RestoreJournal) throws { try write(journal, "journal.json") }
+  /// Why the copy of the owner is not in place (R-725). The daemon that starts next reads it, and tells them.
+  func leaveWord(_ why: String) throws { try write(GivenUp(error: why), "given-up.json") }
+  private struct GivenUp: Encodable {
+    var v = 1
+    let error: String
+  }
+  private func write(_ value: some Encodable, _ name: String) throws {
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    try Files.write(JSONEncoder().encode(journal), to: folder.appending(path: "journal.json"))
+    try Files.write(JSONEncoder().encode(value), to: folder.appending(path: name))
   }
 }
 

@@ -257,32 +257,9 @@ public final class UpdateDesk: Sendable {
     take(change)
   }
 
-  /// The body, when an active key of a device that is still here has signed it, for now, and for the first time.
   private func owner(_ signed: OwnerSigned, _ kind: SignedKind) throws -> OwnerBody {
     let now = parts.clock.millis()
-    return try parts.state.change { state in
-      guard let key = try? AuthorityVerifier.key(signed.keyId, state),
-        verifySignature(signed.body, signed.signature, key.pub),
-        case .owner(let body)? = try? parseSignedBody(signed.body, expected: [kind]),
-        let about = Self.common(body), about.deviceId == key.deviceId
-      else { throw PlaceFault.notSigned }
-      let name = "\(signed.keyId) \(about.nonce)"
-      guard about.epoch == state.epoch, state.used[name] == nil else { throw PlaceFault.notSigned }
-      // It is the owner's, and nobody has done wrong.
-      guard about.expiresAt > now else { throw PlaceFault.signatureLate }
-      state.used[name] = .init(
-        expiresAt: about.expiresAt, digest: sha256Hex(signed.body), operation: "update")
-      return body
-    }
-  }
-  private static func common(_ body: OwnerBody) -> (
-    deviceId: String, epoch: Int, expiresAt: Int, nonce: String
-  )? {
-    switch body {
-    case .release(let b): (b.deviceId, b.epoch, b.expiresAt, b.nonce)
-    case .rollback(let b): (b.deviceId, b.epoch, b.expiresAt, b.nonce)
-    default: nil
-    }
+    return try parts.state.change { try $0.take(signed, kind, for: "update", now: now) }
   }
 
   /// The file that the daemon has fetched. It has no other name than its digest, and is no link.

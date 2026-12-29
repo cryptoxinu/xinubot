@@ -10852,9 +10852,9 @@ R-342, point 1.
 6. **Nobody stands at the computer of the operator to press a button.** When the restore stops before it has put the copy in
    place, Xinu Host gives it up by itself, starts what was there before and leaves word why. When it has, Xinu Host takes the new
    epoch by itself, since the owner has signed for exactly this copy. The operator can neither begin nor hold it up from
-   the window, and sees no name and no content.
+   the window, and sees no name and no content. What was there before stays aside until they delete it.
 7. **Afterwards** every earlier device has ended (R-252). The person comes in with a new code at the host and the recovery key and
    signs the notice again. The report of the restore waits for them.
 
-*Tests:* `restore.staging` in `daemon/test/installation/put-back.test.ts`, `hosted_restore` in the packages Backup and HelperCore,
-`put_back` in XinuFeatures.
+*Tests:* `restore.staging` in `daemon/test/installation/put-back.test.ts`, `hosted_restore` in the package Backup, `put_back` in
+XinuFeatures.

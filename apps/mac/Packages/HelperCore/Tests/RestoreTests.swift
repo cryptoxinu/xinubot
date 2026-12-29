@@ -130,6 +130,9 @@ import XinuProtocol
       // Set aside, an "Always" that was signed before could be told once more after a "Never".
       "vaultChosen",
       "lossPagePrinted",
+      // Of a hosted installation: whose record it stands on, the build that its owner agreed to, and their copy that comes
+      // back.
+      "binding", "agreed", "ownersCopy",
     ]
     #expect(parts(HelperState()) == aside.union(stays))
     #expect(aside.isDisjoint(with: stays))
