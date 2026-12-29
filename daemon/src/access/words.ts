@@ -284,7 +284,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.enable': PLANNING,
   'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
-  'mail.leave_list': 'Asking a mailing list to take you off',
+  'mail.leave_list': 'Asking a mailing list to take you off, where you did not order it',
   'slack.react': 'Putting a reaction on a Slack message in your name',
   'slack.delete_own': 'Taking back something you wrote in Slack',
   command_line: 'Reaching outside from a chat that the command line started',

@@ -252,7 +252,7 @@ const NEVER: NeverRow[] = [
   { what: 'system.propose', rule: 'R-154' },
   // Text of an invitation asks for an answer, so each one is the owner's own word.
   { what: 'calendar.respond', rule: 'R-154' },
-  // Text of a mail asks for this too.
+  // Text of a mail asks for this too, so it takes the owner's own order or their tap.
   { what: 'mail.leave_list', rule: 'R-632' },
   // Others see both, and text of a message can ask for them.
   { what: 'slack.react', rule: 'R-154' },
