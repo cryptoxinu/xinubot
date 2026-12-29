@@ -140,8 +140,8 @@ public struct SharePage: View {
           .accessibilityLabel("Reading what you share")
       case .ready: ready
       case .place: place
-      case .saved: farewell("checkmark.circle.fill", Self.saved)
-      case .locked: farewell("lock.circle.fill", Self.locked)
+      case .saved: closing("checkmark.circle.fill", Self.saved)
+      case .locked: closing("lock.circle.fill", Self.locked)
       case .failed(let why): end("exclamationmark.circle", why)
       }
     }
@@ -188,7 +188,7 @@ public struct SharePage: View {
     AccessibilityNotification.Announcement(all).post()
   }
 
-  private func farewell(_ symbol: String, _ words: String) -> some View {
+  private func closing(_ symbol: String, _ words: String) -> some View {
     end(symbol, words)
       .task {
         try? await Task.sleep(for: Self.farewell)
