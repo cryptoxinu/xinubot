@@ -53,11 +53,6 @@ test('tg.send_rules: in the freest mode and with a known person each message wai
   // The service can read the chat, so a code stays here.
   await assert.rejects(tapSend(d, now(x, second), 'Your verification code is 482913.'));
   assert.equal(now(x, second).canSend, 'copy_only');
-  // Neither do health and money leave, whatever the owner has signed before.
-  for (const text of ['I was diagnosed with asthma last week.', 'My salary is going up to 82,000.']) {
-    await assert.rejects(tapSend(d, now(x, second), text));
-    assert.equal(now(x, second).canSend, 'copy_only');
-  }
   // Nobody that has not written can be written to.
   x.next.push(
     call('draft_message', {
@@ -108,7 +103,7 @@ test('tg.send_asks_each: whatever was allowed before, the phone is told that thi
   assert.deepEqual([now(x, card).state, api.taken], ['open', []]);
   const { floor, choices, rules } = await tapSend(d, card);
   assert.ok(floor && choices.every((c) => c === 'once' || c === 'deny'), choices.join());
-  assert.match(JSON.stringify(rules), /always_ask/);
+  assert.match(JSON.stringify(rules), /floor\.telegram/);
 });
 
 test('tg.reply_window_service: the clock of the service decides whether a day is over, and not the one of the Mac', async (t) => {

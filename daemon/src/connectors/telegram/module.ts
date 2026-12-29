@@ -18,6 +18,7 @@ import { changeRow, findRow } from '../../connections/rows.ts';
 import { AccountWork } from '../shared/account-work.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { TELEGRAM, botOf } from './account.ts';
+import { AppOnly } from './app-only.ts';
 import { BotBackend } from './bot/backend.ts';
 import { BotClient } from './bot/client.ts';
 import { telegramGaps } from './bot/gaps.ts';
@@ -121,13 +122,17 @@ export function telegramModule(o: {
       registerTriggerSource('message:telegram', new TelegramSource({ store, telegram }));
       registerDigestGaps(telegramGaps(store));
 
-      const out = new TelegramSender({ clock, store, telegram, mask });
+      const appOnly = new AppOnly();
+      const out = new TelegramSender({ clock, store, telegram, mask, appOnly });
       sender = out;
       registerSender(TELEGRAM, out);
-      registerSendFacts(TELEGRAM, telegramFacts({ store }));
+      registerSendFacts(TELEGRAM, telegramFacts({ store, appOnly }));
       registerSubjectRule('draft_message', 'send', TELEGRAM, telegramSubjects);
       // Each message is the owner's own word, whatever the mode is and whatever was allowed before (rule 7).
-      registerFloor('draft_message', 'send', TELEGRAM, () => [signature('always_ask')]);
+      registerFloor('draft_message', 'send', TELEGRAM, ({ tells }) => [
+        signature('telegram'),
+        ...(tells === undefined ? [] : [signature('health_or_money')]),
+      ]);
       registerThreadSource(TELEGRAM, telegramThreads({ telegram, mask }));
       registerTargetBuilder(TELEGRAM, telegramTargets({ telegram, mask }));
 

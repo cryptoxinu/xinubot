@@ -10723,4 +10723,15 @@ one that a routine or the program began.
     opens for it by a signed list alone, or where they had this very work sign in, and that the owner connected a site is no
     yes for its searches.
 
-*Tests:* `test/policy/their-messages.test.ts`, `test/browser/order-of-sites.test.ts`, `test/errands/ordered.test.ts`.
+**A message in Telegram follows the owner's order too.** This narrows R-104 and rules 7 and S1 of L37.
+
+11. Each send there has the floor `telegram`, on the list of what only a signature answers, and `ownerOrder` answers it. What
+    tells of somebody's health or money, or something that is kept of the owner's own as sensitive, has the floor
+    `health_or_money` beside it. The act states the sentences that tell it, so an order for a message does not cover what the
+    bot has added. By their order it goes. Where nobody can say, it is one question. What they did not order waits on its
+    card, and their own "Send" is the yes.
+12. Codes, keys and sign-in links, whole digests, and what an approval says or its id never go there, whoever orders it: the
+    card has "Copy text" for them.
+
+*Tests:* `test/policy/their-messages.test.ts`, `test/browser/order-of-sites.test.ts`, `test/errands/ordered.test.ts`,
+`test/telegram/ordered.test.ts`, `test/telegram/app-only.test.ts`.

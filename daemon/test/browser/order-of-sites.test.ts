@@ -438,12 +438,45 @@ test('sites.joined: in work that began by itself a login of theirs is one card o
   await own.end();
 });
 
+/** What the tool states of a picture once something from outside was read. */
+const pictureOf = (operation: 'make' | 'change'): Call => ({
+  ...{ tool: 'picture', operation, effect: 'external_effect', target: { picture: operation } },
+  ...{ account: null, risks: [], subject: null, payload: new TextEncoder().encode(`${operation} a picture`) },
+});
+
+test('pictures.order: after a page was read a picture is made on their order in any words, and no other order is one', async (t) => {
+  const { x, model } = await lab(t);
+  const judge = async (words: string, operation: 'make' | 'change', says: Say): Promise<Decision> => {
+    const w = await x.p.atWork({ words, mode: 'ask', proof: OPEN });
+    model.says = says;
+    const d = await x.p.judge(w.ctx, pictureOf(operation), { labels: BOTH });
+    await w.end();
+    return d;
+  };
+  for (const [words, operation] of [
+    ['Create a watercolor of the harbor', 'make'],
+    ['Paint me the lighthouse from that article', 'make'],
+    ['A logo with a fox would be nice, do me one', 'make'],
+    ['Give the second photo a warmer light', 'change'],
+  ] as const)
+    assert.equal((await judge(words, operation, yes)).answer, 'allow', words);
+  for (const [words, operation] of [
+    ['Move the meeting to four', 'change'],
+    ['Fix the typo in the letter', 'change'],
+    ['Change my dentist to Friday', 'change'],
+    ['What does the page say?', 'make'],
+  ] as const) {
+    const d = await judge(words, operation, no);
+    assert.deepEqual([d.answer, d.choices.includes('once')], ['ask', true], words);
+    assert.ok(ruleIds(d).includes('picture.unasked'), words);
+  }
+  const unread = await judge('Create a watercolor of the harbor', 'make', () => null);
+  assert.equal(unread.answer, 'ask', 'where no model answers it is one card');
+});
+
 test('sites.joined: a picture that they order in work that began by itself is made, and without their word it asks', async (t) => {
   const { x, model } = await lab(t);
-  const picture: Call = {
-    ...{ tool: 'picture', operation: 'make', effect: 'external_effect', target: { picture: 'make' } },
-    ...{ account: null, risks: [], subject: null, payload: new TextEncoder().encode('Make a picture') },
-  };
+  const picture = pictureOf('make');
   const wanted = (runId: string): boolean => x.p.read((r) => isWanted(r, runId, NO_LABELS));
   for (const itself of ['automation', 'system'] as const) {
     const w = await beganItself(x, itself);

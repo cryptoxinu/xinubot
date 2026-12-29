@@ -42,6 +42,8 @@ export const FLOOR_CONDITIONS = {
   'floor.new_site': 'This bot has no login of yours at this site yet.',
   'floor.ends_login': 'This ends your login at this site.',
   'floor.text': 'This is a text message.',
+  'floor.telegram': 'This goes out over Telegram, which can read it.',
+  'floor.health_or_money': "This tells of somebody's health or money.",
   'floor.errand': 'This is the last step of an errand on a site.',
   'floor.crossing': 'This would take something from one space to another.',
   'floor.earlier_copy': 'An earlier copy may have gone.',

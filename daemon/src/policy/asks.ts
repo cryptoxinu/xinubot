@@ -19,6 +19,8 @@ export const SIGNATURE_REASONS = [
   ...(['leaves_list'] as const),
   /** Of the owner's logins at sites: one more place where they sign in for a bot, and the end of one (R-713). */
   ...(['new_site', 'ends_login'] as const),
+  /** Of a message in Telegram, and of one there that tells of somebody's health or money (R-713). */
+  ...(['telegram', 'health_or_money'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;
