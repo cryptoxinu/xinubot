@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { FILES, buildBundles, commitAt, releaseFiles } from '../../src/build.ts';
 import { filesIn } from '../../src/host-contents.ts';
 import { ROOT } from '../../src/lib.ts';
@@ -61,22 +61,31 @@ test('build.own_files: each text that a program reads beside itself is in the bu
   );
 });
 
-test('build.commit: a trial that puts the real workflow back has changed nothing, and every other change counts', (t) => {
+/** A checkout with one commit of these files, and what a test does in it. */
+function trialIn(t: TestContext, files: Record<string, string>) {
   const root = scratchDir(t);
-  const [lane, kept] = ['.github/workflows/lane.yml', '.lane-own.yml'];
   const at = (path: string): string => join(root, path);
   const git = (...args: string[]): string => {
     const who = ['-c', 'user.name=T', '-c', 'user.email=t@example.org', '-c', 'commit.gpgsign=false'];
     return execFileSync('git', [...who, ...args], { cwd: root, encoding: 'utf8', env: cleanEnv({}) }).trim();
   };
   git('init', '-q');
-  mkdirSync(dirname(at(lane)), { recursive: true });
-  writeFileSync(at(lane), 'the workflow of the trial\n');
-  writeFileSync(at(kept), 'the real workflow\n');
-  writeFileSync(at('code.ts'), 'one\n');
-  git('add', lane, kept, 'code.ts');
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(at(path)), { recursive: true });
+    writeFileSync(at(path), text);
+  }
+  git('add', ...Object.keys(files));
   git('commit', '-q', '-m', 'a trial');
-  const head = git('rev-parse', 'HEAD');
+  return { root, at, git, head: git('rev-parse', 'HEAD') };
+}
+
+test('build.commit: a trial that puts the real workflow back has changed nothing, and every other change counts', (t) => {
+  const [lane, kept] = ['.github/workflows/lane.yml', '.lane-own.yml'];
+  const { root, at, git, head } = trialIn(t, {
+    [lane]: 'the workflow of the trial\n',
+    [kept]: 'the real workflow\n',
+    'code.ts': 'one\n',
+  });
   assert.equal(commitAt(root), head);
 
   // As the trial does before its first command.
@@ -96,4 +105,45 @@ test('build.commit: a trial that puts the real workflow back has changed nothing
   assert.equal(commitAt(root), 'uncommitted', 'a new file');
   git('add', 'new.ts');
   assert.equal(commitAt(root), 'uncommitted', 'a new file that is staged');
+});
+
+test('build.commit: a trial with a second workflow and a file of its own has changed nothing either', (t) => {
+  const [lane, pushed] = ['.github/workflows/lane.yml', '.github/workflows/pushed.yml'];
+  const [ownLane, ownPushed, scan] = ['.lane-own.yml', '.pushed-own.yml', '.lane-scan.mjs'];
+  const { root, at, git, head } = trialIn(t, {
+    [lane]: 'the workflow of the trial\n',
+    [ownLane]: 'the real workflow\n',
+    [pushed]: 'the look of the trial\n',
+    [ownPushed]: 'the real look\n',
+    [scan]: 'what only the trial reads\n',
+    'code.ts': 'one\n',
+  });
+  // One step after the other: only the whole move is one.
+  renameSync(at(ownLane), at(lane));
+  assert.equal(commitAt(root), 'uncommitted', 'half of the move');
+  renameSync(at(ownPushed), at(pushed));
+  assert.equal(commitAt(root), 'uncommitted', 'its own file is still there');
+  rmSync(at(scan));
+  assert.equal(commitAt(root), head);
+  git('rm', '-q', '--cached', '--ignore-unmatch', ownLane, ownPushed, scan);
+  git('add', '.github/workflows');
+  assert.equal(commitAt(root), head, 'also when it is staged');
+
+  for (const [what, path, text, before] of [
+    ['a changed file', 'code.ts', 'two\n', 'one\n'],
+    ['another look than the kept one', pushed, 'a third look\n', 'the real look\n'],
+  ] as const) {
+    writeFileSync(at(path), text);
+    assert.equal(commitAt(root), 'uncommitted', what);
+    writeFileSync(at(path), before);
+  }
+  assert.equal(commitAt(root), head);
+  writeFileSync(at(scan), 'back again\n');
+  assert.equal(commitAt(root), 'uncommitted', 'its own file is back');
+});
+
+test('build.commit: a file that is gone is a change where no trial has kept a workflow', (t) => {
+  const { root, at } = trialIn(t, { '.lane-scan.mjs': 'one\n', 'code.ts': 'one\n' });
+  rmSync(at('.lane-scan.mjs'));
+  assert.equal(commitAt(root), 'uncommitted');
 });
