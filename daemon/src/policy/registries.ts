@@ -25,6 +25,8 @@ export type FolderPlace = (path: string) => Promise<{
 export type AudienceRule = (target: JsonObject) => Audience | null;
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
+/** What the owner calls the channels and groups of an account, by the handle under which each of them gets a message. */
+export type NamesRule = (r: Reader, account: string) => { handle: string; name: string }[];
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
 /** How often a day anything of this kind may be done at most, whatever a term says (R-157). */
 export type TermLimit = (
@@ -154,6 +156,7 @@ const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
 const groups = new Registry<'groups', ContactGroups>('groups of contacts');
 const calendars = new Registry<'calendar', CalendarSubjectRule>('calendar as a subject');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
+const names = new Registry<AccountKind, NamesRule>('names of the channels');
 type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
 const work = new Registry<'work', WorkRules>('rules of the work');
@@ -318,6 +321,12 @@ export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {
   repliedTo.add(kind, fn);
 }
 export const repliedToRule = (kind: AccountKind): RepliedToRule | undefined => repliedTo.get(kind);
+
+/** By which names the owner knows its channels and groups. One function for each kind of account. */
+export function registerNames(kind: AccountKind, fn: NamesRule): void {
+  names.add(kind, fn);
+}
+export const namesRule = (kind: string): NamesRule | undefined => names.get(kind);
 
 /** What a grant for this operation can name: narrowest first, and none when no grant fits. */
 export function registerSubjectRule(
