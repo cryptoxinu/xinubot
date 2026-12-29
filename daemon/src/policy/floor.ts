@@ -1,3 +1,4 @@
+import { scheduledRepeat } from './text-work.ts';
 import { reasonsIn } from './asks.ts';
 import { ownerZone, dayOf } from '../engine/zone.ts';
 import type { Case } from './case.ts';
@@ -69,7 +70,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
       ...{ actionId: a.actionId ?? null, send: c.send },
     };
     if (reachesTooMany(t, id, c.recipients, now)) add('same_text');
-    copies = earlierCopies(t, id, now);
+    copies = earlierCopies(t, id, now).filter((copy) => !scheduledRepeat(c, copy));
     for (const copy of copies) reasons.add(copy.rule);
   }
 

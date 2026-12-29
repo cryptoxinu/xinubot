@@ -123,7 +123,13 @@ export class InventedTexts {
     if (reading === 'permission_missing') throw new Says('permission_missing');
     if (reading !== 'ok') throw new Says('unsupported', { reason: reading });
   }
-  #chats({ handles, chat, limit }: HelperParams[Of<'chats'>]): { chats: TextChat[] } {
+  legacy = false;
+  #chats({ handles, chat, limit, evidenceAfter }: HelperParams[Of<'chats'>]): HelperResults[Of<'chats'>] {
+    if (evidenceAfter !== undefined) {
+      if (this.legacy) throw new XinuError('invalid_argument', 'unknown parameter');
+      const end = evidenceAfter + limit;
+      return { chats: this.chats.slice(evidenceAfter, end), nextRow: end < this.chats.length ? end : 0 };
+    }
     const wanted = handles === undefined ? null : people(handles).join('\n');
     const chats = this.chats
       .filter((c) => chat === undefined || c.chat === chat)

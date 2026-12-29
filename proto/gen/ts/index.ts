@@ -9315,6 +9315,17 @@ export interface SignedTextWork {
   signature: string;
 }
 
+export interface TextWorkCheck {
+  orderId: string;
+  bodySha256: string;
+  runId: string;
+  actionId: string;
+}
+
+export interface TextWorkStatus {
+  active: boolean;
+}
+
 export interface EndTextWork {
   orderId?: string;
   all: boolean;
@@ -10893,6 +10904,7 @@ export interface HelperParams {
   "vm.file_list": VmAttempt;
   "vm.file_get": VmFileGetParams;
   "vm.file_put": VmFilePutParams;
+  "daemon.text_order": TextWorkCheck;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
@@ -11060,6 +11072,7 @@ export interface HelperResults {
   "vm.file_list": VmFiles;
   "vm.file_get": VmFileWhole;
   "vm.file_put": Done;
+  "daemon.text_order": TextWorkStatus;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;

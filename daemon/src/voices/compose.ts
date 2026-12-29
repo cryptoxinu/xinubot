@@ -54,6 +54,8 @@ export interface ComposeParts extends Omit<WriterParts, 'budget'> {
   metricClaims: () => MetricClaims | null;
 }
 export interface Wish {
+  /** Literal words of a signed scheduled text. Lint them without rewriting. */
+  exact?: string;
   bot: string;
   space: string;
   threadId: string;
@@ -219,8 +221,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       ...(owner === null ? {} : { owner }),
     },
   };
-  const finish = (w: Written) => {
-    const text = repair(clean(w.text), ends);
+  const finish = (w: Omit<Written, 'model'> & { model: { model: string } }) => {
+    const text = q.exact === undefined ? repair(clean(w.text), ends) : clean(q.exact);
     const line = w.subject === undefined ? undefined : { subject: tidySubject(clean(w.subject)) };
     const given: LintInput = { ...input, text, ...line };
     return {
@@ -254,13 +256,16 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     return isOver ? first : await once(true);
   };
 
-  const answer = await write(parts, base, signal);
+  const answer =
+    q.exact === undefined
+      ? await write(parts, base, signal)
+      : { ok: true as const, text: q.exact, missing: [], model: { model: 'owner' } };
   if (!answer.ok) throw new NotWritten(answer.code, answer.why);
   const drafted = finish(answer);
   let last = drafted;
   let revised = false;
   const isClean = drafted.checked.passed;
-  if (!isClean) {
+  if (!isClean && q.exact === undefined) {
     const again = await revision({
       draft: drafted.subject === undefined ? drafted.text : `Subject: ${drafted.subject}\n${drafted.text}`,
       failures: drafted.checked.failures,

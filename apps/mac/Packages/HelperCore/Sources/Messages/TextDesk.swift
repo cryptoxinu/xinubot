@@ -53,7 +53,7 @@ public final class TextDesk: NamespaceHandling {
         try TextWorkLedger.install(fromJSON(SignedTextWork.self, params), in: state, store: store)
         return .object([:])
       }
-      return try jsonValue(await ordered(fromJSON(OrderedTextParams.self, params)))
+      throw HelperFailure(.policyBlocked, "the order cannot be checked")
     case .appleMessagesSend: return try jsonValue(await send(fromJSON(SignedParams.self, params)))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
@@ -111,8 +111,24 @@ public final class TextDesk: NamespaceHandling {
     }
   }
 
-  private func ordered(_ p: OrderedTextParams) async throws -> Receipt {
-    try await proof.sending.inTurn { [self] in
+  /// Ask again inside the send queue. A missed end or a broken channel stops this order alone.
+  func sendOrdered(
+    _ params: JSONValue, check: @escaping @Sendable (TextWorkCheck) async throws -> Bool
+  ) async throws -> JSONValue {
+    guard workEnabled else { throw HelperFailure(.unsupported, "text orders are off") }
+    let p = try fromJSON(OrderedTextParams.self, params)
+    let receipt = try await proof.sending.inTurn { [self] in
+      guard
+        let order = try? JSONDecoder().decode(TextWorkOrder.self, from: Data(p.signed.body.utf8))
+      else {
+        throw HelperFailure(.badSignature, "the signed order cannot be read")
+      }
+      let question = TextWorkCheck(
+        orderId: order.orderId, bodySha256: sha256Hex(p.signed.body), runId: p.runId,
+        actionId: p.actionId)
+      guard (try? await check(question)) == true else {
+        throw HelperFailure(.policyBlocked, "the order is no longer active or cannot be checked")
+      }
       let (text, chat, row) = try beforeItLeaves { () -> (String, String, Int) in
         try isNew(p.actionId, state.now)
         guard let payload = Data(base64Encoded: p.payload) else {
@@ -125,6 +141,7 @@ public final class TextDesk: NamespaceHandling {
       }
       return try await handOver(p.actionId, text, chat, row)
     }
+    return try jsonValue(receipt)
   }
 
   private func handOver(_ action: String, _ text: String, _ chat: String, _ row: Int) async throws

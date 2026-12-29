@@ -8232,6 +8232,17 @@ export interface SignedTextWork {
   signature: string;
 }
 
+export interface TextWorkCheck {
+  orderId: string;
+  bodySha256: string;
+  runId: string;
+  actionId: string;
+}
+
+export interface TextWorkStatus {
+  active: boolean;
+}
+
 export interface EndTextWork {
   orderId?: string;
   all: boolean;
@@ -10550,6 +10561,8 @@ export interface ReceivedTypes {
   "TextWorkDestination": TextWorkDestination;
   "TextWorkOrder": TextWorkOrder;
   "SignedTextWork": SignedTextWork;
+  "TextWorkCheck": TextWorkCheck;
+  "TextWorkStatus": TextWorkStatus;
   "EndTextWork": EndTextWork;
   "OrderedTextParams": OrderedTextParams;
   "TextSentParams": TextSentParams;

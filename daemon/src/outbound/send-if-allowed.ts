@@ -190,7 +190,13 @@ function keptFor(
 /** The routine of this run was made to write to exactly these people. */
 const isOrdered = (r: Reader, d: Draft, runId: string): boolean => {
   const people = recipientsOf(d.target as unknown as SendTarget, []).map(({ handle }) => handle);
-  return isStanding(r, runId, { ...SEND, account: d.accountId, people });
+  const target = d.target as unknown as SendTarget;
+  return isStanding(
+    r,
+    runId,
+    { ...SEND, account: d.accountId, people },
+    target.channel === 'text' ? target.chat : undefined,
+  );
 };
 
 const inTime = <T>(clock: Clock, work: () => Promise<T>, late: () => XinuError): Promise<T> =>

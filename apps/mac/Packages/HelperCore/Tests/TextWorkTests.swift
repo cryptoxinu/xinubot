@@ -24,7 +24,7 @@ import XinuSigning
       binding: 1, chat: samChat, participants: [sam], group: false, purpose: "Report the score",
       exactSha256: sha256Hex("Two"), perRun: 1, perDay: 2, issuedAt: w.now,
       expiresAt: w.now + 120_000,
-      epoch: 7, deviceId: w.phone.id)
+      epoch: 7, deviceId: w.phone.id, timeZone: "America/New_York", exactText: "Two")
   }
   private func sign(_ order: TextWorkOrder) throws -> SignedTextWork {
     let body = try canonicalJson(order)
@@ -38,13 +38,14 @@ import XinuSigning
   }
   private func send(
     _ signed: SignedTextWork, _ action: String, run: String = "one",
-    text: String = "Two", to: JSONObject? = nil, on host: TextDesk? = nil
+    text: String = "Two", to: JSONObject? = nil, on host: TextDesk? = nil,
+    check: @escaping @Sendable (TextWorkCheck) async throws -> Bool = { _ in true }
   ) async throws -> Receipt {
     let p = try w.signed(text, to: to)
     let params = OrderedTextParams(
       signed: signed, runId: run, actionId: action, content: p.content, payload: p.payload)
     return try fromJSON(
-      Receipt.self, await (host ?? desk).handle(.appleMessagesSendOrdered, jsonValue(params)))
+      Receipt.self, await (host ?? desk).sendOrdered(jsonValue(params), check: check))
   }
   @Test func offUnlessEnabled() async throws {
     let signed = try sign(order())
@@ -84,6 +85,7 @@ import XinuSigning
     body.workDigest = sha256Hex(body.purpose)
     body.perDay = 1
     body.exactSha256 = nil
+    body.exactText = nil
     body.expiresAt = w.now + TextDesk.kept
     let signed = try await install(body)
     _ = try await send(signed, "act_1", text: "The score is three.")
@@ -155,5 +157,93 @@ import XinuSigning
     _ = try await install(body)
     _ = try await send(signed, "act_1", to: w.target("planted", [sam, kim]))
     #expect(w.app.taken.withLock { $0.count } == 1)
+  }
+
+  @Test func groupEvidenceIsRequestedAndPaged() throws {
+    w.texts.chat("mine", [sam, kim], group: true)
+    w.texts.run("ALTER TABLE message ADD COLUMN group_action_type INTEGER")
+    w.texts.text(nil, in: "mine", at: w.now)
+    w.texts.run("UPDATE message SET item_type=1, group_action_type=0")
+    let old = try w.store.chats(.init(limit: 200))
+    let wire = try canonicalJson(old)
+    #expect(!wire.contains("ownerWrote"))
+    #expect(!wire.contains("nextRow"))
+    let first = try w.store.chats(.init(limit: 1, evidenceAfter: 0))
+    let page = try w.store.chats(.init(limit: 2, evidenceAfter: #require(first.nextRow)))
+    #expect(page.chats.first?.chat == "mine")
+    #expect(page.chats.first?.ownerWrote == true)
+    #expect(page.nextRow == 0)
+    w.texts.run("UPDATE message SET is_from_me=0")
+    #expect(try w.store.chats(.init(limit: 2, evidenceAfter: 0)).chats.last?.ownerWrote == false)
+  }
+
+  @Test func missedEndAndUnreachableDaemonHoldOnlyThisOrder() async throws {
+    let signed = try await install(order())
+    #expect(
+      await lateCode { try await send(signed, "a", check: { q in q.orderId != "ord_1" }) }
+        == .policyBlocked)
+    #expect(
+      await lateCode { try await send(signed, "b", check: { _ in throw CancellationError() }) }
+        == .policyBlocked)
+    #expect(w.app.taken.withLock { $0.isEmpty })
+    var other = order()
+    other.orderId = "ord_2"
+    other.workId = "other"
+    let valid = try await install(other)
+    _ = try await send(valid, "c", check: { q in q.orderId == "ord_2" && q.actionId == "c" })
+    #expect(w.app.taken.withLock { $0.count } == 1)
+  }
+
+  @Test func clockRollbackDoesNotReopenAnEarlierWindow() async throws {
+    let body = order()
+    let signed = try await install(body)
+    w.host.clock.advance(30)
+    _ = try await send(signed, "a")
+    w.host.clock.advance(-10)
+    #expect(await lateCode { try await send(signed, "b", run: "two") } == .policyBlocked)
+    w.host.clock.advance(11)
+    _ = try await send(signed, "b", run: "two")
+  }
+
+  @Test func localDayAndLifetimeSurviveRollbackAndAnOlderDaemonCopy() async throws {
+    var body = order()
+    body.perDay = 1
+    body.total = 2
+    body.expiresAt = w.now + 5 * TextDesk.kept
+    let original = try await install(body)
+    _ = try await send(original, "a")
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+    let midnight = try #require(
+      calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: w.host.clock.now())))
+    w.host.clock.advance(midnight.timeIntervalSince(w.host.clock.now()) - 1)
+    #expect(await lateCode { try await send(original, "b", run: "two") } == .policyBlocked)
+    w.host.clock.advance(2)
+    _ = try await send(original, "b", run: "two")
+    w.host.clock.advance(-2)
+    #expect(await lateCode { try await send(original, "c", run: "three") } == .policyBlocked)
+    w.host.clock.advance(86401)
+    let state = try StateBox(storage: w.host.storage)
+    let next = TextDesk(
+      state: state, store: w.store, proof: w.proof, mac: w.host.mac, workEnabled: true)
+    _ = try await next.handle(.appleMessagesOrder, jsonValue(original))
+    #expect(
+      await lateCode { try await send(original, "c", run: "three", on: next) } == .policyBlocked)
+    #expect(w.app.taken.withLock { $0.count } == 2)
+  }
+
+  @Test func twoDestinationsDoNotMeanTwoToTheSamePerson() async throws {
+    w.texts.chat("other", [kim])
+    var body = order()
+    body.destinations = [
+      .init(account: body.account, binding: 1, chat: samChat, participants: [sam], group: false),
+      .init(account: body.account, binding: 1, chat: "other", participants: [kim], group: false),
+    ]
+    body.perRun = 2
+    let signed = try await install(body)
+    _ = try await send(signed, "a")
+    #expect(await lateCode { try await send(signed, "b") } == .policyBlocked)
+    _ = try await send(signed, "c", to: w.target("other", [kim]))
+    #expect(w.app.taken.withLock { $0.count } == 2)
   }
 }

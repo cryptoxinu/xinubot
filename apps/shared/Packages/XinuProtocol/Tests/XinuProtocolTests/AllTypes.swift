@@ -1253,6 +1253,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "TextWorkDestination": TextWorkDestination.self,
   "TextWorkOrder": TextWorkOrder.self,
   "SignedTextWork": SignedTextWork.self,
+  "TextWorkCheck": TextWorkCheck.self,
+  "TextWorkStatus": TextWorkStatus.self,
   "EndTextWork": EndTextWork.self,
   "OrderedTextParams": OrderedTextParams.self,
   "TextSentParams": TextSentParams.self,

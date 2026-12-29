@@ -263,6 +263,15 @@ final class HelperSession: Sendable {
       if method == .nearStop { return .object(["ok": .bool(true)]) }
       throw HelperFailure(.unsupported, "\(name) is not in this build")
     }
+    if method == .appleMessagesSendOrdered, let desk = handler as? TextDesk {
+      guard let peer = now.withLock({ $0.peer }) else {
+        throw HelperFailure(.policyBlocked, "the order cannot be checked")
+      }
+      return try await desk.sendOrdered(params) { check in
+        let status: TextWorkStatus = try await peer.call(.daemonTextOrder, check)
+        return status.active
+      }
+    }
     return try await handler.handle(method, params)
   }
 

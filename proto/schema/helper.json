@@ -1274,6 +1274,23 @@
         "signature": { "type": "string", "maxLength": 128 }
       }
     },
+    "TextWorkCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orderId", "bodySha256", "runId", "actionId"],
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "bodySha256": { "type": "string", "maxLength": 64 },
+        "runId": { "type": "string", "maxLength": 128 },
+        "actionId": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "TextWorkStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "properties": { "active": { "type": "boolean" } }
+    },
     "EndTextWork": {
       "type": "object",
       "additionalProperties": false,
@@ -3482,6 +3499,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/VmFilePutParams" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.text_order": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/TextWorkCheck" },
+      "result": { "$ref": "#/$defs/TextWorkStatus" }
     },
     "daemon.status": {
       "from": "helper",

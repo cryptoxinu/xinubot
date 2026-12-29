@@ -128,6 +128,8 @@ them know we wait until May" and "remind her to ask me first" each order one mes
 An act that sets up a routine, a schedule or a reminder is done now, also when what it sets up happens later or only under a condition:
 "every Friday mail Mira the report" and "tell me when the price falls" order the routine, and its \`time\` is "now". The mail or the message
 itself, sent today, is "not_now".
+For scheduled texts compare every destination, the times and the total with the order. If they dictated words, the text act must
+give exactly those words in \`exact\`. If it says \`compose\` instead, or leaves out a requested limit, answer "no".
 
 Copy each quotation letter by letter.`;
 const AGREEING = `

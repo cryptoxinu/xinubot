@@ -14,6 +14,8 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
     var expiresAt: Millis
     var day = -1
     var today = 0
+    var lastUse: Millis?
+    var delivered: Set<String>?
     var runs: [String: Int] = [:]
     var actions: Set<String> = []
   }
@@ -73,20 +75,40 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
       !o.participants.isEmpty, o.participants.allSatisfy({ !$0.isEmpty && normalHandle($0) == $0 }),
       Set(o.participants).count == o.participants.count
     else { throw mismatch }
-    let line = try store.open()
-    guard let chat = try store.chat(line, id: o.chat), chat.isGroup == o.group,
-      Set(chat.members) == Set(o.participants)
+    let places = destinations(o)
+    guard places.first == primary(o), places.count == o.perRun, places.count <= 100,
+      Set(places.map(\.chat)).count == places.count,
+      let zone = o.timeZone, TimeZone(identifier: zone) != nil,
+      o.total.map({ $0 > 0 }) ?? true, o.exactText.map({ sha256Hex($0) }) == o.exactSha256
     else { throw mismatch }
-    if o.group {
-      guard o.participants.count > 1, chat.name?.isEmpty == false,
-        try store.ownerWrote(line, in: chat)
-      else {
+    let line = try store.open()
+    for place in places {
+      guard place.account == o.account, place.binding == o.binding,
+        !place.participants.isEmpty,
+        place.participants.allSatisfy({ !$0.isEmpty && normalHandle($0) == $0 }),
+        Set(place.participants).count == place.participants.count,
+        let chat = try store.chat(line, id: place.chat), chat.isGroup == place.group,
+        Set(chat.members) == Set(place.participants)
+      else { throw mismatch }
+      if place.group {
+        guard place.participants.count > 1, chat.name?.isEmpty == false,
+          try store.ownerWrote(line, in: chat)
+        else { throw mismatch }
+      } else if place.participants.count != 1 {
         throw mismatch
       }
-    } else if o.participants.count != 1 {
-      throw mismatch
     }
     return o
+  }
+
+  private static func primary(_ o: TextWorkOrder) -> TextWorkDestination {
+    .init(
+      account: o.account, binding: o.binding, chat: o.chat, participants: o.participants,
+      group: o.group)
+  }
+
+  private static func destinations(_ o: TextWorkOrder) -> [TextWorkDestination] {
+    o.destinations ?? [primary(o)]
   }
 
   private static func work(_ o: TextWorkOrder) throws -> String {
@@ -116,13 +138,14 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
               && o.expiresAt > prior.expiresAt && book.ended[prior.id] == nil
               && prior.issuedAt > book.brake)
         else { throw blocked }
+        next.lastUse = prior.lastUse
+        next.delivered = prior.delivered
         next.day = prior.day
         next.today = prior.today
         next.runs = prior.runs
         next.actions = prior.actions
       }
       let now = store.clock.millis()
-      book.entries = book.entries.filter { $0.value.expiresAt > now - longest }
       book.ended = book.ended.filter { $0.value >= now - longest }
       book.entries[key] = next
       s.textWork = book
@@ -145,9 +168,11 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
         c.binding == o.binding,
         c.payloadSha256 == hash, o.exactSha256 == nil || o.exactSha256 == hash,
         case .text(let target) = try fromJSON(SendTarget.self, .object(c.target)),
-        target.account == o.account, target.chat == o.chat,
-        target.participants.count == o.participants.count,
-        Set(target.participants) == Set(o.participants)
+        target.account == o.account,
+        let place = destinations(o).first(where: { $0.chat == target.chat }),
+        target.participants.count == place.participants.count,
+        Set(target.participants) == Set(place.participants),
+        let zone = o.timeZone.flatMap({ TimeZone(identifier: $0) })
       else { throw mismatch }
       let now = store.clock.millis()
       let run = sha256Hex(p.runId)
@@ -155,12 +180,22 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
       guard s.textsSent?[p.actionId] == nil, !entry.actions.contains(action) else {
         throw HelperFailure(.conflict, "this text was handed to Messages before")
       }
-      let day = now / TextDesk.kept
+      var calendar = Calendar(identifier: .gregorian)
+      calendar.timeZone = zone
+      let date = Date(timeIntervalSince1970: Double(now) / 1000)
+      let day = Int(calendar.startOfDay(for: date).timeIntervalSince1970)
+      let delivery = sha256Hex(try canonicalJson([p.runId, target.chat]))
       let today = day > entry.day ? 0 : entry.today
-      guard day >= entry.day, today < o.perDay, entry.runs[run, default: 0] < o.perRun,
+      guard now >= (entry.lastUse ?? 0), entry.delivered?.contains(delivery) != true,
+        entry.actions.count < (o.total ?? Int.max), day >= entry.day, today < o.perDay,
+        entry.runs[run, default: 0] < o.perRun,
         o.scope != .once || (entry.actions.isEmpty && p.runId == o.workId)
       else { throw blocked }
       var next = entry
+      next.lastUse = now
+      var delivered = entry.delivered ?? []
+      delivered.insert(delivery)
+      next.delivered = delivered
       next.day = day
       next.today = today + 1
       next.runs[run, default: 0] += 1

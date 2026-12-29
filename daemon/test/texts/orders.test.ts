@@ -139,6 +139,10 @@ test('texts.work: only the originating device can sign the resolved chat, and ta
   await assert.rejects(x.sign({ ...order, perDay: 2 }));
   assert.equal(x.use(), null);
   assert.deepEqual(x.calls, []);
+  x.online(false);
+  await assert.rejects(x.sign(order), /offline/);
+  assert.equal((await x.read())[0]?.state, 'pending');
+  x.online(true);
   assert.deepEqual(await x.sign(order), { active: true });
   assert.equal(x.use()?.runId, x.run);
   assert.equal(x.use({ ...x.target, chat: 'other' }), null);
@@ -155,13 +159,14 @@ test('texts.work: only the originating device can sign the resolved chat, and ta
   assert.deepEqual(await x.read(), []);
   assert.deepEqual(x.calls, [
     'apple.messages.order',
+    'apple.messages.order',
     'apple.messages.send_ordered',
     'apple.messages.end_order',
     'apple.messages.end_order',
   ]);
 });
 
-test('texts.work: a routine keeps its signed day during renewal and a brake ends both', async (t) => {
+async function renewal(t: TestContext) {
   const x = await setup(t);
   TEXT_WORK.open = true;
   const now = x.clock.now();
@@ -201,8 +206,43 @@ test('texts.work: a routine keeps its signed day during renewal and a brake ends
   assert.equal(active?.state, 'active');
   assert.equal(pending?.state, 'pending');
   assert.equal(pending?.ordered, false);
+  assert.equal(pending?.renewal, true);
   assert.equal(rest.length, 0);
   assert.equal(x.use(), null, 'a routine cannot sign an unrelated run');
+  return { x, order, pending: pending.order, now };
+}
+
+test('texts.work: a missed renewal is still signable and expiry is reported exactly once', async (t) => {
+  const { x, pending } = await renewal(t);
+  const notices = () =>
+    x.p.read((r) =>
+      r
+        .prepare(
+          "SELECT body ->> '$.code' AS code FROM cards WHERE kind='notice' AND body ->> '$.code' GLOB 'text_order_expir*' ORDER BY rowid",
+        )
+        .all()
+        .map((row) => row['code']),
+    );
+  assert.deepEqual(notices(), ['text_order_expiring']);
+  await x.clock.advance(DAY + 1);
+  x.p.tx((tx) => {
+    renew(tx, x.clock.now());
+    renew(tx, x.clock.now());
+  });
+  assert.deepEqual(notices(), ['text_order_expiring', 'text_order_expired']);
+  assert.deepEqual(
+    (await x.read()).map((c) => c.state),
+    ['pending'],
+  );
+  assert.deepEqual(await x.sign(pending), { active: true });
+  assert.deepEqual(
+    (await x.read()).map((c) => c.state),
+    ['active'],
+  );
+});
+
+test('texts.work: a routine keeps its signed day during renewal and a brake ends both', async (t) => {
+  const { x, order, now } = await renewal(t);
   x.p.tx((t) => {
     t.prepare("INSERT INTO meta(key,value,created_at) VALUES('paused_by.owner','host',?)").run([now]);
   });

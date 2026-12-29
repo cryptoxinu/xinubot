@@ -45,7 +45,7 @@ export interface TargetBuilder {
     by: { runId: string; stepId: string },
     brief: string,
     verbatim: string[],
-  ): Promise<void>;
+  ): Promise<string | undefined>;
   build(
     account: Account,
     to: Recipient[],

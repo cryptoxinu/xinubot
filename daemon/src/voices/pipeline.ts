@@ -182,6 +182,7 @@ export class Pipeline {
       ...{ brief: a.brief, points: a.points ?? [], verbatim: a.verbatim ?? [] },
       ...(a.subject === undefined ? {} : { subject: a.subject }),
     };
+    let exact: string | undefined;
     if (
       builder.resolved !== undefined &&
       a.intent === 'send_if_allowed' &&
@@ -194,13 +195,15 @@ export class Pipeline {
       )
     ) {
       const early = await builder.build(account, place.recipients, a.subject, thread, place.files);
-      await builder.resolved(early, by, ask.brief, ask.verbatim);
+      exact = await builder.resolved(early, by, ask.brief, ask.verbatim);
+      if (exact !== undefined) ask.verbatim = [exact];
     }
     const written = await this.#written(
       compose(
         this.#p,
         {
           ...{ ...by, key: by.stepId, channel: builder.channel, ask, excerpt, labels },
+          ...(exact === undefined ? {} : { exact }),
           ...{
             recipients,
             resolved: place.resolved,

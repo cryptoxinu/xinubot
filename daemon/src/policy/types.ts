@@ -184,6 +184,8 @@ export interface StandingAct {
 }
 /** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
 export interface StandingOnly {
+  /** One Messages destination. Counts are scheduled occurrences or local days, across the whole plan. */
+  text?: { exact?: string; compose?: boolean; chat?: string; times?: number; days?: number };
   /** The path of the file that starts by itself. */
   startsFile?: string;
   /** The name of the site, without `www.`: where it goes, types or signs in. */

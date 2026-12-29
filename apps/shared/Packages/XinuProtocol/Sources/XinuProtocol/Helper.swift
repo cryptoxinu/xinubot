@@ -2372,6 +2372,28 @@ public struct SignedTextWork: Codable, Sendable, Equatable {
   }
 }
 
+public struct TextWorkCheck: Codable, Sendable, Equatable {
+  public var orderId: String
+  public var bodySha256: String
+  public var runId: String
+  public var actionId: String
+
+  public init(orderId: String, bodySha256: String, runId: String, actionId: String) {
+    self.orderId = orderId
+    self.bodySha256 = bodySha256
+    self.runId = runId
+    self.actionId = actionId
+  }
+}
+
+public struct TextWorkStatus: Codable, Sendable, Equatable {
+  public var active: Bool
+
+  public init(active: Bool) {
+    self.active = active
+  }
+}
+
 public struct EndTextWork: Codable, Sendable, Equatable {
   public var orderId: String?
   public var all: Bool
@@ -4863,6 +4885,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vmFileList = "vm.file_list"
   case vmFileGet = "vm.file_get"
   case vmFilePut = "vm.file_put"
+  case daemonTextOrder = "daemon.text_order"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"

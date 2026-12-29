@@ -422,8 +422,13 @@ export class StoredEffects implements Effects {
       result = { receipt: await withDeadline(e.clock, spec.timeoutMs, work, () => late('the effect')) };
     } catch (error) {
       abort.abort();
-      if (error instanceof EffectNotApplied) result = { notApplied: 'not_applied' };
-      else {
+      if (error instanceof EffectNotApplied) {
+        const reason =
+          a.facts.own?.signedText === true && error.cause instanceof XinuError
+            ? error.cause.code
+            : 'not_applied';
+        result = { notApplied: reason };
+      } else {
         e.log.error('engine.effect', error, { action: a.id });
         result = { unknown: unknownBy(error) };
       }

@@ -41,7 +41,16 @@ test('texts.groups: a name belongs to its chat, and both count after a rename', 
   );
   for (let i = 0; i < 200; i++) texts.chat([LEE]);
   await connector.readGroupNames(a);
-  assert.deepEqual(connector.groupNames(account), [], 'a partial list cannot prove a name is unique');
+  const last = texts.chat([LEE, KIM], { name: 'Choir', ownerWrote: true });
+  await connector.readGroupNames(a);
+  assert.deepEqual(
+    connector.groupNames(account).map((g) => g.handle),
+    [choir.chat, chess.chat, last.chat],
+  );
+  texts.legacy = true;
+  await connector.readGroupNames(a);
+  assert.deepEqual(connector.groupNames(account), [], 'an older Host proves no group names');
+  assert.equal((await connector.chats(a)).length, 200);
 });
 
 test('texts.uncertain: the one chat that is meant is found, or it is refused in words that say what to ask', async (t) => {

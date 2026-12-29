@@ -1,6 +1,9 @@
 import type { SignedTextWork, TextTarget, TextWorkOrder } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { type Reader, epochOf, isPaused, readRun } from '../engine/rows.ts';
+import type { Copy } from './duplicates.ts';
+import type { Case } from './case.ts';
+import { XinuError } from '../errors.ts';
 import { isLockOn } from '../unlock/settings.ts';
 
 // R-734. The app and Host have their own build switches. There is no setting or environment override.
@@ -44,8 +47,13 @@ export function installedText(
     o.bot !== run.bot ||
     o.space !== run.space ||
     o.issuedAt > now ||
-    o.chat !== target.chat ||
-    JSON.stringify(o.participants) !== JSON.stringify(target.participants) ||
+    !(o.destinations ?? [o]).some(
+      (d) =>
+        d.account === target.account &&
+        d.binding === o.binding &&
+        d.chat === target.chat &&
+        JSON.stringify(d.participants) === JSON.stringify(target.participants),
+    ) ||
     (o.scope === 'routine' ? o.workId !== root.automation : root.automation !== undefined) ||
     (o.exactSha256 !== undefined && sha256Hex(payload) !== o.exactSha256)
   )
@@ -54,4 +62,64 @@ export function installedText(
     runId: root.id,
     signed: { body, keyId: String(row['key_id']), signature: String(row['signature']) },
   };
+}
+
+/** A setup problem belongs to the routine, not a fresh request for every draft it would make. */
+export function scheduledText(
+  r: Reader,
+  runId: string,
+  target: TextTarget,
+  now: number,
+): TextWorkOrder | null {
+  if (!TEXT_WORK.open || !isLockOn(r)) return null;
+  const root = readRun(r, readRun(r, runId).rootId);
+  if (!root.automation) return null;
+  const row = r
+    .prepare(
+      `SELECT x.body FROM text_work_runs v
+    JOIN standing_orders s ON s.own_id=v.own_id AND s.digest=v.digest AND s.revoked_at IS NULL
+    LEFT JOIN text_orders x ON x.own_id=v.own_id AND x.revision=v.revision AND x.state='active' AND x.expires_at>?
+    WHERE v.run_id=? AND s.only_this -> '$.text' IS NOT NULL`,
+    )
+    .get([now, root.id]);
+  if (!row) return null;
+  const order = row['body'] === null ? null : (JSON.parse(String(row['body'])) as TextWorkOrder);
+  if (
+    !order ||
+    !installedText(r, runId, target, order.messageId, new TextEncoder().encode(order.exactText ?? ''), now)
+  )
+    throw new XinuError(
+      'policy_blocked',
+      'This scheduled text is outside its active order. Review the setup in Text orders.',
+    );
+  return order;
+}
+
+/** A confirmed text in the same signed plan can be due again. Never discount an
+ * uncertain result, a repeat of the same destination in this firing, or an unrelated copy. */
+export function scheduledRepeat(c: Case, copy: Copy): boolean {
+  if (
+    !TEXT_WORK.open ||
+    c.send?.channel !== 'text' ||
+    c.run.attended ||
+    copy.state !== 'confirmed' ||
+    (copy.rule !== 'dup.recent' && copy.rule !== 'dup.other_target')
+  )
+    return false;
+  const prior = c.t
+    .prepare(
+      `SELECT a.facts ->> '$.own.message' AS message FROM actions a
+    JOIN runs r ON r.id=a.run_id JOIN text_work_runs old ON old.run_id=r.root_id
+    JOIN text_work_runs current ON current.run_id=? AND current.own_id=old.own_id
+      AND current.revision=old.revision AND current.digest=old.digest
+    JOIN occurrences o ON o.run_id=old.run_id JOIN occurrences n ON n.run_id=current.run_id
+    WHERE a.id=? AND a.state='confirmed' AND a.facts ->> '$.own.signedText'=1
+    AND a.account=? AND (o.id<>n.id OR a.target ->> '$.chat'<>?)`,
+    )
+    .get([c.run.rootId, copy.id, c.send.account, c.send.chat]);
+  if (!prior) return false;
+  const order = installedText(c.t, c.run.id, c.send, String(prior['message']), c.a.payload, c.now);
+  if (!order) return false;
+  const signed = JSON.parse(order.signed.body) as TextWorkOrder;
+  return signed.scope === 'routine' && signed.exactSha256 !== undefined;
 }

@@ -86,11 +86,27 @@ export class TextConnector {
   /** The policy reads synchronously. Refresh before judging, never treating a partial list as unique. */
   async readGroupNames(a: Account): Promise<void> {
     this.#groups = undefined;
-    const chats = await this.chats(a);
-    if (chats.length >= MOST_CHATS) return;
-    const names = chats.flatMap(({ chat, name, group, ownerWrote, members }) =>
-      group && members.length > 1 && ownerWrote === true && name?.trim() ? [{ handle: chat, name }] : [],
-    );
+    const names: { handle: string; name: string }[] = [];
+    let evidenceAfter = 0;
+    for (;;) {
+      try {
+        const { chats, nextRow } = await this.ask(a, 'apple.messages.chats', {
+          limit: MOST_CHATS,
+          evidenceAfter,
+        });
+        // An older Host may ignore the extra parameter. Never trust a truncated list.
+        if (nextRow === undefined) return;
+        for (const { chat, name, group, ownerWrote, members } of chats)
+          if (group && members.length > 1 && ownerWrote === true && name?.trim())
+            names.push({ handle: chat, name });
+        if (nextRow === 0) break;
+        if (nextRow <= evidenceAfter) return;
+        evidenceAfter = nextRow;
+      } catch (e) {
+        if (e instanceof XinuError && (e.code === 'invalid_argument' || e.code === 'unsupported')) return;
+        throw e;
+      }
+    }
     this.#groups = { account: a.id, names };
   }
   groupNames(account: string): { handle: string; name: string }[] {

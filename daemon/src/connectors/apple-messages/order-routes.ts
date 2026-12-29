@@ -17,7 +17,8 @@ import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
-import { renew, routines, wake } from './orders.ts';
+import { renew, wake } from './orders.ts';
+import { routines } from './routine-orders.ts';
 
 const gone = (): never => {
   throw new XinuError('not_found', 'no such text order on this device');
@@ -43,6 +44,7 @@ export function listOrders(r: Reader, c: CallContext, now: number): TextWorkList
     )
     .all([c.deviceId, now])
     .map((row): TextWorkCard => ({
+      renewal: row['renewal'] === 1,
       ordered: row['renewal'] === 0 && row['state'] === 'pending' && isLockOn(r) && !isPaused(r),
       order: JSON.parse(String(row['body'])) as TextWorkOrder,
       state: row['state'] as TextWorkCard['state'],
@@ -100,7 +102,7 @@ export function mountOrders(h: Host): void {
     async prepare(q, c) {
       const id = q.params['id'] ?? '';
       const { signed } = q.body;
-      // If the process ends between installing and committing, recovery retires the uncertain install.
+      // Host asks us before spending. A lost install reply can safely retry the identical body.
       h.store.tx((t) => {
         pending(t, c, id, signed, h.clock.now());
         if (
@@ -161,9 +163,8 @@ export function mountOrders(h: Host): void {
 }
 function cancelInstall(h: Host, id: string): void {
   h.store.tx((t) => {
-    t.prepare("UPDATE text_orders SET state='ending' WHERE id=? AND state='pending'").run([id]);
+    t.prepare("UPDATE text_orders SET key_id=NULL WHERE id=? AND state='pending'").run([id]);
   });
-  void retire(h).catch((e: unknown) => h.log.error('texts.retire', e));
 }
 
 export function orderJobs(h: Host, texts: TextConnector) {
@@ -183,9 +184,6 @@ export function orderJobs(h: Host, texts: TextConnector) {
         h.store.tx((t) => {
           const now = h.clock.now();
           renew(t, now);
-          t.prepare(
-            "UPDATE text_orders SET state='ended',body=NULL,signature=NULL WHERE state IN ('pending','active') AND expires_at<=?",
-          ).run([now]);
         });
         await routines(h, texts);
       } while (again);
@@ -196,7 +194,7 @@ export function orderJobs(h: Host, texts: TextConnector) {
   const start = (): (() => void) => {
     if (!TEXT_WORK.open) return () => undefined;
     h.store.tx((t) => {
-      t.prepare("UPDATE text_orders SET state='ending' WHERE state='pending' AND key_id IS NOT NULL").run();
+      t.prepare("UPDATE text_orders SET key_id=NULL WHERE state='pending' AND key_id IS NOT NULL").run();
     });
     const refresh = (): void => {
       void update().catch((e: unknown) => h.log.error('texts.orders', e));

@@ -23,8 +23,8 @@ import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { TextCodes } from './codes.ts';
 import { TextConnector } from './connector.ts';
 import { textDescriptor } from './descriptor.ts';
-import { APPLE_MESSAGES, membersDigest, people } from './members.ts';
-import { TEXT_WORK } from '../../policy/text-work.ts';
+import { APPLE_MESSAGES, isText, membersDigest, people } from './members.ts';
+import { TEXT_WORK, scheduledText } from '../../policy/text-work.ts';
 import { mountOrders, orderJobs } from './order-routes.ts';
 import { resolved } from './orders.ts';
 import { lookForHandoffs } from './seen.ts';
@@ -92,11 +92,16 @@ export function appleMessagesModule(): DaemonModule {
         start = jobs.start;
         registerSystemJob('texts.orders', 'every@1m', jobs.update);
         targets.resolved = async (target, by, brief, verbatim) => {
+          const scheduled = isText(target)
+            ? h.store.readTx((r) => scheduledText(r, by.runId, target, clock.now()))
+            : null;
+          if (scheduled) return scheduled.exactText;
           try {
             await resolved(h, texts, target, by, brief, verbatim);
           } catch (e) {
             h.log.error('texts.offer', e, { run: by.runId });
           }
+          return undefined;
         };
       }
       registerTargetBuilder(APPLE_MESSAGES, targets);

@@ -9,10 +9,11 @@ import { ownerSaid } from '../../policy/owner-said.ts';
 import { TEXT_WORK } from '../../policy/text-work.ts';
 import type { Tx } from '../../store/index.ts';
 import { threadRecord } from '../../store/thread-record.ts';
-import { IN_FORCE } from '../../unlock/ordered-work.ts';
+import { putNotice } from '../../engine/health.ts';
+import { ownerZone } from '../../engine/zone.ts';
 import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
-import { isNew, isText, people } from './members.ts';
+import { isNew, isText } from './members.ts';
 import { textFacts, textSubjects } from './send.ts';
 
 export const DAY = 86_400_000;
@@ -25,7 +26,7 @@ export function wake(t: Tx, message: string): void {
     t.append({ type: 'thread.updated', threadId: String(row['id']), payload: { thread: threadRecord(row) } });
 }
 
-export function offer(t: Tx, o: TextWorkOrder, ownId: string | null, renewal = false): void {
+export function offer(t: Tx, o: TextWorkOrder, ownId: string | null, renewal = false): boolean {
   if (
     !TEXT_WORK.open ||
     !isLockOn(t) ||
@@ -34,27 +35,41 @@ export function offer(t: Tx, o: TextWorkOrder, ownId: string | null, renewal = f
     o.purpose.length > 2048 ||
     o.purpose === ''
   )
-    return;
+    return false;
   const message = t
     .prepare('SELECT thread_id FROM messages WHERE id=? AND device_id=?')
     .get([o.messageId, o.deviceId]);
   if (
     message === undefined ||
-    [o.purpose, o.chat, ...o.participants].some(
-      (value) => t.clean(value, String(message['thread_id'])) !== value,
-    )
+    [
+      o.purpose,
+      o.chat,
+      ...o.participants,
+      o.exactText ?? '',
+      o.schedule ?? '',
+      ...(o.destinations ?? []).flatMap((d) => [d.chat, ...d.participants]),
+    ].some((value) => t.clean(value, String(message['thread_id'])) !== value)
   )
-    return;
+    return false;
   const work = sha256Hex(canonicalJson([o.bot, o.space, o.scope, o.workId, ownId, o.revision]));
   const previous = t
-    .prepare('SELECT state, expires_at FROM text_orders WHERE work=? ORDER BY created_at DESC LIMIT 1')
+    .prepare(
+      'SELECT state, renewal, expires_at FROM text_orders WHERE work=? ORDER BY created_at DESC LIMIT 1',
+    )
     .get([work]);
   if (
     renewal
-      ? previous?.['state'] !== 'active' || Number(previous['expires_at']) > o.issuedAt + DAY
+      ? previous === undefined ||
+        (previous['state'] !== 'active' &&
+          !(
+            previous['state'] === 'pending' &&
+            previous['renewal'] === 1 &&
+            Number(previous['expires_at']) <= o.issuedAt
+          )) ||
+        Number(previous['expires_at']) > o.issuedAt + DAY
       : previous !== undefined
   )
-    return;
+    return false;
   t.prepare(
     `INSERT INTO text_orders(id,work,own_id,revision,account,space,device_id,message_id,body,state,renewal,expires_at,created_at)
     VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?)`,
@@ -73,6 +88,7 @@ export function offer(t: Tx, o: TextWorkOrder, ownId: string | null, renewal = f
     o.issuedAt,
   ]);
   wake(t, o.messageId);
+  return true;
 }
 
 /** Ask the shared reader as soon as a real chat is known. It makes no decision about the final payload. */
@@ -149,93 +165,56 @@ export async function resolved(
         participants: target.participants,
         chat: target.chat,
         group: facts.textGroup === true,
+        destinations: [
+          {
+            account: account.id,
+            binding: account.binding,
+            chat: target.chat,
+            participants: target.participants,
+            group: facts.textGroup === true,
+          },
+        ],
+        timeZone: ownerZone(t),
+        total: 1,
         perRun: 1,
         perDay: 1,
         issuedAt: said.at,
         expiresAt: said.at + DAY,
-        ...(exact === undefined ? {} : { exactSha256: sha256Hex(exact) }),
+        ...(exact === undefined ? {} : { exactText: exact, exactSha256: sha256Hex(exact) }),
       },
       null,
     );
   });
 }
 
-// A standing right with only individual handles does not prove the owner named a particular group.
-const ROUTINES = `SELECT a.bot,a.slug,a.space,a.own_id,a.approved_version,a.approved_digest,s.people,s.message_id,s.account,
-  (SELECT run_id FROM messages WHERE id=s.message_id) AS run_id,d.id AS device_id FROM ${IN_FORCE} AND a.enabled=1 AND a.approved_version=a.version AND k.state='active'
-  AND EXISTS(SELECT 1 FROM messages m WHERE m.id=s.message_id AND m.run_id IS NOT NULL)
-  AND d.state='enrolled' AND d.is_owners=1 AND s.tool='draft_message' AND s.operation='send'
-  AND EXISTS (SELECT 1 FROM accounts ac WHERE ac.id=s.account AND ac.kind='apple_messages' AND ac.space=a.space)
-  AND NOT EXISTS (SELECT 1 FROM text_orders x WHERE x.own_id=a.own_id AND x.revision=a.approved_version)
-  AND (SELECT count(*) FROM standing_orders z WHERE z.own_id=s.own_id AND z.revoked_at IS NULL AND z.tool=s.tool AND z.operation=s.operation)=1`;
-
-export async function routines(h: Host, texts: TextConnector): Promise<void> {
-  const { store, clock } = h;
-  const rows = store.readTx((r) => (isLockOn(r) && !isPaused(r) ? r.prepare(ROUTINES).all() : []));
-  for (const row of rows) {
-    const handles = people(JSON.parse(String(row['people'])) as string[]);
-    if (handles.length !== 1) continue;
-    const account = texts.row(String(row['account']), String(row['space']));
-    const [chat, ...others] = await texts.with(account, handles);
-    if (chat === undefined || others.length !== 0 || chat.group) continue;
-    store.tx((t) => {
-      const now = clock.now();
-      const current = t
-        .prepare(ROUTINES + ' AND a.own_id=? AND s.message_id=? AND a.approved_digest=?')
-        .get([String(row['own_id']), String(row['message_id']), String(row['approved_digest'])]);
-      if (current === undefined || current['people'] !== row['people'] || current['account'] !== account.id)
-        return;
-      const setup = readRun(t, String(row['run_id']));
-      const said = ownerSaid(t, setup, now)?.find(
-        (m) =>
-          m.id === row['message_id'] && m.deviceId === row['device_id'] && m.isHere && m.isProved && !m.isCut,
-      );
-      if (said === undefined) return;
-      offer(
-        t,
-        {
-          v: 1,
-          kind: 'text_work',
-          orderId: randomUUID(),
-          scope: 'routine',
-          workId: String(row['slug']),
-          revision: Number(row['approved_version']),
-          workDigest: String(row['approved_digest']),
-          messageId: said.id,
-          purpose: said.text,
-          bot: String(row['bot']),
-          space: account.space,
-          deviceId: said.deviceId,
-          epoch: epochOf(t),
-          account: account.id,
-          binding: account.binding,
-          participants: handles,
-          chat: chat.chat,
-          group: false,
-          perRun: 1,
-          perDay: 1,
-          issuedAt: now,
-          expiresAt: now + 180 * DAY,
-        },
-        String(row['own_id']),
-      );
-    });
-  }
-}
-
 export function renew(t: Tx, now: number): void {
-  for (const row of t
+  const due = t
     .prepare(
-      `SELECT * FROM text_orders WHERE state='active' AND own_id IS NOT NULL AND expires_at<=?
-    AND NOT EXISTS(SELECT 1 FROM text_orders p WHERE p.work=text_orders.work AND p.state='pending')`,
+      `SELECT x.*,m.thread_id FROM text_orders x JOIN messages m ON m.id=x.message_id
+      WHERE x.own_id IS NOT NULL AND ((x.state='active' AND x.expires_at<=?1)
+        OR (x.state='pending' AND x.renewal=1 AND x.expires_at<=?2))`,
     )
-    .all([now + DAY])) {
+    .all([now + DAY, now]);
+  for (const row of due) {
     const order = JSON.parse(String(row['body'])) as TextWorkOrder;
-    offer(
+    const offered = offer(
       t,
       { ...order, orderId: randomUUID(), issuedAt: now, expiresAt: now + 180 * DAY },
       String(row['own_id']),
       true,
     );
+    if (row['state'] !== 'active') continue;
+    const ended = order.expiresAt <= now;
+    if (ended || offered)
+      putNotice(t, {
+        threadId: String(row['thread_id']),
+        code: ended ? 'text_order_expired' : 'text_order_expiring',
+        text: ended
+          ? 'Your scheduled text order ended. Open Text orders and sign the renewal to start again.'
+          : 'Your scheduled text order ends within a day. Open Text orders and sign the renewal to keep sending.',
+      });
   }
+  t.prepare(
+    "UPDATE text_orders SET state='ended',body=NULL,signature=NULL WHERE state IN ('pending','active') AND expires_at<=?",
+  ).run([now]);
 }

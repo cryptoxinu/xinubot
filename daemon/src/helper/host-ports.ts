@@ -1,4 +1,8 @@
 import type { DeviceEnrolParams, HealthComponent, HealthResult, Json } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { isPaused } from '../engine/rows.ts';
+import { TEXT_WORK } from '../policy/text-work.ts';
+import { isLockOn } from '../unlock/settings.ts';
 import { keyIdOf } from '@xinu/proto/keys';
 import { HealthReports, isPartOf } from '../engine/health.ts';
 import type { HostProbe } from '../engine/types.ts';
@@ -405,6 +409,28 @@ function answer(
     if (port === null) throw new XinuError('unsupported', `this build has no ${k} yet`);
     return port;
   };
+  client.handle('daemon.text_order', ({ orderId, bodySha256, runId, actionId }) => {
+    const active =
+      TEXT_WORK.open &&
+      h.store.readTx((r) => {
+        if (!isLockOn(r) || isPaused(r)) return false;
+        const row = r
+          .prepare(
+            `SELECT x.body FROM text_orders x JOIN actions a ON a.id=?
+        JOIN runs u ON u.id=a.run_id JOIN runs root ON root.id=u.root_id
+        LEFT JOIN text_work_runs v ON v.run_id=root.id
+        LEFT JOIN occurrences fire ON fire.id=root.occurrence_id AND fire.run_id=root.id
+        WHERE x.id=? AND x.state='active' AND x.expires_at>? AND root.id=?
+        AND a.state='dispatched' AND a.facts ->> '$.own.signedText'=1
+        AND a.facts ->> '$.own.message'=x.message_id AND a.account=x.account
+        AND ((x.own_id IS NULL AND x.body ->> '$.workId'=root.id)
+          OR (fire.id IS NOT NULL AND v.own_id=x.own_id AND v.revision=x.revision AND v.digest=x.body ->> '$.workDigest'))`,
+          )
+          .get([actionId, orderId, h.clock.now(), runId]);
+        return row !== undefined && sha256Hex(String(row['body'])) === bodySha256;
+      });
+    return { active };
+  });
   client.handle('daemon.status', () => {
     const port = o.port();
     const { epoch } = h.store.head();
