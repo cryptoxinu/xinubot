@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
+import { putMeta } from '../../../src/backup/claim.ts';
+import { type Tx, openOf } from '../../../src/store/index.ts';
 
 const FOLDER = join(import.meta.dirname, '../../../src/store/migrations');
 
@@ -13,30 +15,32 @@ export function callsOf0110(): string {
 }
 
 /** Takes 0292 back out of a home, so that it is one of before. A row that needs 0292 stops it. */
-export function without0292(database: string): void {
-  const db = new DatabaseSync(database, { timeout: 5_000 });
-  try {
-    db.exec(`BEGIN IMMEDIATE;
-      CREATE TEMP TABLE kept AS SELECT * FROM calls;
-      DROP TABLE calls;
-      ${callsOf0110()}
-      INSERT INTO calls SELECT * FROM kept;
-      DROP TABLE temp.kept;
-      DELETE FROM meta WHERE key = 'migration:292';
-      UPDATE meta SET value = (SELECT max(CAST(substr(key, 11) AS INTEGER)) FROM meta WHERE key LIKE 'migration:%')
-      WHERE key = 'schema_version';
-      COMMIT`);
-  } finally {
-    db.close();
-  }
+export function without0292(t: Tx): void {
+  const { db } = openOf(t);
+  const guard = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'meta_no_delete'").get()?.['sql'];
+  if (typeof guard !== 'string') throw new Error('nothing keeps the list of the migrations');
+  db.exec(`CREATE TEMP TABLE kept AS SELECT * FROM calls;
+    DROP TABLE calls;
+    ${callsOf0110()}
+    INSERT INTO calls SELECT * FROM kept;
+    DROP TABLE temp.kept;
+    DROP TRIGGER meta_no_delete;`);
+  putMeta(t, 'migration:292', null, 1);
+  db.exec(guard);
 }
 
+interface CallOfBefore {
+  thread: string;
+  state: string;
+  outcome: string | null;
+  dialled: boolean;
+}
 /** One call with every column filled. `n` sets it apart from the others. */
-export function putCall(
-  db: DatabaseSync,
-  n: number,
-  o: { thread: string; state: string; outcome: string | null; dialled: boolean },
-): string {
+export function putCall(db: DatabaseSync, n: number, o: CallOfBefore): void {
+  const { sql, values } = callOf(n, o);
+  db.prepare(sql).run(...values);
+}
+export function callOf(n: number, o: CallOfBefore): { sql: string; values: (string | number | null)[] } {
   const id = `act_${String(n).padStart(26, '0')}`;
   const row = {
     ...{ action_id: id, space: 'personal', bot: 'main', run_id: `run_${n}`, thread_id: o.thread },
@@ -53,8 +57,6 @@ export function putCall(
     },
   };
   const names = Object.keys(row);
-  db.prepare(`INSERT INTO calls (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(
-    ...Object.values(row),
-  );
-  return id;
+  const sql = `INSERT INTO calls (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`;
+  return { sql, values: Object.values(row) };
 }

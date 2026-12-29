@@ -105,8 +105,9 @@ test('calls.migration: a home of before opens with every card where it was, of e
 
 test('calls.migration_late: a home that has every later migration and not this one gets it, and keeps its cards', (t) => {
   const shipped = shippedMigrations();
-  const others = shipped.filter((m) => !m.name.endsWith('_calls.sql'));
-  assert.equal(others.length, shipped.length - 1);
+  // What changes the table of the calls comes after it, in this home too.
+  const others = shipped.filter((m) => !m.name.endsWith('_calls.sql') && m.version !== 292);
+  assert.equal(others.length, shipped.length - 2);
   assert.ok((others.at(-1)?.version ?? 0) > 110, 'one of a higher number has run already');
   const old = tempStore(t, { migrations: others });
   const thread = old.thread();

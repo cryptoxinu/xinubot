@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { openDataDir } from '../../src/store/datadir.ts';
+import { openOf } from '../../src/store/index.ts';
 import { finds, plays, says } from '../kept/talk.ts';
+import { backupLab } from '../support/backup-lab.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
-import { newMac } from '../support/new-mac.ts';
+import { newMac, step3 } from '../support/new-mac.ts';
+import { tempStore } from '../support/temp-store.ts';
 import { onNewMac, pairAgain, resume, usedDaemon } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
-import { putCall, without0292 } from './support/before-0292.ts';
+import { callOf, without0292 } from './support/before-0292.ts';
 import { SERVICE, VOICE, startLine } from './support/fake-line.ts';
 import { HOST, ORDER, PATH, page, signLine, wish } from './support/office.ts';
 
@@ -80,25 +82,38 @@ test('call.stop_restored: a wish that is younger than the backup is kept, and a 
 test('calls.restored_from_before: a set of a home that had not the two new ends yet is put back with its calls', async (t) => {
   const CALLS = 'SELECT * FROM calls ORDER BY action_id';
   const HAD = "SELECT key FROM meta WHERE key = 'migration:292'";
-  let before: unknown[] = [];
-  const { key, disk, set } = await usedDaemon(t, {
-    async before(d) {
-      const thread = await d.thread();
-      const db = new DatabaseSync(join(d.root, 'xinu.db'), { timeout: 5_000 });
-      putCall(db, 1, { thread, state: 'done', outcome: 'done', dialled: true });
-      putCall(db, 2, { thread, state: 'failed', outcome: 'busy', dialled: true });
-      db.close();
-      without0292(join(d.root, 'xinu.db'));
-      assert.deepEqual(d.rows(HAD), []);
-      before = d.rows(CALLS);
-      assert.equal(before.length, 2);
-    },
+  const lab = await backupLab(t);
+  const thread = lab.store.readTx((r) => String(r.prepare('SELECT id FROM threads').get()?.['id']));
+  const before = lab.store.tx((tx) => {
+    const { db } = openOf(tx);
+    for (const [n, state, outcome] of [
+      [1, 'done', 'done'],
+      [2, 'failed', 'busy'],
+    ] as const) {
+      const { sql, values } = callOf(n, { thread, state, outcome, dialled: true });
+      db.prepare(sql).run(values);
+    }
+    without0292(tx);
+    assert.equal(db.prepare(HAD).get(), undefined);
+    assert.throws(() => db.exec("UPDATE calls SET outcome = 'voicemail'"), /CHECK/);
+    return db.prepare(CALLS).all();
   });
-  const d = await onNewMac(t, newMac(t, { disk, key, set }), []);
-  assert.equal(d.rows(HAD).length, 1);
-  assert.deepEqual(d.rows(CALLS), before);
-  const db = new DatabaseSync(join(d.root, 'xinu.db'), { timeout: 5_000 });
-  t.after(() => db.close());
-  assert.throws(() => db.exec('UPDATE calls SET dialling_at = NULL'), /was dialled/);
-  db.exec("UPDATE calls SET outcome = 'voicemail' WHERE outcome = 'busy'");
+  assert.equal(before.length, 2);
+  await lab.runner.run('nightly');
+
+  const mac = newMac(t, { disk: lab.to.root, key: lab.key, set: lab.sets()[0] ?? '' });
+  await step3(mac);
+  assert.equal(mac.files.journal()?.step, 'placed');
+  tempStore(t, { dir: openDataDir(mac.root) }).raw((db) => {
+    assert.ok(db.prepare(HAD).get());
+    assert.deepEqual(
+      db
+        .prepare(CALLS)
+        .all()
+        .map((r) => ({ ...r })),
+      before.map((r) => ({ ...r })),
+    );
+    assert.throws(() => db.exec('UPDATE calls SET dialling_at = NULL'), /was dialled/);
+    db.exec("UPDATE calls SET outcome = 'voicemail' WHERE outcome = 'busy'");
+  });
 });

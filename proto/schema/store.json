@@ -3234,10 +3234,10 @@
           "optional": true,
           "mark": "metadata"
         },
-        "waits": { "type": "integer", "mark": "metadata" },
+        "waits": { "type": "flag", "mark": "metadata" },
         "agreed": { "type": "json", "mark": "content" },
         "left_open": { "type": "json", "mark": "content" },
-        "is_kept": { "type": "integer", "mark": "metadata" },
+        "is_kept": { "type": "flag", "mark": "metadata" },
         "costs": { "type": "json", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -3309,7 +3309,7 @@
         "most_micro": { "type": "integer", "mark": "metadata" },
         "seconds": { "type": "integer", "optional": true, "mark": "metadata" },
         "cost_micro": { "type": "integer", "optional": true, "mark": "metadata" },
-        "is_cut": { "type": "integer", "mark": "metadata" },
+        "is_cut": { "type": "flag", "mark": "metadata" },
         "note": { "type": "text", "optional": true, "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
