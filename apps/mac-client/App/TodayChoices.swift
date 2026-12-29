@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCompat
 
@@ -66,7 +67,10 @@ struct TodayChoices: View {
         day.start = maps ? start : ""
         dismiss()
       }.keyboardShortcut(.defaultAction)
-    }.formStyle(.grouped).frame(minWidth: 440, minHeight: 470).onAppear {
+    }
+    .formStyle(.grouped)
+    .frame(minWidth: Size.Mac.dayChoices.width, minHeight: Size.Mac.dayChoices.height)
+    .onAppear {
       selected = day.selected
       preferred = day.preferred ?? ""
       start = day.start

@@ -15,6 +15,8 @@ public final class LineChannel: Sendable {
   public let lines: AsyncStream<Data>
 
   private let descriptor: Int32
+  /// The system refuses the option where the other side has already gone. A write there would end this whole program.
+  private let isQuiet: Bool
   private let longest: Int
   private let end = Mutex<End?>(nil)
   private let queued = Mutex(0)
@@ -25,7 +27,9 @@ public final class LineChannel: Sendable {
     self.descriptor = descriptor
     self.longest = longest
     var on: Int32 = 1
-    setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    isQuiet =
+      setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+      == 0
     let (lines, sink) = AsyncStream.makeStream(
       of: Data.self, bufferingPolicy: .bufferingOldest(Self.maxLines))
     self.lines = lines
@@ -64,6 +68,7 @@ public final class LineChannel: Sendable {
     writer.async { [self] in
       defer { queued.withLock { $0 -= line.count } }
       guard ended == nil else { return }
+      guard isQuiet else { return close(.exit) }
       var rest = line
       rest.append(10)
       var first = true
