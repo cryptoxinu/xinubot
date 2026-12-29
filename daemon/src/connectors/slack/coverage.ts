@@ -46,6 +46,18 @@ export function after(known: Coverage | undefined, done: readonly Outcome[], now
   const gaps = done.flatMap((d) => d.gaps).filter((g) => compareTs(g.untilTs, oldest) > 0);
   return { covered, gaps };
 }
+/** What was read and could not be told after all is a hole again, so that the next look reads it. */
+export function untold({ covered, gaps }: Coverage, read: readonly Range[]): Coverage {
+  const without = (r: Range, hole: Range): Range[] =>
+    [
+      { afterTs: r.afterTs, untilTs: compareTs(hole.afterTs, r.untilTs) < 0 ? hole.afterTs : r.untilTs },
+      { afterTs: newestOf(hole.untilTs, r.afterTs), untilTs: r.untilTs },
+    ].filter((x) => compareTs(x.afterTs, x.untilTs) < 0);
+  return {
+    covered: read.reduce<Range[]>((all, hole) => joined(all.flatMap((r) => without(r, hole))), covered),
+    gaps: [...gaps, ...read.map((r) => ({ ...r, why: 'limit' as const }))],
+  };
+}
 function joined(all: readonly Range[]): Range[] {
   const out: Range[] = [];
   for (const r of all.toSorted((a, b) => compareTs(a.afterTs, b.afterTs))) {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, PrepareAnswer } from '@xinu/proto';
+import { slackConversationKey } from '../../src/policy/slack-items.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { signed } from '../support/engine-start.ts';
-import { DANA } from '../support/fake-slack/index.ts';
+import { DANA, OWNER } from '../support/fake-slack/index.ts';
 import { until } from '../support/model-lab.ts';
 import { UNDO_MS, WROTE, call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
 import { randomFrom } from '../support/temp-store.ts';
@@ -186,3 +187,27 @@ test('slack.partial_post: a split or truncated response remains unconfirmed and 
   await x.d.waited(HOUR);
   assert.equal(x.there.writes().length, 2);
 });
+
+for (const [who, minutes, ends] of [
+  [OWNER, 60, true],
+  [DANA, 60, false],
+  // The clocks of Slack and of this Mac can differ by so much.
+  [OWNER, 2, false],
+] as const) {
+  const what = `${who === OWNER ? 'the owner' : 'somebody else'} who came in ${minutes} minutes after the yes`;
+  test(`slack.unseen_rejoin: ${what} ${ends ? 'has to say it again' : 'changes nothing'}`, async (t) => {
+    const x = await slackDaemon(t);
+    const { d, there } = x;
+    const post = there.say('C0TEAM', DANA, 'Where is the key?');
+    await x.sign({ in: 'C0TEAM' }, 'write');
+    const at = d.host.clock.now() + minutes * 60_000;
+    await d.waited(2 * HOUR);
+    // Nobody has looked while they were away. Slack says only that somebody has come in.
+    there.say('C0TEAM', who, 'has joined the channel', { at, subtype: 'channel_join' });
+    const { facts } = await x.draft('C0TEAM', { ts: post.ts });
+    assert.equal(facts?.some((f) => f.kind === 'first_post') === true, ends);
+    const key = slackConversationKey(x.account, 'C0TEAM');
+    const inForce = d.rows("SELECT id FROM policy_items WHERE key = ? AND state = 'in_force'", key);
+    assert.equal(inForce.length, ends ? 0 : 1);
+  });
+}
