@@ -6,6 +6,7 @@ import { membersDigest } from '../../src/connectors/apple-messages/members.ts';
 import { setupNotice } from '../../src/connectors/apple-messages/order-notices.ts';
 import { mountOrders, orderJobs } from '../../src/connectors/apple-messages/order-routes.ts';
 import { DAY, offer, renew, resolved } from '../../src/connectors/apple-messages/orders.ts';
+import { renewalEnd } from '../../src/connectors/apple-messages/routine-orders.ts';
 import { TextSender } from '../../src/connectors/apple-messages/send.ts';
 import type { Action } from '../../src/engine/types.ts';
 import { levelOf } from '../../src/gateway/push/gate.ts';
@@ -15,6 +16,7 @@ import { TEXT_WORK, installedText } from '../../src/policy/text-work.ts';
 import { registeringAs } from '../../src/registry.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { send as fixtureSend } from '../fakes/fixture-tools.ts';
+import { automation } from '../support/automations.ts';
 import { onEnd } from '../support/on-end.ts';
 import { textParts } from '../support/text-parts.ts';
 
@@ -273,7 +275,7 @@ test('texts.work: repeated setup failures offer one push and open routines until
   assert.equal(notices()[0]?.['state'], 'resolved');
 });
 
-async function expiring(t: TestContext, days: number) {
+async function expiring(t: TestContext, days: number, total?: number) {
   const x = await setup(t);
   TEXT_WORK.open = true;
   const now = x.clock.now();
@@ -298,6 +300,8 @@ async function expiring(t: TestContext, days: number) {
     group: false,
     perRun: 1,
     perDay: 1,
+    timeZone: 'America/New_York',
+    ...(total === undefined ? {} : { total }),
     issuedAt: now - (days - 1) * DAY,
     expiresAt: now + DAY,
   };
@@ -326,6 +330,47 @@ test('texts.work: unused sends cannot carry a three-day order into day four', as
     x.p.read((r) => r.prepare('SELECT 1 FROM text_orders WHERE renewal=1').get()),
     undefined,
   );
+});
+
+test('texts.work: one renewal ends on day 200 measured from the first local firing', async (t) => {
+  const { x, order, now } = await expiring(t, 180, 200);
+  const plan = automation({
+    slug: order.workId,
+    prompt: 'Send the score.',
+    tools: ['draft_message'],
+    acts: [
+      {
+        tool: 'draft_message',
+        operation: 'send',
+        account: order.account,
+        to: [handle],
+        text: { compose: true, days: 200 },
+      },
+    ],
+  });
+  const host = { port: () => ({ view: () => ({ read: () => JSON.stringify(plan) }) }) } as unknown as Host;
+  const local = Temporal.Instant.fromEpochMilliseconds(order.issuedAt).toZonedDateTimeISO('America/New_York');
+  const end = local.add({ days: local.hour >= 9 ? 201 : 200 }).startOfDay().epochMilliseconds;
+  x.p.tx((tx) => {
+    const through = (o: TextWorkOrder) => renewalEnd(host, tx, o);
+    renew(tx, now, through);
+    renew(tx, now, through);
+  });
+  const pending = (await x.read()).filter((c) => c.renewal);
+  assert.equal(pending.length, 1);
+  const next = pending[0]?.order;
+  assert.ok(next);
+  assert.equal(next.expiresAt, end);
+  assert.equal(next.total, 200);
+  await x.sign(next);
+  assert.equal(
+    x.p.tx((tx) => renewalEnd(host, tx, next)),
+    end,
+  );
+  x.p.tx((tx) => {
+    renew(tx, end, (o) => renewalEnd(host, tx, o));
+  });
+  assert.deepEqual(await x.read(), []);
 });
 
 async function renewal(t: TestContext) {

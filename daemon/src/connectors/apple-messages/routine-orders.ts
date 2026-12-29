@@ -19,7 +19,7 @@ import type { TextConnector } from './connector.ts';
 import { isNew, people } from './members.ts';
 import { offer } from './orders.ts';
 import { setupNotice } from './order-notices.ts';
-import { textLimits } from './text-schedule.ts';
+import { orderedEnd, textLimits } from './text-schedule.ts';
 import { chatFor } from './voices.ts';
 
 const ROUTINES = `SELECT DISTINCT a.bot,a.slug,a.space,a.own_id,a.approved_version,a.approved_digest,s.message_id,s.account,
@@ -92,10 +92,19 @@ async function places(texts: TextConnector, row: Row, acts: NonNullable<ReturnTy
 export function renewalEnd(h: Host, t: Tx, order: TextWorkOrder): number {
   const id = { bot: order.bot, slug: order.workId };
   const a = inForce({ home: () => h.port('homeRepo') }, t, id);
-  if (!a || standingIn(a).some((act) => act.only?.text?.days !== undefined)) return order.expiresAt;
+  if (!a) return order.expiresAt;
   const sources = a.trigger.kind === 'group' ? a.trigger.any : [a.trigger];
   if (sources.every((source) => source.kind === 'once')) return order.expiresAt;
-  return a.expiresAt ?? Infinity;
+  const days = standingIn(a).find((act) => act.only?.text !== undefined)?.only?.text?.days;
+  if (days === undefined) return a.expiresAt ?? Infinity;
+  if (!order.timeZone) return order.expiresAt;
+  const original = t
+    .prepare(
+      'SELECT created_at FROM text_orders WHERE work=(SELECT work FROM text_orders WHERE id=?) AND renewal=0',
+    )
+    .get([order.orderId]);
+  if (!original) return order.expiresAt;
+  return orderedEnd(a, days, order.timeZone, Number(original['created_at']));
 }
 
 export async function routines(h: Host, texts: TextConnector): Promise<void> {

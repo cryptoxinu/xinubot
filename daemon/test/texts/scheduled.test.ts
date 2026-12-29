@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Json, OrderedTextParams, TextWorkList, TextWorkOrder } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { renewalNotice, setupNotice } from '../../src/connectors/apple-messages/order-notices.ts';
-import { textLimits } from '../../src/connectors/apple-messages/text-schedule.ts';
+import { LIFETIME, textLimits } from '../../src/connectors/apple-messages/text-schedule.ts';
 import { TEXT_WORK } from '../../src/policy/text-work.ts';
 import { alone } from '../alone/lab.ts';
 import { WHY } from '../support/automations.ts';
@@ -35,6 +35,26 @@ test('texts.work: local morning and evening count every recipient on both sides 
     textLimits({ trigger: { kind: 'webhook', hook: 'news' } }, { compose: true }, 1, zone, now),
     null,
   );
+});
+
+test('texts.work: a signature covers 180 days but the total covers the whole order', () => {
+  const now = Date.parse('2027-03-10T05:00:00Z');
+  const end = Date.parse('2027-09-26T04:00:00Z');
+  const duration = textLimits({ trigger: twice }, { days: 200 }, 2, zone, now);
+  const dated = textLimits({ trigger: twice, expiresAt: end }, { compose: true }, 2, zone, now);
+  const counted = textLimits({ trigger: twice }, { times: 400 }, 2, zone, now);
+  for (const limits of [duration, dated, counted]) {
+    assert.ok(limits);
+    assert.equal(limits.expiresAt, now + LIFETIME);
+    assert.deepEqual([limits.perRun, limits.perDay, limits.total], [2, 4, 800]);
+    assert.match(limits.schedule ?? '', /800 texts in all.*signature/i);
+  }
+  const hourly = { ...twice, expr: '0 * * * *' };
+  const year = textLimits({ trigger: hourly }, { days: 365 }, 1, 'UTC', Date.parse('2027-01-01T00:30:00Z'));
+  assert.equal(year?.total, 365 * 24 - 1);
+  const ongoing = textLimits({ trigger: twice }, { compose: true }, 2, zone, now);
+  assert.equal(ongoing?.expiresAt, now + LIFETIME);
+  assert.equal(ongoing?.total, undefined);
 });
 
 test('texts.work: the closed phone hears once per open problem and returns to its card', async (t) => {
