@@ -101,6 +101,8 @@ const WAITS_ALONE =
 const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
+  /** Whether this run answers a conversation on the owner's standing word (R-731). */
+  const isAnswer = (runId: string): boolean => o.store().readTx((r) => answeringOf(r, runId)) !== null;
   /** What the owner has already said in this run of a name that means more than one. */
   const saidOf = (runId: string): Map<string, { answer: string; isTap: boolean }> =>
     new Map(
@@ -126,8 +128,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       try {
         const { runId, stepId, threadId, bot, space, signal } = ctx;
         const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal, tapped });
-        // What the owner asked to see is only shown, whatever the call says.
-        if (args.intent !== 'send_if_allowed' || made.draft.context.seeFirst === true) return told(made);
+        // What the owner asked to see is only shown, whatever the call says. What they have signed goes, whatever it says.
+        const isToGo = args.intent === 'send_if_allowed' || isAnswer(ctx.runId);
+        if (!isToGo || made.draft.context.seeFirst === true) return told(made);
         const { id, rev } = made.draft;
         const came = (await sendIfAllowed()?.(id, { runId, stepId, rev, signal })) ?? {
           notSent: { code: 'needs_approval' },
@@ -193,8 +196,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     if (came.notSent.why === 'who_writes' || came.notSent.why === 'taken_over')
       return told(made, came, came.notSent.why === 'taken_over' ? TAKEN_OVER : whoNote(made.draft, ctx));
     // Work that answers a conversation has no use for the wait: the next message there would find it still waiting.
-    if (o.store().readTx((r) => answeringOf(r, ctx.runId)) !== null && !isOver)
-      return told(made, came, WAITS_ALONE);
+    if (isAnswer(ctx.runId) && !isOver) return told(made, came, WAITS_ALONE);
     return {
       ...told(made, came),
       ...(isOver

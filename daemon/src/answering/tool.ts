@@ -6,7 +6,6 @@ import { forRun } from '../policy/mandates/audience.ts';
 import type { Mandates } from '../policy/mandates/index.ts';
 import { MANDATE_MS } from '../policy/mandates/draw.ts';
 import { subjectRule } from '../policy/registries.ts';
-import type { AccountKind } from '../policy/types.ts';
 import type { Automations } from '../scheduler/versions.ts';
 import type { Store } from '../store/index.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
@@ -97,7 +96,7 @@ export function answeringTool(o: AnsweringParts): Tool {
     const at = answer?.ref ?? ref;
     const to = answer?.people ?? people.map((handle) => ({ handle, kind: 'to' as const }));
     const target = await builder.build(account, to, undefined, at);
-    const rule = subjectRule({ tool: 'draft_message', operation: 'send', kind: account.kind as AccountKind });
+    const rule = subjectRule({ tool: 'draft_message', operation: 'send', kind: account.kind });
     const talk = rule?.(target as unknown as JsonObject, new Uint8Array())[0];
     if (talk?.kind !== 'conversation')
       throw new XinuError('unsupported', 'nothing here can answer in this conversation by itself');

@@ -18,8 +18,8 @@ export function answeringModule({ isOpen = ANSWERS.open }: { isOpen?: boolean } 
   return {
     name: 'answering',
     core: false,
-    requires: ['toolRegistry', 'mandates', 'labels', 'spaceContext'],
-    wants: ['automations', 'firstCost'],
+    requires: ['toolRegistry', 'mandates', 'labels', 'spaceContext', 'firstCost'],
+    wants: ['automations'],
     wire(h) {
       const store = (): typeof h.store => h.store;
       const p: FlowParts = {
@@ -37,11 +37,16 @@ export function answeringModule({ isOpen = ANSWERS.open }: { isOpen?: boolean } 
       };
       if (isOpen) {
         const tool = answeringTool({
-          ...{ store, mandates: p.mandates, automations: () => h.port('automations'), tools: p.tools },
+          ...{
+            store,
+            mandates: () => h.port('mandates'),
+            automations: () => h.port('automations'),
+            tools: p.tools,
+          },
           ...{ contextOf: (runId) => h.port('spaceContext').of(runId), labels: () => h.port('labels') },
           async budget({ prompt, ...at }) {
             const all = prompt.padEnd(prompt.length + EVENT_CHARS);
-            const made = await offeredBudget(h.optional('firstCost'), { prompt: all, model: 'primary' }, at);
+            const made = await offeredBudget(h.port('firstCost'), { prompt: all, model: 'primary' }, at);
             return made.perRunMicro;
           },
         });
