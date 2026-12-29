@@ -58,8 +58,8 @@ import XinuSync
     let (_, rooms) = open()
     let lake = try #require(rooms.elsewhere.first)
     #expect(rooms.sentence.hasPrefix("1 thing is on."), "the lamp at the lake does not count here")
-    #expect(rooms.sentence(of: lake).contains("Lake door"))
-    #expect(!rooms.sentence.contains("Lake door"))
+    #expect(rooms.sentence(of: lake) == "1 thing is on. The lake door is locked.")
+    #expect(!rooms.sentence.lowercased().contains("lake door"))
   }
 
   /// The words of the server say why, and nothing here guesses.

@@ -239,22 +239,28 @@ import Testing
   @Test func aPressCountsAtOnceAndAMouseOnlyWhenItReallyMoves() {
     var state = HandWatch.State()
     state.movesCountFrom = start
-    #expect(!state.hears(.move(2), at: start))
-    #expect(!state.hears(.move(2), at: start + .milliseconds(100)))
+    let first = state.hears(.move(2), at: start)
+    let second = state.hears(.move(2), at: start + .milliseconds(100))
+    #expect(!first && !second)
     // A table that shakes now and then.
-    #expect(!state.hears(.move(3), at: start + .seconds(5)))
-    #expect(state.hears(.move(2), at: start + .milliseconds(5100)))
-    #expect(state.isTouched && !state.hears(.press, at: start + .seconds(6)), "it is said once")
+    let afterPause = state.hears(.move(3), at: start + .seconds(5))
+    let crossed = state.hears(.move(2), at: start + .milliseconds(5100))
+    #expect(!afterPause && crossed && state.isTouched)
+    let repeated = state.hears(.press, at: start + .seconds(6))
+    #expect(!repeated, "it is said once")
     var pressed = HandWatch.State()
-    #expect(pressed.hears(.press, at: start))
+    let touched = pressed.hears(.press, at: start)
+    #expect(touched)
   }
   /// The mouse that has just pressed "Let it go on" may move away, and a press counts even then.
   @Test func theHandThatLetItGoOnMayLeave() {
     var state = HandWatch.State()
     state.movesCountFrom = start + HandWatch.leaves
-    #expect(!state.hears(.move(400), at: start + .seconds(1)))
+    let leaving = state.hears(.move(400), at: start + .seconds(1))
+    #expect(!leaving)
     var other = state
-    #expect(other.hears(.press, at: start + .seconds(1)))
-    #expect(state.hears(.move(400), at: start + .seconds(4)))
+    let pressed = other.hears(.press, at: start + .seconds(1))
+    let returned = state.hears(.move(400), at: start + .seconds(4))
+    #expect(pressed && returned)
   }
 }

@@ -146,22 +146,13 @@ private actor Work: HelperWork {
   func forget() { hasForgotten = true }
 }
 
-/// Waits between two tries take no time. A code stays good, and with `isStill` nobody asks whether the line lives, so a slow
-/// machine ends neither.
+/// Shorten reconnect waits without shortening the lifetime of a code or a heartbeat.
 private struct HelperClock: Clock {
-  let isStill: Bool
   private let quick = QuickClock()
-  // A fast sleep and a fast clock have to agree when the line checks its deadline.
-  private let start = ContinuousClock.now
-  var now: ContinuousClock.Instant {
-    isStill ? quick.now : start.advanced(by: start.duration(to: quick.now) * 100)
-  }
+  var now: ContinuousClock.Instant { quick.now }
   var minimumResolution: Duration { quick.minimumResolution }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
     let time = now.duration(to: deadline)
-    if !isStill {
-      return try await Task.sleep(for: max(.zero, time / 100))
-    }
     let isPulse = time <= HelperLine.pulse && time > HelperLine.pulse - .seconds(1)
     guard time > .seconds(100) || isPulse else {
       return try await quick.sleep(until: deadline, tolerance: tolerance)
@@ -179,13 +170,13 @@ private struct HelperClock: Clock {
   let places = Places()
   let mac: HelperMac
 
-  init(_ host: FakeDaemon, isStill: Bool = true) {
+  init(_ host: FakeDaemon, clock: any Clock<Duration> = HelperClock()) {
     self.host = host
     let (end, places) = (end, places)
     mac = HelperMac(
       name: "Lake Mac", version: "1.0.0", identities: identities, vault: vault,
       transport: { _, _ in HelperWay(inner: host.transport, host: end) },
-      place: { try places.open($0) }, work: work, clock: HelperClock(isStill: isStill))
+      place: { try places.open($0) }, work: work, clock: clock)
   }
 
   func code() async throws -> OfferCode {
@@ -245,7 +236,7 @@ private struct HelperClock: Clock {
     #expect(b.end.heard.first?["method"] == .string("node.hello"))
     #expect(await b.work.line != nil)
     // Nothing but the keys of this one pairing.
-    let keys = try #require(b.identities.identity()?.keys)
+    let keys = try #require(try b.identities.identity()?.keys)
     #expect(b.vault.state.withLock { Array($0.device.keys) == [keys] && $0.approval.isEmpty })
     // The server goes away and comes back, and nobody touches this Mac.
     b.end.end(TransportError.hostSilent)
@@ -302,14 +293,24 @@ private struct HelperClock: Clock {
 
   /// A line can die without a word. The Mac asks, and leaves one on which nobody answers.
   @Test func aLineOnWhichNobodyAnswersIsLeft() async throws {
-    let b = HelperBench(host, isStill: false)
+    let clock = StoppedClock()
+    let b = HelperBench(host, clock: clock)
     try await b.pair()
     let before = b.end.opened
     b.end.isMute = true
-    try await eventually("a new line") { b.end.opened > before }
-    #expect(!b.end.heard("node.house_moved").isEmpty)
+    try await eventually("heartbeat scheduled") { clock.timers.contains(.seconds(20)) }
+    clock.passes(.seconds(20))
+    try await eventually("first heartbeat") {
+      b.end.heard("node.house_moved").count == 1 && clock.timers.contains(.seconds(20))
+    }
+    clock.passes(.seconds(24))
+    try await eventually("last second of silence") { clock.timers.contains(.seconds(1)) }
+    #expect(b.mac.state == .connected && b.end.opened == before)
+    clock.passes(.seconds(1))
+    try await eventually("the silent line ended") { b.mac.state == .away }
     b.end.isMute = false
-    try await eventually("connected") { b.mac.state == .connected }
+    b.mac.woke()
+    try await eventually("a new line") { b.end.opened > before && b.mac.state == .connected }
     await b.mac.stop()
   }
 

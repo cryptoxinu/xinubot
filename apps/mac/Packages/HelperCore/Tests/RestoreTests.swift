@@ -1,5 +1,6 @@
 import Foundation
 import HelperTestSupport
+import Installations
 import Testing
 import XinuProtocol
 
@@ -47,6 +48,20 @@ import XinuProtocol
     #expect(try host.ownPub != old)
     // The daemon has no name for what lies aside.
     for name in names where name.hasPrefix("before.") { #expect(SecretName(name) == nil) }
+  }
+
+  @Test func restoreKeepsTheInstallationAndItsApprovedBuild() throws {
+    try host.state.change {
+      $0.binding = Binding(generation: 1, volumeUUID: UUID().uuidString)
+      $0.agreed = .init(version: "1.1.0", digest: String(repeating: "a", count: 64))
+    }
+    let before = host.state.now
+    _ = try host.service.prepareRestore(bundle)
+    #expect(host.state.now.binding == before.binding)
+    #expect(host.state.now.agreed == before.agreed)
+    try host.service.undoRestore()
+    #expect(host.state.now.binding == before.binding)
+    #expect(host.state.now.agreed == before.agreed)
   }
 
   /// BR-3: given up, this Mac is what it was, to the last item.
@@ -130,6 +145,8 @@ import XinuProtocol
       // Set aside, an "Always" that was signed before could be told once more after a "Never".
       "vaultChosen",
       "lossPagePrinted",
+      // The installation on this volume and the build approved for it belong to this Mac.
+      "binding", "agreed",
     ]
     #expect(parts(HelperState()) == aside.union(stays))
     #expect(aside.isDisjoint(with: stays))

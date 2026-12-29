@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// The further Macs of the owner that help (R-683). Each has a page that says what it may do.

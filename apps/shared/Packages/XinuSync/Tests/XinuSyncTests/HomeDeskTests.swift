@@ -167,7 +167,7 @@ import XinuSecurity
     let desk = desk(lost)
     await desk.turnOn()
     #expect(desk.trouble == .notFound && !desk.isOn)
-    lost.here = Here(lat: 1, lon: 2)
+    lost.here = Here(lat: 1, lon: 2, accuracy: 40)
     records.breaks.withLock { $0 = true }
     await desk.turnOn()
     #expect(desk.trouble == .notKept && !desk.isOn && lost.watched == nil)

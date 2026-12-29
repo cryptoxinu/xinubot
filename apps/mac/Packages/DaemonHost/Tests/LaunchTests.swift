@@ -205,7 +205,7 @@ import Testing
     try scratch.write("xinu-house.mjs", "house")
     #expect(try LaunchPlan.helperHouse(files: files, data: data.url) == nil)
     try seal(also: ["xinu-house.mjs"])
-    let plan = try #require(LaunchPlan.helperHouse(files: files, data: data.url))
+    let plan = try #require(try LaunchPlan.helperHouse(files: files, data: data.url))
     #expect(plan.program == "/usr/bin/sandbox-exec")
     #expect(
       plan.arguments.suffix(2) == [
