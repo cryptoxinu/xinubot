@@ -50,51 +50,73 @@ async function followed(t: TestContext, recipe: Recipe, steps: readonly Step[]):
 /** A command of a recipe. What it says is judged by the check of its step. */
 export const runs = (script: string) => async (tree: Tree) => void (await tree.script(script));
 
-/**
- * Rule 18 of L95: with every step of the recipe each check is green, and without one of them the check that the recipe
- * names is red and says why. So a recipe that has grown old cannot stay in the guide.
- */
+type Try = [what: string, does: (one: TestContext) => Promise<void>];
+
+/** With every step of the recipe each check is green. */
+function wholeOf(t: TestContext, recipe: Recipe): Try[] {
+  // One tree with every step in it, which its checks only read: one after another they took as long as all the rest.
+  const whole = followed(t, recipe, recipe.steps);
+  whole.catch(() => undefined);
+  return [...new Set(recipe.steps.map((s) => s.check))].map((check) => [
+    `all of it, ${check}`,
+    async () => {
+      const { isGreen, text } = await isMet(await whole, recipe, check);
+      assert.ok(isGreen, `${check}:\n${text}`);
+    },
+  ]);
+}
+
+/** Without one step the check that the recipe names is red and says why, and its own test needs the recipe. */
+function withoutOne(recipe: Recipe): Try[] {
+  const { steps, own } = recipe;
+  const tries = steps.map((step, i): Try => [
+    `without step ${i + 1}, ${step.says}`,
+    async (one) => {
+      const tree = await followed(one, recipe, steps.toSpliced(i, 1));
+      const { isGreen, text } = await isMet(tree, recipe, step.check);
+      assert.ok(!isGreen, `${step.check} does not miss it`);
+      assert.match(text, step.red, `${step.check} is red for another reason:\n${text}`);
+    },
+  ]);
+  if (own !== undefined)
+    tries.push([
+      'its own test, before anything else',
+      async (one) => {
+        const { isGreen } = await (await followed(one, recipe, [])).test([own.path]);
+        assert.ok(!isGreen, 'it needs nothing of the recipe');
+      },
+    ]);
+  return tries;
+}
+const tryAll = async (t: TestContext, tries: readonly Try[]): Promise<void> =>
+  void (await Promise.all(tries.map(([what, does]) => t.test(what, does))));
+
+/** The half of `follows` that shows that each step is needed. A long recipe has it in a file of its own. */
+export const needsEachStep = (recipe: Recipe) => (t: TestContext) => tryAll(t, withoutOne(recipe));
+
+/** The other half: the guide says the same as the recipe, and the recipe does what it says. */
+export const doesAsItSays =
+  (recipe: Recipe) =>
+  async (t: TestContext): Promise<void> => {
+    saysTheSame(recipe);
+    await tryAll(t, wholeOf(t, recipe));
+  };
+
+/** Rule 18 of L95, both halves. So a recipe that has grown old cannot stay in the guide. */
 export const follows =
   (recipe: Recipe) =>
   async (t: TestContext): Promise<void> => {
-    const { name, steps, own } = recipe;
-    const guide = readFileSync(join(ROOT, GUIDE), 'utf8');
-    const words = (all: readonly { says: string; check: string }[] = []) =>
-      all.map(({ says, check }) => ({ says, check }));
-    assert.deepEqual(
-      words(recipesOf(guide).find((r) => r.test === `guide.${name}`)?.steps),
-      words(steps),
-      `${GUIDE} and daemon/test/guide/recipes/${name}.ts say different things`,
-    );
-
-    // One tree with every step in it, which its checks only read: one after another they took as long as all the rest.
-    const whole = followed(t, recipe, steps);
-    whole.catch(() => undefined);
-    const tries: [string, (one: TestContext) => Promise<void>][] = [
-      ...[...new Set(steps.map((s) => s.check))].map((check): [string, () => Promise<void>] => [
-        `all of it, ${check}`,
-        async () => {
-          const { isGreen, text } = await isMet(await whole, recipe, check);
-          assert.ok(isGreen, `${check}:\n${text}`);
-        },
-      ]),
-      ...steps.map((step, i): [string, (one: TestContext) => Promise<void>] => [
-        `without step ${i + 1}, ${step.says}`,
-        async (one) => {
-          const tree = await followed(one, recipe, steps.toSpliced(i, 1));
-          const { isGreen, text } = await isMet(tree, recipe, step.check);
-          assert.ok(!isGreen, `${step.check} does not miss it`);
-          assert.match(text, step.red, `${step.check} is red for another reason:\n${text}`);
-        },
-      ]),
-    ];
-    if (own !== undefined)
-      tries.push([
-        'its own test, before anything else',
-        async (one) => {
-          const { isGreen } = await (await followed(one, recipe, [])).test([own.path]);
-          assert.ok(!isGreen, 'it needs nothing of the recipe');
-        },
-      ]);
-    await Promise.all(tries.map(([what, does]) => t.test(what, does)));
+    saysTheSame(recipe);
+    await tryAll(t, [...wholeOf(t, recipe), ...withoutOne(recipe)]);
   };
+
+function saysTheSame({ name, steps }: Recipe): void {
+  const guide = readFileSync(join(ROOT, GUIDE), 'utf8');
+  const words = (all: readonly { says: string; check: string }[] = []) =>
+    all.map(({ says, check }) => ({ says, check }));
+  assert.deepEqual(
+    words(recipesOf(guide).find((r) => r.test === `guide.${name}`)?.steps),
+    words(steps),
+    `${GUIDE} and daemon/test/guide/recipes/${name}.ts say different things`,
+  );
+}

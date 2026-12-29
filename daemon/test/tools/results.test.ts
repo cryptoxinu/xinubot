@@ -138,8 +138,8 @@ test('tool_search.labels: words of a stranger mark the context, those of a shipp
   );
   x.policy.usual = decision('allow');
   const names = (text: string): string[] =>
-    (JSON.parse(text) as { tools: { name: string; operation: string }[] }).tools.map(
-      (f) => `${f.name}.${f.operation}`,
+    (JSON.parse(text) as { tools: { name: string; operations: object }[] }).tools.flatMap((f) =>
+      Object.keys(f.operations).map((operation) => `${f.name}.${operation}`),
     );
 
   let w = await atWork(x);
@@ -152,7 +152,7 @@ test('tool_search.labels: words of a stranger mark the context, those of a shipp
   assert.equal(x.labels.read(w.run.threadId).labels.untrusted, true);
   assert.deepEqual(
     names(textIn(await x.call(w.ctx, 'tool_search', { op: 'search', query: 'calendar', limit: 1 }))),
-    ['calendar.list'],
+    ['calendar.list', 'calendar.create'],
   );
   assert.equal(
     textIn(await x.call(w.ctx, 'tool_call', wrapped('mcp:shipped:trains', 'call'))),

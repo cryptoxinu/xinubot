@@ -19,6 +19,7 @@ import { playedForms } from '../support/played-forms.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { trashIn } from '../support/open-folder.ts';
+import { untilTold } from '../support/model-lab.ts';
 import { plainRunner } from '../support/plain-runner.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { answersOf } from '../support/teach-day.ts';
@@ -184,6 +185,14 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'house',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
+  if (ON_MAC.skip) return;
+  // Here the code of a system and the reading of a sheet have the real sandbox. The parts put the clock forward, and a try
+  // of the sandbox that is under way then would run out of its time. One that a busy Mac did not end is made again.
+  assert.equal(await d.host.need('core-shell'), 'ready', latest(d));
+  const ofShell = (): string => d.lines.filter((l) => l.includes('"event":"shell.')).join('');
+  await untilTold('the sandbox', () => d.host.port('sandbox').available(), 180_000).catch((e: unknown) => {
+    throw new Error(`the sandbox does not hold: ${ofShell()}`, { cause: e });
+  });
 }
 
 /** A signature counts for one epoch, so after a restore and after a way back the owner signs what they had set up once more. */

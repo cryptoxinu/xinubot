@@ -30,6 +30,7 @@ async function lab(
   t: Parameters<typeof loopLab>[0],
   chain: Partial<ScriptModel>[],
   tools: Tool[] = [],
+  soul?: string,
 ): Promise<LoopTest> {
   const models = chain.map((m, i): ScriptModel => ({ ...MAIN, ...SAME, provider: `p${i + 1}`, ...m }));
   const [primary, ...fallback] = models.map(({ provider, model }): ModelRef => ({ provider, model }));
@@ -38,7 +39,10 @@ async function lab(
   return loopLab(t, [], {
     models: [...models, background],
     tools,
-    extend: () => void promptPart('bot', () => Promise.resolve({ model }), ['model']),
+    extend: () =>
+      soul === undefined
+        ? void promptPart('bot', () => Promise.resolve({ model }), ['model'])
+        : void promptPart('bot', () => Promise.resolve({ model, soul }), ['model', 'soul']),
   });
 }
 /** A model that refuses whatever is larger than `most`, as its provider counts. */
@@ -188,6 +192,26 @@ test("fit.owner_whole: the owner's own words go whole to the first model that ha
   y.script.add(says('that is better'));
   ok(y, await y.ask(small, '\u20ac'.repeat(most)));
   assert.doesNotMatch(textOf(y.script.seen.at(-1)), /last word is lamp/);
+});
+
+test('fit.own_texts: where what a bot is told before every message fills the window alone, the next model answers', async (t) => {
+  const soul = filler(20_000, 'told');
+  const x = await lab(t, [{ contextTokens: 16_000 }, { contextTokens: 1_000_000 }], [], soul);
+  x.script.add(says('Good morning.'));
+  ok(x, await x.ask(x.thread(), 'Good morning'));
+  x.script.check();
+  assert.deepEqual(seenBy(x), ['p2']);
+
+  // With no other model the owner hears which one it is, and is not asked for a shorter message.
+  const y = await lab(t, [{ contextTokens: 16_000 }], [], soul);
+  const thread = y.thread();
+  const run = await y.ask(thread, 'Good morning');
+  assert.deepEqual([y.run(run).state, y.run(run).stateReason], ['failed', 'context_too_long']);
+  assert.equal(y.script.seen.length, 0);
+  const told = y.messages(thread).at(-1)?.text ?? '';
+  assert.ok(told.includes(MAIN.model), told);
+  assert.match(told, /Choose a model that reads more at once/);
+  assert.doesNotMatch(told, /at most about/);
 });
 
 test('fit.owner_whole: what was pasted is cut, and what was typed beside it is not', async (t) => {

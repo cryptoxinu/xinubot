@@ -75,7 +75,10 @@ interface FromMaker {
   isNear: boolean;
 }
 /** What was settled for a part holds for as long as its kind is the same. Then the word of the owner counts, if there is one. */
-function unsaidOf(row: Row | undefined, { kind, unsaid }: FromMaker): boolean | undefined {
+function unsaidOf(
+  row: Row | undefined,
+  { kind, unsaid }: { kind: HouseKind; unsaid: boolean | undefined },
+): boolean | undefined {
   if (unsaid === undefined || kind === 'sensor') return undefined;
   const was = typeof row?.['limits'] === 'string' ? limitsOf(row).unsaid : undefined;
   if (was !== undefined && row?.['kind'] === kind) return was;
@@ -92,7 +95,7 @@ export function adoptFrom(
   things: readonly Thing[],
   o: { now: number; newId: NewId },
 ): FromAccount {
-  const { account, driver, kind, limits } = from;
+  const { account, driver, limits } = from;
   const before = new Set(readParts(t).map((p) => p.id));
   for (const x of things) {
     const row = t
@@ -107,7 +110,8 @@ export function adoptFrom(
       PartId,
     ];
     const tellsOnly = limits.tellsOnly?.filter((a) => x.abilities.includes(a)) ?? [];
-    const unsaid = unsaidOf(row, from);
+    const kind = x.kind ?? from.kind;
+    const unsaid = unsaidOf(row, { kind, unsaid: x.unsaid ?? from.unsaid });
     const own: HouseLimits = {
       ...(tellsOnly.length === 0 ? {} : { ...limits, tellsOnly }),
       ...(unsaid === undefined ? {} : { unsaid }),
@@ -175,6 +179,9 @@ export const noteUntried = (t: Tx, driver: string): string[] =>
     )
     .all([driver])
     .map((r) => String(r['id']));
+/** What was read by tables is read by a program now, or the other way round. The things stay what they are. */
+export const moveDriver = (t: Tx, from: string, to: string): void =>
+  void t.prepare('UPDATE house_devices SET driver = ?2 WHERE driver = ?1').run([from, to]);
 const isLongSilent = (p: PartRow, now: number): boolean =>
   p.reach === 'no_answer' && now - p.since >= MISSED_MS;
 
@@ -271,7 +278,7 @@ export function askOldThings(t: Tx): void {
   const rows = t
     .prepare(
       `SELECT p.id, p.kind, p.limits, p.runs FROM house_parts p JOIN house_devices d ON d.id = p.device_id
-       WHERE d.driver GLOB 'described.own_*' AND p.kind <> 'sensor' AND p.limits ->> '$.unsaid' IS NULL`,
+       WHERE (d.driver GLOB 'described.own_*' OR d.driver GLOB 'built.own_*') AND p.kind <> 'sensor' AND p.limits ->> '$.unsaid' IS NULL`,
     )
     .all([]);
   for (const row of rows) {

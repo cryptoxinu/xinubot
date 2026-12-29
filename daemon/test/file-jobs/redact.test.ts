@@ -13,6 +13,7 @@ import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import type { Helper } from '../../src/helper/client.ts';
+import { closeQuestions } from '../../src/tools/cards/ask-owner.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { blackedOut, line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
@@ -367,6 +368,16 @@ describe('redact.review_bound', () => {
     const x = await jobLab(t);
     const c = await listed(x, await x.p.atWork(), await letter());
     assert.equal(c.wait?.expiresAt, Number.MAX_SAFE_INTEGER);
+  });
+  it('file hold: upkeep leaves a review open when its run ends during an update', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    await listed(x, w, await letter());
+    x.p.port('engine').cancel(w.run.id, 'pause');
+    await w.end();
+    x.p.tx(closeQuestions);
+    assert.equal(x.asked('redact_review').state, 'open');
+    assert.equal(stateOf(x), 'review');
   });
   it('file hold: after the time for an answer the card takes none and the owner hears why', async (t) => {
     const x = await jobLab(t);

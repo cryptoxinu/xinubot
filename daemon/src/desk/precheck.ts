@@ -37,6 +37,8 @@ export interface MacFacts {
   guestOs: string | null;
   /** Xinu Host lets that one start here. */
   guestFits: boolean;
+  /** Another installation on this host is at work, or needs the room (R-246). */
+  hostInUse: boolean;
   /** What the configuration of the guest shares with the host. */
   shares: readonly ShareKind[];
 }

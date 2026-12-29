@@ -70,13 +70,16 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
   const before = tightenersOf(c, access);
   const tight = errand === null ? before : tightenersOf(c, access, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
-  if (tight.address !== 'none' && tight.address !== 'logged')
-    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
-  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
-
   const floor = floorOf(c, access);
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
+  // The owner signs the one act that something of the vault goes into, with the whole address on the card. No word given
+  // before answers that, so what the model wrote into the address is asked about there.
+  const isSigned = asking.some((r) => r.ruleId === 'floor.credential_release');
+  if (tight.address !== 'none' && tight.address !== 'logged' && !isSigned)
+    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
+  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
+
   const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
   if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
@@ -129,7 +132,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
   };
   const step7: [string, boolean, boolean][] = [
     ['tight.untrusted', left.tainted, false],
-    ['tight.address', false, tight.address === 'logged'],
+    ['tight.address', false, tight.address !== 'none'],
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],

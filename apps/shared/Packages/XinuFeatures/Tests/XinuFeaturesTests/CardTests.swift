@@ -207,6 +207,72 @@ private let makers: [String: [String]] = {
     #expect(ShownFile(card).facts.contains("Only a draft"))
   }
 
+  /// A rule is turned on, tried or left, and the no to one that nobody asked for says that it has no end.
+  @Test func aRuleForTheHouseIsOfferedAndNotImposed() throws {
+    func titles(_ body: CardRecord.Body) -> [String] {
+      catalog.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
+    }
+    #expect(titles(Samples.rule()) == ["Turn it on", "Try it now", "Not now"])
+    #expect(
+      titles(Samples.rule(offer: Samples.offerOfRule))
+        == ["Make it", "Try it now", "Do not offer again"])
+    #expect(titles(Samples.rule(version: nil)) == ["Turn it on", "Not now"], "an older server")
+
+    guard case .proposal(let card) = Samples.rule(presence: .told), let rule = card.rule else {
+      throw WrongBody()
+    }
+    let tries = catalog.actions(samples.card(.proposal(card)), CardStatus()).first {
+      $0.id == "try"
+    }
+    guard case .atHome(let mutation) = tries?.effect else { throw WrongBody() }
+    #expect(mutation.route == "POST /house/rules/primary/hall-light/try")
+    #expect(mutation.body["version"] == .integer(1))
+
+    let pieces = RuleText.pieces(rule)
+    #expect(pieces.first == .words("When") && pieces.last == .words("."))
+    #expect(pieces.count == 7)
+    #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
+    let span = rule.spans[4]
+    let other = try #require(span.choices?.last)
+    let change = try #require(RuleText.change(rule, span, to: other))
+    #expect(change.route == "PATCH /house/rules/primary/hall-light")
+    #expect(
+      change.body
+        == ["version": .integer(1), "field": .string("do.0"), "value": .string("on")])
+    let same = try #require(span.choices?.first)
+    #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
+  }
+
+  /// The door stays shut with the main answer, and the quiet one asks for the face.
+  @Test func aDoorIsOpenedByASignatureOnItsCard() throws {
+    func actions(_ body: CardRecord.Body) -> [CardAction] {
+      catalog.actions(samples.card(body), CardStatus())
+    }
+    func titles(_ body: CardRecord.Body) -> [String] {
+      actions(body).map { String(localized: $0.title) }
+    }
+    let door = actions(Samples.opening())
+    #expect(door.map(\.id) == ["no", "open"] && door.map(\.style) == [.main, .plain])
+    guard case .atHome = door.first?.effect, case .openAtHome(let what)? = door.last?.effect else {
+      throw WrongBody()
+    }
+    #expect(what.name == "Front door" && what.reason == "Unlock Front door")
+    #expect(what.setting == HouseSetting(ability: .lock, value: .string("unlocked")))
+    #expect(titles(Samples.opening()) == ["Keep locked", "Unlock once"])
+    let shut = HouseSetting(ability: .cover, value: .integer(0))
+    let open = HouseSetting(ability: .cover, value: .integer(100))
+    #expect(
+      titles(Samples.opening("Garage door", .garage, now: shut, to: open))
+        == ["Keep closed", "Open once"])
+    let warm = HouseSetting(ability: .target, value: .integer(280))
+    #expect(
+      titles(Samples.opening("Heating", .thermostat, now: warm, to: warm))
+        == ["Leave it", "Set 28° once"])
+    let off = HouseSetting(ability: .mode, value: .string("disarmed"))
+    #expect(
+      titles(Samples.opening("Alarm", .alarm, now: off, to: off)) == ["Keep armed", "Disarm once"])
+  }
+
   /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
   @Test func aCardOfTheHouseActsAtOnceOrNotAtAll() {
     let now = Date.now.millis
