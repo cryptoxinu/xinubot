@@ -152,9 +152,12 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     back like any guess of code, and the owner with Undo. A plain word that is given so is for the reader.
 27. It answers within 2 seconds or is not waited for: the message goes on as it was written, and only a part with **a clear
     sign of a secret** stays back (`CHANGES.md`, 511, 1806): a value in one sentence with the word for a lock or a password,
-    one unusual word behind "is" there, what is given for a sign-in, the words of a wallet. It lies in the vault as "Held
+    one unusual word that is said to be a password or the word for something, what is given for a sign-in, the words of a
+    wallet. A name with a capital inside, a time and a price are none. It lies in the vault as "Held
     back" until the answer comes. Then it has its item, or it is back in the message. A doubtful part without such a sign goes
-    on, and what the reader finds in it later is taken out behind it. While it still reads one message, the next one does not
+    on, and what the reader finds in it later is taken out behind it. A run that had read the message is told when it gets it
+    again, and that no step of it is done a second time (`messages.read_before`); one that gave up for want of a held word
+    goes on by itself when the reader has named it (`gateway/gave-up.ts`). While it still reads one message, the next one does not
     wait at all.
 27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), the same parts stay
     in the vault, with Undo, and Health says why, once. So it never costs the owner more than a tap, and at most one of 100

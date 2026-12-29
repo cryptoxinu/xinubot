@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { MessageBlock } from '@xinu/proto';
+import { hasGoneOn } from '../engine/again.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
+import { findRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { EventRow, SqlDriver, Tx } from '../store/index.ts';
@@ -28,6 +30,7 @@ import type { By, Job } from '../vault/withdraw-job.ts';
 import type { Rewritten } from '../vault/withdraw-slowly.ts';
 import { type Looked, type Plan, Withdrawals, type Withdrawn, type Words } from '../vault/withdraw.ts';
 import { Cleaning } from './cleaning.ts';
+import { gaveUp } from './gave-up.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -255,7 +258,7 @@ export class LateWords {
       else tellReplaced(t, { source, threadId, items: asTold(t, s.items) });
       if (s.isOpen) t.forgetBody(sourceId(source));
       if (!isLong) this.#write(t, s.others);
-      return { runId: s.isMore && 'messageId' in source ? this.#again(t, source.messageId, at) : null };
+      return { runId: this.#again(t, s, at) };
     };
     let left = 0;
     const last = (t: Tx, _: unknown, w: Withdrawn | null): void => {
@@ -343,13 +346,33 @@ export class LateWords {
     audit.append(t, { kind: 'purge', body: { ...body, tombstoneId: tombstone } });
   }
 
-  /** The words that came back into a message are read by a run, unless that would begin what the owner ended or forgot. */
-  #again(t: Tx, messageId: string, at: number): string | null {
-    const run = t
-      .prepare('SELECT r.state FROM messages m JOIN runs r ON r.id = m.run_id WHERE m.id = ?')
-      .get([messageId]);
-    if (this.#h().clock.now() - at > GOES_ON_MS) return null;
-    return t.readAgain(messageId, { starts: run?.['state'] !== 'cancelled' });
+  /**
+   * The words that came back into a message are read by a run, unless that would begin what the owner ended or forgot. Of
+   * words that have their name now a run hears that is at work, and one that gave up for want of them goes on.
+   */
+  #again(t: Tx, { source, isMore, isNamed }: Settled, at: number): string | null {
+    if ((!isMore && !isNamed) || this.#h().clock.now() - at > GOES_ON_MS) return null;
+    const row = t
+      .prepare(
+        'messageId' in source
+          ? 'SELECT r.id, r.state FROM messages m JOIN runs r ON r.id = m.run_id WHERE m.id = ?'
+          : 'SELECT r.id, r.state FROM cards c JOIN runs r ON r.id = c.run_id WHERE c.id = ?',
+      )
+      .get([sourceId(source)]);
+    const [runId, state] = [String(row?.['id']), row?.['state']];
+    const isWanted = row !== undefined && isNamed && state !== 'cancelled' && gaveUp(t, runId);
+    if (!('messageId' in source)) {
+      // The run that waited for the answer has it already, and it has no second message to read.
+      const next = isWanted ? this.#h().port('signals').goOn(t, runId) : null;
+      return next !== null && 'runId' in next ? next.runId : null;
+    }
+    if (isMore) return t.readAgain(source.messageId, { starts: state !== 'cancelled' });
+    // While it is at work, the item that it has read of is gone. One that is over goes on when nothing else was said since.
+    const isAtWork = state === 'running';
+    const run = isWanted ? findRun(t, runId) : null;
+    const goesOn =
+      run !== null && (state === 'needs_owner' || (run.state !== 'outcome_unknown' && !hasGoneOn(t, run)));
+    return isAtWork || goesOn ? t.readAgain(source.messageId, { starts: true, why: 'name' }) : null;
   }
 
   async #dropped(s: Settled): Promise<null> {

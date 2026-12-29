@@ -120,7 +120,13 @@
           "mark": "metadata"
         },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "answered_by": { "type": "json", "optional": true, "mark": "metadata" }
+        "answered_by": { "type": "json", "optional": true, "mark": "metadata" },
+        "read_before": {
+          "type": "text",
+          "optional": true,
+          "values": ["words", "name"],
+          "mark": "metadata"
+        }
       },
       "primaryKey": ["n"],
       "unique": [["id"], ["device_id", "client_op_id"]]

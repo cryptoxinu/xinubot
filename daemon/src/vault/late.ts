@@ -48,6 +48,8 @@ export interface Settled {
   gone: string[];
   /** Words that a model has not seen stand in it again. */
   isMore: boolean;
+  /** Words that were held back have their own name in the vault now. */
+  isNamed: boolean;
   /** Each value, and the item that has it from here on. */
   values: Value[];
   /** One of them went on in plain words until now. The others were held back. */
@@ -150,9 +152,10 @@ export class Late {
     if (groups.length === 0 && (gone.length === 0 || isSame)) return { todo: null, known };
     const all = stay.length === 0 ? groups : [...groups, heldBack(stay)];
     const isMore = places.some((p) => !isIn([...now, ...stay], p));
+    const isNamed = wasHeld.some((p) => !isFree(now, p));
     const open = (f: Place): boolean => !isIn(places, f);
     const todo = await this.#sealed(op, said, { blocks, groups: all, isOpen: open });
-    return { todo: { ...todo, gone, isMore }, known };
+    return { todo: { ...todo, gone, isMore, isNamed }, known };
   }
 
   /** It was not written, so what the helper holds for "Put back" goes. */
@@ -202,7 +205,15 @@ export class Late {
     });
     const written = sealing.rewrite(m.blocks, texts, groups, sealed);
     return {
-      ...{ source, stored: JSON.stringify(said.blocks), ...written, stamp, gone: [], isMore: false },
+      ...{
+        source,
+        stored: JSON.stringify(said.blocks),
+        ...written,
+        stamp,
+        gone: [],
+        isMore: false,
+        isNamed: false,
+      },
       others: await rewritten(sealing, others, groups, sealed),
       isStill,
       values: swapsOf(open, groups, sealed, written),

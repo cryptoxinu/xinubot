@@ -28,21 +28,29 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
   }
 }
 
+/** Why a message is read twice: its words came back into it, or what was held back of it has its name now. */
+export type ReadBefore = 'words' | 'name';
 /**
  * Gives a message of the owner to a run once more. Null in a thread that is archived, where nothing runs. `starts: false`:
- * no run begins with it, and the next one that somebody starts reads it.
+ * no run begins with it, and the next one that somebody starts reads it. Whoever reads it is told when a run had it before
+ * (`why`), as what that run did for it stands.
  */
 export function readAgain(
   o: Open,
   id: string,
-  { starts }: { starts: boolean } = { starts: true },
+  { starts, why = 'words' }: { starts: boolean; why?: ReadBefore } = { starts: true },
 ): string | null {
   const row = o.db.prepare("SELECT thread_id FROM messages WHERE id = ? AND role = 'owner'").get([id]);
   if (row === undefined) return fail('not_found', 'no such message of the owner');
   const threadId = text(row, 'thread_id');
   const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([threadId]);
   if (thread?.['archived_at'] !== null) return null;
-  o.db.prepare('UPDATE messages SET run_id = NULL WHERE id = ?').run([id]);
+  // SQLite reads the old `run_id` on both sides: one that no run had is only read later.
+  o.db
+    .prepare(
+      `UPDATE messages SET run_id = NULL, read_before = iif(run_id IS NULL, read_before, ?) WHERE id = ?`,
+    )
+    .run([why, id]);
   return starts ? runFor(o, threadId) : null;
 }
 
