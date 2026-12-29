@@ -211,8 +211,9 @@ test(
     assert.match(words(await run()), /done/);
     const jobs = join(x.p.f.dir.root, 'workspaces/.connectors/jobs');
     const { servers, evaluate, left } = lab(t, { sandbox: x.p.port('sandbox'), jobs });
-    await evaluate('s', 'return process.pid');
+    // The keeper of the server reads it as it starts.
     writeFileSync(join(beside, 'bad'), 'end names');
+    await evaluate('s', 'return process.pid');
     await servers.stop('s', 'test');
     const open = () => x.p.cards('notice').flatMap((c) => (c.state === 'open' ? [c.body['code']] : []));
     await until('the owner is told', () => open().includes('job_alive'));

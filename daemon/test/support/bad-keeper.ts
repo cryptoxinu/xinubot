@@ -7,8 +7,8 @@ import { join } from 'node:path';
  */
 const LEFT = { pid: 0, ppid: 1, name: 'one', started: '0.0', memory: 0, cpu: 0 };
 const bad = join(process.argv[4] ?? '', 'bad');
+const [order, often] = existsSync(bad) ? readFileSync(bad, 'utf8').split(' ') : [];
 process.stdin.on('data', (d) => {
-  const [order, often] = existsSync(bad) ? readFileSync(bad, 'utf8').split(' ') : [];
   if (order === undefined || !String(d).includes(order) || !existsSync(bad)) return;
   if (often !== undefined) rmSync(bad);
   if (often === 'names') {

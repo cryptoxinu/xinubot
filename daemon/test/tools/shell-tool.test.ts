@@ -70,10 +70,11 @@ test('shell.recheck: a script must still be the one the owner approved', async (
   x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
   const c = await run(x, w, 'bash go.sh; true');
   assert.equal(c.wait?.needs, 'approval', words(c));
-  writeFileSync(x.ws(w, 'go.sh'), 'echo two\n');
+  // Both versions are the bot's own. Only the digest on the approval distinguishes them.
+  await x.placed(w, 'go.sh', 'echo two\n', { origin: 'agent' });
   const reply = await x.answer(w, c);
   assert.equal(started, false);
-  assert.match(words(reply), /not what it was|came from outside/);
+  refusedWith(reply, 'conflict', /not what it was/);
   assert.equal(x.actionOf(c).state, 'failed');
   const again = await run(x, w, 'bash go.sh; true');
   assert.equal(again.wait?.needs, 'approval', words(again));
@@ -127,9 +128,14 @@ test('shell: a bot works in its workspace without a question', ON_MAC, async (t)
     assert.equal(said(own)['hint'], undefined);
   });
   await t.test('what a command leaves running is ended with it, and it is told so', async () => {
-    const r = await run(x, w, 'sleep 60 >/dev/null 2>&1 & echo started');
+    // Wait for the worker's first line so that the process already has its own name.
+    const r = await run(
+      x,
+      w,
+      'echo started > first; tail -f first > ready 2>/dev/null & until [ -s ready ]; do sleep 0.1; done; cat ready',
+    );
     assert.deepEqual([said(r)['status'], below(r)], ['exited', 'started\n']);
-    assert.match(textAt(said(r), 'hint'), /^Ended with the command, .*`sleep`\.$/);
+    assert.match(textAt(said(r), 'hint'), /^Ended with the command, .*`tail`\.$/);
     assert.equal(said(await run(x, w, 'sleep 0.1 & wait; echo done | cat'))['hint'], undefined);
   });
   await t.test('sudo is refused, a container is not there yet', async () => {
