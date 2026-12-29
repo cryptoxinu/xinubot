@@ -24,6 +24,8 @@ public final class Talk: TalkSession {
   /// Listening goes on without a finger on the button.
   public private(set) var isHandsFree = false
   public private(set) var isInCall = false
+  /// Where sound comes out, as it was when somebody last looked.
+  public private(set) var way: SoundWay
 
   private let input: any SpeechInput
   private let output: any SpeechOutput
@@ -35,6 +37,8 @@ public final class Talk: TalkSession {
 
   /// What belongs to an earlier turn finds another number here and does nothing.
   @ObservationIgnored private var turn = 0
+  /// The same for those who take the microphone and cannot look here.
+  @ObservationIgnored private var wish = TalkWish()
   @ObservationIgnored private var isHeld = false
   @ObservationIgnored private var isLongPress = false
   @ObservationIgnored private var works: [Task<Void, Never>] = []
@@ -48,12 +52,16 @@ public final class Talk: TalkSession {
 
   @ObservationIgnored private var waiting: [SpokenText] = []
   @ObservationIgnored private var speaker: Task<Void, Never>?
-  /// The reply came out where only the owner hears it.
-  @ObservationIgnored private var spokePrivately = false
+  /// Taking the loudspeaker. Whoever gives it back waits for that first.
+  @ObservationIgnored private var starting: Task<Void, Never>?
+  /// Where the reply began to come out.
+  @ObservationIgnored private var spokeOver: String?
   /// The voice that is heard as a sample.
   public private(set) var sampling: String?
-  /// The owner ended it, or the headphones went away. The rest of this reply is not read either.
+  /// The owner ended it, the sound went elsewhere, or the app was away. The rest of this reply is not read either.
   public private(set) var isSilenced = false
+  /// It fell silent because the sound went elsewhere.
+  public private(set) var isCutOff = false
 
   public init(
     input: any SpeechInput, output: any SpeechOutput, audio: any AudioSessionController,
@@ -66,12 +74,15 @@ public final class Talk: TalkSession {
     self.microphone = microphone
     self.settings = settings
     self.clock = clock
+    way = audio.way
     isInCall = audio.isInCall
+    settings.changed = { [weak self] in self?.heed() }
   }
 
   /// Runs for as long as a talk is on screen.
   public func follow() async {
     isInCall = audio.isInCall
+    lookAround()
     for await event in audio.events { take(event) }
   }
 
@@ -79,7 +90,7 @@ public final class Talk: TalkSession {
   public func turn(to sink: (any TurnSink)?) {
     guard sink !== self.sink else { return }
     leave()
-    (self.sink, isSilenced) = (sink, false)
+    (self.sink, isSilenced, isCutOff) = (sink, false, false)
     (state, note, question) = (.idle, nil, downloadGoesOn ? question : nil)
   }
 
@@ -89,9 +100,11 @@ public final class Talk: TalkSession {
     switch state {
     case .listening:
       if isHandsFree { end(.owner) }
-    case .preparing, .finishing: return
+    // The first tap is over, and this one takes it back.
+    case .preparing: if isHandsFree { cancel() }
+    case .finishing: return
     case .idle, .review, .speaking, .failed:
-      guard sink != nil, !isInCall else { return }
+      guard sink != nil, !isInCall, !audio.isAway else { return }
       isHeld = true
       begin()
     }
@@ -117,6 +130,18 @@ public final class Talk: TalkSession {
     release()
   }
 
+  /// The owner goes on by hand: what was said until now is over and goes into the field.
+  public func finish() {
+    switch state {
+    case .preparing: cancel()
+    case .listening: end(.owner)
+    case .idle, .finishing, .review, .speaking, .failed: return
+    }
+  }
+
+  /// Whether `cancel` has something to end.
+  public var canTakeBack: Bool { isLeaving || state.isHearing || state.isSpeaking }
+
   public func cancel() {
     if isLeaving { return keepHere() }
     guard state.isHearing else { return stopSpeaking() }
@@ -127,20 +152,22 @@ public final class Talk: TalkSession {
   // MARK: Listening
 
   private func begin() {
-    isLeaving = false
-    isSilenced = false
+    // What was about to go is not sent beside the new words, and not lost.
+    keepHere()
+    (isSilenced, isCutOff) = (false, false)
     silenceSpeech()
     endTurn()
+    wish = TalkWish()
     (note, question) = (nil, downloadGoesOn ? question : nil)
     (heard, isLongPress, isHandsFree) = (.nothing, false, false)
     sink?.begin()
     state = .preparing
-    let turn = turn
+    let (turn, wish) = (turn, wish)
     after(Self.tap) { $0.isLongPress = true }
-    works.append(Task { await self.prepare(turn) })
+    works.append(Task { await self.prepare(turn, wish) })
   }
 
-  private func prepare(_ turn: Int) async {
+  private func prepare(_ turn: Int, _ wish: TalkWish) async {
     switch microphone.permission {
     case .denied: return refuse(turn, .failed(.microphoneDenied))
     case .notAsked: return refuse(turn, .idle, asking: .microphone)
@@ -163,7 +190,8 @@ public final class Talk: TalkSession {
     guard turn == self.turn else { return }
     let opening = Task { [input, audio] in
       try await audio.beginListening()
-      return try await input.start(locale: locale)
+      guard wish.isWanted else { throw CancellationError() }
+      return try await input.start(locale: locale, for: wish)
     }
     self.opening = opening
     do {
@@ -195,8 +223,7 @@ public final class Talk: TalkSession {
     }
     let isMore = update.stable != heard.stable
     heard = update
-    // Only what is certain is written down, so that a lock or a crash takes no more than the last words.
-    if isMore { sink?.hold(update.stable) }
+    if isMore { sink?.keep(update.stable) }
     if state == .listening { waitForWords() }
   }
 
@@ -214,18 +241,21 @@ public final class Talk: TalkSession {
     isHandsFree = false
     silence?.cancel()
     let turn = turn
-    after(Self.longestFinish) { $0.settle(turn, by, $0.heard.stable) }
+    after(Self.longestFinish) { $0.settle(turn, by, nil) }
     works.append(
       Task { [input] in
         let words = try? await input.finish()
-        self.settle(turn, by, words ?? self.heard.stable)
+        self.settle(turn, by, words)
       })
   }
 
-  /// The turn is over and these are its words.
-  private func settle(_ turn: Int, _ by: End, _ words: String) {
+  /// The turn is over and these are its words. Nil when the last of them never became certain: "Stop" may then be the
+  /// beginning of "Stop at the bakery", so it stops, sets and sends nothing.
+  private func settle(_ turn: Int, _ by: End, _ words: String?) {
     guard turn == self.turn, state == .finishing, let sink else { return }
-    let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+      return giveUp(.unfinished)
+    }
     guard !words.isEmpty else {
       close(.failed(.noSpeech))
       return sink.drop()
@@ -240,16 +270,19 @@ public final class Talk: TalkSession {
         }
         return
       }
-      if sink.wasEmpty, sink.took(setting: words) {
+      if sink.isUntouched, sink.took(setting: words) {
         close(.idle)
         return sink.drop()
       }
+      if settings.values.sendOnRelease, sink.isUntouched {
+        close(.review(words))
+        sink.keep(words)
+        return leaveSoon(words)
+      }
     }
-    sink.review(words)
+    sink.write(words)
     switch by {
-    case .owner:
-      close(.review(words))
-      if settings.values.sendOnRelease, sink.wasEmpty { leaveSoon() }
+    case .owner: close(.review(words))
     case .silence:
       close(.review(words))
       note = .fellSilent
@@ -257,24 +290,31 @@ public final class Talk: TalkSession {
     }
   }
 
-  private func leaveSoon() {
+  private func leaveSoon(_ words: String) {
     isLeaving = true
     after(Self.undo) { talk in
       guard talk.isLeaving, let sink = talk.sink else { return }
+      guard sink.isUntouched else { return talk.keepHere() }
       (talk.isLeaving, talk.state) = (false, .idle)
-      Task { await sink.submit() }
+      Task { if await !sink.send(words) { sink.write(words) } }
     }
   }
 
-  /// The words stay in the field, and the owner sends them or not.
+  /// The words go into the field, and the owner sends them or not.
   public func keepHere() {
+    guard isLeaving, case .review(let words) = state else { return }
     isLeaving = false
     endTurn()
+    sink?.write(words)
   }
+
+  /// Something came into the field. What was about to go by itself waits there for the owner too.
+  public func touched() { if isLeaving, sink?.isUntouched == false { keepHere() } }
 
   /// The words were sent or taken away by hand.
   public func reviewed() {
-    if case .review = state { (isLeaving, state) = (false, .idle) }
+    guard !isLeaving else { return touched() }
+    if case .review = state { state = .idle }
     if case .failed = state { state = .idle }
     note = nil
   }
@@ -282,17 +322,23 @@ public final class Talk: TalkSession {
   /// Something took the microphone. What is certain stays, and nothing goes by itself.
   private func interrupt() {
     guard state.isHearing else { return }
-    close(.failed(.interrupted))
+    giveUp(.interrupted)
+  }
+
+  /// The words that are certain go into the field, and nothing else comes of them.
+  private func giveUp(_ failure: TalkFailure) {
     let words = heard.stable.trimmingCharacters(in: .whitespacesAndNewlines)
-    if words.isEmpty { sink?.drop() } else { sink?.review(words) }
+    close(.failed(words.isEmpty && failure == .unfinished ? .noSpeech : failure))
+    if words.isEmpty { sink?.drop() } else { sink?.write(words) }
   }
 
   /// The app is locked, leaves the screen or shows another talk. Nothing starts again by itself.
   public func leave() {
-    if isLeaving { keepHere() }
+    keepHere()
     interrupt()
-    stopSpeaking()
-    isSilenced = true
+    // Whoever still waits for the owner's yes to the microphone finds another turn.
+    endTurn()
+    fallSilent()
   }
 
   /// Ends the turn and lets go of the microphone.
@@ -312,6 +358,7 @@ public final class Talk: TalkSession {
 
   private func endTurn() {
     turn += 1
+    wish.end()
     for work in works { work.cancel() }
     works = []
     silence?.cancel()
@@ -339,13 +386,15 @@ public final class Talk: TalkSession {
   public func allowMicrophone() async {
     guard question == .microphone else { return }
     question = nil
-    if await microphone.ask() {
-      guard state == .idle, sink != nil else { return }
-      // They meant to speak, and need not press again.
-      toggle()
-    } else {
+    let (turn, sink) = (turn, sink)
+    let isAllowed = await microphone.ask()
+    guard sink != nil, sink === self.sink, state == .idle else { return }
+    guard isAllowed else {
       state = .failed(.microphoneDenied)
+      return
     }
+    // They meant to speak, and need not press again, unless they have gone elsewhere meanwhile.
+    if turn == self.turn, !audio.isAway { toggle() } else { note = .allowed }
   }
 
   public func startDownload() {
@@ -374,32 +423,54 @@ public final class Talk: TalkSession {
 
   // MARK: Reading aloud
 
-  /// Whether a sentence may be heard now. An unknown way out counts as a loudspeaker.
+  public func lookAround() { if way != audio.way { way = audio.way } }
+
+  /// Only the owner hears it, as the system knows or as they have said of this very device.
+  private var isPrivate: Bool {
+    switch audio.way {
+    case .headphones: true
+    case .unsure(let device): settings.values.wears(device) == true
+    case .open: false
+    }
+  }
+
+  /// A reply would be read here if only the owner had said whether they wear this.
+  public var unsaid: SoundDevice? {
+    guard settings.values.speakReplies == .headphones, case .unsure(let device) = way,
+      settings.values.wears(device) == nil
+    else { return nil }
+    return device
+  }
+
+  /// Whether a sentence may be heard now. What may be a loudspeaker counts as one.
   public var mayRead: Bool {
-    guard !isSilenced, !state.isHearing, !isLeaving, !isInCall else { return false }
-    return switch settings.values.speakReplies {
+    !isSilenced && !state.isHearing && !isLeaving && !isInCall && !audio.isAway && isAllowed
+  }
+
+  private var isAllowed: Bool {
+    switch settings.values.speakReplies {
     case .off: false
-    case .headphones: audio.privateRoute
+    case .headphones: isPrivate
     case .always: true
     }
   }
+
+  private func heed() { if speaker != nil, sampling == nil, !isAllowed { fallSilent() } }
 
   public func read(_ sentences: [SpokenText]) {
     guard mayRead, !sentences.isEmpty else { return }
     waiting += sentences
     guard speaker == nil else { return }
-    spokePrivately = audio.privateRoute
     speaker = Task { await self.speak() }
   }
 
   /// One sample of a voice, which the owner asked for by hand. It is heard wherever sound comes out.
   public func sample(_ sentence: SpokenText) {
-    guard !state.isHearing, !isInCall else { return }
+    guard !state.isHearing, !isInCall, !audio.isAway else { return }
     silenceSpeech()
     sampling = sentence.voice
-    speaker = Task { [output, audio, closing] in
-      await closing?.value
-      await audio.beginSpeaking()
+    speaker = Task { [output] in
+      await self.start()
       if !Task.isCancelled {
         do { try await output.speak(sentence) } catch { self.note = .noVoice }
       }
@@ -412,10 +483,18 @@ public final class Talk: TalkSession {
     }
   }
 
-  private func speak() async {
+  /// Taking the sound can move it, so only after that it is known where it comes out.
+  private func start() async {
     await closing?.value
     guard !Task.isCancelled else { return }
-    await audio.beginSpeaking()
+    let starting = Task { [audio] in await audio.beginSpeaking() }
+    self.starting = starting
+    await starting.value
+    if !Task.isCancelled { spokeOver = audio.route }
+  }
+
+  private func speak() async {
+    await start()
     while !Task.isCancelled, !waiting.isEmpty {
       guard mayRead else { break }
       let next = waiting.removeFirst()
@@ -434,7 +513,12 @@ public final class Talk: TalkSession {
   /// The run goes on. The rest of its reply stays on the screen.
   public func stopSpeaking() {
     guard speaker != nil else { return }
-    if sampling == nil { isSilenced = true }
+    if sampling == nil { fallSilent() } else { silenceSpeech() }
+  }
+
+  /// Also when the reply is still on its way, or between two of its sentences.
+  private func fallSilent() {
+    isSilenced = true
     silenceSpeech()
     if state.isSpeaking { state = .idle }
   }
@@ -442,15 +526,16 @@ public final class Talk: TalkSession {
   private func silenceSpeech() {
     guard let speaker else { return }
     speaker.cancel()
-    (self.speaker, sampling, waiting) = (nil, nil, [])
+    (self.speaker, sampling, waiting, spokeOver) = (nil, nil, [], nil)
     endSpeaking()
   }
 
   /// The voice stops at once. What comes after waits until the sound is given back.
   private func endSpeaking() {
-    closing = Task { [output, audio, closing] in
+    closing = Task { [output, audio, closing, starting] in
       await output.stopNow()
       await closing?.value
+      await starting?.value
       await audio.endSpeaking()
     }
   }
@@ -459,24 +544,21 @@ public final class Talk: TalkSession {
 
   private func take(_ event: AudioEvent) {
     switch event {
-    case .interrupted, .inputLost:
-      if isLeaving { keepHere() }
-      interrupt()
-      if event == .interrupted { stopSpeaking() }
-    case .leftFront:
-      if isLeaving { keepHere() }
+    case .interrupted, .away: leave()
+    case .inputLost:
+      keepHere()
       interrupt()
     case .routeChanged:
-      // It never moves over to the loudspeaker, also when replies may be heard there.
-      if state.isSpeaking, spokePrivately, !audio.privateRoute { stopSpeaking() }
+      // First it is quiet, wherever the sound went. Then it is asked who hears it there.
+      if let spokeOver, speaker != nil, spokeOver != audio.route {
+        if sampling == nil { isCutOff = true }
+        stopSpeaking()
+      }
+      lookAround()
     case .inputChanged: break
     case .callChanged:
       isInCall = audio.isInCall
-      if isInCall {
-        if isLeaving { keepHere() }
-        interrupt()
-        stopSpeaking()
-      }
+      if isInCall { leave() }
     }
   }
 }

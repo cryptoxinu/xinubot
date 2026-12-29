@@ -131,6 +131,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /entities/{id}/voice': 'write',
   'GET /trackers': 'read',
   'GET /errands': 'read',
+  'POST /calls/{id}/sign': 'key',
   'GET /trackers/{space}/{slug}': 'read',
   'POST /trackers/{space}/{slug}/records': 'write',
   'GET /wiki/{space}': 'read',
@@ -241,6 +242,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /vault/items/{id}/put-back': 'write',
   'POST /vault/items/{id}/use': 'write',
   'POST /vault/items/{id}/forget': 'write',
+  'POST /vault/throw-away': 'write',
   'POST /vault/save': 'write',
   'GET /vault/items': 'read',
   'GET /vault/items/{id}': 'read',
@@ -250,6 +252,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /vault/setup': 'key',
   'POST /vault/device': 'key',
   'POST /vault/rekey': 'key',
+  'POST /vault/show': 'key',
   // Only a device that opens the vault has a use for these, and none is for a command line.
   'GET /vault/items/{id}/words': 'write',
   'GET /vault/keys': 'write',

@@ -24,6 +24,7 @@ import { planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain, ModelRef } from '../../models/types.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
@@ -150,11 +151,6 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         // signed statement it stays unproven and admission refuses, so the lane never spends real dollars by surprise.
         billing: o.billing ?? signedBilling(() => h.store),
       };
-      // The one engine both plans share (R-637). Its crash recovery runs at start (in `work`), not here: the store is
-      // not read while the modules are wired. A held turn with its mark counts as used, one without is given back
-      // (point 9), so a kill between the mark and the answer neither loses a turn nor sends it twice.
-      planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock, isHosted: () => isHosted(h) });
-
       /**
        * Every plan is billed under a slug of its own, and a key of the vendor can hold the slug `anthropic`. So the slug
        * of a sign-in is looked up, or a second plan would be refused as if it were another vendor.
@@ -163,6 +159,24 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         const plan = planSignInOf(h.store, profile);
         return plan?.runtime === 'claude' ? plan.provider : subscriptionProvider;
       };
+
+      // R-637 point 5: an attended owner run can be QUEUED in another thread (the owner just wrote there) but not yet
+      // started, so no `plan_account` is stamped to read from the row. The one shared check (`planQueuedBusyIn`) resolves
+      // its way now with the SAME planner the run itself will use; if it would go to a plan of the same company as the
+      // sign-in a run-the-owner-did-not-start is about to take, that run waits for it. The lease engine ends the wait by
+      // this very same check (via the `planBusyQueued` port), so start and end never disagree and no queued message flaps.
+      const queuedOwnerOn = (account: string, exceptRunId: string): boolean =>
+        h.store.readTx((r) => planQueuedBusyIn(r, h, account, exceptRunId));
+
+      // The one engine both plans share (R-637). Its crash recovery runs at start (in `work`), not here: the store is
+      // not read while the modules are wired. A held turn with its mark counts as used, one without is given back
+      // (point 9), so a kill between the mark and the answer neither loses a turn nor sends it twice.
+      planLeaves = new PlanLeaves({
+        store: () => h.store,
+        clock: h.clock,
+        queuedBusy: queuedOwnerOn,
+        isHosted: () => isHosted(h),
+      });
       const limitedUntil = (profile: string): number | null =>
         holds.limitedUntil({ provider: providerOf(profile), profile });
 

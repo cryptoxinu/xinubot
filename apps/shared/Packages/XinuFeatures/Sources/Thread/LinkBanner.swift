@@ -33,6 +33,8 @@ struct LinkBanner: View {
       }
     }
     .animation(Motion.calm(Motion.settle), value: workspace.link)
+    // A sheet that went with its reason does not come again with the next one.
+    .onChange(of: look == nil) { if look == nil { explains = false } }
     .task(id: workspace.link) {
       isSlow = false
       guard workspace.link == .connecting else { return }
@@ -79,7 +81,9 @@ struct LinkBanner: View {
   }
 
   private var look: LinkWords? {
-    if workspace.link == .connecting, !isSlow { return nil }
+    // The sheet hangs on the banner. While it is open every try to connect leaves both where they are, or what it has to
+    // say about that try would go with it.
+    if workspace.link == .connecting, !isSlow, !explains { return nil }
     return LinkWords.banner(workspace)
   }
 

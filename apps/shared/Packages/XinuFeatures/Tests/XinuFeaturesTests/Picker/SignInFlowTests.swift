@@ -489,6 +489,8 @@ import XinuSync
     #expect(first.trainsNotIn == ["work"] && first.trainsNot == nil)
     #expect(first.spaces == ["personal", "work"])
     try await scene.workspace.submit(.policy(scene.policy()), reason: "Confirm")
+    // The sheet goes once it is signed. While it stands there, the next question is not the one on it.
+    scene.stage.endSigning()
 
     let next = await scene.signIn("acc_claude")
     next.show(.allow)

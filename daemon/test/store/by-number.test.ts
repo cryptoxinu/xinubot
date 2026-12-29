@@ -149,6 +149,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'r.ended_at >=': 'as above',
     '>= m.created_at': 'a message and a step share no number; both are of one run',
   },
+  'daemon/src/runtime/plan-leaves.ts': {
+    'ORDER BY id': 'the one open sign-in card of the account; the order only makes the pick stable',
+  },
   'daemon/src/scheduler/attention.ts': {
     'max(created_at)': 'the hours that a summary was about; what it leaves out is in the inbox all the same',
   },

@@ -340,24 +340,30 @@ public final class Client {
   /// for a moment, sends what is there and closes it again. It shows nothing and asks for no face, so nothing that has
   /// to be signed can go this way.
   ///
-  /// Returns false when it could not reach the Mac in this time. Then it waits here and goes when the app is opened.
-  public func carry(_ mutation: Mutation) async throws -> Bool {
+  /// `isKept` is called once it stands in the outbox, long before it is sent. Returns false when it could not reach the
+  /// Mac in this time. Then it waits here and goes when the app is opened.
+  public func carry(
+    _ mutation: Mutation, isKept: @escaping @MainActor () -> Void = {}
+  ) async throws -> Bool {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
-    if let workspace = present { return try await carry(mutation, over: workspace) }
+    if let workspace = present { return try await carry(mutation, over: workspace, isKept) }
     var (wasRevoked, isSent) = (false, false)
     try await alone {
       if let workspace = self.present {
-        isSent = try await self.carry(mutation, over: workspace)
+        isSent = try await self.carry(mutation, over: workspace, isKept)
       } else {
-        (wasRevoked, isSent) = try await self.carryQuietly(mutation)
+        (wasRevoked, isSent) = try await self.carryQuietly(mutation, isKept)
       }
     }
     if wasRevoked { await wipe(revoked: true) }
     return isSent
   }
 
-  private func carry(_ mutation: Mutation, over workspace: Workspace) async throws -> Bool {
+  private func carry(
+    _ mutation: Mutation, over workspace: Workspace, _ isKept: @MainActor () -> Void
+  ) async throws -> Bool {
     let id = try await workspace.outbox.enqueue(mutation)
+    isKept()
     // In front of the owner the app itself shows what waits.
     guard isAway || resting === workspace else { return true }
     carrying += 1
@@ -380,10 +386,13 @@ public final class Client {
   }
 
   /// Also returns whether the daemon ended this pairing meanwhile.
-  private func carryQuietly(_ mutation: Mutation) async throws -> (wasRevoked: Bool, isSent: Bool) {
+  private func carryQuietly(
+    _ mutation: Mutation, _ isKept: @escaping @MainActor () -> Void
+  ) async throws -> (wasRevoked: Bool, isSent: Bool) {
     var isSent = false
     let wasRevoked = try await quietly { workspace in
       let id = try await workspace.outbox.enqueue(mutation)
+      isKept()
       await workspace.open(isInFront: false)
       isSent = await workspace.sent(id, within: Self.sendLimit)
     }
@@ -530,6 +539,7 @@ public final class Client {
         // A wipe may have begun meanwhile.
         if case .locked = self.phase {
           self.resting = workspace
+          if let stage = workspace.openSignIn { await workspace.dropSignIn(stage) }
           return await workspace.left()
         }
       }
@@ -945,6 +955,15 @@ public final class Client {
   }
 
   // MARK: Wipe
+
+  /// How many things in the vault can be seen on this device alone, so that the owner knows it before it goes. Without the
+  /// Mac it is not known, which is nil.
+  public func seenOnlyHere() async -> Int? {
+    guard case .open(let workspace) = phase, workspace.link.isLive, let desk = workspace.secrets,
+      let own = desk.ownDevice
+    else { return nil }
+    return await desk.seenOnly(on: own)
+  }
 
   /// "Unpair". The Mac hears it first, so that it forgets this device and where its notices went. Where it cannot be
   /// reached, or does not take it, this device goes all the same: the owner may be about to give it away.

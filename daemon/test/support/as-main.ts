@@ -20,6 +20,8 @@ export async function asMain(p: {
   web?: Parameters<typeof shipped>[0]['web'];
   /** The services that the build knows, in the place of its own list. */
   directory?: unknown;
+  /** A phone line that is not real. */
+  phone?: Parameters<typeof shipped>[0]['phone'];
   entries: (all: Entries, root: string) => Entries;
 }): Promise<void> {
   const { values } = parseArgs({ options: { data: { type: 'string' }, port: { type: 'string' } } });
@@ -38,6 +40,7 @@ export async function asMain(p: {
     address: { port: Number(port) },
     ...(p.web === undefined ? {} : { web: p.web }),
     ...(p.directory === undefined ? {} : { connections: { directory: p.directory } }),
+    ...(p.phone === undefined ? {} : { phone: p.phone }),
   };
   daemon = await start({
     ...{ clock: systemClock, log },

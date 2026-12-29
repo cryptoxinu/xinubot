@@ -10525,9 +10525,13 @@ either rounding in the database, the files, the logs, a backup set or a model re
 **R-663. GitHub may start work, and only code speaks to GitHub (W50).** Off in what ships (`connectors/github/open.ts`),
 until the desk has seen it work with a real account.
 
-1. **What counts.** A failed check of the owner's own, or one on the default branch, and a review that somebody inside asks
-   the owner for. With one more signed choice the checks of everybody inside count too. A fork is always outside, and so is
-   a pull request from a branch of one, whoever wrote it. A review from outside starts nothing; it is told once a day.
+1. **What counts.** A failed check of the owner's own, or one on the default branch that only somebody who may write there
+   can cause: a push, the timetable, the merge queue or a start by hand. With one more signed choice the checks of
+   everybody inside count too, which adds a pull request from a branch of the repository. Anything else that others cause,
+   such as a comment, an issue, a review or the end of another run, is outside on every branch, and so is an event that is
+   not known here. It starts nothing, takes nothing of the day, and its green run takes back no failure. A fork is always
+   outside, and so is a pull request from a branch of one, whoever wrote it. Of reviews, one that somebody inside asks the
+   owner for counts. One from outside starts nothing; it is told once a day.
 2. **The signature is over repositories, not over names.** The sheet shows the names, and the id that GitHub gave for each
    is signed with them. Every answer about a run or a pull request says of which repository it is, and one of another
    repository is not used, also when it has the name now.
@@ -10543,6 +10547,9 @@ until the desk has seen it work with a real account.
    run that was at work begins again then, unless it has shown or done something already: that one is finished. This holds
    for every source: missing is never the same as confirmed.
 7. **Nothing is lost in silence.** What cannot be confirmed for a day ends, and the owner is told once, with where to look.
+   Only time in which it was asked again and again counts: not what the Mac slept, was off or had no network, and not what
+   lies before a restore. It takes three failed tries in a row since then. Each firing of a group is judged by its own
+   source, so one whose source is away does not end with another.
    A request that waits keeps its place, however full the memory is; new ones then wait on the list at GitHub. A withdrawal
    seen at the confirmation counts, so the next request is a new one. A list not seen whole for a day by the clock is told.
 8. **Limits.** One to twenty runs a day, five without a choice. The limit is looked at before anything is read. A
@@ -10551,4 +10558,36 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
-`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
+thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
+is removed opens nothing to another. But nobody loses sight of such a thing without being told.
+
+1. **Another device learns a number and no more:** no title, no talk, not which device. `elsewhere` counts what a device
+   that is there can see, `unseen` what none can any more, because that device is removed or the talk is not known. The
+   audit log keeps its rows about such a thing from the others too, also once it is removed.
+2. **Before a device is removed** the app says how many things only that one can see, where the owner chooses it. It says
+   the same before a device unpairs itself. When the number does not come it says that it is not known, and the device can
+   go all the same: a lost one does not wait. A command line and a device in question are not told it.
+3. **Afterwards** one notice, `vault_unseen`, says how many no device sees. It is said once for the same things, and again
+   when there is another one. The list of the vault says it for as long as it is so.
+4. **Only the owner's Face ID or Touch ID shows them,** as `vault_show`: so many, which a digest names. When they are not
+   the same ones any more nothing is shown, and the owner looks again. While its device is there nothing of it can be shown
+   this way. The talk stays closed, and so does every stand-in in it.
+5. **A save is never answered as if it had failed.** What is saved to a thing that this device may not see is answered as
+   saved, without its chip. The answer tells a thing that another device shows from one that none does (`unseen`), so that
+   nobody is sent to a device that is gone.
+6. **An event that does not say for whom its chip was is shown to nobody.** Nothing is concluded from older ones.
+7. **"Always" ends with the key that signed it, and the owner is told once** (`vault_device_gone`). A key that may count
+   again, as while Xinu Host is silent, ends nothing. What a device signed that was never the owner's is not offered to
+   them as what they chose before. Xinu Host can still open such a thing, so when no device opens the vault and a new key
+   begins it again, that key opens it.
+8. **What a device left that was never the owner's is counted apart** (`notYours`), and the notice says where it came from.
+   Throwing it away comes first, unseen and without a signature. Showing it stays possible, by signature. What the owner
+   gave as well, on any device of theirs, is theirs and never among these.
+9. **All of this holds before the vault is set up,** as the vault keeps things from the first start.
+
+*Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
+`vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
+(three), `migration.vault_device_gone`.

@@ -70,6 +70,7 @@
     public func install(links: TestLinks) async {
       await daemon.turn {
         $0.beside = { try self.answer($0, $1, $2) }
+        $0.sites.signedIn = { account in self.signedIn(at: account) }
         $0.rulesBeside = RulesBeside(
           now: { self.turn { $0.rules } }, sign: { self.confirm($0) }, drop: { self.drop($0) })
       }
@@ -89,7 +90,7 @@
 
     /// The accounts of a scene, and what comes of a sign-in in it.
     func fill(_ scene: String) {
-      let rows = Self.several(now: Date())
+      let rows = Self.several(now: SampleTime.now())
       turn { state in
         switch scene {
         case "connections":
@@ -114,7 +115,11 @@
             "An unfinished sign-in may still be listed at Google. Ending it there can end this connection too."
           state.rows[0].noteWhere =
             "Open myaccount.google.com, then Security, then your connections, and choose Xinu Bot."
-        case "connections_telegram": Self.withTelegram(&state, now: Date())
+        // Sites with an account each, one of them lost and one with a second account.
+        case "sites":
+          state.rows = rows + Self.sites
+          state.services.append(Self.site)
+        case "connections_telegram": Self.withTelegram(&state, now: SampleTime.now())
         case "connections_telegram_new": state.telegramGoesOn = true
         case "connections_choice":
           state.rows = rows
@@ -182,6 +187,10 @@
         case ("POST", "accounts", 3) where words[2] == "pause":
           Self.pause(&state, words[1], true)
           return (Empty(), words[1])
+        // The pages of sites are those of the fake daemon.
+        case ("POST", "accounts", 3)
+        where words[2] == "reauth" && (try? Self.row(state, words[1]))?.service == Self.site.id:
+          return nil
         case ("POST", "accounts", 3) where words[2] == "reauth":
           return (try Self.look(&state, words[1]), words[1])
         case ("POST", "accounts", 4) where words[3] == "start":
@@ -195,6 +204,7 @@
           return (Empty(), nil)
         case ("POST", "policy", 2) where words[1] == "pending":
           guard let items = body["items"], let rules = Self.rules(items) else { return nil }
+          if let done = Self.fewer(&state, rules) { return done }
           let change = Self.ask(&state, rules)
           return (
             PolicyPendingAnswer(
@@ -257,6 +267,7 @@
     ) throws -> (any Encodable, AccountId?) {
       if let reason = state.guardReason { throw refusal(reason) }
       if text("service") == "mcp.address" { return try addServer(&state, body, text) }
+      if text("service") == site.id { return try addSite(&state, body, text) }
       if state.services.contains(where: { $0.id == text("service") && !$0.available }) {
         throw refusal("not_supported")
       }
@@ -380,6 +391,7 @@
         pause(&state, id, false)
         return id
       }
+      if let id = letIn(&state, item) { return id }
       if item.key.hasPrefix(chatKey) { return settle(&state, item) }
       if item.key.hasPrefix("telegram.") {
         let id = String(item.key.split(separator: ".")[1])
@@ -410,7 +422,7 @@
       }
       change(&state, row.id) {
         ($0.words, $0.next, $0.pendingId) = (.working, nil, next)
-        $0.lastSync = Int(Date().timeIntervalSince1970 * 1000)
+        $0.lastSync = Int(SampleTime.now().timeIntervalSince1970 * 1000)
       }
       return row.id
     }
@@ -514,7 +526,7 @@
       ]
       return OAuthStart(
         url: page?.string ?? "", state: secret,
-        expiresAt: Int(Date().timeIntervalSince1970 * 1000) + 600_000, show: .open)
+        expiresAt: Int(SampleTime.now().timeIntervalSince1970 * 1000) + 600_000, show: .open)
     }
 
     private static func finish(
@@ -571,13 +583,13 @@
         change(&state, open.row) { $0.next = .choose }
         return SignInAnswer(
           status: .pendingIdentity, choiceId: id, why: why, shown: shown, takenIn: taken,
-          until: Int(Date().timeIntervalSince1970 * 1000) + 600_000,
+          until: Int(SampleTime.now().timeIntervalSince1970 * 1000) + 600_000,
           choices: [.move, .keep, .cancel])
       }
     }
 
     private static func put(_ state: inout State, _ id: AccountId) -> SignInAnswer {
-      let now = Int(Date().timeIntervalSince1970 * 1000)
+      let now = Int(SampleTime.now().timeIntervalSince1970 * 1000)
       // Whoever signs in again does it with the account that was there.
       let before = state.rows.first { $0.id == id && $0.lastSync != nil }?.label
       let account = before ?? state.account
@@ -719,7 +731,7 @@
     /// A connection of a suite, as it is when it works.
     public static func connected(
       _ id: AccountId, _ label: String, space: Slug = "personal", service: String = "google",
-      seen: Date? = Date(), change: (inout ConnectionView) -> Void = { _ in }
+      seen: Date? = SampleTime.now(), change: (inout ConnectionView) -> Void = { _ in }
     ) -> ConnectionView {
       let whole = services.first { $0.id == service }
       var row = ConnectionView(

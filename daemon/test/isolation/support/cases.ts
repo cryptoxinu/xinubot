@@ -469,8 +469,10 @@ export async function flood(
     }
   };
   let refused = 0;
+  // One that was killed has no exit code: a case that fell would ask for ever, and its file would never end.
+  const isAtWork = (): boolean => p.exitCode === null && p.signalCode === null;
   const untilRefused = async (): Promise<void> => {
-    while (p.exitCode === null) {
+    while (isAtWork()) {
       // A flooded one may drop the connection before it answers. That says nothing about its limit.
       const status = await greet(b).catch(() => undefined);
       if (status !== undefined && status !== 200) return void refused++;
@@ -479,7 +481,10 @@ export async function flood(
   await untilRefused();
   // Its own owner is busy too: large pages that nobody takes hold every place there is for them.
   const thread = await b.thread('Busy');
-  const work = Array.from({ length: 20 }, (_, n) => b.phone.send(thread, `${n} ${'x'.repeat(20_000)}`));
+  // Looked at from the start: one that is lost before the end is a finding, and not an error that nobody took.
+  const work = Promise.allSettled(
+    Array.from({ length: 20 }, (_, n) => b.phone.send(thread, `${n} ${'x'.repeat(20_000)}`)),
+  );
   b.model.script.add(...Array.from({ length: 25 }, () => says('Busy.')));
 
   const before = a.rows('SELECT count(*) AS n FROM messages')[0]?.['n'];
@@ -501,10 +506,10 @@ export async function flood(
     const status = await greet(a);
     if (status !== 200) findings.push(`greeting ${n} of ${a.id} was refused with ${status}`);
   }
-  if (p.exitCode !== null) findings.push(`the flood was over before ${a.id} was`);
+  if (!isAtWork()) findings.push(`the flood was over before ${a.id} was`);
   p.kill('SIGTERM');
   await over;
-  const accepted = await Promise.allSettled(work);
+  const accepted = await work;
   const lost = accepted.filter((r) => r.status === 'rejected').length;
   if (lost > 0) findings.push(`${b.id} lost ${lost} messages of its own owner`);
   // One of the owner and one of the bot for each turn.

@@ -107,6 +107,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   doc_files: { kind: 'xlsx' },
   errands: { id: ERRAND, state: 'accepted', step: 'accepted' },
   errand_lines: { errand_id: ERRAND, state: 'released' },
+  calls: { action_id: ulid('act', 501), state: 'done', outcome: null },
+  call_callbacks: { state: 'proved' },
   picture_refs: { state: 'described', blob: 'a-picture' },
   blob_notes: { blob: 'a-picture', hides: '[]' },
   picture_reads: { kind: 'turn' },

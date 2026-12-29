@@ -5,6 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuReminders
 import XinuRooms
+import XinuSpeech
 import XinuSync
 
 /// The whole app, the same for both platforms: paired or not, locked or open, and covered when it is not in front.
@@ -19,6 +20,7 @@ public struct AppView: View {
   /// From the one who runs the computer of a bot. It waits here until this device knows whether it belongs to a Mac.
   @State private var invitation: Invitation?
   @State private var isNotFree = false
+  @Environment(\.takesFile) private var takesFile
 
   /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
   public init(
@@ -43,7 +45,7 @@ public struct AppView: View {
         } leave: {
           await client.leave(about: $0)
         }
-        .tint(Tint.ink)
+        .tint(Tint.ink).environment(client)
       }
       .cover(item: offering) { item in
         OfferScreen(offering: item.offering) { Task { await client.endOffer() } }.tint(Tint.ink)
@@ -63,9 +65,15 @@ public struct AppView: View {
         // What a notice or an address leads to is of the real bots.
         if asked != nil, client.tryOut != nil { leaveTryOut() }
       }
-      .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
+      .onChange(of: isUnpaired) {
+        guard isUnpaired else { return }
+        desk.forget()
+        TalkSettings.forget()
+      }
       .onOpenURL { url in
-        if let invited = Invitation(url) {
+        if url.isFileURL {
+          takesFile?(url)
+        } else if let invited = Invitation(url) {
           invitation = invited
           join()
         } else {

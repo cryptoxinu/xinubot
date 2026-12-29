@@ -54,6 +54,7 @@ const CLOSED: readonly string[] = [
     'POST /vault/items/{id}/put-back',
     'POST /vault/items/{id}/use',
     'POST /vault/items/{id}/forget',
+    'POST /vault/throw-away',
     'POST /vault/save',
     'GET /vault/items',
     'GET /vault/items/{id}',
@@ -65,6 +66,7 @@ const CLOSED: readonly string[] = [
     'POST /vault/ask',
     'POST /vault/device',
     'POST /vault/rekey',
+    'POST /vault/show',
     'GET /vault/locks',
     'POST /vault/locks',
     'POST /secrets/vault',
@@ -138,6 +140,7 @@ const CLOSED: readonly string[] = [
   // The house and the computers.
   ...[
     'GET /errands',
+    'POST /calls/{id}/sign',
     'GET /computers',
     'POST /computers/{id}/start',
     'POST /computers/{id}/stop',

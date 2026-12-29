@@ -169,7 +169,7 @@ private struct PictureActions: ViewModifier {
   @State private var saved: SavedFile?
 
   func body(content: Content) -> some View {
-    let shared = SharedFile(file, host: stage.host)
+    let shared = SharedFile(file, from: stage)
     content
       .draggable(shared)
       .contextMenu {

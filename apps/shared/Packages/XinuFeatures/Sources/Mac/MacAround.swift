@@ -65,6 +65,9 @@ public final class MacAround {
     return open != nil
   }
 
+  /// Another app handed something over before the app was open.
+  public var hasArrivals: Bool { !arrivals.isEmpty }
+
   /// Puts the quick question in front, with what another app handed over. False: the app stayed locked.
   public func ask(with arrival: QuickArrival? = nil) async -> Bool {
     if let arrival, !isUnpaired { arrivals.append(arrival) }
@@ -120,6 +123,9 @@ public final class OpenAround {
   func notNow(for card: CardRecord) -> CardAction? {
     stage.notNow(for: card, in: workspace, sent: outbox[card.id])
   }
+
+  /// The list of the bots came from the store.
+  public var isKnown: Bool { roster.isLoaded }
 
   public func isThere(_ window: OwnWindow) -> Bool {
     guard case .thread(let id) = window, roster.isLoaded else { return true }

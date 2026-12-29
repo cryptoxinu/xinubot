@@ -81,6 +81,8 @@ import MacCore
   private var helper: LineChannel?
   /// The helper that speaks now was told that the way is open.
   private var hasSaidWay = false
+  /// What the helper that speaks now was told to show at `LinkPort.desk`. Each connection and each wake has another one.
+  private var value: String?
   /// Seconds since a helper has spoken, while the guest is awake.
   private var quiet: Double = 0
   /// A report has just gone out, and the next one waits.
@@ -187,13 +189,13 @@ import MacCore
   private func rest() {
     let number = nextTransition()
     closeWay()
-    desk?.rest()
+    closeDesk()
     then { [self] in
       if state == .resting { return completed(number) }
       guard state == .running, let machine else { return }
       // A wake that stood in the row before this has brought a credential since.
       closeWay()
-      desk?.rest()
+      closeDesk()
       do { try await machine.halt() } catch { return end(.failed) }
       isStill = true
       guard state == .running else { return }
@@ -221,13 +223,14 @@ import MacCore
       tell()
       completed(number)
       sayTime()
+      sayValue()
     }
   }
 
   /// `isPause`: it stands still first, and goes on only to shut down.
   private func close(isPause: Bool) {
     closeWay()
-    desk?.rest()
+    closeDesk()
     guard state == .running || state == .resting else {
       // It cannot be asked for anything yet.
       if state == .starting || state == .empty { end(.off) }
@@ -274,7 +277,7 @@ import MacCore
     guard state != .gone else { return }
     state = .gone
     closeWay()
-    desk?.rest()
+    closeDesk()
     helper?.close(.exit)
     parts.report(
       .stage(
@@ -288,6 +291,11 @@ import MacCore
     relay = nil
     credential = nil
     hasSaidWay = false
+  }
+
+  private func closeDesk() {
+    value = nil
+    desk?.rest()
   }
 
   /// Until the clock of the guest is right no program in it has a way out, as certificates are judged by it.
@@ -322,6 +330,7 @@ import MacCore
         helper = channel
         quiet = 0
         sayTime()
+        sayValue()
         await listen(to: channel)
         helper = nil
         lost()
@@ -343,6 +352,8 @@ import MacCore
 
   /// Whatever the helper has said does not count without it. The next one has to say it again, and ask for the page.
   private func lost() {
+    value = nil
+    desk?.trust(nil)
     guard state == .running else { return }
     hasSaidWay = false
     progress.forget()
@@ -367,6 +378,8 @@ import MacCore
     if !progress.hasRightHelper, let kit = progress.kit, let helper {
       send(HostWord(kit: kit), to: helper)
     }
+    // An older helper, or one that has not heard the last value yet, serves nothing there for us.
+    desk?.trust(word.desk == value && progress.hasRightHelper ? value : nil)
     openWay()
     tellSoon()
   }
@@ -379,6 +392,14 @@ import MacCore
 
   private func sayTime() {
     if let helper { send(HostWord(now: parts.clock.millis()), to: helper) }
+  }
+
+  private func sayValue() {
+    guard let helper, state == .running else { return }
+    let new = DeskValue.new()
+    value = new
+    desk?.trust(nil)
+    send(HostWord(desk: new), to: helper)
   }
 
   private func send(_ word: HostWord, to helper: LineChannel) {
