@@ -40,12 +40,13 @@ const shown = (r: Reader, people: People, all: readonly Person[], into?: string)
   const ids = all.map((p) => p.entityId);
   const names = namesOf(r, ids, into);
   return all.map((p) => {
-    const { state = '', handles = p.handles } = seen.get(p.entityId) ?? {};
+    const { state = '', handles = p.handles, bare = [] } = seen.get(p.entityId) ?? {};
     return {
       kind: 'person',
       ...{ entityId: p.entityId, state },
       ...fieldsOf({ ...p, handles: [...handles] }),
       ...names(p.entityId),
+      ...(bare.length === 0 ? {} : { withoutAddress: [...bare] }),
     };
   });
 };

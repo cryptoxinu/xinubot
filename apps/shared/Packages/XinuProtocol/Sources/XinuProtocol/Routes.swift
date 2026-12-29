@@ -5033,8 +5033,9 @@ public struct EntityPerson: Codable, Sendable, Equatable {
   public var handles: [EntityHandle]
   public var state: String
   public var joined: EntityJoined?
+  public var withoutAddress: [EntityBare]?
 
-  public init(entityId: EntityId, name: String, nameFrom: EntityNameSource? = nil, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], state: String, joined: EntityJoined? = nil) {
+  public init(entityId: EntityId, name: String, nameFrom: EntityNameSource? = nil, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], state: String, joined: EntityJoined? = nil, withoutAddress: [EntityBare]? = nil) {
     self.entityId = entityId
     self.kind = "person"
     self.name = name
@@ -5045,10 +5046,11 @@ public struct EntityPerson: Codable, Sendable, Equatable {
     self.handles = handles
     self.state = state
     self.joined = joined
+    self.withoutAddress = withoutAddress
   }
 
   private enum CodingKeys: String, CodingKey {
-    case entityId, kind, name, nameFrom, audience, audienceConfirmed, voicePin, handles, state, joined
+    case entityId, kind, name, nameFrom, audience, audienceConfirmed, voicePin, handles, state, joined, withoutAddress
   }
 
   public init(from decoder: any Decoder) throws {
@@ -5064,6 +5066,18 @@ public struct EntityPerson: Codable, Sendable, Equatable {
     self.handles = try values.decode([EntityHandle].self, forKey: .handles)
     self.state = try values.decode(String.self, forKey: .state)
     self.joined = try values.decodeIfPresent(EntityJoined.self, forKey: .joined)
+    self.withoutAddress = try values.decodeIfPresent([EntityBare].self, forKey: .withoutAddress)
+  }
+}
+
+/// Somebody of whom no address is known, only the name.
+public struct EntityBare: Codable, Sendable, Equatable {
+  public var entityId: EntityId
+  public var name: String
+
+  public init(entityId: EntityId, name: String) {
+    self.entityId = entityId
+    self.name = name
   }
 }
 

@@ -447,7 +447,7 @@ import XinuSync
     #expect(model.step == .looking && model.done == .joined)
     #expect(model.person?.handles.count == 3 && model.person?.name == "Orla Quist")
 
-    let theirs = try #require(model.person?.handles.last)
+    let theirs = try #require(model.person?.shares.last)
     model.step = .splitting([])
     #expect(!model.canSplit)
     model.toggle(theirs)
@@ -496,12 +496,38 @@ import XinuSync
     let (demo, model) = try await opened("ent_orla")
     model.step = .splitting([])
     try await model.split()
-    for handle in try #require(model.person).handles { model.toggle(handle) }
+    for handle in try #require(model.person).shares { model.toggle(handle) }
     await model.readPreview()
     #expect(!model.canSplit)
     try await model.split()
     #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/split") })
     #expect(model.done == nil)
+  }
+
+  /// Their last address went to somebody else. They are picked by name, and the Mac is told their id.
+  @Test func whoeverHasNoAddressIsPickedByName() async throws {
+    let (demo, workspace, model) = try await openedBeside("ent_orla")
+    await demo.daemon.turn { daemon in
+      daemon.people.persons["personal"]?[0].handles = [.init("orla@quist.example")]
+      daemon.people.persons["personal"]?[0].withoutAddress = [
+        EntityBare(entityId: "ent_lost", name: "Tilda Moor")
+      ]
+    }
+    await model.read()
+    let shares = try #require(model.person?.shares)
+    #expect(shares.map(PersonWords.share) == ["orla@quist.example", "Tilda Moor"])
+    #expect(shares.map(PersonWords.about).last == "No address any more.")
+    model.step = .splitting([])
+    model.toggle(shares[1])
+    await model.readPreview()
+    let parts = try #require(model.preview?.parts)
+    #expect(
+      PersonWords.afterSplitting(parts) { $0 }[1]
+        == "Tilda Moor has no address. You have not said who they are to you.")
+    try await model.split()
+    #expect(try await sent("split", demo)["handles"] == .array([.string("ent_lost")]))
+    #expect(model.person?.shares.count == 1 && model.step == .looking)
+    withExtendedLifetime(workspace) {}
   }
 
   @Test func aVoiceIsPinnedAndCleared() async throws {
@@ -523,8 +549,8 @@ import XinuSync
     try await model.join()
     #expect(model.person?.audience == nil && model.person?.voicePin == nil)
 
-    let own = Set(before.handles)
-    let all = Set(try #require(model.person).handles)
+    let own = Set(before.shares)
+    let all = Set(try #require(model.person).shares)
     model.step = .splitting(picksTheirs ? all.subtracting(own) : own)
     await model.readPreview()
     let parts = try #require(model.preview?.parts)
@@ -582,7 +608,7 @@ import XinuSync
     try await model.pin(nil)
     #expect(model.notice == .notSaved && model.person?.voicePin == "personal-friend")
 
-    model.step = .splitting([try #require(model.person).handles[1]])
+    model.step = .splitting([try #require(model.person).shares[1]])
     await model.readPreview()
     await elsewhere("personal-neutral")
     try await model.split()

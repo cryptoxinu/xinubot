@@ -14,6 +14,26 @@ struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
     var old: Bool?
   }
 
+  /// Somebody who was joined to them and has no address any more.
+  struct Bare: Codable, Hashable, Sendable {
+    let entityId: EntityId
+    let name: String
+  }
+
+  /// What the owner can pick for one of two.
+  enum Share: Hashable, Sendable {
+    case address(Handle)
+    case person(Bare)
+
+    /// How the Mac is told of it.
+    var sent: String {
+      switch self {
+      case .address(let handle): handle.value
+      case .person(let bare): bare.entityId
+      }
+    }
+  }
+
   let entityId: EntityId
   var name: String
   /// Who they are to the owner.
@@ -29,7 +49,11 @@ struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
   var nameFrom: EntityNameSource?
   /// The name that stands if they are joined to the person who was asked about.
   var joined: EntityJoined?
+  /// Nil: each of them has an address.
+  var withoutAddress: [Bare]?
   var id: EntityId { entityId }
+
+  var shares: [Share] { handles.map(Share.address) + (withoutAddress ?? []).map(Share.person) }
 
   /// An address stands in the place of the name.
   fileprivate var addressAsName: Handle? { handles.first { $0.value == name } }
@@ -82,6 +106,20 @@ enum PersonWords {
     case .bot: "A bot has read this address."
     case .message: "From a message."
     case .unknown, nil: nil
+    }
+  }
+
+  static func share(_ share: KnownPerson.Share) -> String {
+    switch share {
+    case .address(let handle): address(handle)
+    case .person(let bare): bare.name.isEmpty ? "Somebody without a name" : bare.name
+    }
+  }
+
+  static func about(_ share: KnownPerson.Share) -> String? {
+    switch share {
+    case .address(let handle): about(handle)
+    case .person: "No address any more."
     }
   }
 
@@ -298,7 +336,8 @@ enum PersonWords {
     "What they were before the two became one was not written down and cannot be given back."
 
   private static func some(_ handles: [KnownPerson.Handle]) -> String {
-    handles.count > 2
+    if handles.isEmpty { return "no address" }
+    return handles.count > 2
       ? "\(handles.count) addresses" : handles.map(address).formatted(.list(type: .and))
   }
 }

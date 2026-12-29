@@ -28,6 +28,8 @@
       fileprivate(set) public var state: String?
       public var nameFrom: EntityNameSource?
       fileprivate(set) var joined: EntityJoined?
+      /// Those joined to them who have no address any more.
+      public var withoutAddress: [EntityBare]?
 
       public init(
         _ entityId: EntityId, _ name: String, _ handles: [String],
@@ -177,6 +179,13 @@
       guard let place = place(of: id), let now = persons[place.space]?[place.index] else {
         return nil
       }
+      if let bare = now.withoutAddress?.first(where: { [$0.entityId] == values }) {
+        var stays = now
+        stays.withoutAddress = now.withoutAddress.flatMap { all in
+          all.count > 1 ? all.filter { $0 != bare } : nil
+        }
+        return Halves(stays: stays, goes: Person(bare.entityId, bare.name, []))
+      }
       let picked = now.handles.filter { values.contains($0.value) }
       let rest = now.handles.filter { !values.contains($0.value) }
       guard !picked.isEmpty, picked.count == values.count, !rest.isEmpty else { return nil }
@@ -236,7 +245,7 @@
         let halves = people.halves(id, values)
       else { throw refusal(.invalidArgument) }
       let stays = part(halves.stays, isNew: false)
-      let goes = part(halves.goes, isNew: halves.join == nil)
+      let goes = part(halves.goes, isNew: halves.join == nil && !halves.goes.handles.isEmpty)
       return try json(
         halves.isTurned
           ? EntityParts(picked: stays, rest: goes) : EntityParts(picked: goes, rest: stays))

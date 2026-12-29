@@ -63,7 +63,7 @@ export function wireContacts(
   registerFacts(CONTACTS_TOOL, '*', []);
   onNoticeAction(PERSON_AUDIENCE, (t, card, action) => {
     if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
-    takeBackAudience(t, people, card);
+    takeBackAudience(t, { people, proposals: () => h.port('proposals') }, card);
     return 'final';
   });
   registerAccountTool('contacts', CONTACTS_TOOL);

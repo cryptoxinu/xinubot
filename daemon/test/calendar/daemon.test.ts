@@ -536,34 +536,55 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], ['friend', true]);
 
   // What the owner says themself needs no yes, and the question that is still open goes with it.
-  const suggests = (audience: string, more: JsonObject = {}) =>
-    use('contacts', 'set_audience_proposal', {
-      entityId: entityId(),
+  calendars.book(sam).people.push({ name: 'Dana Reed', mails: ['dana@firm.example'] });
+  const suggests = (audience: string, more: JsonObject = {}) => {
+    const ids = x.heard().match(/ent_\w+/g) ?? [];
+    return use('contacts', 'set_audience_proposal', {
+      entityId: ids.at(-1) ?? '',
       audience,
       reason: 'You said so',
       ...more,
     });
-  const isOpen = async (): Promise<number> =>
+  };
+  const open = async (): Promise<JsonObject[]> =>
     ((await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[]).filter(
       (p) => p['kind'] === 'audience' && p['state'] === 'open',
-    ).length;
+    );
+  const dana = async (): Promise<unknown[]> => {
+    const { people } = await d.phone.call('GET', '/entities?space=personal&q=dana');
+    const [one] = people as JsonObject[];
+    return [one?.['audience'], one?.['audienceConfirmed'], (await open()).length];
+  };
   next.push(
-    () => use('contacts', 'search', { query: 'kim' }),
+    () => use('contacts', 'search', { query: 'dana' }),
     () => suggests('logistics'),
     () => says('Are they?'),
   );
-  assert.equal(await d.ask(await d.thread(), 'Who is Kim?'), 'succeeded');
-  assert.equal(await isOpen(), 1);
+  assert.equal(await d.ask(await d.thread(), 'Who is Dana?'), 'succeeded');
+  assert.deepEqual(await dana(), [null, false, 1], x.heard());
+  const [before] = await open();
   next.push(
-    () => use('contacts', 'search', { query: 'kim' }),
-    () => suggests('family', { ownerSaid: true }),
+    () => use('contacts', 'search', { query: 'dana' }),
+    () => suggests('family', { ownerWords: 'We are married' }),
     () => says('Noted.'),
   );
-  assert.equal(await d.ask(await d.thread(), 'We are married since May'), 'succeeded');
-  assert.deepEqual(
-    [(await kim())?.['audience'], (await kim())?.['audienceConfirmed'], await isOpen()],
-    ['family', true, 0],
+  assert.equal(await d.ask(await d.thread(), 'Dana? We are married since May'), 'succeeded');
+  assert.deepEqual(await dana(), ['family', true, 0], x.heard());
+
+  // Taken back, the same question is open again, on a card that the owner can answer.
+  const [line] = d.rows("SELECT id FROM cards WHERE state = 'open' AND body ->> 'code' = 'person_audience'");
+  await d.phone.answer(String(line?.['id']), { action: 'undo' });
+  assert.deepEqual(await dana(), [null, false, 1]);
+  const [again] = await open();
+  assert.notEqual(again?.['id'], before?.['id']);
+  assert.equal(again?.['diff'], before?.['diff']);
+  const cards = d.rows(
+    "SELECT id FROM cards WHERE state = 'open' AND kind = 'proposal' AND body ->> 'proposalId' = ?",
+    String(again?.['id']),
   );
+  assert.equal(cards.length, 1);
+  await d.phone.change('POST', `/proposals/${again?.['id'] as string}/resolve`, { decision: 'accept' });
+  assert.deepEqual(await dana(), ['logistics', true, 0]);
 });
 
 test('daemon.calendar_suite: beside a mail that works a calendar is added, and a refused address book takes nothing with it', async (t) => {

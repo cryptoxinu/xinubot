@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ContactCard, Person, PersonPart } from '../../src/memory/people.ts';
-import { letGoOfPeople } from '../../src/memory/people.ts';
+import { handleFrom, letGoOfPeople } from '../../src/memory/people.ts';
 import { WORK, mail, peopleStart } from '../support/people-start.ts';
 
 type Lab = Awaited<ReturnType<typeof peopleStart>>;
@@ -123,6 +123,74 @@ test('people.split: two who were one before a join are again who they were, also
     [a, b, c].map((id) => all(lab.get(id))),
     were,
   );
+});
+
+test('people.split: whoever has no address any more goes with those they were one with before', async (t) => {
+  // In which order they became one, whose addresses are picked, and which side the owner picks.
+  const orders: [string, string, string][] = [
+    ['ab', 'ac', 'c'],
+    ['ab', 'ac', 'a'],
+    ['ab', 'ca', 'a'],
+    ['ab', 'ca', 'c'],
+    ['ba', 'bc', 'a'],
+    ['ba', 'bc', 'c'],
+    ['ba', 'cb', 'a'],
+  ];
+  for (const [first, then, picked] of orders)
+    await t.test(`${first}, then ${then}, and the owner picks ${picked}`, async (s) => {
+      const { lab, a, b, c, were } = await three(s);
+      const d = lab.make('Dora Falk', [mail('d')]).entityId;
+      const ids: Record<string, string> = { a, b, c };
+      for (const [into = '', from = ''] of [first, then]) joins(lab, ids[into] ?? '', ids[from] ?? '');
+      lab.p.tx((x) => lab.people.give(x, d, mail('b')));
+      const id = who(lab.get(a)).entityId;
+      assert.equal(lab.get(b)?.entityId, id, 'they are one all the same');
+      splits(lab, id, ...(picked === 'a' ? ['a', 'a2'] : ['c']));
+      assert.equal(lab.get(b)?.entityId, lab.get(a)?.entityId);
+      assert.deepEqual(all(lab.get(c)), were[2]);
+      assert.deepEqual(all(lab.get(a))[4], ['a', 'a2']);
+
+      // By their id they are parted too, and are again who they were, but for the address.
+      const left = who(lab.get(a)).entityId;
+      const other = lab.p.tx((x) => lab.people.split(x, left, [handleFrom(b)]));
+      assert.equal(other.entityId, left === a ? b : a);
+      assert.deepEqual(
+        [all(lab.get(a)), all(lab.get(b))],
+        [were[0], [b, 'Ben Berg', 'investor', 'work-investor', []]],
+      );
+      assert.equal(
+        lab.p.read((r) => lab.people.areApart(r, a, b)),
+        true,
+      );
+    });
+});
+
+test('people.split: every address can be picked where somebody without one stays', async (t) => {
+  const { lab, a, b, c, were } = await three(t);
+  joins(lab, a, b);
+  lab.p.tx((x) => lab.people.give(x, c, mail('b')));
+  // A join of before it was written down who had been one.
+  lab.p.tx((x) =>
+    x.prepare("UPDATE entities SET join_state = json_remove(join_state, '$.bonds') WHERE id = ?").run([a]),
+  );
+  assert.equal(splits(lab, a, 'a', 'a2').entityId, b);
+  assert.deepEqual(all(lab.get(a)), were[0]);
+  assert.deepEqual(all(lab.get(b)).slice(0, 2), [b, 'Ben Berg']);
+  assert.throws(() => splits(lab, a, 'a', 'a2'));
+});
+
+test('people.give: whoever had the address is another one than whoever has it now, with each of those they are one with', async (t) => {
+  const { lab, a, b, c } = await three(t);
+  joins(lab, a, b);
+  lab.p.tx((x) => lab.people.give(x, c, mail('b')));
+  for (const one of [a, b])
+    assert.equal(
+      lab.p.read((r) => lab.people.areApart(r, one, c)),
+      true,
+    );
+  // A card that has an address of each does not make them one again.
+  reads(lab, card('k', 'Cleo Moss', 'a', 'b'));
+  assert.notEqual(lab.get(a)?.entityId, lab.get(c)?.entityId);
 });
 
 test('people.split: a voice that the owner chose for both stays with one, and the name of each comes back', async (t) => {

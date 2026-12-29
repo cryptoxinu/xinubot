@@ -259,10 +259,13 @@ struct PersonRecord: View {
         way("The same as somebody else", "Two entries become one", id: "person.same") {
           act(.join)
         }
-        if person.handles.count > 1 {
-          way("Two people in one", "Some addresses are somebody else’s", id: "person.two") {
-            act(.split)
-          }
+        if person.shares.count > 1 {
+          way(
+            "Two people in one",
+            person.handles.count > 1
+              ? "Some addresses are somebody else’s" : "One of them is somebody else",
+            id: "person.two"
+          ) { act(.split) }
         }
       }
     }
@@ -347,31 +350,33 @@ struct JoinWords: View {
   }
 }
 
-/// The addresses, of which the owner picks those of the other person.
+/// The addresses, and whoever has none, of which the owner picks what is the other person’s.
 struct SplitWords: View {
   let person: KnownPerson
-  let picked: Set<KnownPerson.Handle>
+  let picked: Set<KnownPerson.Share>
   /// What each of the two will have. Empty until the Mac has said it.
   let after: [String]
-  let toggle: (KnownPerson.Handle) -> Void
+  let toggle: (KnownPerson.Share) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.l) {
       StepHead("Which are somebody else’s?")
       VStack(alignment: .leading, spacing: 0) {
-        ForEach(person.handles, id: \.self) { handle in
+        ForEach(person.shares, id: \.self) { share in
           AnswerRow(
-            Text(address: MarkedText.attributed(PersonWords.address(handle))),
-            line: PersonWords.about(handle).map { Text(verbatim: $0) },
-            isPicked: picked.contains(handle), id: "person.address.\(handle.value)"
-          ) { toggle(handle) }
+            Text(address: MarkedText.attributed(PersonWords.share(share))),
+            line: PersonWords.about(share).map { Text(verbatim: $0) },
+            isPicked: picked.contains(share), id: "person.address.\(share.sent)"
+          ) { toggle(share) }
         }
       }
       .padding(.horizontal, Space.page)
-      if picked.count == person.handles.count {
+      if picked.count == person.shares.count {
         Text(
           address: MarkedText.attributed(
-            "One address has to stay with \(PersonWords.name(person)).")
+            person.withoutAddress == nil
+              ? "One address has to stay with \(PersonWords.name(person))."
+              : "One of these has to stay as it is.")
         )
         .font(Letters.second).foregroundStyle(Tint.text2).padding(.horizontal, Space.page)
         .accessibilityIdentifier("person.all_picked")

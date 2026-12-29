@@ -138,7 +138,7 @@ function withRows(known: ReadonlyMap<string, Group>, head: Original, others: rea
     return { ...(own ?? row), entries, cardNames, labels: row.labels };
   });
   const words = (known.get(head.id)?.words ?? []).filter((w) => w.of.every((id) => ids.includes(id)));
-  const g: Group = { all, words, unsure };
+  const g: Group = { all, words, unsure, bonds: known.get(head.id)?.bonds ?? [] };
   const { name, origin, beforeCard, audience, audienceConfirmed, voicePin } = head;
   const handles = head.entries as unknown as Json[];
   const now = { name, origin, beforeCard, audience, audienceConfirmed, voicePin, handles };

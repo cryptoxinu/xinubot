@@ -61,14 +61,14 @@ function keptIn(row: Row, head: Original, others: readonly Original[]): Group | 
   const [own, state] = [textIn(row['own_record']), textIn(row['join_state'])];
   if (own === null || state === null) return null;
   const { name, handles, cardNames } = JSON.parse(own) as OwnRecord;
-  const { of, words, unsure, ...said } = JSON.parse(state) as JoinState;
+  const { of, words, unsure, bonds = [], ...said } = JSON.parse(state) as JoinState;
   const placeOf = (x: Original): number => (of.includes(x.id) ? of.indexOf(x.id) : of.length);
   return {
     all: [
       { ...{ id: head.id, name, cardNames }, entries: entriesFrom(handles), ...said },
       ...others.toSorted((a, b) => placeOf(a) - placeOf(b)),
     ],
-    ...{ words, unsure },
+    ...{ words, unsure, bonds },
   };
 }
 export function groupOf(r: Reader, head: Row): Group {
@@ -81,7 +81,8 @@ export function keep(t: Tx, g: Group): void {
   const [head, ...others] = [headOf(g), ...g.all.slice(1)];
   const { name, entries, cardNames, id, ...said } = head;
   const own: OwnRecord = { name, handles: JSON.parse(textOfEntries(entries)) as Json[], cardNames };
-  const state: JoinState = { ...said, of: others.map((x) => x.id), words: g.words, unsure: g.unsure };
+  const { words, unsure, bonds } = g;
+  const state: JoinState = { ...said, of: others.map((x) => x.id), words, unsure, bonds };
   const isMany = others.length > 0;
   write(t, wholeOf(g), {
     into: null,

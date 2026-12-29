@@ -5530,6 +5530,13 @@ export interface EntityPerson {
   handles: EntityHandle[];
   state: string;
   joined?: EntityJoined;
+  withoutAddress?: EntityBare[];
+}
+
+/** Somebody of whom no address is known, only the name. */
+export interface EntityBare {
+  entityId: EntityId;
+  name: string;
 }
 
 /** An organisation or a place. It has a name and nothing to join, to split or to write to. */

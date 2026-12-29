@@ -123,6 +123,8 @@ export interface Proposals {
    * the place that the owner chose for it since.
    */
   renew(t: Tx, id: string, contradicts: string, change: JsonObject): string;
+  /** One that lapsed is asked once more as it was, on a card in the same chat: what had settled it was taken back. */
+  reopen(t: Tx, id: string): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -383,14 +385,41 @@ export class ProposalQueue implements Proposals {
    * that no tap on the old card can mean the new pair. It keeps its day, its digest and how often it was wanted.
    */
   renew(t: Tx, id: string, contradicts: string, change: JsonObject): string {
-    const next = this.#o.newId('prp');
     this.lapse(t, id);
+    return this.#again(t, id, { contradicts, change: JSON.stringify(change) });
+  }
+  reopen(t: Tx, id: string): void {
+    const row = t
+      .prepare(
+        `SELECT contradicts, change FROM proposals p WHERE id = ? AND state = 'lapsed'
+           AND NOT EXISTS (SELECT 1 FROM proposals WHERE digest = p.digest AND state = 'open')`,
+      )
+      .get([id]);
+    if (row === undefined) return;
+    const next = this.#again(t, id, row);
+    const card = t
+      .prepare(
+        `SELECT thread_id, run_id, labels, body FROM cards WHERE kind = 'proposal' AND body ->> '$.proposalId' = ?
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get([id]);
+    if (card === undefined) return;
+    t.putCard({
+      ...{ kind: 'proposal', threadId: String(card['thread_id']), createdBy: 'engine' },
+      labels: JSON.parse(String(card['labels'])) as Labels,
+      ...(card['run_id'] === null ? {} : { runId: String(card['run_id']) }),
+      body: { ...(JSON.parse(String(card['body'])) as JsonObject), proposalId: next },
+    });
+  }
+  /** The same under an id of its own. */
+  #again(t: Tx, id: string, o: Row): string {
+    const next = this.#o.newId('prp');
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, diff_blob, origin, source, tainted, contradicts, wanted_count,
          last_wanted_at, state, change, digest, created_at)
        SELECT ?, kind, target, diff, diff_blob, origin, source, tainted, ?, wanted_count, last_wanted_at, 'open',
          ?, digest, created_at FROM proposals WHERE id = ?`,
-    ).run([next, contradicts, JSON.stringify(change), id]);
+    ).run([next, o['contradicts'] ?? null, o['change'] ?? null, id]);
     const { diffBlob } = this.#record(t, next);
     if (diffBlob !== undefined) this.#o.blobs().addRef(t, diffBlob);
     tell(t, 'proposal.created', next);

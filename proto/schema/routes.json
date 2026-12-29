@@ -2783,7 +2783,22 @@
           "description": "Another text as soon as anything of them changes. To be named as `seen` when the owner decides on them.",
           "type": "string"
         },
-        "joined": { "$ref": "#/$defs/EntityJoined" }
+        "joined": { "$ref": "#/$defs/EntityJoined" },
+        "withoutAddress": {
+          "description": "Those who were joined to them and whose last address went to somebody else since. A split picks one of them by the id.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/EntityBare" }
+        }
+      }
+    },
+    "EntityBare": {
+      "description": "Somebody of whom no address is known, only the name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entityId", "name"],
+      "properties": {
+        "entityId": { "$ref": "common.json#/$defs/EntityId" },
+        "name": { "type": "string" }
       }
     },
     "EntityOther": {
@@ -2845,7 +2860,7 @@
       "required": ["handles"],
       "properties": {
         "handles": {
-          "description": "The addresses that are picked, as a list in JSON.",
+          "description": "The addresses that are picked, as a list in JSON. Somebody without an address stands in it by their id.",
           "type": "string",
           "maxLength": 8192
         }

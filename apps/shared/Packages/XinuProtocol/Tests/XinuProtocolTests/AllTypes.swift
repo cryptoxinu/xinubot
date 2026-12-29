@@ -758,6 +758,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "EntityNameSource": EntityNameSource.self,
   "EntityJoined": EntityJoined.self,
   "EntityPerson": EntityPerson.self,
+  "EntityBare": EntityBare.self,
   "EntityOther": EntityOther.self,
   "EntitiesAnswer": EntitiesAnswer.self,
   "EntitySeen": EntitySeen.self,

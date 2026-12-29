@@ -147,6 +147,30 @@ test('entities.addresses: each says where it comes from, and one that has left t
   assert.deepEqual((await told())[1], ['b@post.example', 'owner', undefined]);
 });
 
+test('entities.bare: whoever has no address any more is named, and is parted by their id', async (t) => {
+  const { x, make, list, names } = await entitiesStart(t);
+  const [a, b, c] = [
+    make('Anna Lee', ['anna@post.example']),
+    make('Ben Holt', ['ben@post.example']),
+    make('Cleo Moss', ['cleo@post.example']),
+  ];
+  const one = await post(x, 'merge', a, { from: b });
+  assert.ok(!('withoutAddress' in one));
+  x.tx((tx) => x.port('people').give(tx, c, handleFrom('ben@post.example')));
+  const [anna] = (await list({ q: 'anna' }))['people'] as JsonObject[];
+  assert.deepEqual(anna?.['withoutAddress'], [{ entityId: b, name: 'Ben Holt' }]);
+  const parts = await x.route('GET /entities/{id}/parts', {
+    ...{ params: { id: a }, query: { handles: JSON.stringify([b]) } },
+  });
+  assert.deepEqual((parts['picked'] as JsonObject)['handles'], []);
+  assert.equal((parts['picked'] as JsonObject)['entityId'], b);
+  // Somebody else is none of them, and all of them are not a part.
+  for (const handles of [[c], [b, b], ['anna@post.example', b]])
+    await assert.rejects(post(x, 'split', a, { handles }), codeIs('invalid_argument'), handles.join());
+  assert.equal((await post(x, 'split', a, { handles: [b] }))['entityId'], b);
+  assert.deepEqual(await names(), ['Anna Lee', 'Ben Holt', 'Cleo Moss']);
+});
+
 const ORIGINS = {
   ...{ owner: 'owner', imported: 'address_book', agent: 'bot', untrusted: 'message', system: undefined },
 };

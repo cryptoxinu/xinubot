@@ -62,8 +62,10 @@ export interface Group {
   words: Word[];
   /** Of whom nobody wrote down what they were before a join of long ago. */
   unsure: string[];
+  /** Those who were one person each before another one was joined to them, by their ids. The oldest first. */
+  bonds: string[][];
 }
-export const alone = (one: Original): Group => ({ all: [one], words: [], unsure: [] });
+export const alone = (one: Original): Group => ({ all: [one], words: [], unsure: [], bonds: [] });
 export const headOf = ({ all }: Group): Original => {
   const [first] = all;
   if (first === undefined) throw new Error('a person without a record');
@@ -197,6 +199,7 @@ export interface Joined {
   /** What the owner had said of them, where it is not one answer. */
   divided: string[] | null;
 }
+const bondsOf = (g: Group): string[][] => (g.all.length > 1 ? [...g.bonds, idsOf(g)] : []);
 /** `name`: whose stands where the owner gave each of the two one. Without it, that of the one at hand. */
 export function joinedOf(into: Group, from: Group, name: 'into' | 'from' = 'into'): Joined {
   const [mine, theirs] = [namedBy(into), namedBy(from)];
@@ -204,6 +207,7 @@ export function joinedOf(into: Group, from: Group, name: 'into' | 'from' = 'into
     all: [...into.all, ...from.all],
     words: [...into.words, ...from.words],
     unsure: [...into.unsure, ...from.unsure],
+    bonds: [...bondsOf(into), ...bondsOf(from)],
   };
   const chosen = name === 'from' ? theirs : mine;
   const both: Group = areBothGiven(calledOf(mine), calledOf(theirs))
@@ -220,6 +224,16 @@ export function withWord(g: Group, field: 'audience' | 'voice', value: string | 
   const by = headOf(g).id;
   const isOver = (w: Word): boolean => w.field === field && w.by === by && w.of.length === g.all.length;
   return { ...g, words: [...g.words.filter((w) => !isOver(w)), { field, value, of: idsOf(g), by }] };
+}
+/** The owner takes back who they said somebody is. `before`: what a bot had taken one who is by themself for. */
+export function withoutWord(g: Group, said: string, before: string | null): Group {
+  const at = g.words.findLastIndex((w) => w.field === 'audience');
+  if (at >= 0 && g.words[at]?.value === said) return { ...g, words: g.words.toSpliced(at, 1) };
+  // It was said before they were joined to anybody.
+  const all = g.all.map((x) =>
+    x.audienceConfirmed && x.audience === said ? { ...x, audience: before, audienceConfirmed: false } : x,
+  );
+  return { ...g, all };
 }
 const saying = (x: Original, field: Word['field'], value: string | null): Original =>
   field === 'audience'
@@ -246,7 +260,11 @@ function onlyOf(g: Group, all: readonly Original[]): Group {
       .filter((w) => w.of.length === 1 && w.of[0] === x.id)
       .reduce((now, w) => saying(now, w.field, w.value), x),
   );
-  const left = { all: own, words: words.filter((w) => w.of.length > 1), unsure: g.unsure.filter(isIn) };
+  const bonds = g.bonds.map((of) => of.filter(isIn)).filter((of) => of.length > 1 && of.length < all.length);
+  const left: Group = {
+    ...{ all: own, words: words.filter((w) => w.of.length > 1) },
+    ...{ unsure: g.unsure.filter(isIn), bonds },
+  };
   return own.length === 1 ? { ...alone(ownOf(own)), unsure: left.unsure } : settled(left);
 }
 /** Of one who is by themself again every address is theirs. */
@@ -285,12 +303,26 @@ function tellingOf(g: Group, x: Original): Entry[] {
   return only.length > 0 ? only : own;
 }
 
+/** Those whose last address went to somebody else. Their name and what the owner has said of them is all there is of them. */
+export const bareOf = (g: Group): Original[] =>
+  g.all.length > 1 ? g.all.filter((x) => x.entries.length === 0) : [];
+/** With whom somebody without an address was one before the others came: they go where that one goes. */
+function besideOf(g: Group, bare: Original): Original | undefined {
+  const near = [...g.bonds, idsOf(g)]
+    .filter((of) => of.includes(bare.id))
+    .sort((a, b) => a.length - b.length)
+    .map((of) => g.all.find((x) => of.includes(x.id) && x.entries.length > 0));
+  return near.find((x) => x !== undefined);
+}
+
 /**
  * Who has what after `picked` was parted from the rest. Each record goes with its own addresses, whichever of the two the
  * owner picked, and has again all that was its own. One whose addresses are on both sides stays with the one at hand, and the
- * others of it are of somebody new. An address that came later goes with the side on which it was put.
+ * others of it are of somebody new. An address that came later goes with the side on which it was put. Somebody without an
+ * address goes with whom they were one before, except where the owner picked them by themself (`named`, their ids), or picked
+ * every address and so left only them.
  */
-export function partedOf(g: Group, picked: readonly Handle[]): Parts {
+export function partedOf(g: Group, picked: readonly Handle[], named: readonly string[] = []): Parts {
   const now = wholeOf(g);
   const rest = without(now.entries, picked);
   const theirs = now.entries.filter((h) => isAmong(picked, h));
@@ -299,10 +331,17 @@ export function partedOf(g: Group, picked: readonly Handle[]): Parts {
     const telling = tellingOf(g, x);
     return telling.length > 0 && without(telling, side).length === 0;
   };
-  const isTurned = isWithin(head, theirs);
+  const goesWith = (x: Original, side: readonly Entry[]): boolean => {
+    if (x.entries.length > 0) return isWithin(x, side);
+    if (named.includes(x.id)) return side === theirs;
+    if (rest.length === 0) return side === rest;
+    const other = besideOf(g, x);
+    return other !== undefined && isWithin(other, side);
+  };
+  const isTurned = goesWith(head, theirs);
   const [going, staying] = isTurned ? [rest, theirs] : [theirs, rest];
   // In the order in which they came, so that several who were one before they came here are again who they were.
-  const leaving = g.all.filter((x) => x !== head && isWithin(x, going));
+  const leaving = g.all.filter((x) => x !== head && goesWith(x, going));
   const remaining = g.all.filter((x) => !leaving.includes(x));
   const side = (all: readonly Original[], mine: readonly Entry[], others: readonly Entry[]): Group => {
     const theirsToo = g.all.filter((x) => !all.includes(x)).flatMap((x) => x.entries);
@@ -374,5 +413,7 @@ export interface JoinState extends Said {
   of: string[];
   words: Word[];
   unsure: string[];
+  /** Not in a record from before it was kept. */
+  bonds?: string[][];
 }
 export const entriesFrom = (handles: readonly Json[]): Entry[] => entriesIn(JSON.stringify(handles));

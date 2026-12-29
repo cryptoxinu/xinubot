@@ -38,6 +38,7 @@ import {
   type Parts,
   type SourcedHandle,
   alone,
+  bareOf,
   headOf,
   joinedOf,
   lessOf,
@@ -47,6 +48,7 @@ import {
   stateOf,
   wholeOf,
   withWord,
+  withoutWord,
 } from './people-parts.ts';
 import { SELECT, empty, groupOf, groupsOf, keep, labelsIn, lead, recordIn } from './people-store.ts';
 
@@ -69,6 +71,13 @@ export interface PersonPart extends Omit<Person, 'entityId' | 'handles'> {
   entityId: string | null;
   /** Nobody wrote down what they were before a join of long ago, so this is what holds of all of them now. */
   isUnsure?: true;
+}
+/** What the owner reads of somebody beside their name. */
+export interface Shown {
+  state: string;
+  handles: readonly SourcedHandle[];
+  /** Those who were joined to them and have no address any more. */
+  bare: readonly { entityId: string; name: string }[];
 }
 /** Where people are looked for, and where their addresses come from. */
 export interface PeopleContext {
@@ -126,7 +135,8 @@ export interface People {
   areApart(r: Reader, entityId: string, other: string): boolean;
   /**
    * The owner only. Gives the other one of the two, who is not of this id: whoever was joined comes back, with the addresses
-   * that were not picked where the owner picked those of the one at hand.
+   * that were not picked where the owner picked those of the one at hand. Somebody of them who has no address any more is
+   * picked by their id.
    */
   split(t: Tx, entityId: string, handles: Handle[]): Person;
   /** What `split` would make of them, and it changes nothing. */
@@ -134,12 +144,11 @@ export interface People {
   /** All that a join, a split and what the owner reads before it go by, as a text that is another one after any change. */
   states(r: Reader, all: readonly Person[]): ReadonlyMap<string, string>;
   /** The same beside their addresses, each with where it comes from, for the owner to read. */
-  shown(
-    r: Reader,
-    all: readonly Person[],
-  ): ReadonlyMap<string, { state: string; handles: readonly SourcedHandle[] }>;
-  /** Who somebody is, as the owner says. Of several who are one it is said of all of them. Null: they take it back. */
-  says(t: Tx, entityId: string, audience: string | null): Person;
+  shown(r: Reader, all: readonly Person[]): ReadonlyMap<string, Shown>;
+  /** Who somebody is, as the owner says. Of several who are one it is said of all of them. */
+  says(t: Tx, entityId: string, audience: string): Person;
+  /** They take back that word. What a bot took them for before it holds again: `suggested`, and of several what each had. */
+  unsays(t: Tx, entityId: string, said: string, suggested: string | null): Person;
   /** The owner only. */
   pinVoice(t: Tx, entityId: string, voice: string | null): Person;
   narrow(r: Reader, ctx: PeopleContext, matches: readonly Person[], hints?: Hints): Person[];
@@ -578,12 +587,12 @@ export class StoredPeople implements People {
   states(r: Reader, all: readonly Person[]): ReadonlyMap<string, string> {
     return new Map(this.#groups(r, all).map((g) => [headOf(g).id, stateOf(g)]));
   }
-  shown(
-    r: Reader,
-    all: readonly Person[],
-  ): ReadonlyMap<string, { state: string; handles: readonly SourcedHandle[] }> {
+  shown(r: Reader, all: readonly Person[]): ReadonlyMap<string, Shown> {
     return new Map(
-      this.#groups(r, all).map((g) => [headOf(g).id, { state: stateOf(g), handles: sourcedOf(g) }]),
+      this.#groups(r, all).map((g) => {
+        const bare = bareOf(g).map((x) => ({ entityId: x.id, name: x.name }));
+        return [headOf(g).id, { state: stateOf(g), handles: sourcedOf(g), bare }];
+      }),
     );
   }
 
@@ -596,11 +605,15 @@ export class StoredPeople implements People {
   #parted(g: Group, handles: readonly Handle[]): Parts {
     const { entries } = wholeOf(g);
     const picked = entries.filter((h) => isAmong(handles, h));
-    if (picked.length === 0 || picked.length !== handles.length || picked.length === entries.length)
+    const bare = bareOf(g).map((x) => x.id);
+    // Somebody without an address is picked by their id.
+    const named = bare.filter((id) => handles.some((h) => h.value === id));
+    const count = picked.length + named.length;
+    if (count === 0 || count !== handles.length || count === entries.length + bare.length)
       throw new XinuError('invalid_argument', 'give some of the addresses of this person, and not all', {
         field: 'handles',
       });
-    return partedOf(g, picked);
+    return partedOf(g, picked, named);
   }
 
   split(t: Tx, entityId: string, handles: Handle[]): Person {
@@ -625,8 +638,13 @@ export class StoredPeople implements People {
     return personOf(this.#row(t, otherId));
   }
 
-  says(t: Tx, entityId: string, audience: string | null): Person {
+  says(t: Tx, entityId: string, audience: string): Person {
     return this.#say(t, entityId, 'audience', audience);
+  }
+  unsays(t: Tx, entityId: string, said: string, suggested: string | null): Person {
+    const g = this.#group(t, entityId);
+    keep(t, withoutWord(g, said, suggested));
+    return personOf(this.#row(t, headOf(g).id));
   }
   pinVoice(t: Tx, entityId: string, voice: string | null): Person {
     return this.#say(t, entityId, 'voice', voice);

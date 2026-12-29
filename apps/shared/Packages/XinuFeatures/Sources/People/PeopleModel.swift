@@ -129,7 +129,7 @@ final class PersonModel {
     /// Who else they are.
     case picking
     case joining(KnownPerson)
-    case splitting(Set<KnownPerson.Handle>)
+    case splitting(Set<KnownPerson.Share>)
   }
 
   enum Done: Equatable {
@@ -152,7 +152,7 @@ final class PersonModel {
     }
   }
 
-  /// The addresses that the owner has picked for a split, and the record of which they are.
+  /// What the owner has picked for a split, and the record of which it is.
   struct Question: Equatable {
     let picked: [String]
     let state: String?
@@ -274,8 +274,8 @@ final class PersonModel {
     }
   }
 
-  private static func splitting(_ now: KnownPerson, _ picked: Set<KnownPerson.Handle>) -> Step {
-    now.handles.count > 1 ? .splitting(picked.intersection(now.handles)) : .looking
+  private static func splitting(_ now: KnownPerson, _ picked: Set<KnownPerson.Share>) -> Step {
+    now.shares.count > 1 ? .splitting(picked.intersection(now.shares)) : .looking
   }
 
   /// The Mac has done nothing, for these are not the records that the owner saw. The person of this page is the first of them.
@@ -299,13 +299,13 @@ final class PersonModel {
 
   // MARK: What a split would make
 
-  /// Nil: none of the addresses are picked, or all of them.
+  /// Nil: nothing is picked, or all of it.
   var question: Question? {
     guard case .splitting(let picked) = step, let person, !picked.isEmpty,
-      picked.count < person.handles.count
+      picked.count < person.shares.count
     else { return nil }
     return Question(
-      picked: person.handles.filter(picked.contains).map(\.value), state: person.state)
+      picked: person.shares.filter(picked.contains).map(\.sent), state: person.state)
   }
 
   /// Only for what is picked now.
@@ -335,9 +335,9 @@ final class PersonModel {
   /// Not before the owner could read what comes of it.
   var canSplit: Bool { preview != nil }
 
-  func toggle(_ handle: KnownPerson.Handle) {
+  func toggle(_ share: KnownPerson.Share) {
     guard case .splitting(let picked) = step else { return }
-    step = .splitting(picked.symmetricDifference([handle]))
+    step = .splitting(picked.symmetricDifference([share]))
   }
 
   /// Whose name the owner has picked, of the two before them.
