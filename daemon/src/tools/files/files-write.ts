@@ -59,9 +59,8 @@ const SCHEMAS: Record<string, JSONSchema> = {
       },
       [],
     ),
-    if: { required: ['pairs'] },
-    then: { properties: { from: false, to: false } },
-    else: { required: ['from', 'to'] },
+    // The local validator checks completeness. Only moves() can compare the two spellings.
+    anyOf: [{ required: ['from', 'to'] }, { required: ['pairs'] }],
   },
   trash: object({ paths: { type: 'array', items: path, minItems: 1, maxItems: 100 } }, ['paths']),
 };

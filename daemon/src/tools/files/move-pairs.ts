@@ -20,9 +20,12 @@ export interface Pairs {
 }
 
 export function moves(args: unknown): Pairs | MoveArgs {
-  const a = args as Partial<Pairs & MoveArgs>;
-  if (a.pairs !== undefined && a.from === undefined && a.to === undefined) return { pairs: a.pairs };
-  if (a.pairs === undefined && a.from !== undefined && a.to !== undefined) return { from: a.from, to: a.to };
+  const { pairs, from, to } = args as Partial<Pairs & MoveArgs>;
+  if (pairs !== undefined && from === undefined && to === undefined) return { pairs };
+  if (from !== undefined && to !== undefined) {
+    if (pairs === undefined || (pairs.length === 1 && pairs[0]?.from === from && pairs[0]?.to === to))
+      return { from, to };
+  }
   throw new XinuError('invalid_argument', 'Give from and to, or a list of pairs.');
 }
 
