@@ -45,6 +45,7 @@ import {
   WHICH_ASKER,
   placeOf,
   placeOfStanding,
+  readLook,
   reachedBy,
   refusedSince,
 } from './owner-order.ts';
@@ -55,6 +56,7 @@ import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import type {
+  CameraOrder,
   ApprovalOffer,
   ApprovalOutcome,
   Decision,
@@ -209,6 +211,16 @@ export class StoredPolicy implements Policy, OwnerOrder {
     if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
     const order = await this.#orderOf(p, keys);
     return { p: order === null ? p : { ...p, order } };
+  }
+
+  async look(act: CameraOrder): Promise<OrderAnswer> {
+    const { store, clock, readOwner, log } = this.#o;
+    try {
+      return await readLook(store(), clock.now(), readOwner(), act);
+    } catch (e) {
+      log.error('policy.owner_order', e, { run: act.runId, tool: 'house' });
+      return NOBODY;
+    }
   }
 
   /** The port `ownerOrder` (R-708). */
@@ -426,7 +438,13 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /** `isOpen`: the owner said yes to something, and nobody can say whether they mean this. */
-  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null, look: Objection | null | undefined, isOpen = false): Judged {
+  #judge(
+    t: Tx,
+    p: ProposedAction,
+    keys: SendKeys | null,
+    look: Objection | null | undefined,
+    isOpen = false,
+  ): Judged {
     const { dataRoot } = this.#o;
     const c = this.#caseOf(t, p, keys);
     const judged = looked(c, judge(c, { dataRoot, grant: undefined }), look);

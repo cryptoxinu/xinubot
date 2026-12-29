@@ -26,8 +26,27 @@ const SEEN = 'A brown parcel lies before the gate.';
 
 async function lab(t: TestContext) {
   const turns: Turn[] = [];
-  const script = (seen: Parameters<typeof nothingToKeep>[0]): Turn =>
-    nothingToKeep(seen) ?? turns.shift() ?? says('Done.');
+  const orders: string[] = [];
+  const script = (seen: Parameters<typeof nothingToKeep>[0]): Turn => {
+    const text = seen.blocks.map((b) => b.text ?? '').join('\n');
+    const id = /id: (\S+) \(new\)/.exec(text)?.[1];
+    if (id !== undefined && text.includes('<act>') && text.includes('"operation":"look"')) {
+      orders.push(text);
+      const keep = text.includes('"keep":true');
+      const yes = !keep || text.includes('Keep a photo from the yard camera');
+      return says(
+        JSON.stringify({
+          ordered: yes ? 'yes' : 'no',
+          time: 'now',
+          is_set: false,
+          message: id,
+          receivers: [],
+          agrees_to_bot: false,
+        }),
+      );
+    }
+    return nothingToKeep(seen) ?? turns.shift() ?? says('Done.');
+  };
   const { d, home } = await withHouse(t, script, nearHere(), { sees: true });
   const thread = await d.thread();
   const ha = new FakeHass();
@@ -55,7 +74,7 @@ async function lab(t: TestContext) {
   /** The tool results that the model was shown last. */
   const told = (): string => JSON.stringify(d.server.calls().at(-1));
   return {
-    ...{ d, ha, thread, turns, picture, yard, told },
+    ...{ d, ha, thread, turns, picture, yard, told, orders },
     signs: (kind: 'house_camera' | 'house_camera_sound', on: boolean) =>
       d.phone.change('POST', `/house/parts/${yard().id}/camera`, {
         authority: d.phone.own({ kind, part: yard().id, name: 'Yard', on }) as unknown as JsonObject,
@@ -130,6 +149,9 @@ test('daemon.house_stills_keep: a picture is in the chat when the owner has aske
   await asks('What does the yard camera show?', looks({ keep: true }), says('I did not look.'));
   assert.match(l.told(), /has not said that the picture is to be kept/);
   assert.deepEqual(cards(d, 'file'), []);
+  await asks("Look at the yard camera, but don't save a picture", looks({ keep: true }), says('No photo.'));
+  assert.deepEqual(l.ha.looks, []);
+  assert.deepEqual(cards(d, 'file'), []);
   await asks('Keep a photo from the yard camera', looks({ keep: true }), says(SEEN), says('It is here.'));
   const [file, ...more] = cards(d, 'file');
   const blob = file?.body['blob'];
@@ -186,6 +208,9 @@ test('daemon.house_stills_routine: a routine looks through the camera that its o
     says('Done.'),
   );
   assert.equal(parcels, 'succeeded', d.lines.slice(-12).join(''));
+  assert.equal(l.orders.length, 1);
+  assert.match(l.orders[0] ?? '', /Look at the Yard camera for a parcel/);
+  assert.doesNotMatch(l.orders[0] ?? '', /This work began|keep a photo/);
   assert.deepEqual(ha.looks, ['camera.yard']);
   assert.deepEqual(d.script.seen.flatMap(imagesIn), [l.picture.bare.toString('base64')]);
   assert.deepEqual(

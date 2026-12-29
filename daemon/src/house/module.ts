@@ -183,6 +183,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
       houseTool({
         ...{ house, talk, store, describing, labels: () => h.port('labels') },
         eyes: () => h.optional('pictures'),
+        judgeLook: (act) => h.port('ownerOrder').look(act),
         rules: () => h.optional('houseRules'),
       }),
     ),

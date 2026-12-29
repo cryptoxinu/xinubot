@@ -165,9 +165,9 @@ export const isDark = (name: string): string =>
 export const ONLY_THEIRS =
   'This camera shows its picture to the owner alone, in Rooms. Nobody has looked. Tell them that they can tap it there.';
 export const LOOK_UNNAMED =
-  'Nobody has looked: something from outside was read here, and the owner has not spoken of this camera. Ask them in one line, with its name, whether you may look. A yes is enough: then make the same call again.';
+  'Nobody has looked. The owner has not spoken of this camera or asked for anything that needs this look.';
 export const LOOK_UNASKED =
-  'Nobody has looked: no message of the owner is here, and the task of this routine names no camera. Say so. A routine may look when the owner has it name the camera.';
+  'Nobody has looked: the task of this routine names no camera for this look. Only its approved task counts.';
 export const KEEP_UNASKED =
   'Nobody has looked: the owner has not said that the picture is to be kept. Leave `keep` out, or ask them.';
 /** For a run that nobody attends. */

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
 import type { Audience } from '../../../src/engine/automation-visibility.ts';
+import { readLook } from '../../../src/policy/owner-order.ts';
+import type { ReadOwner } from '../../../src/policy/owner-reader.ts';
+import { enrol, newSigner } from '../../support/signer.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { Describing } from '../../../src/house/describing.ts';
 import type { Fault } from '../../../src/house/rules/check.ts';
@@ -26,8 +29,13 @@ export interface Shown {
 }
 
 /** The house in a chat of the owner's: what he writes, what a bot calls, and the cards that come of it. */
-export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
+export async function chatHouse(
+  t: TestContext,
+  has: (d: FakeDriver) => void,
+  reader: ReadOwner | null = null,
+) {
   const h = await fakeHouse(t, { has });
+  if (reader !== null) h.store.tx((tx) => enrol(tx, newSigner(PHONE), { at: h.clock.now() }));
   const parts = { house: h.house, clock: h.clock, log: () => h.log, store: () => h.store };
   const talk = new HouseTalk(parts);
   /** What this talk has read, as the engine keeps it. */
@@ -59,6 +67,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   const tool = houseTool({
     ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },
     eyes: () => null,
+    judgeLook: (act) => readLook(h.store, h.clock.now(), reader, act),
   });
   let n = 0;
   const opens = (id: string, space: string): void =>
@@ -118,7 +127,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     ...{ clock: h.clock, progress: () => undefined },
     cards: { create: () => '', update: () => undefined },
     blobs: undefined as never,
-    commit: () => assert.fail('the house writes with a transaction of its own'),
+    commit: (fn) => h.store.tx(fn),
     ...o,
   });
   const effectOf = (op: string, args: unknown, ctx: ToolContext): string => {

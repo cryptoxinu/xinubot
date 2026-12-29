@@ -325,6 +325,16 @@ export type OrderAnswer =
   | { answer: 'ordered'; message: string; figures?: string[] }
   | { answer: 'not'; which?: Which }
   | { answer: 'nobody could say' };
+export interface CameraOrder {
+  runId: string;
+  stepId: string;
+  labels: Labels;
+  part: string;
+  name: string;
+  question: string;
+  keep: boolean;
+}
+
 /** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
 export interface OwnerOrder {
   /**
@@ -332,6 +342,8 @@ export interface OwnerOrder {
    * message and kind of act.
    */
   of(act: ProposedAction): Promise<OrderAnswer>;
+  /** A look needs an order even without the app lock. A routine orders only what is in its approved prompt. */
+  look(act: CameraOrder): Promise<OrderAnswer>;
 }
 
 export type ApprovalOutcome =

@@ -5,17 +5,26 @@ import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { requiresProof } from '../policy/closed-app.ts';
 import { worksByMode } from '../policy/access.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
-import { labelsAround } from '../policy/labels.ts';
+import type { OwnerOrder } from '../policy/types.ts';
+import { joinLabels, labelsAround } from '../policy/labels.ts';
 import type { Pictures } from '../pictures/types.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
-import { besideWords, fromOutside, hasAskedUnnamed, isOfHouse, noteUnnamed } from './beside.ts';
+import {
+  besideWords,
+  firstLookQuestion,
+  fromOutside,
+  hasAskedUnnamed,
+  isOfHouse,
+  noteUnnamed,
+} from './beside.ts';
 import { calledIn, hasTitle, labelsOf } from './cards.ts';
 import { classOf, hasChoice, isEasy, needsItsWord } from './classes.ts';
 import { type Describing, descriptionForm } from './describing.ts';
@@ -31,11 +40,9 @@ import {
   hasOtherInTalk,
   isCarriedOut,
   isTheirWish,
-  mayLook,
   namedIn,
   orderOf,
   ownWords,
-  wantsKept,
 } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
@@ -54,6 +61,7 @@ import {
   NO_PHONE_SAYS,
   ONE_BY_ONE,
   SAY_WHAT,
+  isDark,
   isNeverOpened,
   notAsked,
   notByProgram,
@@ -122,6 +130,7 @@ export interface HouseToolParts {
   /** What marks a talk, and what in it came from outside. */
   labels: () => Pick<LabelStore, 'read'>;
   describing: Describing;
+  judgeLook: OwnerOrder['look'];
   /** Null: nothing here can look at a picture. */
   eyes: () => Pick<Pictures, 'glimpse'> | null;
   /** Null: no rule can be made here. */
@@ -319,7 +328,7 @@ export function houseTool(p: HouseToolParts): Tool {
         }
         const { order, sources: beside } = orderFor(t, first, ctx);
         const isNamed = order !== 'unnamed';
-        talk.askToSign(t, isNamed ? at : { ...at, note: notNamed(besideWords(beside)) }, first);
+        talk.askToSign(t, isNamed ? at : { ...at, note: notNamed(besideWords(t, ctx.runId, beside)) }, first);
         if (!isNamed) noteUnnamed(t, ctx.runId, ctx.clock.now());
         return answer({ asked: true, note: isNamed ? SIGNS : `${SIGNS} ${SIGNS_UNNAMED}` }, labelsOf([]));
       });
@@ -373,50 +382,81 @@ export function houseTool(p: HouseToolParts): Tool {
     const row = read((r) => readPart(r, part));
     if (row === null)
       throw new XinuError('invalid_argument', 'no such part in the house; read it for its ids');
-    read((r) => {
-      const at = {
-        house,
-        runId: ctx.runId,
-        isMarked: isMarked(r, labelsAround(r, p.labels(), ctx.runId), ctx),
-      };
-      const may = mayLook(r, at, part);
-      if (may !== 'yes') throw no(may === 'unnamed' ? LOOK_UNNAMED : LOOK_UNASKED);
-      if (keep && !wantsKept(r, ctx.runId)) throw no(KEEP_UNASKED);
-    });
-    const jpeg = await house.still(part, ctx.signal);
-    requireGoing(ctx);
-    const labels = { ...labelsOf([row]), untrusted: true };
-    const kept = keep ? keepStill(jpeg, row.name, labels, ctx) : null;
+    if (row.look === undefined) throw no('this thing has no picture to show');
+    if (!row.look.picture) throw no(isDark(row.name));
     const { runId, stepId, threadId, bot, space, signal } = ctx;
+    const labels = labelsOf([row], true);
+    const all = read((r) => joinLabels(labelsAround(r, p.labels(), runId).labels, labels));
+    const order = await p.judgeLook({ runId, stepId, labels: all, part, name: row.name, question, keep });
+    requireGoing(ctx);
+    if (order.answer === 'not') {
+      if (keep) throw no(KEEP_UNASKED);
+      throw no(ctx.attended ? LOOK_UNNAMED : LOOK_UNASKED);
+    }
+    if (order.answer === 'nobody could say') {
+      // Their answer comes as a new message, with the same device and session checks as the first.
+      const name = outsideName(row.name);
+      const text = keep
+        ? `Should I look through “${name}” now and save the picture in this chat?`
+        : `Should I look through “${name}” now without saving a picture?`;
+      return ctx.commit((t) => {
+        const result = {
+          ...answer({ asked: true, note: 'Wait for their answer. No picture was taken.' }, labels),
+          ends: true as const,
+        };
+        if (!firstLookQuestion(t, runId, ctx.clock.now())) return result;
+        if (ctx.attended)
+          t.putMessage({
+            role: 'bot',
+            source: 'bot',
+            origin: 'system',
+            threadId,
+            runId,
+            blocks: [{ type: 'text', text }],
+          });
+        else
+          t.putCard({
+            kind: 'text',
+            createdBy: 'bot',
+            threadId,
+            runId,
+            labels: all,
+            body: { markdown: text },
+          });
+        return result;
+      });
+    }
+    const unchanged = (r: Reader): void => {
+      const current = readPart(r, part);
+      if (current?.look?.picture !== true || current.look.rev !== row.look?.rev || current.name !== row.name)
+        throw no('this camera was changed meanwhile');
+    };
+    read(unchanged);
+    const jpeg = await house.still(part, signal);
+    requireGoing(ctx);
     const seen =
       (await p.eyes()?.glimpse(jpeg, { runId, stepId, threadId, bot, space, signal, question, labels })) ??
       NO_SIGHT;
     const said = 'none' in seen ? { notLookedAt: seen.none } : { text: seen.text, readBy: seen.by };
-    return {
-      ...answer({ camera: row.name, ...said, ...(kept ?? {}) }, labels),
-      origin: 'untrusted',
-      ...(kept === null ? {} : { files: [kept.blob] }),
-      ...('none' in seen && !keep ? { isError: true } : {}),
-    };
-  }
-  /** In the chat, as a file of the owner like any other. */
-  function keepStill(
-    jpeg: Uint8Array,
-    name: string,
-    labels: Labels,
-    ctx: ToolContext,
-  ): { blob: string; kept: string } {
-    let blob = '';
-    ctx.cards.create(
-      'file',
-      (t, all) => {
-        const about = { mediaType: 'image/jpeg', origin: 'untrusted' as const, labels: all };
-        blob = ctx.blobs.putIn(t, jpeg, about).sha256;
-        return { body: { blob, name: `${name.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'Camera'}.jpg` } };
-      },
-      labels,
-    );
-    return { blob, kept: 'The picture is in the chat.' };
+    if (!keep)
+      return {
+        ...answer({ camera: row.name, ...said }, labels),
+        origin: 'untrusted',
+        ...('none' in seen ? { isError: true } : {}),
+      };
+    requireGoing(ctx);
+    return ctx.commit((t) => {
+      unchanged(t);
+      const about = { mediaType: 'image/jpeg', origin: 'untrusted' as const, labels: all };
+      const blob = ctx.blobs.putIn(t, jpeg, about).sha256;
+      const name = `${row.name.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'Camera'}.jpg`;
+      t.putCard({ kind: 'file', createdBy: 'bot', threadId, runId, labels: all, body: { blob, name } });
+      return {
+        ...answer({ camera: row.name, ...said, blob, kept: 'The picture is in the chat.' }, labels),
+        origin: 'untrusted',
+        files: [blob],
+      };
+    });
   }
 
   /** What a connector for this thing names, or why there can be none. Only for what waits for a way. */

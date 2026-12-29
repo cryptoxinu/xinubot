@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { OwnerRead } from '../../src/policy/owner-reader.ts';
 import { idMaker } from '../../src/ids.ts';
 import { switchCamera } from '../../src/house/cameras.ts';
 import { chatHouse } from './support/chat.ts';
@@ -14,15 +15,40 @@ const UNLOCK = { parts: [prt(2)], ability: 'lock', value: 'unlocked' };
 /** What a look is told. */
 const OFF = /is off, and nobody has looked/;
 const ALLOWED = /to the owner alone, in Rooms/;
-const UNNAMED = /the owner has not spoken of this camera/;
+const UNNAMED = /The owner has not spoken of this camera/;
 const UNASKED = /the task of this routine names no camera/;
 const NOT_KEPT = /has not said that the picture is to be kept/;
 
 async function lab(t: TestContext) {
-  const h = await chatHouse(t, (d) => {
-    d.has(CAMERA, PORCH);
-    d.has(2, { name: 'Front door', kind: 'lock', told: { lock: 'locked' } });
-  });
+  const h = await chatHouse(
+    t,
+    (d) => {
+      d.has(CAMERA, PORCH);
+      d.has(2, { name: 'Front door', kind: 'lock', told: { lock: 'locked' } });
+    },
+    (q) =>
+      Promise.try((): OwnerRead => {
+        const current = q.said.at(-1) ?? assert.fail('nothing to read');
+        assert.equal(q.target['camera'], NAME);
+        if (q.target['routine'] === true) {
+          assert.equal(q.said.length, 1);
+          assert.doesNotMatch(current.text, /scheduler|heading/i);
+        }
+        const yes = { message: current.id, receivers: [] };
+        switch (current.text) {
+          case 'What about that?':
+            return null;
+          case 'Show me the news':
+          case 'What is new in my mail?':
+            return 'not';
+          case 'Save a photo of the Porch camera at nine.':
+          case 'Send me a picture from the porch camera':
+            return yes;
+          default:
+            return q.target['keep'] === true ? 'not' : yes;
+        }
+      }),
+  );
   h.store.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
   const newId = idMaker(h.clock);
   const body = { v: 1, expiresAt: 0, epoch: 1, deviceId: PHONE, nonce: 'n' } as const;
@@ -51,7 +77,13 @@ async function lab(t: TestContext) {
         const say = (text: string, origin: 'system' | 'untrusted'): void =>
           x.putMessage({
             ...{ threadId: h.thread, runId, role: 'system', source: 'automation', origin },
-            blocks: [{ type: 'text', text }],
+            blocks:
+              origin === 'system'
+                ? [
+                    { type: 'text', text: 'Scheduler heading: Save a photo of the Porch camera' },
+                    { type: 'text', text },
+                  ]
+                : [{ type: 'text', text }],
           });
         say(task, 'system');
         if (found !== undefined) say(found, 'untrusted');
@@ -61,7 +93,7 @@ async function lab(t: TestContext) {
   };
 }
 
-test('house.look: a bot looks when the owner is there, and beside a text from outside only when they speak of it', async (t) => {
+test('house.look: the same order is needed before and after a page is read', async (t) => {
   const h = await lab(t);
   await assert.rejects(h.calls('look', LOOKS, { said: 'What does the porch camera show?' }), OFF);
   h.switches(true);
@@ -143,14 +175,23 @@ test('house.look: a question when the order is uncertain', async (t) => {
   h.switches(true);
   const runId = h.wrote('What about that?').runId;
   const result = await h.calls('look', LOOKS, { runId });
-  assert.equal(result.result.wait?.needs, 'question');
+  assert.equal(result.result.ends, true);
+  await h.calls('look', LOOKS, { runId });
+  const messages = h.store.readTx((r) =>
+    r.prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'").all([runId]),
+  );
+  assert.equal(messages.length, 1);
+  assert.match(
+    String(messages[0]?.['blocks']),
+    /Should I look through “Porch camera” now without saving a picture\?/,
+  );
 });
 
 test('house.look_keep: the file goes back with the step if its commit fails', async (t) => {
   const h = await lab(t);
   h.switches(true);
   const { runId } = h.wrote('Send me a picture from the porch camera');
-  t.mock.method(h.house, 'still', async () => new Uint8Array([1, 2, 3]));
+  t.mock.method(h.house, 'still', () => Promise.resolve(new Uint8Array([1, 2, 3])));
   const ctx = h.ctxOf(runId, {
     blobs: h.blobs,
     commit: (make) =>
@@ -163,6 +204,10 @@ test('house.look_keep: the file goes back with the step if its commit fails', as
   });
   await assert.rejects(h.tool.run('look', { ...LOOKS, keep: true }, ctx), /a failed commit/);
   assert.deepEqual(h.cards(), []);
+  assert.deepEqual(
+    h.store.readTx((r) => r.prepare("SELECT sha256 FROM blobs WHERE media_type = 'image/jpeg'").all([])),
+    [],
+  );
 });
 
 test('house.look: a task naming another camera orders no look here', async (t) => {

@@ -1,6 +1,10 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { isTelling, specificsOf, statedIn } from '../voices/specifics.ts';
+import { readRun } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import type { Store } from '../store/index.ts';
+import type { OwnerAsked, ReadOwner } from './owner-reader.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
@@ -14,8 +18,17 @@ import { isWithin } from './ordered-sum.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import { BACK_MS, MOST_SAID, type Said, botSaidBefore, isOfRoutine, ownerSaid } from './owner-said.ts';
+import {
+  BACK_MS,
+  MOST_SAID,
+  type Said,
+  approvedTask,
+  botSaidBefore,
+  isOfRoutine,
+  ownerSaid,
+} from './owner-said.ts';
 import type {
+  CameraOrder,
   Decision,
   Installed,
   KeptUse,
@@ -55,6 +68,56 @@ export function provenSaid(c: Case): Said[] | null {
   const said = all.filter((m) => m.isProved);
   const here = said.filter((m) => m.isHere);
   return here.length === 0 ? null : [...said.filter((m) => !m.isHere).slice(-MOST_SAID), ...here];
+}
+
+// A camera is a private read even without the lock. Its switch alone orders nothing (R-726).
+export async function readLook(
+  store: Store,
+  now: number,
+  read: ReadOwner | null,
+  a: CameraOrder,
+): Promise<OrderAnswer> {
+  const question = store.readTx((r): OwnerAsked | null => {
+    const run = readRun(r, a.runId);
+    const routine = isOfRoutine(r, run);
+    let said: Said[];
+    if (routine) {
+      const task = approvedTask(r, run);
+      if (task === null || !holds(task.text, a.name)) return null;
+      said = [task];
+    } else {
+      const locked = isLockOn(r);
+      const words = ownerSaid(r, run, now);
+      if (words === null || (locked && words.some((m) => m.isHere && !m.isProved))) return null;
+      const trusted = locked ? words.filter((m) => m.isProved) : words;
+      said = [...trusted.filter((m) => !m.isHere).slice(-MOST_SAID), ...trusted.filter((m) => m.isHere)];
+    }
+    const newest = said.findLast((m) => m.isHere);
+    if (newest === undefined) return null;
+    return {
+      of: { runId: run.id, bot: run.bot, threadId: run.threadId, space: run.space },
+      stepId: a.stepId,
+      labels: a.labels,
+      said,
+      now,
+      zone: ownerZone(r),
+      botSaid: routine ? null : (botSaidBefore(r, newest.id)?.text ?? null),
+      whileClosed: [],
+      people: [],
+      deletes: false,
+      isAlone: true,
+      tool: 'house',
+      operation: 'look',
+      text: a.question,
+      target: { part: a.part, camera: a.name, keep: a.keep, routine },
+    };
+  });
+  if (question === null) return NOT;
+  if (read === null) return NOBODY;
+  const order = await read(question);
+  if (order === 'not') return NOT;
+  if (order === null || order === 'which') return NOBODY;
+  return order.message === question.said.at(-1)?.id ? { answer: 'ordered', message: order.message } : NOBODY;
 }
 
 // -- What an order answers

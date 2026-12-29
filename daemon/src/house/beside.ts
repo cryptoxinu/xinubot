@@ -28,10 +28,19 @@ const BRINGS: Readonly<Record<string, string>> = {
 };
 const MOST_KINDS = 3;
 /** What was read beside the message of the owner, as "a mail" or "a page". */
-export function besideWords(sources: Sources): string[] {
+export function besideWords(r: Reader, runId: string, sources: Sources): string[] {
+  // A source records the first untrusted step only. A camera can be a later one, after a device named itself.
+  const seen = r
+    .prepare(
+      `SELECT 1 FROM runs o JOIN steps s ON s.run_id = o.id
+       WHERE o.thread_id = (SELECT thread_id FROM runs WHERE id = ?) AND s.kind = 'tool'
+       AND s.tool = 'house' AND s.operation = 'look' AND s.labels ->> '$.untrusted' = 1 LIMIT 1`,
+    )
+    .get([runId]);
   const all = fromOutside(sources)
     .filter((s) => MARKS.has(s.label))
     .map((s) => BRINGS[s.tool.split(/[.:]/)[0] ?? ''] ?? 'something from outside');
+  if (seen !== undefined) all.unshift('a camera');
   return [...new Set(all)].slice(0, MOST_KINDS);
 }
 
@@ -48,4 +57,13 @@ export const hasAskedUnnamed = (r: Reader, runId: string): boolean =>
 export function noteUnnamed(t: Tx, runId: string, now: number): void {
   t.prepare('DELETE FROM meta WHERE key GLOB ? AND created_at < ?').run([`${UNNAMED}*`, now - KEPT_MS]);
   writeMeta(t, `${UNNAMED}${rootOf(t, runId)}`, true, now);
+}
+
+/** A single clarification for all camera calls in this work, including calls made together. */
+export function firstLookQuestion(t: Tx, runId: string, now: number): boolean {
+  const key = `${UNNAMED}look:${rootOf(t, runId)}` as const;
+  if (readMeta<boolean>(t, key, false)) return false;
+  t.prepare('DELETE FROM meta WHERE key GLOB ? AND created_at < ?').run([`${UNNAMED}look:*`, now - KEPT_MS]);
+  writeMeta(t, key, true, now);
+  return true;
 }

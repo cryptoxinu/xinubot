@@ -1,30 +1,58 @@
-/** What a program reads to draw a picture. The rest says who took it, where and with what, or is something else altogether. */
-const DRAWS = (marker: number): boolean =>
-  marker === 0xe0 || marker === 0xee || (marker >= 0xc0 && marker <= 0xdf && marker !== 0xd9);
 const SCAN = 0xda;
-const END = Buffer.from([0xff, 0xd9]);
+const END = 0xd9;
+const JFIF = Buffer.from('ffe000104a46494600010100000100010000', 'hex');
+const ADOBE = Buffer.from('ffee000e41646f6265006400000000', 'hex');
 
-/** A JPEG with nothing in it but the picture, or null for what is none or was cut off. */
+/** In compressed data FF00 is one byte and restart markers belong to the scan. Everything else ends it. */
+function afterScan(b: Buffer, start: number): number {
+  for (let at = b.indexOf(0xff, start); at >= 0; at = b.indexOf(0xff, at + 2)) {
+    while (b[at + 1] === 0xff) at += 1;
+    const code = b[at + 1] ?? -1;
+    if (code !== 0 && (code < 0xd0 || code > 0xd7)) return at;
+  }
+  return -1;
+}
+
+/** A JPEG with just the picture. Rebuild colour hints without comments, resolution, thumbnails or application data. */
 export function bareJpeg(data: Uint8Array): Uint8Array | null {
   const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   if (b.length < 4 || b.readUInt16BE(0) !== 0xffd8) return null;
   const kept: Buffer[] = [b.subarray(0, 2)];
-  for (let at = 2; at + 4 <= b.length;) {
-    const marker = b[at + 1] ?? 0;
+  let scanned = false;
+  let at = 2;
+  while (at + 2 <= b.length) {
     if (b[at] !== 0xff) return null;
-    // Any number of these may stand before a marker.
-    if (marker === 0xff) {
-      at += 1;
-      continue;
-    }
+    while (b[at + 1] === 0xff) at += 1;
+    const marker = b[at + 1] ?? 0;
+    if (marker === END) return scanned ? Buffer.concat([...kept, b.subarray(at, at + 2)]) : null;
+    if (at + 4 > b.length || marker < 0xc0 || (marker >= 0xd0 && marker <= 0xd8)) return null;
     const end = at + 2 + b.readUInt16BE(at + 2);
     if (end > b.length || end < at + 4) return null;
     if (marker === SCAN) {
-      // In a scan these two bytes stand together at its end alone. What hangs behind the picture stays behind.
-      const over = b.indexOf(END, end);
-      return over < 0 ? null : Buffer.concat([...kept, b.subarray(at, over + 2)]);
+      const next = afterScan(b, end);
+      if (next < 0) return null;
+      kept.push(b.subarray(at, next));
+      scanned = true;
+      at = next;
+      continue;
     }
-    if (DRAWS(marker)) kept.push(b.subarray(at, end));
+    if (marker < 0xe0 && marker !== 0xc8) kept.push(b.subarray(at, end));
+    else if (
+      !scanned &&
+      marker === 0xe0 &&
+      end >= at + 18 &&
+      b.toString('latin1', at + 4, at + 9) === 'JFIF\0'
+    )
+      kept.push(JFIF);
+    else if (
+      !scanned &&
+      marker === 0xee &&
+      end === at + 16 &&
+      b.toString('latin1', at + 4, at + 9) === 'Adobe'
+    ) {
+      const transform = b[end - 1] ?? 0;
+      if (transform <= 2) kept.push(ADOBE, Buffer.from([transform]));
+    }
     at = end;
   }
   return null;

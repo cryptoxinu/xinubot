@@ -55,12 +55,18 @@ export function queueRun(
   });
   writeOrigin(t, id, causeOf(a.trigger));
   t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
-  const say = (text: string, origin: 'system' | 'untrusted'): void =>
+  const say = (text: string, origin: 'system' | 'untrusted', prompt?: string): void =>
     t.putMessage({
       ...{ threadId, runId: id, role: 'system', source: 'automation', origin },
-      blocks: [{ type: 'text', text }],
+      blocks: [text, ...(prompt === undefined ? [] : [prompt])].map((s) => ({
+        type: 'text' as const,
+        text: s,
+      })),
     });
-  say(`${isPlain ? PLAIN : ALONE}\n\n“${a.name}”: ${w.task}`, 'system');
+  // Only the exact prompt of this firing gets a block of its own. A fallback written by the scheduler is no order.
+  const heading = `${isPlain ? PLAIN : ALONE}\n\n“${a.name}”:`;
+  if (s.authority?.by === 'signed' && w.task === a.prompt) say(heading, 'system', w.task);
+  else say(`${heading} ${w.task}`, 'system');
   if (w.context !== undefined) say(`${FOUND}\n${w.context}`, 'untrusted');
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);

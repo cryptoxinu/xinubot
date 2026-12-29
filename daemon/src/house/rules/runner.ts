@@ -136,7 +136,7 @@ export class Runs {
       if (by === 'owner' || !labels.untrusted || runId === undefined) return null;
       if (!this.#orders(t, params, runId).includes('unnamed')) return null;
       noteUnnamed(t, runId, this.#p.clock.now());
-      return notNamed(besideWords(labelsAround(t, this.#p.labels(), runId).sources));
+      return notNamed(besideWords(t, runId, labelsAround(t, this.#p.labels(), runId).sources));
     },
     check: (params, at) => {
       // Whether a rule fits is a question of what starts it, too, so there is no answer without its automation.

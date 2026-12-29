@@ -34,12 +34,6 @@ const OF_HOME = phrases(
 );
 /** These go on with what was said just before. */
 const GOES_ON = phrases('yes|yeah|yep|sure|ok|okay|please|go ahead|do it|do that|again|it|that|this|them');
-/** Of a look through a camera, with a word about the home or without one. */
-const CAMERAS = phrases('camera|cameras|cam|webcam|doorbell|cctv');
-const LOOKS = phrases('look|looks|looking|see|watch|show|check|peek|who|anyone|anybody|someone|somebody');
-const KEEPS = phrases(
-  'keep|keeps|kept|save|saves|store|photo|photos|snapshot|snapshots|send me a picture|send me the picture',
-);
 /** What tells somebody else's words, or begins something to be written down, wherever it stands. */
 const TELLS = /[:;"“”„«»‹›`>\n\r]|(?:^|[^\p{L}\p{N}])['‘’‚‛]|['‘’](?![\p{L}\p{N}])/u;
 
@@ -74,43 +68,6 @@ export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
 }
 /** Whether a text can be somebody's own order at all: one line, and nothing in it is told or quoted. */
 export const isPlain = (said: string): boolean => !TELLS.test(said.trim());
-/**
- * Whether a bot may take a still of this camera now (R-726), whose picture the owner has switched on. `yes`: they are here
- * and want something that it may be of use for, or a routine of theirs names the camera in its own task. `unnamed`: a text
- * of somebody else has been read, and they have not spoken of looking. `no`: nobody has ordered it.
- */
-export function mayLook(r: Reader, at: OrderAt, part: string): 'yes' | 'unnamed' | 'no' {
-  const names = namesOf(at.house, r);
-  const isNamed = (words: Words): boolean => callsIn(names, words, false).flat().includes(part);
-  const isOfOne = (text: string): boolean => isNamed(wordsOf(text)) || CAMERAS.isIn(wordsOf(text));
-  if (tasksOf(r, at.runId).some(isOfOne)) return 'yes';
-  if (!hasWritten(r, at.runId)) return 'no';
-  if (!at.isMarked) return 'yes';
-  const isMeant = (text: string): boolean => {
-    const words = bare(wordsOf(text));
-    if (isNamed(words) || CAMERAS.isIn(words)) return true;
-    return LOOKS.isIn(words) && (OF_HOME.isIn(words) || speaksOfHouse(names, words));
-  };
-  const { said } = wordsAround(r, at.runId);
-  const goesOn = GOES_ON.isIn(wordsOf(said)) && before(r, at.runId).some(isMeant);
-  return isMeant(said) || goesOn ? 'yes' : 'unnamed';
-}
-/** What the routine that this run belongs to was set for, in the words that the owner has allowed. */
-function tasksOf(r: Reader, runId: string): string[] {
-  const task = r.prepare(
-    `SELECT m.blocks FROM messages m JOIN runs o ON o.id = m.run_id
-     WHERE o.id = ? AND o.source = 'automation' AND m.source = 'automation' AND m.origin = 'system'`,
-  );
-  const all: string[] = [];
-  for (let run = findRun(r, runId); run !== null; run = findRun(r, run.parentId)) {
-    all.push(...task.all([run.id]).map((m) => textIn(String(m['blocks']))));
-    if (run.parentId === undefined) break;
-  }
-  return all;
-}
-/** Whether they have said that a picture is to be kept, themselves or in the task of their routine. */
-export const wantsKept = (r: Reader, runId: string): boolean =>
-  [ownWords(r, runId), ...tasksOf(r, runId)].some((text) => KEEPS.isIn(wordsOf(text)));
 /** Quoted with single marks, a word still is that word. */
 const bare = (words: Words): Words => words.map((word) => word.replace(/^'+|'+$/g, ''));
 
@@ -256,14 +213,14 @@ export const namedIn = (house: House, r: Reader, said: string): Set<string> =>
   namedBy(namesOf(house, r), wordsOf(said));
 const namesOf = (house: House, r: Reader): Names => new Names(house.view(r), languageOf('en'));
 const namedBy = (names: Names, said: Words): Set<string> => new Set(callsIn(names, said).flat());
-/** What each call in the words stands for. `hasAll`: "everything" is a call too. */
-function callsIn(names: Names, said: Words, hasAll = true): (readonly string[])[] {
+/** What each call in the words stands for. */
+function callsIn(names: Names, said: Words): (readonly string[])[] {
   const words = said.slice(0, MOST_WORDS);
   const found: (readonly string[])[] = [];
   for (let from = 0; from < words.length; from++)
     for (let n = 1; n <= LONGEST_NAME && from + n <= words.length; n++) {
       const m = names.resolve(words.slice(from, from + n));
-      if (m === null || ('how' in m && (m.how === 'room' || (m.how === 'everything' && !hasAll)))) continue;
+      if (m === null || ('how' in m && m.how === 'room')) continue;
       // A room by itself names none of the things in it.
       found.push('ask' in m ? m.ask : m.parts);
     }
