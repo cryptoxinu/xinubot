@@ -109,6 +109,8 @@ function doneFor(t: Tx, devices: readonly string[], runs: string): string[] {
        WHERE a.state IN ('dispatched', 'confirmed', 'unconfirmed') AND (a.run_id IN (SELECT value FROM json_each(?1))
          OR EXISTS (SELECT 1 FROM approvals p WHERE a.authorised_by = 'approval:' || p.id
            AND p.device_id IN (SELECT value FROM json_each(?2)))
+         OR EXISTS (SELECT 1 FROM cards k WHERE a.authorised_by = 'answer:' || k.id
+           AND k.resolved_by IN (SELECT value FROM json_each(?2)))
          OR EXISTS (SELECT 1 FROM grants g WHERE a.authorised_by = 'grant:' || g.id
            AND g.device_id IN (SELECT value FROM json_each(?2))))
        GROUP BY a.tool, a.operation ORDER BY min(a.created_at)`,

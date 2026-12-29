@@ -22,6 +22,8 @@ enum KeptViewWords {
     case (.pin, false): "“\(name)” stands over the talks no more."
     case (.home, true): "“\(name)” is on Home."
     case (.home, false): "“\(name)” is not on Home any more."
+    case (.widget, true): "“\(name)” can stand in a widget now."
+    case (.widget, false): "“\(name)” leaves the widgets."
     }
   }
 

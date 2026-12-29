@@ -23,6 +23,7 @@ import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
 import { chosenSince, tellRenewed } from './restore.ts';
+import { dropGoneUses } from './use/rows.ts';
 import { asRemoved, chipFits, showsVault, vaultChanged, vaultTalk } from './visibility.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
@@ -834,6 +835,7 @@ function drop(t: Tx, item: string): void {
        -- Until Xinu Host has its mark that nothing is chosen for this id any more.
        choice_state = 'closing' WHERE id = ?`,
   ).run([item]);
+  dropGoneUses(t);
 }
 
 export const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');

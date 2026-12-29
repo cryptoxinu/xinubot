@@ -671,6 +671,23 @@
         "keep": { "type": "boolean" }
       }
     },
+    "OwnerCodeSource": {
+      "description": "Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "source", "sender"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "code_source" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "account": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 128 },
+        "sender": { "type": "string", "maxLength": 512 }
+      }
+    },
     "OwnerLinkRelay": {
       "description": "A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.",
       "type": "object",
@@ -843,6 +860,51 @@
         "tonight": { "type": "boolean" }
       }
     },
+    "OwnerHostedNotice": {
+      "description": "The person has read what the one who runs the computer could do (R-247). textDigest: of the words that the app showed; host: how the one who runs the computer calls themselves, as the words said it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "version",
+        "textDigest",
+        "daemonKeyHash",
+        "host"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "hosted_notice" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "textDigest": { "type": "string", "maxLength": 64 },
+        "daemonKeyHash": { "type": "string", "maxLength": 64 },
+        "host": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "OwnerRetire": {
+      "description": "The person leaves this computer (R-249). set: the copy that they carry; without it they give up what is there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "choice"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "retire" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "choice": { "type": "string", "enum": ["copy", "discard"] },
+        "set": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerRollback": {
       "description": "Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.",
       "type": "object",
@@ -931,7 +993,9 @@
       "required": ["kind", "prefix"],
       "properties": {
         "kind": { "const": "command" },
-        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 }
+        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 },
+        "cwd": { "type": "string", "maxLength": 4096 },
+        "folders": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 4 }
       }
     },
     "VaultPlace": {
@@ -1134,8 +1198,36 @@
         "vaultPub": { "type": "string", "maxLength": 128 }
       }
     },
+    "VaultOffer": {
+      "description": "The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "item", "version", "digest", "pub", "until"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_offer" },
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 },
+        "pub": { "type": "string", "maxLength": 128 },
+        "until": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultUseTarget": {
+      "description": "The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "fields", "place"],
+      "properties": {
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 20 },
+        "place": { "$ref": "#/$defs/VaultPlace" },
+        "account": { "type": "string", "maxLength": 128 }
+      }
+    },
     "VaultWord": {
-      "description": "A `VaultAsk` or a `VaultSaid` as it was signed.",
+      "description": "A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed.",
       "type": "object",
       "additionalProperties": false,
       "required": ["body", "signature"],
@@ -1373,6 +1465,8 @@
         { "$ref": "#/$defs/OwnerResolve" },
         { "$ref": "#/$defs/OwnerRelease" },
         { "$ref": "#/$defs/OwnerRollback" },
+        { "$ref": "#/$defs/OwnerHostedNotice" },
+        { "$ref": "#/$defs/OwnerRetire" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
@@ -1384,6 +1478,7 @@
         { "$ref": "#/$defs/OwnerHouseNetwork" },
         { "$ref": "#/$defs/OwnerLinkRelay" },
         { "$ref": "#/$defs/OwnerSiteFill" },
+        { "$ref": "#/$defs/OwnerCodeSource" },
         { "$ref": "#/$defs/OwnerTakeover" },
         { "$ref": "#/$defs/OwnerExport" },
         { "$ref": "#/$defs/OwnerRestart" },

@@ -372,6 +372,9 @@ public actor SyncEngine {
     case DaemonError.refused(let body) where body.isWaitingForUpdate:
       isProven = true
       set(.updateWaits)
+    case DaemonError.refused(let body) where body.code == .noticePending:
+      isProven = true
+      set(.noticeWaits)
     case DaemonError.refused, DaemonError.unsigned: set(.daemonDown)
     default: set(.hostSilent(.distantPast))
     }
@@ -1015,8 +1018,16 @@ public actor SyncEngine {
   private static let whileWaiting: Set<String> = [
     "GET /update", "POST /update/back", "POST /update/again",
   ]
+  /// The same before the person has read who runs the computer.
+  private static let beforeNotice: Set<String> = [
+    "GET /installation", "POST /installation/notice", "POST /pause",
+  ]
   private func takes(_ route: String) -> Bool {
-    current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
+    switch current {
+    case .updateWaits: Self.whileWaiting.contains(route)
+    case .noticeWaits: Self.beforeNotice.contains(route)
+    default: current.isLive
+    }
   }
 
   /// Whether the Mac is new enough for this route. A screen that needs it says so in its own place.
@@ -1151,6 +1162,8 @@ public actor SyncEngine {
         let bytes = try sent ?? daemon.bytes(body, for: method, path)
         sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
+          // Whoever has given up on this says nothing about the connection, which may be another one by now.
+          if Task.isCancelled { throw Self.tells(error) ? error : NoWord() }
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)
             reconnect()

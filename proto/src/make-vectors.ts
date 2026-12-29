@@ -310,6 +310,22 @@ good('owner, resume', 'OwnerBody', owner('resume'));
 good('owner, restart of the Mac', 'OwnerBody', owner('restart', { expectedBackAt: 1_767_000_600_000 }));
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
+  'owner, what the one who runs the computer could do',
+  'OwnerBody',
+  owner('hosted_notice', {
+    version: 1,
+    textDigest: '3b'.repeat(32),
+    daemonKeyHash: '5c'.repeat(32),
+    host: '7d'.repeat(32),
+  }),
+);
+good(
+  'owner, leaves with a copy',
+  'OwnerBody',
+  owner('retire', { choice: 'copy', set: '20270115T030000Z-e1-s12' }),
+);
+good('owner, leaves and gives the data up', 'OwnerBody', owner('retire', { choice: 'discard' }));
+good(
   'owner, a relay of its own',
   'OwnerBody',
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
@@ -342,6 +358,11 @@ good(
     ...{ account: id('acc'), address: 'https://accounts.example/sign-in?next=/größe', attempt: 'try-1' },
     ...{ token: Buffer.alloc(32, 7).toString('base64url'), keep: true },
   }),
+);
+good(
+  'owner, codes of one sender',
+  'OwnerBody',
+  owner('code_source', { account: id('acc'), source: id('acc'), sender: 'größe@shop.example' }),
 );
 const [KEY_LOCK, RECOVERY_LOCK] = [`age1${'q'.repeat(58)}`, `age1${'p'.repeat(58)}`];
 good(

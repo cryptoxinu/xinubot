@@ -7,7 +7,7 @@ import XinuSync
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  /// `account`: whose things a deletion is about, where the app knows it.
+  /// `account`: whose things a deletion is about, or the site whose codes are read, where the app knows it.
   static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
   {
     switch body {
@@ -48,6 +48,7 @@ enum OwnerWords {
       "Switch \(camera.on ? "on" : "off") the sound of \(camera.name)"
     case .houseNetwork: "The server Mac is at your home"
     case .siteFill(let fill): "Sign in to \(site(fill))"
+    case .codeSource: CodeWords.title(account)
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .export(let export): "Export all of \(Words.space(export.space))"
@@ -69,6 +70,10 @@ enum OwnerWords {
     case .vaultRekey: "Change the key of your vault"
     case .vaultShow: "Show hidden things of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
+    case .hostedNotice(let notice): "\(notice.host) runs this computer"
+    case .retire(let retire):
+      retire.choice == .copy
+        ? "Leave this computer with your copy" : "Leave this computer without a copy"
     case .call(let call): "Call \(call.sheet.business) once"
     }
   }
@@ -96,6 +101,7 @@ enum OwnerWords {
     case .houseCameraSound(let camera): camera.on ? "Switch on" : "Switch off"
     case .houseNetwork: "This is my home"
     case .siteFill: "Sign in"
+    case .codeSource: "Read these codes"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .export: "Export"
     case .folder: "Give access"
@@ -111,6 +117,8 @@ enum OwnerWords {
     case .vaultRekey: "Change the key"
     case .vaultShow: "Show on all devices"
     case .mandate: "Let it do this"
+    case .hostedNotice: "I know this"
+    case .retire: "Leave for good"
     case .call: CallWords.act
     }
   }
@@ -118,7 +126,7 @@ enum OwnerWords {
   /// Nothing brings back what it takes.
   static func isForGood(_ body: OwnerBody) -> Bool {
     switch body {
-    case .purge, .houseRemove: true
+    case .purge, .houseRemove, .retire: true
     default: false
     }
   }
@@ -209,6 +217,7 @@ enum OwnerWords {
           ("Page", PlainPlace.site(fill.address)),
           ("Keep it", fill.keep ? "In your vault, if the sign-in works" : "No"),
         ]
+      case .codeSource(let source): CodeWords.fields(source)
       case .linkRelay(let relay):
         [
           ("Address", relay.url.map(PlainPlace.site)),
@@ -278,6 +287,15 @@ enum OwnerWords {
         ]
       case .vaultDevice: []
       case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
+      case .hostedNotice(let notice): [("Who runs it", notice.host)]
+      case .retire(let retire):
+        [
+          ("What goes", "Your bot, with every chat, file and key on that computer"),
+          (
+            "Your copy", retire.choice == .copy ? "Stays where you put it" : "None. Nothing is left"
+          ),
+          ("Undo", "Not possible"),
+        ]
       case .vaultShow(let show): [("Items", show.items.formatted())]
       }
     return pairs.compactMap { name, value in
@@ -324,6 +342,8 @@ enum OwnerWords {
         + (device.hostInstalled
           ? " Xinu Host runs on that Mac too, so it approves nothing. Your other devices keep doing that."
           : "")
+    case .retire:
+      "Your bot stops now and does not start again. Then the one who runs the computer removes everything of it there."
     default: nil
     }
   }

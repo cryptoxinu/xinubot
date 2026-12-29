@@ -14,6 +14,7 @@ import { typed } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { Desk } from './support/desk.ts';
 import { textPdf } from './support/pdfs.ts';
+import { onPlain } from '../support/plain-runner.ts';
 
 const ASKED = 'Take pages 3 to 9 of both, in one file.';
 const both = async (): Promise<[Buffer, Buffer]> => {
@@ -55,7 +56,7 @@ async function started(
     swap: (m, folder) => {
       desk.root = folder;
       if (m.name === 'documents' && ON_MAC.skip)
-        return documentsModule({ folder, sandbox: new PlainRunner() });
+        return onPlain((sandbox) => documentsModule({ folder, sandbox }), new PlainRunner());
       // The routes are for the macOS of the host, and this test also runs where there is none.
       if (m.name === 'file-jobs')
         return fileJobsModule({

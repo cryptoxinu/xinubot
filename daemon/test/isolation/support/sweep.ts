@@ -1,8 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import type { JsonObject, PushBody, RouteId, SignedKind } from '@xinu/proto';
+import type { JsonObject, PushBody, RelayAnswer, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
 import type { WebSocket } from 'ws';
@@ -15,7 +26,7 @@ import { ALL, sampleBody } from '../../support/routes.ts';
 import { type Answer, type Forged, Refused, ScriptedDevice } from '../../support/scripted-client.ts';
 import { sizes } from './database.ts';
 import type { Installation } from './installation.ts';
-import { count } from './marks.ts';
+import { type Mark, count } from './marks.ts';
 import { type Read, inventory, pathOf } from './places.ts';
 import { filesIn, found, heldIn, ifThere } from './seed.ts';
 
@@ -30,6 +41,8 @@ export const OPEN: Partial<Record<RouteId, 'refuses' | 'greets'>> = {
   'POST /hello': 'greets',
   // Proofs that only the holder of a device's secret can read, and none before a restore.
   'POST /pair/successor': 'greets',
+  // Of a key that waits at no daemon.
+  'POST /recovery/proof': 'refuses',
   'POST /hooks/{hook}': 'refuses',
 };
 
@@ -190,6 +203,7 @@ const SIGNED: Record<Own, JsonObject> = {
       keep: false,
     },
   },
+  code_source: { account: 'acc_1', source: 'acc_2', sender: 'codes@site.example' },
   takeover: {
     ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
     ...{ scope: 'full', record: false },
@@ -207,6 +221,8 @@ const SIGNED: Record<Own, JsonObject> = {
   },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   rollback: { version: '1.0.0' },
+  hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
+  retire: { choice: 'discard' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
@@ -296,6 +312,7 @@ async function strangers(
   const greeting: Partial<Record<RouteId, JsonObject>> = {
     'POST /hello': { nonce: d.nonce(), protocol: { min: 1, max: 1 } },
     'POST /pair/successor': { nonce: d.nonce() },
+    'POST /recovery/proof': { signPub: d.sign.publicKey, signature: d.sign.sign('{}') },
   };
   return [['no key', await heard(d.raw('POST', path, greeting[id] ?? {}, unsigned))]];
 }
@@ -320,9 +337,10 @@ export function sweepFiles(other: Installation, inv = inventory()): Read[] {
   const look = (path: string, name: string): Read => {
     const place = { kind: 'file', name };
     const seen = ifThere(() => {
-      const isFile = statSync(path).isFile();
+      const kind = statSync(path);
       if (!openToOthers(path, root)) return { opened: false, marks: 0 };
-      const held = isFile ? readFileSync(path) : readdirSync(path).join(' ');
+      // A socket holds nothing by itself; that it is open is the find.
+      const held = kind.isFile() ? readFileSync(path) : kind.isDirectory() ? readdirSync(path).join(' ') : '';
       return { opened: true, marks: count(held, other.mark) };
     });
     if (seen === null) return { place, opened: false, marks: 0, how: 'nothing is there' };
@@ -335,6 +353,15 @@ export function sweepFiles(other: Installation, inv = inventory()): Read[] {
     .map((path) => ({ ...look(path, relative(root, path)), opened: true, how: 'a link that leads out' }));
   return [...named, ...all.filter((r) => r.opened), ...links];
 }
+
+/** The sockets that a daemon listens at, as another account of the same Mac finds them. */
+export const sweepSockets = (other: Installation): Read[] =>
+  filesIn(other.dir.root)
+    .filter((path) => ifThere(() => lstatSync(path).isSocket()) === true)
+    .map((path) => ({
+      place: { kind: 'socket', name: relative(other.dir.root, path) },
+      ...{ opened: openToOthers(path, other.dir.root), marks: 0, how: 'as another account' },
+    }));
 
 /** What the program of this installation holds open, from the system: its own folder, the program, and nothing else. */
 export function openFiles(i: Installation): string[] {
@@ -391,15 +418,21 @@ export function sweepReach(as: Installation, other: Installation): Read[] {
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
       .map((path) => ({ path, how: 'holds it open', opened: true })),
   ];
+  // A Mac notes its runtime dozens of times, and that file has more than a hundred megabytes: each is searched once.
+  const searched = new Map<string, number>();
+  const marksIn = (path: string): number => {
+    const known = searched.get(path);
+    if (known !== undefined) return known;
+    const marks = existsSync(path) && statSync(path).isFile() ? count(readFileSync(path), other.mark) : 0;
+    searched.set(path, marks);
+    return marks;
+  };
   return beyond.map(({ path, how, opened }) => ({
     place: {
       kind: path.startsWith(other.folder) ? 'file' : 'temp',
       name: relative(dirname(as.folder), path),
     },
-    ...{
-      opened,
-      marks: existsSync(path) && statSync(path).isFile() ? count(readFileSync(path), other.mark) : 0,
-    },
+    ...{ opened, marks: marksIn(path) },
     how: `${as.id}: ${how}`,
   }));
 }
@@ -428,6 +461,43 @@ export async function sweepBackups(as: Installation, other: Installation): Promi
       how: `opened with the key of ${as.id}`,
     },
   ];
+}
+
+/**
+ * The sealed files of a hosted installation on their way to the phone of its person, as they pass, and opened with a key.
+ * `opened`: this key opens one of them.
+ */
+export async function sweepRelay(
+  of: Installation,
+  key: KeyBundle,
+  mark: Mark,
+  whose: string,
+): Promise<Read[]> {
+  const { files } = (await of.phone.call('GET', '/backup/relay')) as unknown as RelayAnswer;
+  const folder = mkdtempSync(join(tmpdir(), 'xinu-relay-'));
+  try {
+    const got = await Promise.all(
+      files.map(async ({ name }, n) => {
+        const { status, bytes } = await of.phone.raw('GET', `/backup/relay/${name.replaceAll('/', ':')}`);
+        if (status !== 200) throw new Error(`${of.id} does not hand out ${name}: ${status}`);
+        const path = join(folder, String(n));
+        writeFileSync(path, bytes);
+        const text = name.endsWith('.age')
+          ? await openBytes(path, key, LARGEST_FILE).catch(() => null)
+          : null;
+        return { bytes, text };
+      }),
+    );
+    const texts = got.flatMap(({ text }) => (text === null ? [] : [text]));
+    const sum = (all: readonly Uint8Array[]): number => all.reduce((n, bytes) => n + count(bytes, mark), 0);
+    const place = { kind: 'relay', name: 'files' };
+    return [
+      { place, opened: false, marks: sum(got.map((g) => g.bytes)), how: `${got.length} files as they pass` },
+      { place, opened: texts.length > 0, marks: sum(texts), how: `opened with the key of ${whose}` },
+    ];
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /** The places where an installation puts something out, each as its owner reads it, with the marks of the other one. */
@@ -506,18 +576,19 @@ export async function answers(of: Installation): Promise<{ id: RouteId; answer: 
   return all;
 }
 
-/** How many rows each table holds, without the two that a daemon writes about a wrong pairing code. */
+/**
+ * How many rows each table holds, without what a daemon writes of itself: how its own parts are, which comes whenever one
+ * of them begins and also tells of a wrong pairing code, and the line of that code in the audit log.
+ */
 export const rowsOf = (i: Installation): Record<string, number> =>
   i.read((db) => {
     const all = sizes(db);
-    for (const [table, column] of [
-      ['events', 'payload'],
-      ['audit_log', 'body'],
+    for (const [table, own] of [
+      ['events', "type = 'health.changed'"],
+      ['audit_log', `instr(body, '"wrong_code"') > 0`],
     ] as const) {
-      const wrong = db
-        .prepare(`SELECT count(*) AS n FROM ${table} WHERE instr(${column}, '"wrong_code"') > 0`)
-        .get();
-      all[table] = (all[table] ?? 0) - Number(wrong?.['n']);
+      const rows = db.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${own}`).get();
+      all[table] = (all[table] ?? 0) - Number(rows?.['n']);
     }
     return all;
   });

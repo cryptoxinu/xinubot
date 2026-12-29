@@ -165,7 +165,7 @@ CODE_SIGN_ENTITLEMENTS = Config/XinuPhone.entitlements;
 CODE_SIGN_IDENTITY = "iPhone Developer";
 INFOPLIST_FILE = "Config/XinuPhone-Info.plist";
 INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-INFOPLIST_KEY_NSCameraUsageDescription = "The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots.";
+INFOPLIST_KEY_NSCameraUsageDescription = "The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots and the pictures that you give them.";
 INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.";
 INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone hears you while you talk to your bots. Your words become text on this phone, and the sound never leaves it.";
 INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and signs what you approve.";
@@ -243,6 +243,7 @@ GCC_PREPROCESSOR_DEFINITIONS = (
 MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 ONLY_ACTIVE_ARCH = YES;
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SURFACES";
 SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 /* End XCBuildConfiguration section */
 /* Begin XCConfigurationList section */
@@ -394,6 +395,8 @@ revealArchiveInOrganizer = "YES">
 </dict>
 <key>CFBundleVersion</key>
 <string>$(CURRENT_PROJECT_VERSION)</string>
+<key>NSAlarmKitUsageDescription</key>
+<string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
 <key>UIBackgroundModes</key>
 <string>fetch</string>
 <string>remote-notification</string>
@@ -429,13 +432,13 @@ revealArchiveInOrganizer = "YES">
 <integer>2</integer>
 <key>NSExtensionActivationSupportsText</key>
 <key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-<integer>1</integer>
+<integer>1000</integer>
 <key>NSExtensionActivationSupportsImageWithMaxCount</key>
-<integer>20</integer>
+<integer>1000</integer>
 <key>NSExtensionActivationSupportsMovieWithMaxCount</key>
-<integer>5</integer>
+<integer>1000</integer>
 <key>NSExtensionActivationSupportsFileWithMaxCount</key>
-<integer>10</integer>
+<integer>1000</integer>
 
 # Config/XinuWidgets-Info.plist
 <string>com.apple.widgetkit-extension</string>

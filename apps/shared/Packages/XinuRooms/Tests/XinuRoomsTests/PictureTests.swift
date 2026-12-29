@@ -57,7 +57,7 @@ import XinuSync
   }
 
   @Test(
-    .enabled(if: Size.target == Size.touch, "only a phone goes with its owner; runs on a phone"),
+    .enabled(if: Size.target == Size.touch, "only a phone goes along; runs on GitHub's Mac"),
     arguments: Self.sizes)
   func whenIAmHome(size: DynamicTypeSize) async {
     let place = HomePlace(lat: 1, lon: 2)
@@ -230,7 +230,7 @@ import XinuSync
 
   /// At the largest size Radio and Bedroom each stand on a second line. Removing either
   /// must take away the space between lines as well as the height of the button.
-  @Test(.enabled(if: Size.target == Size.touch, "the phone's largest text size"))
+  @Test(.enabled(if: Size.target == Size.touch, "only a phone wraps them; runs on GitHub's Mac"))
   func wrappedSpeakerButtonsStandApart() {
     func height(_ view: some View) -> CGFloat {
       let renderer = ImageRenderer(
@@ -306,7 +306,7 @@ import XinuSync
   }
 
   @Test(
-    .enabled(if: Size.target == Size.touch, "only a phone takes in what is new"),
+    .enabled(if: Size.target == Size.touch, "only a phone adds them; runs on GitHub's Mac"),
     arguments: Self.sizes)
   func addingWithTheIPhone(size: DynamicTypeSize) {
     let rooms = model(SampleHouse.design())

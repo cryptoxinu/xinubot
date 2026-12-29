@@ -408,9 +408,10 @@ public enum NoticeModule: CardModule {
       if action == .raise, let raise = model.raise {
         return Self.raising(raise, id: action.rawValue)
       }
+      if action == .readCodes { return model.codes.map(CodeWords.action) }
       let title: LocalizedStringResource? =
         switch action {
-        case .ack: "Got it"
+        case .ack: model.codes == nil ? "Got it" : "Not now"
         case .undo: "Undo"
         case .undoAll: "Undo all"
         case .keep: "Keep"
@@ -432,7 +433,7 @@ public enum NoticeModule: CardModule {
         case .lookAgain: "Look again"
         case .notThere: "It is not there"
         case .notDone: "It was not done"
-        case .notMe, .unknown: nil
+        case .notMe, .readCodes, .unknown: nil
         }
       return title.map {
         CardAction(
@@ -440,6 +441,7 @@ public enum NoticeModule: CardModule {
           style: action == .stopHere
             ? .destructive
             : action == main && !ofConnections.contains(model.code) && !opensPage(model)
+              && model.codes == nil
               ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           confirm: action == .stopHere ? "End this job? What is done stays done." : nil,

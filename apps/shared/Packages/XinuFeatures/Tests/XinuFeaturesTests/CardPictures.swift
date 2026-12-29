@@ -94,6 +94,48 @@ import XinuProtocol
       ])
   }
 
+  /// What a bot would use out of the vault: a login at its site, and a key at a place that only looks like its own.
+  @Test(arguments: Self.sizes) func whatIsUsedOfTheVault(size: DynamicTypeSize) {
+    let words = "Sign in with the login that you keep for this site"
+    let request = "GET https://api.examp1e.org/v1/me"
+    let service = ServicePlace(origin: "https://api.examp1e.org", field: "x-key")
+    let signIn = VaultUseShown(
+      item: "itm_1", version: 3, kind: .login, title: "First Example Bank",
+      hint: VaultHint(user: "sam@example.com"), fields: ["user", "password"],
+      place: .site(SitePlace(origin: "https://bank.example")),
+      offer: VaultWord(body: "{}", signature: ""))
+    let key = VaultUseShown(
+      item: "itm_2", version: 1, kind: .key, title: "Robot service", hint: VaultHint(),
+      fields: ["key"], place: .service(service),
+      keptFor: [.service(ServicePlace(origin: "https://api.example.org", field: "x-key"))],
+      offer: VaultWord(body: "{}", signature: ""))
+    expectAlike(
+      "vault_use", size,
+      [
+        Shown(body: use(signIn, by: ("sign_in", "sign_in"), words), example: "A login"),
+        Shown(body: use(key, by: ("vault", "use"), request), example: "At another place"),
+      ])
+  }
+  private func use(
+    _ shown: VaultUseShown, by tool: (String, String), _ payload: String
+  ) -> CardRecord.Body {
+    let content = samples.action(
+      tool: tool.0, operation: tool.1,
+      target: [
+        "item": .string(shown.item), "version": .integer(Int64(shown.version)),
+        "fields": .array(shown.fields.map { .string($0) }),
+        "place": .object(Samples.object(shown.place)),
+      ], payload: payload)
+    var body = samples.approval(
+      "act_1", content, payload: payload, rule: "", floor: true, choices: [.once, .deny],
+      expiresIn: 5)
+    if case .approval(var card) = body {
+      card.vault = shown
+      body = .approval(card)
+    }
+    return body
+  }
+
   @Test(arguments: Self.sizes) func whatABotMayDoAlone(size: DynamicTypeSize) {
     expectAlike(
       "alone", size,

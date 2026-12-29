@@ -915,6 +915,8 @@
   { "say": "stop movie night", "no": true },
   { "say": "movie night was great", "no": true },
   { "say": "save this as a scene called what?", "no": true },
+  { "say": "save this as a scene called Dinner and lock up", "no": true },
+  { "say": "save this as a scene called Dinner, call Ana", "no": true },
   { "say": "turn off three lights", "no": true },
   { "say": "turn everything off but unlock the front door", "no": true },
   { "say": "turn everything off and open the garage door", "no": true },

@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import WidgetKit
 import XinuCards
 import XinuProtocol
@@ -7,12 +8,14 @@ import XinuStore
 import XinuSync
 
 /// Writes what the widgets of the owner show, and only for those that are on the Home Screen. A widget that was taken away
-/// loses its file the next time the app looks.
+/// loses its file the next time the app looks. What nobody can vouch for now is not written, and what stands there of it
+/// goes: an empty widget says less than a wrong one.
 @MainActor
 final class SurfaceDesk {
   private let client: Client
   private let folder: SharedFolder?
-  /// The kinds of the widgets that the owner has. Nil: the system did not say, and then nothing changes.
+  /// The kinds of the widgets that the owner has. Nil: the system did not say, and then the files that are there are kept
+  /// up to date and none is added.
   private let placed: @MainActor () async -> Set<String>?
   private let reload: @MainActor (String) -> Void
   private let now: @MainActor () -> Date
@@ -47,13 +50,22 @@ final class SurfaceDesk {
     }
   }
 
-  /// The app is open: writes them now and at each change of the list, until `rest`.
+  /// The app is open: writes them now and at each change of what they show, until `rest`.
   func follow() {
     following?.cancel()
     guard case .open(let workspace) = client.phase else { return }
+    let store = workspace.store
     following = Task { [weak self] in
-      for await _ in workspace.store.observeRoster() {
-        await self?.write(from: workspace)
+      await withTaskGroup(of: Void.self) { group in
+        group.addTask { [weak self] in
+          for await _ in store.observeRoster() { await self?.write(from: workspace) }
+        }
+        group.addTask { [weak self] in
+          for await _ in store.observeTrips() { await self?.write(from: workspace) }
+        }
+        group.addTask { [weak self] in
+          for await _ in store.observeKeptViews() { await self?.write(from: workspace) }
+        }
       }
     }
   }
@@ -65,22 +77,61 @@ final class SurfaceDesk {
 
   /// Also when the app was only woken for a moment. A file that cannot be written now, as while the phone is locked,
   /// stays as it was and says of when it is.
-  func write(from workspace: Workspace) async {
-    guard let folder, let kinds = await placed() else { return }
-    let wanted = Set(Surface.allCases.filter { !$0.kinds.isDisjoint(with: kinds) })
-    for surface in folder.written.subtracting(wanted) { try? folder.remove(surface) }
-    guard !wanted.isEmpty, let roster = await Self.first(workspace.store.observeRoster()),
-      roster.isRead
-    else { return }
+  func write(from workspace: Workspace, roster given: RosterContent? = nil) async {
+    guard let folder else { return }
+    let kinds = await placed()
+    let wanted =
+      kinds.map { all in Set(WidgetSurface.allCases.filter { !$0.kinds.isDisjoint(with: all) }) }
+      ?? folder.written
+    for surface in folder.written.subtracting(wanted) { erase(surface, in: folder) }
+    if wanted.isDisjoint(with: [.needsYou, .keptViews]) { try? folder.keepOnly([]) }
+    guard !wanted.isEmpty else { return }
+    var found = given
+    if found == nil { found = await Self.first(workspace.store.observeRoster()) }
+    guard let roster = found else { return }
     // Read first, and then written without a pause: an unpairing in between would leave a file behind.
     let trips = wanted.contains(.nextTrip) ? (try? await workspace.store.trips()) : nil
     let views = wanted.contains(.keptViews) ? (try? await workspace.store.keptViews()) : nil
+    let needs = wanted.contains(.needsYou) ? Self.needs(roster) : nil
+    let shown = views.map { Self.shown($0, by: roster) }
+    let waiting = needs?.entries.map(\.bot) ?? []
+    let keeping = shown?.views.map(\.bot) ?? []
+    let faces = roster.isRead ? Set((waiting + keeping).compactMap(\.face.smallest)) : []
+    let pictures = await Self.read(faces.filter { !folder.holds($0) }, from: workspace)
     guard !Task.isCancelled, !workspace.isOver, isPaired else { return }
-    if wanted.contains(.needsYou) { put(Self.needs(roster), for: .needsYou, in: folder) }
-    if let trips {
-      put(TripAhead(next: Self.next(of: trips, at: now())), for: .nextTrip, in: folder)
+    // Before the Mac was read again nobody knows what of it still holds.
+    guard roster.isRead else {
+      for surface in wanted { erase(surface, in: folder) }
+      try? folder.keepOnly([])
+      return
     }
-    if let views { put(Self.shown(views, by: roster.bots), for: .keptViews, in: folder) }
+    // The pictures lie there before the file that names them.
+    try? folder.keepOnly(faces)
+    let new = pictures.filter { (try? folder.keep($1, as: $0)) != nil }
+    func hasNew(_ bots: [ShownBot]) -> Bool {
+      bots.contains { $0.face.smallest.map { new[$0] != nil } ?? false }
+    }
+    for surface in wanted {
+      switch surface {
+      case .needsYou: put(needs, for: surface, in: folder, hasNewPicture: hasNew(waiting))
+      case .nextTrip:
+        put(
+          trips.map { TripAhead(next: Self.next(of: Self.known($0, by: roster), at: now())) },
+          for: surface, in: folder)
+      case .keptViews: put(shown, for: surface, in: folder, hasNewPicture: hasNew(keeping))
+      // It comes by a way of its own (`writeHouse`).
+      case .house: break
+      }
+    }
+  }
+
+  /// One that cannot be had now is tried again the next time. Until then the widget shows the drawn face.
+  private static func read(
+    _ digests: Set<Sha256>, from workspace: Workspace
+  ) async -> [Sha256: Data] {
+    var found: [Sha256: Data] = [:]
+    for digest in digests { found[digest] = try? await workspace.botPicture(digest) }
+    return found
   }
 
   /// The pairing can be on its way out before the workspace is closed.
@@ -91,18 +142,28 @@ final class SurfaceDesk {
     }
   }
 
-  private static func first<Value: Sendable>(_ stream: AsyncStream<Value>) async -> Value? {
+  static func first<Value: Sendable>(_ stream: AsyncStream<Value>) async -> Value? {
     for await value in stream { return value }
     return nil
   }
 
+  private func erase(_ surface: WidgetSurface, in folder: SharedFolder) {
+    guard folder.written.contains(surface), (try? folder.remove(surface)) != nil else { return }
+    for kind in surface.kinds { reload(kind) }
+  }
+
+  /// Nil: it could not be read.
   private func put<Content: Codable & Sendable & Equatable>(
-    _ content: Content, for surface: XinuShared.Surface, in folder: SharedFolder
+    _ content: Content?, for surface: WidgetSurface, in folder: SharedFolder,
+    hasNewPicture: Bool = false
   ) {
+    guard let content else { return erase(surface, in: folder) }
     let before = folder.read(Content.self, of: surface)
     let isSame = before?.content == content
     // The same again only makes it younger, and a widget can be drawn anew only so many times a day.
-    if isSame, let before, now().timeIntervalSince(before.asOf) < Dated<Content>.fresh / 2 {
+    if isSame, !hasNewPicture, let before,
+      now().timeIntervalSince(before.asOf) < Dated<Content>.fresh / 2
+    {
       return
     }
     guard (try? folder.write(Dated(content, asOf: now()), for: surface)) != nil else { return }
@@ -120,7 +181,7 @@ final class SurfaceDesk {
 
   private func showsHouse() async -> Bool {
     guard folder != nil, let kinds = await placed() else { return false }
-    return !XinuShared.Surface.house.kinds.isDisjoint(with: kinds)
+    return !WidgetSurface.house.kinds.isDisjoint(with: kinds)
   }
 
   /// The file as it is, for whoever may not open the store now.
@@ -135,7 +196,7 @@ final class SurfaceDesk {
     guard isPaired, let before = folder.read(ShownHouse.self, of: .house) else { return }
     let after = Dated(before.content.with(said), asOf: before.asOf)
     guard (try? folder.write(after, for: .house)) != nil else { return }
-    for kind in XinuShared.Surface.house.kinds { reload(kind) }
+    for kind in WidgetSurface.house.kinds { reload(kind) }
   }
 
   private func write(_ house: HouseView, _ trouble: ShownHouse.Trouble? = nil) {
@@ -148,19 +209,33 @@ final class SurfaceDesk {
 
   // MARK: What stands in them
 
-  /// Each bot once, with the first thing that it waits for.
+  /// The bots that may be named outside the app.
+  private static func bots(_ roster: RosterContent) -> [Slug: BotRecord] {
+    let shown = roster.bots.filter {
+      $0.state == .active && !roster.roster.hidden.contains($0.slug)
+    }
+    return Dictionary(shown.map { ($0.slug, $0) }, uniquingKeysWith: { $1 })
+  }
+
+  /// Each bot once, with the first thing that it waits for. One that is not named is there all the same, without a word
+  /// of which it is: "Nothing needs you" would be wrong.
   static func needs(_ roster: RosterContent) -> NeedsYou {
+    let bots = bots(roster)
     let threads = Dictionary(
-      (roster.threads + roster.away).map { ($0.id, $0.thread.bot) }, uniquingKeysWith: { $1 })
+      (roster.threads + roster.away).map { ($0.id, $0.thread) }, uniquingKeysWith: { $1 })
     var entries: [NeedsYou.Entry] = []
+    var hasOthers = false
     for card in roster.waiting {
-      guard let slug = threads[card.threadId],
-        let bot = roster.bots.first(where: { $0.slug == slug }),
-        !entries.contains(where: { $0.bot.slug == slug })
-      else { continue }
+      guard let thread = threads[card.threadId], let bot = bots[thread.bot],
+        bot.spaces.contains(thread.space)
+      else {
+        hasOthers = true
+        continue
+      }
+      guard !entries.contains(where: { $0.bot.slug == bot.slug }) else { continue }
       entries.append(NeedsYou.Entry(bot: ShownBot(bot), kind: kind(card)))
     }
-    return NeedsYou(entries: entries)
+    return NeedsYou(entries: entries, hasOthers: hasOthers)
   }
 
   private static func kind(_ card: CardRecord) -> NeedsYou.Kind {
@@ -178,14 +253,30 @@ final class SurfaceDesk {
       .filter { !$0.isOver(at: now) }.min { $0.start < $1.start }
   }
 
-  static func shown(_ views: [KeptView], by bots: [BotRecord]) -> ShownViews {
-    ShownViews(
-      views: views.filter { $0.removedAt == nil }.compactMap { view in
-        bots.first { $0.slug == view.bot }.map {
-          ShownViews.Entry(
-            id: view.id, title: view.title, bot: ShownBot($0), thread: view.threadId,
-            card: view.cardId)
-        }
+  /// The trips of talks that are open, of a bot that works in the space of the talk now.
+  static func known(_ trips: [TripOfTalk], by roster: RosterContent) -> [TripCard] {
+    let bots = bots(roster)
+    let talks = Dictionary(
+      roster.threads.map { ($0.id, $0.thread) }, uniquingKeysWith: { $1 })
+    return trips.filter { one in
+      guard one.state == .open || one.state == .resolved, let talk = talks[one.thread] else {
+        return false
+      }
+      return bots[talk.bot]?.spaces.contains(talk.space) == true
+    }.map(\.trip)
+  }
+
+  /// Only the views that the owner gave to the widgets, under the names that they have for them.
+  static func shown(_ views: [KeptView], by roster: RosterContent) -> ShownViews {
+    let bots = bots(roster)
+    return ShownViews(
+      views: views.compactMap { view in
+        guard view.removedAt == nil, view.places.widget, let bot = bots[view.bot],
+          bot.spaces.contains(view.space)
+        else { return nil }
+        return ShownViews.Entry(
+          id: view.id, title: view.name, bot: ShownBot(bot), thread: view.threadId,
+          card: view.cardId)
       })
   }
 }

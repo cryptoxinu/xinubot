@@ -5,6 +5,10 @@ import XinuProtocol
 public enum AppLink: Hashable, Sendable {
   case thread(ThreadId)
   case card(CardId, in: ThreadId)
+  /// A followed task. The card, if any, is looked up only inside the open app.
+  case run(RunId, in: ThreadId)
+  /// An old activity or one that did not ask for the owner. Only its talk may open.
+  case activityThread(ThreadId)
   /// The devices that may use Xinu Bot, for the notice that a new one was let in.
   case device(DeviceId)
   case mac
@@ -30,6 +34,16 @@ public enum AppLink: Hashable, Sendable {
     switch (place, parts.count) {
     case ("thread", 1): self = .thread(parts[0])
     case ("thread", 3) where parts[1] == "card": self = .card(parts[2], in: parts[0])
+    case ("activity", 1):
+      guard parts[0].hasPrefix("thr_"), parts[0].count > 4 else { return nil }
+      self = .activityThread(parts[0])
+      guard url.absoluteString == self.url.absoluteString else { return nil }
+    case ("thread", 3) where parts[1] == "run":
+      guard parts[0].hasPrefix("thr_"), parts[0].count > 4,
+        parts[2].hasPrefix("run_"), parts[2].count > 4
+      else { return nil }
+      self = .run(parts[2], in: parts[0])
+      guard url.absoluteString == self.url.absoluteString else { return nil }
     case ("device", 1): self = .device(parts[0])
     case ("mac", 0): self = .mac
     case ("phone", 0): self = .phone
@@ -44,6 +58,8 @@ public enum AppLink: Hashable, Sendable {
       switch self {
       case .thread(let id): "thread/\(id)"
       case .card(let id, let thread): "thread/\(thread)/card/\(id)"
+      case .run(let id, let thread): "thread/\(thread)/run/\(id)"
+      case .activityThread(let thread): "activity/\(thread)"
       case .device(let id): "device/\(id)"
       case .mac: "mac"
       case .phone: "phone"

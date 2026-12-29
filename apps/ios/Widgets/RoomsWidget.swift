@@ -30,7 +30,7 @@ struct RoomsMedium: Widget {
 
 struct RoomsProvider: TimelineProvider {
   typealias Entry = Shown<ShownHouse>
-  private var file: FileProvider<ShownHouse> { FileProvider(surface: .house) }
+  private var file: FileProvider<ShownHouse> { FileProvider(surface: .house, example: .example) }
 
   func placeholder(in context: Context) -> Entry { file.placeholder(in: context) }
   func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
@@ -56,7 +56,7 @@ private struct RoomsWidgetPage: View {
   let across: Int
 
   var body: some View {
-    WidgetPage(shown: shown) { house in
+    WidgetFace(shown.content, now: shown.date) { house in
       let trouble = house.said(at: shown.date)
       let isOld = shown.content?.isOld(at: shown.date) == true
       VStack(alignment: .leading, spacing: Space.xs) {
@@ -78,6 +78,7 @@ private struct RoomsWidgetPage: View {
         }
       }
     }
+    .containerBackground(Tint.canvas, for: .widget)
     .widgetURL(URL(string: "xinubot://rooms"))
   }
 

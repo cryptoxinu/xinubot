@@ -4,6 +4,7 @@ import { mountTransient } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { Fill } from './fill.ts';
+import type {} from './codes-module.ts';
 import { SignIns } from './sign-ins.ts';
 
 /** So long the answer waits for the site. After that the same request asks again how it went. */
@@ -24,6 +25,7 @@ export function credentialsModule(): DaemonModule {
         signIns ??= new SignIns({
           ...{ clock: h.clock, log: h.log, store: () => h.store, helper: () => h.optional('helper') },
           audit: () => h.port('audit'),
+          codes: () => h.optional('signInCodes'),
           fill: new Fill({ browser: browser(), clock: h.clock }),
           tabOf(card) {
             const id = browser().challenges.ofCard(card);

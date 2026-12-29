@@ -132,6 +132,8 @@ export interface JobParts {
    * owner has not asked for that, or it has ended. The right to run comes from here and from nothing in the file.
    */
   made?(r: Reader, params: JsonObject): Automation | null;
+  /** Nobody can see that it was begun, for all it does is reckon in the sandbox. So one that found none begins again later. */
+  onlyCode?: true;
   /** It says itself when it is over. Any other that a time starts once is over after that. */
   endsItself?: true;
 }
@@ -248,6 +250,9 @@ export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isAnyHour = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.anyHour === true;
+/** Without a sandbox nothing of it was done. A task or another job may have done a part of its work before it needed one. */
+export const isOnlyCode = (a: Automation): boolean =>
+  a.script !== undefined || a.prompt !== undefined || findJob(a.job?.runner ?? '')?.onlyCode === true;
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
 const firedByOf = (t: Trigger): FiredBy[] =>
   t.kind === 'group'

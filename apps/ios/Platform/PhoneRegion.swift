@@ -83,7 +83,7 @@ final class PhoneRegion: NSObject, HomeRegion, CLLocationManagerDelegate {
   }
 
   func awake(_ work: @MainActor () async -> Void) async {
-    let time = Time()
+    let time = AwakeTime("home")
     await work()
     time.end()
   }
@@ -91,20 +91,6 @@ final class PhoneRegion: NSObject, HomeRegion, CLLocationManagerDelegate {
   func openSettings() {
     guard let settings = URL(string: UIApplication.openSettingsURLString) else { return }
     UIApplication.shared.open(settings)
-  }
-
-  /// The time that the system gives the app behind the lock.
-  @MainActor private final class Time {
-    private var id = UIBackgroundTaskIdentifier.invalid
-
-    init() {
-      id = UIApplication.shared.beginBackgroundTask(withName: "home") { [weak self] in self?.end() }
-    }
-    func end() {
-      guard id != .invalid else { return }
-      UIApplication.shared.endBackgroundTask(id)
-      id = .invalid
-    }
   }
 
   private func opened() async -> CLMonitor {

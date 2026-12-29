@@ -36,7 +36,7 @@ struct XinuPhoneApp: App {
       phone.surfaces.rest()
       phone.leavesHouse()
       PhoneDelegate.askForRefresh()
-      // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
+      // Siri knows the bots and the things at home by the names that they have now, and none after this phone was unpaired.
       BotShortcuts.updateAppShortcutParameters()
     }
     .backgroundTask(.appRefresh(PhoneDelegate.refresh)) { await phone.refreshed() }
@@ -48,8 +48,10 @@ struct XinuPhoneApp: App {
     AppView(client: phone.client, scanner: scanner)
       .environment(\.newDevices, PhonePairing.ofThisBuild)
       .modifier(ShareLayer(desk: phone.shares, client: phone.client))
-      .onChange(of: phone.isOpen, initial: true) { phone.cameToFront() }
+      // SwiftUI can see two open workspaces in a row, without drawing the closed phase between them.
+      .onChange(of: phone.follows.connection, initial: true) { phone.cameToFront() }
       .environment(\.runFollower, phone.follows.follower)
+      .environment(\.hasWidgets, SharedFolder.standard != nil)
       .environment(\.attachmentSources, .phone)
       .environment(\.talkGear, .phone)
   }
@@ -110,9 +112,11 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     surfaces = SurfaceDesk(client: client, folder: SharedFolder.standard)
     follows = FollowDesk(client: client)
     super.init()
-    // The system can start the app for an intent alone, and looks for this before any screen is there.
-    let intents = IntentDesk(client: client, shares: shares)
-    AppDependencyManager.shared.add(dependency: intents)
+    #if SURFACES
+      // The system can start the app for an intent alone, and looks for this before any screen is there.
+      let intents = IntentDesk(client: client, shares: shares)
+      AppDependencyManager.shared.add(dependency: intents)
+    #endif
     let door = HouseDoor(client: client, surfaces: surfaces)
     AppDependencyManager.shared.add(dependency: door)
   }
@@ -167,21 +171,17 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
 
   /// The widgets of the house show how it was when the app was left. The system gives the app a moment for it.
   func leavesHouse() {
-    let application = UIApplication.shared
-    var turn = UIBackgroundTaskIdentifier.invalid
-    turn = application.beginBackgroundTask { application.endBackgroundTask(turn) }
+    let time = AwakeTime("widgets")
     Task {
       await surfaces.writeHouse()
-      application.endBackgroundTask(turn)
+      time.end()
     }
   }
-
-  var isOpen: Bool { if case .open = client.phase { true } else { false } }
 
   /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
   func cameToFront() {
     client.home?.look()
-    guard isOpen else { return surfaces.rest() }
+    guard case .open = client.phase else { return surfaces.rest() }
     surfaces.follow()
     follows.look()
     Task { await shares.look() }

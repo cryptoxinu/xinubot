@@ -601,6 +601,31 @@ public struct DraftCard: Codable, Sendable, Equatable {
   }
 }
 
+/// What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it.
+public struct VaultUseShown: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var kind: VaultKind
+  public var title: String
+  public var hint: VaultHint
+  public var fields: [String]
+  public var place: VaultPlace
+  public var keptFor: [VaultPlace]?
+  public var offer: VaultWord?
+
+  public init(item: ItemId, version: Int, kind: VaultKind, title: String, hint: VaultHint, fields: [String], place: VaultPlace, keptFor: [VaultPlace]? = nil, offer: VaultWord? = nil) {
+    self.item = item
+    self.version = version
+    self.kind = kind
+    self.title = title
+    self.hint = hint
+    self.fields = fields
+    self.place = place
+    self.keptFor = keptFor
+    self.offer = offer
+  }
+}
+
 /// digestInput is the canonical ActionContent that is hashed.
 public struct ApprovalCard: Codable, Sendable, Equatable {
   public var actionId: ActionId
@@ -622,8 +647,9 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
   public var grant: GrantBody?
   public var covers: [GrantSwitch]
   public var selection: MandateOffer?
+  public var vault: VaultUseShown?
 
-  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil) {
+  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil, vault: VaultUseShown? = nil) {
     self.actionId = actionId
     self.summary = summary
     self.target = target
@@ -643,6 +669,7 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
     self.grant = grant
     self.covers = covers
     self.selection = selection
+    self.vault = vault
   }
 }
 
@@ -1413,9 +1440,10 @@ public enum NoticeAction: OpenEnum {
   case lookAgain
   case notThere
   case notDone
+  case readCodes
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone, .readCodes]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1437,6 +1465,7 @@ public enum NoticeAction: OpenEnum {
     case "look_again": self = .lookAgain
     case "not_there": self = .notThere
     case "not_done": self = .notDone
+    case "read_codes": self = .readCodes
     default: self = .unknown(rawValue)
     }
   }
@@ -1461,6 +1490,7 @@ public enum NoticeAction: OpenEnum {
     case .lookAgain: "look_again"
     case .notThere: "not_there"
     case .notDone: "not_done"
+    case .readCodes: "read_codes"
     case .unknown(let value): value
     }
   }
@@ -1472,16 +1502,18 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var actions: [NoticeAction]
   public var device: NoticeDevice?
   public var raise: NoticeRaise?
+  public var codes: NoticeCodes?
   public var opens: NoticePlace?
   public var other: NoticeOther?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, codes: NoticeCodes? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
     self.raise = raise
+    self.codes = codes
     self.opens = opens
     self.other = other
     self.chips = chips
@@ -1596,6 +1628,23 @@ public struct NoticeRaisePart: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// What `read_codes` signs, through `POST /accounts/{id}/code-source` and in no other way. `site` and `sourceName` are shown and not signed.
+public struct NoticeCodes: Codable, Sendable, Equatable {
+  public var account: AccountId
+  public var site: String
+  public var source: AccountId
+  public var sourceName: String
+  public var sender: String
+
+  public init(account: AccountId, site: String, source: AccountId, sourceName: String, sender: String) {
+    self.account = account
+    self.site = site
+    self.source = source
+    self.sourceName = sourceName
+    self.sender = sender
   }
 }
 

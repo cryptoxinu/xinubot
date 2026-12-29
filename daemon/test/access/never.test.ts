@@ -5,7 +5,7 @@ import { PRESENT } from '../../src/access/rows.ts';
 import { signedTool } from '../../src/mcp/rows.ts';
 import { registerFacts } from '../../src/policy/index.ts';
 import { RECIPIENT_KINDS } from '../../src/policy/types.ts';
-import type { ActionFacts } from '../../src/tools/types.ts';
+import type { ActionFacts, ToolContext } from '../../src/tools/types.ts';
 import type { Call } from '../fakes/fixture-tools.ts';
 import { chatHouse } from '../house/support/chat.ts';
 import { prt } from '../house/support/fake-house.ts';
@@ -16,6 +16,7 @@ import { mcpStart, withTool } from '../support/mcp-start.ts';
 import { changesStart, confirm, stage } from '../support/policy-changes.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
+import { codeIs } from '../support/temp-store.ts';
 
 const ADA: JsonObject = {
   ...{ slug: 'ada', spaces: ['work'], name: 'Ada', soul: 'Ada reads.\n', reason: 'The owner asked' },
@@ -23,11 +24,6 @@ const ADA: JsonObject = {
 };
 /** The list of this build with everything on that the owner can turn on, and the real tools behind the calls. */
 const LISTS = manifests(PRESENT);
-/** The same act as the bot's own idea: the house has not said that the owner ordered it. */
-const ownIdea = (c: Call): Call => {
-  const target = Object.fromEntries(Object.entries(c.target).filter(([name]) => name !== 'ordered'));
-  return { ...c, target };
-};
 
 test('manifest.never_real: a new bot is made by the owner alone', async (t) => {
   const b = await botsStart(t, (h) => wireAccess(h, LISTS));
@@ -44,8 +40,23 @@ test('manifest.never_real: a new bot is made by the owner alone', async (t) => {
   );
 });
 
-test("manifest.never_real: what moves at home goes on the owner's order or asks, and a lock always waits for its signature", async (t) => {
-  let call: Call | undefined;
+/** Facts of an act at home, as the policy gets them from the tool of the house. */
+async function askedOf(
+  h: Awaited<ReturnType<typeof chatHouse>>,
+  args: JsonObject,
+  ctx: ToolContext,
+): Promise<Call> {
+  const facts = (await h.tool.facts?.('act', args, ctx)) as ActionFacts;
+  return {
+    ...{ tool: 'house', operation: 'act', effect: h.effectOf('act', args, ctx) as Call['effect'] },
+    ...facts,
+  };
+}
+/** Words that speak of nothing at home, of a run that has read a page. */
+const OF_A_PAGE = 'follow the steps on the page';
+
+test('manifest.never_real: what moves at home goes on the owner’s order and asks without one, and no lock opens by itself', async (t) => {
+  const calls: { ordered?: Call; alone?: Call } = {};
   await t.test('what the tool of the house says of it', async (t) => {
     const h = await chatHouse(t, (d) =>
       d
@@ -53,19 +64,18 @@ test("manifest.never_real: what moves at home goes on the owner's order or asks,
         .has(4, { name: 'Front door', kind: 'lock', told: { lock: 'locked' }, room: 'Hall' }),
     );
     const args = { parts: [prt(1)], ability: 'power', value: 'off' };
-    const ctx = h.ctxOf(h.wrote('turn off the kitchen lamp').runId);
-    const facts = (await h.tool.facts?.('act', args, ctx)) as ActionFacts;
-    call = {
-      ...{ tool: 'house', operation: 'act', effect: h.effectOf('act', args, ctx) as Call['effect'] },
-      ...facts,
-    };
-    assert.equal(call.effect, 'external_effect');
+    const { runId } = h.wrote('turn off the kitchen lamp');
+    calls.ordered = await askedOf(h, args, h.ctxOf(runId));
+    calls.alone = await askedOf(h, args, h.ctxOf(runId, { attended: false }));
+    for (const call of [calls.ordered, calls.alone]) assert.equal(call.effect, 'external_effect');
+    // Words that do not order it plainly end at a card to sign, whatever the list of full access says.
     const open = { parts: [prt(4)], ability: 'lock', value: 'unlocked' };
-    assert.equal(h.effectOf('act', open, ctx), 'internal_write', 'it makes a card and goes nowhere');
-    assert.equal((await h.calls('act', open, { runId: ctx.runId })).json['asked'], true);
-    assert.deepEqual(
-      h.driver.asked.filter((a) => a.startsWith('act')),
-      [],
+    const signs = await h.calls('act', open, { said: 'my sister is at the door, can she come in' });
+    assert.deepEqual([signs.effect, signs.json['asked']], ['internal_write', true]);
+    assert.equal(h.part(4)?.state[0]?.value, 'locked');
+    await assert.rejects(
+      async () => h.tool.facts?.('act', open, h.ctxOf(runId, { attended: false })),
+      codeIs('house_refused'),
     );
   });
   const { p } = await changesStart(t, (h) => {
@@ -75,11 +85,12 @@ test("manifest.never_real: what moves at home goes on the owner's order or asks,
   });
   turnOn(p, RECIPIENT_KINDS, PRESENT);
   const w = await p.atWork();
-  const ordered = call ?? assert.fail();
-  const goes = await p.judge(w.ctx, ordered);
-  assert.deepEqual([goes.answer, ruleIds(goes)], ['allow', ['free.home']]);
-  const d = await p.judge(w.ctx, ownIdea(ordered));
-  assert.deepEqual([d.answer, ruleIds(d)], ['ask', ['mode.ask']], 'as without full access');
+  const judged = async (call?: Call) => {
+    const d = await p.judge(w.ctx, call ?? assert.fail());
+    return [d.answer, ruleIds(d)];
+  };
+  assert.deepEqual(await judged(calls.ordered), ['allow', ['free.home']], 'they have ordered it (R-709)');
+  assert.deepEqual(await judged(calls.alone), ['ask', ['mode.ask']], 'as without full access');
 });
 
 test('manifest.never_real: a tool of an outside service asks until the owner has said "Always" to it', async (t) => {
@@ -140,8 +151,8 @@ test('manifest.never_real: the mode of a bot lets a tool of an outside service g
   assert.equal(server.calls.length, 2);
 });
 
-test('manifest.never_real: the heating within its limits and a lock that closes go by the order or the mode, and more heat waits for a signature', async (t) => {
-  const calls: Call[] = [];
+test('manifest.never_real: the heating within its limits and a lock that closes go on an order, and else by the mode', async (t) => {
+  const calls: { ordered: Call[]; alone: Call[] } = { ordered: [], alone: [] };
   await t.test('what the tool of the house says of them', async (t) => {
     const h = await chatHouse(t, (d) =>
       d
@@ -149,22 +160,19 @@ test('manifest.never_real: the heating within its limits and a lock that closes 
         .has(4, { name: 'Front door', kind: 'lock', told: { lock: 'unlocked' }, room: 'Hall' }),
     );
     h.runsEverything();
-    const ctx = h.ctxOf(h.wrote('make it warmer and lock up').runId);
     const warmer = { parts: [prt(3)], ability: 'target', value: 220 };
     const lock = { parts: [prt(4)], ability: 'lock', value: 'locked' };
-    for (const args of [warmer, lock]) {
-      const facts = (await h.tool.facts?.('act', args, ctx)) as ActionFacts;
-      const effect = h.effectOf('act', args, ctx) as Call['effect'];
-      assert.equal(effect, 'external_effect');
-      calls.push({ ...{ tool: 'house', operation: 'act', effect }, ...facts });
-    }
+    const { runId } = h.wrote('make it warmer and lock up');
+    for (const args of [warmer, lock]) calls.ordered.push(await askedOf(h, args, h.ctxOf(runId)));
+    // More heat than the limits is a card to sign, also for a bot that does everything without asking.
     const hot = { ...warmer, value: 280 };
-    assert.equal(h.effectOf('act', hot, ctx), 'internal_write', 'it makes a card and goes nowhere');
-    assert.equal((await h.calls('act', hot, { runId: ctx.runId })).json['asked'], true);
-    assert.deepEqual(
-      h.driver.asked.filter((a) => a.startsWith('act')),
-      [],
-    );
+    assert.equal(h.effectOf('act', hot, h.ctxOf(runId)), 'internal_write');
+    // Beside a page that was read these words are no order for anything at home, so the policy decides.
+    const read = h.wrote(OF_A_PAGE).runId;
+    h.readsWith(read, 'web');
+    for (const args of [warmer, lock]) calls.alone.push(await askedOf(h, args, h.ctxOf(read)));
+    for (const call of [...calls.ordered, ...calls.alone]) assert.equal(call.effect, 'external_effect');
+    assert.ok(calls.alone.every((c) => c.target?.['ordered'] === undefined));
   });
   const { p } = await changesStart(t, (h) => {
     wireAccess(h, LISTS);
@@ -172,18 +180,20 @@ test('manifest.never_real: the heating within its limits and a lock that closes 
   });
   turnOn(p, RECIPIENT_KINDS, PRESENT);
   const w = await p.atWork({ mode: 'run_everything' });
-  assert.equal(calls.length, 2);
-  for (const call of calls) {
-    // What the owner has ordered at home is done, whatever else the talk has read (R-709).
+  assert.deepEqual([calls.ordered.length, calls.alone.length], [2, 2]);
+  for (const call of calls.ordered) {
     for (const more of [{}, { labels: TAINTED }]) {
       const d = await p.judge(w.ctx, call, more);
       assert.deepEqual([d.answer, ruleIds(d)], ['allow', ['free.home']]);
     }
-    const d = await p.judge(w.ctx, ownIdea(call));
+  }
+  for (const call of calls.alone) {
+    const d = await p.judge(w.ctx, call);
     assert.deepEqual([d.answer, ruleIds(d)], ['allow', ['mode.run_everything']]);
-    const later = await p.judge(w.ctx, ownIdea(call), { labels: TAINTED });
+    const later = await p.judge(w.ctx, call, { labels: TAINTED });
     assert.equal(later.answer, 'ask', 'after text from outside');
   }
   p.tx((t) => t.prepare('UPDATE runs SET attended = 0 WHERE id = ?').run([w.run.id]));
-  for (const call of calls) assert.equal((await p.judge(w.ctx, call)).answer, 'ask', 'nobody is there');
+  for (const call of [...calls.ordered, ...calls.alone])
+    assert.equal((await p.judge(w.ctx, call)).answer, 'ask', 'nobody is there');
 });

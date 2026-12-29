@@ -8,6 +8,7 @@ import type {
   SignedBody,
   SignedKind,
   VaultAsk,
+  VaultOffer,
   VaultSaid,
 } from '../gen/ts/index.ts';
 import {
@@ -17,6 +18,7 @@ import {
   validatePairingAnswer,
   validatePairingBody,
   validateVaultAsk,
+  validateVaultOffer,
   validateVaultSaid,
 } from '../gen/ts/validators.ts';
 import { canonicalJson, parseCanonical, sha256Hex } from './canonical.ts';
@@ -85,6 +87,13 @@ export function parseVaultSaid(body: string): VaultSaid {
   const value = parseCanonical(body);
   if (validateVaultSaid(value)) return value;
   throw new TypeError('no word of Xinu Host');
+}
+
+/** The key that Xinu Host made for one act on one item. Throws as `parseSignedBody` does. */
+export function parseVaultOffer(body: string): VaultOffer {
+  const value = parseCanonical(body);
+  if (validateVaultOffer(value)) return value;
+  throw new TypeError('no offer of Xinu Host');
 }
 
 /** Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`. */

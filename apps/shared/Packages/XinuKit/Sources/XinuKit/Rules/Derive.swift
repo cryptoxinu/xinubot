@@ -41,7 +41,7 @@ private struct Amounts {
   var list: [Double]
   var unit: String
   var missing: Int
-  var sum: Double { Rules.tidy(list.reduce(0, +)) }
+  var sum: Double { Rules.sum(list) }
 }
 
 extension Rules {
@@ -233,11 +233,12 @@ extension Rules {
         return Outcome(missing: got.missing)
       }
       if w.as != .percent {
-        return Outcome(result: .number(tidy(last - first)), missing: got.missing, unit: got.unit)
+        return Outcome(result: .number(sum([last, -first])), missing: got.missing, unit: got.unit)
       }
       if first == 0 { return Outcome(missing: got.missing) }
       return Outcome(
-        result: .number(tidy((last - first) / abs(first) * 100)), missing: got.missing, unit: "%")
+        result: .number(tidy(sum([last, -first]) / abs(first) * 100)), missing: got.missing,
+        unit: "%")
     default: return Outcome()
     }
   }
@@ -357,7 +358,7 @@ extension Rules {
       return table.rows.map(\.cells).map { row in
         if keys.contains(where: { Amount.isUnread(row[$0]) }) { return nil }
         let known = keys.compactMap { read(row, $0) }
-        return known.isEmpty ? nil : tidy(known.reduce(0, +))
+        return known.isEmpty ? nil : sum(known)
       }
     }
     // Only what ranks or weighs needs the rows as they are judged.
@@ -366,7 +367,7 @@ extension Rules {
     let counted = zip(table.rows, whole).filter { $0.0.isTotal != true }.map(\.1)
     if c.kind == .share, let key = c.of?.first {
       let known = counted.compactMap { read($0, key) }
-      let all = known.count < counted.count ? 0 : tidy(known.reduce(0, +))
+      let all = known.count < counted.count ? 0 : sum(known)
       return whole.map { row in read(row, key).flatMap { all == 0 ? nil : tidy($0 / all * 100) } }
     }
     guard c.kind == .score, let asked = c.parts else { return nil }
@@ -570,7 +571,7 @@ extension Rules {
         return "\(hand.number(sayNumber(n))) of \(hand.number(sayNumber(total)))\(after)"
       }
       if w.rule == .share || own == "%" {
-        return hand.number("\(sayNumber(half(n * 10) / 10))%") + (own == "%" ? "" : after)
+        return hand.number(sayPercent(n)) + (own == "%" ? "" : after)
       }
       return hand.number(sayAmount(n, unit: own))
     }

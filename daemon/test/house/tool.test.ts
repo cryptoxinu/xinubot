@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { calledIn, houseCard } from '../../src/house/cards.ts';
 import { readParts } from '../../src/house/rows.ts';
 import { tryFirst } from '../../src/house/words.ts';
+import { GIVEN_BACK, ThreadLabels } from '../../src/tools/labels.ts';
 import { NeverBegun } from '../../src/tools/limits.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
 import { type FakeDriver, HUB, prt } from './support/fake-house.ts';
 
@@ -94,6 +95,45 @@ test('house.tool: beside a page that the run has read, only words of his about t
   }
   // What an earlier run of the talk had read is over.
   assert.equal((await h.calls('act', args, { said: 'make it cosy' })).json['asked'], undefined);
+});
+
+test('house.tool: beside a computer that was given back, or what a helper has read, only words of his about the home are his wish', async (t) => {
+  const h = await chatHouse(t, some);
+  const args = { parts: [prt(2)], ...OFF };
+  const outside = { ...NO_LABELS, untrusted: true };
+  const labels = new ThreadLabels(() => h.store);
+  const givesBack = (runId: string, n: number): void =>
+    h.store.tx((x) => {
+      const step = `stp_${String(n).padStart(26, '0')}`;
+      x.prepare(
+        `INSERT INTO steps (id, run_id, n, kind, labels, status, started_at, created_at)
+         VALUES (?, ?, 9, 'model', ?, 'succeeded', 1, 1)`,
+      ).run([step, runId, JSON.stringify(NO_LABELS)]);
+      labels.add(x, h.thread, outside, step, GIVEN_BACK);
+    });
+  // The second one brings the talk no mark that it did not have before.
+  for (const n of [901, 902]) {
+    const { runId } = h.wrote('go on with my page');
+    givesBack(runId, n);
+    assert.equal((await h.calls('act', args, { runId })).json['asked'], true);
+  }
+  const named = h.wrote('go on with my page, and turn off the desk lamp').runId;
+  givesBack(named, 903);
+  assert.equal((await h.calls('act', args, { runId: named })).json['asked'], undefined);
+  // What was given back to an earlier run of the talk is over.
+  assert.equal((await h.calls('act', args, { said: 'make it cosy' })).json['asked'], undefined);
+
+  const { runId } = h.wrote('go on with the list');
+  const helper = `run_${String(904).padStart(26, '0')}`;
+  h.store.tx((x) => {
+    const row = x.prepare('SELECT * FROM runs WHERE id = ?').get([runId]) ?? assert.fail();
+    const all = Object.entries({ ...row, id: helper, parent_id: runId, state: 'succeeded' });
+    x.prepare(
+      `INSERT INTO runs (${all.map(([name]) => name).join(', ')}) VALUES (${all.map(() => '?').join(', ')})`,
+    ).run(all.map(([, value]) => value));
+  });
+  h.readsWith(helper, 'web');
+  assert.equal((await h.calls('act', args, { runId })).json['asked'], true);
 });
 
 test('house.tool: what a paste or a device says is not his word', async (t) => {
