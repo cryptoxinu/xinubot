@@ -37,6 +37,12 @@ export interface FakeTelnyx {
   isClosed: boolean;
   /** It takes an order, and its answer to that is lost. */
   losesAnswer: boolean;
+  /** The next questions for a call that runs do not show it yet. */
+  hides: number;
+  /** The next action of each of these names is done, and the answer to it is lost. */
+  loses: string[];
+  /** The next action of each of these names is not done, and nobody is told why. */
+  fails: string[];
   /** Marks come back only when the test says so. */
   isSlow: boolean;
   newest(): FakeCall;
@@ -88,7 +94,7 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
   const x: FakeTelnyx = {
     publicKey: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64'),
     ...{ calls: [], numbers: [BOTS_NUMBER], kind: 'fixed line', isClosed: false, isSlow: false },
-    losesAnswer: false,
+    ...{ losesAnswer: false, hides: 0, loses: [], fails: [] },
     newest: () => x.calls.at(-1) ?? raise('nobody was called'),
     async tells(type, payload, o = {}) {
       const body = JSON.stringify({ data: { record_type: 'event', event_type: type, payload } });
@@ -164,25 +170,38 @@ export function fakeTelnyx(t: TestContext, web: FixtureWeb, port: number): FakeT
       if (x.losesAnswer) return json(null, 502);
       return json({ call_control_id: c.id, is_alive: true });
     }
-    if (at === `/connections/${APP}/active_calls`)
+    if (at === `/connections/${APP}/active_calls`) {
+      if (x.hides > 0) {
+        x.hides -= 1;
+        return json([]);
+      }
       return json(
         x.calls
           .filter((c) => !c.isOver)
           .map((c) => ({ call_control_id: c.id, client_state: c.order['client_state'] })),
       );
+    }
     const [, id = '', action] = /^\/calls\/([^/]+)(?:\/actions\/(\w+))?$/.exec(at) ?? [];
     const c = x.calls.find((one) => one.id === decodeURIComponent(id));
     if (c === undefined || (c.isOver && action !== undefined)) return json(null, 422);
     if (action === undefined) return json({ call_control_id: c.id, is_alive: !c.isOver });
+    if (takes(x.fails, action)) return json(null, 503);
     c.actions.push(action === 'send_dtmf' ? `${action} ${String(said['digits'])}` : action);
     if (action === 'answer') {
       c.order = said;
       later(x.picksUp(c));
     }
     if (action === 'hangup') later(x.hangsUp(c));
+    if (takes(x.loses, action)) return json(null, 502);
     return json({ result: 'ok' });
   });
   return x;
+}
+/** Whether it stands there, and then once less. */
+function takes(all: string[], one: string): boolean {
+  const at = all.indexOf(one);
+  if (at >= 0) all.splice(at, 1);
+  return at >= 0;
 }
 /** The daemon may have ended meanwhile. */
 const later = (work: Promise<unknown>): void => void work.catch(() => undefined);

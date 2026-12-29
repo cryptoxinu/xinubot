@@ -1,111 +1,10 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
-import type { CallSheet, CallVoice, Json, JsonObject, PhoneLineSheet, SignInAnswer } from '@xinu/proto';
-import { finds, plays, says } from '../../kept/talk.ts';
-import { app as accountsApp } from '../../support/connections-journey.ts';
-import { startFixtureWeb } from '../../support/fixture-web.ts';
-import { mayConnect } from '../../support/mail-daemon.ts';
+import { test } from 'node:test';
 import { until } from '../../support/model-lab.ts';
-import { freePort } from '../../support/program.ts';
-import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
-import {
-  APP,
-  type FakeCall,
-  type FakeTelnyx,
-  OUTSIDE,
-  fakeTelnyx,
-  isPlayed,
-} from '../support/fake-telnyx.ts';
-import { type FakeVoices, fakeVoices } from '../support/fake-voices.ts';
-import { BOTS_NUMBER, HOST, NUMBER, ORDER, OWNER, PATH, page, signs, wish } from '../support/office.ts';
+import { isPlayed } from '../support/fake-telnyx.ts';
+import { BOTS_NUMBER, NUMBER } from '../support/office.ts';
+import { CALLER, KEY, OWNERS, answers, real } from '../support/real.ts';
 import { SoundApp } from '../support/sound-app.ts';
-
-const OWNERS = '+13125550167';
-const KEY = 'a-made-up-key';
-
-interface Real {
-  d: WholeDaemon;
-  telnyx: FakeTelnyx;
-  voices: FakeVoices;
-  line: PhoneLineSheet;
-  row(): Record<string, unknown>;
-  body(): JsonObject;
-  /** From the order to the ringing at the business. */
-  calls(): Promise<FakeCall>;
-  lines(): Promise<string[]>;
-}
-/** The daemon with the adapters of the build, on services that this test plays by their documents. */
-async function real(t: TestContext, voice: CallVoice = 'gemini'): Promise<Real> {
-  const web = await startFixtureWeb(t);
-  web.set(`${HOST}${PATH}`, page());
-  const port = await freePort();
-  const telnyx = fakeTelnyx(t, web, port);
-  const voices = fakeVoices(web);
-  let asks: JsonObject = {};
-  const talk = plays({ ' ': [() => finds('call', 'propose', asks), says('It is with you now.')] });
-  const d = await wholeDaemon(t, talk, { web, rules: mayConnect, calls: { port } });
-  for (const name of ['calls', 'connections'])
-    assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
-  const accounts = accountsApp(d.phone);
-  const connects = async (service: string, entries: Record<string, string>): Promise<string> => {
-    const { id } = await accounts.add(service, 'personal');
-    for (const [name, value] of Object.entries(entries)) await accounts.enter(id, name, value);
-    const done = (await accounts.check(id)) as unknown as SignInAnswer;
-    assert.equal(done.status, 'connected', JSON.stringify(done));
-    return id;
-  };
-  const accountId = await connects('telnyx', {
-    ...{ token: KEY, app: APP, publicKey: telnyx.publicKey, outside: OUTSIDE },
-  });
-  await connects(`call_voice_${voice}`, { token: KEY });
-  if (voice !== 'gemini') await d.phone.change('POST', '/calls/choice', { voice });
-  const asked = { accountId, number: BOTS_NUMBER, monthMicro: 100_000_000 };
-  const { sheet } = await d.phone.change('POST', '/calls/line/offer', asked);
-  const authority = d.phone.own({ kind: 'phone_line', sheet: sheet as Json }) as unknown as JsonObject;
-  await d.phone.change('POST', '/calls/line', { authority });
-
-  // The code is read out at the number of the owner, and nobody else hears it.
-  await d.thread();
-  await d.phone.change('POST', '/calls/number', { ...OWNER });
-  await until('their telephone rings', () => telnyx.calls.length === 1);
-  const own = telnyx.newest();
-  assert.equal(own.to, OWNERS);
-  await telnyx.picksUp(own);
-  telnyx.speaks(own);
-  await until('it hangs up by itself', () => own.isOver);
-  const [, digits = ''] = /is: ([\d, ]+)\./.exec(voices.read.at(-1) ?? '') ?? [];
-  await d.phone.change('POST', '/calls/number', { code: digits.replaceAll(', ', '') });
-
-  const card = () => d.rows("SELECT id, body FROM cards WHERE kind = 'call' ORDER BY rowid DESC")[0] ?? {};
-  const x: Real = {
-    ...{ d, telnyx, voices, line: sheet as unknown as PhoneLineSheet },
-    row: () => d.rows('SELECT * FROM calls ORDER BY rowid DESC')[0] ?? {},
-    body: () => JSON.parse(String(card()['body'])) as JsonObject,
-    async calls() {
-      asks = wish(d.host.clock.now());
-      await d.ask(await d.thread(), ORDER);
-      const said = d.script.seen.at(-1)?.blocks.at(-1)?.body ?? '';
-      await until(
-        `the sheet, after ${said} ${d.lines.slice(-5).join('')}`,
-        () => x.body()['step'] === 'sheet',
-      );
-      const sheet = x.body()['sheet'] as unknown as CallSheet;
-      const n = telnyx.calls.length;
-      await d.phone.change('POST', `/calls/${sheet.actionId}/sign`, signs(d, sheet));
-      await until(`the business is rung, after ${d.lines.slice(-3).join('')}`, () => telnyx.calls.length > n);
-      return telnyx.newest();
-    },
-    async lines() {
-      const id = String(x.row()['action_id']);
-      const { lines } = (await d.phone.call('GET', `/calls/${id}/text`)) as unknown as {
-        lines: { n: number; at: number; who: string; text: string }[];
-      };
-      lines.sort((a, b) => a.at - b.at || a.n - b.n);
-      return lines.map((l) => `${l.who}: ${l.text}`);
-    },
-  };
-  return x;
-}
 
 for (const voice of ['gemini', 'openai', 'grok'] as const)
   test(`lines.whole_${voice}: a call from the order to its result, through the real adapters`, async (t) => {
@@ -300,16 +199,6 @@ test('lines.closed: the service closes the account, so nothing is called and the
   );
   assert.equal(told.length, 1);
 });
-
-/** The owner lets the bot answer, without appointments. */
-async function answers(d: WholeDaemon): Promise<void> {
-  const { sheet } = await d.phone.change('POST', '/calls/answering/offer', {
-    ...{ minutes: 5, monthMicro: 100_000_000 },
-  });
-  const authority = d.phone.own({ kind: 'answering', sheet: sheet as Json }) as unknown as JsonObject;
-  await d.phone.change('POST', '/calls/answering', { authority });
-}
-const CALLER = '+12125550199';
 
 test('lines.answered: somebody calls the number of the bot, and it speaks, hears them and writes down what they want', async (t) => {
   const x = await real(t);

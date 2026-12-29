@@ -1,5 +1,6 @@
 import type { CallVoice } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import {
   type CallNews,
@@ -17,7 +18,15 @@ import { askFor, asksWhat } from '../voices/ask.ts';
 import { Mouth, Used } from '../voices/mouth.ts';
 import type { EarOrder, VoiceMaker } from '../voices/port.ts';
 import { isSilent } from '../voices/port.ts';
-import { AccountClosed, type Carrier, type CarrierNews, type Lent, type Meets, Refused } from './carrier.ts';
+import {
+  AccountClosed,
+  type Carrier,
+  type CarrierNews,
+  type DialTo,
+  type Lent,
+  type Meets,
+  Refused,
+} from './carrier.ts';
 import { LineSounds } from './sounds.ts';
 import { type Loans, generationOf, working } from './loans.ts';
 import { Room } from './room.ts';
@@ -32,6 +41,13 @@ const STRANGE_MS = 6000;
 const KEPT_MS = 5 * 60_000;
 const RING_KEPT_MS = 60_000;
 const CODE_MOST_S = 60;
+/** The service is asked again to hang up after this long, then after twice as long, and so on up to a minute, for a day. */
+const AGAIN_MS = 5000;
+const MOST_AGAIN_MS = 60_000;
+const MOST_TRIES = 1450;
+/** After a lost answer the service is asked so often for the call that it may have begun. */
+const SEARCH_MS = 1000;
+const SEARCHES = 20;
 /** So long a stop waits for the service to hang up. */
 export const STOP_MS = 1500;
 
@@ -41,7 +57,7 @@ export interface ExchangeParts {
   clock: Clock;
   carrier: Carrier;
   voices: readonly VoiceMaker[];
-  loans: Loans;
+  loans: Pick<Loans, 'lend' | 'open'>;
   log: (what: string, data?: Record<string, string>) => void;
   /** The sheet of the phone service that is in force. */
   signed: () => { accountId: string; number: string } | null;
@@ -55,6 +71,15 @@ export interface ExchangeParts {
 }
 
 type Leg = { is: 'call'; room: Room } | { is: 'owner'; room: Room } | { is: 'code'; room: Room };
+/** One call, by our own id of it. */
+interface Known {
+  room: Room;
+  /** The service's own id, once it has said it. */
+  id: string | null;
+  /** The telephone of the owner that belongs to it now. Its id is null while the service has not said it. */
+  owner: { id: string | null } | null;
+  until: number;
+}
 
 /**
  * A phone service and a voice, joined to a line that calls can go through. Whatever is of one service stands behind
@@ -64,16 +89,18 @@ export class Exchange implements Phone {
   readonly #p: ExchangeParts;
   /** By the service's own id of each telephone. */
   readonly #legs = new Map<string, Leg>();
-  readonly #byCall = new Map<
-    string,
-    { room: Room; id: string | null; owner: string | null; until: number }
-  >();
+  readonly #byCall = new Map<string, Known>();
+  /** What was told of a call before the service had given us its name. */
+  readonly #before = new Map<string, { news: CarrierNews; at: number }>();
   readonly #ringing = new Map<string, Ringing & { at: number }>();
   readonly #waiters = new Set<() => void>();
   /** What ends each call at its time, and one that nobody here knows. */
   readonly #timers = new Map<string, { cancel(): void }>();
+  /** Those who look for a call whose name was lost. */
+  readonly #searches = new Set<AbortController>();
   readonly #sounds: LineSounds;
   #n = 0;
+  #isStopped = false;
   readonly line: PhoneLine;
   readonly voice: PhoneVoice;
 
@@ -84,8 +111,9 @@ export class Exchange implements Phone {
       joins: (id, media) => {
         const leg = this.#legs.get(id);
         if (leg === undefined) return false;
-        if (leg.is === 'owner') leg.room.ownerJoins(media, ASKS_OWNER);
-        else leg.room.joins(media);
+        if (leg.is !== 'owner') leg.room.joins(media);
+        // One that was let go is being hung up, and nobody hears it any more.
+        else if (this.#byCall.get(leg.room.callId)?.owner?.id === id) leg.room.ownerJoins(media, ASKS_OWNER);
         return true;
       },
     });
@@ -129,7 +157,10 @@ export class Exchange implements Phone {
         this.#ringing.set(news.call, { id: news.call, number: news.from, at: this.#p.clock.now() });
         return this.#wake();
       case 'answered':
-        if (leg === undefined) return this.#strange(news.call);
+        if (leg === undefined) {
+          this.#before.set(news.call, { news, at: this.#p.clock.now() });
+          return this.#strange(news.call);
+        }
         if (leg.is !== 'owner') leg.room.answered();
         return;
       case 'tone':
@@ -138,21 +169,38 @@ export class Exchange implements Phone {
       case 'over':
         this.#ringing.delete(news.call);
         this.#timer(news.call, null);
-        if (leg === undefined) return;
+        if (leg === undefined) return void this.#before.set(news.call, { news, at: this.#p.clock.now() });
         this.#legs.delete(news.call);
         this.#sounds.ends(news.call);
-        if (leg.is === 'owner') return leg.room.ownerLeaves();
+        if (leg.is === 'owner') {
+          const call = this.#byCall.get(leg.room.callId);
+          // One that was let go before says nothing of the one that rings now.
+          if (call?.owner?.id !== news.call) return;
+          call.owner = null;
+          return leg.room.ownerGone();
+        }
+        this.#ownerGoes(leg.room);
         // A code is read out and nothing more: nobody is asked what came of that, and the voice hears it once.
         return leg.room.end(news.how, leg.is === 'code' ? null : asksWhat);
     }
   }
   /** Somebody would be on the line with nobody. */
   #strange(id: string): void {
+    for (const s of this.#searches) s.abort();
     this.#timer(id, STRANGE_MS, () => {
       if (this.#legs.has(id)) return;
       this.#p.log('strange_call');
-      void this.#hangUp(id).catch(() => this.#p.log('not_hung_up'));
+      this.#hangsUp(id);
     });
+  }
+  /** The service has said the name of a call. What it told of it before counts too. */
+  #joined(id: string, leg: Leg, seconds: number): void {
+    this.#legs.set(id, leg);
+    this.#endsAt(id, seconds);
+    this.#sounds.waitsFor(id);
+    const early = this.#before.get(id);
+    this.#before.delete(id);
+    if (early !== undefined) this.#told(early.news);
   }
   /** One for each telephone. Null: none any more. */
   #timer(id: string, ms: number | null, fn: () => void = () => undefined): void {
@@ -170,6 +218,8 @@ export class Exchange implements Phone {
    * fails, the next start asks after each call.
    */
   async stop(): Promise<void> {
+    this.#isStopped = true;
+    for (const s of this.#searches) s.abort();
     for (const id of [...this.#timers.keys()]) this.#timer(id, null);
     const all = [...this.#legs];
     for (const [, leg] of all) leg.room.end('failed', null);
@@ -188,7 +238,8 @@ export class Exchange implements Phone {
   #sweep(): void {
     const now = this.#p.clock.now();
     for (const [id, c] of this.#byCall) if (c.room.isOver && c.until < now) this.#byCall.delete(id);
-    for (const [id, r] of this.#ringing) if (now - r.at > RING_KEPT_MS) this.#ringing.delete(id);
+    for (const all of [this.#ringing, this.#before])
+      for (const [id, x] of all) if (now - x.at > RING_KEPT_MS) all.delete(id);
   }
 
   // -- The parts of a call
@@ -236,7 +287,7 @@ export class Exchange implements Phone {
     });
     return room;
   }
-  #known(id: string): { room: Room; call: { id: string | null; owner: string | null } } {
+  #known(id: string): { room: Room; call: Known } {
     const leg = this.#legs.get(id);
     const room = leg?.room;
     const call = room === undefined ? undefined : this.#byCall.get(room.callId);
@@ -252,14 +303,36 @@ export class Exchange implements Phone {
   #hangUp(id: string): Promise<void> {
     return this.#lend((l) => this.#p.carrier.hangUp(l, id));
   }
+  /** Until the service has said that it did, or takes nothing from us any more: a line that is open costs money. */
+  #hangsUp(id: string, n = 0): void {
+    this.#hangUp(id).then(
+      () => this.#told({ call: id, is: 'over', how: 'done' }),
+      (e: unknown) => {
+        this.#p.log('not_hung_up');
+        if (this.#isStopped || e instanceof LineClosed || n >= MOST_TRIES) return;
+        const ms = Math.min(AGAIN_MS * 2 ** Math.min(n, 10), MOST_AGAIN_MS);
+        this.#timer(id, ms, () => this.#hangsUp(id, n + 1));
+      },
+    );
+  }
   /** At the time that was signed it is over, whatever anybody else does. */
   #endsAt(id: string, seconds: number): void {
     this.#timer(id, (seconds + 2) * 1000, () => {
       const leg = this.#legs.get(id);
       if (leg === undefined) return;
       if (leg.is === 'call') leg.room.atLimit();
-      void this.#hangUp(id).catch(() => this.#p.log('not_hung_up'));
+      this.#hangsUp(id);
     });
+  }
+  /** Their telephone never outlives what it was rung for. */
+  #ownerGoes(room: Room): void {
+    const call = this.#byCall.get(room.callId);
+    const owner = call?.owner ?? null;
+    if (call === undefined || owner === null) return;
+    call.owner = null;
+    room.ownerGone();
+    // One that has no name yet is hung up as soon as it has one.
+    if (owner.id !== null) this.#hangsUp(owner.id);
   }
   #order(): string {
     this.#n += 1;
@@ -297,8 +370,10 @@ export class Exchange implements Phone {
       dial: (order) => this.#dial(order),
       ended: (id) => this.#ended(id),
       ofAction: async (actionId) => {
-        const id = this.#byCall.get(actionId)?.id ?? (await this.#lend((l) => carrier.find(l, actionId)));
-        return id === null ? 'none' : { id };
+        const call = this.#byCall.get(actionId);
+        const id = call?.id ?? (await this.#lend((l) => carrier.find(l, actionId)));
+        if (id === null) return 'none';
+        return call?.id === id && !call.room.isOver ? { id } : { id, isDeaf: true };
       },
       hangUp: async (id, { isStop } = { isStop: false }) => {
         await this.#hangUp(id);
@@ -314,12 +389,9 @@ export class Exchange implements Phone {
         await this.#lend((l) => carrier.press(l, id, { command: key, keys }));
       },
       ringOwner: (id, number) => this.#ringOwner(id, number),
-      letOwnerGo: async (id) => {
-        const { room, call } = this.#known(id);
-        const { owner } = call;
-        call.owner = null;
-        room.ownerLeaves();
-        if (owner !== null) await this.#hangUp(owner);
+      letOwnerGo: (id) => {
+        this.#ownerGoes(this.#known(id).room);
+        return Promise.resolve();
       },
       sound: (id) => Promise.try(() => this.#known(id).room.sound()),
       ringing: (signal) => this.#rings(signal),
@@ -328,6 +400,27 @@ export class Exchange implements Phone {
     };
   }
 
+  /**
+   * The service's name of the call that it has begun for this order. When its answer was lost the service is asked for the
+   * call: once it is there it goes on, as nobody has noticed anything. Throws when nobody can say that there is one.
+   */
+  async #dialled(o: DialTo & { from: string; meets: Meets }): Promise<string> {
+    try {
+      return (await this.#lend((l) => this.#p.carrier.dial(l, o))).id;
+    } catch (e) {
+      if (e instanceof NotTaken || e instanceof LineClosed) throw e;
+      for (let n = 0; n < SEARCHES && !this.#isStopped; n += 1) {
+        // Somebody whom nobody knows has answered: that can be this one, so it is asked for at once.
+        const wakes = new AbortController();
+        this.#searches.add(wakes);
+        const found = await this.#lend((l) => this.#p.carrier.find(l, o.command)).catch(() => null);
+        if (found === null) await pause(this.#p.clock, SEARCH_MS, wakes.signal);
+        this.#searches.delete(wakes);
+        if (found !== null) return found;
+      }
+      throw e;
+    }
+  }
   async #dial(o: DialOrder): Promise<{ id: string }> {
     const { number: from, accountId } = this.#mustBeSigned();
     const meets = this.#meets(accountId);
@@ -345,23 +438,10 @@ export class Exchange implements Phone {
     }
     try {
       const order = { to: o.number, from, command: o.actionId, meets, hearsTone: true };
-      const id = await this.#lend((l) =>
-        this.#p.carrier.dial(l, { ...order, mostSeconds: o.mostSeconds, ringSeconds: RINGS_S }),
-      ).then(
-        (dialled) => dialled.id,
-        async (e: unknown) => {
-          if (e instanceof NotTaken || e instanceof LineClosed) throw e;
-          // Its answer was lost. When the call is there it goes on, as nobody has noticed anything.
-          const found = await this.#lend((l) => this.#p.carrier.find(l, o.actionId)).catch(() => null);
-          if (found === null) throw e;
-          return found;
-        },
-      );
-      this.#legs.set(id, { is: 'call', room });
+      const id = await this.#dialled({ ...order, mostSeconds: o.mostSeconds, ringSeconds: RINGS_S });
       const call = this.#byCall.get(o.actionId);
       if (call !== undefined) call.id = id;
-      this.#endsAt(id, o.mostSeconds + RINGS_S);
-      this.#sounds.waitsFor(id);
+      this.#joined(id, { is: 'call', room }, o.mostSeconds + RINGS_S);
       return { id };
     } catch (e) {
       room.end('failed', asksWhat);
@@ -385,22 +465,25 @@ export class Exchange implements Phone {
     const { number: from, accountId } = this.#mustBeSigned();
     const meets = this.#meets(accountId);
     const command = `${room.callId}-owner-${this.#order()}`;
-    const left = Math.max(
-      30,
-      Math.ceil(((this.#byCall.get(room.callId)?.until ?? 0) - KEPT_MS - this.#p.clock.now()) / 1000),
-    );
-    const { id: owner } = await this.#lend((l) =>
-      this.#p.carrier.dial(l, {
+    const left = Math.max(30, Math.ceil((call.until - KEPT_MS - this.#p.clock.now()) / 1000));
+    // One telephone at a time, also while the service has not answered yet.
+    const mine: NonNullable<Known['owner']> = { id: null };
+    call.owner = mine;
+    let owner: string;
+    try {
+      owner = await this.#dialled({
         ...{ to: number, from, command, meets, hearsTone: false },
         ...{ mostSeconds: left, ringSeconds: OWNER_RINGS_S },
-      }),
-    );
-    this.#legs.set(owner, { is: 'owner', room });
-    this.#endsAt(owner, left + OWNER_RINGS_S);
-    // It was over before they were rung.
-    if (room.isOver) return void this.#hangUp(owner).catch(() => this.#p.log('not_hung_up'));
-    call.owner = owner;
-    this.#sounds.waitsFor(owner);
+      });
+    } catch (e) {
+      if (call.owner === mine) call.owner = null;
+      throw e;
+    }
+    mine.id = owner;
+    const isLate = call.owner !== mine || room.isOver;
+    this.#joined(owner, { is: 'owner', room }, left + OWNER_RINGS_S);
+    // The call was over, or they were let go, before this telephone had a name.
+    if (isLate) this.#hangsUp(owner);
   }
 
   async #rings(signal: AbortSignal): Promise<Ringing[]> {
@@ -425,6 +508,7 @@ export class Exchange implements Phone {
     });
     const gone = (): 'gone' => {
       this.#legs.delete(id);
+      this.#timer(id, null);
       room.end('failed', asksWhat);
       return 'gone';
     };
@@ -434,14 +518,21 @@ export class Exchange implements Phone {
       () => false,
     );
     if (!isReady) return gone();
-    this.#legs.set(id, { is: 'call', room });
     const call = this.#byCall.get(o.actionId);
     if (call !== undefined) call.id = id;
-    const isTaken = await this.#lend((l) => this.#p.carrier.answer(l, id, { command: o.actionId, meets }));
-    if (!isTaken) return gone();
-    this.#endsAt(id, o.mostSeconds);
-    this.#sounds.waitsFor(id);
-    return 'taken';
+    // Its end is set before it is answered: when the word of that is lost, it is hung up at its time all the same.
+    this.#joined(id, { is: 'call', room }, o.mostSeconds);
+    try {
+      const answers = { command: o.actionId, meets };
+      if (!(await this.#lend((l) => this.#p.carrier.answer(l, id, answers)))) return gone();
+    } catch (e) {
+      // Only these say that nobody was answered.
+      if (e instanceof NotTaken || e instanceof LineClosed) gone();
+      if (e instanceof NotTaken) return 'gone';
+      throw e;
+    }
+    // They hung up while it was answered.
+    return room.isOver ? 'gone' : 'taken';
   }
 
   /** Rings the number and reads the code out twice. Whoever holds that telephone hears it, and that is the proof. */
@@ -460,9 +551,7 @@ export class Exchange implements Phone {
           ...{ mostSeconds: CODE_MOST_S, ringSeconds: OWNER_RINGS_S },
         }),
       );
-      this.#legs.set(id, { is: 'code', room });
-      this.#endsAt(id, CODE_MOST_S + OWNER_RINGS_S);
-      this.#sounds.waitsFor(id);
+      this.#joined(id, { is: 'code', room }, CODE_MOST_S + OWNER_RINGS_S);
       void this.#afterCode(id, room);
     } catch (e) {
       room.end('failed', null);
@@ -477,8 +566,7 @@ export class Exchange implements Phone {
       const all = await room.news(after, never);
       after = Math.max(after, ...all.map((x) => x.n));
       if (!all.some((x) => x.is === 'spoken')) continue;
-      await this.#hangUp(id).catch(() => this.#p.log('not_hung_up'));
-      return;
+      return this.#hangsUp(id);
     }
   }
 

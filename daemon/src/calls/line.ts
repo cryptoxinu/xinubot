@@ -147,9 +147,10 @@ export interface PhoneLine {
   ended(id: string): Promise<CallNews>;
   /**
    * What the service has under our own id: the call by its id, `none` when no such call runs, or `cannot` when it cannot be
-   * asked by it. Asked after a start and after a lost answer, and never a reason to dial again.
+   * asked by it. Asked after a start and after a lost answer, and never a reason to dial again. `isDeaf`: nobody can hear
+   * or speak in it from here any more, so whoever is on it listens to silence.
    */
-  ofAction(actionId: string): Promise<{ id: string } | 'none' | 'cannot'>;
+  ofAction(actionId: string): Promise<{ id: string; isDeaf?: true } | 'none' | 'cannot'>;
   /** `isStop`: this process ends, so nobody waits for a note of the call. */
   hangUp(id: string, o?: { isStop: boolean }): Promise<void>;
   /** All that happened after this one. Answers at once when there is something, and else waits a while. */

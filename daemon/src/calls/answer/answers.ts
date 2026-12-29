@@ -52,6 +52,8 @@ const AGAIN_MS = 5000;
 /** So many callers at a time. The next one hears it ring. */
 const MOST_AT_ONCE = 3;
 const SLACK_MS = 60_000;
+/** The service does not end by itself what it has answered. So long it is asked to, before nobody knows what became of it. */
+const HANGS_UP_MS = 24 * 60 * 60_000;
 const DAY_MINUTES = 24 * 60;
 
 const late = (why: string): never => {
@@ -377,7 +379,9 @@ export class Answers implements AnsweredCalls {
       p,
       {
         ...{ phone, rates, id: c.serviceId, callId: c.id, mostSeconds, mostMicro: c.mostMicro, paidMicro: 0 },
-        ...{ isConnected: c.state === 'connected', until: c.createdAt + mostSeconds * 1000 + SLACK_MS },
+        ...{ isConnected: c.state === 'connected', until: c.createdAt + HANGS_UP_MS },
+        // After a start nobody knows how long was signed, and nobody talks in it: it ends now.
+        endsAt: c.createdAt + (sheet === null ? 0 : mostSeconds * 1000 + SLACK_MS),
         // A purge ends the talk before the call is over.
         isThere: () => p.store().readTx((r) => findTalk(r, c.id)?.endedAt === null),
         connected: () => {

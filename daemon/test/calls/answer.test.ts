@@ -5,7 +5,7 @@ import { systemClock } from '../../src/clock.ts';
 import { finds, plays, says } from '../kept/talk.ts';
 import { FakeCalendars } from '../support/fake-calendar/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
-import { startFixtureWeb } from '../support/fixture-web.ts';
+import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { connectPart, knowsWhose, mayConnect, signIn, signInsOf } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -23,6 +23,7 @@ const NEVER = /assistant|robot|machine|human|automated|behalf/i;
 interface Desk extends Phoned {
   d: WholeDaemon;
   line: FakeLine;
+  web: FixtureWeb;
   calendars: FakeCalendars;
   accountId: string;
   /** Signs the sheet for answering, with appointments or without. */
@@ -61,7 +62,7 @@ async function desk(t: TestContext): Promise<Desk> {
   await knowsWhose(d, String(book));
   const now = (): CallCard => x.card().body;
   return {
-    ...{ ...x, d, line, calendars, accountId, now },
+    ...{ ...x, d, line, web, calendars, accountId, now },
     async answers({ appointments, mayMove } = {}) {
       const times = {
         ...{ accountId, zone: ZONE, minutes: 30, mayMove: mayMove !== false },
@@ -311,6 +312,32 @@ test('answer.asked_outright: it goes the same way as in a call of the bot', asyn
   await x.over();
   assert.equal(x.line.now().said.at(-1), "I'll get back to you about that. Thank you, goodbye.");
   for (const said of x.line.now().said) assert.doesNotMatch(said, NEVER);
+});
+
+test('answer.restart: a caller who is on the line at a start is hung up until the service says that it did', async (t) => {
+  const x = await desk(t);
+  const { d, line } = x;
+  await x.answers({ appointments: false });
+  await x.rings();
+  const failed = (q: string): void => {
+    if (q === 'hangUp' && isDeaf) throw new Error('the service does not answer');
+  };
+  let isDeaf = true;
+  line.before = failed;
+  await d.stop();
+  const next = await wholeDaemon(t, plays({}), {
+    ...{ web: x.web, phone: line.phone, rules: mayConnect, clockOff: 10 * 60_000 },
+    again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+  });
+  assert.equal(await next.host.need('calls'), 'ready');
+  const asked = (): number => line.asked.filter((q) => q === 'hangUp').length;
+  const n = asked();
+  await until('it is asked more than once', () => asked() >= n + 2);
+  const state = (): unknown => next.rows('SELECT state FROM call_ins')[0]?.['state'];
+  assert.ok(['taken', 'connected'].includes(String(state())), 'nobody says that it is over');
+  isDeaf = false;
+  await until('it is over', () => line.now().isOver);
+  await until('it is written down', () => !['taken', 'connected'].includes(String(state())));
 });
 
 test('answer.limits: at most three callers at a time, none beyond the sum of the month, and none while all is paused', async (t) => {

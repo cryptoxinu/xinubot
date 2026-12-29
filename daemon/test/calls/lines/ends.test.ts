@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { until } from '../../support/model-lab.ts';
+import { isPlayed } from '../support/fake-telnyx.ts';
+import { CALLER, OWNERS, type Real, answers, real } from '../support/real.ts';
+
+// Nobody is left on a line, whatever the phone service forgets to say.
+
+const owner = (x: Real): unknown =>
+  x.d.rows('SELECT owner FROM call_talks ORDER BY rowid DESC')[0]?.['owner'];
+const cardId = (x: Real): string =>
+  String(x.d.rows("SELECT id FROM cards WHERE kind = 'call' ORDER BY rowid DESC")[0]?.['id']);
+
+test('lines.answer_lost: the word that a caller was answered is lost, and their call ends at its time all the same', async (t) => {
+  const x = await real(t);
+  const { telnyx, d } = x;
+  await answers(d);
+  telnyx.loses.push('answer');
+  const c = await telnyx.rings(CALLER);
+  await isPlayed(() => c);
+  await until(
+    'it is written down',
+    () => d.rows("SELECT 1 FROM call_ins WHERE state = 'connected'").length === 1,
+  );
+  // The service does not hang up when it is asked, three times over.
+  telnyx.fails.push('hangup', 'hangup', 'hangup');
+  await d.waited(400_000);
+  for (let n = 0; n < 20 && !c.isOver; n += 1) {
+    await d.waited(10_000);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.deepEqual([c.isOver, telnyx.fails.length], [true, 0]);
+  await until('its card is over', () => x.body()['step'] === 'over');
+});
+
+test('lines.take_again: a telephone that nobody answers can be rung once more, and it ends with the call', async (t) => {
+  const x = await real(t);
+  const { telnyx, d } = x;
+  const c = await x.calls();
+  await telnyx.picksUp(c);
+  telnyx.speaks(c);
+  await isPlayed(() => c);
+  await d.phone.answer(cardId(x), { kind: 'take' });
+  await until('their telephone rings', () => telnyx.newest().to === OWNERS);
+  const first = telnyx.newest();
+  await telnyx.hangsUp(first, 'timeout');
+  await until('it rings no more', () => owner(x) === null);
+  assert.ok((await x.lines()).includes('note: Your telephone was not answered'));
+
+  await d.phone.answer(cardId(x), { kind: 'take' });
+  await until('it rings again', () => telnyx.newest() !== first && telnyx.newest().to === OWNERS);
+  const second = telnyx.newest();
+  // The late word of the first one says nothing of this one.
+  first.isOver = false;
+  await telnyx.hangsUp(first, 'timeout');
+  await telnyx.picksUp(second);
+  await isPlayed(() => second);
+  telnyx.presses(second, '1');
+  await until('they are on the line', () => owner(x) === 'on');
+
+  await telnyx.hangsUp(c);
+  await until('their telephone is hung up too', () => second.actions.includes('hangup'));
+  await until('it is over', () => x.body()['step'] === 'over');
+});
+
+test('lines.ring_lost: the word that the telephone of the owner rings is lost, and they take the call over with it', async (t) => {
+  const x = await real(t);
+  const { telnyx, d } = x;
+  const c = await x.calls();
+  await telnyx.picksUp(c);
+  telnyx.speaks(c);
+  await isPlayed(() => c);
+  telnyx.losesAnswer = true;
+  await d.phone.answer(cardId(x), { kind: 'take' });
+  await until('their telephone rings', () => telnyx.newest().to === OWNERS);
+  telnyx.losesAnswer = false;
+  const own = telnyx.newest();
+  await telnyx.picksUp(own);
+  await isPlayed(() => own);
+  telnyx.presses(own, '1');
+  await until('they are on the line', () => owner(x) === 'on');
+  await d.phone.answer(cardId(x), { kind: 'hand_back' });
+  await until('it is hung up', () => own.actions.includes('hangup'));
+  await telnyx.hangsUp(c);
+  await until('it is over', () => x.body()['step'] === 'over');
+});
+
+test('lines.found_late: the answer to the order is lost and the call shows only later, and whoever picks up is spoken to', async (t) => {
+  const x = await real(t);
+  const { telnyx } = x;
+  telnyx.losesAnswer = true;
+  telnyx.hides = 2;
+  const c = await x.calls();
+  telnyx.losesAnswer = false;
+  await telnyx.picksUp(c);
+  telnyx.speaks(c);
+  await isPlayed(() => c);
+  assert.ok(!c.actions.includes('hangup'));
+  const n = telnyx.calls.length;
+  await telnyx.hangsUp(c);
+  await until('it is over', () => x.body()['step'] === 'over');
+  assert.equal(x.body()['outcome'], 'done');
+  assert.equal(telnyx.calls.length, n, 'nobody was rung twice');
+});

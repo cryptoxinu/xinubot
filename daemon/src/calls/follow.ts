@@ -21,7 +21,7 @@ const GOODBYE_MS = 3000;
 export const LEAVES_MS = 4500;
 
 /** For what a call was ended in its middle. */
-export type Why = 'owner' | 'paused' | 'stopped' | 'dear' | 'late';
+export type Why = 'owner' | 'paused' | 'stopped' | 'dear' | 'late' | 'limit';
 /** A call that is under way in this process. */
 export interface Running {
   hangUp: boolean;
@@ -79,6 +79,8 @@ export interface Followed {
   callId: string;
   /** Beyond this moment nobody knows what became of it. */
   until: number;
+  /** A call that the service does not end by itself is hung up from then on, until it says that it did. */
+  endsAt?: number;
   mostSeconds: number;
   mostMicro: number;
   /** What was paid before anybody answered. */
@@ -117,6 +119,8 @@ export async function follow(
       await f.connected();
     }
     if (clock.now() > f.until) break;
+    const isLate = clock.now() > (f.endsAt ?? Infinity);
+    if (isLate) breakOff(live, 'limit');
     if (isConnected && !live.hangUp && !(await isWithin())) breakOff(live, 'dear');
     const isAgain = hungUpAt === null || clock.now() - hungUpAt >= HUNG_UP_MS;
     if ((live.hangUp || !f.isThere()) && isAgain) {
@@ -130,7 +134,7 @@ export async function follow(
       if (isDone) [hungUpAt, live.isCut] = [clock.now(), live.why !== null];
       if (isDone && isFirst) continue;
     }
-    await pause(clock, POLL_MS, signal);
+    await pause(clock, isLate ? HUNG_UP_MS : POLL_MS, signal);
   }
   if (signal.aborted) return 'stopped';
   await ask(() => line.hangUp(f.id)).catch(() => p.log().info('calls.hang_up', { callId: f.callId }));

@@ -8,7 +8,15 @@ const WHY: Readonly<Record<Why, string>> = {
   paused: 'It was ended because everything is paused.',
   stopped: 'It was ended because the bot had to stop on its Mac.',
   dear: 'It would have cost more than you signed for.',
+  limit: 'The time that you signed for was over.',
   late: 'The phone service said too late that it had taken the call, so it was hung up.',
+};
+
+const MESSAGE: Readonly<Record<TalkEnd['message'], string>> = {
+  left: 'A machine took a message, and your name and number are on it.',
+  none: 'A machine answered, and no message was left on it.',
+  full: 'A machine answered, and it takes no more messages, so none was left on it.',
+  unsure: 'A machine answered. Nobody can say whether your name and number are on it.',
 };
 
 export interface Came {
@@ -36,13 +44,16 @@ export function cameOf(
       words:
         `${way === 'in' ? 'They were gone before anybody spoke with them.' : 'The call did not go through.'} ${why}`.trim(),
     };
-  if (end?.isMachine === true)
+  if (end?.isElsewhere != null)
     return {
-      ...{ outcome: 'voicemail', isTalk: true },
-      words: end.hasMessage
-        ? 'A machine took a message, and your name and number are on it.'
-        : `A machine answered, and no message was left on it. ${why}`.trim(),
+      ...{ outcome: 'failed', isTalk: false },
+      words:
+        end.isElsewhere === 'gone'
+          ? 'The telephone network says that this number is not in service.'
+          : 'They said that it is the wrong number, so nothing was asked.',
     };
+  if (end?.isMachine === true)
+    return { outcome: 'voicemail', isTalk: true, words: `${MESSAGE[end.message]} ${why}`.trim() };
   const took = inTime(Math.ceil(seconds));
   if (how === 'cut' || live.isCut) {
     const cut = way === 'in' ? 'The call' : 'They answered, and the call';

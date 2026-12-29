@@ -65,6 +65,21 @@ export const isVoicemail = (text: string): boolean =>
   /\b(?:leave (?:me |us )?(?:a|your)(?: \p{L}+)? message|(?:after|at) the (?:tone|beep)|voice ?mail(?:box)?|mailbox is full|(?:not available|unable) to (?:take|answer|come to) (?:your call|the phone))\b/iu.test(
     text,
   );
+/** It takes none. */
+export const isFull = (text: string): boolean =>
+  /\b(?:mail ?box (?:is|has been|was) (?:currently )?full|(?:cannot|can'?t|can not|not able to|unable to|is not) (?:accept|accepting|take|taking|record|receive) (?:any )?(?:new |more )*messages|mail ?box (?:has not been|hasn'?t been|that has not been|is not) (?:set up|setup))\b/iu.test(
+    text,
+  );
+/** Somebody answers, and it is not whom the sheet names. */
+export const isWrongNumber = (text: string): boolean =>
+  /\b(?:(?:have|got|dialed|dialled|is|it'?s|reached|called) (?:the |a )?wrong (?:number|place)|^(?:sorry,? )?wrong number\b|(?:there'?s|there is) (?:no ?body|no one|no (?:business|restaurant|company|place)) (?:here )?(?:by|with|of|called) (?:that|this))\b/iu.test(
+    text,
+  );
+/** The telephone network says that nobody has this number. */
+export const isGone = (text: string): boolean =>
+  /\bnumber (?:that )?(?:you(?:'ve| have)? )?(?:just )?(?:dialed |dialled |reached |called )?(?:(?:is|has) (?:currently |temporarily )?(?:not in service|no longer in service|been disconnected|disconnected|not a (?:valid|working) number)|does not exist)\b/iu.test(
+    text,
+  );
 /** They ask to wait, or a voice of the queue does. */
 export const asksToWait = (text: string): boolean =>
   /\b(?:please hold|hold (?:on|please|the line)|stay on the line|(?:one|just a) (?:moment|second|sec|minute)|your call is important|let me (?:check|look|see|find out)|all (?:of )?our (?:agents|representatives))\b/iu.test(

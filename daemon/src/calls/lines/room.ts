@@ -295,6 +295,8 @@ export class Room {
   }
   hush(): void {
     this.#waitsForGreeting = false;
+    // Where the first sentences are left out, whatever is said from now on is an answer all the same.
+    this.#isBegun = true;
     this.#greeting?.cancel();
     this.#botSound = new Uint8Array();
     if (this.#speaking === null) return;
@@ -354,6 +356,11 @@ export class Room {
     phone.asks.abort();
     phone.side.close();
     this.#tell({ is: 'owner', on: false });
+  }
+  /** The telephone that was rung for them is not there any more, whether or not they had answered it. */
+  ownerGone(): void {
+    if (this.#phone !== null) this.ownerLeaves();
+    else if (!this.isOver) this.#tell({ is: 'owner', on: false });
   }
   #ownerSide(): Side {
     return new Side(this.#p, {

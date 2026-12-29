@@ -57,7 +57,9 @@ export interface TalkEnd {
   isSpam: boolean;
   /** Nobody spoke but a machine that takes messages, and whether the message is on it. */
   isMachine: boolean;
-  hasMessage: boolean;
+  message: 'none' | 'left' | 'full' | 'unsure';
+  /** It is not the number of whom the sheet names, or nobody's. */
+  isElsewhere: 'wrong' | 'gone' | null;
   /** So long the telephone of the owner was on the line too, which costs as much as the first. */
   ownerSeconds: number;
 }
@@ -103,12 +105,19 @@ export class Talk {
   #isBegun = false;
   /** The sentence that notes are taken was cut off, so it comes with the next words. */
   #owesNotes = false;
+  /** Only a menu has heard the first sentences, so whoever comes after it hears them once more. */
+  #owesFirst = false;
+  /** Somebody has spoken, and no menu. */
+  #hasTalked = false;
+  /** So many orders to ring the owner are on their way. What is told of a telephone before that is not of this one. */
+  #rings = 0;
   #ownerFrom: number | null = null;
   #app: LineSound | null = null;
   /** Tells that app that it is not the one who speaks any more. */
   #lost: (() => void) | null = null;
   readonly #end: TalkEnd = {
-    ...{ wantsNoCalls: false, isSpam: false, isMachine: false, hasMessage: false, ownerSeconds: 0 },
+    ...{ wantsNoCalls: false, isSpam: false, isMachine: false, isElsewhere: null },
+    ...{ message: 'none' as const, ownerSeconds: 0 },
   };
 
   constructor(p: CallParts, o: { order: TalkOrder; phone: Phone; live: Live }) {
@@ -190,14 +199,17 @@ export class Talk {
     this.#do(() => {
       if (this.#mode === 'owner' || this.#row()?.owner === 'called') return;
       this.#set({ owner: 'called', by: 'phone' });
-      this.#send(
-        () => this.#phone.line.ringOwner(this.#o.serviceId, this.#o.callback),
-        () => {
-          // The bot goes on as if nothing had been asked. A telephone that rings all the same is not left ringing.
-          this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
-          this.#do(() => this.#set({ owner: null, by: null }));
-        },
-      );
+      this.#rings += 1;
+      const ring = async (): Promise<void> => {
+        await this.#phone.line.ringOwner(this.#o.serviceId, this.#o.callback);
+        this.#rings -= 1;
+      };
+      this.#send(ring, () => {
+        this.#rings -= 1;
+        // The bot goes on as if nothing had been asked. A telephone that rings all the same is not left ringing.
+        this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
+        this.#do(() => this.#notAnswered('Your telephone could not be rung'));
+      });
     });
   }
   /**
@@ -334,10 +346,12 @@ export class Talk {
         this.#voicemail = this.#voicemail === 'left' ? 'left' : 'greets';
         return this.#leaveMessage();
       case 'owner':
-        if (x.on) return this.#ownerIsOn('phone');
+        if (x.on) return this.#phoneIsOn();
         this.#phoneLeft();
-        if (this.#mode === 'owner' && this.#app === null) this.#botGoesOn(true);
-        else if (this.#mode === 'bot') this.#set({ owner: null, by: null });
+        if (this.#mode === 'bot') {
+          if (this.#rings === 0) this.#notAnswered('Your telephone was not answered');
+        } else if (this.#app === null) this.#botGoesOn(true);
+        else this.#set({ by: 'app' });
         return;
     }
   }
@@ -349,12 +363,16 @@ export class Talk {
       this.#set({ waits: false });
     }
     if (isWhole && hears.wantsNoCalls(text)) this.#end.wantsNoCalls = true;
-    if (this.#mode === 'owner' || this.#isEnding) return;
+    if (this.#mode === 'owner') return;
+    if (this.#o.way === 'out' && isWhole && hears.isFull(text)) return this.#isFull();
+    if (this.#isEnding) return;
+    if (this.#o.way === 'out' && isWhole && !this.#end.wantsNoCalls && this.#isElsewhere(text)) return;
     if (hears.isVoicemail(text) && this.#o.way === 'out') return this.#isMachine(isWhole);
     if (this.#voicemail !== 'no') return;
     if (hears.isNod(text) && this.#speaking !== null) return;
-    if ((!this.#isBegun || isEarly) && !hears.asksOutright(text) && !this.#end.wantsNoCalls) {
-      this.#heardMenu ||= isWhole && hears.isMenu(text);
+    const isMenu = this.#o.way === 'out' && isWhole && hears.isMenu(text);
+    if ((!this.#isBegun || isEarly) && !hears.asksOutright(text) && !this.#end.wantsNoCalls && !isMenu) {
+      if (isWhole) this.#patience = hears.asksToWait(text);
       return;
     }
     // They speak, so the bot is silent, and what it was about to say is out of date.
@@ -364,8 +382,10 @@ export class Talk {
     if (!isWhole) return;
     this.#turn += 1;
     this.#heard.push(text);
-    this.#heardMenu ||= hears.isMenu(text);
+    this.#heardMenu ||= isMenu;
+    if (isMenu && !this.#hasTalked) this.#owesFirst = true;
     this.#patience = hears.asksToWait(text);
+    this.#hasTalked ||= !isMenu && !this.#patience;
     if (this.#end.wantsNoCalls) return this.#say(words.NO_MORE_CALLS, { ends: true });
     if (hears.asksOutright(text)) return this.#need('who');
     if (this.#o.way === 'in' && hears.isUrgent(text)) return this.#need('urgent');
@@ -375,22 +395,32 @@ export class Talk {
       if (text.includes('?')) this.#say(words.HOLD);
       return;
     }
+    if (this.#owesFirst && !isMenu) {
+      // Whoever the menu has led to is not there yet.
+      if (this.#patience) return this.#quiet();
+      this.#owesFirst = false;
+      this.#owesNotes = false;
+      return this.#say(this.#o.opening);
+    }
     this.#think();
   }
 
   #hush(): void {
     const { key } = this.#speaking ?? { key: '' };
+    this.#isBegun = true;
     if (key === FIRST) this.#owesNotes = true;
     this.#speaking = null;
     this.#clear('spoken');
     this.#send(() => this.#phone.line.hush(this.#o.serviceId));
   }
-  #spoken(key: string, isCut: boolean): void {
+  /** `isSure`: the line has said that it was heard, or that it was not. */
+  #spoken(key: string, isCut: boolean, isSure = true): void {
     const ends = this.#speaking?.ends === true;
     this.#speaking = null;
     this.#clear('spoken');
     if (key === FIRST && isCut) this.#owesNotes = true;
-    if (ends && !isCut && this.#voicemail === 'left') this.#end.hasMessage = true;
+    if (ends && this.#voicemail === 'left' && this.#end.message !== 'full')
+      this.#end.message = !isSure ? 'unsure' : isCut ? 'none' : 'left';
     if (ends) return this.#o.hangUp();
     this.#quiet();
   }
@@ -410,6 +440,38 @@ export class Talk {
 
   // -- A machine takes messages
 
+  /** It takes no message, so none is spoken into it. */
+  #isFull(): void {
+    this.#end.isMachine = true;
+    this.#end.message = 'full';
+    this.#voicemail = 'left';
+    this.#endsNow();
+  }
+  /** Nothing more is said, and it is hung up. */
+  #endsNow(): void {
+    if (this.#speaking !== null) this.#hush();
+    this.#thinking?.abort();
+    this.#thinking = null;
+    this.#clear('tone', 'silence', 'filler', 'needs');
+    this.#isEnding = true;
+    this.#o.hangUp();
+  }
+  /** Whether it is the wrong number. Then nothing of the sheet is said any more. */
+  #isElsewhere(text: string): boolean {
+    if (hears.isGone(text)) {
+      this.#end.isElsewhere = 'gone';
+      this.#endsNow();
+      return true;
+    }
+    if (!hears.isWrongNumber(text)) return false;
+    this.#end.isElsewhere = 'wrong';
+    if (this.#speaking !== null) this.#hush();
+    this.#thinking?.abort();
+    this.#thinking = null;
+    this.#owesNotes = false;
+    this.#say(words.WRONG_NUMBER, { ends: true });
+    return true;
+  }
   #isMachine(isWhole: boolean): void {
     this.#end.isMachine = true;
     if (this.#voicemail === 'left') return;
@@ -540,6 +602,8 @@ export class Talk {
   #press(keys: string): void {
     if (!this.#heardMenu || !/^[\d*#]{1,2}$/u.test(keys)) return;
     this.#heardMenu = false;
+    // Whoever it leads to may take a while.
+    this.#patience = true;
     const key = this.#key();
     this.#write(key, 'note', `Pressed ${keys}`, 'said');
     this.#send(() => this.#phone.line.press(this.#o.serviceId, { key, keys }));
@@ -567,8 +631,8 @@ export class Talk {
       () => this.#phone.line.say(this.#o.serviceId, { key, text: said }),
       () => this.#do(() => this.#speaking?.key === key && this.#spoken(key, true)),
     );
-    // The word that it was spoken can get lost, and nobody waits for that.
-    this.#timer('spoken', SPOKEN_MS, () => this.#speaking?.key === key && this.#spoken(key, false));
+    // The word that it was spoken can get lost. Nobody waits for that, and nobody says that it was heard.
+    this.#timer('spoken', SPOKEN_MS, () => this.#speaking?.key === key && this.#spoken(key, false, false));
   }
 
   // -- The owner on the line
@@ -588,8 +652,9 @@ export class Talk {
   #nobodyCame(need: CallNeed): void {
     if (this.#needs !== need || this.#mode === 'owner') return;
     this.#needs = null;
-    this.#set({ needs: null, needsUntil: null });
-    if (this.#row()?.owner === 'called') this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
+    const isRung = this.#row()?.owner === 'called';
+    this.#set({ needs: null, needsUntil: null, ...(isRung ? { owner: null, by: null } : {}) });
+    if (isRung) this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
     if (need === 'who') {
       this.#settle([], ['They asked who or what was speaking. Nobody told them.']);
       return this.#say(words.PASSES, { ends: true });
@@ -600,6 +665,22 @@ export class Talk {
     }
     this.#whispers.push('Nobody could come to the telephone. Take the message now, and end the call kindly.');
     this.#say(need === 'urgent' ? words.URGENT_PASSES : words.NOT_THERE);
+  }
+  /** They can be rung once more. */
+  #notAnswered(why: string): void {
+    if (this.#row()?.owner !== 'called') return;
+    this.#set({ owner: null, by: null });
+    this.#write(this.#key(), 'note', why, 'said');
+  }
+  /** One voice at a time: an app in which they spoke gives way. */
+  #phoneIsOn(): void {
+    const app = this.#app;
+    this.#app = null;
+    this.#clear('app');
+    this.#lost?.();
+    this.#lost = null;
+    if (app !== null) this.#send(() => app.speaks(false));
+    this.#ownerIsOn('phone');
   }
   #ownerIsOn(by: 'app' | 'phone'): void {
     const isNew = this.#mode !== 'owner';

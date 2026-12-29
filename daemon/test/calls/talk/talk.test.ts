@@ -289,6 +289,73 @@ test('talk.menu: a key is pressed only for a menu that was read out', async (t) 
   assert.deepEqual(x.line.now().pressed, ['2']);
 });
 
+test('talk.menu_first: a menu that speaks before the bot gets its key at once, and whoever comes then hears the first sentences', async (t) => {
+  const x = await talking(t, { slow: true });
+  x.line.thinks = () => ({ keys: '2' });
+  x.line.tells({
+    is: 'heard',
+    who: 'them',
+    key: 'm',
+    text: 'For tables, press two.',
+    whole: true,
+    early: true,
+  });
+  await until('it is pressed', () => x.line.now().pressed.length === 1);
+  assert.equal(x.line.now().hushed, 1);
+  // Nobody is asked whether they are still there while the menu leads on.
+  await x.d.waited(20_000);
+  x.line.they('Please hold while we connect you.');
+  x.line.isSlow = false;
+  x.line.they('Reservations, hello?');
+  await until('they hear the first sentences', () => x.line.now().said.length === 2);
+  const [first, again] = x.line.now().said;
+  assert.equal(again, first);
+  x.line.thinks = () => ({ say: 'For two, please.' });
+  x.line.they('For how many?');
+  await x.says(/^For two, please\.$/);
+});
+
+test('talk.elsewhere: at a wrong number nothing more is asked, and the owner reads that it was one', async (t) => {
+  const x = await talking(t);
+  x.line.they('Sorry, you have the wrong number.');
+  const { body } = await x.over();
+  assert.equal(x.line.now().said.at(-1), "I'm sorry, I have the wrong number. Goodbye.");
+  assert.equal(body.outcome, 'failed');
+  assert.match(body.said ?? '', /wrong number/);
+  assert.equal(x.line.thoughts.length, 0);
+});
+
+test('talk.no_such_number: the voice of the telephone network is not spoken to', async (t) => {
+  const x = await talking(t);
+  x.line.they('The number you have dialed is not in service. Please check the number.');
+  const { body } = await x.over();
+  assert.equal(x.line.now().said.length, 1);
+  assert.equal(body.outcome, 'failed');
+  assert.match(body.said ?? '', /not in service/);
+});
+
+test('talk.full: a mailbox that takes nothing more gets no message, and the owner reads that', async (t) => {
+  const x = await talking(t);
+  x.line.they(
+    'You have reached the voicemail of Fennel. The mailbox is full and cannot accept any messages.',
+  );
+  const { body } = await x.over();
+  assert.equal(x.line.now().said.length, 1);
+  assert.equal(body.outcome, 'voicemail');
+  assert.match(body.said ?? '', /takes no more messages, so none was left/);
+});
+
+test('talk.message_unsure: the line never says that the message was heard, so nobody says that it is there', async (t) => {
+  const x = await talking(t, { slow: true });
+  x.line.they('Please leave a message after the tone.');
+  x.line.tells({ is: 'tone' });
+  await until('it is spoken', () => x.line.now().said.length === 2);
+  await x.d.waited(41_000);
+  const { body } = await x.over();
+  assert.equal(body.outcome, 'voicemail');
+  assert.match(body.said ?? '', /Nobody can say whether/);
+});
+
 test('talk.never_again: they do not want to be called, so it ends at once and for good', async (t) => {
   const x = await talking(t);
   x.line.they("Please don't call here again.");

@@ -160,7 +160,7 @@ export class Dialler {
       });
       return;
     }
-    const taken = await this.#order(conn.phone, conn.rates, sheet);
+    const taken = await this.#order(conn, sheet, live);
     // The next start asks the service what became of it.
     if (this.#stop.signal.aborted) return;
     if (taken === 'not_taken') {
@@ -300,7 +300,11 @@ export class Dialler {
   // -- The one dialling
 
   /** The service's id of the call. Null: nobody can say whether there is one. */
-  async #order(phone: Phone, rates: Rates, s: CallSheet): Promise<{ id: string | null } | 'not_taken'> {
+  async #order(
+    { phone, rates }: Connected,
+    s: CallSheet,
+    live: Running,
+  ): Promise<{ id: string | null } | 'not_taken'> {
     const order = {
       ...{ actionId: s.actionId, number: s.number, callback: s.callback.number, opening: s.opening },
       ...{ mostSeconds: s.mostSeconds, mostMicro: rates.line(s.mostSeconds), recording: 'off' as const },
@@ -313,11 +317,13 @@ export class Dialler {
       if (e instanceof LineClosed) closed(this.#p, e);
       if (e instanceof NotTaken || e instanceof LineClosed) return 'not_taken';
       const found = await this.#find(phone, s.actionId);
-      return { id: typeof found === 'string' ? null : found.id };
+      if (typeof found === 'string') return { id: null };
+      if (found.isDeaf === true) breakOff(live, 'late');
+      return { id: found.id };
     }
   }
   /** By our own id, after a lost answer or a start. */
-  #find(phone: Phone, actionId: string): Promise<{ id: string } | 'none' | 'silent'> {
+  #find(phone: Phone, actionId: string): Promise<{ id: string; isDeaf?: true } | 'none' | 'silent'> {
     return this.#ask(() => phone.line.ofAction(actionId)).then(
       (found) => (found === 'cannot' ? 'silent' : found),
       () => 'silent' as const,

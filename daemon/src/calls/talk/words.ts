@@ -16,6 +16,7 @@ export const NOT_THERE = "I couldn't get through just now. Can I take a message?
 export const URGENT_PASSES =
   "I'll pass this on right away. If anyone is in danger, please call 911 now. What should I pass on?";
 export const NO_MORE_CALLS = "I'm sorry. You won't be called again. Goodbye.";
+export const WRONG_NUMBER = "I'm sorry, I have the wrong number. Goodbye.";
 export const NO_THANKS = 'No, thank you. Goodbye.';
 export const STILL_THERE = 'Hello? Are you still there?';
 /** The Mac of the bot stops in the middle of a call. */
