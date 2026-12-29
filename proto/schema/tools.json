@@ -397,6 +397,7 @@
       "labels": [],
       "operations": {
         "propose_edit": { "effect": "internal_write" },
+        "set_picture": { "effect": "internal_write" },
         "export": { "effect": "internal_write" },
         "create": { "effect": "external_effect", "floor": "always" }
       }
