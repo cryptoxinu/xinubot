@@ -1190,17 +1190,25 @@
           "description": "Of a meeting: what to know before it starts.",
           "type": "array",
           "items": { "type": "string", "maxLength": 300 },
-          "maxItems": 12
+          "maxItems": 128
         },
         "clock": { "$ref": "common.json#/$defs/Millis" },
         "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
         "prepared": {
           "type": "array",
           "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
-          "maxItems": 6
+          "maxItems": 127
         },
-        "choices": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 2 },
-        "extra": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 3 },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 2
+        },
+        "extra": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 127
+        },
         "more": {
           "type": "array",
           "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },

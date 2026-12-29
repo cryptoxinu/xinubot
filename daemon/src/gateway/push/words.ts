@@ -75,6 +75,10 @@ const NOTICED: Readonly<Record<NoticedKind, string>> = {
   expiry: 'Something runs out soon',
   conflict: 'Two things are at the same time',
   meeting: 'A meeting begins soon',
+  change: 'Your calendar changed',
+  repeat: 'A routine you can set up',
+  travel: 'Time to leave soon',
+  prepare: 'Ready for you to review',
 };
 
 function ofCard(

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FindStateAnswer, FindsAnswer, Noticed, Today } from '@xinu/proto';
+import { morningLines } from '../../src/finders/look-back.ts';
+import { journeys } from '../../src/finders/travel.ts';
 import { calendarDaemon } from '../support/calendar-daemon.ts';
 import { until } from '../support/model-lab.ts';
 
@@ -29,7 +31,7 @@ test('finders.calendar_daemon: two things at once, a birthday and the sheet of a
     start: { date: day.toString() },
     end: { date: day.add({ days: 1 }).toString() },
   });
-  await x.calendar('google', sam);
+  const account = await x.calendar('google', sam);
 
   const all = async (): Promise<Noticed[]> =>
     ((await d.phone.call('GET', '/finds?state=all')) as unknown as FindsAnswer).finds;
@@ -40,7 +42,15 @@ test('finders.calendar_daemon: two things at once, a birthday and the sheet of a
   const look = async (): Promise<void> => {
     const before = ran();
     await d.waited(31 * MINUTE);
-    await until('it has looked', () => ran() > before);
+    // The job records last_run_at before awaiting the provider. The cursor advances in the same
+    // transaction that replaces the old finding, after the provider returned a complete reading.
+    await until('the new calendar reading is committed', () => {
+      const started = ran();
+      return (
+        started > before &&
+        d.rows("SELECT 1 FROM cursors WHERE stream='today.events' AND created_at>=?", started).length > 0
+      );
+    });
   };
   await look();
   const names = async () => (await all()).map((f) => `${f.kind}: ${f.state}`).sort();
@@ -60,6 +70,25 @@ test('finders.calendar_daemon: two things at once, a birthday and the sheet of a
   const rows = today.parts.flatMap((p) => p.rows.map((r) => `${p.name}: ${r.kind}`));
   assert.ok(rows.includes('now: conflict') && rows.includes('people: birthday'), rows.join());
 
+  const cursor = d.rows("SELECT position FROM cursors WHERE stream='today.events'")[0];
+  const event =
+    (JSON.parse(String(cursor?.['position'])) as { id: string; title: string }[]).find(
+      (x) => x.title === 'Dentist',
+    )?.id ?? assert.fail();
+  const reminders = d.host.port('reminders');
+  d.store.tx((tx) =>
+    reminders.make(
+      tx,
+      { space: 'personal', text: 'Bring the forms', when: {}, wait: { account, event, beforeMinutes: 15 } },
+      {
+        bot: 'primary',
+        by: 'owner',
+        given: [],
+        deviceId: d.phone.id,
+        labels: { private: false, untrusted: false, spaces: ['personal'], privateSources: [] },
+      },
+    ),
+  );
   // The owner moves one of the two in another program.
   dentist.start = at(start + 26 * HOUR);
   dentist.end = at(start + 27 * HOUR);
@@ -69,7 +98,79 @@ test('finders.calendar_daemon: two things at once, a birthday and the sheet of a
     'it is closed',
     () => d.rows("SELECT 1 FROM finds WHERE kind = 'conflict' AND state = 'closed'").length === 1,
   );
+  await look();
+  const changes = (await all()).filter((f) => f.kind === 'change');
+  assert.equal(changes.length, 1);
+  assert.match(changes[0]?.title ?? '', /Dentist moved/);
+  const after = (await d.phone.call('GET', '/today')) as unknown as Today;
+  assert.equal(after.parts.flatMap((p) => p.rows).filter((r) => r.kind === 'change').length, 1);
+  const eta = d.host.port('maps');
+  const drives = d.store.tx((t) => eta.eta(t, now(), []));
+  const drive = drives.find((x) => x.to === 'Room 4') ?? assert.fail('no request for the meeting');
+  d.store.tx((t) => eta.eta(t, now(), [{ key: drive.key, minutes: 40 }]));
+  const travel = (await all()).filter((f) => f.kind === 'travel');
+  assert.equal(travel.length, 1);
+  assert.equal(travel[0]?.clock, drive.at - 40 * MINUTE, 'use the precision of the calendar reading');
+  d.store.tx((t) => eta.eta(t, now(), [{ key: drive.key, minutes: 55 }]));
+  assert.equal(
+    (await all()).find((f) => f.kind === 'travel' && f.state === 'found')?.clock,
+    drive.at - 55 * MINUTE,
+  );
+  const [changedOrigin] = d.store.tx((t) => eta.eta(t, now(), [], 'new-start'));
+  assert.notEqual(changedOrigin?.key, drive.key);
+  assert.ok(!(await all()).some((f) => f.kind === 'travel' && f.state === 'found'));
+  const morning = (since: number) =>
+    d.store.readTx((r) =>
+      morningLines(r, 'personal', now(), since).items.filter((i) => i.title.includes('Dentist moved')),
+    );
+  assert.equal(morning(start - 6 * HOUR).length, 1);
+  assert.equal(morning(now()).length, 0);
+  assert.ok(changes[0]?.lines?.some((l) => l.includes('Bring the forms') && l.includes('follows')));
+  const choices = changes[0]?.extra ?? [];
+  const holds = choices.filter((c) => c.act === 'hold');
+  assert.equal(new Set(holds.map((c) => c.line)).size, 3);
+  const lines = changes[0]?.lines ?? [];
+  for (const choice of holds)
+    assert.equal(choice.label, 'Hold ' + lines[choice.line ?? -1]?.slice('Free at '.length));
+  assert.ok(choices.some((c) => c.act === 'remind' && lines[c.line ?? -1]?.includes('Bring the forms')));
+  assert.deepEqual(after.parts.flatMap((p) => p.rows).find((r) => r.kind === 'change')?.repairs, choices);
+  book.purge(dentist);
+  await look();
+  const gone = (await all()).filter(
+    (f) => f.kind === 'change' && (f.state === 'found' || f.state === 'told'),
+  );
+  assert.equal(gone.length, 1);
+  assert.match(gone[0]?.title ?? '', /no longer|cancelled/);
+  // The next poll can be after the old start. A move still matters.
+  const meeting = book.entries.find((e) => e.title === 'The offer') ?? assert.fail();
+  d.later(4 * HOUR);
+  meeting.start = at(start + 6 * HOUR);
+  meeting.end = at(start + 7 * HOUR);
+  meeting.version += 1;
+  await look();
+  assert.ok((await all()).some((f) => f.kind === 'change' && f.title.includes('The offer moved')));
   assert.equal(d.script.seen.length, 0, 'no model had a word in it');
+});
+
+test('finders.travel: the earlier appointment gives the starting place only in this space', () => {
+  const at = Date.UTC(2027, 0, 10, 9);
+  const stop = {
+    start: at,
+    end: at + HOUR,
+    place: 'First',
+    title: 'One',
+    id: '1',
+    account: 'calendar',
+    space: 'personal',
+  };
+  const next = { ...stop, id: '2', place: 'Next', start: at + 90 * MINUTE, end: at + 2 * HOUR };
+  const [first, second] = journeys([next, stop], at - MINUTE, 'UTC');
+  assert.equal(first?.drive.from, undefined);
+  assert.equal(second?.drive.from, 'First');
+  assert.equal(second?.drive.to, 'Next');
+  assert.ok(
+    journeys([stop, { ...next, space: 'work' }], at - MINUTE, 'UTC').every((x) => x.drive.from === undefined),
+  );
 });
 
 test('finders.hold: two free hours are kept at the tap, and go when the owner takes it back', async (t) => {

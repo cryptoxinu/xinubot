@@ -1358,7 +1358,7 @@
         "ref": { "type": "text", "mark": "metadata" },
         "account_id": { "type": "text", "mark": "metadata" },
         "attempt_id": { "type": "text", "mark": "metadata" },
-        "by_name": { "type": "integer", "mark": "metadata" },
+        "by_name": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["ref"]
@@ -2174,11 +2174,17 @@
       },
       "primaryKey": ["space", "kind", "class"]
     },
+    "apple_lists":{"columns":{
+      "device_id":{"type":"text","mark":"metadata"},
+      "snapshot":{"type":"json","mark":"content"},
+      "pending":{"type":"json","mark":"content"},
+      "created_at":{"type":"integer","mark":"metadata"}
+    },"primaryKey":["device_id"]},
     "finds": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["promise", "waits_for_you", "no_answer", "bill", "renewal", "delivery", "birthday", "expiry", "conflict", "meeting"], "mark": "metadata" },
+        "kind": { "type": "text", "values": ["promise", "waits_for_you", "no_answer", "bill", "renewal", "delivery", "birthday", "expiry", "conflict", "meeting", "change", "repeat", "prepare", "travel"], "mark": "metadata" },
         "subject": { "type": "text", "mark": "metadata" },
         "class": { "type": "text", "mark": "metadata" },
         "state": { "type": "text", "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"], "mark": "metadata" },

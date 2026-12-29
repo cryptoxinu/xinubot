@@ -257,7 +257,7 @@ function parcel(r: Read, house: string): Candidate | null {
       : ` Its number is ${number.toUpperCase()}.`;
   return made(r, {
     kind: 'delivery',
-    key: number?.toUpperCase() ?? `${house}:${reference ?? r.w.threadId}`,
+    key: `${house}:${number?.toUpperCase() ?? reference ?? r.w.threadId}`,
     alike: house,
     title: `${what} from ${shownSender(r, house)}${day === null ? ' is on its way' : ` comes on ${dayWords(day, r.today)}`}`,
     why: `${told(r)}.${named}`,
@@ -276,17 +276,51 @@ const isDelivered = (r: Read): boolean => {
   const text = textOf(r);
   return isEnglish(text) && says('delivered', text) && !says('delivered_none', text);
 };
-/** By its number, whoever brings it. Without one, by the order or the conversation, and only from the same sender. */
+/** A delivery can also come directly from the carrier that issued the number. */
+export function carrierFor(house: string, number: string): boolean {
+  if (house === 'ups.com') return /^1Z[0-9A-Z]{16}$/i.test(number);
+  if (house === 'usps.com') return /^(?:9[0-9]{19,21}|[A-Z]{2}[0-9]{9}US)$/.test(number);
+  if (house === 'fedex.com') return /^(?:[0-9]{12}|[0-9]{15})$/.test(number);
+  return false;
+}
 export function hasArrived(r: Read, f: { fields: Fields }): boolean {
   const house = provenHouse(r);
-  const { number, reference, domain, threadId } = f.fields;
-  if (house === null || !isDelivered(r)) return false;
+  const { number, reference, threadId } = f.fields;
+  const domain = f.fields.shop ?? f.fields.domain;
+  if (house === null || !isDelivered(r) || (house !== domain && (!number || !carrierFor(house, number))))
+    return false;
   const text = wordsOf(r);
   if (number !== undefined && holdsReference(text, number)) return true;
   if (factsOf(r.w.body.html).some((x) => x.number !== undefined && x.number.toUpperCase() === number))
     return true;
-  if (house !== domain) return false;
+  if (house !== domain || number !== undefined) return false;
   return (reference !== undefined && holdsReference(text, reference)) || threadId === r.w.threadId;
+}
+
+/** A day elsewhere in the mail or the terms of an offer cannot make a notice definite. */
+const OFFER =
+  /\b(?:discount|coupon|promo(?:tion)?|voucher|offer|sale|deal|newsletter|unsubscribe from (?:our|this) newsletter|save \d+|could|might|may renew|if you|can renew|renew now|would|not renew|never renew|no longer|cancelled|canceled)\b/i;
+function definiteDay(r: Read, list: 'renews' | 'expires'): boolean {
+  const text = textOf(r);
+  if (OFFER.test(text)) return false;
+  const day = dayFor(r, null, list);
+  if (!day || day <= r.today) return false;
+  const quote = quoteFor(r, null, list);
+  if (!says(list, quote) || oneDay(quote, r.day) !== day || quote.includes('?')) return false;
+  if (list === 'expires') {
+    // A deadline for an offer, a price or a temporary link says nothing about what the owner holds.
+    const owned =
+      says('identity', quote) ||
+      says('card', quote) ||
+      /\b(?:licen[cs]e|permit|insurance|policy|certificate|domain|membership|subscription|points|ticket|pass|warranty|contract|lease|coverage|registration)\b/i.test(
+        quote,
+      );
+    return owned && !says('renews', quote) && !/\b(?:trial|price|discount|offer|link|code)\b/i.test(quote);
+  }
+  return (
+    oneAmount(quote) !== null ||
+    /\b(?:your|the)\s+(?!plan\b)(?:[\p{L}\p{N}-]+\s+){1,4}(?:plan|subscription|membership)\b/iu.test(quote)
+  );
 }
 
 /** All that a mail of somebody who is proven to be who they say could tell of, as far as its facts stand there. */
@@ -295,15 +329,29 @@ export function fromSender(r: Read): Guess[] {
   if (r.w.sent || r.w.away || house === null) return [];
   const text = textOf(r);
   const hasWord = isEnglish(text) && (['renews', 'expires', 'charged'] as const).some((x) => says(x, text));
+  const delivery = parcel(r, house);
+  const provenParcel =
+    delivery !== null &&
+    !OFFER.test(text) &&
+    (factsOf(r.w.body.html).some((f) => f.type === 'ParcelDelivery' && !f.isDelivered) ||
+      parcelsIn(text).length === 1);
   const all: Guess[] = [
     ...billsIn(r, house),
     ...(hasWord
       ? [
-          { kind: 'renewal' as const, isSure: false, make: (s: string | null) => renewed(r, house, s) },
-          { kind: 'expiry' as const, isSure: false, make: (s: string | null) => expiring(r, house, s) },
+          {
+            kind: 'renewal' as const,
+            isSure: definiteDay(r, 'renews'),
+            make: (s: string | null) => renewed(r, house, s),
+          },
+          {
+            kind: 'expiry' as const,
+            isSure: definiteDay(r, 'expires'),
+            make: (s: string | null) => expiring(r, house, s),
+          },
         ]
       : []),
-    { kind: 'delivery', isSure: false, make: () => parcel(r, house) },
+    { kind: 'delivery', isSure: provenParcel, make: () => delivery },
   ];
   return all.filter((g) => g.make(null) !== null);
 }

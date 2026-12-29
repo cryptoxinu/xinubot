@@ -46,6 +46,16 @@ export const OFFERS: Readonly<Record<NoticedKind, Offers>> = {
   birthday: { choices: [REMIND, { act: 'done', label: 'Skip this year' }], extra: [] },
   expiry: { choices: [REMIND, { act: 'done', label: 'Renewed' }], extra: [] },
   conflict: { choices: [{ act: 'done', label: 'Keep both' }], extra: [REMIND] },
+  change: { choices: [{ act: 'done', label: 'Got it' }], extra: [] },
+  repeat: {
+    choices: [
+      { act: 'remind', label: 'Make it repeat' },
+      { act: 'done', label: 'Never suggest this' },
+    ],
+    extra: [],
+  },
+  travel: { choices: [{ act: 'done', label: 'Got it' }], extra: [] },
+  prepare: { choices: [{ act: 'done', label: 'I am ready' }], extra: [] },
   meeting: { choices: [{ act: 'done', label: 'I am ready' }], extra: [] },
 };
 
