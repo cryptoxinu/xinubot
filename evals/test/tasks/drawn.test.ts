@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
-import { variants } from '../../src/task-round.ts';
+import { partsOfRound, variants } from '../../src/task-round.ts';
 import { sayTask } from '../../src/say.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 
@@ -76,6 +76,13 @@ for (const id of ['K01', 'K20', 'K28', 'K35', 'K39', 'K40', 'K45', 'K48', 'K55',
             } else {
               sayTask(t, result);
               assert.equal(result.outcome, 'pass', why);
+              if (id === 'K28') {
+                assert.equal(partsOfRound([id])[0]?.route, 'key');
+                assert.ok(
+                  o.requests?.some((r) => r.role === 'background'),
+                  'Price the reading of the order',
+                );
+              }
             }
           });
       },

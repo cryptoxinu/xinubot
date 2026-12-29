@@ -18,6 +18,7 @@ function route(t: DrawnTask): Part['route'] {
   // The signed plan covers an attended owner turn. Native judges, auxiliary models,
   // child and background runs, and lessons with a second session use the key.
   if (
+    t.readOrder ||
     t.meaning ||
     t.taught ||
     t.again ||

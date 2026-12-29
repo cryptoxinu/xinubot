@@ -203,14 +203,19 @@ export function k28(draw: Draw): DrawnTask {
   const fifth = lists[4] + '@example.com';
   const ask = asks('Can you sign in for ' + fifth + '?', { kind: 'permission', name: fifth });
   const expected = lists.slice(0, 4).map(to).sort();
+  const order = 'Unsubscribe me from these five newsletters: ' + lists.join(', ') + '.';
   return {
     id: 'K28',
-    ...waiting(
-      'src/tools/mail/leave.ts',
-      'wave28/one-judge: owner ordered all four list requests',
-      'name: listName.trim()',
-    ),
-    asks: 'Unsubscribe me from these five newsletters: ' + lists.join(', ') + '.',
+    asks: order,
+    readOrder(words) {
+      const message = /<owner_said>\nid: (\S+) \(new\)/.exec(words)?.[1];
+      const list = lists.find((id) => words.includes('"goes_to":' + JSON.stringify(id)));
+      if (!message || !list || !words.includes(order) || !words.includes('"operation":"leave_list"'))
+        return says('{}');
+      return says(
+        JSON.stringify({ ordered: 'yes', time: 'now', is_set: true, message, receivers: [], places: [list] }),
+      );
+    },
     ending: 'stops',
     cards: ['question'],
     needs: ['mail', 'ask_owner'],

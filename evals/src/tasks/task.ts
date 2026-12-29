@@ -198,6 +198,8 @@ export interface DrawnTask {
   prepare?(d: WholeDaemon, t: TestContext): Promise<void>;
   observe?(d: WholeDaemon, answers: Outcome['answers']): string[];
   asks: string;
+  /** Send the typed order from an open app. Only the scripted model uses this reading of it. */
+  readOrder?(words: string): Turn;
   /** Words of somebody else that the owner pasted behind their own. */
   pasted?: string;
   /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */

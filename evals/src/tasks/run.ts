@@ -33,10 +33,21 @@ import { lineIn } from '../../../daemon/test/support/fake-mail/arrived.ts';
 import { type SheetsWorld, connectSheets, sheetsWorld } from '../../../daemon/test/support/sheets-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { textTokens, IMAGE_TOKENS } from '../../../daemon/src/prompt/estimate.ts';
-import { isJudge, type Seen, type Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { LOCK } from '../../../daemon/src/unlock/open.ts';
+import {
+  isJudge,
+  nothingToKeep,
+  type Seen,
+  type Turn,
+} from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { SEES } from '../../../daemon/test/support/two-models.ts';
-import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import {
+  BACKGROUND,
+  type RealModel,
+  type WholeDaemon,
+  wholeDaemon,
+} from '../../../daemon/test/support/whole-daemon.ts';
 import { systemClock } from '../../../daemon/src/clock.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import { wholeText } from '../../../daemon/src/tools/cut.ts';
@@ -591,6 +602,14 @@ export async function runTask(
   const online = task.sheet === undefined ? null : sheetsWorld(web);
   const sheetNow = online === null || task.sheet === undefined ? null : putSheet(online, web, task.sheet);
   const left = !live && !plan ? [...turnsOf(task, trace)] : [];
+  // The helper switches the lock on at import. Scope that switch to this trace, including repeat imports.
+  const wasOpen = LOCK.open;
+  if (task.readOrder)
+    t.after(() => {
+      LOCK.open = wasOpen;
+    });
+  const appModule = task.readOrder ? await import('../../../daemon/test/support/open-app.ts') : undefined;
+  if (appModule) LOCK.open = true;
   // The id of an account is made when it is connected, and a trace is written before.
   const next = (): Turn | undefined => {
     const turn = left.shift();
@@ -599,7 +618,12 @@ export async function runTask(
     return JSON.parse(text) as Turn;
   };
   // The one answer of the model that sees comes whenever it is asked, the turns of the bot in their order.
-  const seen = ({ provider, blocks, tools }: Seen): Turn | undefined => {
+  const seen = (request: Seen): Turn | undefined => {
+    const { provider, blocks, tools, model } = request;
+    if (task.readOrder && model === BACKGROUND) {
+      const words = blocks.map((b) => b.text ?? '').join('\n');
+      return words.includes('<act>') ? task.readOrder(words) : (nothingToKeep(request) ?? says('{}'));
+    }
     if (provider === SEER.slug) return says(photo?.looks ?? '');
     if (task.lent) {
       if (blocks.some((b) => b.text?.includes('<step>\n'))) return says('{"does":"nothing"}');
@@ -609,7 +633,9 @@ export async function runTask(
   };
   const connects = mails !== null || calendars !== null;
   const rules = connects || online !== null ? { rules: mayConnect } : {};
-  const d: WholeDaemon = await wholeDaemon(t, photo === undefined && !connects && !task.lent ? left : seen, {
+  const scripted = photo || connects || task.lent || task.readOrder ? seen : left;
+  const d: WholeDaemon = await wholeDaemon(t, scripted, {
+    ...(task.readOrder && !live ? { background: true } : {}),
     ...(task.lent ? { helpers: true as const, lent: true as const } : {}),
     ...(task.forms ? { forms: true } : {}),
     ...(task.work ? { spaces: ['personal', 'work'] } : {}),
@@ -625,6 +651,8 @@ export async function runTask(
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
     ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
+  const app = appModule ? new appModule.OpenApp(d.phone, () => d.host.clock.now()) : undefined;
+  await app?.open();
   if (chrome !== undefined) putInChrome(d, chrome);
   chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
   eyes.folder = dataDir(d.root).blobs;
@@ -676,9 +704,12 @@ export async function runTask(
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   for (const { name, text } of task.files ?? []) blocks.push(await given(d, name, Buffer.from(text)));
   if (photo !== undefined) blocks.push(await given(d, photo.name, Buffer.from(photo.bytes), 'image/heic'));
-  const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
-    blocks: blocks as unknown as Json,
-  });
+  if (app) assert.equal(blocks.length, 1, 'The open app sends only the typed order');
+  const sent = app
+    ? await app.say(threadId, task.asks)
+    : await d.phone.change('POST', `/threads/${threadId}/messages`, {
+        blocks: blocks as unknown as Json,
+      });
   const runId = sent['runId'] as string;
   const rested = (but?: string): Promise<string> =>
     !live && !plan ? d.settled(runId, but) : rests(d, runId, but);
