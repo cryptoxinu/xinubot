@@ -89,7 +89,7 @@ interface Page {
 }
 type Played = Pick<
   BrowserService,
-  'lease' | 'release' | 'open' | 'form' | 'press' | 'capture' | 'pin' | 'unpin' | 'letGo'
+  'lease' | 'release' | 'open' | 'form' | 'snapshot' | 'press' | 'capture' | 'pin' | 'unpin' | 'letGo'
 >;
 export interface PlayedForms {
   /** What the site got, one entry for each time that the form was sent. */
@@ -233,6 +233,11 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         return Promise.resolve({} as Awaited<ReturnType<Played['open']>>);
       },
       form: (l) => Promise.resolve(factsOf(at(l))),
+      snapshot(l) {
+        // After a gesture the browser reports any open list. These pages have none.
+        const { snapshotId, url } = factsOf(at(l));
+        return Promise.resolve({ snapshotId, url, tab: l.id, title: l.title, outline: '', truncated: false });
+      },
       async press(l, _snapshotId, act, o) {
         const p = at(l);
         // As the real one: before the act, and when the pointer is there. A no proves that the page was given nothing.
