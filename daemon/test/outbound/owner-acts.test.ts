@@ -176,7 +176,7 @@ test('owner.told: the next one waits because they put one away, and they are tol
     x.store.readTx((r) => pushOf(r, `card:${d.cardId}`, new Visibility(r, DEVICE), () => undefined))?.body;
   assert.equal(
     line(next),
-    `Xinu Bot did not send this by itself. You put away, changed or stopped an earlier one like it, so this one is yours to send. Once you have, the next may go by itself. ${x.card(next).body.text}`,
+    `Xinu Bot did not send this by itself. You put away, changed or stopped an earlier one like it, so this one is yours to send. Once you have, the next may go by itself. ${x.card(next).body.text.replace(/\s+/g, ' ')}`,
   );
 });
 

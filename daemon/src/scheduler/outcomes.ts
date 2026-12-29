@@ -525,7 +525,8 @@ export class Outcomes {
         // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
         // An act outside is nothing that the owner could open, so it counts for the state and not as a result unread.
-        if (results > 0 || hasActed(t, e.runId) || leftWaiting(t, e.runId)) return this.#well(t, f, 'done', results, pending);
+        if (results > 0 || hasActed(t, e.runId) || leftWaiting(t, e.runId))
+          return this.#well(t, f, 'done', results, pending);
         return this.#well(t, f, 'nothing_to_do', 0, pending);
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });

@@ -399,8 +399,7 @@ export class Pipeline {
     const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
     const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
     const isAfterOwn =
-      excerpt?.newest.own === true &&
-      !(a.thread !== undefined && isTypedThere(t, a.thread, excerpt.newest));
+      excerpt?.newest.own === true && !(a.thread !== undefined && isTypedThere(t, a.thread, excerpt.newest));
     const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
     const isSeen = isSeenFirst(t, by.threadId) || place.old?.context.seeFirst === true;
     const base: DraftContext = {
