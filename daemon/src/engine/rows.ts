@@ -190,7 +190,7 @@ export const CARDS_OF: Readonly<
   Record<'question' | 'challenge' | 'sign_in' | 'unlock', readonly CardKind[]>
 > = {
   // A bot that asked for the owner at its computer goes on when it was given back (L54).
-  question: ['question', 'files', 'screen_help', 'secret_form'],
+  question: ['question', 'files', 'screen_help', 'secret_form', 'redact_review', 'file_handoff'],
   challenge: ['challenge'],
   sign_in: ['sign_in'],
   unlock: ['notice'],

@@ -18,10 +18,12 @@ import { type Errand, errandOf } from './errand.ts';
 import {
   type AccessAnswer,
   accessOf,
+  goesUnopened,
   isMet,
   isUnaskedPicture,
   leavesOwner,
   movesRows,
+  runsBrought,
   startsByItself,
 } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
@@ -202,12 +204,14 @@ function judgeAlone(
     disclosure: !told && (tight.disclosure === 'ask' || (isHeldBack && !isAsTold)),
     conditions,
   };
-  // What runs by itself, reaches others through a file, takes rows out online, is a picture that nobody ordered, or cannot
-  // be undone with full access, is asked for each time: no word given before answers it.
+  // What runs by itself, runs what others wrote, reaches others through a file, takes rows out online, is a picture that
+  // nobody ordered, or cannot be undone with full access, is asked for each time: no word given before answers it.
   const isEachTime =
     startsByItself(c) ||
     leavesOwner(c) ||
     movesRows(c) ||
+    goesUnopened(c) ||
+    runsBrought(c) ||
     isUnaskedPicture(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
   const uncovered =

@@ -62,10 +62,10 @@ const nameOf = ({ main }: Pick<Work, 'main'>, f: Pick<Formula, 'sheet' | 'row' |
 export function patchRows(
   bytes: Buffer,
   plan: RowsPlan,
-  o: { formulasAsText: boolean; onSigned?: OwnersWord },
+  o: { formulasAsText: boolean; onSigned?: OwnersWord; signs?: true },
 ): Patched {
   const parts = new Parts(bytes);
-  const unsigned = new Unsigned(parts, o.onSigned);
+  const unsigned = new Unsigned(parts, o.onSigned, o.signs);
   if (unsigned.isInSheets)
     throw needsApp(
       'a signature or its day stands in the cells or is drawn over them, and new rows would move its place. First set a cell with `signed`, and then add the rows to that copy',

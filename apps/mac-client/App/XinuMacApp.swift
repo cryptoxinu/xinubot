@@ -37,6 +37,14 @@ struct XinuMacApp: App {
     .windowResizability(.contentMinSize)
     .defaultSize(Size.Mac.window)
     .commands { MacCommands(desk: desk, own: presence.own) }
+    Window("Today", id: "today-connections") {
+      if DayServices.enabled, let workspace = presence.around.open?.workspace, !workspace.isTryOut {
+        TodayChoices(day: MacDay(device: workspace.deviceId)).id(workspace.deviceId)
+      } else {
+        Text("Open Xinu Bot to choose your lists.").padding()
+      }
+    }.windowResizability(.contentSize).defaultLaunchBehavior(.suppressed).restorationBehavior(
+      .disabled)
     Window(KeySheet.title, id: KeySheet.window) {
       KeySheet(
         desk: desk, options: presence.around.options, isOpen: presence.around.open != nil)

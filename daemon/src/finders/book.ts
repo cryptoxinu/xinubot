@@ -7,8 +7,10 @@ import type { Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { primaryOf, spacesOf } from '../policy/settings.ts';
 import { MORNING as MORNING_CARD } from '../scheduler/brief.ts';
+import { unionLabels } from '../store/tx.ts';
 import type { Tx } from '../store/index.ts';
 import { without } from '../voices/without.ts';
+import { carrierFor } from './kinds/companies.ts';
 import { takeBackDraft } from './drafts.ts';
 import { isBeingLookedThrough } from './looked.ts';
 import {
@@ -26,9 +28,9 @@ import {
   subjectOf,
 } from './rows.ts';
 import { type Able, cardOf } from './shown.ts';
-import type { Candidate, Find, NoticedState, Prepared } from './types.ts';
+import type { Candidate, Find, NoticedState, Prepared, Repair } from './types.ts';
 import { FIND, MORNING, clockAt, daysApart, plusDays } from './words.ts';
-import { putTogether } from './together.ts';
+import { putTogether, refreshGroups } from './together.ts';
 import { NOTIFY, type Weighed, forgetOld, toldWorth, weigh } from './worth.ts';
 
 const MINUTE = 60_000;
@@ -41,14 +43,7 @@ const KEPT_MS = 90 * DAY;
 const TITLE = 'What I noticed';
 const TALK = 'finders:talk';
 /** After these the day of it counts, so it is said once more on that day. */
-const HAS_A_DAY: ReadonlySet<Find['kind']> = new Set([
-  'promise',
-  'bill',
-  'renewal',
-  'birthday',
-  'expiry',
-  'meeting',
-]);
+const HAS_A_DAY: ReadonlySet<Find['kind']> = new Set(['promise', 'bill', 'renewal', 'birthday', 'expiry']);
 /** Of which one matter is told of by several mails. */
 const ONE_THING: ReadonlySet<Find['kind']> = new Set(['bill', 'delivery']);
 const PERHAPS = 'You have written to them since, so it may be done.';
@@ -87,12 +82,32 @@ export class Finds {
     const [same] = findsWhere(t, 'space = ? AND subject = ?', [c.space, subjectOf(c)]);
     const before = same ?? sameMatter(t, c);
     if (before !== null) {
+      if (
+        same &&
+        !over(same.state) &&
+        (c.kind === 'promise' || c.kind === 'no_answer') &&
+        c.accountId &&
+        !same.from.some((s) => s.accountId === c.accountId)
+      ) {
+        this.#change(t, same, {
+          labels: unionLabels(same.labels, c.labels),
+          from: [...same.from, ...c.from].slice(0, 4),
+        });
+      }
       // A reminder of the bill, or the parcel comes on another day: the card says the newest.
       const isNewer =
         (c.fields.askedAt ?? 0) > (before.fields.askedAt ?? 0) &&
         c.clock !== undefined &&
         (c.kind !== 'bill' || c.fields.amount !== undefined);
-      if (!over(before.state) && isNewer && ONE_THING.has(c.kind)) this.renew(t, before, c);
+      const number = c.fields.number;
+      const shop =
+        before.fields.shop ??
+        (c.kind === 'delivery' && number
+          ? [before.fields.domain, c.fields.domain].find((d) => d && !carrierFor(d, number))
+          : undefined);
+      if (!over(before.state) && isNewer && ONE_THING.has(c.kind))
+        this.renew(t, before, shop ? { ...c, fields: { ...c.fields, shop } } : c);
+      else if (shop && !before.fields.shop) this.mark(t, before, { shop });
       return 'same';
     }
     const f = insertFind(t, c, { id: idMaker(this.#h.clock)('fnd'), now });
@@ -100,8 +115,15 @@ export class Finds {
     return 'made';
   }
   /** What is now known of one that is open: a parcel comes on another day, a sheet has one more line. */
-  renew(t: Tx, f: Find, c: Pick<Candidate, 'title' | 'why' | 'fields' | 'endsAt' | 'clock'>): void {
+  renew(
+    t: Tx,
+    f: Find,
+    c: Pick<Candidate, 'title' | 'why' | 'fields' | 'endsAt' | 'clock'> &
+      Partial<Pick<Candidate, 'from' | 'labels'>>,
+  ): void {
     const next: Change = {
+      ...(c.labels ? { labels: unionLabels(f.labels, c.labels) } : {}),
+      ...(c.from ? { from: c.from } : {}),
       title: c.title,
       why: c.why,
       // Whether they are a stranger is known anew each time.
@@ -124,6 +146,14 @@ export class Finds {
     if (f.fields.perhaps === true) return;
     this.#change(t, f, { why: `${f.why} ${PERHAPS}`, fields: { ...f.fields, perhaps: true } });
   }
+  uncertainReply(t: Tx, f: Find): void {
+    const next = this.#change(t, f, {
+      title: ((f.fields.who ?? 'They') + ' may have answered').slice(0, 200),
+      why: 'A message came from the same address, but I could not verify the sender. Check the conversation.',
+      fields: { ...f.fields, perhaps: true, checkedAt: this.#h.clock.now() },
+    });
+    refreshGroups(t, next, false);
+  }
   /** It is of no use any more, and nobody needs to hear of that. */
   drop(t: Tx, f: Find): void {
     if (!over(f.state)) this.#end(t, f, 'ended', { who: 'code' });
@@ -134,6 +164,8 @@ export class Finds {
    * its draft is theirs.
    */
   stop(t: Tx): void {
+    t.prepare("DELETE FROM cursors WHERE stream='today.events'").run([]);
+    t.prepare("DELETE FROM meta WHERE key LIKE 'eta:%'").run([]);
     for (const f of findsWhere(t, "state IN ('found', 'told')", [])) {
       if (f.state === 'found' || f.state === 'told')
         this.drop(t, { ...f, fields: { ...f.fields, pausedFrom: f.state } });
@@ -189,7 +221,7 @@ export class Finds {
       `UPDATE finds SET title = '', why = '', quote = NULL, evidence = '[]', prepared = '[]',
          fields = json_patch('{}', json_object('threadId', fields ->> 'threadId', 'domain', fields ->> 'domain',
            'reference', fields ->> 'reference', 'day', fields ->> 'day', 'handle', fields ->> 'handle'))
-       WHERE state = 'not_right' AND over_at < ? AND title <> ''`,
+       WHERE (state = 'not_right' OR kind = 'repeat') AND over_at < ? AND title <> ''`,
     ).run([now - KEPT_MS]);
   }
   /** Whether there is something to tell of it now, and how much it is worth. */
@@ -233,14 +265,22 @@ export class Finds {
     putTogether(t, { threadId, all: told, now });
   }
   /** Told by a card that is of several, and by one of its own only when more becomes of it. */
-  toldTogether(t: Tx, f: Find): void {
+  toldTogether(t: Tx, f: Find, group?: string): void {
     const now = this.#h.clock.now();
     const { stage, worth } = weigh(t, f, now);
     this.#settleCard(t, f, 'superseded');
     const change = { stage, worth: toldWorth(t, f, worth, now), toldAt: now, cardId: null };
     if (f.state === 'found') note(t, f, 'told', { who: 'code' }, now);
     const state = f.state === 'found' ? ('told' as const) : f.state;
-    this.#say(t, this.#change(t, f, { ...change, state }), state);
+    this.#say(
+      t,
+      this.#change(t, f, {
+        ...change,
+        state,
+        ...(group ? { fields: { ...f.fields, groups: [...(f.fields.groups ?? []), group] } } : {}),
+      }),
+      state,
+    );
   }
   /** What a look has learned of it that nobody has to hear. */
   mark = (t: Tx, f: Find, fields: Partial<Find['fields']>): void =>
@@ -273,7 +313,7 @@ export class Finds {
   act(
     t: Tx,
     id: string,
-    { state, act }: Pick<FindStateRequest, 'state' | 'act'>,
+    { state, act, line }: Pick<FindStateRequest, 'state' | 'act' | 'line'>,
     by: By,
   ): { find: Find; threadId?: string } {
     const f = readFind(t, id);
@@ -282,14 +322,26 @@ export class Finds {
     if (over(f.state)) return gone('this is over');
     if (state === 'yes') {
       if (act === undefined) throw new XinuError('invalid_argument', 'say what to do', { field: 'act' });
-      return this.#yes(t, f, act, by);
+      const repair = f.fields.repairs?.find((r) => r.line === line && r.act === act);
+      if (
+        f.kind === 'change' &&
+        act !== 'done' &&
+        (!repair || f.prepared.some((p) => p.line === line && p.hold?.state !== 'gone'))
+      )
+        return gone('That choice is no longer available.');
+      return this.#yes(t, f, act, by, repair);
     }
     if (state === 'later') return { find: this.#later(t, f, by) };
     return { find: this.#end(t, state === 'not_right' ? this.#withoutPrepared(t, f, by) : f, state, by) };
   }
-  #yes(t: Tx, f: Find, act: NoticedAct, by: By): { find: Find; threadId?: string } {
+  #yes(t: Tx, f: Find, act: NoticedAct, by: By, repair?: Repair): { find: Find; threadId?: string } {
+    if (f.kind === 'repeat') {
+      if (f.state === 'yes') return gone('This already repeats.');
+      if (act === 'done') return { find: this.#end(t, f, 'not_right', by) };
+      if (act !== 'remind' || f.fields.repeat === undefined) return gone('Choose a routine first.');
+    }
     if (act === 'done') return { find: this.#end(t, this.#withoutReminders(t, f, by), 'closed', by) };
-    const made = this.#prepare(t, f, act, by);
+    const made = { ...this.#prepare(t, f, act, by, repair), ...(repair ? { line: repair.line } : {}) };
     const now = this.#h.clock.now();
     note(t, f, 'yes', by, now);
     const next = this.#change(t, f, { state: 'yes', prepared: [...f.prepared, made] });
@@ -297,40 +349,67 @@ export class Finds {
     this.#say(t, next, 'yes');
     return { find: next, ...(made.threadId === undefined ? {} : { threadId: made.threadId }) };
   }
-  #prepare(t: Tx, f: Find, act: Exclude<NoticedAct, 'done'>, by: By): Prepared {
+  #prepare(t: Tx, f: Find, act: Exclude<NoticedAct, 'done'>, by: By, repair?: Repair): Prepared {
     const { space, fields } = f;
     const now = this.#h.clock.now();
     if (act === 'draft') {
       const replies = this.#h.optional('replyDrafts');
-      const { threadId: thread, messageId } = fields;
-      if (replies === null || thread === undefined || messageId === undefined || f.accountId === null)
+      const target = repair?.act === 'draft' ? repair : undefined;
+      const { threadId: thread, messageId } = target ?? fields;
+      const account = target?.account ?? fields.replyAccount ?? f.accountId;
+      if (replies === null || thread === undefined || messageId === undefined || account === null)
         throw new XinuError('unsupported', 'nothing can be drafted for this');
       if (by.deviceId === undefined)
         throw new XinuError('unsupported', 'draft it yourself, with draft_message');
       const from = f.cardId === null ? '' : String(this.#threadOf(t, f.cardId));
       const { threadId } = replies.start(t, {
         ...{ bot: primaryOf(t), space, deviceId: by.deviceId, from },
-        item: { channel: 'mail', account: f.accountId, threadId: thread, messageId },
+        item: { channel: 'mail', account, threadId: thread, messageId },
       });
-      return { kind: 'draft', text: 'A draft is being written, in a talk of its own', threadId };
+      return {
+        kind: 'draft',
+        text: target?.label ?? 'A draft is being written, in a talk of its own',
+        threadId,
+      };
     }
     if (act === 'hold') {
       if (!this.able(space).hold) throw new XinuError('unsupported', 'no calendar can be written to now');
-      const held = findsWhere(t, IS_OPEN, []).flatMap((x) => x.prepared.filter((p) => isKept(p)));
+      const held = findsWhere(t, `prepared LIKE '%"hold"%'`, []).flatMap((x) =>
+        x.prepared.filter((p) => isKept(p)),
+      );
       if (held.length >= MOST_HOLDS)
         return gone(`I hold ${MOST_HOLDS} times for you already. Let one of them go first.`);
       const key = `${f.id}:${f.prepared.length}:${now}`;
       return {
         kind: 'hold',
-        text: 'Two free hours before then',
-        hold: { state: 'wanted', key, until: now + HOLD_MS },
+        text: repair?.label ?? 'Two free hours before then',
+        hold: {
+          state: 'wanted',
+          key,
+          until: now + HOLD_MS,
+          ...(repair?.act === 'hold' ? { slot: repair.slot } : {}),
+        },
       };
     }
     const reminders = this.#h.port('reminders');
     const bot = primaryOf(t);
+    const routine = f.fields.repeat;
     const made = reminders.make(
       t,
-      { space, text: f.title, when: { at: new Date(remindAt(f, now, ownerZone(t))).toISOString() } },
+      routine === undefined
+        ? {
+            space,
+            text: repair?.act === 'remind' ? repair.text : f.title,
+            when: {
+              at: new Date(
+                repair?.act === 'remind' ? now + HOUR : remindAt(f, now, ownerZone(t)),
+              ).toISOString(),
+            },
+            ...(['bill', 'promise', 'waits_for_you', 'no_answer'].includes(f.kind)
+              ? { doneWhen: { find_closed: f.id } }
+              : {}),
+          }
+        : { space, text: routine.text, when: { every: routine.every, at: routine.at } },
       {
         ...{ bot, by: by.who === 'bot' ? 'bot' : 'owner', labels: f.labels, given: [] },
         ...(by.deviceId === undefined ? {} : { deviceId: by.deviceId }),
@@ -375,6 +454,7 @@ export class Finds {
     note(t, f, to, by, now);
     const fields = without(back.fields, 'closedBy');
     const next = this.#change(t, { ...back, state: to }, { state: to, overAt: null, fields });
+    if (f.state === 'closed') refreshGroups(t, next, false);
     this.#drawEnded(t, next, false);
     this.#say(t, next, next.state);
     return next;
@@ -410,12 +490,17 @@ export class Finds {
   #end(t: Tx, f: Find, state: 'closed' | 'ended' | 'not_right' | 'dismissed', by: By): Find {
     const now = this.#h.clock.now();
     note(t, f, state, by, now);
-    const left = by.who === 'code' ? this.#withoutReminders(t, f, by) : f;
-    const prepared = left.prepared.map((p): Prepared =>
-      isKept(p) && p.hold !== undefined ? { ...p, hold: { ...p.hold, state: 'leaving' } } : p,
-    );
+    // A routine belongs to the owner once accepted. Only Undo or an explicit rejection may end it.
+    const keep = f.kind === 'change' && state === 'ended' && by.who === 'code';
+    const left = !keep && by.who === 'code' && f.kind !== 'repeat' ? this.#withoutReminders(t, f, by) : f;
+    const prepared = keep
+      ? left.prepared
+      : left.prepared.map((p): Prepared =>
+          isKept(p) && p.hold !== undefined ? { ...p, hold: { ...p.hold, state: 'leaving' } } : p,
+        );
     const cardState = state === 'ended' ? 'expired' : state === 'dismissed' ? 'dismissed' : 'resolved';
     const next = this.#change(t, left, { state, overAt: now, prepared, fields: left.fields });
+    refreshGroups(t, next, true);
     if (by.who !== 'code') this.#drawEnded(t, next, true);
     this.#settleCard(t, next, cardState, by);
     this.#say(t, next, state);
@@ -426,7 +511,7 @@ export class Finds {
     changeFind(t, f.id, change);
     const next = readFind(t, f.id) ?? f;
     if (next.cardId !== null && this.#isOpen(t, next.cardId))
-      t.updateCard(next.cardId, { body: cardOf(next, this.able(next.space)) });
+      t.updateCard(next.cardId, { body: cardOf(next, this.able(next.space)), labels: next.labels });
     return next;
   }
   /** A card that has its answer keeps the way back for as long as there is one. */
@@ -492,7 +577,7 @@ export class Finds {
   }
 }
 /** These are about an hour, and wait for no morning. */
-const AT_ITS_TIME: ReadonlySet<Find['kind']> = new Set(['conflict', 'meeting']);
+const AT_ITS_TIME: ReadonlySet<Find['kind']> = new Set(['conflict', 'meeting', 'travel']);
 /** What the morning card of this day has told. Null: there was none. */
 function inMorningCard(r: Reader, now: number): ReadonlySet<string> | null {
   const row = r
@@ -526,8 +611,33 @@ function sameMatter(r: Reader, c: Candidate): Find | null {
     day === undefined || f.fields.day === undefined || Math.abs(daysApart(f.fields.day, day)) <= NEAR_DAYS;
   const isSameThing = (f: Find): boolean =>
     domain !== undefined && f.fields.domain === domain && f.fields.reference === reference && isNear(f);
-  if (c.kind === 'delivery')
-    return all.find((f) => (reference === undefined ? isSameTalk(f) : isSameThing(f))) ?? null;
+  if (c.kind === 'delivery') {
+    const number = c.fields.number;
+    if (number && domain) {
+      const matches = all.filter((f) => f.fields.number === number && isNear(f));
+      const shop = matches.find(
+        (f) => f.fields.shop === domain || (f.fields.domain === domain && !carrierFor(domain, number)),
+      );
+      if (shop) return shop;
+      // A carrier can update the one matching order. A different shop cannot claim it.
+      const [only] = matches;
+      if (
+        only &&
+        matches.length === 1 &&
+        (carrierFor(domain, number) || (!only.fields.shop && carrierFor(only.fields.domain ?? '', number)))
+      )
+        return only;
+    }
+    return (
+      all.find(
+        (f) =>
+          domain !== undefined &&
+          f.fields.domain === domain &&
+          (!number || !f.fields.number) &&
+          (reference === undefined ? isSameTalk(f) : isSameThing(f)),
+      ) ?? null
+    );
+  }
   // Another day under the same number is another bill, unless it says itself that it is not, or the owner has.
   if (c.kind === 'bill')
     return reference === undefined

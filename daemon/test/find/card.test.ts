@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import { XinuError } from '../../src/errors.ts';
+import { nameOfFile } from '../../src/errands/files.ts';
+import { type SourceParts, valueOf } from '../../src/errands/sources.ts';
+import type { KeptField } from '../../src/errands/types.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
+import { browserTool } from '../../src/tools/browser/browser-tool.ts';
 import { heldFile, placeAttachments } from '../../src/tools/files/attachments.ts';
 import { queueRun } from '../support/engine-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -163,9 +167,10 @@ test('find.pick.changed: a file that changed, went or waited too long is not tak
     const [, again] = f.cards(chat);
     assert.match(again?.body.problem ?? '', says, name);
     assert.deepEqual([again?.state, again?.body.candidates.length], ['open', left.length], name);
-    // The same tap again takes the file as it is now, since the owner has read that it changed.
+    // One more tap takes the file as it is now, since the owner has read that it changed.
     if (name !== 'changed') continue;
-    f.answers(again?.id ?? '', { action: 'pick', candidate: flat });
+    const now = again?.body.candidates.find((c) => c.name === 'Lease flat.pdf')?.id ?? '';
+    f.answers(again?.id ?? '', { action: 'pick', candidate: now });
     const next = await f.resumes(chat, 'answer');
     const taken = await f.use(chat, 'hand_over', { pickId: textAt(next, 'pickId') });
     assert.equal(taken.value['handedOver'], true);
@@ -322,7 +327,7 @@ test('find.pick.version: a file that is replaced after the last look is not hand
   const chat = await f.chat();
   const pickId = await tapped(f, chat, { for: { kind: 'work' } });
   f.place.before = () => {
-    f.place.put('a', 'Lease flat.pdf', { bytes: 'version B' });
+    f.place.put('a', 'Lease flat, signed.pdf', { bytes: 'version B, longer', at: 5000 });
     f.place.before = () => undefined;
   };
   const got = await f.use(chat, 'hand_over', { pickId });
@@ -330,8 +335,13 @@ test('find.pick.version: a file that is replaced after the last look is not hand
   assert.deepEqual(f.given(chat), []);
   const again = f.cards(chat).at(-1);
   assert.match(again?.body.problem ?? '', /has changed/);
-  // One more tap is enough, for the card is bound to the file as it is now.
-  f.answers(again?.id ?? '', { action: 'pick', candidate: '1-1' });
+  // The card shows the file as it is now, and one more tap means that one.
+  const [shown] = again?.body.candidates ?? [];
+  assert.deepEqual([shown?.name, shown?.changedAt, shown?.size], ['Lease flat, signed.pdf', 5000, 17]);
+  assert.match(again?.fallback ?? '', /1\. Lease flat, signed\.pdf: .*, 1970-01-01/);
+  // A tap on what the card said before means nothing any more.
+  assert.throws(() => f.answers(again?.id ?? '', { action: 'pick', candidate: '1-1' }), { code: 'conflict' });
+  f.answers(again?.id ?? '', { action: 'pick', candidate: shown?.id ?? '' });
   const next = textAt(await f.resumes(chat, 'answer'), 'pickId');
   assert.equal((await f.use(chat, 'hand_over', { pickId: next })).value['handedOver'], true);
   assert.equal(f.given(chat).length, 1);
@@ -378,6 +388,31 @@ test('find.pick.draft_first: a draft that goes to somebody else by now is seen b
   assert.deepEqual([f.place.calls, f.given(chat)], [['check a'], []], 'its bytes were read');
 });
 
+/** Whether a run can hand these bytes to a page, by the digest that stands on the card of the file. */
+function uploader(f: FindTest, threadId: string, digest: string): (runId: string) => Promise<boolean> {
+  const at = 'https://shop.example';
+  const control = { line: null, facts: null, raw: null, url: null };
+  const browser = {
+    tabs: { get: () => ({ as: 'public', address: at }) },
+    judge: () => Promise.resolve({ ...control, origin: at, class: 'unclassified' }),
+  };
+  const tool = browserTool({ browser, store: () => f.x.store } as never);
+  const args = { tab: 't1', snapshotId: 's1', action: { kind: 'upload', ref: 'e1', files: [digest] } };
+  return async (runId) => {
+    const ctx = { runId, threadId, space: 'work', blobs: f.x.port('blobs') };
+    try {
+      const facts = await tool.facts?.('act', args, ctx as never);
+      const payload = Buffer.from(facts?.payload ?? []).toString();
+      if (!payload.includes(digest)) return false;
+      assert.match(payload, /Lease flat\.pdf/, 'the page is given a file without its name');
+      return true;
+    } catch (e) {
+      assert.equal((e as { code?: string }).code, 'not_found', String(e));
+      return false;
+    }
+  };
+}
+
 test('find.unattended.stored: what the owner chose for one run is not there for a run without them, until a tap of its own', async (t) => {
   const f = await findStart(t);
   f.place.put('a', 'Lease flat.pdf');
@@ -386,10 +421,12 @@ test('find.unattended.stored: what the owner chose for one run is not there for 
   const [path, digest] = [textAt(handed, 'path'), textAt(handed, 'sha256')];
   const parts = { blobs: () => f.x.port('blobs'), store: () => f.x.store };
   const workspaces = new RunWorkspaces({ dataRoot: f.x.f.dir.root, ...parts });
-  const has = async (runId: string): Promise<[boolean, boolean]> => {
+  const uploads = uploader(f, chat, digest);
+  const has = async (runId: string): Promise<boolean[]> => {
     await placeAttachments({ store: () => f.x.store, workspaces }, { runId, threadId: chat });
     const isPlaced = workspaces.look(runId).has(`files/${path}`);
-    return [isPlaced, f.x.store.readTx((r) => heldFile(r, digest, { runId, threadId: chat })) !== null];
+    const isHeld = f.x.store.readTx((r) => heldFile(r, digest, { runId, threadId: chat })) !== null;
+    return [isPlaced, isHeld, await uploads(runId)];
   };
   // Over at once: only one run of a chat may wait, and the engine would begin with this one.
   const run = (attended: boolean): string => {
@@ -397,9 +434,9 @@ test('find.unattended.stored: what the owner chose for one run is not there for 
     f.x.tx((tx) => void tx.prepare("UPDATE runs SET state = 'succeeded' WHERE id = ?").run([id]));
     return id;
   };
-  assert.deepEqual(await has(run(true)), [true, true], 'the owner is there and goes on with it');
+  assert.deepEqual(await has(run(true)), [true, true, true], 'the owner is there and goes on with it');
   const alone = run(false);
-  assert.deepEqual(await has(alone), [false, false], 'a stored choice was enough');
+  assert.deepEqual(await has(alone), [false, false, false], 'a stored choice was enough');
 
   // It finds the file, and asks with a card of its own.
   const got = await f.finds(chat, ['lease'], { for: { kind: 'work' } });
@@ -408,8 +445,33 @@ test('find.unattended.stored: what the owner chose for one run is not there for 
   f.answers(card?.id ?? '', { action: 'pick', candidate: card?.body.candidates[0]?.id ?? '' });
   const pickId = textAt(await f.resumes(chat, 'answer'), 'pickId');
   assert.equal((await f.use(chat, 'hand_over', { pickId })).value['handedOver'], true);
-  assert.deepEqual(await has(alone), [true, true]);
-  assert.deepEqual(await has(run(false)), [false, false], 'and the next one asks again');
+  assert.deepEqual(await has(alone), [true, true, true]);
+  assert.deepEqual(await has(run(false)), [false, false, false], 'and the next one asks again');
+});
+
+test('find.pick.named: a form takes a file that was tapped by the name on its card, whatever a bot calls it', async (t) => {
+  const f = await findStart(t);
+  f.place.put('a', 'Lease flat.pdf');
+  const [chat, other] = [await f.chat(), await f.chat()];
+  const handed = await f.use(chat, 'hand_over', { pickId: await tapped(f, chat, { for: { kind: 'work' } }) });
+  const digest = textAt(handed, 'sha256');
+  const labels = { spaces: ['work'], private: false, untrusted: true, privateSources: [] };
+  f.x.tx((tx) =>
+    tx.putCard({
+      ...{ threadId: chat, createdBy: 'bot', labels, kind: 'file' },
+      body: { blob: digest, name: 'Passport.jpg' },
+    }),
+  );
+  const nameIn = (threadId: string): string => f.x.store.readTx((r) => nameOfFile(r, threadId, digest));
+  assert.equal(nameIn(chat), 'Lease flat.pdf');
+  assert.equal(nameIn(other), digest.slice(0, 12), 'another conversation was told what it is called');
+
+  const field = { id: 'f1', label: 'Lease', kind: 'file', required: true, accept: ['.pdf'] } as KeptField;
+  const source = { kind: 'file', name: nameIn(chat), sha256: digest, bytes: 0 } as const;
+  const value = f.x.store.readTx((r) =>
+    valueOf({ r, space: 'work' } as SourceParts, field, { field: 'f1', source }),
+  );
+  assert.deepEqual('why' in value ? value.why : value.shown, 'Lease flat.pdf');
 });
 
 test('find.card.runs: three searches are all that a run has, also when its card was answered, and when they go on at once', async (t) => {

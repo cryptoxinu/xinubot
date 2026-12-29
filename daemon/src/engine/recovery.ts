@@ -104,7 +104,13 @@ export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Ru
  */
 export function reconcilePlanTurns(t: Tx): string[] {
   const crashed = t
-    .prepare("SELECT DISTINCT run_id AS run FROM plan_turns WHERE state = 'held' AND marked_at IS NOT NULL")
+    // Older daemons could commit the used turn while its answer was still missing.
+    .prepare(
+      `SELECT DISTINCT p.run_id AS run FROM plan_turns p
+      WHERE p.marked_at IS NOT NULL AND (p.state = 'held' OR
+        (p.state = 'used' AND EXISTS (SELECT 1 FROM steps s JOIN runs r ON r.id=s.run_id
+          WHERE s.id=p.step_id AND s.run_id=p.run_id AND s.status='started' AND r.state='running')))`,
+    )
     .all([])
     .map((r) => String(r['run']));
   t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);

@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { align, changedLines, likeness } from '../checks/compare.ts';
+import { changedLines } from '../../documents/changed-lines.ts';
+import { align, likeness } from '../checks/compare.ts';
 import { dense, macPages } from '../checks/reading.ts';
 import { readIn, sha256Of } from '../folder.ts';
 import { type Drawn, drawnIn, isSame } from '../picture.ts';

@@ -696,8 +696,12 @@ export class Updates {
   /** Nothing is under way any more: what runs has ended, and what went out has its answer or is known to have none. */
   async #still(): Promise<void> {
     const { clock } = this.#h;
-    // Give short runs time to finish. The restart barrier parks the rest.
-    await this.#none("SELECT count(*) AS n FROM runs WHERE state = 'running'", LAST_WORD_MS);
+    // Give runs and file work time to finish. The restart barrier parks the remaining runs.
+    await this.#none(
+      `SELECT EXISTS (SELECT 1 FROM runs WHERE state = 'running')
+          OR EXISTS (SELECT 1 FROM file_jobs WHERE ended_at IS NULL AND state = 'running') AS n`,
+      LAST_WORD_MS,
+    );
     FAULT: await faultAt('before_update_paused');
     await this.#h.port('engine').pause('update', clock.now() + AWAY_MS);
     await this.#none("SELECT count(*) AS n FROM actions WHERE state = 'dispatched'", DISPATCH_MS);

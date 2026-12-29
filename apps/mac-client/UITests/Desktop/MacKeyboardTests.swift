@@ -30,8 +30,12 @@ final class MacKeyboardTests: MacCase {
     press("k")
     try see("roster.search.text")
     app.typeText("grocer")
+    try wait("the search has the words") {
+      try see("roster.search.text").value as? String == "grocer"
+    }
     press(.return)
     isGone("roster.search.text")
+    XCTAssertFalse(app.staticTexts["grocer"].exists, "what is looked for is never sent")
     press("f")
     try see("find.words")
     app.typeText("basket")

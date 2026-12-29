@@ -111,6 +111,8 @@ export async function errandDay(
   make: (bot: Bot) => Turn[],
   /** What a daemon that was killed has left, and the sites that it was at. */
   after?: { web: FixtureWeb; again: Again; phone?: WholeDaemon['phone'] },
+  /** As those of `wholeDaemon`. */
+  rules?: () => void,
 ): Promise<ErrandDay> {
   const web = after?.web ?? (await startFixtureWeb(t));
   if (after === undefined) {
@@ -121,6 +123,7 @@ export async function errandDay(
   const d = (await wholeDaemon(t, make(bot), {
     ...{ web, browser: testChrome(web), forms: true },
     ...(after === undefined ? {} : { again: after.again }),
+    ...(rules === undefined ? {} : { rules }),
   })) as ErrandDay;
   bot.now = d;
   d.web = web;

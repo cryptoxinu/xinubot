@@ -16,10 +16,35 @@ import { tempRoot } from '../support/temp-store.ts';
 import { type Updating, isGood, metaOf, takesPhone, updating } from '../support/updating.ts';
 import { postTool, rested, says } from '../support/used-daemon.ts';
 import { type WholeDaemon, inTwoHalves } from '../support/whole-daemon.ts';
+import { fileWork } from './file-work.ts';
 
 const POST: Turn = {
   events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'one' } } }, { stop: 'tool_calls' }],
 };
+
+test('file hold: an update waits for a running file up to the same two minutes as for a run', async (t) => {
+  const u = await updating(t, []);
+  const { d } = u;
+  // Finish startup recovery before the clock jump can make it take this job for an abandoned one.
+  assert.equal(await d.host.need('file-jobs'), 'ready');
+  await fileWork(d);
+  let backed = false;
+  let pausedAt = -1;
+  watchFaults((point) => {
+    if (point === 'after_update_backed_up') backed = true;
+    if (point === 'before_update_paused') pausedAt = d.host.clock.elapsed();
+  });
+  t.after(() => watchFaults(null));
+  await u.sign();
+  await until('the backup ends', () => backed);
+  const start = d.host.clock.elapsed();
+  await d.waited(60_000);
+  const halfway = { pausedAt, state: d.rows('SELECT state FROM file_jobs')[0]?.['state'] };
+  await d.waited(61_000);
+  await u.asksToInstall();
+  assert.deepEqual(halfway, { pausedAt: -1, state: 'running' });
+  assert.ok(pausedAt - start >= 120_000);
+});
 
 test('an update lets the run that is at work say its last word, and then it pauses', async (t) => {
   const modelClock = new FakeClock();

@@ -8,7 +8,7 @@ import { toolTokens } from '../../src/prompt/estimate.ts';
 import { argsFault, modelSchema } from '../../src/tools/schema.ts';
 import { TOOL_ORDER } from '../../src/tools/tool-order.ts';
 import { viewsModule } from '../../src/views/module.ts';
-import { type CoreTools, coreTools } from '../support/core-tools.ts';
+import { type CoreTools, coreTools, refusedWith, said } from '../support/core-tools.ts';
 
 const NAMES = ['ask_owner', 'send_card', 'files', 'files_write', 'shell'];
 type Listed = {
@@ -89,6 +89,15 @@ test('schemas: the tools are those of the contract, and take nothing that is not
 
       const least = LEAST[id] ?? assert.fail(id);
       assert.equal(argsFault(schema, least), null, id);
+      if (id === 'files_write.move') {
+        const pairs = [least];
+        assert.equal(argsFault(schema, { pairs }), null);
+        assert.match(argsFault(schema, { pairs: [{ from: 'x' }] }) ?? '', /to/);
+        assert.doesNotMatch(
+          JSON.stringify(modelSchema(tool).parameters),
+          /"(?:if|then|else|anyOf)":|"(?:from|to)":false/,
+        );
+      }
       assert.match(argsFault(schema, { ...least, runId: 'x' }) ?? '', /no field "runId"/, id);
       for (const name of Object.keys(least)) {
         const without = Object.fromEntries(Object.entries(least).filter(([k]) => k !== name));
@@ -104,6 +113,33 @@ test('schemas: the tools are those of the contract, and take nothing that is not
       }
     }
   }
+});
+
+test('schemas: a matching pair repeats one move, conflicting arguments leave the file in place', async (t) => {
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  const pair = { from: 'first.txt', to: 'second.txt' };
+  const other = { ...pair, to: 'other.txt' };
+  said(await x.call(w, 'files_write', { op: 'write', path: pair.from, content: 'one' }));
+  const conflicts: JsonObject[] = [
+    { from: pair.from, pairs: [pair] },
+    { to: pair.to, pairs: [pair] },
+    { ...pair, pairs: [other] },
+    { ...pair, pairs: [pair, other] },
+  ];
+  for (const mixed of conflicts) {
+    refusedWith(
+      await x.call(w, 'files_write', { op: 'move', ...mixed }),
+      'invalid_argument',
+      /Give from and to, or a list of pairs/,
+    );
+  }
+  said(await x.call(w, 'files_write', { op: 'move', ...pair, pairs: [pair] }));
+  const list = said(await x.call(w, 'files', { op: 'list', path: '.' }));
+  assert.deepEqual(
+    (list['entries'] as { path: string }[]).map((e) => e.path),
+    [pair.to],
+  );
 });
 
 test('schemas: a bot cannot say how loudly a card arrives, neither beside a card nor inside one', async (t) => {

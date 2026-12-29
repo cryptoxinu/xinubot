@@ -173,12 +173,14 @@ export function choicesOf(rows: readonly Fact[], bot: string): Record<string, st
     ...namesOf(mine),
     ...Object.fromEntries(
       others.map((f, i) => [
-        `${spokenToOwner(f.predicate)}, known to another bot${others.length > 1 ? ` (${i + 1})` : ''}`,
+        `${kindOf(f)}, known to another bot${others.length > 1 ? ` (${i + 1})` : ''}`,
         f.id,
       ]),
     ),
   };
 }
+// A qualifier may itself be what the other bot alone knows, such as the name of a medicine.
+const kindOf = (f: Fact): string => spokenToOwner(predicateOf(f.predicate)?.slug ?? 'fact');
 const isOf = (f: Fact, bot: string): boolean => f.knownTo === null || f.knownTo.includes(bot);
 /** What a row is about, as people say it: "ramipril", "the allergy to nuts", "Otto's €300". */
 function thingOf(f: Fact): string {
@@ -208,7 +210,7 @@ export function thingsOf(
   const named = rows.map((row) => {
     const isKnown = isOf(row, bot);
     return {
-      thing: isKnown ? thingOf(row) : `the ${spokenToOwner(row.predicate)} known to another bot`,
+      thing: isKnown ? thingOf(row) : `the ${kindOf(row)} known to another bot`,
       row,
       isKnown,
     };
