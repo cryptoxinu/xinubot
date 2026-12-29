@@ -71,7 +71,8 @@ import XinuVerify
     try await at {
       let it = try await opened()
       it.workspace.textOrders.signingEnabled = true
-      let time = it.workspace.now().millis
+      // The signing sheet shows seconds, so opening the workspace must not shift the dates.
+      let time = Self.afternoon.millis
       let words = "The studio opens at ten. See you there!"
       let old = TextWorkOrder(
         orderId: "first", workId: "weekly", revision: 1, messageId: "msg_1",
