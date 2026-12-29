@@ -26,12 +26,13 @@ async function talking(t: TestContext) {
   const x = await importStart(t, { background: true, answers });
   const { d } = x;
   const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-  const say = async (words: string, reading: JsonObject): Promise<void> => {
+  const say = async (words: string, reading: JsonObject): Promise<string> => {
     found = [item({ sensitive: true, ...reading })];
     const run = (await d.phone.send((thread as { id: string }).id, words))['runId'] as string;
     assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
     await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
     found = [];
+    return run;
   };
   const bring = async (line: string, word: string): Promise<string> => {
     const { id } = await x.bring({ root: oldFolder(t, { 'MEMORY.md': `- ${line}\n` }) });
@@ -130,14 +131,29 @@ for (const dose of ['5 mg', '10 mg'])
     const id = await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
     const [brought] = holding(x, 'ramipril');
     const value = `${dose} of ramipril`;
-    await say(`I take ${value}.`, { ...RAMIPRIL, value, span: value });
+    const run = await say(`I take ${value}.`, { ...RAMIPRIL, value, span: value });
     const now = holding(x, 'ramipril');
     assert.equal(now.length, 2, JSON.stringify(now));
     assert.ok(now.some(([v]) => v === brought?.[0]) && now.some(([v, own]) => own && v.startsWith(dose)));
     assert.equal(x.count("SELECT count(*) FROM cards WHERE kind = 'question' AND state = 'open'"), 1);
+    const [question] = x.d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'");
+    const recalled = await x.d.host.port('retriever').search({
+      ctx: x.d.host.port('spaceContext').of(run),
+      text: 'What is my dose of ramipril?',
+      kinds: ['fact'],
+      purpose: 'tool',
+      limit: 10,
+      maxTokens: 4_000,
+    });
+    const [only, ...others] = recalled.filter((f) => f.value.includes('ramipril'));
+    assert.deepEqual(others, []);
+    assert.equal(only?.unsettled?.asks, 'card');
+    assert.equal(only?.unsettled?.cardId, question?.['id']);
+    assert.deepEqual(only?.unsettled?.sides.map((s) => s.value).sort(), now.map(([v]) => v).sort());
     // Fewer words after it take nothing of that away.
     await say('I take ramipril.', { ...RAMIPRIL, value: 'ramipril' });
     assert.deepEqual(holding(x, 'ramipril'), now);
+    assert.deepEqual(x.d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'"), [question]);
 
     await purge(x, id);
     const [left, ...more] = holding(x, 'ramipril');
