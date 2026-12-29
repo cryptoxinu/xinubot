@@ -44,8 +44,8 @@ import {
   isTheirWish,
   namedIn,
   orderOf,
-  orderedNow,
   ownWords,
+  signatureOrder,
 } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { receiptOf } from './receipts.ts';
@@ -230,7 +230,8 @@ export function houseTool(p: HouseToolParts): Tool {
     if (row.kind === 'thermostat') return 'asks';
     if (!hasChoice(row)) throw no(refusal(row.kind));
     if (row.choice === 'never') {
-      if (!orderedNow(r, house, ctx.runId, target, ctx.clock.now())) throw no(isNeverOpened(row.name));
+      if (signatureOrder(r, house, ctx.runId, target, ctx.clock.now(), order) === 'not')
+        throw no(isNeverOpened(row.name));
       return 'asks';
     }
     if (requiresProof(r) && target !== undefined && row.choice === 'always' && row.standing !== undefined)
@@ -338,9 +339,7 @@ export function houseTool(p: HouseToolParts): Tool {
         }
         const { order, sources: beside } = orderFor(t, first, ctx);
         const isNamed = order !== 'unnamed';
-        const ordered = isNamed && orderedNow(t, house, ctx.runId, first, ctx.clock.now());
-        if (ordered && !firstHouseQuestion(t, ctx.runId, ctx.clock.now(), 'order'))
-          throw new XinuError('house_refused', 'One card already asked for this order.');
+        const ordered = signatureOrder(t, house, ctx.runId, first, ctx.clock.now(), order) === 'ordered';
         talk.askToSign(
           t,
           isNamed ? at : { ...at, note: notNamed(besideWords(t, ctx.runId, beside)) },

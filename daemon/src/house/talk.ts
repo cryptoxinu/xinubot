@@ -9,11 +9,12 @@ import { ownWordsIn } from '../runtime/input.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Cause, Started, Target } from './acts.ts';
+import { firstHouseQuestion } from './beside.ts';
 import { type CardParts, type Happened, houseCard, setBackLine } from './cards.ts';
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
 import { type Doing, Doings, type Group, setBack, spaceOf } from './doing.ts';
 import type { House } from './house.ts';
-import { FRESH_MS, isPlain } from './orders.ts';
+import { FRESH_MS, type SignatureOrder, directOrder } from './orders.ts';
 import { hasChoice, isEasy } from './classes.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
 import {
@@ -88,11 +89,12 @@ export class HouseTalk {
         !/^(closed|denied|over):/.test(proof) &&
         (!requiresProof(r) || /^(session|held):/.test(proof)) &&
         ownWordsIn({ blocks: row['blocks'], kind: row['kind'] }) === m.words;
+      const age = clock.now() - Number(row?.['created_at'] ?? 0);
       return {
         command,
         cause: `you:${String(row?.['device_id'])}` as const,
-        age: clock.now() - Number(row?.['created_at'] ?? 0),
-        isPlain: theirs && isPlain(m.words),
+        age,
+        order: theirs ? directOrder(m.words, age) : ('not' as const),
         isFree: worksByMode(r, { bot: m.bot }),
       };
     });
@@ -105,7 +107,7 @@ export class HouseTalk {
     t: Tx,
     c: Command,
     at: Place,
-    { cause, age, isFree, isPlain }: { cause: Cause; age: number; isFree: boolean; isPlain: boolean },
+    { cause, age, isFree, order }: { cause: Cause; age: number; isFree: boolean; order: SignatureOrder },
   ): void {
     if (c.do === 'ask') {
       const { ability, value, words } = c;
@@ -119,8 +121,7 @@ export class HouseTalk {
       this.#put(t, at, { line, parts: [] });
       return;
     }
-    if (c.do === 'act' && c.isGuarded === true)
-      return this.#guarded(t, at, c, { cause, isSure: isPlain && age >= 0 && !isLate });
+    if (c.do === 'act' && c.isGuarded === true) return this.#guarded(t, at, c, cause, order);
     const wishes = c.do === 'several' ? c.steps : [c];
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
     const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
@@ -138,13 +139,14 @@ export class HouseTalk {
   }
 
   /** One thing that needs a signature (R-478): what the owner has chosen for it says what words alone may do. */
-  #guarded(t: Tx, at: Place, c: Act, { cause, isSure }: { cause: Cause; isSure: boolean }): void {
+  #guarded(t: Tx, at: Place, c: Act, cause: Cause, order: SignatureOrder): void {
     const part = readPart(t, c.parts[0] ?? '');
     if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
     if (part.built === true) return this.says(t, at, notByProgram(part.name), [part.id]);
     const target = { part: part.id, ability: c.ability, value: c.value };
-    if (hasChoice(part) && part.choice === 'never' && !isSure)
+    if (hasChoice(part) && part.choice === 'never' && order === 'not')
       return this.says(t, at, isNeverOpened(part.name), [part.id]);
+    const isSure = order === 'ordered';
     const { standing } = part;
     if (hasChoice(part) && part.choice === 'always' && standing !== undefined && isSure)
       return void this.#do(t, at, { groups: [{ targets: [{ ...target, authority: standing }] }], cause });
@@ -154,14 +156,20 @@ export class HouseTalk {
   askToSign(t: Tx, at: Unsure, { part: id, ability, value }: Target, ordered: boolean): void {
     const part = readPart(t, id);
     if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
+    const never = hasChoice(part) && part.choice === 'never';
+    if (
+      (ordered || never) &&
+      at.runId !== undefined &&
+      !firstHouseQuestion(t, at.runId, this.#p.clock.now(), 'order')
+    )
+      throw new XinuError('house_refused', 'One card already asked for this order.');
     const ask: HouseAsk = {
       kind: 'sign',
       parts: [part.id],
       set: [{ ability, value }],
       ...(ordered ? { ordered: true } : {}),
     };
-    const note =
-      hasChoice(part) && part.choice === 'never' ? 'You chose Never, so this applies only once.' : at.note;
+    const note = never ? 'You chose Never, so this applies only once.' : at.note;
     this.#put(t, at, {
       line: [signFor(part, { ability, value }), ...(note === undefined ? [] : [note])].join(' '),
       parts: [part.id],

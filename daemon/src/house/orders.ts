@@ -14,6 +14,7 @@ import { Phrases, type Words, wordsOf } from './grammar.ts';
 import type { House } from './house.ts';
 import { Names } from './names.ts';
 import { askedIn } from './results.ts';
+import { settingsOf } from './settings.ts';
 
 /**
  * Whether the owner has ordered an act that needs their signature (R-709). `ordered`: one plain sentence of theirs names
@@ -23,6 +24,7 @@ import { askedIn } from './results.ts';
  * is there at all.
  */
 export type Order = 'ordered' | 'perhaps' | 'unnamed' | 'not';
+export type SignatureOrder = Exclude<Order, 'unnamed'>;
 
 /** A sentence delayed by sleep or a restart is no longer a fresh order. */
 export const FRESH_MS = 2 * 60_000;
@@ -33,8 +35,9 @@ const LONGEST_NAME = 6;
 
 const phrases = (text: string): Phrases => new Phrases(text.split('|'));
 /** Words about a way in, or about warmth, beside the names, the rooms and the kinds of things that the house knows. */
+const LET_IN = phrases('let me in|let us in|let him in|let her in|let them in');
 const OF_HOME = phrases(
-  'open|opened|opening|unlock|unlocked|unlocks|unlocking|disarm|disarmed|lock|locked|key|keys|door|doors|gate|gates|garage|entrance|shutter|alarm|home|house|heat|heating|heater|warm|warmer|hot|cold|routine|routines|rule|rules|automation|let me in|let us in|let him in|let her in|let them in',
+  'open|opened|opening|unlock|unlocked|unlocks|unlocking|disarm|disarmed|lock|locked|key|keys|door|doors|gate|gates|garage|entrance|shutter|alarm|home|house|heat|heating|heater|warm|warmer|hot|cold|routine|routines|rule|rules|automation',
 );
 /** These go on with what was said just before. */
 const GOES_ON = phrases('yes|yeah|yep|sure|ok|okay|please|go ahead|do it|do that|again|it|that|this|them');
@@ -64,32 +67,76 @@ export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
   const names = namesOf(at.house, r);
   const isOfHome = (text: string): boolean => {
     const words = bare(wordsOf(text));
-    return OF_HOME.isIn(words) || speaksOfHouse(names, words);
+    return OF_HOME.isIn(words) || LET_IN.isIn(words) || speaksOfHouse(names, words);
   };
   const isMeant = isOfHome(said) || (GOES_ON.isIn(wordsOf(said)) && before(r, at.runId).some(isOfHome));
   if (isMeant) return 'perhaps';
   return hasWritten(r, at.runId) ? 'unnamed' : 'not';
 }
-/** Emphasis on a signature card comes only from the owner's current message, never from the tool arguments. */
-export function orderedNow(r: Reader, house: House, runId: string, target: Target, now: number): boolean {
+
+/** A late order, or one spread over several lines, still merits a signature. Quoted words do not. */
+export function directOrder(text: string, age: number): SignatureOrder {
+  if (age < 0 || !isPlain(text.replace(/[\r\n]/g, ' '))) return 'not';
+  return age <= FRESH_MS && isPlain(text) ? 'ordered' : 'perhaps';
+}
+
+/** Only the owner's own message can ask once over Never. */
+export function signatureOrder(
+  r: Reader,
+  house: House,
+  runId: string,
+  target: Target,
+  now: number,
+  order: Order,
+): SignatureOrder {
   const run = readRun(r, runId);
-  if (!isOwnersTurn(run)) return false;
+  if (!isOwnersTurn(run) || order === 'not' || order === 'unnamed') return 'not';
   const here = ownerSaid(r, run, now)?.filter((m) => m.isHere);
   const [message] = here ?? [];
-  return (
-    here?.length === 1 &&
-    message !== undefined &&
-    !message.isCut &&
-    (!requiresProof(r) || message.isProved) &&
-    message.at <= now &&
-    now - message.at <= FRESH_MS &&
-    isPlainOrder(house, r, message.text, target) &&
-    !isCarriedOut(r, runId, target)
-  );
+  if (
+    here?.length !== 1 ||
+    message === undefined ||
+    message.isCut ||
+    (requiresProof(r) && !message.isProved) ||
+    isCarriedOut(r, runId, target)
+  )
+    return 'not';
+  const fromOwner = directOrder(message.text, now - message.at);
+  if (fromOwner === 'not' || isPlainOrder(house, r, message.text, target)) return fromOwner;
+  return order === 'perhaps' && mentionsAct(house, r, message.text, target) ? 'perhaps' : 'not';
+}
+
+/** A bare 'perhaps' can also be the bot's idea. Look for both the thing and the act in what the owner said. */
+function mentionsAct(house: House, r: Reader, text: string, target: Target): boolean {
+  const language = languageOf('en');
+  const words = language.tidy(wordsOf(text)).slice(0, MOST_WORDS);
+  const names = namesOf(house, r);
+  const part = names.part(target.part);
+  // In "garage door", "door" alone would pick the front door.
+  if (
+    part === undefined ||
+    !callsIn(names, words, names.inside(words)).some((ids) => ids.length === 1 && ids[0] === target.part)
+  )
+    return false;
+  const { verbs, switched } = language.g;
+  if (target.ability === 'lock' && target.value === 'unlocked' && LET_IN.isIn(words)) return true;
+  if (
+    target.ability === 'power' &&
+    (target.value === 'on' || target.value === 'off') &&
+    language.of(verbs.set).isIn(words) &&
+    language.of(switched[target.value]).isIn(words)
+  )
+    return true;
+  for (const verb of ['unlock', 'open', 'disarm', 'raise'] as const) {
+    if (!language.of(verbs[verb]).isIn(words)) continue;
+    const settings = settingsOf(verb, [], [part]) ?? [];
+    if (settings.some((s) => s.ability === target.ability && s.value === target.value)) return true;
+  }
+  return false;
 }
 
 /** Whether a text can be somebody's own order at all: one line, and nothing in it is told or quoted. */
-export const isPlain = (said: string): boolean => !TELLS.test(said.trim());
+const isPlain = (said: string): boolean => !TELLS.test(said.trim());
 /** Quoted with single marks, a word still is that word. */
 const bare = (words: Words): Words => words.map((word) => word.replace(/^'+|'+$/g, ''));
 
@@ -236,11 +283,12 @@ export const namedIn = (house: House, r: Reader, said: string): Set<string> =>
 const namesOf = (house: House, r: Reader): Names => new Names(house.view(r), languageOf('en'));
 const namedBy = (names: Names, said: Words): Set<string> => new Set(callsIn(names, said).flat());
 /** What each call in the words stands for. */
-function callsIn(names: Names, said: Words): (readonly string[])[] {
+function callsIn(names: Names, said: Words, inside?: ReadonlySet<number>): (readonly string[])[] {
   const words = said.slice(0, MOST_WORDS);
   const found: (readonly string[])[] = [];
   for (let from = 0; from < words.length; from++)
     for (let n = 1; n <= LONGEST_NAME && from + n <= words.length; n++) {
+      if (inside?.has(from) || inside?.has(from + n)) continue;
       const m = names.resolve(words.slice(from, from + n));
       if (m === null || ('how' in m && m.how === 'room')) continue;
       // A room by itself names none of the things in it.

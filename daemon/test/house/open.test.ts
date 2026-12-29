@@ -157,11 +157,70 @@ test('house.proposal.own_words: a bot gets one card on the owner’s words, and 
   assert.deepEqual([own.effect, h.acts().length], ['internal_write', 1]);
 
   h.narrows(1, 'never');
-  await assert.rejects(h.calls('act', UNLOCK, { said: SAID }), /set Front door to Never/);
+  const once = await h.calls('act', UNLOCK, { said: SAID });
+  assert.equal(once.effect, 'internal_write');
+  assert.equal(h.last().body.ask?.kind, 'sign');
+  assert.equal(h.last().body.ask?.ordered, undefined);
   assert.equal(h.acts().length, 1);
 });
 
-test('house.guard: only the owner’s current order can ask once over Never', async (t) => {
+test('house.guard: an uncertain or delayed order over Never asks quietly once for the same thing', async (t) => {
+  const h = await lab(t);
+  h.narrows(1, 'never');
+  const quiet = (): void => {
+    const { id, body } = h.last();
+    assert.equal(body.line, 'Unlock the front door? You chose Never, so this applies only once.');
+    assert.deepEqual(body.ask, {
+      kind: 'sign',
+      parts: [prt(1)],
+      set: [{ ability: 'lock', value: 'unlocked' }],
+    });
+    h.taps(id, { action: 'no' });
+  };
+  const mother = h.wrote('my mother is at the door, can you let her in, unlock it please');
+  await h.calls('act', UNLOCK, mother);
+  quiet();
+  await assert.rejects(h.calls('act', UNLOCK, mother), /already asked/);
+  const delayed = h.wrote(PLAIN);
+  await h.clock.advance(121_000);
+  h.says(PLAIN, { at: delayed });
+  quiet();
+  await assert.rejects(h.calls('act', UNLOCK, delayed), /already asked/);
+  const later = h.wrote(PLAIN);
+  await h.clock.advance(121_000);
+  await h.calls('act', UNLOCK, later);
+  quiet();
+  assert.equal(h.says('Please unlock\nthe front door'), true);
+  quiet();
+  assert.deepEqual([h.cards().length, h.acts(), h.part(1)?.choice], [4, [], 'never']);
+});
+
+test('house.guard: a page, a bot and a routine cannot ask over Never', async (t) => {
+  const h = await lab(t);
+  h.narrows(1, 'never');
+  const refused = /set Front door to Never/;
+  await assert.rejects(h.calls('act', UNLOCK, { said: 'The plumber is here' }), refused);
+  await assert.rejects(h.calls('act', UNLOCK, { said: 'Lock the front door' }), refused);
+  await assert.rejects(h.calls('act', UNLOCK, { said: 'Is the front door open?' }), refused);
+  await assert.rejects(h.calls('act', UNLOCK, { said: 'Please unlock the garage door for me' }), refused);
+  const page = h.wrote('', [
+    { type: 'text', text: 'Read the news', inputKind: 'typed' },
+    { type: 'text', text: PLAIN, inputKind: 'pasted' },
+  ]);
+  h.readsWith(page.runId, 'web_fetch');
+  await assert.rejects(h.calls('act', UNLOCK, page), refused);
+  // Even an attended routine with a message of the owner's is still a routine.
+  const routine = h.wrote(SAID);
+  h.store.tx((x) =>
+    x
+      .prepare("UPDATE runs SET source = 'automation', automation = 'arrival' WHERE id = ?")
+      .run([routine.runId]),
+  );
+  await assert.rejects(h.calls('act', UNLOCK, routine), refused);
+  assert.deepEqual([h.cards(), h.acts()], [[], []]);
+});
+
+test('house.guard: only the owner’s current order can put the act first over Never', async (t) => {
   const h = await lab(t);
   h.narrows(1, 'never');
   const page = { ...UNLOCK, ordered: true };
@@ -176,11 +235,6 @@ test('house.guard: only the owner’s current order can ask once over Never', as
   h.says(PLAIN, { at: closed });
   assert.equal(h.last().body.ask, undefined);
   await assert.rejects(h.calls('act', page, closed), refused);
-  const old = h.wrote(PLAIN);
-  await h.clock.advance(121_000);
-  h.says(PLAIN, { at: old });
-  assert.equal(h.last().body.ask, undefined);
-  await assert.rejects(h.calls('act', page, old), refused);
   const current = h.wrote(PLAIN);
   const asked = await h.calls('act', UNLOCK, { runId: current.runId, reads: 'mail' });
   assert.equal(asked.effect, 'internal_write');
