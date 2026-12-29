@@ -2763,7 +2763,16 @@
     "EntityPerson": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["entityId", "kind", "name", "audience", "audienceConfirmed", "voicePin", "handles", "state"],
+      "required": [
+        "entityId",
+        "kind",
+        "name",
+        "audience",
+        "audienceConfirmed",
+        "voicePin",
+        "handles",
+        "state"
+      ],
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "kind": { "const": "person" },
@@ -3476,7 +3485,10 @@
           "description": "One waited for its turn already, and this one is done together with it.",
           "type": "boolean"
         },
-        "why": { "description": "What it waits for, or why it did not begin: a whole sentence.", "type": "string" }
+        "why": {
+          "description": "What it waits for, or why it did not begin: a whole sentence.",
+          "type": "string"
+        }
       }
     },
     "AutomationModel": {
@@ -4079,7 +4091,10 @@
       "required": ["gone"],
       "properties": {
         "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 },
-        "stale": { "description": "true: it was made from an older list, and nothing of it counts.", "type": "boolean" }
+        "stale": {
+          "description": "true: it was made from an older list, and nothing of it counts.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmReport": {
@@ -4089,7 +4104,11 @@
       "required": ["firingId", "command", "rev", "state"],
       "properties": {
         "firingId": { "type": "string", "maxLength": 300 },
-        "command": { "description": "The number of the command that it comes from.", "type": "integer", "minimum": 0 },
+        "command": {
+          "description": "The number of the command that it comes from.",
+          "type": "integer",
+          "minimum": 0
+        },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
         "reason": { "type": "string", "enum": ["limit", "failed"] }
@@ -4353,7 +4372,12 @@
       "additionalProperties": false,
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
-        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+        "conversation": {
+          "type": "string",
+          "pattern": "^[CDG][A-Z0-9]{1,30}$",
+          "maxLength": 31,
+          "examples": ["C0TEAM"]
+        }
       }
     },
     "ConnectionStep": {
@@ -5544,7 +5568,11 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "title": { "type": "string", "maxLength": 200 },
-        "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "helper.json#/$defs/VaultFieldName" },
+          "maxItems": 40
+        },
         "held": { "type": "boolean" },
         "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
@@ -5781,6 +5809,60 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "FolderFilesQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "q": { "type": "string", "maxLength": 255 },
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "file": { "type": "string", "maxLength": 4096 },
+        "version": { "type": "string", "maxLength": 160 },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 52428800 }
+      }
+    },
+    "FolderMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folderId", "label", "file", "size", "modifiedAt", "version"],
+      "properties": {
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "label": { "type": "string" },
+        "file": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string" }
+      }
+    },
+    "FolderFilesPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/FolderMatch" }, "maxItems": 30 },
+        "choices": { "type": "array", "items": { "$ref": "helper.json#/$defs/FolderInfo" } },
+        "chunk": { "type": "string" }
+      }
+    },
+    "SentItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "bot", "threadId", "what", "recipient", "at", "authority", "result"],
+      "properties": {
+        "id": { "type": "string" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "what": { "type": "string" },
+        "recipient": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "authority": { "type": "string" },
+        "result": { "type": "string" },
+        "receipt": { "type": "string" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "ErrandsQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -5789,6 +5871,9 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "before": { "$ref": "common.json#/$defs/Millis" },
         "beforeId": { "$ref": "common.json#/$defs/ErrandId" },
+        "sent": { "type": "string", "enum": ["all"] },
+        "cursor": { "type": "string", "maxLength": 64 },
+        "q": { "type": "string", "maxLength": 255 },
         "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
       }
     },
@@ -5836,6 +5921,7 @@
       "required": ["errands", "more"],
       "properties": {
         "errands": { "type": "array", "items": { "$ref": "#/$defs/ErrandEntry" }, "maxItems": 200 },
+        "sent": { "type": "array", "items": { "$ref": "#/$defs/SentItem" }, "maxItems": 50 },
         "more": { "type": "boolean" }
       }
     },
@@ -6214,7 +6300,12 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "version": { "type": "integer", "minimum": 1 },
-        "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
+        "field": {
+          "type": "string",
+          "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$",
+          "maxLength": 40,
+          "examples": ["do.0"]
+        },
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
     },
@@ -6579,6 +6670,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/MandateChangeAnswer" }
+    },
+    "GET /folders": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/FolderFilesQuery" },
+      "response": { "$ref": "#/$defs/FolderFilesPage" }
     },
     "POST /folders/{id}/close": {
       "auth": "device",

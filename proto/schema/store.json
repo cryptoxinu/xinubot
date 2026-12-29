@@ -2352,6 +2352,7 @@
         "label": { "type": "text", "mark": "content" },
         "path": { "type": "text", "mark": "content" },
         "opened_by": { "type": "text", "values": ["daemon", "helper"], "mark": "metadata" },
+        "host_choice": { "type": "text", "optional": true, "mark": "metadata" },
         "access": { "type": "text", "values": ["read", "write"], "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
         "body": { "type": "text", "mark": "content" },

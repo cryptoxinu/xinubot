@@ -88,6 +88,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /library/files': ['/library/files?space=personal'],
+    'GET /folders': ['/folders?space=personal'],
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
     'GET /vault/items/{id}': of(
