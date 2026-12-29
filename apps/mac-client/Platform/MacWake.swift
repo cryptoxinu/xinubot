@@ -12,7 +12,7 @@ final class MacWake {
     let hold = Listening()
     desk = WakeDesk(
       gear: WakeGear(
-        source: SystemMeetingSource(isInBackground: true), writer: SystemNameWriter(),
+        source: MacMeetingSource(isInBackground: true), writer: SystemNameWriter(),
         microphone: SystemMicrophone(), openSettings: { MacSettings.openMicrophone() },
         staysAwake: { hold.keep($0) }),
       options: WakeOptions(defaults: .standard))

@@ -128,7 +128,10 @@ test('what the job before made comes in as the project and nothing else', (t) =>
     .filter((l) => l !== '' && !l.startsWith('#'))
     .map((l) => `\t\t${l}`.replaceAll(/\bID\b(?!")/g, `${ID} /* Some+file.swift in Sources */`))
     .map((l) =>
-      l.replace(/\bID"/, `${ID}"`).replace('NAME.swift', '"Some+file.swift"').replace('FOLDER', 'App'),
+      l
+        .replace(/\bID"/, `${ID}"`)
+        .replace('NAME.swift', '"Some+file.swift"')
+        .replace('path = FOLDER;', 'path = App;'),
     );
   const well = takes((_, put) => {
     put(project, `${FIRST}\n${known.join('\n')}\n`);

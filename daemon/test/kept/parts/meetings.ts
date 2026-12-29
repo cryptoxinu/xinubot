@@ -57,5 +57,5 @@ export const meetings: Part = {
     await w.ask(thread, STILL);
     assert.match(w.shown(), /We build the pier in stone\./, 'the bot does not find it');
   },
-  returns: (w, found: JsonObject) => isWhole(w, String(found['id'])),
+  returns: (w, found: JsonObject) => isWhole(w, (found as Record<'id', string>).id),
 };

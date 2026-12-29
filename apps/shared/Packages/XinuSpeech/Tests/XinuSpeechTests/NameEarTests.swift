@@ -96,7 +96,7 @@ private final class Room: Sendable {
     let (room, ear) = try await opened()
     room.isQuiet(1)
     room.says(9_001)
-    try await eventually("the name is heard") { !room.heard.withLock(\.isEmpty) }
+    try await eventually("the name is heard") { !room.heard.withLock { $0.isEmpty } }
     // A breath after the name is no end.
     room.isQuiet(1)
     room.says(9_002, 9_003)
@@ -116,7 +116,7 @@ private final class Room: Sendable {
       room.writer.writes == 1 && !room.writer.isWriting
     }
     #expect(room.writer.heard < 40, "not all of it")
-    #expect(room.heard.withLock(\.isEmpty))
+    #expect(room.heard.withLock { $0.isEmpty })
     // After a pause it hears the next one.
     room.isQuiet(1)
     room.says(9_006)

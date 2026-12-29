@@ -256,11 +256,9 @@ private struct SealedFolder: SpoolPlace {
     do { try sealed.write(to: url, options: .atomic) } catch {
       try FileManager.default.createDirectory(at: folder(id), withIntermediateDirectories: true)
       // It holds what the owner said, and is of no use on another Mac.
-      #if canImport(Darwin)
-        var (values, place) = (URLResourceValues(), root)
-        values.isExcludedFromBackup = true
-        try? place.setResourceValues(values)
-      #endif
+      var (values, place) = (URLResourceValues(), root)
+      values.isExcludedFromBackup = true
+      try? place.setResourceValues(values)
       try sealed.write(to: url, options: .atomic)
     }
   }

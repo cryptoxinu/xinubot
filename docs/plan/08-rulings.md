@@ -10498,7 +10498,7 @@ until the desk has seen it work with a real account.
 rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The button in the field stays as it was.
 
 1. **One tap opens it, and it goes on until the owner ends it.** What they say goes at a pause as an ordinary spoken
-   message, by the same way as every other one. So its work goes on when the talk is closed or the app is gone (R-707).
+   message, by the same way as every other one. So its work goes on when the talk is closed or the app is gone.
 2. **Whoever speaks silences the bot.** At the first sound of a voice it holds its breath, and with the first word it
    stops, and the rest of that answer stays on the screen. Its own voice is taken out by the system, and words that are
    those being spoken at this moment are nobody's message.
@@ -10528,7 +10528,7 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    that is left is written down first, and then the meeting goes on or ends. Lines that come after the end are taken,
    and the bot brings its notes up to date.
 5. **The end is the owner's order.** It puts one ordinary message of theirs into the talk, and the bot writes the notes
-   in a run like any other, also with every app closed (R-707). What the owner writes in that talk before or during the
+   in a run like any other, also with every app closed. What the owner writes in that talk before or during the
    meeting are the instructions for it.
 6. **What was said there is outside text (R-700).** A bot reads it as `private` and `untrusted`, and nobody in the
    meeting gives it an order.

@@ -3,12 +3,12 @@ import Foundation
 import XinuSpeech
 
 /// A piece of a spoken sentence, one channel.
-struct VoiceSound: Sendable {
+public struct VoiceSound: Sendable {
   let samples: [Float]
   let rate: Double
 
   /// The first channel is the voice. Others are what it was taken from.
-  static func first(of piece: AVReadOnlyAudioPCMBuffer) -> [Float] {
+  public static func first(of piece: AVReadOnlyAudioPCMBuffer) -> [Float] {
     first(of: AVAudioPCMBuffer(copying: piece))
   }
 

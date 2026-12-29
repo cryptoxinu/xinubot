@@ -212,7 +212,7 @@ export function meetingTool(p: MeetingToolParts): Tool {
           }
         : {
             ...(meetingId === undefined ? {} : { id: meetingId }),
-            says: 'The Mac has stopped listening and writes down the last words. A message in the talk of the meeting says when all is here. Write the notes then, and not now.',
+            says: 'The Mac has stopped listening and writes down the last words. A message in the talk of the meeting says when all is here, perhaps right after this. Write the notes then, and not before.',
           },
     );
   }

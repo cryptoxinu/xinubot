@@ -211,8 +211,17 @@ test('meetings.asked: the owner asks for notes in a talk, and the Mac in front o
   );
   assert.match(textOf(d.script.seen.at(-1) ?? assert.fail()), new RegExp(`"id\\\\?":\\\\?"${id}`));
 
-  x.next.push(meeting('stop', {}), says('It has stopped.'), meeting('write_up', NOTES), says('Written.'));
-  await d.ask(thread, 'We are done, stop the notes');
+  // The end is there before the Mac has answered, so the message about it joins this run and the bot writes at once.
+  x.next.push(
+    meeting('stop', {}),
+    meeting('write_up', NOTES),
+    says('It has stopped, and the notes are written.'),
+  );
+  assert.equal(await d.ask(thread, 'We are done, stop the notes'), 'succeeded', x.why());
+  assert.ok(
+    textOf(d.script.seen.at(-1) ?? assert.fail()).includes(WRITE_UP),
+    'the bot was not told of the end',
+  );
   await until(
     () => d.rows("SELECT id FROM meetings WHERE state = 'written'").length === 1,
     'they are written',

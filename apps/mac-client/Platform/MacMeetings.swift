@@ -20,7 +20,7 @@ final class MacMeetings {
     let awake = Awake()
     desk = MeetingDesk(
       gear: MeetingGear(
-        source: SystemMeetingSource(), writer: SystemMeetingWriter(),
+        source: MacMeetingSource(), writer: SystemMeetingWriter(),
         microphone: SystemMicrophone(), spool: spool,
         openSettings: { MacSettings.openMicrophone() }, keepsAwake: { awake.keep($0) }),
       options: MeetingOptions(defaults: .standard))
